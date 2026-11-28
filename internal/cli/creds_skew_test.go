@@ -454,7 +454,7 @@ func TestCredsSetRefusesWhenNoRecordSaysWhichServiceServes(t *testing.T) {
 
 	t.Run("the serving revision's reference carries no release", func(t *testing.T) {
 		skew := newRunServiceSkew(t)
-		skew.deployedService(credentialsImage(providerEntrySince), credentialsImage(""))
+		skew.deployedService(credentialsImage(providerEntrySince), strings.Replace(credentialsImage(""), "ab", "cd", -1))
 		if err := refuses(t, skew, "none"); !strings.Contains(err.Error(), "carries no release") {
 			t.Errorf("the refusal does not name the reference it could not read: %v", err)
 		}
@@ -497,6 +497,19 @@ func TestCredsSetJudgesWhatIsDeployedBeforeWhatIsPinned(t *testing.T) {
 		skew.deployedService(credentialsImage(providerEntrySince), credentialsImage(providerEntrySince))
 		if _, _, err := executeStdin(t, value, "creds", "set", config.ProviderKeySecret); err != nil {
 			t.Fatalf("a service at this release beside an older pin: %v", err)
+		}
+		if n := f.writes(); n != 1 {
+			t.Fatalf("%d version(s) written, want one", n)
+		}
+	})
+
+	t.Run("a serving revision Cloud Run resolved to a bare digest takes its release from the same digest on the template", func(t *testing.T) {
+		skew := newRunServiceSkew(t)
+		f, _ := credsSkewFixture(t, "0.18.0", skew)
+		f.seed(t, []byte(config.ClaudeOAuthToken+": "+credsValue(t, "existing")+"\n"))
+		skew.deployedService(credentialsImage(providerEntrySince), credentialsImage(""))
+		if _, _, err := executeStdin(t, value, "creds", "set", config.ProviderKeySecret); err != nil {
+			t.Fatalf("a service whose revision image is a bare digest of the template's tagged image: %v", err)
 		}
 		if n := f.writes(); n != 1 {
 			t.Fatalf("%d version(s) written, want one", n)
