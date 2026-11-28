@@ -1,0 +1,48 @@
+# In-run targeted verification: implementation plan
+
+**Status: plan only. Nothing is implemented and no task is approved; each needs the owner's go by name.** Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
+
+Contract-first pass: the planning switch was read (`fugaro settings planning.decoupling`); TV1 is the contract (two environment names and one record field), so TV2 and TV3 run side by side behind it.
+
+## 1. Conventions
+
+Point, don't restate: `CLAUDE.md`. Targeted tests only. Independent components ignore what they do not know: a command that ignores the two variables behaves as today, and `scope` is an added record field. No confirmation step. No edit under `.github/workflows/`.
+
+## 2. Tasks
+
+### TV1: verify tells its command where to measure from
+- Acceptance: `verify.Run` sets `FUGARO_VERIFY_BASE` (the head of the last passing test record that is an ancestor of HEAD, else empty) and `FUGARO_VERIFY_SCOPE` (`since`, or `run` for the final run) in the command's environment, and the record carries `scope`.
+- Files: `internal/verify/verify.go`, `internal/verify/verify_test.go`, `internal/cli/verify.go` (`--final`).
+- Tests: `TestVerifyPassesTheLastPassingHeadAsBase`, `TestVerifyFinalSetsScopeRun`, `TestVerifyWithoutAPriorRecordSetsNoBase`.
+- Command: `go test ./internal/verify/ -run 'TestVerify' -count=1`
+- Depends on: none. Reviewer tier: standard. Owner-run: no.
+
+### TV2: the run's last verify is the final one
+- Acceptance: before the outcome is decided the runner runs one test verify with scope `run`, and a record of scope `since` never satisfies "tests passed on the final commit" (U1 first).
+- Files: `internal/runner/gate.go`, `internal/runner/outcome.go`, their tests.
+- Tests: `TestARunEndsWithAFinalVerifyOfTheWholeRun`, `TestASinceRecordDoesNotMakeAPullRequestReady`.
+- Command: `go test ./internal/runner/ -run 'TestARunEndsWith|TestASinceRecord' -count=1 -timeout 30m`
+- Depends on: TV1. Reviewer tier: security (the ready decision). Owner-run: no.
+
+### TV3: this repository's test command reads them
+- Acceptance: `commands.test` measures from `FUGARO_VERIFY_BASE` when it is set and the scope is `since`, and from the base branch otherwise; an unset variable is today's behaviour.
+- Files: `fugaro.yaml`, `scripts/verify_select_test.go`.
+- Tests: `TestVerifySelectMeasuresFromTheGivenBase`, `TestVerifySelectWithoutABaseIsToday`.
+- Command: `go test ./scripts/ -run 'TestVerifySelect' -count=1`
+- Depends on: TV1. Reviewer tier: standard. Owner-run: no.
+
+### TV4: cut the compile's memory peak
+- Acceptance: the `internal/cli` invocations no longer overlap and the compile is capped (`GOGC`, `-p`, `GOMAXPROCS`); the measured peak of a documents-only change is recorded in `docs/test-time/measurement.md`.
+- Files: `fugaro.yaml`, `docs/test-time/measurement.md`.
+- Command: `go test ./scripts/ -run 'TestVerifySelect' -count=1`; the peak is measured by a run.
+- Depends on: TV3 (same file). Reviewer tier: standard. Owner-run: the measurement run.
+
+### TV5: the docs and the status row
+- Acceptance: `docs/design/v1.md` names the two scopes, `docs/status.md` gets the row, and the Docs tests pass.
+- Files: `docs/design/v1.md`, `docs/status.md`.
+- Command: `go test ./internal/cli/ -run Docs -count=1`
+- Depends on: TV2, TV3. Reviewer tier: light. Owner-run: no.
+
+## 3. Levels and critical path
+
+L0 TV1. L1 TV2, TV3. L2 TV4, TV5. Critical path TV1, TV2, TV5 (TV1, TV3, TV4 is as long). No level holds two writers of one file.
