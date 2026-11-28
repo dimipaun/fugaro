@@ -15,8 +15,7 @@
         "paths": [
           "console/src/shared/version.ts",
           "console/test/unit/version.test.ts",
-          "console/test/unit/entry-wiring.test.ts",
-          "console/test/unit/bound-source.test.ts"
+          "console/test/unit/entry-wiring.test.ts"
         ]
       }
     },
@@ -32,15 +31,16 @@
         "paths": [
           "console/src/renderer/screens/coordinator.ts",
           "console/src/source/source.ts",
+          "console/src/source/cli.ts",
           "console/test/unit/coordinator.test.ts",
-          "console/test/e2e/coordinator.spec.ts",
-          "console/test/unit/screen-literals.test.ts"
+          "console/test/unit/bound-source.test.ts",
+          "console/test/e2e/coordinator.spec.ts"
         ]
       }
     },
     {
       "id": "CF2",
-      "title": "every shipped null floor set, and the release line",
+      "title": "the floor audit, the release line and the graph's --no-merges",
       "run": null,
       "version": null,
       "tier": "small",
@@ -50,7 +50,8 @@
         "paths": [
           "console/src/shared/version.ts",
           "console/test/unit/version.test.ts",
-          "console/test/unit/floors-release.test.ts",
+          "console/scripts/floors-release.mjs",
+          "console/scripts/floors-table.json",
           "scripts/release.sh"
         ]
       }
@@ -173,11 +174,27 @@
         "prediction": true,
         "paths": [
           "console/src/renderer/entry.ts",
-          "console/src/renderer/screens/live.ts",
           "console/src/renderer/theme/base.css",
           "console/test/unit/entry-wiring.test.ts",
-          "console/test/unit/live.test.ts",
+          "console/test/e2e/gating.spec.ts",
           "docs/console-styling/spec.md"
+        ]
+      }
+    },
+    {
+      "id": "HM3",
+      "title": "Live loses its halt control",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/screens/live.ts",
+          "console/src/renderer/theme/flight-deck.css",
+          "console/src/renderer/theme/screens.css",
+          "console/test/unit/live.test.ts"
         ]
       }
     },
@@ -212,8 +229,7 @@
           "console/src/main/halt-entry.ts",
           "console/src/main/halt.ts",
           "console/src/main/halt-stub.ts",
-          "console/test/e2e/halt.spec.ts",
-          "console/test/e2e/gating.spec.ts"
+          "console/test/e2e/halt.spec.ts"
         ]
       },
       "kind": "integration"
@@ -393,8 +409,8 @@
       }
     },
     {
-      "id": "ED2",
-      "title": "the licence key behind Edit",
+      "id": "ED2a",
+      "title": "the licence dialog's main side",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -402,14 +418,28 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "console/src/renderer/screens/licence.ts",
           "console/src/main/confirm.ts",
           "console/src/main/ipc.ts",
           "console/src/main/index.ts",
           "console/src/preload/index.ts",
-          "console/test/unit/licence-screen.test.ts",
           "console/test/unit/ipc.test.ts",
           "docs/desktop-console/spec.md"
+        ]
+      }
+    },
+    {
+      "id": "ED2b",
+      "title": "the licence section behind Edit",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/screens/licence.ts",
+          "console/src/main/licence-state.ts",
+          "console/test/unit/licence-screen.test.ts"
         ]
       }
     },
@@ -581,28 +611,28 @@
       "reason": "one file: version.ts"
     },
     {
-      "task": "ED2",
+      "task": "ED2a",
       "needs": "ED1",
       "reason": "the field engine"
     },
     {
-      "task": "ED2",
+      "task": "ED2a",
       "needs": "HM2",
       "reason": "one file: main/confirm.ts"
     },
     {
-      "task": "ED2",
+      "task": "ED2a",
       "needs": "RW",
       "reason": "one file each: ipc.ts, preload, spec"
     },
     {
-      "task": "ED2",
+      "task": "ED2a",
       "needs": "RH",
       "reason": "one file each: index.ts, ipc.test.ts"
     },
     {
       "task": "ED3",
-      "needs": "ED2",
+      "needs": "ED2a",
       "reason": "one file each: main/confirm.ts, ipc.ts, spec"
     },
     {
@@ -614,6 +644,26 @@
       "task": "R-halt-count",
       "needs": "C-HALT",
       "reason": "amends a file C-HALT creates"
+    },
+    {
+      "task": "ED2b",
+      "needs": "ED2a",
+      "reason": "the one operation it calls"
+    },
+    {
+      "task": "HM3",
+      "needs": "ED1",
+      "reason": "one file: screens.css"
+    },
+    {
+      "task": "AL2",
+      "needs": "AL1",
+      "reason": "it calls ActiveSince"
+    },
+    {
+      "task": "GW2b",
+      "needs": "AL3",
+      "reason": "one file: cli-reference.md, which both regenerate"
     }
   ],
   "decoupling": [
