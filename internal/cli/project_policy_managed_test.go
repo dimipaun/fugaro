@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1088,5 +1090,41 @@ func TestPolicyPublishOwnersOwnSessionReadsNoMark(t *testing.T) {
 	}
 	if got := f.audits(t); len(got) != 0 {
 		t.Errorf("a person's own publish left %d audit records, want none: a write nothing was admitted for has nothing to file", len(got))
+	}
+}
+
+func routingTableNode(kind routing.Kind, memberType string) *projectpolicy.Policy {
+	pool := config.Pool{Name: "shared", Members: []string{"bmb"}, LegacyOpen: true}
+	return &projectpolicy.Policy{
+		CraftCredentials: []config.Credential{{Name: "bmb", Type: memberType}},
+		CraftPools:       []config.Pool{pool},
+		ModelRouting: &projectpolicy.ModelRouting{
+			Entries: routing.Table{{Match: "claude-opus-5-5", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "shared"}, {Kind: kind, Admit: []string{"acme/app"}}}}},
+			Pools:   []config.Pool{pool},
+		},
+	}
+}
+
+// TestPolicyRoutingTableRuleAdmitsOnlyAFirstTableThatStaysWithAnthropic: a
+// session may publish the first routing table of a project when it sends calls
+// to Anthropic and the project's own Claude accounts only, and nothing else.
+func TestPolicyRoutingTableRuleAdmitsOnlyAFirstTableThatStaysWithAnthropic(t *testing.T) {
+	good := routingTableNode(routing.KindAnthropic, config.CredentialTypeClaudeOAuth)
+	if got := policyRoutingTableRefusal(&projectpolicy.Policy{}, good); got != "" {
+		t.Errorf("a first Anthropic-only table was refused: %s", got)
+	}
+	if got := policyRoutingTableRefusal(good, good); got != "" {
+		t.Errorf("an unchanged table was refused: %s", got)
+	}
+	if got := policyRoutingTableRefusal(nil, routingTableNode(routing.KindProvider, config.CredentialTypeClaudeOAuth)); got == "" {
+		t.Error("a table routing to a provider was admitted")
+	}
+	if got := policyRoutingTableRefusal(nil, routingTableNode(routing.KindAnthropic, config.CredentialTypeOpenRouter)); got == "" {
+		t.Error("a pool holding an OpenRouter key was admitted")
+	}
+	changed := routingTableNode(routing.KindAnthropic, config.CredentialTypeClaudeOAuth)
+	changed.ModelRouting.Entries[0].Match = "claude-sonnet-5-5"
+	if got := policyRoutingTableRefusal(good, changed); got == "" {
+		t.Error("a change to a published table was admitted")
 	}
 }

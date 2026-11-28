@@ -10,10 +10,12 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -88,8 +90,12 @@ const (
 	// policyRoutingRule and policyCredentialsRule are §4.2's other two
 	// unchangeable members: where a model call goes, and how the cascade that
 	// may pay for one behaves.
-	policyRoutingRule     = "routing is unchanged (spec §4.2)"
-	policyCredentialsRule = "the credentials block is unchanged (spec §4.2)"
+	policyRoutingRule = "routing is unchanged (spec §4.2)"
+	// policyRoutingTableRule is the one thing the routing rule above lets a
+	// session do: publish the first routing table of a project, when it sends
+	// every Claude call to Anthropic and to nothing else.
+	policyRoutingTableRule = "a first routing table sends Claude calls only to Anthropic and its own accounts (spec §4.2)"
+	policyCredentialsRule  = "the credentials block is unchanged (spec §4.2)"
 	// policyCapRule is §4.1 rule 6: no increase of a cap, whichever command it
 	// is. The rule's own words are the spec's body sentence, and it reads the
 	// budget block's four ceilings and the orchestrator's guardrails together
@@ -145,6 +151,7 @@ func policyPublishVerdict(old, pol *projectpolicy.Policy, body []byte, seedRepos
 	judge(policyBitbucketRule, policyBitbucketRefusal(old, pol))
 	judge(policyRoutingRule, policyRoutingRefusal(old, pol))
 	judge(policyCredentialsRule, policyCredentialsRefusal(old, pol))
+	judge(policyRoutingTableRule, policyRoutingTableRefusal(old, pol))
 	judge(policyCapRule, policyCapRefusal(old, pol))
 	judge(policyUnjudgedRule, policyUnjudgedRefusal(old, pol))
 	if seedRepos {
@@ -231,6 +238,57 @@ func policyRoutingRefusal(old, pol *projectpolicy.Policy) string {
 		return ""
 	}
 	return ruleSaid(policyRoutingRule, fmt.Sprintf("the published block is %s and this publish writes %s", routingText(routingOf(old)), routingText(routingOf(pol))))
+}
+
+// policyRoutingTableRefusal judges the routing table and the pools it names, the
+// two members the unjudged rule would otherwise close the gate on. A table that
+// is unchanged passes. A table where none was published passes only when no
+// source can send a call anywhere but Anthropic (a pool of the project's own
+// Claude accounts, or the project's Anthropic key) and every pool member is one
+// of those credentials, so the write cannot widen where a call goes. Changing a
+// table that is already published stays the owner's own write.
+func policyRoutingTableRefusal(old, pol *projectpolicy.Policy) string {
+	oldTable, oldPools := tableOf(old)
+	newTable, newPools := tableOf(pol)
+	if reflect.DeepEqual(oldTable, newTable) && reflect.DeepEqual(oldPools, newPools) {
+		return ""
+	}
+	if len(oldTable.Entries) > 0 || len(oldTable.Pools) > 0 || len(oldPools) > 0 {
+		return ruleSaid(policyRoutingTableRule, "a routing table is already published and this publish changes it")
+	}
+	for _, e := range newTable.Entries {
+		for _, src := range e.Chain {
+			if src.Kind != routing.KindPool && src.Kind != routing.KindAnthropic {
+				return ruleSaid(policyRoutingTableRule, fmt.Sprintf("%s routes to a source of kind %s", e.Match, src.Kind))
+			}
+		}
+	}
+	kinds := map[string]string{}
+	for _, c := range pol.CraftCredentials {
+		kinds[c.Name] = c.Type
+	}
+	for _, pools := range [][]config.Pool{newPools, newTable.Pools} {
+		for _, p := range pools {
+			for _, m := range p.Members {
+				if t := kinds[m]; t != config.CredentialTypeClaudeOAuth && t != config.CredentialTypeAnthropic {
+					return ruleSaid(policyRoutingTableRule, fmt.Sprintf("pool %s holds %s, which is not a Claude account or an Anthropic key", p.Name, m))
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// tableOf is a node's routing table and its craft pools, empty for no node.
+func tableOf(p *projectpolicy.Policy) (projectpolicy.ModelRouting, []config.Pool) {
+	if p == nil {
+		return projectpolicy.ModelRouting{}, nil
+	}
+	var t projectpolicy.ModelRouting
+	if p.ModelRouting != nil {
+		t = *p.ModelRouting
+	}
+	return t, p.CraftPools
 }
 
 // policyCredentialsRefusal is §4.2's credentials rule: the block says how the
@@ -379,6 +437,8 @@ func policyWithoutJudgedMembers(p *projectpolicy.Policy) projectpolicy.Policy {
 	out.Accounts = nil
 	out.BitbucketToken = bitbucketTokenWithoutAllowRepos(p.BitbucketToken)
 	out.Routing = nil
+	out.ModelRouting = nil
+	out.CraftPools = nil
 	out.Credentials = nil
 	out.Orchestrator = nil
 	return out
