@@ -118,6 +118,8 @@ None.
 - O1. Spec §3 allows "a visual redesign from Claude Design based on a screenshot". D3537 builds to rules. A later canvas pass is the owner's to start, and it is not a task here.
 - O2. The `docs/status.md` console-fixes row (34/37) is stale (F11). Whoever merges this plan updates it, per CLAUDE.md.
 - O3. D3540 was amended after review (run lifetime is `max(LongestTaskTimeout, MaxRunTime)` plus mint skew, not a flat 24 h). The owner confirms the amended text.
+- O4. The edit-dialogs main side (ED2a, ED2b, ED3) is re-sliced before launch: round-3 review found missing files (the source layer's `CliBackedHandlers`, `licence-state.test.ts`, a licence kind in the renderer's confirm view, the licence bridge in `entry.ts`, the add flows in `main/modelsadd.ts` and `main/imageadd.ts`).
+- O5. Whether `fleet.halt` answers while the licence is lapsed (`docs/lapse-read-only/spec.md`): halting spends nothing, but the lapse refuses writes. An owner decision, and the operation row's shape in RH follows it (`assertReachableSurface`).
 
 ## UNVERIFIED
 

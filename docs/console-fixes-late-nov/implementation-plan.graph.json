@@ -57,20 +57,35 @@
       }
     },
     {
-      "id": "AL1",
-      "title": "active listings bounded by run lifetime",
+      "id": "AL1a",
+      "title": "the run-lifetime bound, and the live set within it",
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2,
+      "size": 1.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/backend/backend.go",
+          "internal/backend/backend_test.go",
           "internal/cli/runs_live.go",
+          "internal/cli/runs_live_test.go"
+        ]
+      }
+    },
+    {
+      "id": "AL1b",
+      "title": "the sweep within the bound",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
           "internal/budget/sweep.go",
-          "internal/cli/runs_live_test.go",
-          "internal/budget/sweep_test.go"
+          "internal/budget/sweep_test.go",
+          "internal/cli/history.go"
         ]
       }
     },
@@ -158,6 +173,7 @@
           "console/src/main/index.ts",
           "console/src/main/halt-entry.ts",
           "console/src/preload/index.ts",
+          "console/src/source/source.ts",
           "console/test/unit/ipc.test.ts",
           "docs/desktop-console/spec.md"
         ]
@@ -228,6 +244,7 @@
         "paths": [
           "console/src/main/halt-entry.ts",
           "console/src/main/halt.ts",
+          "console/src/main/index.ts",
           "console/src/main/halt-stub.ts",
           "console/test/e2e/halt.spec.ts"
         ]
@@ -264,7 +281,7 @@
           "internal/runindex/contract.go",
           "docs/console-fixes/contract-index.md",
           "deploy/terraform/gcp/modules/**/firestore*.tf",
-          "internal/infra/testdata/**",
+          "internal/infra/tf/testdata/golden/**",
           "internal/cli/update_in_flight_test.go"
         ]
       }
@@ -296,15 +313,13 @@
         "prediction": true,
         "paths": [
           "docs/console-fixes-late-nov/contract-window.md",
+          "schemas/plan-window.schema.json",
           "console/src/shared/planwindow.ts",
           "console/test/unit/planwindow.test.ts",
           "console/test/fixtures/plan-window.json"
         ]
       },
-      "kind": "contract",
-      "stubs": [
-        "console/test/fixtures/plan-window.json"
-      ]
+      "kind": "contract"
     },
     {
       "id": "GW2a",
@@ -368,6 +383,7 @@
           "console/src/main/spawn.ts",
           "console/src/main/ipc.ts",
           "console/src/preload/index.ts",
+          "console/src/source/cli.ts",
           "console/test/unit/spawn.test.ts",
           "docs/desktop-console/spec.md"
         ]
@@ -385,7 +401,7 @@
         "paths": [
           "console/src/renderer/entry.ts",
           "console/src/shared/version.ts",
-          "console/test/fixtures/plan-window.json",
+          "console/src/source/cli.ts",
           "console/docs/json-contract.md",
           "console/test/e2e/graph-window.spec.ts"
         ]
@@ -507,8 +523,13 @@
     },
     {
       "task": "AL4",
-      "needs": "AL1",
-      "reason": "it measures the bounded listing"
+      "needs": "AL1a",
+      "reason": "it measures the bounded live set"
+    },
+    {
+      "task": "AL4",
+      "needs": "AL1b",
+      "reason": "it measures the bounded sweep"
     },
     {
       "task": "AL4",
@@ -588,7 +609,7 @@
     {
       "task": "I-WINDOW",
       "needs": "C-WINDOW",
-      "reason": "it regenerates the fixture"
+      "reason": "the schema both sides validate against"
     },
     {
       "task": "I-WINDOW",
@@ -657,13 +678,23 @@
     },
     {
       "task": "AL2",
-      "needs": "AL1",
+      "needs": "AL1a",
       "reason": "it calls ActiveSince"
     },
     {
       "task": "GW2b",
       "needs": "AL3",
       "reason": "one file: cli-reference.md, which both regenerate"
+    },
+    {
+      "task": "AL1b",
+      "needs": "AL1a",
+      "reason": "it calls ActiveSince"
+    },
+    {
+      "task": "HM3",
+      "needs": "HM1",
+      "reason": "HM1 drops the live-halt assertions HM3's removal would break"
     }
   ],
   "decoupling": [

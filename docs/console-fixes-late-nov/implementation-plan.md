@@ -46,11 +46,12 @@ The answers that shape the plan most:
 | The licence key never crosses the renderer's IPC | ED2a (`ipc.test.ts`: `licence.save` absent) |
 | The licence dialog answers after a lapse | ED2a (`ipc.test.ts`) |
 | The halt is hidden and refused in the reduced mode | HM1, RH |
+| Whether the halt answers during a licence lapse | open: O5, an owner decision |
 
 ## Slices
 
 1. **coordinator-floor**: useful alone, and the cheapest. CF1a and CF1b fix the tab. CF2 turns on `--no-merges` for the graph, audits the other floors and adds the release line.
-2. **active-listing**: useful alone. AL1–AL4.
+2. **active-listing**: useful alone. AL1a, AL1b, AL2, AL3, AL4.
 3. **halt-menu**: C-HALT and HM1 ship the menu, HM3 clears Live's control, RH adds the allow-list rows, HM2 the dialog, and I-HALT the working halt.
 4. **graph-window**: GW1a and GW1b (plus GW1c if needed) cut the read's cost on their own. C-WINDOW, GW2a, GW2b, GW3, RW and I-WINDOW bring the window.
 5. **edit-dialogs**: ED1 alone improves the settings dialog. ED2a, ED2b and ED3 retire the last inline boxes.
@@ -78,6 +79,7 @@ The answers that shape the plan most:
 - Depends on: none.
 - Commit: `console: the Coordinator's refusal names both versions and the fix (D3538)`
 - Reviewer tier: standard.
+- Owner-run: re-record the coordinator floor golden: `cd console && npx playwright test test/e2e/coordinator.spec.ts --update-snapshots`.
 
 #### CF2: the floor audit, the release line and the graph's --no-merges
 - Acceptance:
@@ -87,7 +89,7 @@ The answers that shape the plan most:
   - `PLAN_STATUS_NO_MERGES_CLI_FLOOR` is set to `0.28.0` (F8), the one floor this spec needs. The rest of the audit's lines (the stream, whoami, recipes, image catalogue and runs-older floors, if the table finds them shipped) are listed in the pull request. Each becomes its own follow-up task: setting one turns on a feature path with its own tests (D3539).
 - Files: `console/src/shared/version.ts`, `console/test/unit/version.test.ts`, `console/scripts/floors-release.mjs` (new), `console/scripts/floors-table.json` (new), `scripts/release.sh`.
 - Tests: `version.test.ts` (the `NO_MERGES` row moves from the unreleased set to the set floors), a `floors-release` case in `version.test.ts` that runs the script over a fixture tree and expects one line for a null floor whose registration is present.
-- Command: `cd console && npx vitest run test/unit/version.test.ts && node scripts/floors-release.mjs --check && cd .. && bash -n scripts/release.sh`
+- Command: `cd console && npx vitest run test/unit/version.test.ts && node scripts/floors-release.mjs --check && cd .. && bash -n scripts/release.sh` (`--check` exits non-zero only when a row the table marks `required`, here `NO_MERGES`, is null; it prints the other rows' lines and exits zero)
 - Red step: the script lists `PLAN_STATUS_NO_MERGES_CLI_FLOOR` while it is `null`.
 - Depends on: CF1a (one file each: `version.ts`, `version.test.ts`).
 - Commit: `console: --no-merges turns on; the release cut names any shipped floor still null (D3539)`
@@ -95,15 +97,25 @@ The answers that shape the plan most:
 
 ### active-listing
 
-#### AL1: active listings bounded by run lifetime
-- Acceptance: `backend.ActiveSince(ctx, be, name, now)` returns `now − max(be.LongestTaskTimeout, MaxRunTime) − MintSkewMargin(name) − 1h`. `liveRuns` (`internal/cli/runs_live.go`) and `Sweeper.Sweep` (`internal/budget/sweep.go`) pass it as `Since` whenever they list for live executions with no tighter bound. A failed `LongestTaskTimeout` read falls back to `MaxRunTime` with a warning, never to an unbounded list. The task re-reads every use of the sweep's `execs` before bounding it (U4) (D3540 amended, F26).
-- Files: `internal/backend/backend.go`, `internal/cli/runs_live.go`, `internal/budget/sweep.go`, `internal/cli/runs_live_test.go`, `internal/budget/sweep_test.go`.
+#### AL1a: the run-lifetime bound, and the live set within it
+- Acceptance: `backend.ActiveSince(ctx, be, name, now)` returns `now − max(be.LongestTaskTimeout, MaxRunTime) − MintSkewMargin(name) − 1h`. A failed `LongestTaskTimeout` read falls back to `MaxRunTime` with a warning, never to an unbounded list. `liveRuns` (`internal/cli/runs_live.go`) passes it as `Since` whenever it lists `ActiveOnly` with no tighter bound (D3540 amended, F26).
+- Files: `internal/backend/backend.go`, `internal/backend/backend_test.go`, `internal/cli/runs_live.go`, `internal/cli/runs_live_test.go`.
 - Interfaces: produces `backend.ActiveSince`.
-- Tests: `TestLiveSetListsWithinRunLifetime`, `TestSweepListsWithinRunLifetime`, `TestActiveSinceHonoursLongestTaskTimeout` (a 48 h task timeout keeps a 30 h-old live run).
-- Command: `go test ./internal/backend/ ./internal/cli/ -run 'TestActiveSince|TestLiveSet' -count=1 && go test ./internal/budget/ -run TestSweep -count=1`
-- Red step: with a terminal execution 30 days old in the fake, the listing still pages to it.
+- Tests: `TestActiveSinceHonoursLongestTaskTimeout` (a 48 h task timeout keeps a 30 h-old live run), `TestActiveSinceFallsBackToMaxRunTime`, `TestLiveSetListsWithinRunLifetime`.
+- Command: `go test ./internal/backend/ -run TestActiveSince -count=1 && go test ./internal/cli/ -run TestLiveSet -count=1`
+- Red step: with a terminal execution 30 days old in the fake, `runs ls --state running` still pages to it.
 - Depends on: none.
-- Commit: `runs ls, sweep: an active listing reads no further back than the longest run (D3540)`
+- Commit: `runs ls --state: the live set reads no further back than the longest run (D3540)`
+- Reviewer tier: standard.
+
+#### AL1b: the sweep within the bound
+- Acceptance: `budget.Sweeper` gains a `Since` field, which `internal/cli/history.go` sets from `backend.ActiveSince` (the sweeper's `Execs` interface has only `List`, so the bound is computed where the backend is built). `Sweeper.Sweep` passes it to its listing. The task re-reads every use of the sweep's `execs` before bounding it (U4) (D3540 amended, F26).
+- Files: `internal/budget/sweep.go`, `internal/budget/sweep_test.go`, `internal/cli/history.go`.
+- Tests: `TestSweepListsWithinRunLifetime`, `TestHistorySetsTheSweepBound`.
+- Command: `go test ./internal/budget/ -run TestSweep -count=1 && go test ./internal/cli/ -run TestHistorySetsTheSweepBound -count=1`
+- Red step: the sweep pages to a 30-day-old terminal execution.
+- Depends on: AL1a (it calls `ActiveSince`).
+- Commit: `history: the sweep reads no further back than the longest run (D3540)`
 - Reviewer tier: standard.
 
 #### AL2: a stale active index entry no longer widens the window
@@ -112,16 +124,16 @@ The answers that shape the plan most:
 - Tests: `TestStaleActiveEntryKeepsTheListingFloor`, `TestStaleActiveEntryIsNotAnInfraError`.
 - Command: `go test ./internal/cli/ -run 'TestStaleActiveEntry' -count=1`
 - Red step: a 30-day-old active entry makes the listing page back 30 days.
-- Depends on: AL1 (it calls `backend.ActiveSince`; one helper, not two copies of the formula).
+- Depends on: AL1a (it calls `backend.ActiveSince`; one helper, not two copies of the formula).
 - Commit: `runs ls: one stale active entry no longer pulls the listing back (D3540)`
 - Reviewer tier: standard.
 
 #### AL3: the polling floor
-- Acceptance: `watch --interval` and the hidden `runs ls --watch --interval` both fail at once for a value above 0 and below 5 s, with one line naming the 5 s floor. 0 stays the unset sentinel that means the defaults, which are unchanged. `website/content/cli-reference.md` is regenerated (D3541, F28).
+- Acceptance: `watch --interval` fails at once for a value above 0 and below 5 s (0 stays its unset sentinel, meaning the defaults). The hidden `runs ls --watch --interval` (default 10 s, which already refuses 0 and below) fails below 5 s. Each refusal is one line naming the 5 s floor, and the defaults are unchanged. `website/content/cli-reference.md` is regenerated (D3541, F28).
 - Files: `internal/cli/watch.go`, `internal/cli/runs.go`, `internal/cli/watch_test.go`, `website/content/cli-reference.md`.
 - Tests: `TestWatchIntervalFloor` (both commands), `go test ./ee/clidoc/`.
-- Command: `go test ./internal/cli/ -run 'TestWatchIntervalFloor|Docs' -count=1 && go test ./ee/clidoc/ -count=1`
-- Red step: `--interval 1s` is accepted. A second case pins that `--interval 0` still means the default.
+- Command: `go test ./internal/cli/ -run 'TestWatchIntervalFloor|Docs' -count=1 && go test ./ee/clidoc/ -count=1 && cd website && npm run check`
+- Red step: `--interval 1s` is accepted by both. A second case pins that `watch --interval 0` still means the default.
 - Depends on: AL2 (one file, `runs.go`).
 - Commit: `watch, runs ls --watch: --interval below 5s is refused (D3541)`
 - Reviewer tier: standard.
@@ -132,7 +144,7 @@ The answers that shape the plan most:
 - Tests: `TestActiveListingCallBudget`, `TestSweepCallBudget`, `spawn-cloud.test.ts`.
 - Command: `go test ./internal/cli/ -run TestActiveListingCallBudget -count=1 && go test ./internal/budget/ -run TestSweepCallBudget -count=1 && cd console && npx vitest run test/unit/spawn-cloud.test.ts`
 - Red step: a table row with the bound replaced by zero (the unbounded path) shows the N = 10,000 count above the N = 100 count. That row proves the test can fail, and it stays as the control.
-- Depends on: AL1, AL2 (it measures their behaviour).
+- Depends on: AL1a, AL1b, AL2 (it measures their behaviour).
 - Commit: `test: active listings cost the same at any history size (D3543, D3546)`
 - Reviewer tier: standard.
 
@@ -157,14 +169,14 @@ The answers that shape the plan most:
 
 #### RH: the halt's allow-list rows
 - Acceptance:
-  - `fleet.halt` joins `CONSOLE_OPERATIONS`, handled in `console/src/main/index.ts` by `createHaltFleet(deps)`, imported from `console/src/main/halt-entry.ts` (new), which re-exports the stub's factory. `index.ts` passes the real deps, so the integration changes only `halt-entry.ts`.
+  - `fleet.halt` joins `CONSOLE_OPERATIONS`, handled in `console/src/main/index.ts` by `createHaltFleet(deps)`, imported from `console/src/main/halt-entry.ts` (new), which re-exports the stub's factory. `index.ts` passes the deps it has; I-HALT adds the confirm window's halt phase once HM2 has built it.
   - The spawn table gains the kill argv.
   - `NEVER_REACHABLE`'s `budget kill` row gets `except: ['fleet.halt']`, and new flag rows keep `--repo` and `--workspace` unreachable. `budget resume` is untouched.
   - `fleet.halt` is added to `REDUCED_VIEW_OPERATIONS.kill`.
   - The preload carries the member, and the §5.1 table gets its row.
 
-  These are seven files, all one allow-list change. Splitting it would leave an operation half granted (D3530, F32).
-- Files: `console/src/main/ipc.ts`, `console/src/main/spawn.ts`, `console/src/main/index.ts`, `console/src/main/halt-entry.ts` (new), `console/src/preload/index.ts`, `console/test/unit/ipc.test.ts`, `docs/desktop-console/spec.md`.
+  These are eight files, all one allow-list change. Splitting it would leave an operation half granted (D3530, F32).
+- Files: `console/src/main/ipc.ts`, `console/src/main/spawn.ts`, `console/src/main/index.ts`, `console/src/main/halt-entry.ts` (new), `console/src/preload/index.ts`, `console/src/source/source.ts` (`fleet.halt` joins the main-only operations `CliBackedHandlers` omits), `console/test/unit/ipc.test.ts`, `docs/desktop-console/spec.md`.
 - Tests: `ipc.test.ts` ("fleet.halt is the only kill in reach", "budget kill --repo and --workspace are never reachable", "budget resume is never reachable" unchanged, "fleet.halt is a reduced-mode kill"), `go test ./internal/cli/ -run Docs`.
 - Command: `cd console && npm run typecheck && npx vitest run test/unit/ipc.test.ts test/unit/spawn.test.ts && cd .. && go test ./internal/cli/ -run Docs -count=1`
 - Red step: the new `ipc.test.ts` case fails because `fleet.halt` is not in `CONSOLE_OPERATIONS`.
@@ -176,7 +188,7 @@ The answers that shape the plan most:
 - Acceptance:
   - The header's right end has a "More" button (burger glyph, `aria-haspopup="menu"`, `aria-expanded`), built on the switcher's disclosure: Escape and an outside click close it.
   - "Halt fleet" is its only item, drawn in the danger colour, gated by `roles.can('manage-project')`, and hidden in the reduced mode (`hidesView`).
-  - The old `button.console-halt` is gone, together with its rules.
+  - The old `button.console-halt` is gone, together with its rules. The `live-halt` assertions in `entry-wiring.test.ts` and `gating.spec.ts` and the line about it in `docs/console-styling/spec.md` go here too, so HM3 touches none of HM1's files.
   - Choosing the item calls `bridge.haltFleet()` and shows the outcome in one line. After `halted` that line is "Halted. Resume with fugaro budget resume --all" (D3544).
   - `test/e2e/gating.spec.ts` follows the moved control in this task, so `main` never carries a red e2e.
 - Files: `console/src/renderer/entry.ts`, `console/src/renderer/theme/base.css`, `console/test/unit/entry-wiring.test.ts`, `console/test/e2e/gating.spec.ts`, `docs/console-styling/spec.md`.
@@ -187,6 +199,7 @@ The answers that shape the plan most:
 - Depends on: C-HALT (the member).
 - Commit: `console: Halt fleet moves into the header's More menu (D3544)`
 - Reviewer tier: standard.
+- Owner-run: the header changes in every screenshot spec: `cd console && npx playwright test --update-snapshots`.
 
 
 #### HM3: Live loses its halt control
@@ -195,7 +208,7 @@ The answers that shape the plan most:
 - Tests: `live.test.ts` ("Live draws no halt control"). `gating.spec.ts` is HM1's.
 - Command: `cd console && npm run typecheck && npx vitest run test/unit/live.test.ts`
 - Red step: `live.test.ts` finds `live-halt`.
-- Depends on: ED1 (one file, `screens.css`).
+- Depends on: ED1 (one file, `screens.css`); HM1 (it drops the `live-halt` assertions HM3's removal would break).
 - Commit: `console: Live draws no halt control (D3548)`
 - Reviewer tier: standard.
 #### HM2: the halt dialog
@@ -217,7 +230,7 @@ The answers that shape the plan most:
 
 #### I-HALT: the halt wired in
 - Acceptance: `halt-entry.ts` re-exports `halt.ts`'s `createHaltFleet` in place of the stub's. `halt.ts` imports its argv from `console/src/shared/halt.ts`. `halt-stub.ts` is deleted. An end-to-end test drives More, then Halt fleet, then Halt, and sees exactly one kill spawn, and none after Cancel.
-- Files: `console/src/main/halt-entry.ts`, `console/src/main/halt.ts`, `console/src/main/halt-stub.ts` (deleted), `console/test/e2e/halt.spec.ts` (new).
+- Files: `console/src/main/halt-entry.ts`, `console/src/main/halt.ts`, `console/src/main/index.ts` (passes the confirm window's halt phase into the deps), `console/src/main/halt-stub.ts` (deleted), `console/test/e2e/halt.spec.ts` (new).
 - Tests: `halt.spec.ts`.
 - Command: `cd console && npm run typecheck && npx playwright test test/e2e/halt.spec.ts`
 - Red step: with the stub in place, the e2e sees no kill spawn.
@@ -228,10 +241,10 @@ The answers that shape the plan most:
 ### graph-window
 
 #### GW1a: a per-plan index query
-- Acceptance: `runindex.Filter` gains `PlanPrefix`. `firestoreReader.List` serves it as one range query on `plan_task` from `"<plan>/"` (inclusive) to `"<plan>0"` (exclusive: `0` is the character after `/`), together with the slug. A refusal for a missing index comes back as the typed `runindex.ErrIndexMissing`. `gcpfake`'s Firestore honours the range and can simulate the missing index (D3535).
+- Acceptance: `runindex.Filter` gains `PlanPrefix`. `firestoreReader.List` serves it as one range query on `plan_task` from `"<plan>/"` (inclusive) to `"<plan>0"` (exclusive: `0` is the character after `/`), together with the slug, and keeps only entries whose plan part (everything before the last `/` of `plan_task`) equals the plan id exactly. Plan ids nest (`plan.IDFromPath` gives `secrets-brokering/image-secrets`), so `secrets-brokering/` alone would also match a nested plan's tasks. A refusal for a missing index comes back as the typed `runindex.ErrIndexMissing`. `gcpfake`'s Firestore honours the range and can simulate the missing index (D3535).
 - Files: `internal/runindex/contract.go`, `internal/runindex/firestore.go`, `internal/runindex/firestore_test.go`, `internal/gcpfake/firestore.go`.
 - Interfaces: produces `Filter.PlanPrefix` and `ErrIndexMissing`.
-- Tests: `TestListByPlanPrefix`, `TestPlanPrefixExcludesSiblingPlan` (`plan-a/` never matches `plan-ab/`), `TestPlanPrefixMissingIndexIsTyped`.
+- Tests: `TestListByPlanPrefix`, `TestPlanPrefixExcludesSiblingPlan` (`plan-a/` never matches `plan-ab/`), `TestPlanPrefixExcludesNestedPlan` (`a/` never returns `a/b`'s tasks), `TestPlanPrefixMissingIndexIsTyped`.
 - Command: `go test ./internal/runindex/ ./internal/gcpfake/ -run 'PlanPrefix' -count=1`
 - Red step: `TestListByPlanPrefix` does not compile without the field.
 - Depends on: none.
@@ -240,7 +253,7 @@ The answers that shape the plan most:
 
 #### GW1c: the per-plan composite index (only if needed)
 - Acceptance: launched only if GW1a finds that the existing `slug_plan_task_updated_at` index cannot serve the range (U1). The index joins `runindex.Indexes`, `docs/console-fixes/contract-index.md` and the Firebase module, and `fugaro update` applies it. The golden plans are regenerated. An installation at the previous version converges with a run in flight.
-- Files: `internal/runindex/contract.go`, `docs/console-fixes/contract-index.md`, the Firebase module's index file under `deploy/terraform/gcp/modules/`, the golden plans `TestFirebaseModulePlansRunIndexes` reads, `internal/cli/update_in_flight_test.go`.
+- Files: `internal/runindex/contract.go`, `docs/console-fixes/contract-index.md`, the Firebase module's index file under `deploy/terraform/gcp/modules/`, the golden plans under `internal/infra/tf/testdata/golden/`, `internal/cli/update_in_flight_test.go`.
 - Tests: `TestFirebaseModulePlansRunIndexes` (terraform tag), `TestUpdateLeavesARunInFlightRunning`.
 - Command: `go test -tags terraform ./internal/infra/ -run TestFirebaseModulePlansRunIndexes -count=1 && go test ./internal/cli/ -run 'TestUpdateLeavesARunInFlightRunning|Docs' -count=1 && terraform fmt -check -recursive deploy/terraform`
 - Red step: `TestFirebaseModulePlansRunIndexes` fails on the new `Indexes` entry with no matching resource.
@@ -261,17 +274,18 @@ The answers that shape the plan most:
 #### C-WINDOW: the window contract
 - Acceptance: `docs/console-fixes-late-nov/contract-window.md` fixes the `plan status --window --json` document and the `--expand` read.
   - **The document:** per plan, `plan`, `nodes` (open ones, each with `id`, `state` mapped per A3, `title`), `edges` between them, `done_count`, `more` (one per cut point: `{after, count}`) and, for an expand, `next_page`.
-  - **The argv grammar:** `--window`, or `--expand <plan>` / `--expand <plan>/<node>` with an optional `--page <token>`. A plan word matches the plan-id shape, a node word matches the plan-task half, and a token matches `^[A-Za-z0-9_=]{1,256}$`, so neither can start with `-` or hold `/`.
-  - **The preload argument:** `planStatus({window: true} | {expand: string, page?: string})`.
+  - **The argv grammar:** `--window`, or `--expand <plan>` with an optional `--node <node>` and an optional `--page <token>`. A plan word is a plan id as `plan.IDFromPath` gives it: one or more `[a-z0-9][a-z0-9-]*` segments joined by `/`, with no `..` and no leading `-`. Plan ids nest, so the plan and node are separate words rather than one `<plan>/<node>`. A node word matches the plan-task half (no `/`). A token matches `^[A-Za-z0-9_=]{1,256}$`.
+  - **The preload argument:** `planStatus({window: true} | {expand: string, node?: string, page?: string})`.
+  - **The schema:** `schemas/plan-window.schema.json`, which both sides validate against.
 
   `console/src/shared/planwindow.ts` holds the TypeScript types and decoder. The stub `console/test/fixtures/plan-window.json` is a hand-written document of that shape (D3533, D3534, D3545).
-- Files: `docs/console-fixes-late-nov/contract-window.md` (new), `console/src/shared/planwindow.ts` (new), `console/test/unit/planwindow.test.ts` (new), `console/test/fixtures/plan-window.json` (new).
-- Tests: a decode round-trip in `planwindow.test.ts` over the fixture.
+- Files: `docs/console-fixes-late-nov/contract-window.md` (new), `schemas/plan-window.schema.json` (new), `console/src/shared/planwindow.ts` (new), `console/test/unit/planwindow.test.ts` (new), `console/test/fixtures/plan-window.json` (new).
+- Tests: a decode round-trip in `planwindow.test.ts` over the fixture, which also validates the fixture against the schema.
 - Command: `cd console && npm run typecheck && npx vitest run test/unit/planwindow.test.ts`
 - Red step: the decode test does not compile before the types exist.
 - Depends on: none.
 - Commit: `plan: the window contract: shape, argv and a fixture (D3533, D3534, D3545)`
-- Reviewer tier: opus, launched at the rigor of its strictest consumer (RW's allow-list change).
+- Reviewer tier: opus, launched at the rigor of its strictest consumer (RW's allow-list change), with an independent review (`fugaro review --pr N`) before GW3 or RW starts: it fixes a wire format and an allow-list grammar.
 
 #### GW2a: the window computed
 - Acceptance: `internal/plan/window.go` declares the document's Go types with the field names C-WINDOW states above. `plan.Window(state, depth=3)` returns, per plan, every open node, its downstream nodes up to three hops, one `more` per cut point with the hidden count, and `done_count`. `plan.Expand(state, plan, node, page, size)` pages one plan's done or cut nodes in stable order. Both are pure functions with no I/O.
@@ -286,12 +300,13 @@ The answers that shape the plan most:
 #### GW2b: plan status --window and --expand
 - Acceptance:
   - `plan status --window --json` prints the window document. Its PR queries and gh merge lookups cover only the tasks in the window, so a done task's PR is never read.
-  - `--expand` pages one plan. Its plan word is looked up among the plans the read discovered, and an unknown one is refused in one line. It is never joined into a path.
+  - `--expand <plan> [--node <node>] [--page <token>]` pages one plan. Its plan word is looked up among the plans the read discovered, and an unknown one is refused in one line. It is never joined into a path.
   - Without `--window`, the output is byte-identical to today's for the same fixture.
   - `website/content/cli-reference.md` is regenerated.
+  - A Go test validates the real `--window` and `--expand` output against `schemas/plan-window.schema.json`.
 - Files: `internal/cli/plan_status.go`, `internal/cli/plan_status_window_test.go` (new), `website/content/cli-reference.md`.
 - Tests: `TestPlanStatusWindow`, `TestPlanStatusWindowQueries`, `TestPlanStatusExpandPages`, `TestPlanStatusExpandUnknownPlanRefused`, `TestPlanStatusWithoutWindowUnchanged`, `go test ./ee/clidoc/`.
-- Command: `go test ./internal/cli/ -run 'TestPlanStatus|Docs' -count=1 && go test ./ee/clidoc/ -count=1`
+- Command: `go test ./internal/cli/ -run 'TestPlanStatus|Docs' -count=1 && go test ./ee/clidoc/ -count=1 && cd website && npm run check`
 - Red step: `--window` is an unknown flag.
 - Depends on: GW1b (one file, and the per-plan read it windows); GW2a (it calls `Window` and `Expand`); AL3 (one file, `cli-reference.md`, which both regenerate).
 - Commit: `plan status: --window and --expand (D3534)`
@@ -309,9 +324,9 @@ The answers that shape the plan most:
 - Reviewer tier: standard.
 
 #### RW: the window's allow-list rows
-- Acceptance: the spawn table and `plan.status`'s operation accept exactly C-WINDOW's grammar (`--window`, `--expand <plan>[/<node>]`, `--page <token>`), with each word checked against its pattern before any spawn. The preload carries the argument shape, and the §5.1 table gets its rows (D3534).
-- Files: `console/src/main/spawn.ts`, `console/src/main/ipc.ts`, `console/src/preload/index.ts`, `console/test/unit/spawn.test.ts`, `docs/desktop-console/spec.md`.
-- Tests: `spawn.test.ts` ("--expand refuses a word outside the plan-id shape", "--page refuses a leading dash"), `go test ./internal/cli/ -run Docs`.
+- Acceptance: the spawn table and `plan.status`'s operation accept exactly C-WINDOW's grammar (`--window`, `--expand <plan>`, `--node <node>`, `--page <token>`), with each word checked against its pattern before any spawn. The `plan.status` cache key in `console/src/source/cli.ts` covers `window`, `expand`, `node` and `page`, so a page expansion is never answered from the window's cache entry. The preload carries the argument shape, and the §5.1 table gets its rows (D3534).
+- Files: `console/src/main/spawn.ts`, `console/src/main/ipc.ts`, `console/src/preload/index.ts`, `console/src/source/cli.ts`, `console/test/unit/spawn.test.ts`, `docs/desktop-console/spec.md`.
+- Tests: `spawn.test.ts` ("--expand accepts a nested plan id and refuses `..`", "--page refuses a leading dash"), a `cli.ts` cache case ("an expand page is not served the window's entry"), `go test ./internal/cli/ -run Docs`.
 - Command: `cd console && npm run typecheck && npx vitest run test/unit/spawn.test.ts test/unit/ipc.test.ts && cd .. && go test ./internal/cli/ -run Docs -count=1`
 - Red step: `--window` is refused by the spawn table.
 - Depends on: C-WINDOW (the argv; the edge to GW2b is broken); RH (one file each: `spawn.ts`, `ipc.ts`, the preload, the spec).
@@ -319,16 +334,18 @@ The answers that shape the plan most:
 - Reviewer tier: opus, with an independent review (an allow-list change).
 
 #### I-WINDOW: the window wired in
-- Acceptance: `canvasRead` and `decorateMerges` (both in `console/src/renderer/entry.ts`) send `{window: true}` when `PLAN_STATUS_WINDOW_CLI_FLOOR` is met, and `{all: true}` otherwise. Under the window, `decorateMerges` asks for the window with merges, never the full document. The floor is `null` until the release that ships `--window`, which CF2's release line names. The hand-written fixture is replaced by one generated from `plan status --window` over a test plan, so the renderer's tests follow the real shape. `console/docs/json-contract.md` describes the document. An end-to-end test runs a fixture of 1,000 tasks with 10 open and checks the console draws only the window.
-- Files: `console/src/renderer/entry.ts`, `console/src/shared/version.ts`, `console/test/fixtures/plan-window.json`, `console/docs/json-contract.md`, `console/test/e2e/graph-window.spec.ts` (new).
+- Acceptance: `canvasRead` and `decorateMerges` (both in `console/src/renderer/entry.ts`) send `{window: true}` when `PLAN_STATUS_WINDOW_CLI_FLOOR` is met, and `{all: true}` otherwise. Under the window, `decorateMerges` asks for the window with merges, never the full document. The floor is `null` until the release that ships `--window`, which CF2's release line names. The graph's expand reads (the "N done" and "+N more" clicks GW3 draws) are wired in `entry.ts` to the bridge's expand shape. The `--window` floor refusal sits in `cli.ts`'s `plan.status` handler beside the `--no-merges` one. The fixture stays hand-written: GW2b's Go test and C-WINDOW's console test validate the real output and the fixture against one schema, so no Go file writes into `console/`. `console/docs/json-contract.md` describes the document. An end-to-end test runs a fixture of 1,000 tasks with 10 open, checks the console draws only the window, and expands one "N done" page.
+- Files: `console/src/renderer/entry.ts`, `console/src/shared/version.ts`, `console/src/source/cli.ts`, `console/docs/json-contract.md`, `console/test/e2e/graph-window.spec.ts` (new).
 - Tests: `graph-window.spec.ts`, `version.test.ts` (run, not changed), `go test ./internal/cli/ -run Docs`.
 - Command: `cd console && npm run typecheck && npx vitest run test/unit/version.test.ts && npx playwright test test/e2e/graph-window.spec.ts && cd .. && go test ./internal/cli/ -run Docs -count=1`
 - Red step: the console still sends `--all`.
 - Depends on: C-WINDOW, GW2b, GW3, RW; CF2 (one file, `version.ts`).
-- Commit: `console: the graph reads the window; the fixture is the real shape`
+- Commit: `console: the graph reads the window and expands it in pages`
 - Reviewer tier: standard.
 
 ### edit-dialogs
+
+**Re-plan before launch (O4).** Round-3 review found that ED2a, ED2b and ED3 miss files: `console/src/source/source.ts` (`CliBackedHandlers`), `console/test/unit/licence-state.test.ts` (it pins `licence.save`), a licence subject kind in `console/src/renderer/confirm.ts`, `console/docs/json-contract.md`'s `licence.save` entry, the licence bridge in `console/src/renderer/entry.ts` and `entry-wiring.test.ts`, and for ED3 the add flows through `main/modelsadd.ts` and `main/imageadd.ts`. With them each task passes five files, and ED2b would share `entry.ts` with I-WINDOW. ED1 is unaffected and launchable. ED2a, ED2b and ED3 are re-sliced in a documents pull request before any of them is launched.
 
 #### ED1: the dialog layout
 - Acceptance: the confirm window's entry phase lays its fields out as a two-column grid:
@@ -387,13 +404,13 @@ The answers that shape the plan most:
 
 | Level | Tasks |
 | --- | --- |
-| 0 | C-HALT, C-WINDOW, GW1a, GW2a, ED1, CF1a, CF1b, AL1 |
-| 1 | RH, HM1, HM2, HM3, GW1b, GW1c (if needed), GW3, CF2, AL2 |
-| 2 | RW, I-HALT, AL3, AL4 |
-| 3 | GW2b, ED2a |
-| 4 | I-WINDOW, ED2b, ED3 |
+| 0 | C-HALT, C-WINDOW, GW1a, GW2a, ED1, CF1a, CF1b, AL1a |
+| 1 | RH, HM1, HM2, GW1b, GW1c (if needed), GW3, CF2, AL1b, AL2 |
+| 2 | RW, I-HALT, HM3, AL3, AL4 |
+| 3 | GW2b, ED2a (re-plan first, O4) |
+| 4 | I-WINDOW, ED2b, ED3 (re-plan first, O4) |
 
-**Critical path:** five levels. Two chains are that long: C-HALT → RH → RW → ED2a → ED3 (allow-list files), and AL1 → AL2 → AL3 → GW2b → I-WINDOW (`runs.go`, then the generated CLI reference).
+**Critical path:** five levels. Two chains are that long: C-HALT → RH → RW → ED2a → ED3 (allow-list files), and AL1a → AL2 → AL3 → GW2b → I-WINDOW (`runs.go`, then the generated CLI reference).
 
 ### Edges broken and kept
 
@@ -408,13 +425,14 @@ Kept:
 
 - GW1b and GW1c need GW1a: behaviour (the real query), plus one file for GW1c.
 - GW2b needs GW1b and GW2a: one file plus behaviour (it windows the per-plan read with the real `Window`).
-- AL2 needs AL1: it calls `ActiveSince` rather than copying the formula.
-- AL4 needs AL1 and AL2: behaviour (it measures them).
+- AL1b and AL2 need AL1a: they call `ActiveSince` rather than copying the formula.
+- AL4 needs AL1a, AL1b and AL2: behaviour (it measures them).
+- HM3 needs HM1: HM1 drops the `live-halt` assertions that HM3's removal would break.
 - ED2a needs ED1: behaviour (the field engine). ED2b needs ED2a: the one operation it calls. A contract would be nearly the task.
 - The rest share one file each, as the table shows: CF2 needs CF1a, AL3 needs AL2, GW2b needs AL3, HM2 and HM3 need ED1, RW needs RH, ED2a needs HM2, RW and RH, ED3 needs ED2a, and I-WINDOW needs CF2. A one-file edge could be broken only by splitting the file, which these tasks do not warrant.
 - Providers (HM2, GW2a) do not wait on their contracts. They build to the shape this plan states, and the integration task proves it.
 
-**Gain** (as `fugaro plan graph` reports it): 4 edges broken, 19 kept, 6 tasks added (two contracts, two integrations, two anticipated change requests). The longest path goes from 7 tasks (weight 11) to 5 tasks (weight 8). The read names AL1 → AL2 → AL3 → GW2b → I-WINDOW as the critical path and AL1 as the bottleneck.
+**Gain** (as `fugaro plan graph` reports it): 4 edges broken, 22 kept, 6 tasks added (two contracts, two integrations, two anticipated change requests). The longest path goes from 7 tasks (weight 11) to 5 tasks (weight 8). The read names AL1a → AL2 → AL3 → GW2b → I-WINDOW as the critical path and AL1a as the bottleneck.
 
 ### Shared files
 
@@ -424,12 +442,14 @@ Kept:
 | `console/test/unit/version.test.ts` | CF1a (0), CF2 (1) |
 | `console/test/unit/entry-wiring.test.ts` | CF1a (0), HM1 (1) |
 | `console/test/unit/bound-source.test.ts` | CF1b (0) |
+| `console/src/source/source.ts` | CF1b (0), RH (1) |
+| `console/src/source/cli.ts` | CF1b (0), RW (2), I-WINDOW (4) |
 | `console/src/renderer/entry.ts` | HM1 (1), I-WINDOW (4) |
 | `console/test/e2e/gating.spec.ts` | HM1 (1) |
-| `console/src/renderer/theme/screens.css` | ED1 (0), HM3 (1) |
+| `console/src/renderer/theme/screens.css` | ED1 (0), HM3 (2) |
 | `console/src/main/spawn.ts` | RH (1), RW (2) |
 | `console/src/main/ipc.ts` | RH (1), RW (2), ED2a (3), ED3 (4) |
-| `console/src/main/index.ts` | RH (1), ED2a (3) |
+| `console/src/main/index.ts` | RH (1), I-HALT (2), ED2a (3) |
 | `console/src/preload/index.ts` | RH (1), RW (2), ED2a (3) |
 | `docs/desktop-console/spec.md` | RH (1), RW (2), ED2a (3), ED3 (4) |
 | `console/test/unit/ipc.test.ts` | RH (1), ED2a (3) (run, not written, by RW) |
@@ -439,10 +459,11 @@ Kept:
 | `console/src/main/halt.ts` | HM2 (1), I-HALT (2) |
 | `console/src/main/halt-entry.ts` | RH (1), I-HALT (2) |
 | `console/src/main/halt-stub.ts` | C-HALT (0), I-HALT (2, deletes) |
-| `console/test/fixtures/plan-window.json` | C-WINDOW (0), I-WINDOW (4, regenerates) |
+| `console/test/fixtures/plan-window.json` | C-WINDOW (0) |
 | `internal/runindex/contract.go` | GW1a (0), GW1c (1) |
 | `internal/cli/plan_status.go` | GW1b (1), GW2b (3) |
 | `internal/cli/runs.go` | AL2 (1), AL3 (2) |
+| `internal/cli/history.go` | AL1b (1) |
 | `website/content/cli-reference.md` | AL3 (2), GW2b (3) |
 No level holds two writers of one file, counting every task's Files list. A contract's files are written only by the contract, its integration task and its change requests.
 
@@ -476,4 +497,4 @@ Checks 972–979 are reserved.
 - A typed confirmation for the halt (F5, D3531).
 - Windowing the plain `plan status --json` (the D3534 amendment).
 - A Claude Design pass as a task (O1).
-- Splitting RH: its seven files are one allow-list grant, and half of it would leave an operation the handler map refuses.
+- Splitting RH: its eight files are one allow-list grant, and half of it would leave an operation the handler map refuses.
