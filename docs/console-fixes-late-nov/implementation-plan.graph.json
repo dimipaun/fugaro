@@ -1,0 +1,605 @@
+{
+  "schema_version": 3,
+  "plan": "docs/console-fixes-late-nov/implementation-plan.md",
+  "stream": "console",
+  "nodes": [
+    {
+      "id": "CF1",
+      "title": "the Coordinator floor and its message",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/shared/version.ts",
+          "console/src/renderer/screens/coordinator.ts",
+          "console/src/source/source.ts",
+          "console/test/unit/version.test.ts",
+          "console/test/unit/coordinator.test.ts",
+          "console/test/unit/entry-wiring.test.ts",
+          "console/test/unit/bound-source.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "CF2",
+      "title": "every shipped null floor set, and the release guard",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/shared/version.ts",
+          "console/test/unit/version.test.ts",
+          "scripts/release.sh",
+          "scripts/release_test.go"
+        ]
+      }
+    },
+    {
+      "id": "AL1",
+      "title": "active listings bounded by MaxRunTime",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/backend.go",
+          "internal/cli/runs_live.go",
+          "internal/budget/sweep.go",
+          "internal/cli/runs_live_test.go",
+          "internal/budget/sweep_test.go"
+        ]
+      }
+    },
+    {
+      "id": "AL2",
+      "title": "a stale active index entry no longer widens the window",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/runs.go",
+          "internal/cli/runs_test.go"
+        ]
+      }
+    },
+    {
+      "id": "AL3",
+      "title": "the polling floor",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/watch.go",
+          "internal/cli/watch_test.go"
+        ]
+      }
+    },
+    {
+      "id": "AL4",
+      "title": "the call budget",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/runs_call_budget_test.go",
+          "internal/budget/sweep_budget_test.go",
+          "console/test/unit/spawn-cloud.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "C-HALT",
+      "title": "the halt contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/console-fixes-late-nov/contract-halt.md",
+          "console/src/shared/halt.ts",
+          "console/src/main/halt-stub.ts",
+          "console/test/unit/halt-contract.test.ts"
+        ]
+      },
+      "kind": "contract",
+      "stubs": [
+        "console/src/main/halt-stub.ts"
+      ]
+    },
+    {
+      "id": "HM1",
+      "title": "the More menu",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/entry.ts",
+          "console/src/renderer/theme/base.css",
+          "console/test/unit/entry-wiring.test.ts",
+          "docs/console-styling/spec.md",
+          "internal/cli/docs_console_styling_test.go"
+        ]
+      }
+    },
+    {
+      "id": "HM2",
+      "title": "the halt dialog",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/main/halt.ts",
+          "console/src/main/confirm.ts",
+          "console/src/renderer/confirm.ts",
+          "console/src/preload/confirm.ts",
+          "console/test/unit/halt.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "I-HALT",
+      "title": "the halt wired in",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/main/halt-entry.ts",
+          "console/src/main/halt.ts",
+          "console/src/main/halt-stub.ts",
+          "console/test/e2e/halt.spec.ts"
+        ]
+      },
+      "kind": "integration"
+    },
+    {
+      "id": "GW1a",
+      "title": "a per-plan index query",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runindex/contract.go",
+          "internal/runindex/firestore.go",
+          "internal/runindex/firestore_test.go",
+          "internal/gcpfake/firestore.go",
+          "deploy/terraform/gcp/modules/firebase/**"
+        ]
+      }
+    },
+    {
+      "id": "GW1b",
+      "title": "plan status reads per plan",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/plan_status.go",
+          "internal/cli/plan_status_index_test.go",
+          "internal/cli/plan_status_test.go"
+        ]
+      }
+    },
+    {
+      "id": "C-WINDOW",
+      "title": "the window contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/console-fixes-late-nov/contract-window.md",
+          "console/src/shared/planwindow.ts",
+          "console/test/unit/planwindow.test.ts",
+          "console/test/fixtures/plan-window.json"
+        ]
+      },
+      "kind": "contract",
+      "stubs": [
+        "console/test/fixtures/plan-window.json"
+      ]
+    },
+    {
+      "id": "GW2a",
+      "title": "the window computed",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/plan/window.go",
+          "internal/plan/window_test.go"
+        ]
+      }
+    },
+    {
+      "id": "GW2b",
+      "title": "plan status --window and --expand",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/plan_status.go",
+          "internal/cli/plan_status_window_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "GW3",
+      "title": "the graph draws the window",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/graph/model.ts",
+          "console/src/renderer/screens/graph.ts",
+          "console/src/renderer/graph/layout.ts",
+          "console/test/unit/graph-model.test.ts",
+          "console/test/unit/graph-window.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "ROWS",
+      "title": "the allow-list rows for the halt and the window",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/main/ipc.ts",
+          "console/src/main/spawn.ts",
+          "console/src/preload/index.ts",
+          "console/src/main/halt-entry.ts",
+          "console/test/unit/ipc.test.ts",
+          "console/test/unit/spawn.test.ts",
+          "docs/desktop-console/spec.md"
+        ]
+      }
+    },
+    {
+      "id": "I-WINDOW",
+      "title": "the window wired in",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/entry.ts",
+          "console/src/shared/version.ts",
+          "console/test/fixtures/plan-window.json",
+          "console/docs/json-contract.md",
+          "console/test/e2e/graph-window.spec.ts"
+        ]
+      },
+      "kind": "integration"
+    },
+    {
+      "id": "ED1",
+      "title": "the dialog layout",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/confirm.ts",
+          "console/src/renderer/theme/screens.css",
+          "console/test/unit/confirm-view.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "ED2",
+      "title": "the licence key behind Edit",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/screens/licence.ts",
+          "console/src/main/confirm.ts",
+          "console/src/main/ipc.ts",
+          "console/src/preload/index.ts",
+          "console/test/unit/licence-screen.test.ts",
+          "docs/desktop-console/spec.md"
+        ]
+      }
+    },
+    {
+      "id": "ED3",
+      "title": "model and image add behind a dialog",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/manage/shell.ts",
+          "console/src/main/confirm.ts",
+          "console/src/main/ipc.ts",
+          "console/test/unit/manage-shell.test.ts",
+          "docs/desktop-console/spec.md"
+        ]
+      }
+    },
+    {
+      "id": "R-window-fields",
+      "title": "amend the window contract: a per-node field",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/console-fixes-late-nov/contract-window.md",
+          "console/src/shared/planwindow.ts"
+        ]
+      },
+      "kind": "contract_change"
+    },
+    {
+      "id": "R-halt-count",
+      "title": "amend the halt contract: the count's argv",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/console-fixes-late-nov/contract-halt.md",
+          "console/src/shared/halt.ts"
+        ]
+      },
+      "kind": "contract_change"
+    }
+  ],
+  "edges": [
+    {
+      "task": "CF2",
+      "needs": "CF1",
+      "reason": "one file: version.ts"
+    },
+    {
+      "task": "AL4",
+      "needs": "AL1",
+      "reason": "it measures the bounded listing"
+    },
+    {
+      "task": "AL4",
+      "needs": "AL2",
+      "reason": "it measures the stale-entry floor"
+    },
+    {
+      "task": "HM1",
+      "needs": "C-HALT",
+      "reason": "the preload member"
+    },
+    {
+      "task": "HM2",
+      "needs": "ED1",
+      "reason": "one file: renderer/confirm.ts"
+    },
+    {
+      "task": "I-HALT",
+      "needs": "C-HALT",
+      "reason": "it deletes the stub"
+    },
+    {
+      "task": "I-HALT",
+      "needs": "HM1",
+      "reason": "the menu it drives"
+    },
+    {
+      "task": "I-HALT",
+      "needs": "HM2",
+      "reason": "the dialog it drives"
+    },
+    {
+      "task": "GW1b",
+      "needs": "GW1a",
+      "reason": "it calls the real per-plan query"
+    },
+    {
+      "task": "GW2b",
+      "needs": "GW1b",
+      "reason": "one file, and the per-plan read it windows"
+    },
+    {
+      "task": "GW2b",
+      "needs": "GW2a",
+      "reason": "it calls Window and Expand"
+    },
+    {
+      "task": "GW3",
+      "needs": "C-WINDOW",
+      "reason": "the document's shape and fixture"
+    },
+    {
+      "task": "ROWS",
+      "needs": "C-WINDOW",
+      "reason": "the argv"
+    },
+    {
+      "task": "ROWS",
+      "needs": "C-HALT",
+      "reason": "the argv constants"
+    },
+    {
+      "task": "I-WINDOW",
+      "needs": "C-WINDOW",
+      "reason": "it deletes the stub"
+    },
+    {
+      "task": "I-WINDOW",
+      "needs": "GW2b",
+      "reason": "the real CLI side"
+    },
+    {
+      "task": "I-WINDOW",
+      "needs": "GW3",
+      "reason": "the real renderer side"
+    },
+    {
+      "task": "I-WINDOW",
+      "needs": "ROWS",
+      "reason": "the allow-list rows it sends through"
+    },
+    {
+      "task": "I-WINDOW",
+      "needs": "CF2",
+      "reason": "one file: version.ts"
+    },
+    {
+      "task": "ED2",
+      "needs": "ED1",
+      "reason": "the field engine"
+    },
+    {
+      "task": "ED2",
+      "needs": "HM2",
+      "reason": "one file: main/confirm.ts"
+    },
+    {
+      "task": "ED2",
+      "needs": "ROWS",
+      "reason": "one file each: ipc.ts, preload, spec"
+    },
+    {
+      "task": "ED3",
+      "needs": "ED2",
+      "reason": "one file each: main/confirm.ts, ipc.ts, spec"
+    },
+    {
+      "task": "R-window-fields",
+      "needs": "C-WINDOW",
+      "reason": "amends a file C-WINDOW creates"
+    },
+    {
+      "task": "R-halt-count",
+      "needs": "C-HALT",
+      "reason": "amends a file C-HALT creates"
+    },
+    {
+      "task": "I-HALT",
+      "needs": "ROWS",
+      "reason": "it re-points halt-entry.ts, which ROWS creates"
+    }
+  ],
+  "decoupling": [
+    {
+      "contract": "C-HALT",
+      "was": {
+        "task": "HM1",
+        "needs": "HM2"
+      },
+      "integration": "I-HALT",
+      "reason": "the menu needs the preload member, not the dialog"
+    },
+    {
+      "contract": "C-WINDOW",
+      "was": {
+        "task": "GW3",
+        "needs": "GW2b"
+      },
+      "integration": "I-WINDOW",
+      "reason": "the renderer needs the document's shape, not the CLI"
+    },
+    {
+      "contract": "C-WINDOW",
+      "was": {
+        "task": "ROWS",
+        "needs": "GW2b"
+      },
+      "integration": "I-WINDOW",
+      "reason": "the allow-list needs the argv, not the flags' code"
+    },
+    {
+      "contract": "C-HALT",
+      "was": {
+        "task": "ROWS",
+        "needs": "HM2"
+      },
+      "integration": "I-HALT",
+      "reason": "the allow-list needs the argv, not the dialog"
+    }
+  ],
+  "contract_changes": [
+    {
+      "change": "R-window-fields",
+      "contract": "C-WINDOW",
+      "raised_by": "GW3",
+      "reason": "if the renderer needs a per-node field to place a more node",
+      "affects": [
+        "GW2a",
+        "GW2b",
+        "GW3",
+        "ROWS"
+      ]
+    },
+    {
+      "change": "R-halt-count",
+      "contract": "C-HALT",
+      "raised_by": "HM2",
+      "reason": "if budget show --json cannot be read without a repository",
+      "affects": [
+        "HM2",
+        "ROWS"
+      ]
+    }
+  ]
+}
