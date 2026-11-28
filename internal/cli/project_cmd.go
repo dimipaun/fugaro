@@ -1860,8 +1860,10 @@ func publishedCraftPools(lc *localcfg.Config, old *projectpolicy.Policy, creds [
 		// serves no owner, and carrying one forward would leave the node with a
 		// pool this publish then refuses to write at all.
 		pub.Cascade = false
-		pub.LegacyOpen = p.Cascade
-		if held && !p.Cascade {
+		projectsOwn := p.Principal != nil && p.Principal.Kind == config.PrincipalProject && p.Owner == "" && len(p.AllowedUsers) == 0
+		sharedByProject := p.Cascade || projectsOwn
+		pub.LegacyOpen = sharedByProject
+		if held && !sharedByProject {
 			if pub.Owner == "" {
 				pub.Owner = q.Owner
 			}
