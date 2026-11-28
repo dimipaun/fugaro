@@ -1,0 +1,197 @@
+# Update overhaul: reconciliation
+
+Checked against `origin/main` at `4e0a5041f` on 2026-11-28. **Where this file and [spec.md](spec.md) disagree, this
+file wins.** Every decision below was answered by the owner on 2026-11-28.
+
+## Modules
+
+The spec bundles five capabilities that ship and are verified apart. The owner approved this map (D3460).
+
+| Id | Owns | Depends on |
+| --- | --- | --- |
+| `noop-update` | R1: a repeat update skips what has not changed; the screen says so | — |
+| `version-only-images` | R4: a Fugaro or Claude Code version change rebuilds nothing; the runner floor | ground-rules VS3b, VS4 |
+| `secrets-audit` | R5 and the orthogonality principle: the report, no migration | — |
+| `update-parallel` | R3: locks per root and per build, a stage graph, progress per task | `noop-update` (the stage file) |
+| `project-update` | R2: every repository in one update; `--repo` hidden | ground-rules UO2, update-from-anywhere I1, ground-rules VS3b |
+
+Edges point one way. Much of R2 and R4 is already planned in [ground-rules](../ground-rules/) and
+[update-from-anywhere](../update-from-anywhere/); this plan builds on those tasks rather than repeating them.
+
+## Assumptions
+
+- A1. "Project" is the Fugaro project: many repositories, one GCP project, one installation.
+- A2. "Image" means a catalog entry's image. Per-repository derived images are off (`repoImagesOff = true` in
+  `internal/cli/image.go`, docs/repo-image-removal).
+- A3. "The credential service" is `internal/credsvc`, deployed by `update` on every installation.
+- A4. "Under a minute" is measured on the owner's machine against project `fugaro`, with no change between the
+  two runs and none made by hand in the cloud.
+- A5. The Ground Rules Spec is [docs/ground-rules](../ground-rules/); its decisions stand unless one here amends
+  it by number.
+
+## What the repository already has
+
+| Spec concept | What exists |
+| --- | --- |
+| Skip apply on an empty plan | `tf.TF.Plan` (`-detailed-exitcode`), `initRun.installRoot` (F1) |
+| Changed / skipped / failed per step | `initflow` states; `--json` `StageResult.State` (F6) |
+| One project-level update | Partly: `reconcileRepoJobs` covers every repository; UO2 and I1 plan the rest (F8) |
+| Private shallow checkouts | The build's own `--depth 1` clone in Cloud Build; update reads through the forge (F10) |
+| Global lock | A local `flock` per project, `infra.LockWorkdirs` (F13) |
+| Images built early, in parallel | Catalog builds in the background on one worker; VS3b makes it four (F15) |
+| Self-update at job start | Merged: `internal/selfupgrade`, `exec.go` `upgradeToStamp` (F18) |
+| Input hash | GCS image records, not labels (F21) |
+| `image build --force` | Absent; `image build` always builds; `--force` is on `image check` (F22) |
+| Minimum supported version | `required_cli`, for CLIs only (F23) |
+| Secrets inventory | `docs/secrets-brokering/secret-readers.md`, Secret Manager readers only (F26) |
+
+## Findings
+
+### noop-update
+
+- **F1. Exists.** Every root is planned with `-detailed-exitcode`, and apply is skipped when nothing changed
+  (`tf.TF.Plan`, `initRun.installRoot`; the same in `planRepo`, `init_firebase.go`, `init_compute.go`,
+  `workspace_create.go`). `engineStage.Apply` reports such a stage as "No changes".
+- **F2. Gap.** Nothing skips the plan itself. `engineStage.Check` returns "plans when applied" unless a stage's
+  own skip predicate fires, so each Terraform stage pays `init` and a refreshing `plan` on every run. The
+  installation root is planned by three stages (`newInstallationStage`, `newInstallation2Stage`,
+  `newCredentialsStage`) and once more by `fillCredentialsAudience`. No input fingerprint exists. D3464.
+- **F3. Wrong, as far as the code shows.** Nothing in `deploy/terraform/gcp` changes on every run: no
+  `timestamp()`, `random_*`, `uuid()`, `replace_triggered_by` or `terraform_data`, and Cloud Run resources
+  ignore `client`. The credentials service gets a revision only on a plan diff. The likely diff source is
+  `infra.RefreshCredentialsServiceJobAccounts`, which rebuilds the service's job tables from this machine's
+  local config on each run: two machines, or a config edit, flip them. U1; D3472.
+- **F4. Exists, partly.** Some stages skip by comparing state: the credentials-service stage compares release
+  versions (`servicesImageStale`), the images stage compares digests, the unit stage compares bytes,
+  `reconcileRepoJobs` compares job images, `backfillRunSummary` creates only when absent. Service images are
+  digest-pinned (`resolveCredentialsImage`).
+- **F5. Gap.** `initEngine.writeAdminList` (`update.go`) writes its bucket object on every update by design. The
+  tail steps in `initEngine.outcome` print free-form lines, not step lines.
+- **F6. Exists, partly.** `initflow` has `done`, `changed`, `skipped` and `failed`, and `--json` keeps them
+  apart, but `loop.endStep` draws `done` and `changed` with the same tick. D3474.
+- **F7. Gap.** Nothing measures an update's duration. The idempotency tests (`TestUpdateConvergesTwiceAndSaysNoChanges`,
+  `TestUpdateSecondRunWritesNothing`, `TestUpdateIsIdempotent`) assert no apply but count no plans. U2.
+
+### project-update
+
+- **F8. Wrong, partly.** A plain update already reaches every repository for job images: `reconcileRepoJobs`
+  (`update_jobimages.go`) reads each one's `fugaro.yaml` and moves its jobs. The repository stage
+  (`newRepositoryStage`) still covers only the working directory's checkout, because `enrolledReposImpl`
+  (`update_repos_stub.go`) is still the stub. update-from-anywhere I1 replaces it with `readEnrolledRepos`;
+  ground-rules UO2 retires the per-repository roots. D3476.
+- **F9. Rule.** The spec keeps `--repo` as a hidden escape hatch; the owner's D3420 (ground-rules UO4a,
+  approved, not started) deletes it. Today the flag is neither hidden nor deprecated (`newInitCmdWith`). D3461.
+- **F10. Exists.** Nothing in `update` needs a checkout. `internal/repofiles` `Read` reads through the forge with
+  a token the credentials service mints (`enrolledProvider`). An image build clones its own source in Cloud
+  Build (`images/derived/cloudbuild.yaml` step `source`, `--depth 1`; `catalogCloneStepID` in
+  `internal/backend/gcp/catalog.go`) with a credential from the service. That clone is the private shallow
+  checkout. D3462.
+- **F11. Gap.** `reconcileRepoJobs` opens repositories with `openRepoJobFiles = OpenProvider`, the
+  environment's provider, not the service mint the spec requires ("Access to repos uses the existing credential
+  service path"). Task PU3.
+- **F12. Exists.** "Every image that needs rebuilding" is the catalog's stale set (`imagesStage.staleCatalog`).
+  ground-rules VS3b (#4264, open) makes it background and four at a time.
+
+### update-parallel
+
+- **F13. Wrong.** The lock is neither per repository nor in the cloud. It is a local `flock` per project
+  (`infra.LockWorkdirs`, `WorkdirLockPath` under `XDG_STATE_HOME`), taken by `runInit`, by `repoEngine` when
+  not embedded, and by `apply.go`, `chain.go`, `write_publish.go`, `accounts_add_converge.go` and
+  `project_enroll_converge.go`. It never waits. It exists because `PrepareWorkdir` rewrites the module tree
+  under the project's workdir (`update_lock_test.go`). It does not exclude a second machine.
+- **F14. Exists.** Each root has its own state prefix (`StatePrefixInstallation`, `RepoStatePrefix`, …) and the
+  GCS state lock (`-lock-timeout=60s` in `internal/infra/tf`). Roots in parallel do not collide on state.
+- **F15. Gap.** No lock covers an image. `image_build_lease.go` is a budget reservation. Two updates on two
+  machines can build one catalog entry twice.
+- **F16. Gap.** Stages run one after another (`initflow`), in the fixed order of `initStages`; the images stage
+  starts after the installation and Firebase roots.
+- **F17. Rule.** After UO2 and UO6 no per-repository root exists, so "one lock per repo" would guard no
+  Terraform. A repository's remaining writes (job moves, records) are idempotent API writes. D3465.
+
+### version-only-images
+
+- **F18. Exists.** Self-upgrade at job start is merged and shipped in v0.30.0 (ground-rules VS0, VS1, VS2, VS5):
+  `exec.go` `upgradeToStamp` reads `task.Spec.CLIVersion` and `selfupgrade.Ensure` installs that release,
+  checked by sha256. The target is the launching CLI's release (D3441), not "the project's target". D3471.
+- **F19. Wrong.** The Fugaro version reaches every rebuild trigger, not only `update`'s:
+  - the base image is built per release with `fugaro` baked in (`images/base/Dockerfile`), and catalog images
+    build `FROM` it by digest;
+  - `gcp.TemplateSalt(version)` hashes the version;
+  - `imagecheck.Key` hashes `base:BaseRef@BaseDigest`;
+  - `triggers` fires `ReasonImageConfig` on the salt and `ReasonBase` on the base, and `DecideCatalog` compares
+    both;
+  - `refreshVerdict` rebuilds on a new `BaseRef`;
+  - `catalogBaseStale` marks every entry stale on a release; VS3b fixes only this one.
+- **F20. Gap.** Claude Code is pinned in the base (`CLAUDE_CODE_VERSION` and its sha256 per arch). The epoch
+  test (`imagecheck.BaseEpoch`) hashes `images/base`, so a Claude Code bump forces an epoch bump and an eager
+  rebuild of everything. D3466.
+- **F21. Exists, elsewhere.** Input hashes live in GCS records: `imagecheck.Record` (`KeyFiles` as git blob
+  IDs, `ImageConfigHash`, `Key`) and `CatalogRecordState` (`DefinitionSHA256`, `ContextSHA256`, `Epoch`).
+  The only labels are revision, created and `dev.fugaro.base.digest`. D3469.
+- **F22. Wrong.** `fugaro image build` has no `--force` (`newImageBuildCmd`); it checks no staleness and always
+  submits. `--force` is on `image check`. D3470.
+- **F23. Gap.** No runner floor exists. `required_cli` fences CLIs, and the runner never reads it. A runner
+  older than v0.30.0 refuses a stamped task with a parse error (D3448's window). D3467.
+- **F24. Exists.** The base-image epoch (`imagecheck.BaseEpoch`, VS3a) and age staleness (`DefaultMaxAge`, 14
+  days) are on main. The nightly rebuild is paused by default (`catalog_check.paused`) and capped at one build
+  (`catalogRunBuildCap`); VS4 (#4263, open) unpauses it. D3468.
+
+### secrets-audit
+
+- **F25. Exists.** `docs/secrets-brokering/secret-readers.md` is current and test-enforced
+  (`deploy/terraform/secret_readers_test.go`), for Secret Manager readers only. It does not cover KMS keys,
+  device storage, local files or environment hand-offs. The audit ([secrets-audit.md](secrets-audit.md)) does.
+- **F26. Rule.** "Credentials must never be part of a job's name" is broken today: `infra/projectjobs.go` builds
+  one shared job per account a profile serves (`config.ProjectJobAccounts`). model-credentials-routing X6 and
+  X7 (release 2) retire it. D3473.
+- **F27. Rule.** "No infrastructure may scale with the number of secrets" is broken today:
+  `google_secret_manager_secret.project` is `for_each = var.project_secrets`, with operator grants per secret,
+  and `modules/project/sa.tf` and `modules/workflow/sa.tf` grant per `job_secret_names`. Adding a project-wide
+  secret through config is a Terraform apply. The audit lists it; migration waits on the owner's review.
+- **F28. Gap.** "Nearly complete" leaves the largest item open: `config.ServiceHeldSecretNames` is empty, so
+  the GitHub App key is still mounted on per-repository jobs, shared jobs and the coordinator. The audit lists
+  it with the rest.
+
+## Decisions
+
+All answered 2026-11-28 by the owner.
+
+| # | Module | Question | Answer |
+| --- | --- | --- | --- |
+| D3460 | all | The module map | As recommended: the five modules above. |
+| D3461 | project-update | `--repo`: hide or delete? | As recommended: hide and deprecate it now; delete it two releases later. **Amends D3420**: ground-rules UO4a no longer runs; PU1 hides, PU2 deletes. |
+| D3462 | project-update | Private checkouts | As recommended, after the owner asked whether a build needs one: it does, and has one, in Cloud Build (F10). No local checkout cache. Update keeps reading through the forge. |
+| D3463 | secrets-audit | Where the audit lands | As recommended: [secrets-audit.md](secrets-audit.md) in this pull request. No migration task until the owner rules on it. |
+| D3464 | noop-update | How a repeat run gets under a minute | As recommended: a fingerprint per root (rendered tfvars, the embedded module tree, the CLI release) stored beside the root's state after a clean plan or apply. An equal fingerprint skips the plan; a fingerprint older than 24 hours plans anyway, to catch hand edits. The installation root is planned at most once per run. |
+| D3465 | update-parallel | What replaces the lock | As recommended: a local lock per Terraform root, and a conditional-write lease per catalog entry in the runs bucket so no two updaters build one image. Repository writes take no lock. Other machines stay fenced by the GCS state lock. |
+| D3466 | version-only-images | Claude Code | As recommended: the runner installs the release's pinned Claude Code, checked by sha256, when the image's is older; the epoch ignores the Claude Code pins. |
+| D3467 | version-only-images | The runner floor | As recommended: a floor constant, the first release with VS5 (0.30.0). `update` rebuilds a below-floor entry eagerly and waits; a launch onto one is refused in one line naming `fugaro update`. |
+| D3468 | version-only-images | Age-based rebuilds | As recommended: kept, in the nightly job only; never in `update`, never on a version. Amends nothing: D3446 already keeps `update` from waiting on age. |
+| D3469 | version-only-images | Where the inputs hash lives | As recommended: the record decides; each build also writes `dev.fugaro.inputs=<hash>` as a label. |
+| D3470 | version-only-images | `image build --force` | **Resolution.** `image build` already always builds; it is the manual rebuild. No flag is added; the spec's bullet holds as written of `image build`. |
+| D3471 | version-only-images | The self-update target | **Resolution.** The launcher's stamp (D3441), with `required_cli` as the CLI floor. "The project's target" is read as that stamp. |
+| D3472 | noop-update | The credentials service's churn | **Resolution.** Its inputs come from published project data in a stable order, never from one machine's local config (NU4). Check 960 shows the second run's plan. |
+| D3473 | secrets-audit | The orthogonality principle | **Resolution.** One line in CLAUDE.md's "Things that bite" (OR1). The per-account jobs retire under model-credentials-routing X6/X7; per-secret infrastructure is an audit item. |
+| D3474 | noop-update | Step status on screen | **Resolution**, following D3435. A stage that changed nothing draws a distinct "unchanged" mark; the tail steps print step lines. |
+| D3475 | update-parallel | Output with parallel stages | **Resolution**, following D3436. A step's line prints when it ends, named; a TTY shows the running steps with elapsed time. |
+| D3476 | project-update | The multi-repository update | **Resolution.** UO2, I1 and VS3b carry it. This plan adds the end-to-end test (PU4) and the service mint for job moves (PU3). |
+
+## Open tensions
+
+None.
+
+## Open items
+
+- O1. The release that deletes `--repo` (PU2) is two releases after the one that ships PU1. The plan names no
+  number until PU1's release is cut.
+- O2. The audit's recommendations wait on the owner's review. No migration task exists in this plan.
+
+## UNVERIFIED
+
+- U1. That the credentials service redeploys on a repeat run, and why (F3). Check 960, run by the owner, captures
+  the second run's plan.
+- U2. The spec's timings: about 15 minutes for an upgrade, many minutes for a repeat, 9–10 minutes per build.
+  Nothing in the repository measures them. Check 960 times the repeat run.
+- U3. That a self-upgrade takes seconds. The fetch's timeout is 5 minutes and nothing measures it. Check 961.
+- U4. Whether a repository root's plan reads installation outputs, which would order them in the stage graph.
+  UP3 settles it in code; after UO6 the question is moot.

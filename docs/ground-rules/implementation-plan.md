@@ -233,6 +233,7 @@ was dropped with D3424's amendment.
 - Commit: `ground-rules DOC3: the live-check scripts run plain update`
 - Reviewer tier: standard. The owner runs these scripts; none is run by an agent.
 ### UO4a: `update --repo` and its flags go
+- **Superseded 2026-11-28 by D3461** ([update-overhaul](../update-overhaul/)): not launched; PU1 hides the flag and PU2 deletes it two releases later.
 - Acceptance: `--repo`, `--no-build`, `--retire` and `--allow-job-delete` are gone from `setup` and
   `update`. `retireNextCommand` is deleted, and the CLI reference is regenerated.
 - Files: `internal/cli/init.go`, `internal/cli/init_refusal.go`, `internal/cli/init_repo_target.go`,
