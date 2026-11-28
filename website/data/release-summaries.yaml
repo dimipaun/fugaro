@@ -92,3 +92,4 @@ summaries:
   v0.30.3: fugaro update finishes copying the model keys, so runs on a Claude account stop halting.
   v0.30.4: fugaro update publishes the routing table, so runs on a Claude account are admitted again.
   v0.30.5: Runs on a Claude account are served again: the credentials service no longer turns away their Claude calls.
+  v0.30.6: Runs on a Claude account are served again for a repository on api-key auth.
