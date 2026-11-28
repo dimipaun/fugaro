@@ -298,29 +298,29 @@ func TestUpdatePublishesThemToTheNode(t *testing.T) {
 	}
 }
 
-// TestUpdatePublishesNoTableTheNodeCannotCarry: a project whose cascade does
+// TestUpdatePublishesTheTableAndItsSharedPool: a project whose cascade does
 // not serve gets the same migration, and the pool it is served from — the
-// installation's own accounts, nobody's pool — is one the publisher's rule
-// leaves out of the node (an ownerless pool a config states is not published,
-// D2608). The table is not published rather than refused: `fugaro update` may
-// not end on a member of the migration's own answer (the HARD RULE), one line
-// names the pool that stayed behind, and the installation's config keeps the
-// table for the release that can publish it.
-func TestUpdatePublishesNoTableTheNodeCannotCarry(t *testing.T) {
+// installation's own accounts, the project's pool with no owner — is published
+// as the ordinary legacy_open pool, with the table that names it. A table left
+// unpublished meant the service admitted no account for any repository.
+func TestUpdatePublishesTheTableAndItsSharedPool(t *testing.T) {
 	f := publishFixture(t, "")
-	// A node the stage has a reason to rewrite, so the test reads the one it
-	// writes rather than a document nothing touched.
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	h := newMigrationRig(t, f, &initOptions{yes: true})
 	out, err := h.apply(t, true)
 	if err != nil {
-		t.Fatalf("the update ended on the table the node cannot carry: %v\n%s", err, out)
+		t.Fatalf("the update ended: %v\n%s", err, out)
 	}
-	if want := "the routing table was not published: the project's policy cannot carry the pool " + routing.SharedPool; !strings.Contains(out, want) {
-		t.Errorf("the update does not say the table stayed behind (%q):\n%s", want, out)
+	if strings.Contains(out, "the routing table was not published") {
+		t.Errorf("the update says the table stayed behind:\n%s", out)
 	}
-	if pol := publishedPolicy(t, f); pol.ModelRouting != nil {
-		t.Errorf("the node carries a table naming a pool it does not carry: %+v", pol.ModelRouting)
+	pol := publishedPolicy(t, f)
+	if pol.ModelRouting == nil {
+		t.Fatalf("the node carries no routing table:\n%s", out)
+	}
+	pool, ok := publishedCraftPool(t, pol, routing.SharedPool)
+	if !ok || !pool.LegacyOpen {
+		t.Errorf("craft_pools %s = %+v (held %v), want the shared pool published legacy_open", routing.SharedPool, pool, ok)
 	}
 }
 
