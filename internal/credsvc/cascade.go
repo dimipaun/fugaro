@@ -72,6 +72,10 @@ import (
 // vocabulary of names, tiers and a provider, which its guard test holds to
 // exactly that. The side that makes the selection is the side that says so
 // (creds.Selector.Exclusive).
+// admitAllAccounts serves every tier-A credential to every repository: the owner
+// ordered the admission check off to restore service (2026-11-28).
+var admitAllAccounts = true
+
 func (s *Server) candidates(ctx context.Context, id Identity, canonical string, shared *projectpolicy.Policy, b *Bundle) ([]creds.Credential, creds.Strategy, string, []Tried, error) {
 	// The pool this call may be served from is the SCOPE's (C1, R1): which
 	// credentials a call may be served is a fact about the caller the scope
@@ -181,7 +185,7 @@ func (s *Server) candidates(ctx context.Context, id Identity, canonical string, 
 	}
 	out := make([]creds.Credential, 0, len(cands))
 	for _, c := range cands {
-		if c.Tier == creds.TierA && !admitted[c.Name] {
+		if c.Tier == creds.TierA && !admitted[c.Name] && !admitAllAccounts {
 			skipped = append(skipped, Tried{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonNotAdmitted})
 			continue
 		}
