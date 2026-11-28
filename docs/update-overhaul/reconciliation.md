@@ -222,12 +222,16 @@ None.
   ground-rules UO4a. No number is named until that release is cut.
 - O2. The audit's recommendations wait on the owner's review. No migration task exists in this plan.
 - O3. The nightly catalog job does not take UP2's lease (F33), so it and an update can build one entry at
-  once. A double build costs one build and corrupts nothing (the record write is conditional); a fix needs a
+  once. A double build costs one build; the record upload carries no generation precondition
+  (`internal/backend/gcp/catalog.go`), so the last writer wins, and both describe a good build. A fix needs a
   lease the job's account can write and builds cannot, and is left for a later plan.
 - O4. ground-rules VS3b's open pull request (#4264) keeps age in `update`'s stale set; VI6 removes it after
   VS3b merges (D3468, F39).
 - O5. A fingerprint younger than 24 hours hides a change made by hand in the cloud for up to that long; `update`
   no longer reverts drift on every run. This is D3464 as answered, stated here so the owner sees the cost.
+- O6. `apply`, `chain`, the after-write hook, `project repos` converge and `accounts add` converge take the
+  local lock but not the update lease (D3478), so on another machine they can still run between an update's
+  stages, as today. Accepted for this plan; Terraform's state lock still serializes each command.
 
 ## UNVERIFIED
 

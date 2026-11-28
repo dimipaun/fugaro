@@ -35,7 +35,7 @@ launched before it lands.
 
 | Constraint | Pinned by |
 | --- | --- |
-| A repeat update plans no root, applies nothing, calls no Cloud Run admin method and writes no bucket or RTDB object | NU3 |
+| A repeat update plans no root, applies nothing, makes no mutating Cloud Run admin call and writes no bucket or RTDB object other than its own update lease (UP1b) | NU3 |
 | A skipped root's outputs come from the cache written with its fingerprint, so later stages see what a plan would have read | NU2 |
 | A fingerprint is written only after a clean apply or an empty plan: never on a plan-only run, a refused or stopped apply, or one with a deferred change (D3450, D3456) | NU2 |
 | A fingerprint's age is the object's server time, and an age below zero is stale | NU1 |
@@ -48,7 +48,7 @@ launched before it lands.
 | A Fugaro-version-only or Claude-Code-only change fires no catalog rebuild trigger: update, the nightly job, `image check` | VI1, VI4a |
 | An upgraded `claude` binary is checked by sha256 and lands in a read-only directory that the per-stage check covers | VI4a, VI4b |
 | A runner below the floor never receives a task | VI5 |
-| Outside an agent session under the managed gate, no job move reads a repository with the environment's credential; job moves cover every enrolled repository | PU1 |
+| Outside an agent session under the managed gate, job moves cover every enrolled repository and never read one with the environment's credential; under the gate they keep today's `lc.Repos` and provider | PU1 |
 | `update`'s own stale set is the epoch and the floor, never age (D3468) | VI6 |
 
 ## Slices
@@ -104,16 +104,17 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 - Interfaces: consumes NU1 (`FingerprintStore`, `ComputeFingerprint`).
 - Tests: `TestSecondRunSkipsEveryRoot`, `TestSkippedRootServesCachedOutputs`, `TestStaleFingerprintPlans`,
   `TestPlanOnlyWritesNoFingerprint`, `TestDeferredChangeWritesNoFingerprint`, `TestAgentSessionWritesNoFingerprint`,
-  `TestInstallationRootPlannedOnce`, `TestNoFingerprintPlansAsBefore`, `TestUpdateLeavesARunInFlightRunning`.
-- Command: `go test ./internal/cli/ -run 'TestSecondRunSkipsEveryRoot|TestSkippedRootServesCachedOutputs|TestStaleFingerprintPlans|TestPlanOnlyWritesNoFingerprint|TestDeferredChangeWritesNoFingerprint|TestAgentSessionWritesNoFingerprint|TestInstallationRootPlannedOnce|TestNoFingerprintPlansAsBefore|TestUpdateLeavesARunInFlightRunning' -count=1`
+  `TestInstallationRootPlannedOnce`, `TestInstallationRootReplanNamesInput`, `TestNoFingerprintPlansAsBefore`,
+  `TestUpdateLeavesARunInFlightRunning`.
+- Command: `go test ./internal/cli/ -run 'TestSecondRunSkipsEveryRoot|TestSkippedRootServesCachedOutputs|TestStaleFingerprintPlans|TestPlanOnlyWritesNoFingerprint|TestDeferredChangeWritesNoFingerprint|TestAgentSessionWritesNoFingerprint|TestInstallationRootPlannedOnce|TestInstallationRootReplanNamesInput|TestNoFingerprintPlansAsBefore|TestUpdateLeavesARunInFlightRunning' -count=1`
 - Red step: `TestSecondRunSkipsEveryRoot` counts plan calls on the fake Terraform and finds them.
 - Depends on: NU1 (the store).
 - Commit: `update-overhaul NU2: a root whose inputs did not change is not planned (D3464, D3477)`
 - Reviewer tier: standard.
 
 ### NU3: a repeat update touches nothing
-- Acceptance: two updates in a row against the fakes: the second makes no plan, no apply, no Cloud Run admin
-  call and no bucket or RTDB write.
+- Acceptance: two updates in a row against the fakes: the second makes no plan, no apply, no mutating Cloud Run
+  admin call (reads are allowed) and no bucket or RTDB write other than its own update lease.
 - Files: `internal/cli/update_noop_e2e_test.go` (new).
 - Tests: `TestUpdateTwiceSecondTouchesNothing`.
 - Command: `go test ./internal/cli/ -run TestUpdateTwiceSecondTouchesNothing -count=1`
@@ -143,7 +144,8 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 - Acceptance: on a repeat run, every tail step of `initEngine.outcome` writes nothing: `writeAdminList` reads
   the object and writes only when the bytes differ (a failed read writes, as today), and any other tail step
   the red test catches writing does the same; if those steps take the task past five files, it splits into
-  NU5 for the admin list and a second task for the rest.
+  NU5 for the admin list and a second task for the rest. `reconcileRepoJobs` is out of scope: it already moves
+  only jobs that differ, and its file is PU1's.
 - Files: `internal/cli/update.go`, `internal/cli/update_adminlist_test.go`, `internal/cli/update_tail_noop_test.go`
   (new), and the file of any other tail step the red test catches.
 - Tests: `TestAdminListUnchangedNotWritten`, `TestAdminListChangedWritten`, `TestAdminListReadFailureWrites`,
@@ -190,16 +192,25 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
     expired five minutes after its last renewal, whatever it says;
   - a held lease or lock is waited on with "still waiting for another update" lines (D3436), capped at 30
     minutes, then refused in one line naming the holder's host and pid;
-  - the lease is released with the holder's own generation; in an agent session it is taken only under the
-    managed gate, like the run's other cloud writes;
-  - Terraform's state-lock timeout rises from 60 seconds to 15 minutes;
+  - the lease is renewed by a metadata patch with `ifGenerationMatch` set to the holder's own generation, and
+    released the same way; in an agent session it is taken only under the managed gate, like the run's other
+    cloud writes;
+  - a holder checks its generation before each stage and before each fingerprint write; when the lease is lost
+    (a failed renewal, a 412, a sleep past expiry), it finishes the Terraform command in hand, starts nothing
+    new, writes no fingerprint, and ends in one line naming the new holder;
+  - a waiter declares the lease expired only after it has seen the generation unchanged for five minutes on its
+    own monotonic clock, never by comparing timestamps, so clock skew cannot take a live lease;
+  - while `update` holds the lease, Terraform's state-lock timeout is 15 minutes, with a liveness line while
+    Terraform waits; every other command keeps 60 seconds;
   - every other caller of `LockWorkdirs` keeps its refusal;
   - a second update that waited finds nothing to do.
 - Files: `internal/infra/updatelease.go` (new), `internal/cli/init.go`, `internal/infra/tf/tf.go`,
   `internal/infra/tf/tf_test.go`, `internal/cli/update_lock_test.go`.
 - Tests: `TestSecondUpdateWaitsThenSkips`, `TestOtherMachineWaitsOnLease`, `TestLeaseExpiresWithoutRenewal`,
-  `TestWaitCappedRefuses`, `TestOtherCommandsStillRefuse`, `TestStateLockTimeout`.
-- Command: `go test ./internal/cli/ ./internal/infra/ ./internal/infra/tf/ -run 'TestSecondUpdateWaitsThenSkips|TestOtherMachineWaitsOnLease|TestLeaseExpiresWithoutRenewal|TestWaitCappedRefuses|TestOtherCommandsStillRefuse|TestStateLockTimeout' -count=1`
+  `TestLostLeaseStopsAtStageBoundary`, `TestSkewedClockKeepsLiveLease`, `TestWaitCappedRefuses`,
+  `TestOtherCommandsStillRefuse`, `TestStateLockTimeoutOnlyUnderLease`, and NU3's
+  `TestUpdateTwiceSecondTouchesNothing`.
+- Command: `go test ./internal/cli/ ./internal/infra/ ./internal/infra/tf/ -run 'TestSecondUpdateWaitsThenSkips|TestOtherMachineWaitsOnLease|TestLeaseExpiresWithoutRenewal|TestLostLeaseStopsAtStageBoundary|TestSkewedClockKeepsLiveLease|TestWaitCappedRefuses|TestOtherCommandsStillRefuse|TestStateLockTimeoutOnlyUnderLease|TestUpdateTwiceSecondTouchesNothing' -count=1`
 - Red step: `TestSecondUpdateWaitsThenSkips` is refused.
 - Depends on: UP1a (the lock), NU2 (one file: `init.go`; and the skip the waiter relies on).
 - Commit: `update-overhaul UP1b: a second update waits, then finds nothing to do (D3465, D3478)`
@@ -209,13 +220,14 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 - Acceptance:
   - before submitting a build, `update` creates `fugaro/leases/catalog/<entry>` in the state bucket, where no job,
     build or catalog-check account can write, with `ifGenerationMatch=0`;
-  - a lease lasts until the holder's record moves or the build timeout passes, counted from the object's
-    creation, whatever it says; it is never released when `update` exits with the build still running;
+  - the lease holds the build's ID; it lasts until the holder's record moves, the build ends in a failed state,
+    or the build timeout passes as seen by the waiter's own monotonic clock from when it first read that
+    generation; it is never released when `update` exits with the build still running;
   - an expired lease is taken over with `ifGenerationMatch` set to the generation read, and released with the
     holder's own generation, so a taken-over lease is never deleted;
   - a held lease on an ordinary entry skips the build with one line; on an entry `update` must wait for (an
-    epoch or floor rebuild), it waits for the holder's record to move, and on the lease's expiry takes it over
-    and builds;
+    epoch or floor rebuild), it waits with liveness lines for the holder's record to move, and takes the lease
+    over and builds when the holder's build failed or the lease expired;
   - in an agent session, a lease is taken only under the managed gate.
 - Files: `internal/imagecheck/lease.go` (new), `internal/imagecheck/lease_test.go` (new),
   `internal/cli/init_images_catalog.go`, `internal/cli/update_catalog_lease_test.go` (new).
@@ -229,7 +241,7 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 
 ### UP3: stages run as a graph, with progress per step
 - Acceptance: a stage declares the stages it needs; the loop runs every ready stage at once, each Terraform
-  stage under the root lock the door already holds (no stage takes a lock); the images stage submits its builds before the installation root plans; a
+  stage under the root lock the door already holds (no stage takes a lock); the images stage submits its builds before the installation root plans when that root's fingerprint matches (its outputs come from the cache), and after it otherwise; a
   step's line prints when it ends; a TTY shows the running steps with elapsed time; `--json` and `--events`
   keep one result per stage; stages that need each other keep their order.
 - Files: `internal/initflow/stage.go`, `internal/initflow/loop.go`, `internal/initflow/graph_test.go` (new),
@@ -246,7 +258,9 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 ### VI1: no catalog trigger fires on a version
 - Acceptance:
   - `gcp.TemplateSalt` no longer hashes the release, and its value carries a `v2:` prefix;
-  - a catalog record whose salt has no prefix (the release before's) counts as matching, so it fires nothing;
+  - a catalog record whose salt has no prefix (the release before's) matches only when it equals the old salt
+    recomputed from the current template and the record's own release (read from `BaseRef`), so a release
+    alone fires nothing and a template change still does;
   - `CatalogInputs` gains the base epoch, and `DecideCatalog` fires on an epoch change, never on a new base
     release or digest of the same epoch.
 - Files: `internal/backend/gcp/build.go`, `internal/imagecheck/check.go`, `internal/cli/image_check_catalog.go`,
@@ -275,7 +289,8 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 
 ### VI4a: the Claude Code upgrader
 - Acceptance: the release's Claude Code version and sha256 per arch are Go constants, and a test fails when they
-  differ from `images/base/Dockerfile`; the upgrader fetches that build from the URL the base image uses, checks
+  differ from `images/base/Dockerfile`; the upgrader fetches that build from the URL the base image uses, a
+  constant no task field or environment value can change, checks
   the sha256, caps the size, installs into a fresh read-only directory, never downgrades, and fails in one line
   naming the version; the epoch test ignores the `CLAUDE_CODE_` lines.
 - Files: `internal/selfupgrade/claude.go` (new), `internal/selfupgrade/claudepins.go` (new),
@@ -291,7 +306,8 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 ### VI4b: a run upgrades Claude Code before it runs
 - Acceptance: after the `fugaro` upgrade, `exec` checks `claude --version` and, when it is older than the pin,
   calls VI4a and puts the directory first on the agent's `PATH`; `selfupgrade.Check` covers that directory and
-  its one file as it covers `fugaro`'s, before each later stage (`internal/runner/runner.go`); a local
+  its one file as it covers `fugaro`'s, before each later stage (`internal/runner/runner.go`); a failed fetch
+  ends the run in one line naming the version, as a failed `fugaro` upgrade does (D3443); a local
   `--task-file` run never upgrades.
 - Files: `internal/cli/exec.go`, `internal/selfupgrade/selfupgrade.go`, `internal/runner/runner.go`,
   `internal/cli/exec_claude_test.go` (new).
@@ -305,13 +321,14 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 ### VI5: the runner floor
 - Acceptance: `selfupgrade.MinRunner` is 0.30.0; the runner's release is read from the record's `BaseRef`, as
   `catalogBaseStale` reads it; `update` treats an entry below the floor as an eager rebuild and waits; a launch
-  onto such an image is refused in one line naming `fugaro update`; an entry on a base whose release cannot be
+  onto such an image is refused in one line naming `fugaro update`, by a check in `createTask`, which every
+  launch path calls (`run`, follow-up, review, the orchestrator, troubleshoot); an entry on a base whose release cannot be
   read is neither rebuilt nor refused, and says so in the log.
 - Files: `internal/selfupgrade/floor.go` (new), `internal/cli/init_images_catalog.go`, `internal/cli/run.go`,
   `internal/cli/run_image_floor.go` (new), `internal/cli/run_image_floor_test.go` (new).
-- Tests: `TestBelowFloorRebuildsEagerly`, `TestLaunchRefusesBelowFloor`, `TestAtFloorLaunches`,
-  `TestUnreadableBaseNotRefused`.
-- Command: `go test ./internal/cli/ -run 'TestBelowFloorRebuildsEagerly|TestLaunchRefusesBelowFloor|TestAtFloorLaunches|TestUnreadableBaseNotRefused' -count=1`
+- Tests: `TestBelowFloorRebuildsEagerly`, `TestLaunchRefusesBelowFloor`, `TestEveryLauncherRefusesBelowFloor`,
+  `TestAtFloorLaunches`, `TestUnreadableBaseNotRefused`.
+- Command: `go test ./internal/cli/ -run 'TestBelowFloorRebuildsEagerly|TestLaunchRefusesBelowFloor|TestEveryLauncherRefusesBelowFloor|TestAtFloorLaunches|TestUnreadableBaseNotRefused' -count=1`
 - Red step: `TestLaunchRefusesBelowFloor` launches.
 - Depends on: UP2 (one file: `init_images_catalog.go`).
 - Commit: `update-overhaul VI5: no task reaches a runner too old to upgrade (D3467)`
@@ -332,7 +349,8 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 - Acceptance: `reconcileRepoJobs` iterates the enrolled list, not `lc.Repos`, and opens each repository with
   the service mint (`enrolledProvider`), never `OpenProvider`; its existing agent-session guard
   (`agentMarker != "" && !gateUnderway()`) is unchanged; in an agent session under the managed gate, where
-  D3352 refuses the mint, job moves keep today's provider, so gated job moves do not stop.
+  D3352 refuses the mint and `readEnrolledRepos` reads nothing, job moves iterate `lc.Repos` with today's
+  provider, so gated job moves do not stop.
 - Files: `internal/cli/update_jobimages.go`, `internal/cli/update_jobimages_test.go`.
 - Tests: `TestJobMovesCoverEnrolledRepos`, `TestJobMovesReadThroughService`, `TestJobMovesAgentGuardUnchanged`,
   `TestGatedJobMovesStillRun`.
@@ -345,7 +363,7 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 ### PU2: one update for a multi-repository project, end to end
 - Acceptance: three enrolled repositories, run from a directory that is not a checkout: one `update` moves
   every repository's jobs, submits each stale catalog entry once and names no `--repo`; a second update
-  touches nothing.
+  touches nothing but its own update lease.
 - Files: `internal/cli/update_project_e2e_test.go` (new).
 - Tests: `TestOneUpdateCoversEveryRepository`.
 - Command: `go test ./internal/cli/ -run TestOneUpdateCoversEveryRepository -count=1`
@@ -377,7 +395,7 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 - Tests: the plugin tests and the Docs filter.
 - Command: `go test ./plugin/... -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: none; the pinned tests must stay green.
-- Depends on: NU3, VI1, VI4b, UP3 (behaviour: the text describes shipped behaviour).
+- Depends on: NU3, VI1, VI4b, UP2, UP3, VI5 (behaviour: the text describes shipped behaviour).
 - Commit: `update-overhaul DOCU: the skill and the design say what update now skips`
 - Reviewer tier: opus (a plugin skill).
 
@@ -399,7 +417,7 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 | UP2 | VI6 | kept: one file: `init_images_catalog.go` |
 | VI5 | UP2 | kept: one file: `init_images_catalog.go` |
 | PU2 | NU3, PU1, UP2 | kept: behaviour: the end-to-end test proves them together |
-| DOCU | NU3, VI1, VI4b, UP3 | kept: behaviour: the text describes shipped behaviour |
+| DOCU | NU3, VI1, VI4b, UP2, UP3, VI5 | kept: behaviour: the text describes shipped behaviour |
 
 **Waits outside this plan** (not graph edges; a task is not launched before these land): VI6, VI1 and PU2 on
 ground-rules VS3b; VI1 on ground-rules VS4; PU1 and PU2 on update-from-anywhere I1; PU2 on ground-rules UO2;

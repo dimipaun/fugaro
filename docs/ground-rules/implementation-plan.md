@@ -241,8 +241,9 @@ was dropped with D3424's amendment.
   repository. `retireNextCommand` is deleted, and the CLI reference is regenerated.
 - Files: `internal/cli/init.go`, `internal/cli/init_refusal.go`, `internal/cli/init_repo_target.go`,
   `internal/cli/init_retire.go`, `website/content/cli-reference.md`.
-- Tests: `TestUpdateRepoFlagHidden`, `TestUpdateHasNoRetireFlags`, the plugin tests, `go test ./ee/clidoc/`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateRepoFlagHidden|TestUpdateHasNoRetireFlags|Docs' -count=1 && go test ./ee/clidoc/ ./plugin/... -count=1`
+- Tests: `TestUpdateRepoFlagHidden`, `TestUpdateHasNoRetireFlags`, `TestRepoFlagRunsNoProjectTerraform`, the
+  plugin tests, `go test ./ee/clidoc/`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateRepoFlagHidden|TestUpdateHasNoRetireFlags|TestRepoFlagRunsNoProjectTerraform|Docs' -count=1 && go test ./ee/clidoc/ ./plugin/... -count=1`
 - Red step: `TestUpdateRepoFlagHidden` fails while the flag shows in help.
 - Depends on: UO2 (behaviour), DOC1, DOC2 and DOC3 (nothing may name or run the removed flags when they go).
 - Commit: `ground-rules UO4a: update --repo is hidden, and its flags go (D3420, D3431, D3461)`

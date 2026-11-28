@@ -421,7 +421,17 @@
     },
     {
       "task": "DOCU",
+      "needs": "UP2",
+      "reason": "kept: behaviour: the text describes shipped behaviour"
+    },
+    {
+      "task": "DOCU",
       "needs": "UP3",
+      "reason": "kept: behaviour: the text describes shipped behaviour"
+    },
+    {
+      "task": "DOCU",
+      "needs": "VI5",
       "reason": "kept: behaviour: the text describes shipped behaviour"
     }
   ],
