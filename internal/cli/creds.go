@@ -1386,13 +1386,30 @@ func servingCredentialsRelease(ctx context.Context, lc *localcfg.Config) (rel, i
 		if len(r.Containers) == 0 || r.Containers[0].Image == "" {
 			return "", "", true, "the revision that serves this bundle (" + safetext.Field(revisionShort(rev)) + ") names no container image"
 		}
-		images = append(images, r.Containers[0].Image)
+		images = append(images, taggedAsTemplate(r.Containers[0].Image, s))
 	}
 	rel, image, ok := oldestCredentialsRelease(images)
 	if !ok {
 		return "", "", true, "the image of the revision that serves this bundle carries no release version"
 	}
 	return rel, image, true, ""
+}
+
+// taggedAsTemplate answers the image of a serving revision with its release
+// back. Cloud Run resolves a revision's image to a bare digest, so the tag the
+// installation module wrote survives only on the service's template; the
+// template is read for the release only when it names the same digest, which
+// is the same bytes, and never when it is a different (next) image.
+func taggedAsTemplate(revisionImage string, s *runapi.GoogleCloudRunV2Service) string {
+	if infra.CredentialsServiceImageRelease(revisionImage) != "" || s.Template == nil || len(s.Template.Containers) == 0 {
+		return revisionImage
+	}
+	digest := revisionImage[strings.LastIndexByte(revisionImage, '@')+1:]
+	tmpl := s.Template.Containers[0].Image
+	if !strings.Contains(revisionImage, "@") || !strings.HasSuffix(tmpl, "@"+digest) {
+		return revisionImage
+	}
+	return tmpl
 }
 
 // servingRevisions is every revision of s that serves traffic, by the
