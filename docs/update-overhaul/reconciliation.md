@@ -58,9 +58,10 @@ Edges point one way. Much of R2 and R4 is already planned in [ground-rules](../g
   `newCredentialsStage`) and once more by `fillCredentialsAudience`. No input fingerprint exists. D3464.
 - **F3. Wrong, as far as the code shows.** Nothing in `deploy/terraform/gcp` changes on every run: no
   `timestamp()`, `random_*`, `uuid()`, `replace_triggered_by` or `terraform_data`, and Cloud Run resources
-  ignore `client`. The credentials service gets a revision only on a plan diff. The likely diff source is
-  `infra.RefreshCredentialsServiceJobAccounts`, which rebuilds the service's job tables from this machine's
-  local config on each run: two machines, or a config edit, flip them. U1; D3472.
+  ignore `client`. The credentials service gets a revision only on a plan diff. A likely diff source is
+  `infra.RefreshCredentialsServiceJobAccounts`: it unions the rows already deployed with rows derived from this
+  machine's local config and sorts them, so job and review rows only grow, but the shared table's repositories
+  come from `lc.Repos` and flip between two machines. U1; D3472.
 - **F4. Exists, partly.** Some stages skip by comparing state: the credentials-service stage compares release
   versions (`servicesImageStale`), the images stage compares digests, the unit stage compares bytes,
   `reconcileRepoJobs` compares job images, `backfillRunSummary` creates only when absent. Service images are
@@ -74,8 +75,9 @@ Edges point one way. Much of R2 and R4 is already planned in [ground-rules](../g
 
 ### project-update
 
-- **F8. Wrong, partly.** A plain update already reaches every repository for job images: `reconcileRepoJobs`
-  (`update_jobimages.go`) reads each one's `fugaro.yaml` and moves its jobs. The repository stage
+- **F8. Wrong, partly.** A plain update already reaches many repositories for job images: `reconcileRepoJobs`
+  (`update_jobimages.go`) reads each one's `fugaro.yaml` and moves its jobs, but it iterates `lc.Repos`, the
+  repositories this machine's config lists, not every enrolled one. The repository stage
   (`newRepositoryStage`) still covers only the working directory's checkout, because `enrolledReposImpl`
   (`update_repos_stub.go`) is still the stub. update-from-anywhere I1 replaces it with `readEnrolledRepos`;
   ground-rules UO2 retires the per-repository roots. D3476.
@@ -116,12 +118,11 @@ Edges point one way. Much of R2 and R4 is already planned in [ground-rules](../g
 - **F19. Wrong.** The Fugaro version reaches every rebuild trigger, not only `update`'s:
   - the base image is built per release with `fugaro` baked in (`images/base/Dockerfile`), and catalog images
     build `FROM` it by digest;
-  - `gcp.TemplateSalt(version)` hashes the version;
-  - `imagecheck.Key` hashes `base:BaseRef@BaseDigest`;
-  - `triggers` fires `ReasonImageConfig` on the salt and `ReasonBase` on the base, and `DecideCatalog` compares
-    both;
-  - `refreshVerdict` rebuilds on a new `BaseRef`;
-  - `catalogBaseStale` marks every entry stale on a release; VS3b fixes only this one.
+  - `gcp.TemplateSalt(version)` hashes the version, and `DecideCatalog` compares the salt and the base;
+  - `catalogBaseStale` marks every entry stale on a release; VS3b fixes only this one;
+  - on the derived path, off while `repoImagesOff` holds, `triggers` and `refreshVerdict` do the same;
+  - `imagecheck.Key` hashes `base:BaseRef@BaseDigest` too, but its only caller (`refreshSharedImages`) is
+    refused by `refuseSharedNotShipped`, so it triggers no build today.
 - **F20. Gap.** Claude Code is pinned in the base (`CLAUDE_CODE_VERSION` and its sha256 per arch). The epoch
   test (`imagecheck.BaseEpoch`) hashes `images/base`, so a Claude Code bump forces an epoch bump and an eager
   rebuild of everything. D3466.
@@ -152,6 +153,22 @@ Edges point one way. Much of R2 and R4 is already planned in [ground-rules](../g
   the GitHub App key is still mounted on per-repository jobs, shared jobs and the coordinator. The audit lists
   it with the rest.
 
+### Found by the first review round, 2026-11-28
+
+- **F29. Gap.** A skipped Terraform stage reads no outputs: `initRun.installRoot` reads them after plan or
+  apply, and later steps need them (`reconcileRepoJobs` returns when `e.r.res.Outputs` is nil). NU2 caches them
+  with the fingerprint.
+- **F30. Rule.** The lock is taken at the door on purpose, so a refusal is one line and not a failed stage
+  (`init.go`, before the first `PrepareWorkdir`). A binary a release behind takes only the old project-wide
+  file; UP1a keeps it fenced by taking that file in shared mode.
+- **F31. Gap.** Jobs, builds and the catalog check can write parts of the runs bucket (`locks/`, `runs/`,
+  `builds/<slug>/catalog/`), so a lease there could be planted to stop every build. Only operators write the
+  state bucket (`google_storage_bucket_iam_member.state`); the lease lives there (UP2).
+- **F32. Gap.** After UO2 every update plans the installation root, so two updates still collide: the second is
+  refused on one machine and fails after Terraform's 60-second state-lock timeout on another. D3465 amended.
+- **F33. Gap.** The nightly catalog job runs as an account that cannot write the state bucket, so it cannot take
+  UP2's lease; update and the nightly job can still build one entry at once. O3.
+
 ## Decisions
 
 All answered 2026-11-28 by the owner.
@@ -163,18 +180,18 @@ All answered 2026-11-28 by the owner.
 | D3462 | project-update | Private checkouts | As recommended, after the owner asked whether a build needs one: it does, and has one, in Cloud Build (F10). No local checkout cache. Update keeps reading through the forge. |
 | D3463 | secrets-audit | Where the audit lands | As recommended: [secrets-audit.md](secrets-audit.md) in this pull request. No migration task until the owner rules on it. |
 | D3464 | noop-update | How a repeat run gets under a minute | As recommended: a fingerprint per root (rendered tfvars, the embedded module tree, the CLI release) stored beside the root's state after a clean plan or apply. An equal fingerprint skips the plan; a fingerprint older than 24 hours plans anyway, to catch hand edits. The installation root is planned at most once per run. |
-| D3465 | update-parallel | What replaces the lock | As recommended: a local lock per Terraform root, and a conditional-write lease per catalog entry in the runs bucket so no two updaters build one image. Repository writes take no lock. Other machines stay fenced by the GCS state lock. |
+| D3465 | update-parallel | What replaces the lock | As recommended: a local lock per Terraform root, and a conditional-write lease per catalog entry so no two updaters build one image. Repository writes take no lock. **Amended after review, confirmed by the owner the same day (F32):** the premise of per-repository parallelism goes with UO2, so a second update waits for a held lock, with liveness lines, instead of being refused, and Terraform's state-lock timeout rises to 15 minutes; the waiter then finds nothing to do. The lease lives in the state bucket (F31). |
 | D3466 | version-only-images | Claude Code | As recommended: the runner installs the release's pinned Claude Code, checked by sha256, when the image's is older; the epoch ignores the Claude Code pins. |
 | D3467 | version-only-images | The runner floor | As recommended: a floor constant, the first release with VS5 (0.30.0). `update` rebuilds a below-floor entry eagerly and waits; a launch onto one is refused in one line naming `fugaro update`. |
-| D3468 | version-only-images | Age-based rebuilds | As recommended: kept, in the nightly job only; never in `update`, never on a version. Amends nothing: D3446 already keeps `update` from waiting on age. |
-| D3469 | version-only-images | Where the inputs hash lives | As recommended: the record decides; each build also writes `dev.fugaro.inputs=<hash>` as a label. |
+| D3468 | version-only-images | Age-based rebuilds | As recommended: kept, in the nightly job only; never in `update`, never on a version. **Amends D3446 and ground-rules VS3b**, whose `update` submits age-stale entries in the background: `update`'s stale set is the epoch (and the floor, D3467) only. *Corrected after review: the first text said it amended nothing.* |
+| D3469 | version-only-images | Where the inputs hash lives | As recommended: the record decides; each build also writes `dev.fugaro.inputs=<hash>` as a label. Detailed after review: no record holds one inputs hash, so the label's hash is sha256 over the catalog record's `DefinitionSHA256`, `ContextSHA256` and `Epoch`, added in `CatalogBuildRequest` so the template does not move (VI3). |
 | D3470 | version-only-images | `image build --force` | **Resolution.** `image build` already always builds; it is the manual rebuild. No flag is added; the spec's bullet holds as written of `image build`. |
 | D3471 | version-only-images | The self-update target | **Resolution.** The launcher's stamp (D3441), with `required_cli` as the CLI floor. "The project's target" is read as that stamp. |
 | D3472 | noop-update | The credentials service's churn | **Resolution.** Its inputs come from published project data in a stable order, never from one machine's local config (NU4). Check 960 shows the second run's plan. |
 | D3473 | secrets-audit | The orthogonality principle | **Resolution.** One line in CLAUDE.md's "Things that bite" (OR1). The per-account jobs retire under model-credentials-routing X6/X7; per-secret infrastructure is an audit item. |
 | D3474 | noop-update | Step status on screen | **Resolution**, following D3435. A stage that changed nothing draws a distinct "unchanged" mark; the tail steps print step lines. |
 | D3475 | update-parallel | Output with parallel stages | **Resolution**, following D3436. A step's line prints when it ends, named; a TTY shows the running steps with elapsed time. |
-| D3476 | project-update | The multi-repository update | **Resolution.** UO2, I1 and VS3b carry it. This plan adds the service mint for job moves (PU1) and the end-to-end test (PU2). |
+| D3476 | project-update | The multi-repository update | **Resolution.** UO2, I1 and VS3b carry it. This plan adds the enrolled list and the service mint for job moves (PU1) and the end-to-end test (PU2). |
 
 ## Open tensions
 
@@ -185,6 +202,13 @@ None.
 - O1. The release that deletes `--repo` (update-from-anywhere U12) is two releases after the one that ships
   ground-rules UO4a. No number is named until that release is cut.
 - O2. The audit's recommendations wait on the owner's review. No migration task exists in this plan.
+- O3. The nightly catalog job does not take UP2's lease (F33), so it and an update can build one entry at
+  once. A double build costs one build and corrupts nothing (the record write is conditional); a fix needs a
+  lease the job's account can write and builds cannot, and is left for a later plan.
+- O4. ground-rules VS3b's open pull request (#4264) keeps age in `update`'s stale set; D3468 needs a follow-up
+  run on it, or a small task after it merges.
+- O5. A fingerprint younger than 24 hours hides a change made by hand in the cloud for up to that long; `update`
+  no longer reverts drift on every run. This is D3464 as answered, stated here so the owner sees the cost.
 
 ## UNVERIFIED
 

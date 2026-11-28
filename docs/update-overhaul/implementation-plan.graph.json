@@ -25,11 +25,12 @@
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2,
+      "size": 2.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/init_stages.go",
+          "internal/cli/init.go",
           "internal/cli/update_fingerprint_test.go"
         ]
       }
@@ -50,7 +51,7 @@
     },
     {
       "id": "NU4",
-      "title": "the credentials service's inputs do not depend on the machine",
+      "title": "the credentials service's shared table stops following one machine",
       "run": null,
       "version": null,
       "tier": "small",
@@ -59,7 +60,8 @@
         "prediction": true,
         "paths": [
           "internal/infra/tfvars.go",
-          "internal/infra/credentials_tables_test.go"
+          "internal/infra/credentials_tables_test.go",
+          "internal/cli/init_stages.go"
         ]
       }
     },
@@ -96,19 +98,35 @@
       }
     },
     {
-      "id": "UP1",
-      "title": "one lock per Terraform root",
+      "id": "UP1a",
+      "title": "locks per root, and a lock that waits",
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2,
+      "size": 1.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/infra/workdirlock.go",
+          "internal/infra/workdirlock_flock.go",
+          "internal/infra/workdirlock_windows.go",
           "internal/infra/workdir.go",
-          "internal/infra/workdirlock_test.go",
+          "internal/infra/workdirlock_test.go"
+        ]
+      }
+    },
+    {
+      "id": "UP1b",
+      "title": "update waits for another update instead of refusing",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
           "internal/cli/init.go",
+          "internal/infra/tf/tf.go",
           "internal/cli/update_lock_test.go"
         ]
       }
@@ -150,34 +168,18 @@
     },
     {
       "id": "VI1",
-      "title": "no trigger fires on a version",
+      "title": "no catalog trigger fires on a version",
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2,
+      "size": 1.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/backend/gcp/build.go",
-          "internal/imagecheck/triggers.go",
           "internal/imagecheck/check.go",
-          "internal/cli/image_refresh_rules.go",
+          "internal/cli/image_check_catalog.go",
           "internal/imagecheck/version_only_test.go"
-        ]
-      }
-    },
-    {
-      "id": "VI2",
-      "title": "the dependency key leaves the base release out",
-      "run": null,
-      "version": null,
-      "tier": "small",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/imagecheck/key.go",
-          "internal/imagecheck/key_test.go"
         ]
       }
     },
@@ -187,32 +189,46 @@
       "run": null,
       "version": null,
       "tier": "small",
-      "size": 1,
+      "size": 0.5,
       "footprint": {
         "prediction": true,
         "paths": [
-          "images/derived/cloudbuild.yaml",
-          "internal/backend/gcp/build.go",
           "internal/backend/gcp/catalog.go",
-          "internal/backend/gcp/label_test.go"
+          "internal/backend/gcp/catalog_label_test.go"
         ]
       }
     },
     {
-      "id": "VI4",
-      "title": "Claude Code upgrades at job start",
+      "id": "VI4a",
+      "title": "the Claude Code upgrader",
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2,
+      "size": 1.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/selfupgrade/claude.go",
-          "internal/selfupgrade/claude_test.go",
           "internal/selfupgrade/claudepins.go",
-          "internal/imagecheck/epoch_test.go",
-          "internal/cli/exec.go"
+          "internal/selfupgrade/claude_test.go",
+          "internal/imagecheck/epoch_test.go"
+        ]
+      }
+    },
+    {
+      "id": "VI4b",
+      "title": "a run upgrades Claude Code before it runs",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/exec.go",
+          "internal/selfupgrade/selfupgrade.go",
+          "internal/runner/runner.go",
+          "internal/cli/exec_claude_test.go"
         ]
       }
     },
@@ -236,7 +252,7 @@
     },
     {
       "id": "PU1",
-      "title": "job moves read through the credentials service",
+      "title": "job moves cover every enrolled repository, through the credentials service",
       "run": null,
       "version": null,
       "tier": "small",
@@ -296,19 +312,34 @@
   ],
   "edges": [
     {
+      "task": "NU2",
+      "needs": "NU1",
+      "reason": "kept: the store's interface (see below)"
+    },
+    {
       "task": "NU3",
       "needs": "NU2",
-      "reason": "kept: behaviour: the end-to-end test needs the skip"
+      "reason": "kept: behaviour: the end-to-end test needs the skip, and the admin list to stop writing"
     },
     {
       "task": "NU3",
       "needs": "NU5",
-      "reason": "kept: behaviour: the end-to-end test needs the admin list to stop writing"
+      "reason": "kept: behaviour: the end-to-end test needs the skip, and the admin list to stop writing"
     },
     {
       "task": "NU6",
       "needs": "NU2",
       "reason": "kept: one file: init_stages.go"
+    },
+    {
+      "task": "UP1b",
+      "needs": "UP1a",
+      "reason": "kept: behaviour: the waiting lock"
+    },
+    {
+      "task": "UP1b",
+      "needs": "NU2",
+      "reason": "kept: one file: init.go; and the skip the waiter relies on"
     },
     {
       "task": "UP3",
@@ -317,13 +348,18 @@
     },
     {
       "task": "UP3",
-      "needs": "UP1",
+      "needs": "UP1b",
       "reason": "kept: behaviour: roots run at once only when they lock apart"
     },
     {
-      "task": "VI3",
-      "needs": "VI1",
-      "reason": "kept: one file: build.go"
+      "task": "NU4",
+      "needs": "UP3",
+      "reason": "kept: one file: init_stages.go"
+    },
+    {
+      "task": "VI4b",
+      "needs": "VI4a",
+      "reason": "kept: behaviour: the upgrader"
     },
     {
       "task": "VI5",
@@ -333,17 +369,17 @@
     {
       "task": "PU2",
       "needs": "NU3",
-      "reason": "kept: behaviour: a second update touches nothing"
+      "reason": "kept: behaviour: the end-to-end test proves them together"
     },
     {
       "task": "PU2",
       "needs": "PU1",
-      "reason": "kept: behaviour: job moves through the service"
+      "reason": "kept: behaviour: the end-to-end test proves them together"
     },
     {
       "task": "PU2",
       "needs": "UP2",
-      "reason": "kept: behaviour: each entry built once"
+      "reason": "kept: behaviour: the end-to-end test proves them together"
     },
     {
       "task": "DOCU",
@@ -357,18 +393,13 @@
     },
     {
       "task": "DOCU",
-      "needs": "VI4",
+      "needs": "VI4b",
       "reason": "kept: behaviour: the text describes shipped behaviour"
     },
     {
       "task": "DOCU",
       "needs": "UP3",
       "reason": "kept: behaviour: the text describes shipped behaviour"
-    },
-    {
-      "task": "NU2",
-      "needs": "NU1",
-      "reason": "kept: the store's interface; a contract would save about one unit of weight for two more tasks"
     }
   ],
   "decoupling": [],

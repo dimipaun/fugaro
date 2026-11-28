@@ -5,27 +5,30 @@ task is approved: each needs the owner's explicit go.** Decisions D3460–D3476 
 
 This plan builds on two others and does not repeat them:
 - ground-rules **UO2** (every repository on shared jobs), **UO4a** (now hides `--repo`, D3461), **VS3b**
-  (#4264, background builds, four at a time) and **VS4** (#4263, the nightly rebuild);
+  (#4264, background builds, four at a time; amended by D3468) and **VS4** (#4263, the nightly rebuild);
 - update-from-anywhere **I1** (every enrolled repository read through the forge) and **U12** (deletes
   `--repo` two releases after UO4a ships, D3461).
 
-A task that waits on one of them says so under "Waits outside this plan" and is not launched before it merges.
+A task that waits on one of them, or on an owner-run check, says so under "Waits outside this plan" and is not
+launched before it lands.
 
 ## Conventions
 
 - `CLAUDE.md`, and `.claude/rules/terraform.md` for `internal/infra/**`, `.claude/rules/credentials-service.md`
-  for PU1 and NU4.
+  for NU4 and PU1.
 - **The update HARD RULE.** Every task that changes `update` keeps it safe with runs in flight
   (`TestUpdateLeavesARunInFlightRunning` stays green) and converges an installation the release before left:
-  no fingerprint yet means plan as today; a record written with the old salt or key does not fire a rebuild;
-  the old lock file is ignored, never required.
-- **Fugaro asks for nothing.** No task adds a prompt. A refusal (VI5) is one line with its fix.
-- **Laconic output.** Every new line on screen is under 140 characters (`go test ./internal/cli/ -run Census`).
+  no fingerprint yet plans as today; a catalog record with the old salt fires nothing; a binary a release behind
+  on the same machine is still fenced from the new one's workdirs.
+- **Fugaro asks for nothing.** No task adds a prompt. Waiting on another update's lock (UP1b) prints liveness
+  lines and asks nothing. A refusal (VI5) is one line with its fix.
+- **Laconic output.** Every new line on screen passes `TestMessagesAreLaconic`
+  (`internal/cli/laconic_census_test.go`); the allowlist only shrinks.
 - Hermetic tests only: `internal/gcpfake`, `internal/testutil`, a fake Terraform; no secret-shaped literal.
 - Targeted tests, never a whole package: each task's command below.
 - Boundaries. **Always**: the red test first; the decision numbers in the commit. **Ask first**: a new
-  dependency, a schema change, a Terraform variable. **Never**: a live cloud action by an agent; an edit under
-  `.github/workflows/`; a deletion of a failing test.
+  dependency, a change to a stored record's schema, a Terraform variable. **Never**: a live cloud action by an
+  agent; an edit under `.github/workflows/`; a deletion of a failing test.
 - Rigor is `startup` for this repository, and the decoupling pass is on (`planning.decoupling: true`).
 
 ## Global constraints and review focus
@@ -33,56 +36,69 @@ A task that waits on one of them says so under "Waits outside this plan" and is 
 | Constraint | Pinned by |
 | --- | --- |
 | A repeat update plans no root, applies nothing, calls no Cloud Run admin method and writes no bucket or RTDB object | NU3 |
-| A fingerprint older than 24 hours plans anyway (drift) | NU2 |
+| A skipped root's outputs come from the cache written with its fingerprint, so later stages see what a plan would have read | NU2 |
+| A fingerprint is written only after a clean apply or an empty plan: never on a plan-only run, a refused or stopped apply, or one with a deferred change (D3450, D3456) | NU2 |
+| A fingerprint's age is the object's server time, and an age below zero is stale | NU1 |
 | The installation root is planned at most once per run; where a stage between two of its stages moves an input (the base image, the service image), the later stage plans once more and its log line names that input | NU2 |
-| Two machines never build one catalog entry twice | UP2 |
-| Two Terraform roots lock apart; one root's workdir preparation never touches another's | UP1 |
-| A Fugaro-version-only or Claude-Code-only change fires no rebuild trigger anywhere: update, the nightly job, `image check` | VI1, VI2, VI4 |
-| An upgraded `claude` binary is checked by sha256 and lands in a read-only directory, as VS5 does for `fugaro` | VI4 |
+| A second update waits for the first and then finds nothing to do; it is never refused for a held lock | UP1b |
+| Two machines' updates never build one catalog entry twice, and no job or build account can plant a lease | UP2 |
+| A Fugaro-version-only or Claude-Code-only change fires no catalog rebuild trigger: update, the nightly job, `image check` | VI1, VI4a |
+| An upgraded `claude` binary is checked by sha256 and lands in a read-only directory that the per-stage check covers | VI4a, VI4b |
 | A runner below the floor never receives a task | VI5 |
-| No job move reads a repository with the environment's credential | PU1 |
+| No job move reads a repository with the environment's credential, and job moves cover every enrolled repository | PU1 |
 
 ## Slices
 
-1. **A repeat update is a no-op** (`noop-update`): NU1, NU2, NU3, NU4, NU5, NU6.
-2. **A version change rebuilds nothing** (`version-only-images`): VI1, VI2, VI3, VI4, VI5.
-3. **Parallel update** (`update-parallel`): UP1, UP2, UP3.
+1. **A repeat update is a no-op** (`noop-update`): NU1, NU2, NU3, NU5, NU6, then NU4.
+2. **A version change rebuilds nothing** (`version-only-images`): VI1, VI3, VI4a, VI4b, VI5.
+3. **Concurrent and parallel update** (`update-parallel`): UP1a, UP1b, UP2, UP3.
 4. **One update for the project** (`project-update`): PU1, PU2.
 5. **Rules and docs** (`secrets-audit`, all): OR1, DOCU.
 
 The secrets audit itself is [secrets-audit.md](secrets-audit.md), in this pull request (D3463); its migration
 waits on the owner's review and has no task here.
 
+**Considered and declined.** A task changing `imagecheck.Key` (it hashes the base release). Its only caller,
+`refreshSharedImages`, is refused by `refuseSharedNotShipped`, so the key triggers no build today; a change
+would also need a new `KeyVersion`. The derived per-workflow path (`triggers`, `refreshVerdict`) is left as it
+is while `repoImagesOff` holds; docs/repo-image-removal retires it.
+
 ## Tasks
 
 ### NU1: fingerprints are computed and stored
-- Acceptance: `internal/infra/fingerprint.go` defines `Fingerprint{Root, Hash string; At time.Time}`,
-  `FingerprintStore` (`Read(ctx, root) (Fingerprint, bool, error)`, `Write(ctx, Fingerprint) error`) and
-  `ComputeFingerprint(tfvars []byte, modules fs.FS, release string) string`; the hash covers the rendered
-  tfvars, the embedded module tree of that root and the CLI release; equal inputs give equal hashes on two
-  machines; any one input moving changes it; the GCS store reads and writes `fugaro/<root>/fingerprint.json` in
-  the state bucket with a generation precondition.
+- Acceptance: `internal/infra/fingerprint.go` defines `Fingerprint{Root, Hash string; Outputs json.RawMessage}`,
+  `FingerprintStore` (`Read(ctx, root) (Fingerprint, time.Time, bool, error)`, where the time is the object's
+  `Updated`; `Write(ctx, Fingerprint) error`) and `ComputeFingerprint`; the hash covers the rendered tfvars,
+  the embedded module tree of that root, the CLI release and the Terraform binary's version; equal inputs give
+  equal hashes on two machines; any one input moving changes it; the GCS store reads and writes
+  `fugaro/<root>/fingerprint.json` in the state bucket (operators only, `google_storage_bucket_iam_member.state`)
+  with a generation precondition; an `Updated` in the future reads as stale.
 - Files: `internal/infra/fingerprint.go` (new), `internal/infra/fingerprint_store.go` (new),
   `internal/infra/fingerprint_test.go` (new).
 - Interfaces: produces the types and the store NU2 calls.
 - Tests: `TestFingerprintStable`, `TestFingerprintMovesOnTfvars`, `TestFingerprintMovesOnModules`,
-  `TestFingerprintMovesOnRelease`, `TestFingerprintStoreRoundTrip`.
-- Command: `go test ./internal/infra/ -run TestFingerprint -count=1`
+  `TestFingerprintMovesOnRelease`, `TestFingerprintMovesOnTerraform`, `TestFingerprintStoreRoundTrip`,
+  `TestFutureFingerprintIsStale`.
+- Command: `go test ./internal/infra/ -run 'TestFingerprint|TestFutureFingerprintIsStale' -count=1`
 - Red step: `TestFingerprintMovesOnTfvars` fails with no hash function.
 - Depends on: none.
 - Commit: `update-overhaul NU1: a fingerprint per Terraform root (D3464)`
 - Reviewer tier: standard.
 
 ### NU2: stages skip on a matching fingerprint
-- Acceptance: `engineStage.Check` reads the root's fingerprint; equal and under 24 hours old, the stage is
-  skipped as "unchanged" with no `init` and no `plan`; after a clean plan or apply, `engineStage.Apply`
-  writes the fingerprint; no stored fingerprint plans as today; the installation root obeys the constraint
-  above.
-- Files: `internal/cli/init_stages.go`, `internal/cli/update_fingerprint_test.go` (new).
+- Acceptance:
+  - each Terraform stage renders its tfvars before `init`, computes the fingerprint, and when it matches a stored
+    one under 24 hours old, skips as "unchanged" with no `init` and no `plan`, reading its outputs from the cache;
+  - the fingerprint and outputs are written only after a clean apply or an empty plan, never on a plan-only run,
+    an apply refused or stopped, or a run that deferred a change;
+  - no stored fingerprint plans as today;
+  - the installation root obeys the constraint above.
+- Files: `internal/cli/init_stages.go`, `internal/cli/init.go`, `internal/cli/update_fingerprint_test.go` (new).
 - Interfaces: consumes NU1 (`FingerprintStore`, `ComputeFingerprint`).
-- Tests: `TestSecondRunSkipsEveryRoot`, `TestStaleFingerprintPlans`, `TestInstallationRootPlannedOnce`,
+- Tests: `TestSecondRunSkipsEveryRoot`, `TestSkippedRootServesCachedOutputs`, `TestStaleFingerprintPlans`,
+  `TestPlanOnlyWritesNoFingerprint`, `TestDeferredChangeWritesNoFingerprint`, `TestInstallationRootPlannedOnce`,
   `TestNoFingerprintPlansAsBefore`, `TestUpdateLeavesARunInFlightRunning`.
-- Command: `go test ./internal/cli/ -run 'TestSecondRunSkipsEveryRoot|TestStaleFingerprintPlans|TestInstallationRootPlannedOnce|TestNoFingerprintPlansAsBefore|TestUpdateLeavesARunInFlightRunning' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestSecondRunSkipsEveryRoot|TestSkippedRootServesCachedOutputs|TestStaleFingerprintPlans|TestPlanOnlyWritesNoFingerprint|TestDeferredChangeWritesNoFingerprint|TestInstallationRootPlannedOnce|TestNoFingerprintPlansAsBefore|TestUpdateLeavesARunInFlightRunning' -count=1`
 - Red step: `TestSecondRunSkipsEveryRoot` counts plan calls on the fake Terraform and finds them.
 - Depends on: NU1 (the store).
 - Commit: `update-overhaul NU2: a root whose inputs did not change is not planned (D3464)`
@@ -95,26 +111,31 @@ waits on the owner's review and has no task here.
 - Tests: `TestUpdateTwiceSecondTouchesNothing`.
 - Command: `go test ./internal/cli/ -run TestUpdateTwiceSecondTouchesNothing -count=1`
 - Red step: the test fails while any step of the second run writes.
-- Depends on: NU2 (the skip), NU5 (the admin list stops writing) — behaviour.
+- Depends on: NU2 (the skip), NU5 (the admin list stops writing). Both behaviour.
 - Commit: `update-overhaul NU3: a repeat update touches nothing (D3464)`
 - Reviewer tier: standard.
 
-### NU4: the credentials service's inputs do not depend on the machine
-- Acceptance: the job tables `infra.RefreshCredentialsServiceJobAccounts` renders, and every other list in the
-  service's environment, come out byte-identical for the same project data under two different local configs,
-  in sorted order; an installation from the release before converges with at most one service revision.
-- Files: `internal/infra/tfvars.go`, `internal/infra/credentials_tables_test.go` (new).
-- Tests: `TestCredentialsTablesIgnoreLocalConfig`, `TestCredentialsTablesSorted`.
-- Command: `go test ./internal/infra/ -run 'TestCredentialsTables' -count=1`
-- Red step: `TestCredentialsTablesIgnoreLocalConfig` finds the two renders differ.
-- Depends on: none. Shares `internal/infra/tfvars.go` with ground-rules VS4: whichever merges second rebases.
-- Commit: `update-overhaul NU4: the credentials service's tables come from project data (D3472)`
+### NU4: the credentials service's shared table stops following one machine
+- Acceptance: the shared-job table `infra.RefreshCredentialsServiceJobAccounts` renders takes its repositories
+  from the enrolled list (`readEnrolledRepos`), not from `lc.Repos`, so two machines render it byte for byte;
+  the union with the rows already deployed and its fail-closed direction stay; the order is sorted; an
+  installation from the release before converges with at most one service revision.
+- Files: `internal/infra/tfvars.go`, `internal/infra/credentials_tables_test.go` (new),
+  `internal/cli/init_stages.go` (the call site passes the list).
+- Tests: `TestSharedTableIgnoresLocalRepos`, `TestCredentialsTablesUnionKept`, `TestCredentialsTablesSorted`.
+- Command: `go test ./internal/infra/ ./internal/cli/ -run 'TestSharedTableIgnoresLocalRepos|TestCredentialsTables' -count=1`
+- Red step: `TestSharedTableIgnoresLocalRepos` finds two renders differ.
+- Depends on: UP3 (one file: `init_stages.go`). **Waits outside this plan:** Check 960 showing that the
+  service's table is what changes on a repeat run (U1), and update-from-anywhere I1 (the enrolled list). If
+  Check 960 shows another input, this task is rewritten before launch.
+- Commit: `update-overhaul NU4: the credentials service's shared table comes from the enrolled list (D3472)`
 - Reviewer tier: opus (the credentials service).
 
 ### NU5: the admin list is written only when it changed
-- Acceptance: `initEngine.writeAdminList` reads the object and writes only when the bytes differ.
+- Acceptance: `initEngine.writeAdminList` reads the object and writes only when the bytes differ; a failed read
+  writes, as today.
 - Files: `internal/cli/update.go`, `internal/cli/update_adminlist_test.go`.
-- Tests: `TestAdminListUnchangedNotWritten`, `TestAdminListChangedWritten`.
+- Tests: `TestAdminListUnchangedNotWritten`, `TestAdminListChangedWritten`, `TestAdminListReadFailureWrites`.
 - Command: `go test ./internal/cli/ -run 'TestAdminList' -count=1`
 - Red step: the fake bucket counts a write on a second run.
 - Depends on: none.
@@ -126,36 +147,56 @@ waits on the owner's review and has no task here.
   tail steps of `initEngine.outcome` print step lines; the closing line counts changed and unchanged steps.
 - Files: `internal/initflow/loop.go`, `internal/initflow/loop_test.go`, `internal/report/style.go`,
   `internal/cli/init_stages.go`.
-- Tests: `TestUnchangedHasItsOwnMark`, `TestTailStepsPrintLines`, `TestSummaryCountsUnchanged`, `Census`.
-- Command: `go test ./internal/initflow/ ./internal/report/ ./internal/cli/ -run 'TestUnchangedHasItsOwnMark|TestTailStepsPrintLines|TestSummaryCountsUnchanged|Census' -count=1`
+- Tests: `TestUnchangedHasItsOwnMark`, `TestTailStepsPrintLines`, `TestSummaryCountsUnchanged`,
+  `TestMessagesAreLaconic`.
+- Command: `go test ./internal/initflow/ ./internal/report/ ./internal/cli/ -run 'TestUnchangedHasItsOwnMark|TestTailStepsPrintLines|TestSummaryCountsUnchanged|TestMessagesAreLaconic' -count=1`
 - Red step: `TestUnchangedHasItsOwnMark` finds one tick for both.
 - Depends on: NU2 (one file: `init_stages.go`).
 - Commit: `update-overhaul NU6: the screen says which steps changed nothing (D3474)`
 - Reviewer tier: standard.
 
-### UP1: one lock per Terraform root
-- Acceptance: `infra.LockRoot(getenv, project, root, holder)` locks one root's workdir; two roots lock apart and
-  one root twice is refused, as today; `PrepareWorkdir` for one root never deletes another's files; `update`
-  takes each root's lock when its stage plans; every other caller of `LockWorkdirs` keeps the lock on all roots;
-  the old lock file is ignored.
-- Files: `internal/infra/workdirlock.go`, `internal/infra/workdir.go`, `internal/infra/workdirlock_test.go`,
-  `internal/cli/init.go`, `internal/cli/update_lock_test.go`.
-- Tests: `TestTwoRootsLockApart`, `TestSameRootRefused`, `TestPrepareWorkdirTouchesOnlyItsRoot`, the existing
-  test in `update_lock_test.go`.
-- Command: `go test ./internal/infra/ ./internal/cli/ -run 'TestTwoRootsLockApart|TestSameRootRefused|TestPrepareWorkdirTouchesOnlyItsRoot|TestUpdate.*Lock' -count=1`
+### UP1a: locks per root, and a lock that waits
+- Acceptance: `infra.LockRoot(ctx, getenv, project, root, holder)` locks one root's workdir and, when another
+  process holds it, waits until it is free or the context ends, calling back once a minute for a liveness line;
+  two roots lock apart; the new code also takes the old project-wide lock file in shared mode, so a binary a
+  release behind is still fenced; `PrepareWorkdir` for one root never deletes another's files.
+- Files: `internal/infra/workdirlock.go`, `internal/infra/workdirlock_flock.go`,
+  `internal/infra/workdirlock_windows.go`, `internal/infra/workdir.go`, `internal/infra/workdirlock_test.go`.
+- Tests: `TestTwoRootsLockApart`, `TestHeldRootWaits`, `TestWaitEndsWithContext`, `TestOldBinaryStillFenced`,
+  `TestPrepareWorkdirTouchesOnlyItsRoot`.
+- Command: `go test ./internal/infra/ -run 'TestTwoRootsLockApart|TestHeldRootWaits|TestWaitEndsWithContext|TestOldBinaryStillFenced|TestPrepareWorkdirTouchesOnlyItsRoot' -count=1`
 - Red step: `TestTwoRootsLockApart` is refused by the project-wide lock.
-- Depends on: none. Shares `internal/cli/init.go` with ground-rules UO2 and UO4a: whichever merges second rebases.
-- Commit: `update-overhaul UP1: Terraform roots lock apart (D3465)`
+- Depends on: none.
+- Commit: `update-overhaul UP1a: Terraform roots lock apart, and a held lock is waited on (D3465)`
+- Reviewer tier: standard.
+
+### UP1b: update waits for another update instead of refusing
+- Acceptance: `update` takes the locks of the roots it will touch at the door, as today, waiting with "still
+  waiting for another update" lines (D3436) instead of refusing; Terraform's state lock timeout rises from 60
+  seconds to 15 minutes, so a second machine waits too; every other caller of `LockWorkdirs` keeps its refusal;
+  a second update run after the first finishes finds nothing to do.
+- Files: `internal/cli/init.go`, `internal/infra/tf/tf.go`, `internal/cli/update_lock_test.go`.
+- Tests: `TestSecondUpdateWaitsThenSkips`, `TestOtherCommandsStillRefuse`, `TestStateLockTimeout`.
+- Command: `go test ./internal/cli/ ./internal/infra/tf/ -run 'TestSecondUpdateWaitsThenSkips|TestOtherCommandsStillRefuse|TestStateLockTimeout' -count=1`
+- Red step: `TestSecondUpdateWaitsThenSkips` is refused.
+- Depends on: UP1a (the lock), NU2 (one file: `init.go`; and the skip the waiter relies on).
+- Commit: `update-overhaul UP1b: a second update waits, then finds nothing to do (D3465)`
 - Reviewer tier: standard.
 
 ### UP2: one build per catalog entry, across machines
-- Acceptance: before submitting a build, `update` takes a lease object per entry with an
-  `ifGenerationMatch=0` write and an expiry; a held lease skips the build with one line ("building
-  elsewhere"); an expired lease is taken over; the lease is released when the build ends.
+- Acceptance:
+  - before submitting a build, `update` creates `fugaro/leases/catalog/<entry>` in the state bucket, where no job,
+    build or catalog-check account can write, with `ifGenerationMatch=0`;
+  - a lease expires a fixed time after the object's creation, whatever it says;
+  - an expired lease is taken over with `ifGenerationMatch` set to the generation read, and released with the
+    holder's own generation, so a taken-over lease is never deleted;
+  - a held lease on an ordinary entry skips the build with one line; on an entry `update` must wait for (an
+    epoch or floor rebuild), it waits for the holder's record to move.
 - Files: `internal/imagecheck/lease.go` (new), `internal/imagecheck/lease_test.go` (new),
   `internal/cli/init_images_catalog.go`, `internal/cli/update_catalog_lease_test.go` (new).
-- Tests: `TestTwoUpdatersBuildOnce`, `TestExpiredLeaseTaken`, `TestLeaseReleasedOnEnd`.
-- Command: `go test ./internal/imagecheck/ ./internal/cli/ -run 'Lease|TestTwoUpdatersBuildOnce' -count=1`
+- Tests: `TestTwoUpdatersBuildOnce`, `TestExpiryFromCreation`, `TestTakeoverByGeneration`,
+  `TestReleaseKeepsATakenLease`, `TestEagerEntryWaitsOnHolder`.
+- Command: `go test ./internal/imagecheck/ ./internal/cli/ -run 'TestTwoUpdatersBuildOnce|TestExpiryFromCreation|TestTakeoverByGeneration|TestReleaseKeepsATakenLease|TestEagerEntryWaitsOnHolder' -count=1`
 - Red step: `TestTwoUpdatersBuildOnce` counts two submissions.
 - Depends on: none here. **Waits outside this plan:** ground-rules VS3b (one file: `init_images_catalog.go`).
 - Commit: `update-overhaul UP2: no catalog entry is built twice at once (D3465)`
@@ -165,94 +206,101 @@ waits on the owner's review and has no task here.
 - Acceptance: a stage declares the stages it needs; the loop runs every ready stage at once, each Terraform
   stage under its root's lock; the images stage submits its builds before the installation root plans; a
   step's line prints when it ends; a TTY shows the running steps with elapsed time; `--json` and `--events`
-  keep their order of results; the canonical order still holds for stages that need each other.
+  keep one result per stage; stages that need each other keep their order.
 - Files: `internal/initflow/stage.go`, `internal/initflow/loop.go`, `internal/initflow/graph_test.go` (new),
   `internal/cli/init_stages.go`, `internal/cli/update_parallel_test.go` (new).
 - Tests: `TestIndependentStagesOverlap`, `TestNeededStageWaits`, `TestImagesSubmitFirst`,
   `TestLinesPrintOnEnd`, `TestUpdateLeavesARunInFlightRunning`.
-- Command: `go test ./internal/initflow/ ./internal/cli/ -run 'TestIndependentStagesOverlap|TestNeededStageWaits|TestImagesSubmitFirst|TestLinesPrintOnEnd|TestUpdateLeavesARunInFlightRunning' -count=1 -race`
+- Command: `go test -race ./internal/initflow/ ./internal/cli/ -run 'TestIndependentStagesOverlap|TestNeededStageWaits|TestImagesSubmitFirst|TestLinesPrintOnEnd|TestUpdateLeavesARunInFlightRunning' -count=1`
 - Red step: `TestIndependentStagesOverlap` finds the fake stages ran one after another.
-- Depends on: NU6 (two files: `loop.go`, `init_stages.go`); UP1 (behaviour: roots must lock apart before they
-  run at once).
+- Depends on: NU6 (two files: `loop.go`, `init_stages.go`); UP1b (behaviour: roots must lock apart before
+  they run at once).
 - Commit: `update-overhaul UP3: independent update steps run at once (D3475)`
 - Reviewer tier: standard.
 
-### VI1: no trigger fires on a version
-- Acceptance: `gcp.TemplateSalt` no longer hashes the release; `triggers`, `DecideCatalog` and
-  `refreshVerdict` fire on the epoch, not on a new base release or digest of the same epoch; a record written
-  with the release before's salt fires nothing.
-- Files: `internal/backend/gcp/build.go`, `internal/imagecheck/triggers.go`, `internal/imagecheck/check.go`,
-  `internal/cli/image_refresh_rules.go`, `internal/imagecheck/version_only_test.go` (new).
-- Tests: `TestVersionOnlyFiresNoTrigger`, `TestCatalogVersionOnlyNotStale`, `TestRefreshIgnoresRelease`,
-  `TestEpochStillFires`, `TestOldSaltRecordFiresNothing`.
-- Command: `go test ./internal/imagecheck/ ./internal/backend/gcp/ ./internal/cli/ -run 'TestVersionOnlyFiresNoTrigger|TestCatalogVersionOnlyNotStale|TestRefreshIgnoresRelease|TestEpochStillFires|TestOldSaltRecordFiresNothing' -count=1`
-- Red step: `TestVersionOnlyFiresNoTrigger` sees `ReasonImageConfig`.
-- Depends on: none.
-- Commit: `update-overhaul VI1: a Fugaro release fires no rebuild (D3468)`
-- Reviewer tier: standard.
-
-### VI2: the dependency key leaves the base release out
-- Acceptance: `imagecheck.Key` hashes the base epoch, not `BaseRef@BaseDigest`; a record carrying the old key
-  still matches its entry, so shared images are not rebuilt by the change.
-- Files: `internal/imagecheck/key.go`, `internal/imagecheck/key_test.go`.
-- Tests: `TestKeyIgnoresBaseRelease`, `TestLegacyKeyStillMatches`.
-- Command: `go test ./internal/imagecheck/ -run 'TestKeyIgnoresBaseRelease|TestLegacyKeyStillMatches' -count=1`
-- Red step: `TestKeyIgnoresBaseRelease` sees the key move with the base.
-- Depends on: none.
-- Commit: `update-overhaul VI2: the dependency key is the toolchain's, not the release's (D3468)`
+### VI1: no catalog trigger fires on a version
+- Acceptance:
+  - `gcp.TemplateSalt` no longer hashes the release, and its value carries a `v2:` prefix;
+  - a catalog record whose salt has no prefix (the release before's) counts as matching, so it fires nothing;
+  - `CatalogInputs` gains the base epoch, and `DecideCatalog` fires on an epoch change, never on a new base
+    release or digest of the same epoch.
+- Files: `internal/backend/gcp/build.go`, `internal/imagecheck/check.go`, `internal/cli/image_check_catalog.go`,
+  `internal/imagecheck/version_only_test.go` (new).
+- Tests: `TestVersionOnlyFiresNoTrigger`, `TestCatalogVersionOnlyNotStale`, `TestEpochStillFires`,
+  `TestOldSaltRecordFiresNothing`.
+- Command: `go test ./internal/imagecheck/ ./internal/backend/gcp/ ./internal/cli/ -run 'TestVersionOnlyFiresNoTrigger|TestCatalogVersionOnlyNotStale|TestEpochStillFires|TestOldSaltRecordFiresNothing' -count=1`
+- Red step: `TestCatalogVersionOnlyNotStale` sees the salt fire.
+- Depends on: none here. **Waits outside this plan:** ground-rules VS4 (one file: `image_check_catalog.go`).
+- Commit: `update-overhaul VI1: a Fugaro release fires no catalog rebuild (D3468)`
 - Reviewer tier: standard.
 
 ### VI3: the inputs hash as a label
-- Acceptance: each derived and catalog build labels its image `dev.fugaro.inputs=<hash>`, the same hash the
-  record holds; the record still decides (D3469).
-- Files: `images/derived/cloudbuild.yaml`, `internal/backend/gcp/build.go`, `internal/backend/gcp/catalog.go`,
-  `internal/backend/gcp/label_test.go` (new).
-- Tests: `TestBuildLabelsInputs`, `TestCatalogLabelsInputs`.
-- Command: `go test ./internal/backend/gcp/ -run 'Labels' -count=1`
+- Acceptance: a catalog build labels its image `dev.fugaro.inputs=<hash>`, where the hash is sha256 over the
+  record's `DefinitionSHA256`, `ContextSHA256` and `Epoch`; the label is added in `CatalogBuildRequest`, not in
+  `images/derived/cloudbuild.yaml`, so the template salt and the epoch do not move and nothing rebuilds for it;
+  the record still decides (D3469).
+- Files: `internal/backend/gcp/catalog.go`, `internal/backend/gcp/catalog_label_test.go` (new).
+- Tests: `TestCatalogLabelsInputs`, `TestLabelLeavesSaltAlone`.
+- Command: `go test ./internal/backend/gcp/ -run 'TestCatalogLabelsInputs|TestLabelLeavesSaltAlone' -count=1`
 - Red step: the rendered build has no such label.
-- Depends on: VI1 (one file: `build.go`).
-- Note: a template change is an image-config change, so this rebuilds each entry once. Ship it in the same
-  release as an epoch bump so the rebuild is the one that release already makes.
-- Commit: `update-overhaul VI3: each image carries its inputs hash (D3469)`
+- Depends on: none.
+- Commit: `update-overhaul VI3: each catalog image carries its inputs hash (D3469)`
 - Reviewer tier: standard.
 
-### VI4: Claude Code upgrades at job start
+### VI4a: the Claude Code upgrader
 - Acceptance: the release's Claude Code version and sha256 per arch are Go constants, and a test fails when they
-  differ from `images/base/Dockerfile`; after the `fugaro` upgrade, `exec` checks `claude --version` and, when it
-  is older, fetches that build from the URL the base image uses, checks the sha256, installs it read-only and
-  puts it first on the agent's `PATH`; the install-directory check of VS5 covers it; the epoch test ignores the
-  `CLAUDE_CODE_` lines; a failed fetch ends the run in one line naming the version.
-- Files: `internal/selfupgrade/claude.go` (new), `internal/selfupgrade/claude_test.go` (new),
-  `internal/selfupgrade/claudepins.go` (new), `internal/imagecheck/epoch_test.go`, `internal/cli/exec.go`.
+  differ from `images/base/Dockerfile`; the upgrader fetches that build from the URL the base image uses, checks
+  the sha256, caps the size, installs into a fresh read-only directory, never downgrades, and fails in one line
+  naming the version; the epoch test ignores the `CLAUDE_CODE_` lines.
+- Files: `internal/selfupgrade/claude.go` (new), `internal/selfupgrade/claudepins.go` (new),
+  `internal/selfupgrade/claude_test.go` (new), `internal/imagecheck/epoch_test.go`.
 - Tests: `TestClaudePinsMatchBase`, `TestClaudeUpgradeChecksSHA256`, `TestClaudeNeverDowngrades`,
   `TestClaudeInstallReadOnly`, `TestClaudeFailureOneLine`, `TestBaseEpochTracksBaseImage`.
-- Command: `go test ./internal/selfupgrade/ ./internal/imagecheck/ ./internal/cli/ -run 'TestClaude|TestBaseEpochTracksBaseImage|TestExec' -count=1`
+- Command: `go test ./internal/selfupgrade/ ./internal/imagecheck/ -run 'TestClaude|TestBaseEpochTracksBaseImage' -count=1`
 - Red step: `TestClaudePinsMatchBase` finds no constants.
 - Depends on: none.
-- Commit: `update-overhaul VI4: a run upgrades Claude Code to its release's pin (D3466)`
+- Commit: `update-overhaul VI4a: the runner can fetch its release's Claude Code (D3466)`
+- Reviewer tier: opus (code fetched and run inside the job).
+
+### VI4b: a run upgrades Claude Code before it runs
+- Acceptance: after the `fugaro` upgrade, `exec` checks `claude --version` and, when it is older than the pin,
+  calls VI4a and puts the directory first on the agent's `PATH`; `selfupgrade.Check` covers that directory and
+  its one file as it covers `fugaro`'s, before each later stage (`internal/runner/runner.go`); a local
+  `--task-file` run never upgrades.
+- Files: `internal/cli/exec.go`, `internal/selfupgrade/selfupgrade.go`, `internal/runner/runner.go`,
+  `internal/cli/exec_claude_test.go` (new).
+- Tests: `TestExecUpgradesClaude`, `TestClaudeDirTampered`, `TestLocalExecKeepsClaude`.
+- Command: `go test ./internal/cli/ ./internal/selfupgrade/ ./internal/runner/ -run 'TestExecUpgradesClaude|TestClaudeDirTampered|TestLocalExecKeepsClaude' -count=1`
+- Red step: `TestExecUpgradesClaude` finds the image's `claude` on the `PATH`.
+- Depends on: VI4a (the upgrader).
+- Commit: `update-overhaul VI4b: a run upgrades Claude Code to its release's pin (D3466)`
 - Reviewer tier: opus (code fetched and run inside the job).
 
 ### VI5: the runner floor
-- Acceptance: `selfupgrade.MinRunner` is 0.30.0; `update` treats an entry whose record's `FugaroVersion` is below
-  it as an eager rebuild and waits; a launch onto such an image is refused in one line naming `fugaro update`.
+- Acceptance: `selfupgrade.MinRunner` is 0.30.0; the runner's release is read from the record's `BaseRef`, as
+  `catalogBaseStale` reads it; `update` treats an entry below the floor as an eager rebuild and waits; a launch
+  onto such an image is refused in one line naming `fugaro update`; an entry on a base whose release cannot be
+  read is neither rebuilt nor refused, and says so in the log.
 - Files: `internal/selfupgrade/floor.go` (new), `internal/cli/init_images_catalog.go`, `internal/cli/run.go`,
   `internal/cli/run_image_floor.go` (new), `internal/cli/run_image_floor_test.go` (new).
-- Tests: `TestBelowFloorRebuildsEagerly`, `TestLaunchRefusesBelowFloor`, `TestAtFloorLaunches`.
-- Command: `go test ./internal/cli/ -run 'Floor' -count=1`
+- Tests: `TestBelowFloorRebuildsEagerly`, `TestLaunchRefusesBelowFloor`, `TestAtFloorLaunches`,
+  `TestUnreadableBaseNotRefused`.
+- Command: `go test ./internal/cli/ -run 'Floor|TestUnreadableBaseNotRefused' -count=1`
 - Red step: `TestLaunchRefusesBelowFloor` launches.
 - Depends on: UP2 (one file: `init_images_catalog.go`). **Waits outside this plan:** ground-rules VS3b.
 - Commit: `update-overhaul VI5: no task reaches a runner too old to upgrade (D3467)`
 - Reviewer tier: standard.
 
-### PU1: job moves read through the credentials service
-- Acceptance: `reconcileRepoJobs` opens repositories with the service mint (`enrolledProvider`), never
-  `OpenProvider`; in an agent session it is refused as the other key reads are.
+### PU1: job moves cover every enrolled repository, through the credentials service
+- Acceptance: `reconcileRepoJobs` iterates the enrolled list, not `lc.Repos`, and opens each repository with
+  the service mint (`enrolledProvider`), never `OpenProvider`; its existing agent-session guard
+  (`agentMarker != "" && !gateUnderway()`) is unchanged.
 - Files: `internal/cli/update_jobimages.go`, `internal/cli/update_jobimages_test.go`.
-- Tests: `TestJobMovesReadThroughService`, `TestJobMovesNoEnvCredential`.
+- Tests: `TestJobMovesCoverEnrolledRepos`, `TestJobMovesReadThroughService`, `TestJobMovesAgentGuardUnchanged`.
 - Command: `go test ./internal/cli/ -run 'TestJobMoves' -count=1`
-- Red step: `TestJobMovesNoEnvCredential` finds the environment's provider opened.
-- Depends on: none.
-- Commit: `update-overhaul PU1: job moves read repositories through the credentials service (F11)`
+- Red step: `TestJobMovesCoverEnrolledRepos` misses a repository absent from `lc.Repos`.
+- Depends on: none here. **Waits outside this plan:** update-from-anywhere I1 (the enrolled list).
+- Commit: `update-overhaul PU1: job moves cover every enrolled repository, through the service (F8, F11)`
 - Reviewer tier: opus (credentials).
 
 ### PU2: one update for a multi-repository project, end to end
@@ -263,8 +311,8 @@ waits on the owner's review and has no task here.
 - Tests: `TestOneUpdateCoversEveryRepository`.
 - Command: `go test ./internal/cli/ -run TestOneUpdateCoversEveryRepository -count=1`
 - Red step: the test fails while any repository is left.
-- Depends on: NU3, PU1, UP2 (behaviour). **Waits outside this plan:** ground-rules UO2,
-  update-from-anywhere I1, ground-rules VS3b.
+- Depends on: NU3, PU1, UP2 (behaviour). **Waits outside this plan:** ground-rules UO2 and VS3b,
+  update-from-anywhere I1.
 - Commit: `update-overhaul PU2: one update covers the project (D3476)`
 - Reviewer tier: standard.
 
@@ -281,15 +329,16 @@ waits on the owner's review and has no task here.
 - Reviewer tier: opus (CLAUDE.md).
 
 ### DOCU: the update skill, the in-flight design and the release notes
-- Acceptance: the `update` skill says a repeat update changes nothing and a version change rebuilds no image;
-  `docs/design/update-in-flight.md` gains rows for the fingerprint skip, the build lease and the parallel stages,
-  each safe with runs in flight; the next release's notes say under `### For operators` only "Run `fugaro update`".
+- Acceptance: the `update` skill says a repeat update changes nothing, a second update waits for the first, and
+  a version change rebuilds no image; `docs/design/update-in-flight.md` gains rows for the fingerprint skip, the
+  wait, the build lease and the parallel stages, each safe with runs in flight; the next release's notes say
+  under `### For operators` "Run `fugaro update`", plus one line for any eager rebuild that release makes.
 - Files: `plugin/skills/update/SKILL.md`, `docs/design/update-in-flight.md`, `docs/releases/` (the next
   release's notes).
 - Tests: the plugin tests and the Docs filter.
 - Command: `go test ./plugin/... -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: none; the pinned tests must stay green.
-- Depends on: NU3, VI1, VI4, UP3 (behaviour: the text describes shipped behaviour).
+- Depends on: NU3, VI1, VI4b, UP3 (behaviour: the text describes shipped behaviour).
 - Commit: `update-overhaul DOCU: the skill and the design say what update now skips`
 - Reviewer tier: opus (a plugin skill).
 
@@ -302,15 +351,19 @@ waits on the owner's review and has no task here.
 | NU2 | NU1 | kept: the store's interface (see below) |
 | NU3 | NU2, NU5 | kept: behaviour: the end-to-end test needs the skip, and the admin list to stop writing |
 | NU6 | NU2 | kept: one file: `init_stages.go` |
+| UP1b | UP1a | kept: behaviour: the waiting lock |
+| UP1b | NU2 | kept: one file: `init.go`; and the skip the waiter relies on |
 | UP3 | NU6 | kept: two files: `loop.go`, `init_stages.go` |
-| UP3 | UP1 | kept: behaviour: roots run at once only when they lock apart |
-| VI3 | VI1 | kept: one file: `build.go` |
+| UP3 | UP1b | kept: behaviour: roots run at once only when they lock apart |
+| NU4 | UP3 | kept: one file: `init_stages.go` |
+| VI4b | VI4a | kept: behaviour: the upgrader |
 | VI5 | UP2 | kept: one file: `init_images_catalog.go` |
 | PU2 | NU3, PU1, UP2 | kept: behaviour: the end-to-end test proves them together |
-| DOCU | NU3, VI1, VI4, UP3 | kept: behaviour: the text describes shipped behaviour |
+| DOCU | NU3, VI1, VI4b, UP3 | kept: behaviour: the text describes shipped behaviour |
 
-**Waits outside this plan** (not graph edges; a task is not launched before these merge): UP2, VI5 and PU2 on
-ground-rules VS3b; PU2 on ground-rules UO2 and update-from-anywhere I1.
+**Waits outside this plan** (not graph edges; a task is not launched before these land): UP2, VI5 and PU2 on
+ground-rules VS3b; VI1 on ground-rules VS4; PU1, PU2 and NU4 on update-from-anywhere I1; PU2 on ground-rules
+UO2; NU4 on Check 960.
 
 ### The dependencies broken and kept
 
@@ -318,34 +371,38 @@ The pass is on (`planning.decoupling: true`, rigor `startup`) and broke no edge.
 
 - **Weighed and kept:** NU2 → NU1. NU2 needs only the store's interface, so a contract could break it, but NU1
   is small: the break would save about one unit of weight on the critical path for two more tasks, and the
-  integration task would then sit in front of PU2 and DOCU, which need the real wiring.
-- **Kept, by file:** NU6 → NU2, UP3 → NU6, VI3 → VI1, VI5 → UP2. A contract does not remove a shared file.
-- **Kept, by behaviour:** UP3 → UP1 (roots run at once only when they lock apart; a `LockRoot` contract would be
-  nearly UP1 itself), NU3, PU2 and DOCU. Each needs what the other computes or writes.
+  integration task would then sit in front of NU3, UP1b and PU2, which need the real wiring.
+- **Weighed and kept:** UP1b → UP1a. A contract for `LockRoot` would be nearly UP1a itself.
+- **Kept, by file:** NU6 → NU2, UP1b → NU2, UP3 → NU6, NU4 → UP3, VI5 → UP2. A contract does not remove a shared
+  file.
+- **Kept, by behaviour:** UP3 → UP1b, VI4b → VI4a, NU3, PU2 and DOCU. Each needs what the other computes or
+  writes.
 
 ### Levels
 
 | Level | Tasks |
 | --- | --- |
-| 0 | NU1, NU4, NU5, UP1, UP2, VI1, VI2, VI4, PU1, OR1 |
-| 1 | NU2, VI3, VI5 |
-| 2 | NU3, NU6 |
+| 0 | NU1, NU5, UP1a, UP2, VI1, VI3, VI4a, PU1, OR1 |
+| 1 | NU2, VI4b, VI5 |
+| 2 | NU3, NU6, UP1b |
 | 3 | UP3, PU2 |
-| 4 | DOCU |
+| 4 | NU4, DOCU |
 
-UP2, VI5 and PU2 also wait on the outside tasks above. The critical path, as the read reports it, is NU1 → NU2 → NU6 → UP3 → DOCU: five levels.
+UP2, VI1, VI5, PU1, PU2 and NU4 also wait on the outside tasks above. The critical path, as the read reports
+it, is NU1 → NU2 → NU6 → UP3 → DOCU: five levels.
 
 ### Shared files
 
 | File | Writers (level) |
 | --- | --- |
-| `internal/cli/init_stages.go` | NU2 (1), NU6 (2), UP3 (3) |
+| `internal/cli/init_stages.go` | NU2 (1), NU6 (2), UP3 (3), NU4 (4) |
+| `internal/cli/init.go` | NU2 (1), UP1b (2); outside: ground-rules UO2, UO4a |
 | `internal/initflow/loop.go` | NU6 (2), UP3 (3) |
-| `internal/backend/gcp/build.go` | VI1 (0), VI3 (1) |
 | `internal/cli/init_images_catalog.go` | UP2 (0), VI5 (1); outside: ground-rules VS3b first |
-| `internal/cli/init.go` | UP1 (0); outside: ground-rules UO2, UO4a |
-| `internal/infra/tfvars.go` | NU4 (0); outside: ground-rules VS4 |
-| `internal/cli/exec.go` | VI4 (0) |
+| `internal/cli/image_check_catalog.go` | VI1 (0); outside: ground-rules VS4 first |
+| `internal/imagecheck/epoch_test.go` | VI4a (0) |
+| `internal/infra/tfvars.go` | NU4 (4); outside: ground-rules VS4 |
+| `internal/cli/exec.go`, `internal/runner/runner.go` | VI4b (1) |
 | `internal/cli/run.go` | VI5 (1) |
 
 No level holds two writers of one file.
@@ -368,10 +425,9 @@ From the block 960–969; 960–962 used, 963–969 reserved.
 | Check | What it measures | Who runs it, and when |
 | --- | --- | --- |
 | 960 | Two `fugaro update` runs in a row on project `fugaro`: the second's duration, and the plan it logs for the installation root (settles U1 and U2) | The owner, once before NU4 and again after NU3 ships |
-| 961 | A Fugaro-version-only upgrade: `update` submits no build; a run on an older image logs the `fugaro` and `claude` upgrades and their seconds (settles U3) | The owner, after the release carrying VI1, VI2 and VI4 |
-| 962 | Two machines run `fugaro update` at once: no entry is built twice, neither fails on a lock | The owner, after the release carrying UP1, UP2 and UP3 |
+| 961 | A Fugaro-version-only upgrade: `update` submits no build; a run on an older image logs the `fugaro` and `claude` upgrades and their seconds (settles U3) | The owner, after the release carrying VI1 and VI4b |
+| 962 | Two machines run `fugaro update` at once: the second waits, then finds nothing to do; no entry is built twice | The owner, after the release carrying UP1b, UP2 and UP3 |
 
 ## After-deploy steps
 
-None beyond "Run `fugaro update`" (DOCU). VI3's one rebuild per entry ships with an epoch bump so that it is the
-rebuild the release already makes.
+None beyond "Run `fugaro update`" (DOCU).

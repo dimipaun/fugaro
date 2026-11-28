@@ -232,17 +232,19 @@ was dropped with D3424's amendment.
 - Depends on: UO2 (behaviour: plain `update` covers every repository).
 - Commit: `ground-rules DOC3: the live-check scripts run plain update`
 - Reviewer tier: standard. The owner runs these scripts; none is run by an agent.
-### UO4a: `update --repo` and its flags go
-- **Amended 2026-11-28 by D3461** ([update-overhaul](../update-overhaul/)): `--no-build`, `--retire` and `--allow-job-delete` still go; `--repo` is hidden and deprecated instead (one line naming plain `update`), and update-from-anywhere U12 deletes it two releases later. `TestUpdateHasNoRepoFlag` becomes `TestUpdateRepoFlagHidden`.
-- Acceptance: `--repo`, `--no-build`, `--retire` and `--allow-job-delete` are gone from `setup` and
-  `update`. `retireNextCommand` is deleted, and the CLI reference is regenerated.
+### UO4a: `update --repo` is hidden; its flags go
+- **Amended 2026-11-28 by D3461** ([update-overhaul](../update-overhaul/)): `--repo` is hidden and deprecated
+  instead of removed; update-from-anywhere U12 deletes it two releases later.
+- Acceptance: `--no-build`, `--retire` and `--allow-job-delete` are gone from `setup` and `update`;
+  `--repo` is hidden and deprecated, still works, and says in one line that plain `update` covers every
+  repository. `retireNextCommand` is deleted, and the CLI reference is regenerated.
 - Files: `internal/cli/init.go`, `internal/cli/init_refusal.go`, `internal/cli/init_repo_target.go`,
   `internal/cli/init_retire.go`, `website/content/cli-reference.md`.
-- Tests: `TestUpdateHasNoRepoFlag`, the plugin tests, `go test ./ee/clidoc/`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateHasNoRepoFlag|Docs' -count=1 && go test ./ee/clidoc/ ./plugin/... -count=1`
-- Red step: `TestUpdateHasNoRepoFlag` fails while the flag is registered.
-- Depends on: UO2 (behaviour), DOC1, DOC2 and DOC3 (nothing may name or run the flag when it goes).
-- Commit: `ground-rules UO4a: update --repo and its flags go (D3420, D3431)`
+- Tests: `TestUpdateRepoFlagHidden`, `TestUpdateHasNoRetireFlags`, the plugin tests, `go test ./ee/clidoc/`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateRepoFlagHidden|TestUpdateHasNoRetireFlags|Docs' -count=1 && go test ./ee/clidoc/ ./plugin/... -count=1`
+- Red step: `TestUpdateRepoFlagHidden` fails while the flag shows in help.
+- Depends on: UO2 (behaviour), DOC1, DOC2 and DOC3 (nothing may name or run the removed flags when they go).
+- Commit: `ground-rules UO4a: update --repo is hidden, and its flags go (D3420, D3431, D3461)`
 - Reviewer tier: standard.
 
 ### UO4b: no message names `update --repo`; help says what agents may do
@@ -797,6 +799,8 @@ was dropped with D3424's amendment.
 - Reviewer tier: standard.
 
 ### VS3b: update rebuilds in the background, in parallel
+- **Amended 2026-11-28 by D3468** ([update-overhaul](../update-overhaul/reconciliation.md)): `update`'s stale set is
+  the epoch only; age-stale entries are left to the nightly job (VS4).
 - Acceptance:
   - an entry is stale by epoch or age, not by release;
   - `update` waits only when an epoch is stale, and a record with no epoch counts as stale, which is
