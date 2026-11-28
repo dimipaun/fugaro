@@ -512,6 +512,9 @@ const (
 // in the repository's own policy. Nothing else in this walk reads it.
 func narrowToRepoAuth(cands, offered []creds.Credential, rec *creds.RepoAuth, slug, mode, account string) ([]creds.Credential, []Tried, error) {
 	cands, own := ownRepositorysEntries(cands, slug)
+	if admitAllAccounts {
+		return cands, own, nil
+	}
 	cands, preferred := ownKeyBeforeTheProjects(cands, slug)
 	settled := append(own, preferred...)
 	if rec == nil || rec.Auth == config.AuthCascade {
