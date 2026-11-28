@@ -11,13 +11,13 @@ and one update covers every repository. A secrets audit asks what still bypasses
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | The module map, findings F1–F33, decisions D3460–D3476 with the owner's answers, open items O1–O5, UNVERIFIED U1–U4. **It wins over the spec** |
+| [reconciliation.md](reconciliation.md) | The module map, findings F1–F39, decisions D3460–D3478 with the owner's answers, open items O1–O5, UNVERIFIED U1–U4. **It wins over the spec** |
 | [secrets-audit.md](secrets-audit.md) | Requirement 5's report: items S1–S25 and couplings P1–P3, for the owner's review before any migration |
-| [implementation-plan.md](implementation-plan.md) | 19 tasks in five slices and five levels, the critical path, the shared files and Checks 960–962. Nothing in it is approved |
+| [implementation-plan.md](implementation-plan.md) | 20 tasks in five slices and five levels, the critical path, the shared files and Checks 960–962. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan as `fugaro plan graph` reads it |
 
 **Numbers taken:**
-- decisions D3460–D3499: D3460–D3476 used, D3477–D3499 reserved and unused;
+- decisions D3460–D3499: D3460–D3478 used, D3479–D3499 reserved and unused;
 - Checks 960–969: 960–962 used, 963–969 reserved and unused.
 
 The blocks start above D3459 and Check 959, the highest on `main` (`docs/ground-rules/README.md`).

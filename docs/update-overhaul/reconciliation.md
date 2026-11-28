@@ -169,6 +169,23 @@ Edges point one way. Much of R2 and R4 is already planned in [ground-rules](../g
 - **F33. Gap.** The nightly catalog job runs as an account that cannot write the state bucket, so it cannot take
   UP2's lease; update and the nightly job can still build one entry at once. O3.
 
+### Found by the second review round, 2026-11-28
+
+- **F34. Wrong (in the first plan).** The enrolled list is not free of one machine's config:
+  `readEnrolledRepos` starts from `in.LC.Repos` and adds the published admits, so taking NU4's table from it
+  would not make two machines agree. NU4 unions with the deployed rows instead (D3472).
+- **F35. Gap.** A fingerprint not tied to the state lets an apply by another command or an older binary go
+  unseen for up to 24 hours. The fingerprint names its state's generation (NU1).
+- **F36. Gap.** Terraform's state lock lasts one command, so a second machine's update can slip between the first
+  one's stages. D3478.
+- **F37. Gap.** Locks taken by stages as well as at the door would deadlock one process on itself, and unordered
+  waiting locks two updates on each other; a wait with no cap breaks "no command may hang". Locks are taken at
+  the door only, in sorted order, and a wait is capped (UP1a, UP1b, UP3).
+- **F38. Rule.** `reconcileRepoJobs` runs in an agent session under the managed gate
+  (`agentMarker != "" && !gateUnderway()`), where D3352 refuses the service mint, so PU1 keeps today's
+  provider there.
+- **F39. Gap.** D3468 had no task: VS3b still builds age-stale entries in `update`. VI6 carries it.
+
 ## Decisions
 
 All answered 2026-11-28 by the owner.
@@ -179,7 +196,7 @@ All answered 2026-11-28 by the owner.
 | D3461 | project-update | `--repo`: hide or delete? | As recommended: hide and deprecate it now; delete it two releases later. **Amends D3420**: ground-rules UO4a hides the flag instead of deleting it (its other removals stand); update-from-anywhere U12 deletes it, two releases after UO4a ships. |
 | D3462 | project-update | Private checkouts | As recommended, after the owner asked whether a build needs one: it does, and has one, in Cloud Build (F10). No local checkout cache. Update keeps reading through the forge. |
 | D3463 | secrets-audit | Where the audit lands | As recommended: [secrets-audit.md](secrets-audit.md) in this pull request. No migration task until the owner rules on it. |
-| D3464 | noop-update | How a repeat run gets under a minute | As recommended: a fingerprint per root (rendered tfvars, the embedded module tree, the CLI release) stored beside the root's state after a clean plan or apply. An equal fingerprint skips the plan; a fingerprint older than 24 hours plans anyway, to catch hand edits. The installation root is planned at most once per run. |
+| D3464 | noop-update | How a repeat run gets under a minute | As recommended: a fingerprint per root (rendered tfvars, the embedded module tree, the CLI release) stored beside the root's state after a clean plan or apply. An equal fingerprint skips the plan; a fingerprint older than 24 hours plans anyway, to catch hand edits. The installation root is planned at most once per run. Detailed after review: the hash also covers the Terraform binary's version, and a fingerprint names its state's generation, so an apply by anything else voids it (F35); the once-per-run rule is refined by D3477. |
 | D3465 | update-parallel | What replaces the lock | As recommended: a local lock per Terraform root, and a conditional-write lease per catalog entry so no two updaters build one image. Repository writes take no lock. **Amended after review, confirmed by the owner the same day (F32):** the premise of per-repository parallelism goes with UO2, so a second update waits for a held lock, with liveness lines, instead of being refused, and Terraform's state-lock timeout rises to 15 minutes; the waiter then finds nothing to do. The lease lives in the state bucket (F31). |
 | D3466 | version-only-images | Claude Code | As recommended: the runner installs the release's pinned Claude Code, checked by sha256, when the image's is older; the epoch ignores the Claude Code pins. |
 | D3467 | version-only-images | The runner floor | As recommended: a floor constant, the first release with VS5 (0.30.0). `update` rebuilds a below-floor entry eagerly and waits; a launch onto one is refused in one line naming `fugaro update`. |
@@ -187,11 +204,13 @@ All answered 2026-11-28 by the owner.
 | D3469 | version-only-images | Where the inputs hash lives | As recommended: the record decides; each build also writes `dev.fugaro.inputs=<hash>` as a label. Detailed after review: no record holds one inputs hash, so the label's hash is sha256 over the catalog record's `DefinitionSHA256`, `ContextSHA256` and `Epoch`, added in `CatalogBuildRequest` so the template does not move (VI3). |
 | D3470 | version-only-images | `image build --force` | **Resolution.** `image build` already always builds; it is the manual rebuild. No flag is added; the spec's bullet holds as written of `image build`. |
 | D3471 | version-only-images | The self-update target | **Resolution.** The launcher's stamp (D3441), with `required_cli` as the CLI floor. "The project's target" is read as that stamp. |
-| D3472 | noop-update | The credentials service's churn | **Resolution.** Its inputs come from published project data in a stable order, never from one machine's local config (NU4). Check 960 shows the second run's plan. |
+| D3472 | noop-update | The credentials service's churn | **Resolution, amended after review (F34).** The shared table is unioned with the rows already deployed and sorted, as the job and review tables are, so no machine's shorter list removes a row; a repository leaves it only through the command that removes it from the project (NU4). Check 960 shows the second run's plan first. *First text: inputs from published project data; no such list exists.* |
 | D3473 | secrets-audit | The orthogonality principle | **Resolution.** One line in CLAUDE.md's "Things that bite" (OR1). The per-account jobs retire under model-credentials-routing X6/X7; per-secret infrastructure is an audit item. |
 | D3474 | noop-update | Step status on screen | **Resolution**, following D3435. A stage that changed nothing draws a distinct "unchanged" mark; the tail steps print step lines. |
 | D3475 | update-parallel | Output with parallel stages | **Resolution**, following D3436. A step's line prints when it ends, named; a TTY shows the running steps with elapsed time. |
-| D3476 | project-update | The multi-repository update | **Resolution.** UO2, I1 and VS3b carry it. This plan adds the enrolled list and the service mint for job moves (PU1) and the end-to-end test (PU2). |
+| D3476 | project-update | The multi-repository update | **Resolution.** UO2, I1 and VS3b carry it. This plan adds the enrolled list and the service mint for job moves (PU1; under the managed gate an agent session keeps today's provider, F38) and the end-to-end test (PU2). |
+| D3477 | noop-update | Installation-root plans on a changing run | As recommended: a repeat run plans it zero times; a changing run plans it once, and once more only when a stage between moved one of its inputs, with the log naming it. Refines D3464 without a stage-order refactor. |
+| D3478 | update-parallel | Concurrent updates on two machines | As recommended: a project-wide update lease in the state bucket for the whole run, renewed each minute, expiring on its own if the holder dies; another machine waits on it, capped at 30 minutes, then is refused in one line naming the holder. Extends D3465. |
 
 ## Open tensions
 
@@ -205,8 +224,8 @@ None.
 - O3. The nightly catalog job does not take UP2's lease (F33), so it and an update can build one entry at
   once. A double build costs one build and corrupts nothing (the record write is conditional); a fix needs a
   lease the job's account can write and builds cannot, and is left for a later plan.
-- O4. ground-rules VS3b's open pull request (#4264) keeps age in `update`'s stale set; D3468 needs a follow-up
-  run on it, or a small task after it merges.
+- O4. ground-rules VS3b's open pull request (#4264) keeps age in `update`'s stale set; VI6 removes it after
+  VS3b merges (D3468, F39).
 - O5. A fingerprint younger than 24 hours hides a change made by hand in the cloud for up to that long; `update`
   no longer reverts drift on every run. This is D3464 as answered, stated here so the owner sees the cost.
 

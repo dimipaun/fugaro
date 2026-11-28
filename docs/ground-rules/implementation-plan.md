@@ -234,7 +234,8 @@ was dropped with D3424's amendment.
 - Reviewer tier: standard. The owner runs these scripts; none is run by an agent.
 ### UO4a: `update --repo` is hidden; its flags go
 - **Amended 2026-11-28 by D3461** ([update-overhaul](../update-overhaul/)): `--repo` is hidden and deprecated
-  instead of removed; update-from-anywhere U12 deletes it two releases later.
+  instead of removed; update-from-anywhere U12 deletes it two releases later. Until then, `update --repo`
+  converges that repository's own records (job moves, secrets) and runs no project-level Terraform.
 - Acceptance: `--no-build`, `--retire` and `--allow-job-delete` are gone from `setup` and `update`;
   `--repo` is hidden and deprecated, still works, and says in one line that plain `update` covers every
   repository. `retireNextCommand` is deleted, and the CLI reference is regenerated.

@@ -67,7 +67,7 @@
     },
     {
       "id": "NU5",
-      "title": "the admin list is written only when it changed",
+      "title": "the tail steps write only what changed",
       "run": null,
       "version": null,
       "tier": "trivial",
@@ -76,7 +76,8 @@
         "prediction": true,
         "paths": [
           "internal/cli/update.go",
-          "internal/cli/update_adminlist_test.go"
+          "internal/cli/update_adminlist_test.go",
+          "internal/cli/update_tail_noop_test.go"
         ]
       }
     },
@@ -117,16 +118,18 @@
     },
     {
       "id": "UP1b",
-      "title": "update waits for another update instead of refusing",
+      "title": "a second update waits, on any machine, instead of refusing",
       "run": null,
       "version": null,
-      "tier": "small",
-      "size": 1,
+      "tier": "medium",
+      "size": 1.5,
       "footprint": {
         "prediction": true,
         "paths": [
+          "internal/infra/updatelease.go",
           "internal/cli/init.go",
           "internal/infra/tf/tf.go",
+          "internal/infra/tf/tf_test.go",
           "internal/cli/update_lock_test.go"
         ]
       }
@@ -251,6 +254,21 @@
       }
     },
     {
+      "id": "VI6",
+      "title": "age leaves update's stale set",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_images_catalog.go",
+          "internal/cli/update_catalog_age_test.go"
+        ]
+      }
+    },
+    {
       "id": "PU1",
       "title": "job moves cover every enrolled repository, through the credentials service",
       "run": null,
@@ -360,6 +378,11 @@
       "task": "VI4b",
       "needs": "VI4a",
       "reason": "kept: behaviour: the upgrader"
+    },
+    {
+      "task": "UP2",
+      "needs": "VI6",
+      "reason": "kept: one file: init_images_catalog.go"
     },
     {
       "task": "VI5",
