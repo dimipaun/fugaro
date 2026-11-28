@@ -77,6 +77,10 @@ import (
 var admitAllAccounts = true
 
 func (s *Server) candidates(ctx context.Context, id Identity, canonical string, shared *projectpolicy.Policy, b *Bundle) ([]creds.Credential, creds.Strategy, string, []Tried, error) {
+	return s.candidatesFor(ctx, id, canonical, shared, b, nil)
+}
+
+func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical string, shared *projectpolicy.Policy, b *Bundle, body []byte) ([]creds.Credential, creds.Strategy, string, []Tried, error) {
 	// The pool this call may be served from is the SCOPE's (C1, R1): which
 	// credentials a call may be served is a fact about the caller the scope
 	// verified — the member it resolved to — and the scope is what decides it,
@@ -112,6 +116,18 @@ func (s *Server) candidates(ctx context.Context, id Identity, canonical string, 
 			// panicked on a state it cannot name would be the worse answer to
 			// it.
 			return nil, creds.StrategyFailover, "", nil, fmt.Errorf("%w: the calling account is not one of this service's review job accounts", ErrUnavailable)
+		}
+		if model, _ := callModel(body); admitAllAccounts && model != "" && !creds.ProviderServes(model) {
+			// A Claude call of a job paired with the provider key (its first
+			// review runs on another model) is offered the bundle's Claude
+			// credentials, never the provider key, which a Claude model is refused.
+			var claude []creds.Credential
+			for _, c := range reviewOfferings(b) {
+				if c.Tier != creds.TierC {
+					claude = append(claude, c)
+				}
+			}
+			return claude, creds.StrategyFailover, "", nil, nil
 		}
 		out, skipped := reviewCandidates(reviewOfferings(b), ra.Account)
 		return out, creds.StrategyFailover, "", skipped, nil
