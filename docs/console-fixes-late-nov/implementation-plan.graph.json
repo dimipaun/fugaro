@@ -4,28 +4,43 @@
   "stream": "console",
   "nodes": [
     {
-      "id": "CF1",
-      "title": "the Coordinator floor and its message",
+      "id": "CF1a",
+      "title": "the Coordinator floor",
       "run": null,
       "version": null,
-      "tier": "small",
-      "size": 1,
+      "tier": "trivial",
+      "size": 0.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "console/src/shared/version.ts",
-          "console/src/renderer/screens/coordinator.ts",
-          "console/src/source/source.ts",
           "console/test/unit/version.test.ts",
-          "console/test/unit/coordinator.test.ts",
           "console/test/unit/entry-wiring.test.ts",
           "console/test/unit/bound-source.test.ts"
         ]
       }
     },
     {
+      "id": "CF1b",
+      "title": "the Coordinator's refusal says both versions and the fix",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/screens/coordinator.ts",
+          "console/src/source/source.ts",
+          "console/test/unit/coordinator.test.ts",
+          "console/test/e2e/coordinator.spec.ts",
+          "console/test/unit/screen-literals.test.ts"
+        ]
+      }
+    },
+    {
       "id": "CF2",
-      "title": "every shipped null floor set, and the release guard",
+      "title": "every shipped null floor set, and the release line",
       "run": null,
       "version": null,
       "tier": "small",
@@ -35,14 +50,14 @@
         "paths": [
           "console/src/shared/version.ts",
           "console/test/unit/version.test.ts",
-          "scripts/release.sh",
-          "scripts/release_test.go"
+          "console/test/unit/floors-release.test.ts",
+          "scripts/release.sh"
         ]
       }
     },
     {
       "id": "AL1",
-      "title": "active listings bounded by MaxRunTime",
+      "title": "active listings bounded by run lifetime",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -78,13 +93,15 @@
       "title": "the polling floor",
       "run": null,
       "version": null,
-      "tier": "trivial",
+      "tier": "small",
       "size": 0.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/watch.go",
-          "internal/cli/watch_test.go"
+          "internal/cli/runs.go",
+          "internal/cli/watch_test.go",
+          "website/content/cli-reference.md"
         ]
       }
     },
@@ -110,7 +127,7 @@
       "run": null,
       "version": null,
       "tier": "small",
-      "size": 1,
+      "size": 0.5,
       "footprint": {
         "prediction": true,
         "paths": [
@@ -126,6 +143,26 @@
       ]
     },
     {
+      "id": "RH",
+      "title": "the halt's allow-list rows",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/main/ipc.ts",
+          "console/src/main/spawn.ts",
+          "console/src/main/index.ts",
+          "console/src/main/halt-entry.ts",
+          "console/src/preload/index.ts",
+          "console/test/unit/ipc.test.ts",
+          "docs/desktop-console/spec.md"
+        ]
+      }
+    },
+    {
       "id": "HM1",
       "title": "the More menu",
       "run": null,
@@ -136,10 +173,11 @@
         "prediction": true,
         "paths": [
           "console/src/renderer/entry.ts",
+          "console/src/renderer/screens/live.ts",
           "console/src/renderer/theme/base.css",
           "console/test/unit/entry-wiring.test.ts",
-          "docs/console-styling/spec.md",
-          "internal/cli/docs_console_styling_test.go"
+          "console/test/unit/live.test.ts",
+          "docs/console-styling/spec.md"
         ]
       }
     },
@@ -174,7 +212,8 @@
           "console/src/main/halt-entry.ts",
           "console/src/main/halt.ts",
           "console/src/main/halt-stub.ts",
-          "console/test/e2e/halt.spec.ts"
+          "console/test/e2e/halt.spec.ts",
+          "console/test/e2e/gating.spec.ts"
         ]
       },
       "kind": "integration"
@@ -192,8 +231,25 @@
           "internal/runindex/contract.go",
           "internal/runindex/firestore.go",
           "internal/runindex/firestore_test.go",
-          "internal/gcpfake/firestore.go",
-          "deploy/terraform/gcp/modules/firebase/**"
+          "internal/gcpfake/firestore.go"
+        ]
+      }
+    },
+    {
+      "id": "GW1c",
+      "title": "the per-plan composite index (only if needed)",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runindex/contract.go",
+          "docs/console-fixes/contract-index.md",
+          "deploy/terraform/gcp/modules/**/firestore*.tf",
+          "internal/infra/testdata/**",
+          "internal/cli/update_in_flight_test.go"
         ]
       }
     },
@@ -219,7 +275,7 @@
       "run": null,
       "version": null,
       "tier": "small",
-      "size": 1,
+      "size": 0.5,
       "footprint": {
         "prediction": true,
         "paths": [
@@ -284,8 +340,8 @@
       }
     },
     {
-      "id": "ROWS",
-      "title": "the allow-list rows for the halt and the window",
+      "id": "RW",
+      "title": "the window's allow-list rows",
       "run": null,
       "version": null,
       "tier": "small",
@@ -293,11 +349,9 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "console/src/main/ipc.ts",
           "console/src/main/spawn.ts",
+          "console/src/main/ipc.ts",
           "console/src/preload/index.ts",
-          "console/src/main/halt-entry.ts",
-          "console/test/unit/ipc.test.ts",
           "console/test/unit/spawn.test.ts",
           "docs/desktop-console/spec.md"
         ]
@@ -351,8 +405,10 @@
           "console/src/renderer/screens/licence.ts",
           "console/src/main/confirm.ts",
           "console/src/main/ipc.ts",
+          "console/src/main/index.ts",
           "console/src/preload/index.ts",
           "console/test/unit/licence-screen.test.ts",
+          "console/test/unit/ipc.test.ts",
           "docs/desktop-console/spec.md"
         ]
       }
@@ -411,8 +467,13 @@
   "edges": [
     {
       "task": "CF2",
-      "needs": "CF1",
+      "needs": "CF1a",
       "reason": "one file: version.ts"
+    },
+    {
+      "task": "AL3",
+      "needs": "AL2",
+      "reason": "one file: runs.go"
     },
     {
       "task": "AL4",
@@ -423,6 +484,11 @@
       "task": "AL4",
       "needs": "AL2",
       "reason": "it measures the stale-entry floor"
+    },
+    {
+      "task": "RH",
+      "needs": "C-HALT",
+      "reason": "the argv constants"
     },
     {
       "task": "HM1",
@@ -441,6 +507,11 @@
     },
     {
       "task": "I-HALT",
+      "needs": "RH",
+      "reason": "it re-points halt-entry.ts, which RH creates"
+    },
+    {
+      "task": "I-HALT",
       "needs": "HM1",
       "reason": "the menu it drives"
     },
@@ -453,6 +524,11 @@
       "task": "GW1b",
       "needs": "GW1a",
       "reason": "it calls the real per-plan query"
+    },
+    {
+      "task": "GW1c",
+      "needs": "GW1a",
+      "reason": "one file, contract.go, and the query it serves"
     },
     {
       "task": "GW2b",
@@ -470,19 +546,19 @@
       "reason": "the document's shape and fixture"
     },
     {
-      "task": "ROWS",
+      "task": "RW",
       "needs": "C-WINDOW",
-      "reason": "the argv"
+      "reason": "the argv grammar"
     },
     {
-      "task": "ROWS",
-      "needs": "C-HALT",
-      "reason": "the argv constants"
+      "task": "RW",
+      "needs": "RH",
+      "reason": "one file each: spawn.ts, ipc.ts, preload, spec"
     },
     {
       "task": "I-WINDOW",
       "needs": "C-WINDOW",
-      "reason": "it deletes the stub"
+      "reason": "it regenerates the fixture"
     },
     {
       "task": "I-WINDOW",
@@ -496,7 +572,7 @@
     },
     {
       "task": "I-WINDOW",
-      "needs": "ROWS",
+      "needs": "RW",
       "reason": "the allow-list rows it sends through"
     },
     {
@@ -516,8 +592,13 @@
     },
     {
       "task": "ED2",
-      "needs": "ROWS",
+      "needs": "RW",
       "reason": "one file each: ipc.ts, preload, spec"
+    },
+    {
+      "task": "ED2",
+      "needs": "RH",
+      "reason": "one file each: index.ts, ipc.test.ts"
     },
     {
       "task": "ED3",
@@ -533,11 +614,6 @@
       "task": "R-halt-count",
       "needs": "C-HALT",
       "reason": "amends a file C-HALT creates"
-    },
-    {
-      "task": "I-HALT",
-      "needs": "ROWS",
-      "reason": "it re-points halt-entry.ts, which ROWS creates"
     }
   ],
   "decoupling": [
@@ -551,6 +627,15 @@
       "reason": "the menu needs the preload member, not the dialog"
     },
     {
+      "contract": "C-HALT",
+      "was": {
+        "task": "RH",
+        "needs": "HM2"
+      },
+      "integration": "I-HALT",
+      "reason": "the allow-list needs the argv, not the dialog"
+    },
+    {
       "contract": "C-WINDOW",
       "was": {
         "task": "GW3",
@@ -562,20 +647,11 @@
     {
       "contract": "C-WINDOW",
       "was": {
-        "task": "ROWS",
+        "task": "RW",
         "needs": "GW2b"
       },
       "integration": "I-WINDOW",
       "reason": "the allow-list needs the argv, not the flags' code"
-    },
-    {
-      "contract": "C-HALT",
-      "was": {
-        "task": "ROWS",
-        "needs": "HM2"
-      },
-      "integration": "I-HALT",
-      "reason": "the allow-list needs the argv, not the dialog"
     }
   ],
   "contract_changes": [
@@ -588,17 +664,17 @@
         "GW2a",
         "GW2b",
         "GW3",
-        "ROWS"
+        "RW"
       ]
     },
     {
       "change": "R-halt-count",
       "contract": "C-HALT",
       "raised_by": "HM2",
-      "reason": "if budget show --json cannot be read without a repository",
+      "reason": "if budget show --all --json cannot give the count",
       "affects": [
         "HM2",
-        "ROWS"
+        "RH"
       ]
     }
   ]
