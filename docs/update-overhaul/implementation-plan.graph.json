@@ -1,0 +1,376 @@
+{
+  "schema_version": 3,
+  "plan": "docs/update-overhaul/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "NU1",
+      "title": "fingerprints are computed and stored",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/fingerprint.go",
+          "internal/infra/fingerprint_store.go",
+          "internal/infra/fingerprint_test.go"
+        ]
+      }
+    },
+    {
+      "id": "NU2",
+      "title": "stages skip on a matching fingerprint",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_stages.go",
+          "internal/cli/update_fingerprint_test.go"
+        ]
+      }
+    },
+    {
+      "id": "NU3",
+      "title": "a repeat update touches nothing",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_noop_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "NU4",
+      "title": "the credentials service's inputs do not depend on the machine",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/tfvars.go",
+          "internal/infra/credentials_tables_test.go"
+        ]
+      }
+    },
+    {
+      "id": "NU5",
+      "title": "the admin list is written only when it changed",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update.go",
+          "internal/cli/update_adminlist_test.go"
+        ]
+      }
+    },
+    {
+      "id": "NU6",
+      "title": "an unchanged step looks unchanged",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/initflow/loop.go",
+          "internal/initflow/loop_test.go",
+          "internal/report/style.go",
+          "internal/cli/init_stages.go"
+        ]
+      }
+    },
+    {
+      "id": "UP1",
+      "title": "one lock per Terraform root",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/workdirlock.go",
+          "internal/infra/workdir.go",
+          "internal/infra/workdirlock_test.go",
+          "internal/cli/init.go",
+          "internal/cli/update_lock_test.go"
+        ]
+      }
+    },
+    {
+      "id": "UP2",
+      "title": "one build per catalog entry, across machines",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/imagecheck/lease.go",
+          "internal/imagecheck/lease_test.go",
+          "internal/cli/init_images_catalog.go",
+          "internal/cli/update_catalog_lease_test.go"
+        ]
+      }
+    },
+    {
+      "id": "UP3",
+      "title": "stages run as a graph, with progress per step",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/initflow/stage.go",
+          "internal/initflow/loop.go",
+          "internal/initflow/graph_test.go",
+          "internal/cli/init_stages.go",
+          "internal/cli/update_parallel_test.go"
+        ]
+      }
+    },
+    {
+      "id": "VI1",
+      "title": "no trigger fires on a version",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/gcp/build.go",
+          "internal/imagecheck/triggers.go",
+          "internal/imagecheck/check.go",
+          "internal/cli/image_refresh_rules.go",
+          "internal/imagecheck/version_only_test.go"
+        ]
+      }
+    },
+    {
+      "id": "VI2",
+      "title": "the dependency key leaves the base release out",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/imagecheck/key.go",
+          "internal/imagecheck/key_test.go"
+        ]
+      }
+    },
+    {
+      "id": "VI3",
+      "title": "the inputs hash as a label",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "images/derived/cloudbuild.yaml",
+          "internal/backend/gcp/build.go",
+          "internal/backend/gcp/catalog.go",
+          "internal/backend/gcp/label_test.go"
+        ]
+      }
+    },
+    {
+      "id": "VI4",
+      "title": "Claude Code upgrades at job start",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/selfupgrade/claude.go",
+          "internal/selfupgrade/claude_test.go",
+          "internal/selfupgrade/claudepins.go",
+          "internal/imagecheck/epoch_test.go",
+          "internal/cli/exec.go"
+        ]
+      }
+    },
+    {
+      "id": "VI5",
+      "title": "the runner floor",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/selfupgrade/floor.go",
+          "internal/cli/init_images_catalog.go",
+          "internal/cli/run.go",
+          "internal/cli/run_image_floor.go",
+          "internal/cli/run_image_floor_test.go"
+        ]
+      }
+    },
+    {
+      "id": "PU1",
+      "title": "job moves read through the credentials service",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_jobimages.go",
+          "internal/cli/update_jobimages_test.go"
+        ]
+      }
+    },
+    {
+      "id": "PU2",
+      "title": "one update for a multi-repository project, end to end",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_project_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "OR1",
+      "title": "the orthogonality rule",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "CLAUDE.md"
+        ]
+      }
+    },
+    {
+      "id": "DOCU",
+      "title": "the update skill, the in-flight design and the release notes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/update/SKILL.md",
+          "docs/design/update-in-flight.md",
+          "docs/releases/*.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "NU3",
+      "needs": "NU2",
+      "reason": "kept: behaviour: the end-to-end test needs the skip"
+    },
+    {
+      "task": "NU3",
+      "needs": "NU5",
+      "reason": "kept: behaviour: the end-to-end test needs the admin list to stop writing"
+    },
+    {
+      "task": "NU6",
+      "needs": "NU2",
+      "reason": "kept: one file: init_stages.go"
+    },
+    {
+      "task": "UP3",
+      "needs": "NU6",
+      "reason": "kept: two files: loop.go, init_stages.go"
+    },
+    {
+      "task": "UP3",
+      "needs": "UP1",
+      "reason": "kept: behaviour: roots run at once only when they lock apart"
+    },
+    {
+      "task": "VI3",
+      "needs": "VI1",
+      "reason": "kept: one file: build.go"
+    },
+    {
+      "task": "VI5",
+      "needs": "UP2",
+      "reason": "kept: one file: init_images_catalog.go"
+    },
+    {
+      "task": "PU2",
+      "needs": "NU3",
+      "reason": "kept: behaviour: a second update touches nothing"
+    },
+    {
+      "task": "PU2",
+      "needs": "PU1",
+      "reason": "kept: behaviour: job moves through the service"
+    },
+    {
+      "task": "PU2",
+      "needs": "UP2",
+      "reason": "kept: behaviour: each entry built once"
+    },
+    {
+      "task": "DOCU",
+      "needs": "NU3",
+      "reason": "kept: behaviour: the text describes shipped behaviour"
+    },
+    {
+      "task": "DOCU",
+      "needs": "VI1",
+      "reason": "kept: behaviour: the text describes shipped behaviour"
+    },
+    {
+      "task": "DOCU",
+      "needs": "VI4",
+      "reason": "kept: behaviour: the text describes shipped behaviour"
+    },
+    {
+      "task": "DOCU",
+      "needs": "UP3",
+      "reason": "kept: behaviour: the text describes shipped behaviour"
+    },
+    {
+      "task": "NU2",
+      "needs": "NU1",
+      "reason": "kept: the store's interface; a contract would save about one unit of weight for two more tasks"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}

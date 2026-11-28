@@ -533,6 +533,7 @@ here waits on L2. U12 waits on U9d and on UO2 of
 - Reviewer tier: opus, with an independent review (it applies Terraform roots).
 
 ### U12: `update --repo` goes (after U9d and UO2)
+- **Amended 2026-11-28 by D3461** ([update-overhaul](../update-overhaul/reconciliation.md)): ground-rules UO4a now hides and deprecates `--repo`; U12 deletes it, launched no earlier than two releases after the release that ships UO4a.
 - Added by the owner's ruling of 2026-11-26 (D3353), amended by D3420 the same day: U12 no longer
   waits on U11, which is cancelled. U12 waits on U9d and on UO2 of
   [docs/ground-rules](../ground-rules/implementation-plan.md), and launches after both; U9d is its

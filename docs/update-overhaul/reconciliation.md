@@ -88,7 +88,7 @@ Edges point one way. Much of R2 and R4 is already planned in [ground-rules](../g
   checkout. D3462.
 - **F11. Gap.** `reconcileRepoJobs` opens repositories with `openRepoJobFiles = OpenProvider`, the
   environment's provider, not the service mint the spec requires ("Access to repos uses the existing credential
-  service path"). Task PU3.
+  service path"). Task PU1.
 - **F12. Exists.** "Every image that needs rebuilding" is the catalog's stale set (`imagesStage.staleCatalog`).
   ground-rules VS3b (#4264, open) makes it background and four at a time.
 
@@ -159,7 +159,7 @@ All answered 2026-11-28 by the owner.
 | # | Module | Question | Answer |
 | --- | --- | --- | --- |
 | D3460 | all | The module map | As recommended: the five modules above. |
-| D3461 | project-update | `--repo`: hide or delete? | As recommended: hide and deprecate it now; delete it two releases later. **Amends D3420**: ground-rules UO4a no longer runs; PU1 hides, PU2 deletes. |
+| D3461 | project-update | `--repo`: hide or delete? | As recommended: hide and deprecate it now; delete it two releases later. **Amends D3420**: ground-rules UO4a hides the flag instead of deleting it (its other removals stand); update-from-anywhere U12 deletes it, two releases after UO4a ships. |
 | D3462 | project-update | Private checkouts | As recommended, after the owner asked whether a build needs one: it does, and has one, in Cloud Build (F10). No local checkout cache. Update keeps reading through the forge. |
 | D3463 | secrets-audit | Where the audit lands | As recommended: [secrets-audit.md](secrets-audit.md) in this pull request. No migration task until the owner rules on it. |
 | D3464 | noop-update | How a repeat run gets under a minute | As recommended: a fingerprint per root (rendered tfvars, the embedded module tree, the CLI release) stored beside the root's state after a clean plan or apply. An equal fingerprint skips the plan; a fingerprint older than 24 hours plans anyway, to catch hand edits. The installation root is planned at most once per run. |
@@ -174,7 +174,7 @@ All answered 2026-11-28 by the owner.
 | D3473 | secrets-audit | The orthogonality principle | **Resolution.** One line in CLAUDE.md's "Things that bite" (OR1). The per-account jobs retire under model-credentials-routing X6/X7; per-secret infrastructure is an audit item. |
 | D3474 | noop-update | Step status on screen | **Resolution**, following D3435. A stage that changed nothing draws a distinct "unchanged" mark; the tail steps print step lines. |
 | D3475 | update-parallel | Output with parallel stages | **Resolution**, following D3436. A step's line prints when it ends, named; a TTY shows the running steps with elapsed time. |
-| D3476 | project-update | The multi-repository update | **Resolution.** UO2, I1 and VS3b carry it. This plan adds the end-to-end test (PU4) and the service mint for job moves (PU3). |
+| D3476 | project-update | The multi-repository update | **Resolution.** UO2, I1 and VS3b carry it. This plan adds the service mint for job moves (PU1) and the end-to-end test (PU2). |
 
 ## Open tensions
 
@@ -182,8 +182,8 @@ None.
 
 ## Open items
 
-- O1. The release that deletes `--repo` (PU2) is two releases after the one that ships PU1. The plan names no
-  number until PU1's release is cut.
+- O1. The release that deletes `--repo` (update-from-anywhere U12) is two releases after the one that ships
+  ground-rules UO4a. No number is named until that release is cut.
 - O2. The audit's recommendations wait on the owner's review. No migration task exists in this plan.
 
 ## UNVERIFIED
