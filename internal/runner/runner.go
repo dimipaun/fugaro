@@ -41,6 +41,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/headroomproc"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/logtail"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -183,8 +184,14 @@ type run struct {
 	d    Deps
 	rec  *runstore.Record
 	spec *task.Spec
-	cfg  *config.Config
-	wf   config.Workflow
+	// slug and runID are the run's own names, set at launch for a run whose
+	// identity is claimed before its store exists — the bucket opens on the
+	// run's token, so what the store would have said is known first (RS4).
+	// A run with a store reads them from it (runKeys).
+	slug  string
+	runID string
+	cfg   *config.Config
+	wf    config.Workflow
 	// cfgRes is how cfg was resolved: the layer each key cfg carries came
 	// from (resolveConfig, set beside cfg). It is read to name the layer the
 	// run's own timeouts.stage came from, which is the source of the bound a
@@ -853,6 +860,203 @@ const giveUpCommentTimeout = 30 * time.Second
 // prAttempts is how many times finalize tries to open the pull request.
 // EnsurePR finds what an earlier attempt created, so retrying is safe.
 const prAttempts = 3
+
+// storageTokenPath is where a run asks the credentials service for the storage
+// token its own bucket access is cut down to (C-RS, RS3): POST
+// /v1/run/storage-token, answered against the run's verified identity and
+// nothing else.
+//
+// It is spelled here rather than read from internal/credsvc because the
+// service half of the route does not exist yet: RS3 declares
+// credsvc.StorageTokenPath beside the route it mounts, and this constant goes
+// with that rebase — one spelling, in the package the service owns.
+const storageTokenPath = "/v1/run/storage-token"
+
+// errStorageRouteAbsent is the answer of a credentials service that does not
+// serve the storage route at all: a release-behind installation, whose jobs
+// still grant their runs the bucket (C-RS, `slipRouteAbsent`).
+var errStorageRouteAbsent = errors.New("the credentials service does not serve the run's storage route")
+
+// RunBucketConfig is the launch state the runs bucket is opened with when the
+// run's own identity opens it (RS4, F18).
+type RunBucketConfig struct {
+	// URL is FUGARO_BUCKET, the runs bucket this run reads and writes.
+	URL string
+	// Slug and RunID name the run: the repository the token's prefixes are
+	// derived from, and the id the run's record lives under.
+	Slug, RunID string
+	// Backend is the project's budget database. The identity claim is made
+	// against it and exchanged with it; a zero Backend.Ticket means this
+	// launch left no identity to claim, and the bucket opens on the job's own
+	// credentials.
+	Backend Backend
+	// Env is the job's environment: the ticket, the credentials service's
+	// address and the platform's own names are read from it.
+	Env []string
+	// Execution is the canonical execution name (backend.ExecID.String()),
+	// recorded in the run's record and used to place the run's job; empty for
+	// a local run.
+	Execution string
+	// Log receives what opening the bucket has to say. Nil discards.
+	Log *slog.Logger
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+}
+
+// OpenRunBucket opens the runs bucket this run reads task.json and everything
+// else with. On a job whose launch left an identity to claim — every profile
+// job, which holds no bucket grant at all (F18) — the run claims that identity
+// FIRST and then opens the bucket on the storage token cut down to its own
+// prefixes, so no read is ever made with the job's own credentials. It is the
+// order the acceptance turns on: the claim, then the token, then the bucket.
+//
+// Where there is nothing to claim (a local invocation, a launch of the release
+// behind) the bucket opens on the job's own credentials, which is what it did
+// before this existed. Where the service holds no storage route — the
+// release-behind installation whose jobs still grant the bucket — that is the
+// answer this reads and the fallback it takes (C-RS). A service that does
+// serve the route and refuses is a halt: the job's credentials open nothing on
+// such an installation, so falling back would produce a run that reads its
+// task off a bucket it cannot read and reports a permission problem where the
+// refusal was the answer.
+//
+// Every error it returns is a sentence the caller prints; the run's own
+// identity and the token it is answered never reach one.
+func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, error) {
+	if cfg.Backend.Ticket == "" {
+		return blobx.Open(ctx, cfg.URL)
+	}
+	d := Deps{Env: cfg.Env, Backend: cfg.Backend, Execution: cfg.Execution, Log: cfg.Log, Now: cfg.Now}
+	if d.Log == nil {
+		d.Log = slog.New(slog.DiscardHandler)
+	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	r := &run{d: d, slug: cfg.Slug, runID: cfg.RunID, stageN: map[string]int{}, haltDone: make(chan struct{})}
+	serviceURL := envLookup(d.Env, credentialsServiceURLEnv)
+	if serviceURL == "" {
+		// The launcher asked an issuer for this run's identity, so the
+		// installation has one, and a job that carries no address for it is a
+		// job deployed before the service did (U4): nothing to ask for the
+		// run's own storage token, and the job's credentials open nothing.
+		return nil, fmt.Errorf("this run was launched with an identity ticket (%s is set in the job's environment) and the job carries no %s, so the credentials service cannot be asked for the storage token this run's bucket access goes on, and the job's own credentials open nothing: run fugaro update for this repository, then %s", identitywire.TicketEnv, credentialsServiceURLEnv, claimAgain)
+	}
+	if err := checkSlipServiceURL(serviceURL); err != nil {
+		return nil, fmt.Errorf("this run's storage token was not asked for: %w. Run fugaro update for this repository, then %s", err, claimAgain)
+	}
+	custom, err := r.claimBudgetIdentity(ctx, r.d.Backend.Ticket)
+	if err != nil {
+		return nil, err
+	}
+	r.addSecret(custom)
+	bcfg := r.budgetConfig()
+	if _, err := r.exchangeIdentity(ctx, &bcfg, custom); err != nil {
+		return nil, r.budgetIdentityError(err)
+	}
+	src := blobx.RunTokenSource(ctx, func(ctx context.Context) (string, time.Time, error) {
+		return r.storageToken(ctx, serviceURL)
+	})
+	if _, err := src.Token(); err != nil {
+		// Asked once here rather than on the bucket's first read: a service
+		// that does not serve the route is told apart from one that refused,
+		// and the fallback is taken before anything is read.
+		if errors.Is(err, errStorageRouteAbsent) {
+			r.d.Log.Info("this installation's credentials service does not serve the run's storage route, so the runs bucket opens on the job's own credentials")
+			return blobx.Open(ctx, cfg.URL)
+		}
+		return nil, err
+	}
+	return blobx.OpenOnToken(ctx, cfg.URL, src)
+}
+
+// storageToken asks the credentials service for the storage token of this
+// run's own identity: the token, and when it stops working.
+//
+// The ask carries no body — the repository, the boundary and the lifetime are
+// the run's identity's (identitywire.StorageTokenRequest is empty, and a body
+// naming anything is refused by the service's strict decoder) — and the run
+// presents the same two identities every other call to the service does: the
+// job's own Google ID token on the bearer, which is what Cloud Run IAM admits
+// and what the service verifies the caller AS, and the run's Firebase ID token
+// beside it, which is what the claim set is read from.
+//
+// The answer is checked against the boundary this run holds to —
+// identitywire.StoragePrefixes of its own repository — before its token is
+// kept: a token cut to a boundary that is not the derivation would be a
+// credential reaching further than the contract says, and holding it is the
+// one thing the runner can still do about an answer it disagrees with.
+func (r *run) storageToken(ctx context.Context, serviceURL string) (string, time.Time, error) {
+	run := r.runIDToken()
+	if run == "" {
+		return "", time.Time{}, errors.New("this run's own identity token is not available, so the credentials service cannot be asked for its storage token")
+	}
+	id, err := metadataIDToken(ctx, r.d.Env, serviceURL)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("the job's identity token could not be read for the storage token's ask: %w", err)
+	}
+	cctx, cancel := context.WithTimeout(ctx, slipClaimBudget)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+storageTokenPath, strings.NewReader("{}"))
+	if err != nil {
+		return "", time.Time{}, errors.New("the storage token's ask could not be built")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+id)
+	req.Header.Set(github.ServiceHeaderRunIdentity, run)
+	job, jerr := r.jobName()
+	if jerr == nil {
+		req.Header.Set(github.ServiceHeaderRunJob, job)
+	}
+	resp, err := slipClient.Do(req)
+	if err != nil {
+		if cctx.Err() != nil {
+			return "", time.Time{}, cctx.Err()
+		}
+		return "", time.Time{}, errors.New("the installation's credentials service could not be reached for this run's storage token")
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSlipAnswerBytes+1))
+	if err != nil {
+		return "", time.Time{}, errors.New("the credentials service's answer could not be read")
+	}
+	if len(data) > maxSlipAnswerBytes {
+		return "", time.Time{}, errors.New("the credentials service's answer is larger than a storage token's")
+	}
+	if slipRouteAbsent(resp.StatusCode) {
+		return "", time.Time{}, errStorageRouteAbsent
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", time.Time{}, fmt.Errorf("the credentials service refused this run's storage token (%d): run fugaro update for this repository, then %s", resp.StatusCode, claimAgain)
+	}
+	var ans identitywire.StorageTokenAnswer
+	if err := identitywire.DecodeStrict(data, &ans); err != nil {
+		return "", time.Time{}, errors.New("the credentials service answered this run's storage token with a body that is not this contract's answer")
+	}
+	if ans.Token == "" {
+		return "", time.Time{}, errors.New("the credentials service answered this run's storage token with no token")
+	}
+	if want := identitywire.StoragePrefixes(r.slug); !slices.Equal(ans.Prefixes, want) {
+		return "", time.Time{}, errors.New("the credentials service answered a storage boundary that is not this run's own prefixes, so the token reaches further than the run's repository and it was refused")
+	}
+	// A credential's value from here on: registered with the redactor before
+	// anything can print it.
+	r.addSecret(ans.Token)
+	return ans.Token, ans.ExpiresAt, nil
+}
+
+// runKeys are the (slug, run id) this run's budget configuration is keyed by.
+// They come from the store once it exists, and from the launch before that:
+// the identity claim and the exchange behind it happen ahead of the bucket, so
+// the runs bucket's prefix cannot be where the run's own names are read from
+// (RS4).
+func (r *run) runKeys() (slug, runID string) {
+	if r.d.Store != nil {
+		return r.d.Store.Slug(), r.d.Store.RunID()
+	}
+	return r.slug, r.runID
+}
 
 // Run executes the run whose task spec is in d.Store. It returns the final
 // record, reflecting the run's actual status and outcome whether or not Run
