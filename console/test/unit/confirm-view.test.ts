@@ -55,6 +55,7 @@ import {
   TITLE_LAUNCH,
   TITLE_SETTINGS,
   drawn,
+  drawField,
   mountConfirm,
   taskSizeText,
 } from '../../src/renderer/confirm'
@@ -903,6 +904,35 @@ function codeValue(document: FakeDocument, label: string): string | null {
   return box?.textContent ?? null
 }
 
+/** fieldCell is the `<dd>` under a field's `<dt>` -- the cell the control and
+ * the two lines under it live in. */
+function fieldCell(document: FakeDocument, label: string): FakeElement | null {
+  const fields = document.byId.get('confirm-fields') as FakeElement
+  const index = fields.children.findIndex((child) => child.tag === 'dt' && child.textContent === label)
+  return index === -1 ? null : (fields.children[index + 1] ?? null)
+}
+
+/** fieldLine is one of the two lines under a field, read off the cell by its
+ * class: `help` is the sentence saying what the field is for, and `error` is the
+ * validation sentence. `null` is a line the view did not draw at all. */
+function fieldLine(document: FakeDocument, label: string, kind: 'help' | 'error'): string | null {
+  const line = fieldCell(document, label)?.children.find(
+    (child) => child.attributes.get('class') === `console-confirm-field-${kind}`,
+  )
+  return line?.textContent ?? null
+}
+
+/** drawnStrings is every string in an element's subtree: its text and every
+ * attribute value. It is what "a secret is never drawn" is asserted over -- the
+ * value must be in none of them, and not merely outside the control's `value`. */
+function drawnStrings(element: FakeElement): string[] {
+  return [
+    element.textContent ?? '',
+    [...element.attributes.values()].join(' '),
+    ...element.children.flatMap((child) => drawnStrings(child)),
+  ]
+}
+
 /** controlOf is the one control the form drew, whatever the key's type called
  * for, and it is found by the tags rather than by an id so that a view that drew
  * the wrong control fails the type assertions rather than a lookup. */
@@ -931,7 +961,11 @@ describe('the entry form the same document draws', () => {
 
     expect(fieldValue(document, 'Project')).toBe('sandbox')
     expect(fieldValue(document, 'Name')).toBe('Budget cap')
-    expect(fieldValue(document, 'Description')).toBe('What one run may spend.')
+    // The description is the field's **help line** and not a row of its own
+    // (D3537): it is the sentence about the value being typed, so it sits under
+    // the control rather than above it.
+    expect(fieldLine(document, 'New value', 'help')).toBe('What one run may spend.')
+    expect(fieldValue(document, 'Description')).toBeNull()
     expect(codeValue(document, 'Setting')).toBe('budget.cap_usd')
     // The raw key is drawn as code **and** as its own row: the label is what a
     // person calls the setting, and the key is what the command line takes, and
@@ -1015,20 +1049,76 @@ describe('the entry form the same document draws', () => {
     control.value = '101'
     await control.fire('input', 0)
     expect(ok.disabled).toBe(true)
-    expect(fieldValue(document, 'New value')).toBe(`${SETTINGS_ENTRY_ABOVE_MAX}100)`)
+    expect(fieldLine(document, 'New value', 'error')).toBe(`${SETTINGS_ENTRY_ABOVE_MAX}100)`)
 
     // Back inside the bounds, the sentence goes and OK comes back: the form
     // never needs a second window to correct a typo.
     control.value = '100'
     await control.fire('change', 0)
     expect(ok.disabled).toBe(false)
-    expect(fieldValue(document, 'New value')).toBe('')
+    expect(fieldLine(document, 'New value', 'error')).toBe('')
 
     // An empty field is refused for the types that need a value.
     control.value = ''
     await control.fire('input', 0)
     expect(ok.disabled).toBe(true)
-    expect(fieldValue(document, 'New value')).not.toBe('')
+    expect(fieldLine(document, 'New value', 'error')).not.toBe('')
+  })
+
+  it('sits the validation error under its own field, named by the control', async () => {
+    // D3537's red step: the error was a `<strong>` beside the control. It is the
+    // field's own third line now -- the control, the help line, the sentence --
+    // and the control names both lines in `aria-describedby`, so a reader who
+    // cannot see the order reads the same thing.
+    const { document } = await mount({ fields: { ok: true, data: anEntryView() } })
+    const control = controlOf(document)
+    const cell = fieldCell(document, 'New value')
+    expect(cell?.children.map((child) => child.attributes.get('class') ?? child.tag)).toEqual([
+      'console-confirm-field-number',
+      'console-confirm-field-help',
+      'console-confirm-field-error',
+    ])
+    expect(document.created, 'the view drew an error beside the control').not.toContain('strong')
+    expect(control.attributes.get('aria-describedby')).toBe('confirm-field-value-help confirm-field-value-error')
+    // The two ids the attribute names are the two lines' own, and the error line
+    // is drawn and empty while the field is valid: an attribute can only point at
+    // an element that exists either way.
+    expect(cell?.children[1]?.attributes.get('id')).toBe('confirm-field-value-help')
+    expect(cell?.children[2]?.attributes.get('id')).toBe('confirm-field-value-error')
+    expect(fieldLine(document, 'New value', 'error')).toBe('')
+
+    // And the sentence lands in that line -- under the field it is about -- once
+    // the value is outside the bounds, with OK disabled beside it.
+    control.value = '101'
+    await control.fire('input', 0)
+    expect(fieldLine(document, 'New value', 'error')).toBe(`${SETTINGS_ENTRY_ABOVE_MAX}100)`)
+    expect(okButton(document).disabled).toBe(true)
+  })
+
+  it('never draws a secret field’s value', () => {
+    // The engine's second kind (D3537), and the one the licence dialog needs: the
+    // control is a `password` field the view **never fills**, so a key the window
+    // was opened on is not a value an operator reads back out of it. The value is
+    // in no text and in no attribute of the row.
+    const secret = 'a-key-the-window-must-not-hold'
+    const document = fakeDocument()
+    const list = document.createElement('dl')
+    const field = drawField(document, list, {
+      id: 'confirm-field-licence',
+      label: 'Licence key',
+      kind: 'secret',
+      value: secret,
+      help: 'the key from your licence email',
+    })
+    expect(field.control.attributes.get('type')).toBe('password')
+    expect(field.control.value).toBe('')
+    expect(field.read()).toBe('')
+    expect(drawnStrings(list).some((text) => text.includes(secret))).toBe(false)
+    // A secret is a text field for its width, and it carries the same two lines
+    // as any other field.
+    expect(field.control.attributes.get('class')).toBe('console-confirm-field-text')
+    expect(list.children.map((child) => child.tag)).toEqual(['dt', 'dd'])
+    expect(list.children[0]?.textContent).toBe('Licence key')
   })
 
   it('submits the control’s own value on OK, and the empty answer on Reset', async () => {
@@ -1160,7 +1250,7 @@ describe('the entry form the same document draws', () => {
       },
     })
     expect(fieldValue(document, 'Name')).toBe('<b>the label</b>')
-    expect(fieldValue(document, 'Description')).toBe('<script>alert(1)</script>')
+    expect(fieldLine(document, 'New value', 'help')).toBe('<script>alert(1)</script>')
     expect(fieldValue(document, 'Built-in default')).toBe('<i>9</i>')
     expect(codeValue(document, 'Setting')).toBe(CONFIRM_UNDRAWABLE)
     expect(document.created.filter((tag) => ['img', 'b', 'script', 'i', 'a'].includes(tag))).toEqual([])
