@@ -48,6 +48,20 @@ func DefaultProfileNameFor(provider string, first bool) string {
 // The embedded carrier's json tags are what the node decodes.
 type Profile struct{ config.JobProfile }
 
+// MarshalJSON writes a profile the way the policy node carries it — the retired
+// keys at their current or default values (config.JobProfile.WithRetiredDefaults).
+// It is here rather than in a step of the writer because there are two writers
+// and no third place to forget it in: `fugaro project policy publish` and
+// `fugaro update` both build the node by marshalling a Policy (internal/cli's
+// policyNodeBytes), and F22's promise — every profile this release holds,
+// including one created after P1, is one a release N−1 reader validates — is a
+// property of what this type writes, not of who writes it.
+func (p Profile) MarshalJSON() ([]byte, error) {
+	type plain Profile // no methods: marshals the embedded carrier's fields, without recursing into this one
+	p.JobProfile = p.JobProfile.WithRetiredDefaults()
+	return json.Marshal(plain(p))
+}
+
 // ValidProfileName checks a profile name: 1 to 40 of a-z, 0-9 and '-',
 // starting and ending with a letter or digit (config.ProjectNameRE). It is
 // the same rule the operator's config file holds its own profile names to, so
@@ -83,6 +97,13 @@ func (p *Policy) ProfileFor(name string) (Profile, error) {
 		name = DefaultProfileName
 	}
 	if pr, ok := p.Profiles[name]; ok {
+		// The profile is handed over with the retired keys at their read
+		// defaults (config.JobProfile.WithRetiredDefaults): a node published
+		// after those keys leave carries no class, and the two readers that
+		// build a job's timeout off this call — internal/infra's ProjectJobs and
+		// internal/cli's launcher — would otherwise read "" as a job with no
+		// class at all.
+		pr.JobProfile = pr.JobProfile.WithRetiredDefaults()
 		return pr, nil
 	}
 	defined := p.ProfileNames()
@@ -266,10 +287,13 @@ func providerRequired(at string) error {
 
 // validProfiles checks the profiles block of a node, entry by entry: the
 // default profile must be defined, every name a profile name, every profile
-// pin one provider (required, finding 4), its cpu/memory/timeout be a shape
-// Cloud Run accepts, and every allow_repos pattern name a repository of that
-// one provider — a pattern of another provider could never match and is
-// refused here instead of silently admitting nothing. A secret entry must be a
+// pin one provider (required, finding 4 — it names the job and the git
+// credential the job holds until the job switch lands, J1/J2b), its cpu/memory
+// be a shape Cloud Run accepts, its timeout_class — when the profile names one
+// — a duration Cloud Run's ceiling admits (validTimeoutClass), and every
+// allow_repos pattern name a repository of that one provider — a pattern of
+// another provider could never match and is refused here instead of silently
+// admitting nothing. A secret entry must be a
 // name (CheckSecretName), never a Claude OAuth token, which no profile may
 // mount (isClaudeOAuthSecret), and never a Codex OAuth token, whose name is
 // reserved ahead of the harness that would read it (config.CodexOAuthSecret):
@@ -299,6 +323,11 @@ func validProfiles(profiles map[string]Profile, accounts map[string]Account) err
 		// identity (one job per profile, provider and account, task 3.2), it
 		// decides which repositories the profile may serve, and it is the
 		// credential the job holds — a profile without one describes no job.
+		// It is the one retired key this release still requires, and it stops
+		// being required where it stops naming anything: the job switch makes
+		// the job (profile, catalog entry) and drops the provider segment
+		// (F1), and the readers that follow the switch read a profile with no
+		// provider exactly as this one reads a profile with no timeout_class.
 		if pr.Provider == "" {
 			return providerRequired(at)
 		}
@@ -518,6 +547,15 @@ func isClaudeOAuthSecret(name string) bool {
 // limits are: a form the API would refuse must be refused where the owner can
 // read it.
 //
+// A profile that names no class is read as one with the default, never refused
+// (F8): timeout_class is a retired key, release N+1 removes it from the policy
+// with no version bump, and the reader that has to keep reading the node that
+// removal leaves behind is this one — a release N runner still in flight, or an
+// installation that has not updated, whose refusal would stop every run of it.
+// The class a reader gets instead is config.DefaultProfileTimeoutClass, put
+// there by ProfileFor and by the writer (Profile.MarshalJSON), so what bounds a
+// run is the same number whether the profile named it or not.
+//
 // The figure compared against the ceiling is the one the job is *deployed*
 // with, and that is the class plus backend.TaskTimeoutSlack — the job's
 // task_timeout_s is the sum (internal/infra/projectjobs.go's TaskTimeoutS,
@@ -533,7 +571,7 @@ func isClaudeOAuthSecret(name string) bool {
 // accepted.
 func validTimeoutClass(at, class string) error {
 	if class == "" {
-		return fmt.Errorf("%s.timeout_class: a profile must name its task timeout, for example \"6h\"", at)
+		return nil
 	}
 	d, err := config.ParseDuration(class)
 	if err != nil {
