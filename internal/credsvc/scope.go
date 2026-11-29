@@ -111,31 +111,9 @@ type Scope interface {
 	// a spend figure for a workspace credential are facts about the workspace's
 	// pool and the service holds no write on any member (R8, D1299 as amended).
 	//
-	// **The per-repository auth record is NOT here.** It is written by the
-	// MEMBER's own `fugaro update` into the member's database, so it is read
-	// through RepoAuth below and never through the state store a workspace owns:
-	// a workspace that read it here would find nothing, and narrowToRepoAuth
-	// reads an absent record as the cascade unchanged (cascade.go, D2070 (a)),
-	// which would serve a member's run the whole of the workspace's pool. The
-	// type carries that and not only the comment — StateStore is
-	// creds.CascadeState, creds.Store without the method and the very interface
-	// creds.Selector.Store is typed as, so a route hands this straight to a
-	// selection and cannot reach the wrong database by habit.
+	// StateStore is creds.CascadeState, the very interface creds.Selector.Store
+	// is typed as, so a route hands this straight to a selection.
 	State() StateStore
-	// RepoAuth is the record of what ONE repository's runs go out on
-	// (creds/repoauth/<slug>, D2070 (a), R7), read from the CALLER's database:
-	// the installation's own, and for a workspace the MEMBER's, because the
-	// member's own `fugaro update` is what wrote it
-	// (internal/creds/repoauth.go). It is the reader the admission is narrowed
-	// by last (narrowToRepoAuth) and it is deliberately not part of State: the
-	// marks, the leases and the counters are the workspace's, and this record is
-	// the member's.
-	//
-	// found=false is a repository no update has recorded — an installation this
-	// release has not written, or a member whose own update predates the record
-	// — and it is not an error: the caller decides what an absent record means,
-	// which for the cascade is "unchanged" (D2070 (a)).
-	RepoAuth() RepoAuthReader
 	// Outcomes is the reader that answers whether a run of this caller's
 	// repository has already ended. It is the one the resolver's verification
 	// asked (an ended run's token is not honoured again, W2) and it is carried
@@ -213,44 +191,14 @@ type Scope interface {
 	AcceptsSlip() bool
 }
 
-// StateStore is the cascade state a Scope answers: creds.CascadeState, which is
-// creds.Store without the per-repository auth record, because that record is a
-// fact about a MEMBER's repository and not about the workspace's pool, so it is
-// read from the caller's database through RepoAuthReader instead
-// (Scope.RepoAuth).
-//
-// **It is creds.CascadeState by alias, and that is the whole of why it works.**
-// A route does not only read the state — it hands it to the cascade's one
-// consumer, `creds.Selector.Store`, which is typed as CascadeState for the same
-// reason: the six methods a selection uses are the six a selection may reach.
-// Because the two are the same type, `&creds.Selector{Store: scope.State()}`
-// compiles as it stands. A split that needed an adapter — or a cast back to
-// creds.Store — would be undone by the first route that wrote one, and a
-// workspace adapter answering RepoAuth out of the workspace's own database would
-// read as "no record, the cascade unchanged" (D2070 (a)) and serve a member's
-// run the whole of the workspace's pool. There is nothing to adapt: the store a
-// side already holds satisfies this and RepoAuthReader both.
+// StateStore is the cascade state a Scope answers: creds.CascadeState, the same
+// interface creds.Selector.Store is typed as, so `&creds.Selector{Store:
+// scope.State()}` compiles as it stands and a route cannot hand a selection a
+// database wider than the six methods it may reach.
 type StateStore = creds.CascadeState
 
-// RepoAuthReader reads one repository's auth record — what its own fugaro.yaml
-// says its runs go out on (creds/repoauth/<slug>, D2070 (a), R7) — out of the
-// database the repository's own `fugaro update` wrote it in: the installation's
-// for an installation, and the MEMBER's for a workspace.
-//
-// creds.Store satisfies it, so an installation answers it with the store it
-// already holds; what the interface fixes is that the answer comes from the
-// CALLER's database and never from the workspace's own state store.
-type RepoAuthReader interface {
-	RepoAuth(ctx context.Context, slug string) (creds.RepoAuth, bool, error)
-}
-
-// The split held by the compiler rather than by the two comments above: a side
-// answers both with the one store it already holds, and a creds.Store that
-// stopped satisfying either would fail to build here rather than at WS1.
-var (
-	_ StateStore     = (creds.Store)(nil)
-	_ RepoAuthReader = (creds.Store)(nil)
-)
+// The store a side holds answers the state and nothing else.
+var _ StateStore = (creds.Store)(nil)
 
 // ScopeResolver answers the scope of one request: which caller made it, and
 // therefore which readers serve it.

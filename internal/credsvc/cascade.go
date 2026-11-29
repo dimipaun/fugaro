@@ -207,47 +207,23 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 		}
 		out = append(out, c)
 	}
-	// What the repository's OWN configuration says its runs go out on narrows
-	// the admission once more, and it is read from the record `fugaro update`
-	// wrote rather than from what this call declares (creds/repoauth, D2070 (a),
-	// R7): the declaration is checked against the record and never trusted, and
-	// a repository whose record says something this call does not declare is
-	// refused rather than served the cascade (G16).
-	//
-	// The record is read through the scope's OWN reader and never through its
-	// state (C1's rule 2): `fugaro update` writes it in the database of the
-	// repository's own project, so an installation answers it out of its own
-	// database and a workspace out of the MEMBER's, while the state the cascade
-	// keeps its marks and leases in is the workspace's own — and a record read
-	// out of the wrong database is an absent one, which narrowToRepoAuth reads
-	// as "the cascade, unchanged" and would serve a member's run the whole of
-	// the workspace's pool.
-	rec, found, err := sc.RepoAuth().RepoAuth(ctx, id.Slug)
-	if err != nil {
-		return nil, creds.StrategyFailover, "", nil, err
-	}
-	var record *creds.RepoAuth
-	if found {
-		record = &rec
-	}
-	out, dropped, err := narrowToRepoAuth(out, cands, record, id.Slug, id.AuthMode, id.AuthAccount)
-	if err != nil {
-		// The refusal names what this walk considered and why each was left
-		// out, and it is filled here because only this caller holds both halves
-		// of that list: the admission's own skips and the ones the record's
-		// narrowing answered with its error (narrowToRepoAuth). A walk whose
-		// refusal is about the call or about a document carries no list at all,
-		// and the field stays empty for it.
-		var refusal *poolRefusal
-		if errors.As(err, &refusal) && refusal.class == ErrorNoCandidateCredentials {
-			refusal.tried = boundedTried(skipped, dropped)
-		}
-		return nil, creds.StrategyFailover, "", nil, err
-	}
+	// What this call is served by is the tier's own order and nothing a
+	// repository RECORDED: a Claude call takes a tier-A account where one is
+	// available and the project's tier-B key otherwise (creds' tiers, R4), and
+	// no per-repository auth takes either away. Two rules of WHICH repository's
+	// credentials these are still hold, because they are about the repository
+	// and not about the auth its runs go out on: a call is served only its own
+	// repository's named entries (ownRepositorysEntries, R2, D3008, F42), and a
+	// repository the bundle holds an Anthropic key of its own for is served that
+	// one in place of the project's (ownKeyBeforeTheProjects, D3008).
+	out, own := ownRepositorysEntries(out, id.Slug)
+	skipped = append(skipped, own...)
+	out, preferred := ownKeyBeforeTheProjects(out, id.Slug)
+	skipped = append(skipped, preferred...)
 	// R7's candidate goes in FRONT, and it goes in here rather than through any
 	// narrowing above: what entitles a call to a person's own token is the slip
-	// its owner was granted, and neither the project's crafts, the tier's
-	// admission nor the repository's recorded auth has anything to say about it
+	// its owner was granted, and neither the project's crafts nor the tier's
+	// admission has anything to say about it
 	// (personal_workspace.go says why). Being first is not what serves it,
 	// though: the list's order breaks an exact tie and says where a rotation
 	// starts (creds' leastRecentlyExhausted, rotate), so a token offered beside
@@ -266,7 +242,7 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 		out = append([]creds.Credential{personal}, out...)
 		exclusive = personal.Name
 	}
-	return out, strategy, exclusive, append(skipped, dropped...), nil
+	return out, strategy, exclusive, skipped, nil
 }
 
 // personalCandidate is R7's candidate for one call: the person's own token,
@@ -436,129 +412,6 @@ func lookupCredential(cs []creds.Credential, name string) (creds.Credential, boo
 	return creds.Credential{}, false
 }
 
-// The two auths a non-cascade record may name that this service can serve a
-// call by, spelled as config.AgentAuths spells them.
-const (
-	authModeOAuth  = "oauth"
-	authModeAPIKey = "api-key"
-)
-
-// narrowToRepoAuth narrows a call's admission to what its repository's own
-// recorded auth says it goes out on, and it is the whole of B2.1's boundary.
-//
-// A nil record is a repository no update has recorded, and a `cascade` one is a
-// repository whose runs are the cascade: both keep today's list, because an
-// installation this release has not written, and a repository that asks for the
-// cascade, are served exactly as they were before this narrowing existed.
-//
-// Two things are settled before the record is read, because they are about
-// WHICH repository's credentials these are and not about the auth they go out
-// on:
-//
-//   - the named entries of C1's family are this repository's own (R2, D3008).
-//     Every member of the family carries the repository it was entered for, and
-//     a call is served only its own: another repository's entry is dropped
-//     here, which is what makes "a repository is never served another
-//     repository's Anthropic key" a fact of this function rather than of the
-//     order the bundle happens to list its entries in (F42).
-//   - a repository that has an Anthropic key of its OWN, entered for it
-//     (D3008), is served that one, and the project's key is dropped: the two
-//     are both tier B, so the tier cannot tell them apart and this is the one
-//     place that can. A repository the bundle holds no own entry for keeps the
-//     project's key, exactly as it is served it today.
-//
-// Every other record serves the call only what it names:
-//
-//   - `oauth` keeps the ONE tier-A credential of the declared account, and the
-//     record has to name that account. A record that names none of its own
-//     workflows' accounts is one nothing can be decided from, and a call that
-//     declares an account its repository does not use is refused rather than
-//     served — the paid key beside that subscription is not this repository's.
-//     It keeps every named provider credential as well: a provider's key is not
-//     a subscription and not the project's own key, and which models it serves
-//     is a question about the model and never about the auth the repository's
-//     Claude calls go out on (F32, D3007). Without that, a repository on oauth
-//     would be offered no provider credential at all, whatever its policy names.
-//   - `api-key` keeps tier B and every named provider credential, and no
-//     account may be declared beside it: an account names a subscription, and a
-//     call that declares both has declared two contradictory things.
-//   - any other recorded auth (`vertex`) is refused. The service holds no
-//     credential of that kind — the built-in Vertex credential's calls are the
-//     project's own GCP service and are made where the run authenticates as
-//     vertex — so a repository whose record says so is served nothing here.
-//
-// The mode is checked against the record and not the other way round: a call
-// that declares nothing where its record says `oauth` is refused, which is the
-// case the boundary exists for — the agent holds the run identity, so "I
-// declared nothing" must not be a way to the whole cascade.
-//
-// The list it answers is a narrowing of the admission this function is handed
-// and never a widening of it: the declared account's credential has to be in
-// the list already, so a record can only ever take away from what O4's
-// admission, the crafts and the bundle allowed (G16's direction).
-//
-// A declared account is normalized the way the record's own writer normalizes
-// one (config.ReviewVariantAccount), so the unsuffixed default account may be
-// declared as the empty string or by its name and means the same credential.
-// That is not a hole: the record still has to name the account, so a call that
-// declares none is served the default account only where its repository's own
-// configuration names that account.
-//
-// offered is the list this narrowing is handed BEFORE the admission filtered it
-// (candidates' own list, which the admission is applied to on the way here). It
-// is the one thing that tells the oauth arm's two empty answers apart — an
-// account the bundle holds and the repository's admission dropped, and one the
-// bundle holds nothing for — and the two are different fixes, in the bundle and
-// in the repository's own policy. Nothing else in this walk reads it.
-func narrowToRepoAuth(cands, offered []creds.Credential, rec *creds.RepoAuth, slug, mode, account string) ([]creds.Credential, []Tried, error) {
-	cands, own := ownRepositorysEntries(cands, slug)
-	if admitAllAccounts {
-		return cands, own, nil
-	}
-	cands, preferred := ownKeyBeforeTheProjects(cands, slug)
-	settled := append(own, preferred...)
-	if rec == nil || rec.Auth == config.AuthCascade {
-		return cands, settled, nil
-	}
-	if mode != rec.Auth {
-		return nil, nil, &poolRefusal{message: fmt.Sprintf("this repository's recorded auth is %s, and this call %s: the credentials service serves a repository only the auth its own configuration records, and never the cascade (docs/secrets-brokering, D2070)", rec.Auth, declaredAuthText(mode))}
-	}
-	if account != "" && rec.Auth != authModeOAuth {
-		return nil, nil, &poolRefusal{message: fmt.Sprintf("this repository's recorded auth is %s, and this call declares the account %q beside it: an account names a subscription, and the credentials service serves a repository only the auth its own configuration records (docs/secrets-brokering, D2070)", rec.Auth, account)}
-	}
-	switch rec.Auth {
-	case authModeOAuth:
-		account = config.ReviewVariantAccount(account)
-		if !rec.NamesAccount(account) {
-			return nil, nil, &poolRefusal{message: fmt.Sprintf("this repository's recorded auth is oauth, and this call declares the account %q, which its record does not name (it names %s): the credentials service serves a repository only the accounts its own configuration records (docs/secrets-brokering, D2070)", account, rec.AccountText())}
-		}
-		out, dropped := keepCandidates(cands, func(c creds.Credential) bool {
-			return c.Tier == creds.TierC || (c.Tier == creds.TierA && c.Name == account)
-		})
-		if len(out) == 0 {
-			// The two states this refusal used to answer with one sentence are
-			// told apart here, because an operator's next move is different for
-			// each: an entry the bundle does not hold is the installation's
-			// (the account's own token, entered once under its name), and one
-			// the admission dropped is the repository's own policy's.
-			if heldAccount(offered, account) {
-				return nil, dropped, &poolRefusal{class: ErrorNoCandidateCredentials, message: fmt.Sprintf("this repository's recorded auth is oauth and its record names the account %q, and this service's bundle holds that account's credential while the repository's own admission does not name it (docs/secrets-brokering, D2070)", account)}
-			}
-			return nil, dropped, &poolRefusal{class: ErrorNoCandidateCredentials, message: fmt.Sprintf("this repository's recorded auth is oauth and its record names the account %q, and this service's bundle holds no credential for that account (docs/secrets-brokering, D2070)", account)}
-		}
-		return out, append(settled, dropped...), nil
-	case authModeAPIKey:
-		out, dropped := keepCandidates(cands, func(c creds.Credential) bool {
-			return c.Tier == creds.TierB || c.Tier == creds.TierC
-		})
-		if len(out) == 0 {
-			return nil, dropped, &poolRefusal{class: ErrorNoCandidateCredentials, message: "this repository's recorded auth is api-key, and this service's bundle holds no paid key to serve it by (docs/secrets-brokering, D2070)"}
-		}
-		return out, append(settled, dropped...), nil
-	}
-	return nil, nil, &poolRefusal{message: fmt.Sprintf("this repository's recorded auth is %s, which the credentials service does not serve a call by: only a repository whose auth is cascade, oauth or api-key is served here (docs/secrets-brokering, D2070)", rec.Auth)}
-}
-
 // ownRepositorysEntries drops every named entry of C1's family that belongs to
 // another repository (R2, D3008, F42), reporting each as a credential this call
 // may not be served by.
@@ -604,57 +457,6 @@ func ownKeyBeforeTheProjects(cands []creds.Credential, slug string) ([]creds.Cre
 	return keepCandidates(cands, func(c creds.Credential) bool {
 		return !(c.Tier == creds.TierB && c.Name == config.AnthropicSecret)
 	})
-}
-
-// declaredAuthText is what a call declared, as one clause of a refusal: the
-// auth by name, or the fact that it declared none. The name is a value of
-// config.AgentAuths and the clause is never the caller's own text.
-func declaredAuthText(mode string) string {
-	if mode == "" {
-		return "declares no auth"
-	}
-	return fmt.Sprintf("declares the auth %q", mode)
-}
-
-// heldAccount is whether the list offered to a narrowing — the one before the
-// admission filtered it — holds an account's own tier-A credential. The oauth
-// arm asks it of the two states its empty answer can be, and it is the whole of
-// what tells "this service's bundle holds this account" from "it does not".
-func heldAccount(offered []creds.Credential, account string) bool {
-	for _, c := range offered {
-		if c.Tier == creds.TierA && c.Name == account {
-			return true
-		}
-	}
-	return false
-}
-
-// boundedTried is the tried list a refusal may carry: the entries of every list
-// a walk narrowed, each name, tier and reason once, cut to the contract's own
-// bound. One credential can be reported twice — the admission drops it and the
-// record's own narrowing does — and the two entries say the same thing, so the
-// list is a set of what was considered.
-//
-// Both halves are what the writer holds a refusal body to (validateTriedList),
-// and a body it refuses is answered as state_unavailable — the mis-diagnosis
-// the no_candidate_credentials class exists to end — so the bound is kept here
-// rather than left to the writer's own fallback.
-func boundedTried(lists ...[]Tried) []Tried {
-	out := make([]Tried, 0, maxTriedEntries)
-	seen := make(map[Tried]bool)
-	for _, list := range lists {
-		for _, tr := range list {
-			if seen[tr] {
-				continue
-			}
-			seen[tr] = true
-			if len(out) == maxTriedEntries {
-				return out
-			}
-			out = append(out, tr)
-		}
-	}
-	return out
 }
 
 // keepCandidates splits a list by one rule, reporting what it dropped as the
