@@ -268,6 +268,17 @@ func TestMain(m *testing.M) {
 	if os.Getenv(convergeChildEnv) != "" {
 		os.Exit(runConvergeChild())
 	}
+	// The command's enrolled-list reader is U2's (update_repos_read.go): it
+	// reads every repository of the project at its default branch, through the
+	// installation's credentials service. The converge's tests were written
+	// against the stand-in I1 deleted (update_repos_stub.go, R21), where what a
+	// repository is is what the checkout the run started in holds and no code
+	// host and no service are behind it. That stand-in stands for the reader
+	// here, once, for the whole binary (update_repos_test.go's checkoutView): a
+	// test about the reader itself calls readEnrolledRepos, and one about a run
+	// over several repositories stubs its own (stubEnrolledRepos,
+	// newAnywhereRig).
+	enrolledReposImpl = checkoutView
 	code := m.Run()
 	cleanupFakes()
 	os.Exit(code)
