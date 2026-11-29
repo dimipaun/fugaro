@@ -662,10 +662,13 @@ func checkGitCredential(ctx context.Context, service string, s infra.CheckJobSpe
 // in Cloud Run, where CLOUD_RUN_JOB (or CLOUD_RUN_EXECUTION) is set. Anywhere
 // else they submit nothing (--dry-run still decides). Not a barrier: an
 // environment can be set by hand. A coding agent's session is admitted as any
-// other session is (D3425): a build asks no session for an answer, and what
-// bounds every submission is the lease it takes first (T4, D1543). what names
-// the job the refusal is about ("the repository's" check job, "the project's
-// catalog" one).
+// other session is (D3425): a build asks no session for an answer, and each job
+// is bounded by its own -- the catalog job leases every build it submits against
+// the caps (openCatalogJobLease, catalogRunBuildCap), and the repository's job
+// submits only the decision it just read: one build per workflow per change of
+// inputs, recorded in check.json, so the same inputs build once (--force
+// overrides). what names the job the refusal is about ("the repository's" check
+// job, "the project's catalog" one).
 func refuseJobSubmission(o imageCheckOptions, what string) error {
 	if o.dryRun {
 		return nil

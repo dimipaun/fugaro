@@ -101,8 +101,9 @@ func TestImageBuildLocalNeedsNoConfirmation(t *testing.T) {
 // The check job runs in Cloud Run, where CLOUD_RUN_JOB is set: anywhere else
 // it submits nothing, whoever is running it. A coding agent's session is
 // admitted like any other session (D3425): no build asks a session for an
-// answer, and the lease each submission takes is what bounds it (T4, D1543).
-// --dry-run submits nothing either, so it is always allowed.
+// answer, and what bounds each job is its own decision, not this guard (see
+// refuseJobSubmission). --dry-run submits nothing either, so it is always
+// allowed.
 func TestImageCheckJobRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name, job, agent string

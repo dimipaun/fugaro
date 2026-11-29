@@ -8,11 +8,12 @@ import (
 )
 
 // TestAgentMayBuild is AG5d: builds are an agent's too (D3425). A billable
-// build asks no session for an answer -- what bounds it is the lease it takes
-// before each submission (T4, D1543) -- so `image build` and both of `image
-// check --job`'s submissions admit a coding agent's session, and each subtest
-// asserts the build was submitted rather than that nothing refused: "no
-// refusal" is not the acceptance, the submission is.
+// build asks no session for an answer -- `image build` leases each submission
+// against the caps (T4, D1543), and each check job is bounded by its own
+// decision rather than by this guard (refuseJobSubmission) -- so `image build`
+// and both of `image check --job`'s submissions admit a coding agent's session,
+// and each subtest asserts the build was submitted rather than that nothing
+// refused: "no refusal" is not the acceptance, the submission is.
 //
 // The two check-job subtests are the ones that fail on the refusal this task
 // lifts. `image build` refuses a session for no reason §A gives it any more
