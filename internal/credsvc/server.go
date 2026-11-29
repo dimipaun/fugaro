@@ -322,15 +322,17 @@ type JobAccount struct {
 	Repo  string
 	// Workflow is the workflow whose job runs as this account, as the
 	// deployment spells it (RepoJob.Workflow). It is what the workflow-secrets
-	// route serves a call by (B3.2, G19): one repository has one job account
-	// per workflow, the account is the job (nothing about the caller decides
-	// its class), and the account is therefore the only thing that can say
-	// WHICH workflow's secrets a call is served — never X-Fugaro-Run-Job, which
-	// is text the caller writes. A row with no workflow is a row this build
-	// cannot derive (JobAccountsFor refuses one) and is served no workflow
-	// secret at all: the record holds no empty workflow name (creds.
-	// PutWorkflowSecrets refuses one), so such a row is refused by the record
-	// rather than by a check here.
+	// route serves a call by where the run's own identity carries no claim set
+	// (B3.2, G19, RS6): one repository has one job account per workflow, the
+	// account is the job (nothing about the caller decides its class), and a
+	// release N launcher's identity names no workflow, so the account says
+	// WHICH workflow's secrets that call is served — never X-Fugaro-Run-Job,
+	// which is text the caller writes. A profile job's run names its workflow
+	// in the run-scope claim instead and holds no row here. A row with no
+	// workflow is a row this build cannot derive (JobAccountsFor refuses one)
+	// and is served no workflow secret at all: the record holds no empty
+	// workflow name (creds.PutWorkflowSecrets refuses one), so such a row is
+	// refused by the record rather than by a check here.
 	Workflow string
 }
 
