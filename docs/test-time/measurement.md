@@ -45,7 +45,7 @@ to pick.
 
 ### 2026-11-29: the cli halves are serial and the compile is capped
 
-The probe of 2026-11-28 (`20261128-194533-38ff`, F6 and D3502 of
+The probe of 2026-11-28 (run 38ff; F6 and D3502 of
 `docs/in-run-targeted-verify/reconciliation.md`) ran a documents-only change out of memory in
 the 8Gi job even on one compile of `internal/cli`, so `fugaro.yaml` changed twice: the two
 `internal/cli` invocations no longer overlap — the update half runs, then the rest half,
@@ -65,6 +65,14 @@ no figure is not a measurement.
 | --- | --- | --- | --- |
 | a documents-only change, before (2026-11-17, three invocations at once) | 3 | 7663 MiB | 2 |
 | a documents-only change, after, owner-run | 2 | owed | owed |
+
+What the caps are worth, measured on 2026-11-29 in the 8Gi worker this task's run (run 2817)
+got, on `internal/cli`'s test compile with everything else cached and nothing else going: with
+`GOGC=50 GOMAXPROCS=2 -p 2` it finished in 111 s and one process peaked at 4011 MiB, the
+container's whole process tree at 4394 MiB; the same compile with the defaults — `GOGC=100`,
+`GOMAXPROCS` from the cgroup, `-p` = the cores — was OOM-killed in the same container. That is
+one compile and not the row above: the row is a whole step's peak on a documents-only change,
+and it is still the owner's to fill.
 
 The caps buy headroom with wall, and `timeouts.verify: 25m` is the wall the step has to stay
 inside: the tree invocation beside the update half, then the rest half with its own `24m`
