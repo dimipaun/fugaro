@@ -69,8 +69,8 @@ func TestAgentMayBuild(t *testing.T) {
 	t.Run("the project's catalog check job", func(t *testing.T) {
 		noAgentSession(t)
 		f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("tools", "runtime", "prebuilt")))
-		f.seed(t, "tools", "acme/app", catalogCheckAppDef, checkBaseDigest)
-		f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, "sha256:"+strings.Repeat("9", 64))
+		f.seed(t, "tools", "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch)
+		f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch-1)
 		t.Setenv("CLAUDECODE", "1")
 
 		lines, err := runCatalogCheck(t)
