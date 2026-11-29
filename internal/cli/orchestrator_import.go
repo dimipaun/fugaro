@@ -358,7 +358,7 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	// runs, so the two cannot disagree.
 	actor := orchestrator.Actor{Class: orchestrator.Session, Now: now}
 	if _, err := orchestrator.Apply(s, p, actor); errors.Is(err, orchestrator.ErrActorNotAllowed) {
-		return userErr("nothing was written: a dump is a session's own record and lands nothing a session may not land — a phase, a run id, a spent approval, an attempt count, an intent, an escalation, an external id and an adoption mark are the daemon's (fugaro orchestrator patch): %v", err)
+		return userErr("nothing was written: a dump lands as a session, and the daemon's bookkeeping fields are the daemon's (fugaro orchestrator patch): %v", err)
 	}
 	if approvalOps(p) > 0 {
 		// An approval is recorded with the name of the person whose credentials
@@ -393,7 +393,7 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	fmt.Fprintf(w, "imported %d %s as a session: orchestrator %s is at rev %d\n",
 		len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(t.id), next.Rev)
 	if n := importedUnapproved(next, p); n > 0 {
-		fmt.Fprintf(w, "%d work %s the dump declares arrived unapproved: approve one with fugaro orchestrator patch, carrying the digest fugaro orchestrator state --json prints\n",
+		fmt.Fprintf(w, "%d work %s arrived unapproved: approve one with fugaro orchestrator patch, carrying the digest fugaro orchestrator state --json prints\n",
 			n, plural(n, "item", "items"))
 	}
 	return nil

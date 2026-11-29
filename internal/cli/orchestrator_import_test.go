@@ -76,7 +76,7 @@ func TestImportLandsAsASessionAndRefusesTheDaemonsBookkeeping(t *testing.T) {
 	if w, _ := storedOrchestratorState(t, f).Item("web-doc"); w.Approved != nil {
 		t.Errorf("the item arrived approved by %q, and the dump approved nothing", w.Approved.By)
 	}
-	if !strings.Contains(out, "1 work item the dump declares arrived unapproved") {
+	if !strings.Contains(out, "1 work item arrived unapproved") {
 		t.Errorf("the import does not say the item it declared is unapproved:\n%s", out)
 	}
 
