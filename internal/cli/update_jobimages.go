@@ -246,3 +246,11 @@ func imageTail(ref string) string {
 	}
 	return ref
 }
+
+// unreadReason is the reason a view that could not be read carries, as
+// repoView promises it: one printable line, bounded. The reason is
+// repository-controlled text (a parse's own sentence about the file it read),
+// and a stage may print it without newRepoLine -- in a notice, or in doctor's
+// row -- so it goes through newRepoLine's own two passes here. U2's reader
+// makes the same text safe inline (enrolledView).
+func unreadReason(s string) string { return pluginwire.Printable(oneLine(s)) }
