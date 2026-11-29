@@ -184,9 +184,9 @@ schedule is paused, or whose entry nobody pushed, kept an image the launcher
 refuses while the stage that had just pinned the new base reported nothing to
 do: that is the failure of 2026-11-14, and the record read is what closes it
 (`internal/cli/init_images_catalog.go`). An entry merely past
-`config.DefaultMaxAge` is current and is not this run's to wait for: the stage
-submits its rebuild with `--no-wait` and goes on, which is the nightly rebuild's
-work (D3444). What it does not rebuild is anything else: a repository of the
+`config.DefaultMaxAge` is current and is in no set of this stage's at all: age
+is the nightly rebuild's trigger alone, so this run neither rebuilds such an
+entry nor waits on one (D3444, D3468). What it does not rebuild is anything else: a repository of the
 project on another checkout's image keeps the image it had, and so does a
 catalog entry whose build runs as another repository's build account — a catalog
 build holds the submitting checkout's credential and secrets, so this run cannot
