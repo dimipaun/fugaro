@@ -167,7 +167,7 @@ func (e *initEngine) jobModelLines(mappings []jobModelMapping, entries, added in
 	for _, repo := range order {
 		fmt.Fprintf(w, "%s: %s\n", pluginwire.Printable(repo), strings.Join(byRepo[repo], " | "))
 	}
-	fmt.Fprintf(w, "mapped %d workflows onto %d catalog entries (%d new); nothing has to be applied for runs to work, and the image_name lines above are optional cleanup\n",
+	fmt.Fprintf(w, "mapped %d workflows onto %d catalog entries (%d new); nothing has to be applied for runs to work, and the lines above are optional cleanup\n",
 		len(mappings), entries, added)
 }
 
