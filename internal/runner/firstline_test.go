@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -243,8 +244,10 @@ func TestFirstLineOffAndClaudeOnlyUnchanged(t *testing.T) {
 	}
 }
 
-// TestFirstLineUsesCoderPins: the first-line stage runs with the coder's
-// model and the one stage budget, the senior with the reviewer's.
+// TestFirstLineUsesCoderPins: the first-line stage runs with the coder's model
+// and the coder slot's own figure, the senior with the reviewer's. The coder
+// here is the provider's model, so both coder-slot stages carry no figure at
+// all (stageFlagUSD) while the senior, on Claude, keeps the configured one.
 func TestFirstLineUsesCoderPins(t *testing.T) {
 	g := providerRun(t, providerFirstLine(t, "on"), "enforce", "50", nil, "acme/app")
 	rec, err := g.run(t, implement("feature"), review("ship", 0), review("ship", 0))
@@ -255,8 +258,11 @@ func TestFirstLineUsesCoderPins(t *testing.T) {
 	if len(c) != 3 || c[1].Model != deepseek || c[2].Model != sonnet {
 		t.Fatalf("calls = %+v", c)
 	}
-	if c[1].MaxBudgetUSD != c[0].MaxBudgetUSD || c[1].MaxBudgetUSD != c[2].MaxBudgetUSD {
-		t.Errorf("stage budgets differ: %v %v %v", c[0].MaxBudgetUSD, c[1].MaxBudgetUSD, c[2].MaxBudgetUSD)
+	if c[1].MaxBudgetUSD != c[0].MaxBudgetUSD {
+		t.Errorf("the first-line stage's --max-budget-usd is %v, want the coder's own %v", c[1].MaxBudgetUSD, c[0].MaxBudgetUSD)
+	}
+	if c[2].MaxBudgetUSD != config.DefaultMaxBudgetUSD {
+		t.Errorf("the senior's --max-budget-usd is %v, want the Claude stage's own %v", c[2].MaxBudgetUSD, config.DefaultMaxBudgetUSD)
 	}
 	// The pins are the coder's: its model and its output limit.
 	if got := envValue(c[1].Env, "ANTHROPIC_DEFAULT_OPUS_MODEL"); got != deepseek {

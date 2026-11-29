@@ -6284,7 +6284,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		// absolute path, so nothing else moves with the working directory.
 		req.Dir = opts.Dir
 	}
-	req.Model, req.MaxBudgetUSD = r.stageModel(name), r.stageBudget(opts)
+	req.Model, req.MaxBudgetUSD = r.stageModel(name), r.stageFlagUSD(name, opts)
 	if opts.YieldAsk != nil {
 		// The agent stops itself at its next quiet point when this closes
 		// (RM3, internal/agent/quiet.go); the bound is how long it may wait
