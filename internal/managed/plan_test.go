@@ -1018,10 +1018,14 @@ func TestGateAdmitsAnUpgradesOwnReplaceAndJudgesItsCreate(t *testing.T) {
 // launcher-does-not-mint switch is turned off reach the managed gate the same
 // way the launcher upgrade's replaces do: infra.IdentityAllowDelete names them
 // out of THIS plan and they go through Spec.Upgrade, where GuardManaged admits
-// a delete whose address it was given (LM20, F25). Rule 1 refuses both of them
-// on its own — each names a member no roster records (D3430) — so the address
-// is the whole of what makes them this binary's own removals, and without it
-// the switch-off plan is stopped (CLAUDE.md's HARD RULE about `fugaro update`).
+// a delete whose address it was given (LM20, F25). Rule 1 refuses one of them
+// on its own — the people's row names a member no roster records (D3430) — so
+// the address is the whole of what makes THAT one this binary's own removal,
+// and without it the switch-off plan is stopped (CLAUDE.md's HARD RULE about
+// `fugaro update`). The orchestrator's row needs no address: it grants one of
+// Fugaro's OWN accounts (tf.OrchestratorAccountID, the account the installation
+// module creates for the resident orchestrator), so its class is recreatable
+// and rule 1 admits it either way.
 func TestManagedGuardAdmitsTheMinterRowDeletes(t *testing.T) {
 	const peopleRow = `module.firebase.google_service_account_iam_member.minter["user:launcher@example.com"]`
 	const orchestratorRow = "module.installation.google_service_account_iam_member.orchestrator_token_minter[0]"
@@ -1033,7 +1037,7 @@ func TestManagedGuardAdmitsTheMinterRowDeletes(t *testing.T) {
 	r := newRig(t)
 	r.managedShow(t,
 		minterRow(peopleRow, "user:launcher@example.com"),
-		minterRow(orchestratorRow, "serviceAccount:fugaro-orchestrator@"+gcpProject+".iam.gserviceaccount.com"))
+		minterRow(orchestratorRow, "serviceAccount:"+tf.OrchestratorAccountID+"@"+gcpProject+".iam.gserviceaccount.com"))
 	// The plan the switch-off stage plans: the same two deletes with
 	// people_minter = false in the plan's own variables, which is the whole of
 	// what makes them this binary's own removals rather than a roster that
@@ -1068,21 +1072,22 @@ func TestManagedGuardAdmitsTheMinterRowDeletes(t *testing.T) {
 		t.Fatalf("the minter rows' own deletes are warned about rather than admitted: %v", v.Warnings)
 	}
 	// The same plan with no address named: rule 1 judges each removal by what
-	// it deletes (D3430), and neither row survives it — one names a person the
-	// roster does not record, the other a service account that is not one of
-	// Fugaro's own (the launcher list spells that account fugaro-orchestrator,
-	// and Fugaro's own is fugaro-orch), so both are membership. That is what
-	// the address list is for, and it is the whole of what it is for: the
-	// removal the SAME update writes again is admitted because the caller read
-	// both halves of that change, not because anything approves it (F25).
+	// it deletes (D3430), and the two rows part there — the people's names a
+	// person the roster does not record, which is membership and irreplaceable,
+	// and the orchestrator's is a binding this installation's own module wrote
+	// on an account of Fugaro's, which is recreatable. That is what the address
+	// list is for, and it is the whole of what it is for: the removal the SAME
+	// update writes again is admitted because the caller read both halves of
+	// that change, not because anything approves it (F25).
 	v = gate(t, r, spec(t, r, managedCover()))
 	if v.OK {
-		t.Fatal("a grant no roster records was admitted without the upgrade's own address list")
+		t.Fatal("a grant to a person no roster records was admitted without the upgrade's own address list")
 	}
-	for _, row := range []string{peopleRow, orchestratorRow} {
-		if _, ok := findRefusal(v.Refusals, guardGate, row); !ok {
-			t.Errorf("refusals %+v, want the guard's refusal of %s for the class of the grant it removes", v.Refusals, row)
-		}
+	if _, ok := findRefusal(v.Refusals, guardGate, peopleRow); !ok {
+		t.Errorf("refusals %+v, want the guard's refusal of %s for the class of the grant it removes", v.Refusals, peopleRow)
+	}
+	if _, ok := findRefusal(v.Refusals, guardGate, orchestratorRow); ok {
+		t.Errorf("refusals %+v, want no refusal of %s: a grant to one of Fugaro's own accounts is recreatable by class", v.Refusals, orchestratorRow)
 	}
 }
 
