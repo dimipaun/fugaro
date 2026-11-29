@@ -3,8 +3,8 @@
 # PATH: NOTHING here reaches a cloud, a project, a repository or the network, no
 # agent runs a live command, and the fake tools record every argument they are
 # given so the test can assert that no command ever named anything but the
-# sandbox installation's project and that nothing was written anywhere (Check
-# 197 creates no cloud resource, writes no record and touches no repository).
+# sandbox installation's project and that the check wrote nothing anywhere (it
+# creates no cloud resource, writes no record and touches no repository).
 #
 # The fakes are a small project of their own: one published policy that defines a
 # single GitHub profile admitting one sandbox repository, the installation's jobs
@@ -13,8 +13,9 @@
 # throwaway runs that are launched, listed and then answered by the service's own
 # `credsvc: audit` lines, and a Cloud Logging read whose filter carries the run
 # id. Every row of the check is read off those, and the cases below turn each one
-# the way a live installation would have to for the row to fail, to be
-# unmeasured or to be not applicable.
+# the way a live installation would have to for the row to fail or to be
+# unmeasured. The check has ONE mode and its test has one too: every case runs
+# the same command line, and only the fake's configuration moves.
 #
 # Usage: bash scripts/live-checks/check197_test.sh
 set -euo pipefail
@@ -50,6 +51,14 @@ expect_status() { # status want what
   [ "$1" = "$2" ] || fail "$3: expected exit $2, got $1"
 }
 
+# The mark a coding agent's session carries. The check refuses one, so every run
+# below is started with them unset — this file's own runs happen inside an agent
+# often enough, and an inherited marker would refuse every case but the one that
+# tests the refusal.
+AGENT_MARKERS=(CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT AI_AGENT)
+unset_markers=()
+for marker in "${AGENT_MARKERS[@]}"; do unset_markers+=(-u "$marker"); done
+
 # The two sandbox repositories every case runs against: one admitted to the
 # profile this check reads (so a run of it lands on the SHARED job) and one the
 # project admits while the profile does not (so the launcher refuses it — the
@@ -66,10 +75,6 @@ BB_REPOS_ALL="$REPOS_DEFAULT,$BB_REPO"
 # for the profile's default account.
 SHARED_JOB="fugaro-p-sandbox-github-0123456789abcdef"
 BB_JOB="fugaro-p-sandbox-bb-bitbucket-0123456789abcdef"
-# The start of a run that was in flight ACROSS the re-apply: an in-flight run is
-# one that started BEFORE the moment the job was last rewritten, which the fakes
-# answer as 2026-11-16T09:00:00Z.
-INFLIGHT_STARTED="2026-11-16T08:30:00Z"
 
 # --------------------------------------------------------------------- fakes
 write_fake_fugaro() { # dir
@@ -127,7 +132,7 @@ args = sys.argv[1:]
 
 
 def flag(name, default=""):
-    """Both the --name=value and the --name value spellings: the check passes
+    """Both the --name=value and --name value spellings: the check passes
     flags the way an owner would on a command line."""
     for i, a in enumerate(args):
         if a.startswith(name + "="):
@@ -230,22 +235,15 @@ elif args[:1] == ["runs"]:
     if mode == "listing-fails":
         sys.stderr.write("fugaro: the listing could not be read (test)\n")
         sys.exit(1)
-    rows = []
-    inflight = os.environ.get("FAKE_INFLIGHT", "")
-    if inflight and repo == os.environ.get("FAKE_INFLIGHT_REPO", repos[0] if repos else ""):
-        rows.append((inflight, os.environ.get("FAKE_INFLIGHT_JOB", shared_job)))
+    out = []
     for parts in runs_state():
         if len(parts) < 3 or parts[0] != repo:
             continue
-        rows.append((parts[1], parts[2]))
-    out = []
-    for rid, job in rows:
+        rid, job = parts[1], parts[2]
         row = {"run_id": rid, "repo": repo,
                "status": os.environ.get("FAKE_ROW_STATUS", "succeeded"),
                "terminal": True, "outcome": "ready", "pushed": True, "pr": 7,
                "started_at": os.environ.get("FAKE_ROW_STARTED", "2026-11-16T08:30:00Z")}
-        if rid == inflight:
-            row["started_at"] = os.environ.get("FAKE_INFLIGHT_STARTED", "2026-11-16T08:30:00Z")
         if not os.environ.get("FAKE_ROW_NO_EXECUTION"):
             row["execution"] = "projects/fugaro-dev/locations/us-east5/jobs/%s/executions/%s" % (job, rid)
         if row["status"] != "succeeded":
@@ -263,8 +261,6 @@ elif args[:1] == ["project"] and args[1:2] == ["policy"]:
     project_allow = ["github/%s/*" % (repos[0].split("/")[0] if repos else "acme")]
     if mode == "not-proj-admitted":
         project_allow = ["github/someone-else/*"]
-    if mode == "outside-admitted":
-        project_allow = ["github/%s/*" % (repos[0].split("/")[0] if repos else "acme")]
     prof = {"provider": "bitbucket" if mode == "other-provider" else "github",
             "cpu": "2", "memory": "4Gi", "timeout_class": "standard",
             "secrets": ["anthropic-api-key"],
@@ -278,10 +274,9 @@ elif args[:1] == ["project"] and args[1:2] == ["policy"]:
     block = {"allow_repos": [], "proxy": False}
     if mode in ("bitbucket-job", "bitbucket-token-mount"):
         # The Bitbucket half's own profile: a profile of that provider whose
-        # every repository the published block proxies, which is what D2079's
-        # T2.2 deploys a shared job for. It admits only the Bitbucket sandbox
-        # repository, so the GitHub half's "exactly one profile admits it" still
-        # reads one.
+        # every repository the published block proxies, which is what deploys a
+        # shared job for it. It admits only the Bitbucket sandbox repository, so
+        # the GitHub half's "exactly one profile admits it" still reads one.
         bb = os.environ.get("FAKE_BB_REPO", "acme/bb")
         block = {"allow_repos": ["bitbucket/%s" % bb], "proxy": True}
         profiles["sandbox-bb"] = {"provider": "bitbucket", "cpu": "2", "memory": "4Gi",
@@ -306,11 +301,11 @@ write_fake_gcloud() { # dir
 """A stand-in for `gcloud`, for scripts/live-checks/check197.sh's test only: no
 socket is opened and nothing is created.
 
-It answers three reads: the installation's job list (and one job's own
-specification, and one execution's), and Cloud Logging — whose lines for a run
-are the service's own `credsvc: audit` lines, built here from the mode the case
-names. It mints no access token and reads no other project: this check holds no
-credential of its own at all.
+It answers two reads: the installation's job list (and one job's own
+specification), and Cloud Logging — whose lines for a run are the service's own
+`credsvc: audit` lines, built here from the mode the case names. It mints no
+access token and reads no other project: this check holds no credential of its
+own at all.
 """
 import hashlib, json, os, re, sys
 
@@ -327,11 +322,13 @@ with open(os.path.join(LOG, "gcloud.calls"), "a") as fh:
 args = sys.argv[1:]
 positionals = [a for a in args if not a.startswith("-")]
 # Like the real CLI, a subcommand or a flag that does not exist is an error: a
-# misspelled one therefore cannot hide in any call this check makes.
+# misspelled one therefore cannot hide in any call this check makes. The job's
+# EXECUTIONS are not in this list: the check reads a run's job out of the
+# execution PATH its row carries and never describes an execution, and a fake
+# that answered one would hide a call this check must not make.
 ALLOWED = {
     ("run", "jobs", "list"): ("--project", "--region", "--format"),
     ("run", "jobs", "describe"): ("--project", "--region", "--format"),
-    ("run", "jobs", "executions", "describe"): ("--project", "--region", "--format"),
     ("logging", "read"): ("--project", "--freshness", "--limit", "--format"),
 }
 sub = None
@@ -382,7 +379,7 @@ def job_doc(name, kind="shared"):
         envs.append({"name": "FUGARO_CREDENTIALS_SERVICE_URL",
                      "value": "https://fugaro-credentials-fake-ue.a.run.app"})
     if mode == "mounted" and kind == "shared":
-        # The mount the flip exists to take off: the container the paid key is
+        # The mount the shared job gives up: the container the paid key is
         # served from, as the deployment mounts it (config.ModelSecretEnvs and
         # the derived Secret Manager ID behind it — never the logical name,
         # which is what a reading that matched by prefix would need to see).
@@ -406,8 +403,8 @@ def job_doc(name, kind="shared"):
                          "version": "latest"}}})
     if mode == "mounted-plain-value" and kind == "shared":
         # A job whose ANTHROPIC_API_KEY carries a plain value instead of a
-        # mount: the flip's row is about the credential being on the job at all,
-        # so a plain value counts too.
+        # mount: the row is about the credential being on the job at all, so a
+        # plain value counts too.
         envs.append({"name": "ANTHROPIC_API_KEY", "value": "not-a-real-key"})
     if mode == "provider-key" and kind == "shared":
         envs.append({"name": "FUGARO_PROVIDER_KEY_OPENROUTER",
@@ -415,7 +412,7 @@ def job_doc(name, kind="shared"):
     if mode == "bitbucket-token-mount" and kind == "bitbucket":
         envs.append({"name": "FUGARO_BITBUCKET_TOKEN", "value": "not-a-real-token"})
     return {"apiVersion": "run.googleapis.com/v1", "kind": "Job",
-            "metadata": {"name": name, "updateTime": os.environ.get("FAKE_JOB_UPDATE", "2026-11-16T09:00:00Z")},
+            "metadata": {"name": name},
             "spec": {"template": {"spec": {"template": {"spec": {
                 "containers": [{"name": "workflow", "env": envs}],
                 "serviceAccountName": "fugaro-%s@fugaro-dev.iam.gserviceaccount.com" % name}}}}}}
@@ -432,35 +429,6 @@ def job_docs():
     if mode == "no-jobs":
         return []
     return [job_doc(name, kind) for kind, name in all_jobs()]
-
-
-def execution_doc(name):
-    """One execution of a job, as `gcloud run jobs executions describe
-    --format=json` answers it: `kind: Execution` with its containers at
-    spec.template.spec.containers (the other depth a Job's live at, which the
-    check's reader reads both of).
-
-    Its containers are the PRE-flip template's — the model mount and the
-    service's URL both on them — because that is the spec an execution created
-    before the re-apply was created with and keeps for its whole life (U9).
-    `execution-no-mount` is the other shape: a spec with no model credential on
-    it at all, which is what a run launched by the FLIPPED template was created
-    with, and the one the row must never read as a mount a run in flight kept.
-    """
-    envs = [{"name": "FUGARO_INSTALLATION", "value": "fugaro"},
-            {"name": "FUGARO_CREDENTIALS_SERVICE_URL",
-             "value": "https://fugaro-credentials-fake-ue.a.run.app"}]
-    if mode != "execution-no-mount":
-        # run/v1's spelling again (`gcloud run jobs executions describe`
-        # answers the v1 Execution): the mount a run created before the
-        # re-apply kept, which the U9 row has to find on this execution.
-        envs.append({"name": "ANTHROPIC_API_KEY",
-                     "valueFrom": {"secretKeyRef": {
-                         "name": secret_id(shared_job, "anthropic-api-key"),
-                         "key": "latest"}}})
-    return {"apiVersion": "run.googleapis.com/v1", "kind": "Execution",
-            "metadata": {"name": name, "updateTime": os.environ.get("FAKE_JOB_UPDATE", "2026-11-16T09:00:00Z")},
-            "spec": {"template": {"spec": {"containers": [{"name": "workflow", "env": envs}]}}}}
 
 
 def run_of(rid):
@@ -494,14 +462,6 @@ elif sub == ("run", "jobs", "describe"):
     else:
         sys.stderr.write("ERROR: (gcloud) run.jobs.get: the job %s was not found\n" % want)
         sys.exit(1)
-elif sub == ("run", "jobs", "executions", "describe"):
-    if mode == "executions-describe-fails":
-        # A read that does not answer at all: the execution's own spec is not in
-        # the file it writes, which is NOT an execution with no mount.
-        sys.stderr.write("ERROR: (gcloud) run.jobs.executions.get was refused: the caller does not have permission to read the execution\n")
-        sys.exit(1)
-    want = positionals[4] if len(positionals) > 4 else ""
-    print(json.dumps(execution_doc(want)))
 elif sub == ("logging", "read"):
     if mode == "log-fails":
         # A log read that does not answer at all: no line of any run's is in the
@@ -549,7 +509,8 @@ scratch=""
 # argument carrying an `=` is an environment assignment for that run; anything
 # else is one of the check's own command-line flags. Every case reads back
 # `status`, `out` (the owner's RESULT block, which the check writes to fd 3),
-# `err` (what it said while it ran) and `scratch`.
+# `err` (what it said while it ran) and `scratch`. The coding agent's markers are
+# unset for the run, so a case that wants the refusal sets one itself.
 run_it() {
   local dir=$1 sh=$2
   shift 2
@@ -569,7 +530,7 @@ run_it() {
     esac
   done
   status=0
-  env \
+  env "${unset_markers[@]}" \
     PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
     FAKE_LOG_DIR="$dir/logs" FAKE_GCLOUD_STATE="$dir/state" \
     FAKE_REPOS="$REPOS_DEFAULT" \
@@ -631,8 +592,9 @@ test_dry_run() {
   expect_contains "$out" "CHECK 197 RESULT" "dry run: the block"
   expect_contains "$out" "FACT repos: PASS" "dry run: the two repositories"
   expect_contains "$out" "FACT xtrace: PASS" "dry run: the shell is not tracing"
-  expect_contains "$out" "FACT policy: FAIL — not reached" "dry run: the policy was not read"
-  expect_contains "$out" "FACT project-region: FAIL — not reached" "dry run: the cloud guard is not run"
+  expect_contains "$out" "FACT agent-session: PASS" "dry run: the session guard"
+  expect_contains "$out" "FACT policy: INFO — not reached" "dry run: the policy was not read"
+  expect_contains "$out" "FACT project-region: INFO — not reached" "dry run: the cloud guard is not run"
   expect_contains "$out" "not reached (the run stopped before this step)" "dry run: the row says it was not reached"
   expect_contains "$out" "FACT dry-run: PASS" "dry run: the marker fact"
   expect_contains "$out" "FACT restore: PASS" "dry run: nothing was created"
@@ -642,17 +604,8 @@ test_dry_run() {
   expect_contains "$err" "fugaro run --repo acme/app" "dry run: the plan names the run it would launch"
   expect_contains "$err" "fugaro-credentials" "dry run: the plan names the log filter it would read"
   expect_contains "$err" "REFUSED before any execution exists" "dry run: the plan names the refusal it expects"
-  expect_contains "$err" "CHECK197_BITBUCKET is empty" "dry run: the plan says the Bitbucket half is skipped"
-  # The flip's plan is the other half's: one more run, the mounts and the
-  # in-flight run it reads.
-  # The flip's plan needs the flip's own knob as much as the real run does: an
-  # input is not a credential, and the dry run promises only that nothing is
-  # CALLED (which the empty call logs above hold it to).
-  run197 "$dir" CHECK197_DRY_RUN=1 CHECK197_INFLIGHT=2026-11-16-0830-0001 --after-flip
-  expect_status "$status" 0 "dry run --after-flip: the verdict"
-  expect_contains "$out" "MODE: flip" "dry run --after-flip: the mode"
-  expect_contains "$err" "FUGARO_BITBUCKET_TOKEN" "dry run --after-flip: the plan names the token row"
-  expect_contains "$err" "updateTime" "dry run --after-flip: the plan names the in-flight reading"
+  expect_contains "$err" "FUGARO_BITBUCKET_TOKEN" "dry run: the plan names the token row it would read"
+  expect_absent "$err" "after-flip" "dry run: there is no second mode"
   local calls
   calls=$(cat "$dir/logs/gcloud.calls" "$dir/logs/fugaro.calls")
   if [ -n "$calls" ]; then
@@ -700,18 +653,41 @@ test_xtrace_is_refused() {
   if [ -d "$scratch" ]; then fail "xtrace: the scratch directory survived"; fi
 }
 
+# Check 197 launches billable runs of the installation's agent against real
+# sandbox repositories: a coding agent's session is refused before anything is
+# read or launched, whatever the arguments say.
+test_a_coding_agents_session_is_refused() {
+  local dir=$work/agent
+  prepare "$dir"
+  status=0
+  env PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
+    FAKE_LOG_DIR="$dir/logs" FAKE_GCLOUD_STATE="$dir/state" FAKE_REPOS="$REPOS_DEFAULT" \
+    CHECK197_REPO="$REPO_ONE" CHECK197_OUTSIDE="$REPO_OUTSIDE" \
+    CLAUDECODE=1 \
+    bash "$script" >"$dir/out" 2>"$dir/err" || status=$?
+  out=$(cat "$dir/out")
+  err=$(cat "$dir/err")
+  expect_status "$status" 1 "agent session: the verdict"
+  expect_contains "$out" "FACT agent-session: FAIL" "agent session: the row"
+  expect_contains "$err" "CLAUDECODE is set" "agent session: the stop names the marker"
+  expect_contains "$err" "no agent runs any step of it" "agent session: the stop says why"
+  expect_absent "$out" "FACT agent-session: PASS" "agent session: no pass"
+  no_launch "$dir" "agent session"
+  expect_absent "$(cat "$dir/logs/gcloud.calls")" "jobs list" "agent session: nothing was read"
+}
+
 # The knobs are the check's whole input, and every one of them is read before
-# anything is called: a run that named no repository, a malformed one, the same
-# repository twice, the owner's own workspace, or a flip with no run in flight
-# must stop with nothing launched and nothing read.
+# anything is called: a malformed repository, a deeper path, a trailing slash,
+# the same repository twice, or the owner's own workspace must stop with nothing
+# launched and nothing read — and the one value the installation does not fix
+# (the repository outside the profile) is refused with the line that says what to
+# export.
 test_the_knobs_guard() {
   local dir=$work/knobs case_ label rest var val
   prepare "$dir"
   # One `label|VAR|VALUE` line each: the knob the case turns, and what it turns
-  # it to. The two knobs the check requires are always named, so each case
-  # changes exactly one thing.
+  # it to. Everything else keeps its default, so each case changes one thing.
   for case_ in \
-    "norepo|CHECK197_REPO|" \
     "malformed|CHECK197_REPO|acme" \
     "deep|CHECK197_REPO|acme/app/extra" \
     "trailing|CHECK197_REPO|acme/app/" \
@@ -724,7 +700,8 @@ test_the_knobs_guard() {
     var=${rest%%|*}
     val=${rest#*|}
     status=0
-    env PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
+    env "${unset_markers[@]}" \
+      PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
       FAKE_LOG_DIR="$dir/logs" FAKE_GCLOUD_STATE="$dir/state" FAKE_REPOS="$REPOS_DEFAULT" \
       CHECK197_REPO="$REPO_ONE" CHECK197_OUTSIDE="$REPO_OUTSIDE" \
       "$var=$val" \
@@ -738,12 +715,45 @@ test_the_knobs_guard() {
     : >"$dir/logs/fugaro.calls"
     : >"$dir/logs/gcloud.calls"
   done
-  # The flip's own required knob: a run this check picks itself could be one that
-  # ended hours before the re-apply, and U9's reading is about THAT run.
-  run197 "$dir" --after-flip
-  expect_status "$status" 1 "flip with no run in flight: the verdict"
-  expect_contains "$err" "CHECK197_INFLIGHT must name the run" "flip with no run in flight: the stop"
-  no_launch "$dir" "flip with no run in flight"
+  # The one required knob, turned to empty on its own: the refusal is ONE line
+  # naming the export the owner has to type.
+  status=0
+  env "${unset_markers[@]}" \
+    PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
+    FAKE_LOG_DIR="$dir/logs" FAKE_GCLOUD_STATE="$dir/state" FAKE_REPOS="$REPOS_DEFAULT" \
+    CHECK197_REPO="$REPO_ONE" CHECK197_OUTSIDE= \
+    bash "$script" >"$dir/out" 2>"$dir/err" || status=$?
+  out=$(cat "$dir/out")
+  err=$(cat "$dir/err")
+  expect_status "$status" 1 "outside unset: the verdict"
+  expect_contains "$err" "CHECK197_OUTSIDE is not set: export CHECK197_OUTSIDE=" "outside unset: the stop names the export"
+  no_launch "$dir" "outside unset"
+}
+
+# The installation's own values need no argument: the two sandbox repositories
+# are the check's defaults, so an owner runs it with CHECK197_OUTSIDE alone. The
+# repository outside the profile is the one value only the published policy
+# decides, and it is required.
+test_the_defaults_need_no_arguments() {
+  local dir=$work/defaults
+  prepare "$dir"
+  status=0
+  env "${unset_markers[@]}" \
+    PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
+    FAKE_LOG_DIR="$dir/logs" FAKE_GCLOUD_STATE="$dir/state" \
+    FAKE_REPOS="dimipaun/fugarosandbox,dimipaun/other" \
+    CHECK197_OUTSIDE="dimipaun/other" \
+    CHECK197_RUN_SECONDS=0 CHECK197_POLL_SECONDS=0 CHECK197_LOG_WAIT_SECONDS=0 \
+    CHECK197_LOG_POLL_SECONDS=0 \
+    bash "$script" >"$dir/out" 2>"$dir/err" || status=$?
+  out=$(cat "$dir/out")
+  err=$(cat "$dir/err")
+  expect_status "$status" 0 "defaults: the verdict"
+  expect_contains "$out" "FACT repos: PASS" "defaults: the repositories"
+  expect_contains "$out" "dimipaun/fugarosandbox (the sandbox repository on the shared job)" "defaults: the GitHub sandbox repository"
+  expect_contains "$out" "dimipaun/other (the repository outside its profile)" "defaults: the repository outside the profile"
+  expect_contains "$out" "edgeappinc/fugarosandbox (the Bitbucket one)" "defaults: the Bitbucket sandbox repository"
+  expect_contains "$out" "FACT run-one: PASS" "defaults: the run went through"
 }
 
 # The policy is where the profile that admits the repository is read from. A read
@@ -751,15 +761,17 @@ test_the_knobs_guard() {
 # profile admits, one two profiles admit, a profile of another provider, and a
 # budget mode the gateway does not exist in: each is settled before any run is
 # launched, because a run commits to a sandbox repository and opens a pull
-# request.
+# request. A row that could not be MEASURED reads INFO and leaves the verdict
+# alone; only a row the check read and found wrong is a FAIL.
 test_a_policy_that_could_not_be_read_leaves_the_rows_unmeasured() {
   local dir=$work/policyfail
   prepare "$dir"
   run197 "$dir" FAKE_FUGARO_MODE=policy-fails
-  expect_status "$status" 2 "policy unreadable: the verdict"
-  expect_contains "$out" "FACT policy: FAIL" "policy unreadable: the row"
+  expect_status "$status" 0 "policy unreadable: the verdict"
+  expect_contains "$out" "FACT policy: INFO" "policy unreadable: the row"
   expect_contains "$out" "could not be read" "policy unreadable: the row says so"
-  expect_contains "$out" "FACT switch: FAIL — not reached" "policy unreadable: nothing below was read"
+  expect_contains "$out" "FACT switch: INFO — not reached" "policy unreadable: nothing below was read"
+  expect_absent "$out" "FACT policy: FAIL" "policy unreadable: a row that could not be measured is never a FAIL"
   no_launch "$dir" "policy unreadable"
 }
 
@@ -787,8 +799,8 @@ test_a_repository_two_profiles_admit_leaves_the_rows_unmeasured() {
   local dir=$work/twoprofiles
   prepare "$dir"
   run197 "$dir" FAKE_FUGARO_MODE=two-profiles
-  expect_status "$status" 2 "two profiles admit it: the verdict"
-  expect_contains "$out" "FACT policy: FAIL" "two profiles admit it: the row"
+  expect_status "$status" 0 "two profiles admit it: the verdict"
+  expect_contains "$out" "FACT policy: INFO" "two profiles admit it: the row"
   expect_contains "$out" "2 profiles of the published policy admit" "two profiles admit it: the row says why"
   no_launch "$dir" "two profiles admit it"
 }
@@ -807,18 +819,18 @@ test_a_policy_with_no_budget_mode_leaves_the_rows_unmeasured() {
   local dir=$work/nomode
   prepare "$dir"
   run197 "$dir" FAKE_FUGARO_MODE=policy-no-mode
-  expect_status "$status" 2 "no budget mode: the verdict"
-  expect_contains "$out" "FACT policy: FAIL" "no budget mode: the row"
+  expect_status "$status" 0 "no budget mode: the verdict"
+  expect_contains "$out" "FACT policy: INFO" "no budget mode: the row"
   expect_contains "$out" "carries no budget mode" "no budget mode: the row says so"
   expect_contains "$out" "a mode the document does not carry is neither" "no budget mode: why it is not a finding"
   no_launch "$dir" "no budget mode"
 }
 
-test_no_shared_job_of_the_profile_leaves_the_rows_unmeasured() {
+test_no_shared_job_of_the_profile_is_a_failure() {
   local dir=$work/nojobs
   prepare "$dir"
   run197 "$dir" FAKE_GCLOUD_MODE=no-jobs
-  expect_status "$status" 2 "no shared job: the verdict"
+  expect_status "$status" 1 "no shared job: the verdict"
   expect_contains "$out" "FACT policy: PASS" "no shared job: the policy was read"
   expect_contains "$out" "FACT switch: FAIL" "no shared job: the row"
   expect_contains "$out" "serves no shared project job" "no shared job: the row says so"
@@ -835,23 +847,24 @@ test_a_shared_job_without_the_service_url_is_a_failure() {
   no_launch "$dir" "no service URL"
 }
 
-test_a_jobs_list_that_could_not_be_read_is_a_failure() {
+test_a_jobs_list_that_could_not_be_read_leaves_the_rows_unmeasured() {
   local dir=$work/jobsfail
   prepare "$dir"
   run197 "$dir" FAKE_GCLOUD_MODE=jobs-list-fails
-  expect_status "$status" 1 "job list refused: the verdict"
-  expect_contains "$out" "FACT switch: FAIL" "job list refused: the row"
+  expect_status "$status" 0 "job list refused: the verdict"
+  expect_contains "$out" "FACT switch: INFO" "job list refused: the row"
   expect_contains "$out" "jobs list exited non-zero" "job list refused: the row says so"
+  expect_contains "$out" "FACT job-one: INFO" "job list refused: no run was launched onto a job nobody read"
   no_launch "$dir" "job list refused"
 }
 
-# The whole first half, on a sound installation: the policy admits the
-# repository to exactly one profile, the profile's shared job names the service,
-# the run finishes on that job, the service's own lines carry a proxied model
-# call whose verified caller is the job's own service account, and a launch of
-# the repository outside the profile is refused before any execution exists.
-# The Bitbucket rows read INFO — the half the plan puts after D2079 — and the
-# block ends 0.
+# The whole pass, on a sound installation: the policy admits the repository to
+# exactly one profile, the profile's shared job names the service, the run
+# finishes on that job, the service's own lines carry a proxied model call whose
+# verified caller is the job's own service account, that job mounts no model
+# credential, and a launch of the repository outside the profile is refused
+# before any execution exists. The Bitbucket rows read INFO — no Bitbucket
+# repository was named — and the block ends 0.
 test_the_happy_path() {
   local dir=$work/happy
   prepare "$dir"
@@ -861,6 +874,9 @@ test_the_happy_path() {
   expect_contains "$out" "admitted to the profile 'sandbox'" "happy path: the profile it read"
   expect_contains "$out" "FACT switch: PASS" "happy path: the switch"
   expect_contains "$out" "$SHARED_JOB" "happy path: the shared job"
+  expect_contains "$out" "FACT no-model-mounts: PASS" "happy path: the mount row"
+  expect_contains "$out" "none mounts a model credential" "happy path: the mount row says so"
+  expect_contains "$out" "FACT no-token-mounts: INFO" "happy path: the token row is not applicable"
   expect_contains "$out" "FACT job-one: PASS" "happy path: the run landed on the shared job"
   expect_contains "$out" "ran on the shared project job" "happy path: the job row says which"
   expect_contains "$out" "FACT run-one: PASS" "happy path: the run"
@@ -872,7 +888,7 @@ test_the_happy_path() {
   expect_contains "$out" "left no row in that repository's listing" "happy path: no execution exists"
   expect_contains "$out" "**The SERVICE's own half of this gate is NOT measured here**" "happy path: the limitation is in the block"
   expect_contains "$out" "FACT job-bitbucket: INFO" "happy path: the Bitbucket half is not applicable"
-  expect_contains "$out" "CHECK197_BITBUCKET is empty" "happy path: the Bitbucket rows say why"
+  expect_contains "$out" "not in the published Bitbucket block's allow_repos" "happy path: the Bitbucket rows say why"
   expect_contains "$out" "CHECK 197 RESULT END (exit 0)" "happy path: the end line"
   expect_contains "$out" "FACT scratch-removed: PASS" "happy path: the scratch directory went"
   # The policy is read once and the launch is the only write.
@@ -897,8 +913,31 @@ test_the_happy_path_with_the_scratch_directory_kept() {
   fi
 }
 
-# The Bitbucket half, on an installation that has the shared job (D2079's T2.2):
-# the job exists, names the service, and the run of the proxied repository is
+# Every key the block prints, printed: the block's key list is read out of the
+# check itself, so a key added there and never recorded is caught here rather
+# than by an owner reading a block with a row missing from it.
+test_every_block_key_is_printed() {
+  local dir=$work/keys key
+  prepare "$dir"
+  run197 "$dir"
+  expect_status "$status" 0 "block keys: the verdict"
+  local keys
+  keys=$(python3 - "$script" <<'PY'
+import re, sys
+src = open(sys.argv[1]).read()
+m = re.search(r'^BLOCK_KEYS=\((.*?)\)', src, re.M | re.S)
+print(" ".join(m.group(1).split()) if m else "")
+PY
+)
+  [ -n "$keys" ] || fail "block keys: the check's BLOCK_KEYS list was not read, so this test checks nothing"
+  for key in $keys; do
+    expect_contains "$out" "FACT $key: " "block keys: $key is in the block"
+  done
+  expect_contains "$out" "FACT agent-session: PASS" "block keys: the session guard is in the block"
+}
+
+# The Bitbucket half, on an installation that has the shared job: the job exists,
+# names the service, mounts no token, and the run of the proxied repository is
 # served on it.
 test_the_bitbucket_half_when_the_shared_job_is_there() {
   local dir=$work/bitbucket
@@ -908,14 +947,15 @@ test_the_bitbucket_half_when_the_shared_job_is_there() {
   expect_status "$status" 0 "bitbucket half: the verdict"
   expect_contains "$out" "FACT job-bitbucket: PASS" "bitbucket half: the job"
   expect_contains "$out" "$BB_JOB" "bitbucket half: the job's name"
+  expect_contains "$out" "FACT no-token-mounts: PASS" "bitbucket half: the token row"
   expect_contains "$out" "FACT run-bitbucket: PASS" "bitbucket half: the run"
   expect_contains "$out" "FACT served-bitbucket: PASS" "bitbucket half: the service served it"
 }
 
-# A Bitbucket repository the published block does not proxy: D2079's T2.2
-# deploys a shared Bitbucket job only for a profile whose every repository the
-# block proxies, so nothing about this installation is measured and the block
-# says so rather than failing.
+# A Bitbucket repository the published block does not proxy: a shared Bitbucket
+# job is deployed only for a profile whose every repository the block proxies, so
+# nothing about this installation is measured and the block says so rather than
+# failing.
 test_a_bitbucket_repository_the_block_does_not_proxy_is_info() {
   local dir=$work/bbnotproxied
   prepare "$dir"
@@ -953,24 +993,25 @@ test_a_run_that_landed_on_a_per_repository_job_is_a_failure() {
   expect_contains "$out" "FACT run-one: PASS" "per-repository job: the run itself still finished"
 }
 
-# A launch that never happened: the row says so and the rest of the runs' rows
-# are unmeasured rather than read off a listing that holds no row.
+# A launch that never happened: the row says so and the rest of the run's rows
+# read INFO rather than being read off a listing that holds no row.
 test_a_launch_that_failed_leaves_the_rows_unmeasured() {
   local dir=$work/launchfail
   prepare "$dir"
   run197 "$dir" FAKE_FUGARO_MODE=launch-fails
-  expect_status "$status" 2 "launch failed: the verdict"
-  expect_contains "$out" "FACT run-one: FAIL" "launch failed: the row"
+  expect_status "$status" 0 "launch failed: the verdict"
+  expect_contains "$out" "FACT run-one: INFO" "launch failed: the row"
   expect_contains "$out" "never launched one" "launch failed: the row says so"
   expect_absent "$out" "FACT run-one: PASS" "launch failed: no pass"
+  expect_absent "$out" "FACT run-one: FAIL" "launch failed: a row that could not be measured is never a FAIL"
 }
 
 test_a_listing_that_could_not_be_read_leaves_the_rows_unmeasured() {
   local dir=$work/listingfail
   prepare "$dir"
   run197 "$dir" FAKE_FUGARO_MODE=listing-fails
-  expect_status "$status" 2 "listing failed: the verdict"
-  expect_contains "$out" "FACT run-one: FAIL" "listing failed: the row"
+  expect_status "$status" 0 "listing failed: the verdict"
+  expect_contains "$out" "FACT run-one: INFO" "listing failed: the row"
   expect_contains "$out" "does not appear in 'fugaro runs ls" "listing failed: the row says so"
 }
 
@@ -981,9 +1022,9 @@ test_a_log_read_that_failed_leaves_the_served_rows_unmeasured() {
   local dir=$work/logfail
   prepare "$dir"
   run197 "$dir" FAKE_GCLOUD_MODE=log-fails
-  expect_status "$status" 2 "log read failed: the verdict"
+  expect_status "$status" 0 "log read failed: the verdict"
   expect_contains "$out" "FACT run-one: PASS" "log read failed: the run itself passed"
-  expect_contains "$out" "FACT audited-one: FAIL" "log read failed: the audit row"
+  expect_contains "$out" "FACT audited-one: INFO" "log read failed: the audit row"
   expect_contains "$out" "could not be read" "log read failed: the row says so"
   expect_contains "$out" "is NOT the service having written no line" "log read failed: the row says what it is not"
   expect_absent "$out" "FACT served-one: PASS" "log read failed: no pass on a read that did not answer"
@@ -1031,10 +1072,24 @@ test_a_shared_job_that_could_not_be_read_leaves_the_served_row_unmeasured() {
   local dir=$work/described
   prepare "$dir"
   run197 "$dir" FAKE_GCLOUD_MODE=describe-fails
-  expect_status "$status" 2 "job unreadable: the verdict"
+  expect_status "$status" 0 "job unreadable: the verdict"
   expect_contains "$out" "FACT audited-one: PASS" "job unreadable: the audit row"
-  expect_contains "$out" "FACT served-one: FAIL" "job unreadable: the served row"
+  expect_contains "$out" "FACT served-one: INFO" "job unreadable: the served row"
   expect_contains "$out" "could not be read" "job unreadable: the row says so"
+  expect_absent "$out" "FACT served-one: FAIL" "job unreadable: a row that could not be measured is never a FAIL"
+}
+
+# The run's own row names no execution: the job it ran on cannot be read, and
+# the row says it could not measure rather than failing the installation on a
+# record this check cannot read.
+test_a_row_that_names_no_execution_leaves_the_rows_unmeasured() {
+  local dir=$work/noexec
+  prepare "$dir"
+  run197 "$dir" FAKE_ROW_NO_EXECUTION=1
+  expect_status "$status" 0 "no execution: the verdict"
+  expect_contains "$out" "FACT run-one: PASS" "no execution: the run itself finished"
+  expect_contains "$out" "FACT job-one: INFO" "no execution: the job row"
+  expect_contains "$out" "names no execution" "no execution: the row says so"
 }
 
 # The repository outside the profile: the launcher refuses it, the refusal
@@ -1068,8 +1123,8 @@ test_another_refusal_is_not_the_profile_gate() {
   local dir=$work/otherrefusal
   prepare "$dir"
   run197 "$dir" FAKE_FUGARO_MODE=outside-other-refusal
-  expect_status "$status" 2 "another refusal: the verdict"
-  expect_contains "$out" "FACT outside-profile: FAIL" "another refusal: the row"
+  expect_status "$status" 0 "another refusal: the verdict"
+  expect_contains "$out" "FACT outside-profile: INFO" "another refusal: the row"
   expect_contains "$out" "does NOT carry the profile's own sentence" "another refusal: the row says so"
 }
 
@@ -1077,8 +1132,8 @@ test_a_refusal_without_the_stop_line_is_unmeasured() {
   local dir=$work/nostopline
   prepare "$dir"
   run197 "$dir" FAKE_FUGARO_MODE=outside-no-stop-line
-  expect_status "$status" 2 "no stop line: the verdict"
-  expect_contains "$out" "FACT outside-profile: FAIL" "no stop line: the row"
+  expect_status "$status" 0 "no stop line: the verdict"
+  expect_contains "$out" "FACT outside-profile: INFO" "no stop line: the row"
   expect_contains "$out" "stops before any execution exists" "no stop line: the row names the line it wanted"
 }
 
@@ -1100,91 +1155,61 @@ test_a_repository_off_the_project_is_not_the_outside_case() {
   prepare "$dir"
   run197 "$dir" FAKE_FUGARO_MODE=not-proj-admitted
   expect_status "$status" 1 "off the project: the verdict"
-  expect_contains "$out" "FACT outside-profile: FAIL — not reached" "off the project: the row was not reached"
-}
-
-# --after-flip, on a sound flipped installation: nothing mounts a model
-# credential, the provider keys are left and said so, and a run on the flipped
-# shared job still finishes — the service is the only path its model calls have.
-test_after_flip_passes_when_nothing_mounts() {
-  local dir=$work/flip
-  prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0001 \
-    FAKE_INFLIGHT_STARTED="$INFLIGHT_STARTED" CHECK197_INFLIGHT=2026-11-16-0830-0001
-  expect_status "$status" 0 "flip: the verdict"
-  expect_contains "$out" "MODE: flip" "flip: the mode"
-  expect_contains "$out" "FACT no-model-mounts: PASS" "flip: the mount row"
-  expect_contains "$out" "none mounts a model credential" "flip: the mount row says so"
-  expect_contains "$out" "FACT no-token-mounts: INFO" "flip: the token row is not applicable"
-  expect_contains "$out" "FACT inflight-run: PASS" "flip: the in-flight run"
-  expect_contains "$out" "still finished" "flip: the in-flight run finished"
-  expect_contains "$out" "FACT inflight-mount: PASS" "flip: the mount it kept"
-  expect_contains "$out" "kept the spec it was created with" "flip: the mount row says why"
-  expect_contains "$out" "FACT run-flip-one: PASS" "flip: the run on the flipped job"
-  expect_contains "$out" "FACT served-flip-one: PASS" "flip: the service served it"
-  expect_contains "$out" "CHECK 197 RESULT END (exit 0)" "flip: the end line"
-  expect_contains "$(cat "$dir/logs/gcloud.calls")" "run jobs executions describe" "flip: the execution was read"
-  # The block's own key set is the flip's: the first half's rows are not in it.
-  expect_absent "$out" "FACT outside-profile" "flip: the first half's rows are not in the block"
+  expect_contains "$out" "FACT outside-profile: INFO — not reached" "off the project: the row was not reached"
 }
 
 # The providers keys R6 keeps: a job that still holds one is the design, and the
 # row records the count without failing on it.
-test_after_flip_reports_the_provider_keys() {
-  local dir=$work/flipprovider
+test_the_provider_keys_are_reported() {
+  local dir=$work/providerkeys
   prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0001 \
-    FAKE_GCLOUD_MODE=provider-key CHECK197_INFLIGHT=2026-11-16-0830-0001
-  expect_status "$status" 0 "flip provider keys: the verdict"
-  expect_contains "$out" "FACT no-model-mounts: PASS" "flip provider keys: the mount row"
-  expect_contains "$out" "FACT no-model-mounts-detail: INFO" "flip provider keys: the detail row"
-  expect_contains "$out" "provider-key variable(s) are left" "flip provider keys: the detail says what it is"
+  run197 "$dir" FAKE_GCLOUD_MODE=provider-key
+  expect_status "$status" 0 "provider keys: the verdict"
+  expect_contains "$out" "FACT no-model-mounts: PASS" "provider keys: the mount row"
+  expect_contains "$out" "FACT no-model-mounts-detail: INFO" "provider keys: the detail row"
+  expect_contains "$out" "provider-key variable(s) are left" "provider keys: the detail says what it is"
 }
 
-test_after_flip_refuses_a_job_that_still_mounts_the_model_credential() {
-  local dir=$work/flipmounted
+test_a_shared_job_that_still_mounts_the_model_credential_is_a_failure() {
+  local dir=$work/mounted
   prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0001 \
-    FAKE_GCLOUD_MODE=mounted CHECK197_INFLIGHT=2026-11-16-0830-0001
-  expect_status "$status" 1 "flip mounted: the verdict"
-  expect_contains "$out" "FACT no-model-mounts: FAIL" "flip mounted: the row"
-  expect_contains "$out" "still MOUNT the model credential" "flip mounted: the row says so"
-  expect_contains "$out" "anthropic-api-key" "flip mounted: the container it read"
+  run197 "$dir" FAKE_GCLOUD_MODE=mounted
+  expect_status "$status" 1 "mounted: the verdict"
+  expect_contains "$out" "FACT no-model-mounts: FAIL" "mounted: the row"
+  expect_contains "$out" "still MOUNT the model credential" "mounted: the row says so"
+  expect_contains "$out" "anthropic-api-key" "mounted: the container it read"
 }
 
-test_after_flip_refuses_a_job_that_still_mounts_an_accounts_token() {
-  local dir=$work/flipaccount
+test_a_shared_job_that_still_mounts_an_accounts_token_is_a_failure() {
+  local dir=$work/account
   prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0001 \
-    FAKE_GCLOUD_MODE=mounted-account CHECK197_INFLIGHT=2026-11-16-0830-0001
-  expect_status "$status" 1 "flip account mount: the verdict"
-  expect_contains "$out" "FACT no-model-mounts: FAIL" "flip account mount: the row"
-  expect_contains "$out" "claude-oauth-token-work" "flip account mount: the container it read"
+  run197 "$dir" FAKE_GCLOUD_MODE=mounted-account
+  expect_status "$status" 1 "account mount: the verdict"
+  expect_contains "$out" "FACT no-model-mounts: FAIL" "account mount: the row"
+  expect_contains "$out" "claude-oauth-token-work" "account mount: the container it read"
 }
 
-test_after_flip_refuses_a_plain_model_value() {
-  local dir=$work/flipplain
+test_a_plain_model_value_is_a_failure() {
+  local dir=$work/plain
   prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0001 \
-    FAKE_GCLOUD_MODE=mounted-plain-value CHECK197_INFLIGHT=2026-11-16-0830-0001
-  expect_status "$status" 1 "flip plain value: the verdict"
-  expect_contains "$out" "FACT no-model-mounts: FAIL" "flip plain value: the row"
-  expect_contains "$out" "ANTHROPIC_API_KEY" "flip plain value: the variable it read"
+  run197 "$dir" FAKE_GCLOUD_MODE=mounted-plain-value
+  expect_status "$status" 1 "plain value: the verdict"
+  expect_contains "$out" "FACT no-model-mounts: FAIL" "plain value: the row"
+  expect_contains "$out" "ANTHROPIC_API_KEY" "plain value: the variable it read"
 }
 
-# A shared Bitbucket job that carries the token: D2079's answer is that it
-# mounts NONE, and a token on a job serving several repositories is what the
-# proxy exists to end.
-test_after_flip_refuses_a_bitbucket_token() {
-  local dir=$work/fliptoken
+# A shared Bitbucket job that carries the token: the answer is that it mounts
+# NONE, and a token on a job serving several repositories is what the proxy
+# exists to end.
+test_a_bitbucket_job_with_the_token_is_a_failure() {
+  local dir=$work/token
   prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0001 \
-    FAKE_GCLOUD_MODE=bitbucket-token-mount FAKE_FUGARO_MODE=bitbucket-job \
-    CHECK197_BITBUCKET="$BB_REPO" FAKE_REPOS="$BB_REPOS_ALL" CHECK197_INFLIGHT=2026-11-16-0830-0001
-  expect_status "$status" 1 "flip token: the verdict"
-  expect_contains "$out" "FACT no-token-mounts: FAIL" "flip token: the row"
-  expect_contains "$out" "FUGARO_BITBUCKET_TOKEN" "flip token: the variable it read"
-  expect_contains "$out" "mounts NO token" "flip token: the row says what D2079 answers"
+  run197 "$dir" FAKE_GCLOUD_MODE=bitbucket-token-mount FAKE_FUGARO_MODE=bitbucket-job \
+    CHECK197_BITBUCKET="$BB_REPO" FAKE_REPOS="$BB_REPOS_ALL"
+  expect_status "$status" 1 "bitbucket token: the verdict"
+  expect_contains "$out" "FACT no-token-mounts: FAIL" "bitbucket token: the row"
+  expect_contains "$out" "FUGARO_BITBUCKET_TOKEN" "bitbucket token: the variable it read"
+  expect_contains "$out" "mounts NO token" "bitbucket token: the row says what the answer is"
 }
 
 # A Bitbucket shared job whose environment does not name the service: a proxied
@@ -1199,120 +1224,9 @@ test_a_bitbucket_job_without_the_service_url_is_a_failure() {
   expect_contains "$out" "shared Bitbucket job(s) of the profile 'sandbox-bb'" "bitbucket no url: the row says which"
 }
 
-# U9: the run was already going when the profile's job was re-applied, its
-# execution keeps the spec it was created with, and it still finishes.
-test_the_inflight_run_keeps_its_mount() {
-  local dir=$work/inflight
-  prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0002 \
-    FAKE_INFLIGHT_STARTED="$INFLIGHT_STARTED" CHECK197_INFLIGHT=2026-11-16-0830-0002
-  expect_status "$status" 0 "in-flight: the verdict"
-  expect_contains "$out" "FACT inflight-run: PASS" "in-flight: the run"
-  expect_contains "$out" "before the job 'fugaro-p-sandbox-github-0123456789abcdef' was last updated" "in-flight: the order it read"
-  expect_contains "$out" "FACT inflight-mount: PASS" "in-flight: the mount"
-  expect_contains "$out" "$(printf '%s' "$INFLIGHT_STARTED")" "in-flight: the run's own start"
-}
-
-# The execution's own spec carries no model mount although it was created before
-# the re-apply: it is not a run the mount-dropping re-apply was in flight
-# across, and the row says which run to name instead.
-test_an_inflight_execution_with_no_mount_is_a_failure() {
-  local dir=$work/inflightnomount
-  prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0003 \
-    FAKE_GCLOUD_MODE=execution-no-mount CHECK197_INFLIGHT=2026-11-16-0830-0003
-  expect_status "$status" 1 "in-flight no mount: the verdict"
-  expect_contains "$out" "FACT inflight-run: PASS" "in-flight no mount: the run"
-  expect_contains "$out" "FACT inflight-mount: FAIL" "in-flight no mount: the mount row"
-  expect_contains "$out" "carries NO model mount" "in-flight no mount: the row says so"
-}
-
-test_an_execution_that_could_not_be_read_leaves_the_row_unmeasured() {
-  local dir=$work/inflightunreadable
-  prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0004 \
-    FAKE_GCLOUD_MODE=executions-describe-fails CHECK197_INFLIGHT=2026-11-16-0830-0004
-  expect_status "$status" 2 "in-flight unreadable: the verdict"
-  expect_contains "$out" "FACT inflight-run: PASS" "in-flight unreadable: the run"
-  expect_contains "$out" "FACT inflight-mount: FAIL" "in-flight unreadable: the mount row"
-  expect_contains "$out" "could not be read" "in-flight unreadable: the row says so"
-}
-
-# A run whose record names no execution: the job it ran on — and the moment that
-# job was re-applied — is not read, and the row says it could not measure.
-test_a_row_that_names_no_execution_leaves_the_rows_unmeasured() {
-  local dir=$work/inflightnoexec
-  prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0005 \
-    FAKE_ROW_NO_EXECUTION=1 CHECK197_INFLIGHT=2026-11-16-0830-0005
-  expect_status "$status" 2 "no execution: the verdict"
-  expect_contains "$out" "FACT inflight-run: FAIL" "no execution: the run row"
-  expect_contains "$out" "names no execution" "no execution: the row says so"
-  expect_contains "$out" "FACT inflight-mount: FAIL" "no execution: the mount row"
-}
-
-# A run that was launched by the template the re-apply wrote is not a run that
-# was in flight ACROSS it: its mount says nothing about U9.
-test_a_run_that_started_after_the_reapply_is_not_the_case() {
-  local dir=$work/inflightafter
-  prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0006 \
-    FAKE_INFLIGHT_STARTED=2026-11-16T09:30:00Z CHECK197_INFLIGHT=2026-11-16-0830-0006
-  expect_status "$status" 1 "in-flight after: the verdict"
-  expect_contains "$out" "FACT inflight-run: FAIL" "in-flight after: the run row"
-  expect_contains "$out" "not before the job" "in-flight after: the row says so"
-  expect_contains "$out" "FACT inflight-mount: FAIL" "in-flight after: the mount row"
-  expect_contains "$out" "started after the re-apply" "in-flight after: the mount row says so"
-}
-
-# A run that did not finish although it started before the re-apply: the
-# re-apply reached INTO a run that was already going, which is exactly what the
-# update's in-flight rule forbids.
-test_a_run_in_flight_that_did_not_finish_is_a_failure() {
-  local dir=$work/inflightfailed
-  prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0007 \
-    FAKE_INFLIGHT_STARTED="$INFLIGHT_STARTED" FAKE_ROW_STATUS=failed \
-    CHECK197_INFLIGHT=2026-11-16-0830-0007
-  expect_status "$status" 1 "in-flight failed: the verdict"
-  expect_contains "$out" "FACT inflight-run: FAIL" "in-flight failed: the run row"
-  expect_contains "$out" "could not finish" "in-flight failed: the row says so"
-  expect_contains "$out" "reached INTO a run that was already going" "in-flight failed: the row says why it matters"
-}
-
-# A run the check cannot find at all: it says so rather than reading a mount off
-# a run it never saw.
-test_a_run_in_flight_that_is_not_in_the_listing_is_unmeasured() {
-  local dir=$work/inflightmissing
-  prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0008 \
-    FAKE_INFLIGHT_REPO=acme/app CHECK197_INFLIGHT=2026-11-16-0899-0008
-  expect_status "$status" 2 "in-flight missing: the verdict"
-  expect_contains "$out" "FACT inflight-run: FAIL" "in-flight missing: the run row"
-  expect_contains "$out" "is not in the listing of acme/app" "in-flight missing: the row says so"
-}
-
-# The flip's own run: the mounts are gone, so the service is the only path its
-# model calls have, and a run that finishes is the flip having left the path
-# intact. A shared job off the switch leaves it unmeasured — the switch row
-# already carries why.
-test_a_flipped_job_off_the_switch_leaves_the_run_unmeasured() {
-  local dir=$work/flipoffswitch
-  prepare "$dir"
-  run197 "$dir" --after-flip FAKE_INFLIGHT=2026-11-16-0830-0009 \
-    FAKE_GCLOUD_MODE=no-url CHECK197_INFLIGHT=2026-11-16-0830-0009
-  expect_status "$status" 1 "flip off switch: the verdict"
-  expect_contains "$out" "FACT no-model-mounts: PASS" "flip off switch: the mount row was still read"
-  expect_contains "$out" "FACT switch: FAIL" "flip off switch: the switch row"
-  expect_contains "$out" "FACT run-flip-one: FAIL" "flip off switch: the run row"
-  expect_contains "$out" "not on the credentials-service switch" "flip off switch: the run row says why"
-  expect_absent "$out" "FACT run-flip-one: PASS" "flip off switch: no pass"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" "run-id 2026" "flip off switch: no run of this check's was launched"
-}
-
 # A development build is not the release this check is about: the check runs on
-# the release that carries B5.1–B5.5, and a checkout build reaches no released
-# service image.
+# a released installation, and a checkout build reaches no released service
+# image.
 test_a_development_build_is_a_failure() {
   local dir=$work/devbuild
   prepare "$dir"
@@ -1380,18 +1294,21 @@ t test_dry_run
 t test_the_project_guard_reads_the_line_not_doctors_status
 t test_project_guard
 t test_xtrace_is_refused
+t test_a_coding_agents_session_is_refused
 t test_the_knobs_guard
+t test_the_defaults_need_no_arguments
 t test_a_policy_that_could_not_be_read_leaves_the_rows_unmeasured
 t test_a_repository_the_project_does_not_admit_is_a_failure
 t test_a_repository_no_profile_admits_is_a_failure
 t test_a_repository_two_profiles_admit_leaves_the_rows_unmeasured
 t test_a_profile_of_another_provider_is_a_failure
 t test_a_policy_with_no_budget_mode_leaves_the_rows_unmeasured
-t test_no_shared_job_of_the_profile_leaves_the_rows_unmeasured
+t test_no_shared_job_of_the_profile_is_a_failure
 t test_a_shared_job_without_the_service_url_is_a_failure
-t test_a_jobs_list_that_could_not_be_read_is_a_failure
+t test_a_jobs_list_that_could_not_be_read_leaves_the_rows_unmeasured
 t test_the_happy_path
 t test_the_happy_path_with_the_scratch_directory_kept
+t test_every_block_key_is_printed
 t test_the_bitbucket_half_when_the_shared_job_is_there
 t test_a_bitbucket_repository_the_block_does_not_proxy_is_info
 t test_a_run_that_did_not_finish_is_a_failure
@@ -1403,27 +1320,19 @@ t test_a_run_the_service_wrote_no_line_for_is_a_failure
 t test_a_run_with_no_proxied_model_call_is_a_failure
 t test_a_caller_that_is_not_the_shared_jobs_account_is_a_failure
 t test_a_shared_job_that_could_not_be_read_leaves_the_served_row_unmeasured
+t test_a_row_that_names_no_execution_leaves_the_rows_unmeasured
 t test_the_outside_repository_is_refused
 t test_the_outside_repository_launched_anyway_is_a_failure
 t test_another_refusal_is_not_the_profile_gate
 t test_a_refusal_without_the_stop_line_is_unmeasured
 t test_a_repository_the_profile_admits_is_not_the_outside_case
 t test_a_repository_off_the_project_is_not_the_outside_case
-t test_after_flip_passes_when_nothing_mounts
-t test_after_flip_reports_the_provider_keys
-t test_after_flip_refuses_a_job_that_still_mounts_the_model_credential
-t test_after_flip_refuses_a_job_that_still_mounts_an_accounts_token
-t test_after_flip_refuses_a_plain_model_value
-t test_after_flip_refuses_a_bitbucket_token
+t test_the_provider_keys_are_reported
+t test_a_shared_job_that_still_mounts_the_model_credential_is_a_failure
+t test_a_shared_job_that_still_mounts_an_accounts_token_is_a_failure
+t test_a_plain_model_value_is_a_failure
+t test_a_bitbucket_job_with_the_token_is_a_failure
 t test_a_bitbucket_job_without_the_service_url_is_a_failure
-t test_the_inflight_run_keeps_its_mount
-t test_an_inflight_execution_with_no_mount_is_a_failure
-t test_an_execution_that_could_not_be_read_leaves_the_row_unmeasured
-t test_a_row_that_names_no_execution_leaves_the_rows_unmeasured
-t test_a_run_that_started_after_the_reapply_is_not_the_case
-t test_a_run_in_flight_that_did_not_finish_is_a_failure
-t test_a_run_in_flight_that_is_not_in_the_listing_is_unmeasured
-t test_a_flipped_job_off_the_switch_leaves_the_run_unmeasured
 t test_a_development_build_is_a_failure
 t test_never_belong
 t test_a_missing_tool_stops_before_anything_is_called

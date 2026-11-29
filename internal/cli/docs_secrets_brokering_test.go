@@ -529,20 +529,19 @@ func TestDocsCheck193IsRegistered(t *testing.T) {
 
 // TestDocsCheck197IsRegistered: B5.5 writes Check 197, S5's own reading — a
 // coding run on a shared project job served by the credentials service, a
-// repository outside the job's profile refused, and the flip measured by the
-// same script's `--after-flip` — and the register carries both halves of its
-// registration, in the pairing TestDocsCheck190IsRegistered,
-// TestDocsCheck195IsRegistered and TestDocsCheck193IsRegistered pin: a
-// `| 197 |` row in the summary table and a `## Check 197:` section below it. A
-// row without its section is a promise of steps that are not written, and a
-// section without its row is a check nothing points at. The section says four
-// things a reader needs and cannot infer: the check is **NOT RUN** (the owner
-// runs it in B5.6, and again in B5.8 after the flip, which B5.7 gates), no
-// agent runs any step of it, the owner's own steps are in the work's own file
-// rather than in the register, and it has two halves — one script, one
-// `--after-flip` — because a section that named only the first would read as a
-// check the flip is not measured by. A FAIL stops S5 and returns to the owner
-// as a decision, which is what B5.6's own row in the plan says of it.
+// repository outside the job's profile refused, and the shared job's mounts
+// gone — and the register carries both halves of its registration, in the
+// pairing TestDocsCheck190IsRegistered, TestDocsCheck195IsRegistered and
+// TestDocsCheck193IsRegistered pin: a `| 197 |` row in the summary table and a
+// `## Check 197:` section below it. A row without its section is a promise of
+// steps that are not written, and a section without its row is a check nothing
+// points at. The section says four things a reader needs and cannot infer: the
+// check is **NOT RUN**, no agent runs any step of it, the owner's own steps are
+// in the work's own file rather than in the register, and it is ONE pass — one
+// command, against the installation as it is now — because a section that
+// described two modes would send the owner looking for a re-apply and a second
+// run that no longer exist. A FAIL stops S5 and returns to the owner as a
+// decision, which is what the plan's own row says of it.
 func TestDocsCheck197IsRegistered(t *testing.T) {
 	register := readDoc(t, liveChecksDoc)
 	if !regexp.MustCompile(`(?m)^\|\s*197\s*\|`).MatchString(register) {
@@ -569,14 +568,15 @@ func TestDocsCheck197IsRegistered(t *testing.T) {
 		// Where the owner's own steps live, so the section does not have to carry
 		// them (and cannot drift from them).
 		"secrets-brokering/check197-steps.md",
-		// The second half: one script, and the mode the flip is read by.
-		"check197.sh --after-flip",
+		// One pass: the check reads the installation as it is now, with no
+		// second mode and nothing to re-apply between two runs.
+		"one pass",
 		// The gate: a FAIL here is a decision for the owner and stops S5, which
 		// is the one thing a reader of this row has to know before running it.
 		"stops s5",
 	} {
 		if !strings.Contains(flat, want) {
-			t.Errorf("Check 197's section does not say %q: the check is owner-run, not yet run, its steps are the work's own file, its second half is the --after-flip mode, and a FAIL stops S5 — a section that leaves any of them out reads as something an agent did, or as a check the flip is not measured by", want)
+			t.Errorf("Check 197's section does not say %q: the check is owner-run, not yet run, its steps are the work's own file, it is one pass against the installation as it is now, and a FAIL stops S5 — a section that leaves any of them out reads as something an agent did, or as a check that still has two modes to run", want)
 		}
 	}
 }
