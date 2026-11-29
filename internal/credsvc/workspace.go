@@ -188,7 +188,7 @@ type WorkspaceConfig struct {
 	// whichever member's run happened to draw it.
 	//
 	// **A member's database is never one, and the type is what says so.** Open
-	// answers a Getter and this is a creds.Store, so a deployment cannot hand
+	// answers a Getter and this is a creds.CascadeState, so a deployment cannot hand
 	// the cascade a member's handle however its table is written; and the
 	// workspace's service holds no write on any member at all, which is a
 	// property of this field rather than a promise about the code.
@@ -197,7 +197,7 @@ type WorkspaceConfig struct {
 	// would serve its pool through a nil one — a panic at best, and at worst a
 	// cascade that reads no mark and treats every credential of the pool as
 	// available.
-	State creds.Store
+	State creds.CascadeState
 	// Kills is the workspace's OWN stop switch, read from the workspace's own
 	// database: `config/kill/global` there is the node `fugaro budget kill
 	// --workspace <name>` writes (D1302, internal/cli/budget_kill_workspace.go,
@@ -381,7 +381,7 @@ type Workspace struct {
 	byProject   map[string]WorkspaceMember
 	auths       map[string]*Authenticator
 	databases   map[string]Getter
-	state       creds.Store
+	state       creds.CascadeState
 	kills       budget.KillGetter
 	front       *Authenticator
 }
@@ -734,7 +734,7 @@ func (w *Workspace) Policy(ctx context.Context, c MemberCall) (*projectpolicy.Po
 // what the scope answers a call's State() with, and it is the ONE reader of a
 // workspace-mode call that is not read from the caller's own database (C1's
 // rule 2, R8). The narrow type is the contract's (StateStore is
-// creds.CascadeState, and never creds.Store), so a route passing this to a
+// creds.CascadeState, and never creds.CascadeState), so a route passing this to a
 // selection cannot reach the per-repository auth record through it — that read
 // is RepoAuth's below, and it is the MEMBER's database that answers it.
 func (w *Workspace) State() StateStore { return w.state }

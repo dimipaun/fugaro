@@ -198,7 +198,7 @@ type Scope interface {
 type StateStore = creds.CascadeState
 
 // The store a side holds answers the state and nothing else.
-var _ StateStore = (creds.Store)(nil)
+var _ StateStore = (creds.CascadeState)(nil)
 
 // ScopeResolver answers the scope of one request: which caller made it, and
 // therefore which readers serve it.

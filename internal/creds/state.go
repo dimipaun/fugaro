@@ -26,7 +26,7 @@
 // and on this package rather than on a .validate expression. That the rules
 // deny every run token is pinned separately (C0.6, C1.3); what this package
 // owes is that no *other* Fugaro identity writes here, which is why the state
-// is reached through Store and not through a raw client.
+// is reached through CascadeState and not through a raw client.
 //
 // # What is stored
 //
@@ -415,19 +415,12 @@ type CascadeState interface {
 	RoundRobin(ctx context.Context) (int64, error)
 }
 
-// Store is the state store a credentials service is built with. The service
-// hands one store to everything that needs the cascade's shared state, and a
-// selection is given the same one (Selector.Store): what a call may be served by
-// is the tier's own order and the repository's own named entries, and nothing
-// this store holds decides a call's reach from a record about the repository.
-type Store = CascadeState
-
 // TokenStatusStore is a Bitbucket token's shared state as the proxy, the
 // add-time check and the operator's listing read and write it: the store the
 // contract's StatusStore names, over the subtree that keeps a token's status
 // apart from the cascade's marks (TokenStatus).
 //
-// It is an interface of its own and not two methods on Store, deliberately.
+// It is an interface of its own and not two methods on CascadeState, deliberately.
 // CascadeState is a selection's state — the marks, the leases, a run's placement
 // and the tie-breaker — and a store handed to a selection must not be able to write
 // a Bitbucket token's status, nor a proxy that only ever touches tokens be able
@@ -445,7 +438,7 @@ type TokenStatusStore interface {
 	UpdateTokenStatus(ctx context.Context, name string, f func(prev TokenStatus, found bool) (TokenStatus, error)) (TokenStatus, error)
 }
 
-// RTDBStore is the Store the service uses: the shared state read and written as
+// RTDBStore is the CascadeState the service uses: the shared state read and
 // the service's own account.
 type RTDBStore struct {
 	// DB is the database; *rtdb.Client is one.
@@ -455,7 +448,7 @@ type RTDBStore struct {
 	Attempts int
 }
 
-// Marks implements Store. A node that is not an object, or an object carrying a
+// Marks implements CascadeState. A node that is not an object, or an object carrying a
 // member this release does not model, fails the decode and is an error rather
 // than an empty set: a selection that cannot read the marks must fail closed,
 // never read "no marks" as "everything is available".
@@ -539,7 +532,7 @@ func readNameTree[T any](ctx context.Context, db DB, path, subject, node string)
 	return out, nil
 }
 
-// UpdateMark implements Store.
+// UpdateMark implements CascadeState.
 func (s *RTDBStore) UpdateMark(ctx context.Context, name string, f func(prev Mark, found bool) (Mark, error)) (Mark, error) {
 	m, err := cas(ctx, s.db(), PathMark(name), s.attempts(), f)
 	if err != nil {
@@ -565,7 +558,7 @@ func (s *RTDBStore) UpdateTokenStatus(ctx context.Context, name string, f func(p
 	return st, nil
 }
 
-// Leases implements Store. The lease nodes are keyed by slug and run id, and
+// Leases implements CascadeState. The lease nodes are keyed by slug and run id, and
 // the reader fills both back into the value, so a caller gets the whole lease
 // and not just its half. It is LeasesUnpruned plus the sweep the rest of this
 // comment is about; a caller that must not write takes that read instead.
@@ -745,7 +738,7 @@ func (s *RTDBStore) sweepLeases(ctx context.Context, now time.Time, lapsed []Lea
 	}
 }
 
-// SetPlacement implements Store: a run's current credential and its lease are
+// SetPlacement implements CascadeState: a run's current credential and its lease are
 // one placement, written as one atomic Patch.
 //
 // Writing them as two conditional writes — which is what this used to do — was
@@ -772,7 +765,7 @@ func (s *RTDBStore) SetPlacement(ctx context.Context, run Run, name string, l Le
 	return nil
 }
 
-// Current implements Store.
+// Current implements CascadeState.
 func (s *RTDBStore) Current(ctx context.Context, run Run) (string, bool, error) {
 	var name string
 	_, found, err := s.db().GetETag(ctx, PathCurrent(run), &name)
@@ -782,7 +775,7 @@ func (s *RTDBStore) Current(ctx context.Context, run Run) (string, bool, error) 
 	return name, found, nil
 }
 
-// RoundRobin implements Store.
+// RoundRobin implements CascadeState.
 func (s *RTDBStore) RoundRobin(ctx context.Context) (int64, error) {
 	var used int64
 	_, err := cas(ctx, s.db(), pathRoundRobin, s.attempts(), func(cur int64, _ bool) (int64, error) {
