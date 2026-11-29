@@ -15,11 +15,11 @@ type Order struct {
 	Direction string // "ASCENDING" (the default) or "DESCENDING"
 }
 
-// Query is a structured query: equality filters, an orderBy of at most two
-// fields, a limit and a cursor that reads on from a document the caller
-// already read. It is the shape a page of the run index needs (plan RI1,
-// finding F10): one plan's or repository's runs, newest first, one page at a
-// time.
+// Query is a structured query: equality filters, at most one range on a
+// field, an orderBy of at most two fields, a limit and a cursor that reads on
+// from a document the caller already read. It is the shape a page of the run
+// index needs (plan RI1, finding F10): one plan's or repository's runs, newest
+// first, one page at a time.
 //
 // __name__ is appended to the orderBy when the caller names no field for it,
 // in the direction of the last clause, as the service orders documents that tie
@@ -31,9 +31,28 @@ type Order struct {
 type Query struct {
 	Collection string
 	Where      map[string]any // equality filters, field name -> value
+	Range      *Range         // one inequality beside them; nil for none
 	OrderBy    []Order        // one or two fields, in order
 	Limit      int            // documents to return; 0 is the client's page size
 	StartAfter *Doc           // read on from this document; nil starts at the first
+}
+
+// Range is one inequality on a field: a query naming one reads the documents
+// whose field is at least From and below To, either bound open when nil. It is
+// how a page is read by a key's prefix -- the run index's per-plan read, one
+// range over `plan_task` (D3535) -- rather than by an equality alone.
+//
+// The service requires the range's field to be the query's first orderBy
+// clause, and RunQuery refuses a query that names one without ordering by it
+// first: the clause is what makes the range and the page's cursor one order,
+// and a query sent without it is answered from a range the caller did not ask
+// for. A range beside an equality is served by the composite index the two
+// fields together name, which the fake refuses until it is told the indexes
+// are built.
+type Range struct {
+	Field string
+	From  any // at least From; nil is open
+	To    any // below To; nil is open
 }
 
 // RunQuery runs one structured query and returns its documents in the query's
@@ -90,6 +109,28 @@ func (c *Client) RunQuery(ctx context.Context, q Query) ([]Doc, error) {
 	filters, err := equalityFilters(q.Where)
 	if err != nil {
 		return nil, err
+	}
+	if q.Range != nil {
+		if q.Range.Field == "" {
+			return nil, errors.New("firestore: a range field is empty")
+		}
+		if len(q.OrderBy) == 0 || q.OrderBy[0].Field != q.Range.Field {
+			return nil, fmt.Errorf("firestore: a range on %q must order by it first", q.Range.Field)
+		}
+		for _, b := range []struct {
+			op string
+			v  any
+		}{{"GREATER_THAN_OR_EQUAL", q.Range.From}, {"LESS_THAN", q.Range.To}} {
+			if b.v == nil {
+				continue
+			}
+			ev, err := Encode(b.v)
+			if err != nil {
+				return nil, fmt.Errorf("firestore: range on %q: %w", q.Range.Field, err)
+			}
+			filters = append(filters, map[string]any{"fieldFilter": map[string]any{
+				"field": map[string]any{"fieldPath": FieldPath(q.Range.Field)}, "op": b.op, "value": ev}})
+		}
 	}
 	switch len(filters) {
 	case 0:
