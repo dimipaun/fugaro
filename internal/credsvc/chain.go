@@ -903,16 +903,35 @@ func sourceNameOf(src routing.Source) string {
 // the shape of a table before it decides its admissions. A pool carries no list:
 // its admission is its members' own.
 //
-// The repository a table admits is spelled the way every other repository in
-// the published node is (projectpolicy.Canonical, `provider/owner/name`) and not
-// as the run's storage slug: a table is a document a person writes and reads,
-// and the slug is derived from the identity a run token carries. It is the same
-// spelling the member half of R20 compares with (projectpolicy.AdmitRepo over
-// the canonical name), so one repository has one spelling across the whole of a
-// call's admission.
+// An entry of the list is matched against TWO spellings of the repository, and
+// both are the installation's own, so neither is a guess:
+//
+//   - the repository's NAME (`owner/name`), which is how the installation writes
+//     a repository where a person writes one — a `fugaro.yaml`'s `repos:` key,
+//     config.ClaudeAccount.AllowDataTo, and the `admit` list MG1's migration
+//     writes each source's repositories in (routing.Repo.Name). This is the
+//     spelling almost every admit list carries, because the migration is almost
+//     every writer of one;
+//   - the CANONICAL name (`provider/owner/name`, projectpolicy.Canonical), which
+//     is what the published policy's own `allow_repos` carry and what the rest of
+//     this service resolves a call's repository by. An operator who writes a
+//     table by hand writes this one (it is the spelling `fugaro project repos
+//     add` prints), and a project holding one owner/name under two providers can
+//     only be told apart in it.
+//
+// The repository is compared in neither spelling's own right but as the two
+// readings of one name (projectpolicy.Canonical and its inverse, RepoName), and
+// the matcher is projectpolicy's own so a wildcard behaves in a name exactly as
+// it behaves in an allow_repos entry. A table's admission is therefore per
+// repository still (D3182), and it is not per storage slug: the slug is derived
+// from the identity a run token carries and is not a name a person writes.
 func sourceAdmits(src routing.Source, canonical string) bool {
+	if canonical == "" {
+		return false
+	}
+	name := projectpolicy.RepoName(canonical)
 	for _, repo := range src.Admit {
-		if repo == canonical {
+		if projectpolicy.MatchRepo(repo, canonical) || projectpolicy.MatchRepo(repo, name) {
 			return true
 		}
 	}

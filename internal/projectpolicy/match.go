@@ -27,6 +27,29 @@ func Canonical(provider, repo string) (string, error) {
 	return provider + "/" + c, nil
 }
 
+// RepoName is a canonical name's repository half: "github/acme/app" becomes
+// "acme/app". It is Canonical's inverse — Canonical is the provider's kind, one
+// slash, and that name — and it is spelled here, beside it, because the two are
+// one derivation read in two directions.
+//
+// It exists for the one comparison the installation makes in the other
+// spelling: a routing table's `admit` list names repositories the way the
+// installation writes them (routing.Repo.Name, a `fugaro.yaml`'s `repos:` key,
+// config.ClaudeAccount.AllowDataTo, and the list MG1's migration writes), while
+// a call's repository reaches the service canonically (Repos, D1066). A reader
+// that holds one spelling and must compare it with the other asks here, so no
+// second place decides where the provider's segment ends.
+//
+// A name that is already the repository half is returned unchanged, so the
+// answer is the same however many times it is asked: this is not a validator,
+// and a caller that holds a canonical name has one because Repos answered it.
+func RepoName(canonical string) string {
+	if _, name, ok := strings.Cut(canonical, "/"); ok {
+		return name
+	}
+	return canonical
+}
+
 // MatchRepo reports whether a canonical "<provider>/<owner>/<name>" is
 // admitted by an allow-list pattern. One implementation, used by the runner
 // and the CLI.
