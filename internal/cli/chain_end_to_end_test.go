@@ -35,14 +35,17 @@ package cli
 // value written down is a credential.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -61,6 +64,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -546,12 +551,13 @@ func (r *chainLaunchRun) gateway(ctx context.Context) (*gateway.Server, *chainAn
 				SlipClaim:  r.claim,
 			},
 		},
-		ChainServed:   gateway.ChainServed(true),
-		OnChainAnswer: answers.fold,
-		Prices:        pricing.Embedded(),
-		Mode:          gateway.Enforce,
-		Cap:           pricing.Micros(50_000_000),
-		Log:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+		ChainServed:     gateway.ChainServed(true),
+		OnChainAnswer:   answers.fold,
+		OnServiceAnswer: answers.answer,
+		Prices:          pricing.Embedded(),
+		Mode:            gateway.Enforce,
+		Cap:             pricing.Micros(50_000_000),
+		Log:             slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
 		t.Fatalf("the run's gateway could not be started: %v", err)
@@ -571,6 +577,14 @@ type chainAnswers struct {
 	mu     sync.Mutex
 	seen   []gateway.ChainAnswer
 	marked bool
+	// switched is the run's switch log as the gateway folds it (C1.16): one
+	// entry per answer the service moved a call on, in the order the gateway
+	// settled them, which is the order the run records them in.
+	switched []runstore.Switch
+	// badSwitch is the first switch header this test could not read, so a
+	// malformed one fails the test instead of vanishing: the fold runs in the
+	// gateway's own goroutine and cannot fail there.
+	badSwitch error
 }
 
 func (a *chainAnswers) fold(ans gateway.ChainAnswer) {
@@ -580,6 +594,58 @@ func (a *chainAnswers) fold(ans gateway.ChainAnswer) {
 	if ans.Fallback {
 		a.marked = true
 	}
+}
+
+// answer is the gateway's answer hook: the service's switch header read with
+// the contract's own reader (credsvc.SwitchHeader's wire type) and the estimate
+// the gateway priced beside it, which is what the run's switch log holds.
+func (a *chainAnswers) answer(ans gateway.ServiceAnswer) {
+	if ans.Switch == "" {
+		return
+	}
+	var s credsvc.Switch
+	if err := json.Unmarshal([]byte(ans.Switch), &s); err != nil {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.badSwitch == nil {
+			a.badSwitch = fmt.Errorf("the switch header is not one this contract reads: %w", err)
+		}
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.switched = append(a.switched, runstore.Switch{From: s.From, To: s.To, Reason: s.Reason,
+		CacheMissUSD: ans.SwitchCost.USD, CacheMissUnmeasured: ans.SwitchCost.Unmeasured})
+}
+
+// at is how many calls this run has made, which is the mark a stage takes
+// before its own calls so from(at) is the stage's.
+func (a *chainAnswers) at() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.seen)
+}
+
+// from is the chain answers of the calls made since one mark.
+func (a *chainAnswers) from(at int) []gateway.ChainAnswer {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if at >= len(a.seen) {
+		return nil
+	}
+	return append([]gateway.ChainAnswer(nil), a.seen[at:]...)
+}
+
+// switches is the run's switch log, and fails the test if a header the service
+// wrote could not be read.
+func (a *chainAnswers) switches(t *testing.T) []runstore.Switch {
+	t.Helper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.badSwitch != nil {
+		t.Fatal(a.badSwitch)
+	}
+	return append([]runstore.Switch(nil), a.switched...)
 }
 
 // last is the answer of the call just made.
@@ -790,6 +856,271 @@ func TestChainEndToEnd(t *testing.T) {
 	if strings.Contains(strings.Join(app.env, " "), "key") || strings.Contains(strings.Join(app.env, " "), "token") {
 		t.Errorf("the run's environment entry %v names a credential, and a run of a migrated installation holds no key at all", app.env)
 	}
+
+	// (f) The console's two documents are recorded from a run of this same
+	// installation, so what its screens read is what this chain served. The
+	// published chain is put back at the source the migration wrote first: (d)
+	// pointed its head at the launcher's pool, which is a fixture for one claim
+	// and not the installation's own table.
+	w.restoreChain(t, entry.Chain[0])
+	runDoc, poolDoc := w.consoleDocuments(t, ctx)
+	chainFixture(t, "run-fallback.json", runDoc)
+	chainFixture(t, "accounts-pool-ls.json", poolDoc)
+}
+
+// ---------------------------------------------------------------------------
+// The console's own documents, recorded from this run
+// ---------------------------------------------------------------------------
+
+// updateChainFixtures rewrites testdata/chain_e2e/*.json from the run below,
+// the way -update rewrites the init golden. The two documents are the console's
+// VS1 and VS2 fixtures: the console's own tests read copies of them
+// (console/test/fixtures/), so a change here is a change there, made in the
+// same sweep.
+var updateChainFixtures = flag.Bool("update-chain-fixtures", false,
+	"rewrite testdata/chain_e2e/*.json from this test's run")
+
+// chainFixtureDir is where the recorded documents are held, anchored on this
+// file and not on the working directory: a run of this test is launched from
+// the repository's own checkout (newChainRun), so a relative path would write
+// the fixtures into it.
+var chainFixtureDir = func() string {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		return "testdata/chain_e2e"
+	}
+	return filepath.Join(filepath.Dir(file), "testdata", "chain_e2e")
+}()
+
+// chainConsoleUsage is the usage the fake answers the recorded pass's calls
+// with: two million tokens in and four hundred thousand out, which the table
+// prices at four dollars a call (claude-haiku-4-5, $1 and $5 a million). The
+// documents are read for where a run's money went, and the fake's own
+// twelve-token answer prices a call at two cents' hundredth: a document whose
+// every figure was $0.00 would record nothing about a fallback's cost.
+const (
+	chainConsoleInTokens  = 2_000_000
+	chainConsoleOutTokens = 400_000
+	// chainConsoleLimitOn is the ordinal of the recorded pass's call the fake
+	// answers with a usage limit: the first call goes out on the shared pool
+	// and is served, the second meets the limit and is served by the chain's
+	// next source, which is the move the run's switch log records.
+	chainConsoleLimitOn = 2
+)
+
+// chainConsoleTitle is the run's title in the recorded document: the title of
+// the work these documents were recorded for.
+const chainConsoleTitle = "model-credentials-routing I1: the console's fixtures, recorded from the run"
+
+// promiseChainUsage re-promises the Anthropic host with an answer of this
+// usage, for the recorded pass. It is the one host every credential of the
+// fixture's chain reaches — the shared pool's OAuth account and each
+// repository's own key alike — so the recorded pass's figures are the whole
+// run's.
+//
+// limitOn is the ordinal, from 1, of the call this fake answers with a usage
+// limit instead (0 for none). A usage limit is the credential saying it cannot
+// serve the call, which is what makes the service move the call on to the
+// chain's next source and write the switch the run's record holds; the retry
+// after it is answered with the next ordinal's ordinary answer, so the run
+// finishes.
+func (s *e2eSide) promiseChainUsage(t *testing.T, in, out int, limitOn int) {
+	t.Helper()
+	var mu sync.Mutex
+	at := 0
+	s.outside.answer(e2eAnthropicHost, func(*http.Request, []byte) e2eAnswer {
+		mu.Lock()
+		at++
+		ordinal := at
+		mu.Unlock()
+		if limitOn != 0 && ordinal == limitOn {
+			return e2eAnswer{
+				status: http.StatusTooManyRequests,
+				header: http.Header{"Content-Type": {"application/json"}, "Retry-After": {"3600"}},
+				body:   []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"usage limit reached"}}`),
+			}
+		}
+		return e2eAnswer{
+			header: http.Header{"Content-Type": {"application/json"}},
+			body: []byte(fmt.Sprintf(`{"id":"msg_e2e","type":"message","role":"assistant","model":"%s",`+
+				`"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn",`+
+				`"usage":{"input_tokens":%d,"output_tokens":%d}}`, e2eModel, in, out)),
+		}
+	})
+}
+
+// consoleDocuments is VS1's and VS2's documents, recorded from a run of this
+// installation: the diagnose document the console's Run screen reads (the
+// command's own writer, `printDiagnosis`), and the pools document its People &
+// access screen reads (the command's own writer, `writeAccountsPoolLsJSON`).
+//
+// The run is the fixture's own: acme/app on the chain the migration wrote, one
+// stage the shared pool serves, one stage the paid key serves after the pool
+// ran dry, and one the service answered no call of. Everything in the two
+// documents is this run's — the sources, the fallback flags, the switch log,
+// the gateway's own money, and the fixture database's own marks and usage — but
+// the run's identity (its repository, its title, the instant it started), which
+// is the fixture's and not something a hermetic run has. That is what
+// "recorded" means here: a document a person reads, whose every routing fact is
+// the answer this test's own run got, and never a value invented for the
+// console to draw.
+func (w *chainWorld) consoleDocuments(t *testing.T, ctx context.Context) (run, pools []byte) {
+	t.Helper()
+	w.side.promiseChainUsage(t, chainConsoleInTokens, chainConsoleOutTokens, chainConsoleLimitOn)
+	rec := w.newChainRun(chainProviderA, chainAppRepo, chainAppAccount)
+	g, answers := rec.gateway(ctx)
+
+	// The pool's only member serves the first stage, and it admits acme/app
+	// (its own allow_data_to), so the source is the chain's head.
+	var stages []runstore.StageTiming
+	model := map[string]float64{}
+	route := map[string]float64{}
+	settle := func(name string, at int, rep gateway.StageReport) {
+		stage := runstore.StageTiming{
+			Name: name, StartedAt: w.now, Model: chainModel,
+			ModelUSD:         rep.Used.USD() + rep.Notional.USD(),
+			ModelNotionalUSD: rep.Notional.USD(),
+		}
+		if rep.Calls > 0 {
+			calls, agents := rep.Calls, rep.Agents
+			stage.Calls, stage.Agents = &calls, &agents
+		}
+		for _, ans := range answers.from(at) {
+			src := ans.Source
+			stage.Source = &src
+			if ans.Fallback {
+				stage.Fallback = true
+			}
+		}
+		for m, v := range rep.ByModel {
+			model[m] += v.USD()
+		}
+		for r, v := range rep.ByRoute {
+			route[r] += v.USD()
+		}
+		stages = append(stages, stage)
+	}
+
+	at := answers.at()
+	g.BeginStage(gateway.Stage{Name: "implement", Model: chainModel})
+	rec.modelCall(t, g)
+	settle("implement", at, g.EndStage())
+
+	// The pool's only member answers the next stage with a usage limit, which
+	// is the credential saying it cannot serve the call: the service moves the
+	// call to the chain's next source, marks the member used up for the reset
+	// the answer named, and writes the switch the run's own log holds. So the
+	// recording carries a real move — the one the console's switch panel draws
+	// — and not a state this test wrote into the database first.
+	at = answers.at()
+	g.BeginStage(gateway.Stage{Name: "review-1", Model: chainModel})
+	rec.modelCall(t, g)
+	settle("review-1", at, g.EndStage())
+
+	// A stage the service answered no call of: no source, no flag, no money.
+	g.BeginStage(gateway.Stage{Name: "writeback", Model: chainModel})
+	stages = append(stages, runstore.StageTiming{Name: "writeback", StartedAt: w.now, Model: chainModel})
+	g.EndStage()
+
+	led := g.Ledger()
+	cost := runstore.ModelOnlyCost(led.Used.USD()+led.Notional.USD(), runstore.BasisAPIList).
+		WithNotional(led.Notional.USD())
+	cost.FallbackUSD = led.FallbackUSD.USD()
+	d := &Diagnosis{
+		Project: w.lc.Name,
+		Row: runview.Row{
+			Run: rec.run, RunID: rec.run, Repo: chainCanonical(t, rec.prov, rec.repo),
+			Workflow: "app", Recipe: "implement", Title: chainConsoleTitle,
+			Status: "succeeded", Stage: "writeback", Outcome: "ready",
+			Created: w.now, Terminal: true, Settled: true, Cost: cost,
+		},
+		Stages: stages, Switches: answers.switches(t),
+		Route: route, ModelBy: model,
+		ReportPath: "runs/" + rec.slug + "/" + rec.run + "/report.md",
+	}
+	var runBuf bytes.Buffer
+	if err := printDiagnosis(&runBuf, d, true); err != nil {
+		t.Fatalf("writing the recorded diagnose document: %v", err)
+	}
+
+	// The pools document is the fixture database's own state after that run:
+	// the mark the exhausted member carries, the usage the service counted for
+	// it, and the pools the migration wrote.
+	store := &creds.RTDBStore{DB: w.db}
+	marks, err := store.Marks(ctx)
+	if err != nil {
+		t.Fatalf("reading the marks of the recorded pools document: %v", err)
+	}
+	usage, err := store.Usages(ctx)
+	if err != nil {
+		t.Fatalf("reading the usage of the recorded pools document: %v", err)
+	}
+	leases, err := store.LeasesUnpruned(ctx)
+	if err != nil {
+		t.Fatalf("reading the leases of the recorded pools document: %v", err)
+	}
+	figures := poolFiguresFrom(marks, usage, leases, accountsPoolMembers(w.lc.Pools), w.now)
+	var poolBuf bytes.Buffer
+	if err := writeAccountsPoolLsJSON(&poolBuf, w.lc, w.lc.Pools, figures); err != nil {
+		t.Fatalf("writing the recorded pools document: %v", err)
+	}
+	return runBuf.Bytes(), poolBuf.Bytes()
+}
+
+// chainFixture holds one recorded document to testdata/chain_e2e/<name>: the
+// bytes the console's copy of the fixture is made from.
+func chainFixture(t *testing.T, name string, got []byte) {
+	t.Helper()
+	path := filepath.Join(chainFixtureDir, name)
+	if *updateChainFixtures {
+		if err := os.MkdirAll(chainFixtureDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("the recorded document %s could not be read (%v): run this test with -update-chain-fixtures to record it", path, err)
+	}
+	if !bytes.Equal(want, got) {
+		t.Errorf("%s is not what this run records, so the console's fixture of the same name is stale: "+
+			"run this test with -update-chain-fixtures, copy the two documents into console/test/fixtures/, "+
+			"and take the console tests to the figures they now carry", path)
+	}
+}
+
+// restoreChain puts the published table's first source for the fixture's model
+// back to one the migration wrote, after a phase pointed it elsewhere. It
+// writes the whole source — the pool's own name included, which is what makes
+// the pool a source and not an empty head — through the same published node
+// repointChain writes.
+func (w *chainWorld) restoreChain(t *testing.T, src routing.Source) {
+	t.Helper()
+	pol := publishedPolicy(t, w.f)
+	replaced := false
+	for i, e := range pol.ModelRouting.Entries {
+		if e.Match != chainModel {
+			continue
+		}
+		e.Chain[0] = src
+		pol.ModelRouting.Entries[i] = e
+		replaced = true
+	}
+	if !replaced {
+		t.Fatalf("the published table names no entry for %s", chainModel)
+	}
+	raw, err := json.Marshal(pol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var node map[string]any
+	if err := json.Unmarshal(raw, &node); err != nil {
+		t.Fatal(err)
+	}
+	w.f.db.Set(projectpolicy.PathShared(), node)
 }
 
 // repointChain rewrites the published table's first source for the fixture's

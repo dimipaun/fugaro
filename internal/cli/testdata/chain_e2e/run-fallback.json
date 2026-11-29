@@ -1,0 +1,76 @@
+{
+  "project": "aurora",
+  "row": {
+    "run": "20261129-120000-aa11",
+    "repo": "github/acme/app",
+    "workflow": "app",
+    "recipe": "implement",
+    "title": "model-credentials-routing I1: the console's fixtures, recorded from the run",
+    "run_id": "20261129-120000-aa11",
+    "status": "succeeded",
+    "stage": "writeback",
+    "created": "2026-11-29T20:00:45.404975519Z",
+    "cost": {
+      "model_usd": 8,
+      "compute_usd": 0,
+      "compute_estimated": false,
+      "total_usd": 4,
+      "estimate": true,
+      "model_basis": "api-list",
+      "model_notional_usd": 4,
+      "fallback_usd": 4
+    },
+    "terminal": true,
+    "settled": true,
+    "outcome": "ready",
+    "pushed": false,
+    "follow_up": false
+  },
+  "report_path": "runs/acme-app-dc4d4e59e884fc44/20261129-120000-aa11/report.md",
+  "model_by": {
+    "claude-haiku-4-5": 8
+  },
+  "stages": [
+    {
+      "name": "implement",
+      "started_at": "2026-11-29T20:00:45.404975519Z",
+      "duration_s": 0,
+      "calls": 1,
+      "agents": 0,
+      "model_usd": 4,
+      "model": "claude-haiku-4-5",
+      "model_notional_usd": 4,
+      "source": {
+        "kind": "pool",
+        "name": "cascade"
+      }
+    },
+    {
+      "name": "review-1",
+      "started_at": "2026-11-29T20:00:45.404975519Z",
+      "duration_s": 0,
+      "calls": 1,
+      "agents": 0,
+      "model_usd": 4,
+      "model": "claude-haiku-4-5",
+      "source": {
+        "kind": "anthropic",
+        "name": ""
+      },
+      "fallback": true
+    },
+    {
+      "name": "writeback",
+      "started_at": "2026-11-29T20:00:45.404975519Z",
+      "duration_s": 0,
+      "model": "claude-haiku-4-5"
+    }
+  ],
+  "switches": [
+    {
+      "from": "ada",
+      "to": "repo-credential--acme-app-dc4d4e59e884fc44--anthropic-api-key--project",
+      "reason": "exhausted"
+    }
+  ]
+}
