@@ -93,3 +93,4 @@ summaries:
   v0.30.4: fugaro update publishes the routing table, so runs on a Claude account are admitted again.
   v0.30.5: Runs on a Claude account are served again: the credentials service no longer turns away their Claude calls.
   v0.30.6: Runs on a Claude account are served again for a repository on api-key auth.
+  v0.30.7: Claude calls are served by the project's accounts again, cloud reviews work again, and the agent.auth setting is gone.
