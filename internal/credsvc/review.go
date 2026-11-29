@@ -406,6 +406,27 @@ func reviewAccountName(shared *projectpolicy.Policy, account string) string {
 	return account
 }
 
+// reviewSigningAccount is the account a review row's review-signing entry is
+// at: the row's own spelling read through the published policy
+// (reviewAccountName), which is the name the run is served as (candidatesFor)
+// and the name the run's task carries (internal/cli's reviewAccount). A key read
+// under the axis's own spelling instead would be an entry no fix round of that
+// run ever asks the verify route about, and every launch of one would be refused
+// as a signature that is not the account's.
+//
+// A policy this cannot read answers with the spelling it was given rather than
+// refusing: the pairing of the same call has already read that policy and
+// refuses the call when it cannot be read, so nothing reaches here on one — and
+// the key read that follows fails closed either way, which is what keeps this
+// fold able to be missing and never wrong.
+func (s *Server) reviewSigningAccount(ctx context.Context, account string) string {
+	shared, found, err := scopeOfCall(ctx, s).Policy().Shared(ctx)
+	if err != nil || !found {
+		return account
+	}
+	return reviewAccountName(shared, account)
+}
+
 // sharedAccount is the shared class's row of the calling account, looked up by
 // the FOLDED account for the reason reviewAccount gives: the table is keyed by
 // the folded email and the account Verify answers with is the verifier's own
