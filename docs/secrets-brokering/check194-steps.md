@@ -102,29 +102,26 @@ to export (`CHECK194_CONFIG=<that file>`).
   **Wall clock, not money**: nothing is created in the project, and it is an ordinary run of a sandbox
   repository.
 
-## The steps
+## The step
 
-1. **The dry run first**, if you want one. It prints every command a real run would run and it **calls
-   nothing at all** — no `gcloud`, no `fugaro`, no `curl` — so it is safe on a machine with no
-   credentials, and it is the thing to try if you are not sure your shell is the right one.
+**One command**, at your own terminal:
 
-   ```sh
-   bash scripts/live-checks/check194.sh --dry-run
-   ```
+```sh
+bash scripts/live-checks/check194.sh
+```
 
-2. **The run itself.** That is the whole check:
+That is the whole check: every value it needs has a default. Add `--dry-run` for the plan first: it
+prints every command a real run would run and **calls nothing at all** — no `gcloud`, no `fugaro`, no
+`curl` — so it is what to try if you are not sure your shell is the right one. A coding agent's session
+is refused either way.
 
-   ```sh
-   bash scripts/live-checks/check194.sh
-   ```
-
-   Progress goes to stderr; one `CHECK 194 RESULT` block goes to stdout, at the end. **Paste that whole
-   block back to the coordinator** and nothing else: it carries both repositories, the record's key and
-   the container it names for each variable, the run's id, outcome and pull request, and what the
-   second repository's own record and jobs hold — and **no workflow secret's value**: the value is never
-   read by this check at all (the record holds container IDs, an audit line holds the container's name,
-   and a job's spec holds the secret reference its variable is fed from), and credential-shaped text in
-   any message is redacted besides.
+Progress goes to stderr; one `CHECK 194 RESULT` block goes to stdout, at the end. **Paste that whole
+block back to the coordinator** and nothing else: it carries both repositories, the record's key and the
+container it names for each variable, the run's id, outcome and pull request, and what the second
+repository's own record and jobs hold — and **no workflow secret's value**: the value is never read by
+this check at all (the record holds container IDs, an audit line holds the container's name, and a job's
+spec holds the secret reference its variable is fed from), and credential-shaped text in any message is
+redacted besides.
 
 Its run is named from today's UTC date and time plus four hex characters (`-0197`); set
 `CHECK194_RUN_ID` to reuse a base. Check 193's own four are `-0193` to `-0196`.
