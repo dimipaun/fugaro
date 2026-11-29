@@ -59,15 +59,11 @@ package credsvc
 // # The two halves this file does not own
 //
 // The TABLE arrives through PublishedTable below: it is RT4's member of the
-// published policy, and until RT4 lands this seam answers "this project
-// publishes no table" for every policy — so no call of this release is served
-// by a chain, and every existing path is exactly what it was. RT4 assigns it
-// from the node, which is the whole of what that task owes this file.
+// published policy, and this file reads it from the node (published).
 //
 // The LAUNCHER'S POOL arrives through LauncherPools, C2's routing.LauncherPool:
-// PL4 assigns the real lookup in credsvc.NewServer, and a process that has built
-// no server is answered by the stub, which designates nothing — D3180's answer
-// for a project nothing has designated yet.
+// PL4 assigns the real lookup in credsvc.NewServer, and D3180's answer for a
+// project nothing has designated is that no pool is designated.
 //
 // # R16: a placement is sticky for one step
 //
@@ -101,41 +97,38 @@ import (
 // PublishedTable answers the routing table a project's published policy carries,
 // and whether it carries one at all.
 //
-// It is a seam and not a reader, for the reason C1's own three stubs are (I1's
-// table, MG3's bridge, PL3's rule): the contract ships before RT4 publishes the
-// table, so the side that walks a chain has to be written and its tests have to
-// run before a node can carry one. What it answers meanwhile is not a
-// placeholder: "this project publishes no table" is the state every installation
-// not yet migrated is in, and it is the answer that can never serve a call by
-// accident — a project with no table is served by the paths it was served by
-// before this contract existed.
-//
-// RT4 replaces this body with a read of the node's own member, and a test that
-// serves a call by a chain installs its own table here (chain_test.go). The
-// second answer is not a convenience: a project that publishes a table WITH NO
-// ENTRY for a model is not the same situation as a project that publishes none,
-// and the walk refuses the first (R22) where the second is left alone.
-var PublishedTable = func(*projectpolicy.Policy) (routing.Table, bool) {
-	return nil, false
+// It is a seam because the side that walks a chain has to be written and its
+// tests have to run before a node carries a table, and because a test serves a
+// call by a chain by installing its own table here (chain_test.go). Its default
+// is the node's own member, and "this project publishes no table" is the state
+// every installation not yet migrated is in: a project with no table is served
+// by the paths it was served by before this contract existed. A project that
+// publishes a table with NO ENTRY for a model is not the same situation, and the
+// walk refuses that call (R22).
+var PublishedTable = func(p *projectpolicy.Policy) (routing.Table, bool) {
+	if p == nil || p.ModelRouting == nil {
+		return nil, false
+	}
+	return p.ModelRouting.Entries, true
 }
 
 // LauncherPools is C2's lookup for "the launcher's pool" (routing.LauncherPool,
 // D3176): the pool one run is served from, resolved from the principal the run's
 // slip carries and the pool a launch named with `--pool` (CS12).
 //
-// PL4 assigns the real lookup, in credsvc.NewServer, from the Server it builds;
-// while it is nil launcherPool answers the stub, which designates nothing
-// (launcherpool_stub.go, D3180), and the stub's deletion is I1's. It is
-// nil-and-not-the-stub at declaration so that the assignment is the only writer
-// that matters, the same ordering rule C1's stubs state.
+// PL4 assigns the real lookup, in credsvc.NewServer, from the Server it builds,
+// so every process that serves a call holds one. A process that built no server
+// holds none, and nothing is designated for it.
 var LauncherPools routing.LauncherPool
 
-// launcherPool is the lookup this walk resolves a launcher's pool through.
-func launcherPool() routing.LauncherPool {
+// designatedPool is the pool a launcher's own designation names, and found=false
+// where nothing is designated (D3180) — including a process that built no Server
+// and therefore holds no lookup.
+func designatedPool(ctx context.Context, p routing.Principal, named string) (routing.PoolRef, bool, error) {
 	if LauncherPools == nil {
-		return StubLauncherPool{}
+		return routing.PoolRef{}, false, nil
 	}
-	return LauncherPools
+	return LauncherPools.LauncherPool(ctx, p, named)
 }
 
 // ---------------------------------------------------------------------------
@@ -651,7 +644,7 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 		if binding == nil || binding.slip == nil {
 			return out, nil, nil
 		}
-		ref, found, err := launcherPool().LauncherPool(ctx, binding.slip.Launcher, namedPoolOf(binding))
+		ref, found, err := designatedPool(ctx, binding.slip.Launcher, namedPoolOf(binding))
 		if err != nil {
 			return out, nil, err
 		}
