@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -953,6 +954,64 @@ func TestBudgetPreviewStageBoundBinds(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("preview never says %q:\n%s", want, out)
 		}
+	}
+}
+
+// TestBudgetPreviewProviderCoderCarriesNoStageCap: a run whose coder is a
+// provider's model has no per-stage figure at all — `--max-budget-usd` is
+// Claude Code's own accounting and it prices a non-Anthropic model about 25
+// times too high (internal/runner's stageFlagUSD, the live failure of
+// 2026-11-28) — so the stage bound is not a bound at all: what caps such a run
+// is the per-run cap, and the preview counts that alone.
+func TestBudgetPreviewProviderCoderCarriesNoStageCap(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	f.appendConfig(t, "providers:\n"+
+		"  openrouter:\n"+
+		"    kind: anthropic-compat\n"+
+		"    base_url: https://openrouter.ai/api/v1\n"+
+		"    auth: bearer\n"+
+		"    secret: openrouter-api-key\n"+
+		"    models: [\"deepseek/*\"]\n"+
+		"    allow_data_to: [\"acme/app\"]\n")
+	f.NoPerRunCap(t)
+	f.SetCaps(100, 50, 100, 50)
+	f.SetSpentToday(0)
+	f.Checkout(t, "  max_budget_usd: 0.5\n  first_line_rounds: 1\n  review_rounds: 2\n"+
+		"  models: { coder: deepseek/deepseek-v4.1-flash, reviewer: claude-opus-5 }\n")
+	out, errOut, err := execute(t, "budget", "preview", "--recipe", "standard", "--runs", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The stage bound would be 11 × $0.50 = $5.50; with no figure on the
+	// coder's stages the $50 per-run cap is the whole of the ceiling.
+	if !strings.Contains(out, "rough worst case: $150.00") {
+		t.Errorf("the ceiling is not the per-run cap alone:\n%s", out)
+	}
+	if strings.Contains(out, "11 stages × $0.50 (agent.max_budget_usd)") {
+		t.Errorf("the preview names a stage bound a run is not bounded by:\n%s", out)
+	}
+	if !strings.Contains(errOut, "the coder's model is served by a provider") {
+		t.Errorf("the preview does not say why the stage bound is uncounted:\n%s", errOut)
+	}
+	// The figure itself stays on the wire as the file's own: the console reads
+	// it as what agent.max_budget_usd says, and it still says that.
+	out, _, err = execute(t, "budget", "preview", "--recipe", "standard", "--runs", "3", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		PerStageCapUSD *float64 `json:"per_stage_cap_usd"`
+		CeilingUSD     *float64 `json:"ceiling_usd"`
+		Notes          []string `json:"notes"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.PerStageCapUSD == nil || *doc.PerStageCapUSD != 0.5 || doc.CeilingUSD == nil || *doc.CeilingUSD != 150 {
+		t.Errorf("per_stage_cap_usd = %v, ceiling_usd = %v: want the file's own figure and the per-run cap's ceiling", doc.PerStageCapUSD, doc.CeilingUSD)
+	}
+	if !slices.ContainsFunc(doc.Notes, func(n string) bool { return strings.Contains(n, "served by a provider") }) {
+		t.Errorf("notes = %q: a --json reader is not told why the stage bound is uncounted", doc.Notes)
 	}
 }
 

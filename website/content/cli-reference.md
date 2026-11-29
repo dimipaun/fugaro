@@ -2044,7 +2044,10 @@ Estimate a batch's worst-case model spend against today's caps
 Estimate what N runs of a recipe may cost at most, and how that compares
 with today's remaining daily caps. It is a ceiling, not a forecast: a run
 is bounded by the smaller of budget.per_run_usd and the recipe's most
-stages times the repository's agent.max_budget_usd.
+stages times the repository's agent.max_budget_usd -- except a run whose
+coder a provider serves, whose stages carry no per-stage figure at all
+(Claude Code prices a non-Anthropic model about twenty-five times too
+high), so only budget.per_run_usd bounds it.
 
 --mode asks for a rigor mode for the figures, as fugaro run --mode asks
 for one for a run, and takes the same vocabulary. It may raise the mode

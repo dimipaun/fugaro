@@ -33,7 +33,9 @@ import (
 //
 //	N × min(per-run cap, stages_max(recipe) × agent.max_budget_usd)
 //
-// and, when the repository has recorded enough runs, what one run of the
+// except that a run whose coder a provider serves carries no per-stage figure
+// at all (ProviderPriced), so its per-run cap is the whole ceiling. It also
+// prints, when the repository has recorded enough runs, what one run of the
 // recipe typically costs, from the real-dollar cost each stage of those runs
 // recorded (a run whose model_usd was a subscription's rather than a bill is
 // left out: every call went out on a subscription source, or a cascade run the
@@ -76,7 +78,10 @@ func newBudgetPreviewCmd() *cobra.Command {
 		Long: "Estimate what N runs of a recipe may cost at most, and how that compares\n" +
 			"with today's remaining daily caps. It is a ceiling, not a forecast: a run\n" +
 			"is bounded by the smaller of budget.per_run_usd and the recipe's most\n" +
-			"stages times the repository's agent.max_budget_usd.\n\n" +
+			"stages times the repository's agent.max_budget_usd -- except a run whose\n" +
+			"coder a provider serves, whose stages carry no per-stage figure at all\n" +
+			"(Claude Code prices a non-Anthropic model about twenty-five times too\n" +
+			"high), so only budget.per_run_usd bounds it.\n\n" +
 			"--mode asks for a rigor mode for the figures, as fugaro run --mode asks\n" +
 			"for one for a run, and takes the same vocabulary. It may raise the mode\n" +
 			"the repository resolves (its rigor: block, the project layer) and never\n" +
@@ -484,6 +489,19 @@ type previewDoc struct {
 	// PerStageCapUSD is agent.max_budget_usd; null when no checkout here
 	// named one.
 	PerStageCapUSD *float64 `json:"per_stage_cap_usd"`
+	// ProviderPriced is true when a provider the owner has serves this
+	// repository's coder, or the background model its run resolves: such a
+	// run's stages carry no --max-budget-usd at all, because the figure is
+	// Claude Code's own cost estimate and it prices a non-Anthropic model
+	// about twenty-five times too high (internal/runner's stageFlagUSD, the
+	// live failure of 2026-11-28). agent.max_budget_usd is then no bound on a
+	// run of it, so the per-run cap is the whole of the ceiling.
+	//
+	// It is not on the wire: per_stage_cap_usd keeps meaning the config's own
+	// figure, which is still what the file says, and a console that read a
+	// second meaning into it would draw a bound no run has. Notes carries the
+	// reason for a --json reader.
+	ProviderPriced bool `json:"-"`
 	// PerRunCapUSD is the smallest per-run cap found, null when none is
 	// set; PerRunCapSource names what was found.
 	PerRunCapUSD    *float64 `json:"per_run_cap_usd"`
@@ -620,6 +638,13 @@ func runBudgetPreview(cmd *cobra.Command, o *budgetPreviewOptions) error {
 		doc.PerStageCapUSD = &v
 	} else {
 		doc.Notes = append(doc.Notes, fmt.Sprintf("no checkout of %s here: agent.max_budget_usd is unknown and the recipe's rounds are mode %s's defaults (agent.first_line_rounds %d, agent.review_rounds %d)", repo, knobs.mode, knobs.first, knobs.rounds))
+	}
+	// The stages of a run on a provider's model carry no figure at all
+	// (stageFlagUSD), so that run's stage term is not a bound and the ceiling
+	// below leaves it out.
+	if previewProviderPriced(cfg, runner.ProvidersFor(lc.Providers, repo)) {
+		doc.ProviderPriced = true
+		doc.Notes = append(doc.Notes, "the coder's model is served by a provider: its stages carry no per-stage cap (Claude Code prices a non-Anthropic model far too high)")
 	}
 
 	// Today's caps and counters, read as budget show reads them.
@@ -1041,7 +1066,11 @@ func printPreview(cmd *cobra.Command, d *previewDoc) {
 	fmt.Fprintf(w, "recipe %s (%s): at most %d stages (mode %s, agent.first_line_rounds %d, agent.review_rounds %d)\n",
 		oneLine(d.Recipe), d.Source, d.Stages, d.RigorMode, d.Knobs.FirstLineRounds, d.Knobs.ReviewRounds)
 	if !d.Bounded {
-		fmt.Fprintln(w, "rough worst case: unbounded: set budget.per_run_usd (or agent.max_budget_usd in the repository's fugaro.yaml)")
+		if d.ProviderPriced {
+			fmt.Fprintln(w, "rough worst case: unbounded: set budget.per_run_usd (a run on a provider's model carries no per-stage figure)")
+		} else {
+			fmt.Fprintln(w, "rough worst case: unbounded: set budget.per_run_usd (or agent.max_budget_usd in the repository's fugaro.yaml)")
+		}
 	} else {
 		fmt.Fprintf(w, "rough worst case: %s\n", usdFixed(*d.CeilingUSD))
 		binding := "per-run cap"
@@ -1104,10 +1133,34 @@ func printComputeCeiling(w io.Writer, c previewCompute) {
 	fmt.Fprintln(w, "  bounded by timeouts.total, not by any budget cap; compute is never capped")
 }
 
+// previewProviderPriced reports whether a provider serves this checkout's
+// coder, or the background model its run resolves (config.EffectiveBackground):
+// the two models, in the order the runner's own stageOnProviderRoute asks about
+// them. A run of such a repository has every stage launched with no
+// --max-budget-usd, so agent.max_budget_usd bounds none of it.
+//
+// providers is the set a run of this repository gets (runner.ProvidersFor,
+// filtered by allow_data_to) and not the owner's whole block: those are the
+// ones its gateway would route a call to. A nil cfg is no checkout here, and
+// then the preview reads no pins at all.
+func previewProviderPriced(cfg *config.Config, providers map[string]config.ModelProvider) bool {
+	if cfg == nil {
+		return false
+	}
+	for _, m := range []string{cfg.Agent.ModelFor(config.RoleCoder), config.EffectiveBackground(cfg.Agent, providers)} {
+		if _, _, ok := config.ProviderFor(providers, m); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // stageUSD is what the recipe's stage bound costs at the checkout's
-// per-stage cap: nil when no checkout named one (agent.max_budget_usd).
+// per-stage cap: nil when no checkout named one (agent.max_budget_usd), and
+// nil for a run whose stages carry no figure at all (ProviderPriced), whose
+// only bound is its per-run cap.
 func (d *previewDoc) stageUSD() *float64 {
-	if d.PerStageCapUSD == nil {
+	if d.PerStageCapUSD == nil || d.ProviderPriced {
 		return nil
 	}
 	return ptr(*d.PerStageCapUSD * float64(d.Stages))
