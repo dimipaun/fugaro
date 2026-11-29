@@ -622,7 +622,7 @@ func TestBootstrapFetchesMissingWorkflowSecretsFromTheService(t *testing.T) {
 	if got := call.header.Get(gateway.HeaderRunJob); got != fixtureJob() {
 		t.Errorf("the call reports the job as %q, want %q", got, fixtureJob())
 	}
-	for _, hdr := range []string{"X-Api-Key", gateway.HeaderAuthMode} {
+	for _, hdr := range []string{"X-Api-Key"} {
 		if v := call.header.Get(hdr); v != "" {
 			t.Errorf("the call carries %s=%q, which a fetch neither has nor needs", hdr, v)
 		}

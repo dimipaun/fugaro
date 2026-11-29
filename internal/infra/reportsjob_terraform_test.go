@@ -107,15 +107,14 @@ func TestInstallationAtThePreviousVersionConvergesToTheReportsJob(t *testing.T) 
 		}
 	}
 
-	// The job ships stopped, and so does the job that was already there: the
-	// setting is the project layer's, and a run whose layer says nothing leaves
-	// both schedules alone.
-	for _, addr := range []string{
-		"module.installation.google_cloud_scheduler_job.reports[0]",
-		"module.installation.google_cloud_scheduler_job.catalog_check[0]",
+	// The reports job ships stopped (the project layer's setting). The catalog
+	// check runs by default since the nightly rebuild runs (VS4).
+	for addr, want := range map[string]bool{
+		"module.installation.google_cloud_scheduler_job.reports[0]":       true,
+		"module.installation.google_cloud_scheduler_job.catalog_check[0]": false,
 	} {
-		if got := after[addr].After["paused"]; got != true {
-			t.Errorf("%s plans paused = %v, want true: nothing here is enabled by default, and a `gcloud scheduler jobs resume` is reverted by the next update", addr, got)
+		if got := after[addr].After["paused"]; got != want {
+			t.Errorf("%s plans paused = %v, want %v: a `gcloud scheduler jobs resume` is reverted by the next update", addr, got, want)
 		}
 	}
 

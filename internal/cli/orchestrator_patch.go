@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/initflow"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -42,13 +39,13 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"document is validated and applied by the state model's own code, and the write\n" +
 			"is conditional on the revision this run read, so a patch built from a state\n" +
 			"somebody else has since changed is refused rather than landed on top of it.\n\n" +
-			"A run acts as a session. The ops only a person may land — approving a work\n" +
-			"item, setting the goal, and closing a decision that waits on a person — are\n" +
-			"confirmed at a real terminal, where the project's name is typed over the write\n" +
-			"that lands: the spec an approval binds, and every op the document carries,\n" +
-			"because the whole of it lands as the person who confirms it. Every other\n" +
-			"session, --json, a pipe and a coding agent's environment are refused and write\n" +
-			"nothing, and no flag covers them.\n" +
+			"A session lands every op of the vocabulary — approving a work item or a plan's\n" +
+			"items, setting the goal, closing a decision — on the person's behalf, whose\n" +
+			"name an approval is recorded with. Nothing here asks for a confirmation, and\n" +
+			"--json, a pipe and a coding agent's session work like any other command.\n" +
+			"An approval carries the digest of the spec it approves, which\n" +
+			"`fugaro orchestrator state --json` prints for each item: an approval whose\n" +
+			"digest is not the item's now is refused, and an edit to the spec revokes it.\n" +
 			"No flag, environment variable or field of the document makes this command the\n" +
 			"daemon or the decision agent: the daemon's bookkeeping is the daemon's.\n\n" +
 			"--name lands the document on one of the project's named orchestrators instead of\n" +
@@ -75,38 +72,23 @@ type orchestratorPatchDoc struct {
 	Ops     int    `json:"ops"`
 }
 
-// personOnly reports whether op is an op only a person may land (D1225, G2):
-// approving a work item, approving a plan's imported items (D2706, D2717),
-// setting the goal, or closing a decision that waits on a person. The state it
-// is asked with is the one the patch starts from, because which class a
-// decision waits on is a fact about the node as it stands. A decision this run
-// cannot find is not one of them: Apply refuses an unknown id before it looks
-// at the class, so nothing is written either way.
-func personOnly(before orchestrator.State, op orchestrator.Op) bool {
-	switch op.Op {
-	case orchestrator.OpWorkItemApprove:
-		return op.Approve != nil
-	case orchestrator.OpPlanApprove:
-		return op.PlanApprove != nil
-	case orchestrator.OpGoalSet:
-		return true
-	case orchestrator.OpDecisionResolve:
-		if op.Resolve == nil {
-			return false
-		}
-		d, ok := before.Decision(op.Resolve.ID)
-		return ok && d.WaitingOn.Class() == orchestrator.Person
-	}
-	return false
-}
-
-// personOnlyOps counts the ops of p that only a person may land: what decides
-// whether this run needs the person's typed confirmation at all.
-func personOnlyOps(before orchestrator.State, p orchestrator.Patch) int {
+// approvalOps counts the ops of p that approve something: a work item, or a
+// plan's imported items. An approval is what decides two things this run does
+// around the write — reading the name of the person whose credentials carry the
+// patch, which the approval is recorded with, and reading back the issues the
+// approved items came from (G4, D2741). Every other op needs neither.
+func approvalOps(p orchestrator.Patch) int {
 	n := 0
 	for _, op := range p.Ops {
-		if personOnly(before, op) {
-			n++
+		switch op.Op {
+		case orchestrator.OpWorkItemApprove:
+			if op.Approve != nil {
+				n++
+			}
+		case orchestrator.OpPlanApprove:
+			if op.PlanApprove != nil {
+				n++
+			}
 		}
 	}
 	return n
@@ -186,228 +168,6 @@ func patchShardOf(id, name string) (orchestrator.Shard, string, error) {
 	return orchestrator.PlanShard(name), path, nil
 }
 
-// itemWords is a work item's digested spec under a head line: every field
-// SpecDigest covers and nothing else. That digest is what an approval binds,
-// and a person who approves a spec the terminal did not show them has approved
-// nothing they read — so the title, the repository, the recipe, the rigor tier,
-// the spec, the dependencies and the brief are all here, taken from the state
-// the patch leaves behind rather than from the op's own fields, which may be a
-// partial declaration over an item that already stands.
-//
-// The spec is on this list because a session may write it and the person
-// approving the item is then attesting to a label name — one no other field on
-// the screen implies (T8, docs/forge-labels).
-//
-// Nothing here is cut, and nothing needs to be: every one of these fields is
-// bounded by the state model's own caps (MaxTitleRunes, MaxBriefRunes), and a
-// value the terminal shortened is a value the person was not shown.
-func itemWords(head string, w orchestrator.WorkItem) []string {
-	lines := []string{head}
-	if w.Title != "" {
-		lines = append(lines, "title: "+oneLine(w.Title))
-	}
-	where := make([]string, 0, 4)
-	for _, f := range []struct{ name, value string }{
-		{"repo", w.Repo}, {"recipe", w.Recipe}, {"rigor", w.RigorTier}, {"spec", w.Spec},
-	} {
-		if f.value != "" {
-			where = append(where, f.name+" "+oneLine(f.value))
-		}
-	}
-	if len(where) > 0 {
-		lines = append(lines, strings.Join(where, ", "))
-	}
-	if len(w.DependsOn) > 0 {
-		deps := make([]string, 0, len(w.DependsOn))
-		for _, d := range w.DependsOn {
-			deps = append(deps, safetext.Field(d))
-		}
-		lines = append(lines, "depends_on "+strings.Join(deps, ", "))
-	}
-	if w.Brief != "" {
-		lines = append(lines, "brief: "+oneLine(w.Brief))
-	}
-	return lines
-}
-
-// decisionWords is a decision as the confirmation shows it, from the state the
-// patch leaves behind: the question, the class it waits on, and — once it is
-// closed — the answer that lands.
-func decisionWords(d orchestrator.Decision) string {
-	what := safetext.Field(d.ID)
-	if d.WaitingOn != "" {
-		what += fmt.Sprintf(" waits on a %s", oneLine(string(d.WaitingOn)))
-	}
-	if d.Question != "" {
-		what += ": " + oneLine(d.Question)
-	}
-	if d.Answer != "" {
-		what += " — with the answer: " + oneLine(d.Answer)
-	}
-	return what
-}
-
-// opWords is one op of the patch as the confirmation shows it: one line, or the
-// line and the spec under it for a work item.
-func opWords(after orchestrator.State, op orchestrator.Op) []string {
-	switch op.Op {
-	case orchestrator.OpWorkItemUpsert:
-		if op.WorkItem == nil {
-			return []string{"writing a work item"}
-		}
-		w, ok := after.Item(op.WorkItem.ID)
-		if !ok {
-			return []string{"writing work item " + safetext.Field(op.WorkItem.ID)}
-		}
-		return itemWords("writing work item "+safetext.Field(w.ID)+":", w)
-	case orchestrator.OpWorkItemApprove:
-		if op.Approve == nil {
-			return []string{"approving a work item"}
-		}
-		head := fmt.Sprintf("approving work item %s against spec %s:", safetext.Field(op.Approve.ID), safetext.Field(string(op.Approve.SpecDigest)))
-		w, ok := after.Item(op.Approve.ID)
-		if !ok {
-			return []string{head}
-		}
-		return itemWords(head, w)
-	case orchestrator.OpPlanApprove:
-		if op.PlanApprove == nil {
-			return []string{"approving a plan's items"}
-		}
-		lines := []string{"approving the items of " + safetext.Field(op.PlanApprove.Node) + " the list names:"}
-		for _, it := range op.PlanApprove.Items {
-			// Every item of the list is shown the way a single approval shows
-			// one: the digest the list carries, and the spec that digest binds
-			// as the patch leaves it. A list of ids and digests the person
-			// never saw is not an approval of anything they read (D2706,
-			// D2738), which is what the op's own id list exists for.
-			head := fmt.Sprintf("  %s against spec %s:", safetext.Field(it.ID), safetext.Field(string(it.Digest)))
-			w, ok := after.Item(it.ID)
-			if !ok {
-				lines = append(lines, head)
-				continue
-			}
-			sub := itemWords(head, w)
-			lines = append(lines, sub[0])
-			for _, l := range sub[1:] {
-				lines = append(lines, "  "+l)
-			}
-		}
-		return lines
-	case orchestrator.OpWorkItemArchive:
-		if op.Archive == nil {
-			return []string{"archiving a work item"}
-		}
-		what := "archiving work item " + safetext.Field(op.Archive.ID)
-		if w, ok := after.Item(op.Archive.ID); ok && w.Title != "" {
-			what += " (" + oneLine(w.Title) + ")"
-		}
-		return []string{what}
-	case orchestrator.OpDecisionAdd:
-		if op.Decision == nil {
-			return []string{"raising a decision"}
-		}
-		d, ok := after.Decision(op.Decision.ID)
-		if !ok {
-			return []string{"raising decision " + safetext.Field(op.Decision.ID)}
-		}
-		return []string{"raising decision " + decisionWords(d)}
-	case orchestrator.OpDecisionResolve:
-		if op.Resolve == nil {
-			return []string{"closing a decision"}
-		}
-		d, ok := after.Decision(op.Resolve.ID)
-		if !ok {
-			return []string{"closing decision " + safetext.Field(op.Resolve.ID)}
-		}
-		return []string{"closing decision " + decisionWords(d)}
-	case orchestrator.OpFactSet:
-		if op.Fact == nil {
-			return []string{"setting a fact"}
-		}
-		value := op.Fact.Value
-		if f, ok := after.Facts[op.Fact.Key]; ok {
-			value = f.Value
-		}
-		return []string{fmt.Sprintf("setting fact %s = %s", safetext.Field(op.Fact.Key), oneLine(value))}
-	case orchestrator.OpFactDelete:
-		if op.Fact == nil {
-			return []string{"deleting a fact"}
-		}
-		return []string{"deleting fact " + safetext.Field(op.Fact.Key)}
-	case orchestrator.OpGoalSet:
-		return []string{"setting the goal of the loop to: " + oneLine(after.Goal)}
-	}
-	return []string{string(op.Op)}
-}
-
-// patchWords is the whole patch as the person reads it before typing their
-// project's name. Every op of the document is listed, in the order it is
-// applied: the typed confirmation raises the whole patch to Person, so the ops
-// that ride along with a person's own — a decision closed on behalf of the
-// daemon or a session, an upsert, a fact, an archive — land under the person's
-// authority too, and an op that lands that way without being shown is one the
-// person never agreed to. The ops that need the person's own word are marked.
-//
-// Everything printed comes from the state the patch leaves behind (after) and
-// never from the state it starts at: what the confirmation attests to is the
-// text that lands. So a goal_set shows the goal, an approval shows every field
-// its digest binds — which a work_item_upsert in the same document may have
-// rewritten, and does so before the approval is applied — and a decision shows
-// the question and the answer it is closed with.
-func patchWords(before, after orchestrator.State, p orchestrator.Patch) string {
-	lines := make([]string, 0, len(p.Ops))
-	for _, op := range p.Ops {
-		block := opWords(after, op)
-		if personOnly(before, op) {
-			block[0] = "[person-only] " + block[0]
-		}
-		lines = append(lines, block...)
-	}
-	// The ops that ride along land as the person as well (there is one actor per
-	// document), so the head says so: the markers name the ops that need the
-	// person's own word, not the only ones this confirmation covers.
-	return "this patch lands as a person, and every op below is applied as you —" +
-		" the ones marked [person-only] are ops only a person may land:\n  " +
-		strings.Join(lines, "\n  ")
-}
-
-// confirmPersonPatch is the fence on the person's ops (D1225, G2). The typed
-// confirmation at a real terminal is the whole of it: a coding agent's
-// environment is refused as well, but that check is a mitigation against the
-// accident and not a barrier — whoever unsets the marker is outside it — which
-// is why nothing here rests on it. --yes never covers this class, and no
-// argument reaches it. The state it is given as after is the one the patch would
-// write, which at this point exists in memory alone: nothing reaches the node
-// before this returns and the conditional write runs.
-//
-// The issues an approval names are read back here, after that fence has
-// answered and before the person is asked to type (G4, D2741): an item the
-// ingest wrote carries the issue's id and a hash of its body and never the body
-// itself (D2720), so the body the person is approving has to be fetched and put
-// on the screen. A run with no terminal, a --json run and a coding agent's
-// session spawn nothing at all, and the read is refused — with the fix printed
-// and nothing written — when the issue no longer hashes to what the item pins.
-func confirmPersonPatch(cmd *cobra.Command, o *orchestratorPatchOptions, lc *localcfg.Config, before, after orchestrator.State, p orchestrator.Patch) error {
-	terminal := stdinIsTerminal(cmd.InOrStdin())
-	marker := agentMarker(os.Getenv, terminal)
-	what := patchWords(before, after, p)
-	switch {
-	case marker != "":
-		return userErr("nothing was written: %s", initflow.AgentRefusal(marker))
-	case !initflow.CanConfirmRun(initflow.Conditions{Terminal: terminal, JSON: o.json, Agent: marker}):
-		return userErr("%s: %s; nothing was written", initflow.NeedsTerminal("the typed confirmation of this step"), what)
-	}
-	issues, err := approvedIssues(cmd.Context(), after, p)
-	if err != nil {
-		return err
-	}
-	if issues != "" {
-		fmt.Fprint(cmd.OutOrStdout(), issues)
-	}
-	return confirmTypedStrict(cmd, lc, "a patch that approves a work item, sets the goal or closes a person's decision is the person's own word, and no flag stands in for it: everything this document carries lands with it", what)
-}
-
 func runOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions) error {
 	ctx := cmd.Context()
 	raw, err := readPatchDocument(cmd, o.file)
@@ -456,16 +216,16 @@ func runOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions) error
 		return userErr("the database answered without its own clock, and every stamp this patch writes comes from it (D1230)")
 	}
 	actor := orchestrator.Actor{Class: orchestrator.Session, Now: now}
-	personOps := personOnlyOps(s, p)
-	if personOps > 0 {
-		// Who the person is comes before the confirmation, because the state the
-		// patch would write is what the confirmation shows and an approval cannot
-		// be applied without the name it is recorded with.
+	approvals := approvalOps(p)
+	if approvals > 0 {
+		// An approval is recorded with the name of the person whose credentials
+		// carried the patch, and a session acts for that person (D1225 as amended
+		// 2026-11-29), so the name is read before the patch is applied.
 		name, err := authenticatedUser(ctx, lc)
 		if err != nil {
-			return userErr("a patch that approves a work item, sets the goal or closes a person's decision is recorded with the person's own name, and this run could not read who its credentials belong to: %v", err)
+			return userErr("an approval is recorded with the name of the person whose credentials sent it, and this run could not read who they belong to: %v", err)
 		}
-		actor.Class, actor.Name = orchestrator.Person, name
+		actor.Name = name
 	}
 	next, err := orchestrator.Apply(s, p, actor)
 	if err != nil {
@@ -474,13 +234,18 @@ func runOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions) error
 		}
 		return userErr("%v: nothing was written", err)
 	}
-	// The confirmation comes after the patch is built and before it is written,
-	// so the person reads the state this patch leaves behind rather than the one
-	// it starts from. Apply works on a copy: up to the write below, nothing of
-	// it exists outside this run's memory.
-	if personOps > 0 {
-		if err := confirmPersonPatch(cmd, o, lc, s, next, p); err != nil {
+	// The issues an approved item came from are read back after Apply and before
+	// the write (G4, D2741): the item carries the issue's id and a hash of its
+	// body and never the body itself, so the body is fetched and printed here —
+	// the evidence the approval rests on — and a body that no longer hashes to
+	// what the item pins refuses the patch with nothing written.
+	if approvals > 0 {
+		issues, err := approvedIssues(ctx, next, p)
+		if err != nil {
 			return err
+		}
+		if issues != "" && !o.json {
+			fmt.Fprint(cmd.OutOrStdout(), issues)
 		}
 	}
 	if err := node.Save(ctx, next, etag); err != nil {

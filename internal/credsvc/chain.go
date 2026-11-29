@@ -52,18 +52,9 @@ package credsvc
 // not hold them, so intersecting them with it would drop the repository's own
 // key from every chain that names it.
 //
-// What this path does NOT read is the repository's own recorded auth
-// (`creds/repoauth/<slug>`, narrowToRepoAuth's mode and tier rules): the record
-// is derived FROM the table on every write of either (MG3), so it is the
-// table's own reading of one repository and never wider than it, and its mode
-// rule — a call that declares an auth its record disagrees with is refused — is
-// the CASCADE path's boundary for a project that publishes no table. The two
-// rules of that function which are about WHICH repository's credentials these
-// are hold here by construction and not by a second check: every source is
-// built from the run's own verified slug. A later task that wants the record
-// read on this path has to say what a chain call declaring no auth against a
-// recorded `oauth` repository means, because that is a product decision (X4
-// removes both the record and the headers and leaves the table alone).
+// What this path reads of a repository is its own credentials and nothing a
+// repository RECORDED: every source is built from the run's own verified slug
+// (ownNamedEntry, D3008), and no per-repository auth narrows a chain.
 //
 // # The two halves this file does not own
 //
@@ -538,32 +529,17 @@ func (s *Server) chainFor(ctx context.Context, cl *call, id Identity, canonical 
 	grant := grantOf(binding)
 	if grant != nil && len(grant.Sources) == 0 {
 		// A grant that covers no source of the new kinds: the launcher that
-		// built it is a release behind the table, and its run is served by the
-		// release-1 bridge rather than by a chain — which is the whole of what
-		// the bridge is for (chain_wire.go's release-1 bridge). The bridge
-		// answers whether that repository has an old record at all, and the stub
-		// this release ships answers "no record" for everything, so such a run
-		// is refused with the fix rather than served by whatever the record
-		// happened to hold.
-		sources, found := LegacyChain.OldSources(id.Slug)
-		if !found {
-			return nil, true, &chainRefusal{
-				status: StatusUnavailable,
-				typ:    ErrorStateUnavailable,
-				what: "this run's grant covers no source of the project's routing table: it was launched by a release " +
-					"that predates the table, and this project holds no record of what that repository's runs go out " +
-					"on — relaunch the run with a current launcher, whose grant covers the table's sources",
-			}
+		// built it is a release behind the table. There is nothing to read for
+		// such a run — the old access record `creds/repoauth/<slug>` is neither
+		// written nor read any more (X4) — so it is refused with the fix rather
+		// than served by whatever a leftover node happened to hold.
+		return nil, true, &chainRefusal{
+			status: StatusUnavailable,
+			typ:    ErrorStateUnavailable,
+			what: "this run's grant covers no source of the project's routing table: it was launched by a release " +
+				"that predates the table, and this project holds no record of what that repository's runs go out " +
+				"on — relaunch the run with a current launcher, whose grant covers the table's sources",
 		}
-		// The bridged sources are read against NO grant, and that is the point:
-		// this branch is reached BECAUSE the grant covers nothing of the table's
-		// kinds (it is a release behind the table), so filtering the bridge's own
-		// answer by it would drop every source the bridge just named and refuse
-		// the call as having nothing usable. The bridge IS that release's reading
-		// of what the repository's runs go out on, which is what the grant would
-		// have been; nil still excludes the launcher's pool, which no bridged
-		// record holds (grantCovers).
-		return s.planSources(ctx, sources, model, id, canonical, shared, b, binding, nil)
 	}
 	entry, err := routing.Resolve(table, model)
 	if err != nil {

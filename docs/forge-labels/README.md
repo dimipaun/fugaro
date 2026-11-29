@@ -1,6 +1,6 @@
 # Forge labels
 
-**Status: plan only; nothing is implemented yet; the owner approved all tasks on 2026-11-15 (#2787 merged).** Owner: Dimi Paun. Date: 2026-11-15. Checked against `origin/main` at `f70f520cc`. The current state of every spec is on [docs/status.md](../status.md).
+**Status: implemented — T1-T9 and Check 640 are on `main`, and owner Check 640 passed on 2026-11-22; [docs/status.md](../status.md) counts nothing of the plan left.** The last task's evidence is [t9-already-landed.md](t9-already-landed.md). *The status as first written, kept:* **Status: plan only; nothing is implemented yet; the owner approved all tasks on 2026-11-15 (#2787 merged).** Owner: Dimi Paun. Date: 2026-11-15. Checked against `origin/main` at `f70f520cc`.
 
 The spec: the stateless orchestrator puts `fugaro:running`, `fugaro:failed` and `spec:<name>` labels on the pull requests of the runs it launches, through an optional label capability on the forge interface, so the pull request list shows which spec a pull request belongs to and whether a job is working on it.
 
@@ -13,4 +13,4 @@ The spec: the stateless orchestrator puts `fugaro:running`, `fugaro:failed` and 
 
 **Numbers taken:** D2430-D2449 (D2430-D2440 used), Checks 640-649 (640 used). The highest in use were D2429 and Check 632, both in open pull requests.
 
-**Waits on something external:** the daemon's identity to the credentials service (E10b, not built; O2) blocks T7's live path and Check 640; U1 (the GitHub App's permission) is the owner's to read; Check 640 is owner-run.
+**Waits on something external:** nothing. The daemon's identity to the credentials service landed on 2026-11-18 (E10b, O2) and `fugaro update` carries it; U1 and U3 were answered YES; owner Check 640 ran on 2026-11-22. *The line as first written, kept:* **Waits on something external:** the daemon's identity to the credentials service (E10b, not built; O2) blocks T7's live path and Check 640; U1 (the GitHub App's permission) is the owner's to read; Check 640 is owner-run.

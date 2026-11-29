@@ -690,34 +690,39 @@ describe('setupBudgetSupported', () => {
 // ---------------------------------------------------------------------------
 
 describe('orchestratorMapSupported', () => {
-  it('names no release, because no release carries `orchestrator map` yet', () => {
-    // **The same idiom as the console improvements' floors above, one release
-    // further on**: the command is on this tree -- registered from `ee/`
-    // (`ee/orchestrator/cli/map.go`, CG6) and in no tag -- so the constant is
-    // `null`, and what a `null` means to a reader is a refusal rather than a
-    // version this console guessed at. A release that ships the command sets
-    // this constant to its own version in a one-line pull request, and this
-    // case fails then, which is the point: the line that changes is the line a
-    // reviewer reads.
-    expect(ORCHESTRATOR_MAP_CLI_FLOOR).toBeNull()
+  it('names 0.29.0, the release that wires `orchestrator map` in', () => {
+    // The command's file has been in the tree since v0.28.0, but a command that
+    // is present and not registered is one no binary answers: the registration
+    // (`ee/register/orchestrator.go`) lands in 0.29.0, and that release -- not
+    // the one that first carried the file -- is the floor. The value is pinned
+    // as read and in the module's own text, so a release that moves it is a line
+    // a reviewer reads.
+    expect(ORCHESTRATOR_MAP_CLI_FLOOR).toBe('0.29.0')
     const source = readFileSync(join(__dirname, '..', '..', 'src', 'shared', 'version.ts'), 'utf8')
-    expect(source).toContain('export const ORCHESTRATOR_MAP_CLI_FLOOR: string | null = null')
+    expect(source).toContain("export const ORCHESTRATOR_MAP_CLI_FLOOR: string | null = '0.29.0'")
   })
 
-  it('refuses every version while the constant is unset, and is the patch comparison once one names itself', () => {
-    // The state this console is in: the constant is `null`, so the Coordinator
-    // tab spawns no map read and the source refuses a **named** scope -- F40's
-    // widening sits behind the same floor as the read, because the release that
-    // first reads a named orchestrator is the one that ships the command. Both
-    // are exercised through the constant here, which is what a screen and
-    // `createBoundSource` do.
-    for (const line of ['0.30.0', '0.31.0', '1.0.0', 'dev', '']) {
+  it('admits the floor and every line above it, and refuses every line below', () => {
+    // The spec's own pair: the CLI it reports (0.30.5) is admitted, and the two
+    // old lines it names (0.4.0 and 0.9.0) are refused. The comparison is
+    // `meetsCliFloor`'s -- below the floor is a refusal however close, the floor
+    // itself and everything above it are not, and a line that cannot be placed
+    // at all (a `dev` build, an empty line) is a refusal.
+    for (const line of ['0.30.5', '0.29.0', '1.0.0']) {
+      expect(orchestratorMapSupported(line), line).toBe(true)
+    }
+    for (const line of ['0.28.9', '0.9.0', '0.4.0', 'dev', '']) {
       expect(orchestratorMapSupported(line), line).toBe(false)
     }
-    // ...and the branch a release takes: the constant becomes the version whose
-    // command lands, and the comparison is `meetsCliFloor`'s -- below the floor
-    // is a refusal however close, the floor itself and everything above it are
-    // not, and a line that cannot be placed at all is a refusal.
+  })
+
+  it('is the patch comparison the other floors are, once a release names itself', () => {
+    // The floor is driven as an argument here so the parameter's own branch is
+    // exercised: a `null` floor refuses every version, and a named one is
+    // `meetsCliFloor`'s shape (`orchestratorMapSupported`'s note).
+    for (const line of ['0.30.0', '1.0.0', 'dev', '']) {
+      expect(orchestratorMapSupported(line, null), line).toBe(false)
+    }
     const floor = '0.32.0'
     for (const line of ['0.31.9', '0.32.0-rc.1', 'dev', '']) {
       expect(orchestratorMapSupported(line, floor), line).toBe(false)

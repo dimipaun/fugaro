@@ -77,13 +77,27 @@ type liveSet struct {
 // spends a probe on every run of the window, on --state running too, which is
 // the cost these two states exist to avoid (D2960).
 func liveRuns(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time) (liveSet, error) {
-	lf := backend.ListFilter{ActiveOnly: true}
+	// The listing looks no further back than the longest a run may be live
+	// (backend.ActiveSince, D3540): a run minted before that has ended, so the
+	// cost of the two live states follows the runs that can still be going and
+	// never the history the bucket retains. --since, when it is set, is the
+	// tighter of the two bounds -- a narrower window is what the caller asked
+	// for, and it is the one thing that may look back less far than the run
+	// lifetime. A failed timeout read warns and falls back to the run cap
+	// inside ActiveSince, never to an unbounded list.
+	warnf := lsWarnf(f.warn)
+	since := backend.ActiveSince(ctx, env.be, launchBackend(env.be), now, func(format string, args ...any) {
+		warnf(format+"\n", args...)
+	})
 	if !f.since.IsZero() {
 		// The hour of slack the scan's own execution listing keeps: a run ID is
 		// minted before its launch only by moments, but clocks differ, so a
 		// listing bounded by the runs' own window is bounded an hour earlier.
-		lf.Since = f.since.Add(-time.Hour)
+		if w := f.since.Add(-time.Hour); w.After(since) {
+			since = w
+		}
 	}
+	lf := backend.ListFilter{ActiveOnly: true, Since: since}
 	list, err := env.be.List(ctx, lf)
 	if err != nil {
 		return liveSet{}, remote(fmt.Errorf("listing executions: %w", err))

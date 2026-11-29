@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -9,9 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -80,9 +85,9 @@ func catalogCheckCatalog(names ...string) *config.Catalog {
 // the repository its source names, and an entry with no repository of its own
 // (an inline definition, a prebuilt image) to the project's first repository.
 //
-// The spec carries no count of builds (D1543): which builds one run submits is
-// the job's own (catalogRunBuildCap), and no installation has a figure to
-// render here any more.
+// The spec carries no count of builds: the run's own figure is gone (D1543) and
+// what bounds a night is the lease each build takes (D1550), so no installation
+// has one to render here any more.
 func catalogCheckSpecFor(t *testing.T, cat *config.Catalog) catalogCheckSpec {
 	t.Helper()
 	spec := catalogCheckSpec{
@@ -172,10 +177,11 @@ func newCatalogCheckJob(t *testing.T, spec catalogCheckSpec) *catalogCheckFixtur
 }
 
 // seed copies definition into the runs bucket as entry's Dockerfile and writes
-// the record a build of it would have written, built FROM baseDigest. It
+// the record a build of it would have written, built FROM the base at the
+// current epoch. A test that wants a stale entry passes another epoch. It
 // returns the copy's object generation and its sha256, which are what a
 // rebuild of it pins.
-func (f *catalogCheckFixture) seed(t *testing.T, entry, repo, definition, baseDigest string) (int64, string) {
+func (f *catalogCheckFixture) seed(t *testing.T, entry, repo, definition string, epoch int) (int64, string) {
 	t.Helper()
 	key, err := config.CatalogDockerfileKey(entry)
 	if err != nil {
@@ -187,14 +193,14 @@ func (f *catalogCheckFixture) seed(t *testing.T, entry, repo, definition, baseDi
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(data)
-	f.putRecord(t, entry, repo, gen, hex.EncodeToString(sum[:]), baseDigest)
+	f.putRecord(t, entry, repo, gen, hex.EncodeToString(sum[:]), epoch)
 	return gen, hex.EncodeToString(sum[:])
 }
 
-// putRecord writes the record a build of entry would have left, built FROM
-// baseDigest, without copying a definition: the state a build of a definition
-// the bucket no longer has leaves behind.
-func (f *catalogCheckFixture) putRecord(t *testing.T, entry, repo string, gen int64, sum, baseDigest string) {
+// putRecord writes the record a build of entry would have left, built FROM the
+// base at epoch, without copying a definition: the state a build of a
+// definition the bucket no longer has leaves behind.
+func (f *catalogCheckFixture) putRecord(t *testing.T, entry, repo string, gen int64, sum string, epoch int) {
 	t.Helper()
 	recKey, err := gcp.CatalogRecordKey(f.slugs[repo], entry)
 	if err != nil {
@@ -207,7 +213,8 @@ func (f *catalogCheckFixture) putRecord(t *testing.T, entry, repo string, gen in
 		// is a build of this same release, so the tests below are about the
 		// triggers they name and not about the template one.
 		TemplateSalt: gcp.TemplateSalt(Version),
-		BaseRef:      checkBase, BaseDigest: baseDigest, BuiltAt: time.Now().Add(-time.Hour).UTC(),
+		BaseRef:      checkBase, BaseDigest: checkBaseDigest, Epoch: epoch,
+		BuiltAt: time.Now().Add(-time.Hour).UTC(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -330,8 +337,8 @@ func catalogCheckSelftest(t *testing.T, repo, commit string) []byte {
 // (B6) and never the repository's build account the request's slug names.
 func TestCatalogCheckJobRebuildsTheChangedEntryAsTheBuildIdentity(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("tools", "runtime", "prebuilt")))
-	f.seed(t, "tools", "acme/app", catalogCheckAppDef, checkBaseDigest)
-	gen, sum := f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, "sha256:"+strings.Repeat("9", 64))
+	f.seed(t, "tools", "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch)
+	gen, sum := f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch-1)
 
 	lines, err := runCatalogCheck(t)
 	if err != nil {
@@ -413,10 +420,9 @@ func TestCatalogCheckRebuildClonesWhatTheCopyBakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The record's base is not the base the registry serves (checkBaseDigest), so
-	// the job decides a rebuild either way: the marker is the only difference
-	// between the two rows.
-	moved := "sha256:" + strings.Repeat("9", 64)
+	// The record was built from another epoch, so the job decides a rebuild
+	// either way: the marker is the only difference between the two rows.
+	moved := imagecheck.BaseEpoch - 1
 	for name, tc := range map[string]struct {
 		definition string
 		bakes      bool
@@ -449,7 +455,7 @@ func TestCatalogCheckRebuildClonesWhatTheCopyBakes(t *testing.T) {
 // submitted for that entry and the run reports it.
 func TestCatalogCheckJobBuildsNothingFromAnUnreadableRecord(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("tools", "runtime")))
-	f.seed(t, "tools", "acme/app", catalogCheckAppDef, checkBaseDigest)
+	f.seed(t, "tools", "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch)
 	// A record with no version: the shape ParseCatalogRecordState refuses.
 	key, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
 	if err != nil {
@@ -487,7 +493,7 @@ func TestCatalogCheckJobBuildsNothingFromAnUnreadableRecord(t *testing.T) {
 // disk as it is, for a human, rather than overwritten with this run's decision.
 func TestCatalogCheckJobLeavesAnUnreadableCheckStateAlone(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
-	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, "sha256:"+strings.Repeat("9", 64))
+	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch-1)
 	key := imagecheck.CatalogCheckKey(f.slugs["acme/other"], "runtime")
 	f.put(t, key, []byte(`{"version":1,"decision":"nonsense"`))
 
@@ -512,7 +518,7 @@ func TestCatalogCheckJobLeavesAnUnreadableCheckStateAlone(t *testing.T) {
 // entry — not a rebuild — and the message names the command that writes it.
 func TestCatalogCheckJobBuildsNothingWithoutACopiedDefinition(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
-	f.putRecord(t, "runtime", "acme/other", 0, strings.Repeat("a", 64), "sha256:"+strings.Repeat("9", 64))
+	f.putRecord(t, "runtime", "acme/other", 0, strings.Repeat("a", 64), imagecheck.BaseEpoch-1)
 
 	lines, err := runCatalogCheck(t)
 	if err == nil {
@@ -550,8 +556,8 @@ func TestCatalogCheckJobBuildsNothingWithoutAStagedContext(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCatalogCheckJob(t, catalogCheckSpecFor(t, cat))
-			gen, sum := f.seed(t, "tools", "acme/app", catalogCheckAppDef, checkBaseDigest)
-			f.putRecord(t, "tools", "acme/app", gen, sum, checkBaseDigest)
+			gen, sum := f.seed(t, "tools", "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch)
+			f.putRecord(t, "tools", "acme/app", gen, sum, imagecheck.BaseEpoch)
 			for _, obj := range []struct {
 				put  bool
 				key  func(string) (string, error)
@@ -591,7 +597,7 @@ func TestCatalogCheckJobBuildsNothingWithoutAStagedContext(t *testing.T) {
 // dry run cannot become the back-off the next real run reads.
 func TestCatalogCheckJobDryRunSubmitsAndRecordsNothing(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
-	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, "sha256:"+strings.Repeat("9", 64))
+	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch-1)
 
 	lines, err := runCatalogCheck(t, "--dry-run")
 	if err != nil {
@@ -614,7 +620,7 @@ func TestCatalogCheckJobDryRunSubmitsAndRecordsNothing(t *testing.T) {
 // that is built.
 func TestCatalogCheckJobForceRebuildsAnUnchangedEntry(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
-	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, checkBaseDigest)
+	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch)
 
 	if _, err := runCatalogCheck(t); err != nil {
 		t.Fatal(err)
@@ -636,25 +642,30 @@ func TestCatalogCheckJobForceRebuildsAnUnchangedEntry(t *testing.T) {
 }
 
 // TestCatalogCheckJobDecidesWithoutABaseDigest: a base image whose digest
-// cannot be read is not a rebuild and not a failure — the base trigger is
-// skipped for every entry, and the decision says so.
+// cannot be read is not a rebuild and not a failure. The base trigger reads the
+// epoch, not the digest (D3446), so the entry is decided as it would be with
+// one, the digest is left out of the decision's inputs, and the job says it
+// could not read it.
 func TestCatalogCheckJobDecidesWithoutABaseDigest(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
-	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, checkBaseDigest)
+	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch)
 	f.reg.DeleteManifest("proj-1234/fugaro-base/fugaro-base", "dev-abc")
 
-	lines, err := runCatalogCheck(t)
+	out, stderr, err := executeJob(t, "image", "check", "--job", "--catalog")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("the job failed over a base image whose digest could not be read: %v\n%s\n%s", err, out, stderr)
+	}
+	if !strings.Contains(stderr, "could not read the base image's digest") {
+		t.Errorf("the job does not say it could not read the base image's digest:\n%s", stderr)
 	}
 	if got := buildPosts(f.fb); got != 0 {
 		t.Fatalf("builds submitted = %d, want 0", got)
 	}
-	l := lineFor(t, lines, "runtime")
-	if l.Decision != imagecheck.Skip || !slices.Equal(l.Reasons, []string{imagecheck.ReasonBaseUnknown}) || l.Severity != "INFO" {
+	l := lineFor(t, catalogLines(t, out), "runtime")
+	if l.Decision != imagecheck.Skip || len(l.Reasons) != 0 || l.Severity != "INFO" {
 		t.Fatalf("runtime line = %+v", l)
 	}
-	if st := f.state(t, "runtime", "acme/other"); st == nil || st.Decision != imagecheck.Skip || !slices.Equal(st.Reasons, []string{imagecheck.ReasonBaseUnknown}) {
+	if st := f.state(t, "runtime", "acme/other"); st == nil || st.Decision != imagecheck.Skip || len(st.Reasons) != 0 {
 		t.Fatalf("runtime check.json = %+v", st)
 	}
 }
@@ -667,7 +678,7 @@ func TestCatalogCheckJobFailsEveryAssignedEntryWhenItsBaseIsMissing(t *testing.T
 	spec := catalogCheckSpecFor(t, catalogCheckCatalog("tools", "runtime"))
 	spec.BaseImages = map[string]string{"legacy": checkBase}
 	f := newCatalogCheckJob(t, spec)
-	old := "sha256:" + strings.Repeat("9", 64)
+	old := imagecheck.BaseEpoch - 1
 	f.seed(t, "tools", "acme/app", catalogCheckAppDef, old)
 	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, old)
 
@@ -726,49 +737,116 @@ func TestCatalogCheckJobLeavesAnEntryWithNoRecordToItsOwnBuild(t *testing.T) {
 	}
 }
 
-// TestCatalogCheckJobStopsAtTheRunBuildCap: one run submits at most the job's
-// own count of builds (catalogRunBuildCap), whatever the catalog says changed,
-// and an entry the cap stopped is recorded as a rebuild left for the next run
-// rather than dropped or failed. The count is the job's and no longer a
-// project's (D1543): every installation's marker recorded one build by default,
-// and the figure stayed here, where the run that submits the builds reads it.
+// TestNightlyRebuildsAllStale: one night rebuilds every stale entry the spec
+// assigns, four at a time (D3444). The run's own count of builds is gone
+// (D1543) — the entries are as many as the catalog has gone stale — and what
+// bounds the night is the lease each build takes (D1550), so a run that stopped
+// at a figure of its own would leave the rest of the catalog stale for another
+// night. The bound here is on how many go at once, not on how many go.
 //
-// Mutation (run, restore): render catalogRunBuildCap as 2 and the third entry's
-// rebuild is submitted here instead of being left for the next run.
-func TestCatalogCheckJobStopsAtTheRunBuildCap(t *testing.T) {
-	if catalogRunBuildCap != 1 {
-		t.Fatalf("the job's own count is %d, and this test is written for the one build a run submits: the count is the job's, so it is a change here and not in an installation", catalogRunBuildCap)
+// Mutations caught: submitting only the first entry (five of the six entries
+// stay stale with no build of their own), and submitting them one at a time
+// (the peak in flight drops to 1).
+func TestNightlyRebuildsAllStale(t *testing.T) {
+	if catalogBuildsAtOnce != 4 {
+		t.Fatalf("the job submits %d rebuilds at a time, and this test is written for the four D3444 names", catalogBuildsAtOnce)
 	}
-	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("tools", "extra", "runtime")))
-	old := "sha256:" + strings.Repeat("9", 64)
-	f.seed(t, "tools", "acme/app", catalogCheckAppDef, old)
-	f.seed(t, "extra", "acme/app", catalogCheckAppDef, old)
+	// Six entries, so more than one round of four: every one of them has gone
+	// stale, and every one of them is this run's to rebuild.
+	entries := []string{"tools", "extra", "images", "checks", "web"}
+	repos := map[string]string{"runtime": "acme/other"}
+	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog(append(entries, "runtime")...)))
+	proxy := newCountingBuildProxy(t, f.fb.URL)
+	checkEndpoints = gcp.Endpoints{CloudBuild: proxy.URL + "/", NoAuth: true}
+	old := imagecheck.BaseEpoch - 1
+	for _, e := range entries {
+		f.seed(t, e, "acme/app", catalogCheckAppDef, old)
+	}
+	// runtime is acme/other's one entry, and its definition is that
+	// repository's own.
 	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, old)
+	all := append(entries, "runtime")
 
 	lines, err := runCatalogCheck(t)
 	if err != nil {
+		t.Fatalf("the nightly run failed with every entry stale: %v", err)
+	}
+	if got := buildPosts(f.fb); got != len(all) {
+		t.Fatalf("builds submitted = %d, want %d: a night rebuilds the whole catalog however many entries are stale", got, len(all))
+	}
+	ids := map[string]bool{}
+	for _, e := range all {
+		repo := cmp.Or(repos[e], "acme/app")
+		l := lineFor(t, lines, e)
+		if l.Decision != imagecheck.Rebuild || l.Severity != "INFO" || !slices.Equal(l.Reasons, []string{imagecheck.ReasonBase}) {
+			t.Fatalf("%s line = %+v, want a rebuild this run submitted, for the base that moved", e, l)
+		}
+		if *l.BuildID == "" || ids[*l.BuildID] {
+			t.Fatalf("%s line = %+v, want a build of its own (ids so far %v)", e, l, ids)
+		}
+		ids[*l.BuildID] = true
+		// The entry's own check.json records the build it was rebuilt as, so the
+		// next run backs off from a build that is really going.
+		if st := f.state(t, e, repo); st == nil || st.Decision != imagecheck.Rebuild || st.BuildID != *l.BuildID || st.BuildInputs == nil {
+			t.Fatalf("%s check.json = %+v, want the build %s recorded", e, st, *l.BuildID)
+		}
+	}
+	if peak := proxy.peakInFlight(); peak <= 1 || peak > catalogBuildsAtOnce {
+		t.Errorf("%d rebuilds were in flight at once, want more than one and at most %d (D3444)", peak, catalogBuildsAtOnce)
+	}
+}
+
+// countingBuildProxy is the Cloud Build endpoint the fake is reached through,
+// counting the submissions in flight at once: the job's own bound is a fact
+// about how many go together, and a test that read the constant instead would
+// pass over a run that submitted them one at a time.
+type countingBuildProxy struct {
+	*httptest.Server
+	mu   sync.Mutex
+	open int
+	peak int
+}
+
+// hold is how long a submission is held before it reaches the fake: long
+// enough that the four a run submits together are in flight together even on a
+// slow machine, short enough to cost the test nothing.
+const countingBuildProxyHold = 50 * time.Millisecond
+
+func newCountingBuildProxy(t *testing.T, target string) *countingBuildProxy {
+	t.Helper()
+	u, err := url.Parse(target)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := buildPosts(f.fb); got != catalogRunBuildCap {
-		t.Fatalf("builds submitted = %d, want %d (the run's own cap)", got, catalogRunBuildCap)
-	}
-	if l := lineFor(t, lines, "tools"); l.Decision != imagecheck.Rebuild || *l.BuildID != "b0001" {
-		t.Fatalf("tools line = %+v", l)
-	}
-	for _, e := range []struct{ entry, repo string }{{"extra", "acme/app"}, {"runtime", "acme/other"}} {
-		l := lineFor(t, lines, e.entry)
-		if l.Decision != imagecheck.Rebuild || !slices.Equal(l.Reasons, []string{imagecheck.ReasonBase, imagecheck.ReasonBuildCap}) ||
-			l.Severity != "ERROR" || *l.BuildID != "" {
-			t.Fatalf("%s line = %+v", e.entry, l)
+	p := &countingBuildProxy{}
+	rp := httputil.NewSingleHostReverseProxy(u)
+	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			rp.ServeHTTP(w, r)
+			return
 		}
-		// The capped entry stays due, with no build of its own recorded: the
-		// next run reads it as a rebuild that never happened.
-		st := f.state(t, e.entry, e.repo)
-		if st == nil || st.Decision != imagecheck.Rebuild || st.BuildID != "" || st.BuildInputs != nil ||
-			!slices.Equal(st.Reasons, []string{imagecheck.ReasonBase, imagecheck.ReasonBuildCap}) {
-			t.Fatalf("%s check.json = %+v", e.entry, st)
+		p.mu.Lock()
+		p.open++
+		if p.open > p.peak {
+			p.peak = p.open
 		}
-	}
+		p.mu.Unlock()
+		defer func() {
+			p.mu.Lock()
+			p.open--
+			p.mu.Unlock()
+		}()
+		time.Sleep(countingBuildProxyHold)
+		rp.ServeHTTP(w, r)
+	}))
+	t.Cleanup(p.Close)
+	return p
+}
+
+func (p *countingBuildProxy) peakInFlight() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.peak
 }
 
 // TestCatalogCheckJobLeasesEachBuild: a build the nightly job submits is money
@@ -796,7 +874,7 @@ func TestCatalogCheckJobLeasesEachBuild(t *testing.T) {
 		t.Setenv(infra.RTDBURLEnv, db.URL)
 
 		f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("tools")))
-		f.seed(t, "tools", "acme/app", catalogCheckAppDef, "sha256:"+strings.Repeat("9", 64))
+		f.seed(t, "tools", "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch-1)
 		lines, err := runCatalogCheck(t)
 		if err != nil {
 			t.Fatal(err)
@@ -841,7 +919,7 @@ func TestCatalogCheckJobLeasesEachBuild(t *testing.T) {
 
 	t.Run("an installation with no budget backend builds uncounted", func(t *testing.T) {
 		f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("tools")))
-		f.seed(t, "tools", "acme/app", catalogCheckAppDef, "sha256:"+strings.Repeat("9", 64))
+		f.seed(t, "tools", "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch-1)
 		out, stderr, err := executeJob(t, "image", "check", "--job", "--catalog")
 		if err != nil {
 			t.Fatalf("the job failed on an installation with no budget backend: %v\n%s\n%s", err, out, stderr)
@@ -874,7 +952,7 @@ func TestCatalogCheckJobLeasesEachBuild(t *testing.T) {
 		t.Setenv(infra.RTDBURLEnv, db.URL)
 
 		f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("tools")))
-		f.seed(t, "tools", "acme/app", catalogCheckAppDef, "sha256:"+strings.Repeat("9", 64))
+		f.seed(t, "tools", "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch-1)
 		lines, err := runCatalogCheck(t)
 		if err == nil {
 			t.Fatal("the catalog check reported no failure for a build no cap has room for")
@@ -909,7 +987,7 @@ func TestCatalogCheckJobLeasesEachBuild(t *testing.T) {
 // these very inputs has not finished is a skip, not a second build.
 func TestCatalogCheckJobSkipsWhileItsLastRebuildRuns(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("tools")))
-	f.seed(t, "tools", "acme/app", catalogCheckAppDef, "sha256:"+strings.Repeat("9", 64))
+	f.seed(t, "tools", "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch-1)
 
 	if _, err := runCatalogCheck(t); err != nil {
 		t.Fatal(err)
@@ -947,7 +1025,7 @@ func TestCatalogCheckJobRefusesAnEntryAssignedToAnotherRepository(t *testing.T) 
 	// Everything the build the spec asks for would need is there, so only the
 	// guard stands between this run and a build of acme/other's Dockerfile
 	// submitted as acme/app's account.
-	f.seed(t, "runtime", "acme/app", catalogCheckOtherDef, "sha256:"+strings.Repeat("9", 64))
+	f.seed(t, "runtime", "acme/app", catalogCheckOtherDef, imagecheck.BaseEpoch-1)
 
 	lines, err := runCatalogCheck(t)
 	if got := buildPosts(f.fb); got != 0 {
@@ -977,7 +1055,7 @@ func TestCatalogCheckJobRefusesAnEntryAssignedTwice(t *testing.T) {
 	spec.Repositories = spec.Repositories[:1]
 	spec.Repositories[0].Entries = []string{"tools", "tools"}
 	f := newCatalogCheckJob(t, spec)
-	f.seed(t, "tools", spec.Repositories[0].Repo, catalogCheckOtherDef, "sha256:"+strings.Repeat("9", 64))
+	f.seed(t, "tools", spec.Repositories[0].Repo, catalogCheckOtherDef, imagecheck.BaseEpoch-1)
 
 	_, err := runCatalogCheck(t)
 	if got := buildPosts(f.fb); got != 0 {
@@ -1019,7 +1097,7 @@ func TestCatalogCheckReadsTheStagedContextHash(t *testing.T) {
 		{"tools", strings.Repeat("9", 64), staged},
 		{"extra", same, same},
 	} {
-		gen, sum := f.seed(t, tc.entry, "acme/app", catalogCheckAppDef, checkBaseDigest)
+		gen, sum := f.seed(t, tc.entry, "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch)
 		gens[tc.entry], sums[tc.entry] = gen, sum
 		recKey, err := gcp.CatalogRecordKey(f.slugs["acme/app"], tc.entry)
 		if err != nil {
@@ -1030,7 +1108,8 @@ func TestCatalogCheckReadsTheStagedContextHash(t *testing.T) {
 			ContextCommit: catalogCheckCommit, ContextSHA256: tc.recorded,
 			DefinitionGeneration: gen, DefinitionSHA256: sum,
 			TemplateSalt: gcp.TemplateSalt(Version),
-			BaseRef:      checkBase, BaseDigest: checkBaseDigest, BuiltAt: time.Now().Add(-time.Hour).UTC(),
+			BaseRef:      checkBase, BaseDigest: checkBaseDigest, Epoch: imagecheck.BaseEpoch,
+			BuiltAt: time.Now().Add(-time.Hour).UTC(),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1114,7 +1193,7 @@ func TestCatalogCheckReadsTheStagedContextHash(t *testing.T) {
 // catalog entry at all (F33, D1402's second half).
 func TestCatalogCheckRebuildsOnAChangedTemplate(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
-	gen, sum := f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, checkBaseDigest)
+	gen, sum := f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch)
 	recKey, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
 	if err != nil {
 		t.Fatal(err)
@@ -1125,7 +1204,8 @@ func TestCatalogCheckRebuildsOnAChangedTemplate(t *testing.T) {
 		// A build of the release behind: the same definition and base, a
 		// template this job has never run.
 		TemplateSalt: strings.Repeat("9", 64),
-		BaseRef:      checkBase, BaseDigest: checkBaseDigest, BuiltAt: time.Now().Add(-time.Hour).UTC(),
+		BaseRef:      checkBase, BaseDigest: checkBaseDigest, Epoch: imagecheck.BaseEpoch,
+		BuiltAt: time.Now().Add(-time.Hour).UTC(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1158,6 +1238,63 @@ func TestCatalogCheckRebuildsOnAChangedTemplate(t *testing.T) {
 	}
 	if want := gcp.TemplateSalt(Version); salt != want {
 		t.Fatalf("the rebuild states the template salt %q, want this job's own %q", salt, want)
+	}
+}
+
+// TestCatalogCheckRebuildsNothingWhenOnlyTheReleaseMoved: a Fugaro release
+// rebuilds no catalog entry (D3468). The record the release before left carries
+// its own template salt, which covers the version as well as the template, and
+// the job reads it by recomputing it from the release that record's own base
+// image names — here v0.30.5, in the shape a base reference has — so the entry
+// is left alone even though the base the installation runs and the release the
+// binary states both moved. A salt the recomputation does not reproduce is a
+// template that moved, and that does fire.
+func TestCatalogCheckRebuildsNothingWhenOnlyTheReleaseMoved(t *testing.T) {
+	const release = "0.30.5"
+	releaseBase := "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:v" + release + "@" + checkBaseDigest
+	movedTemplate := "0.30.4"
+	for name, tc := range map[string]struct {
+		salt     string
+		decision string
+		reasons  []string
+	}{
+		"the release before's own salt": {gcp.TemplateSaltV1(release), imagecheck.Skip, nil},
+		"a salt from another template":  {gcp.TemplateSaltV1(movedTemplate), imagecheck.Rebuild, []string{imagecheck.ReasonCatalogTemplate}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
+			gen, sum := f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch)
+			recKey, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(imagecheck.CatalogRecordState{
+				Version: imagecheck.CatalogRecordVersion, Entry: "runtime", SourceCommit: catalogCheckCommit,
+				DefinitionGeneration: gen, DefinitionSHA256: sum,
+				TemplateSalt: tc.salt,
+				BaseRef:      releaseBase, BaseDigest: checkBaseDigest, Epoch: imagecheck.BaseEpoch,
+				BuiltAt: time.Now().Add(-time.Hour).UTC(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.put(t, recKey, data)
+
+			lines, err := runCatalogCheck(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if l := lineFor(t, lines, "runtime"); l.Decision != tc.decision || !slices.Equal(l.Reasons, tc.reasons) {
+				t.Fatalf("runtime line = %+v, want %s %v", l, tc.decision, tc.reasons)
+			}
+			wantBuilds := 0
+			if tc.decision == imagecheck.Rebuild {
+				wantBuilds = 1
+			}
+			if got := buildPosts(f.fb); got != wantBuilds {
+				t.Fatalf("builds submitted = %d, want %d", got, wantBuilds)
+			}
+		})
 	}
 }
 
@@ -1197,7 +1334,7 @@ func TestCatalogCheckJobSmokesABakedDefinitionWhereTheImagePutIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The base has moved, which is what the schedule rebuilds for.
-	f.seed(t, "runtime", "acme/other", string(baked), "sha256:"+strings.Repeat("9", 64))
+	f.seed(t, "runtime", "acme/other", string(baked), imagecheck.BaseEpoch-1)
 
 	if _, err := runCatalogCheck(t); err != nil {
 		t.Fatal(err)
@@ -1266,7 +1403,7 @@ func TestCatalogCheckJobRefusesADefinitionBakedForAnotherRepository(t *testing.T
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newCatalogCheckJob(t, catalogCheckSpecFor(t, tc.cat))
-			f.seed(t, "runtime", "acme/other", string(baked), "sha256:"+strings.Repeat("9", 64))
+			f.seed(t, "runtime", "acme/other", string(baked), imagecheck.BaseEpoch-1)
 
 			lines, err := runCatalogCheck(t)
 			if err == nil || !strings.Contains(err.Error(), "runtime") {
@@ -1311,7 +1448,7 @@ func TestCatalogCheckJobRebuildsADefinitionComposedFromANonCanonicalOrigin(t *te
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.seed(t, "tools", "acme/app", string(baked), "sha256:"+strings.Repeat("9", 64))
+			f.seed(t, "tools", "acme/app", string(baked), imagecheck.BaseEpoch-1)
 
 			lines, err := runCatalogCheck(t)
 			if err != nil {
@@ -1349,7 +1486,7 @@ func TestCatalogCheckJobBuildsNothingForAnEntryThatMountsASecret(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
 	// A record whose base has moved: everything this job needs to submit a
 	// rebuild, except a definition it may build.
-	gen, sum := f.seed(t, "runtime", "acme/other", secretMountDef, "sha256:"+strings.Repeat("9", 64))
+	gen, sum := f.seed(t, "runtime", "acme/other", secretMountDef, imagecheck.BaseEpoch-1)
 
 	lines, err := runCatalogCheck(t)
 	if err == nil {
@@ -1394,7 +1531,7 @@ func TestCatalogCheckJobRebuildsAnEntryWhoseSecretMountIsOnlyACache(t *testing.T
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
 	f.seed(t, "runtime", "acme/other",
 		"FROM example.invalid/app\nRUN --mount=type=cache,id=fugaro-mise,target=/home/fugaro/.cache/mise --mount=type=bind,source=/a,target=/b true\n",
-		"sha256:"+strings.Repeat("9", 64))
+		imagecheck.BaseEpoch-1)
 
 	lines, err := runCatalogCheck(t)
 	if err != nil {

@@ -16,7 +16,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/digest"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -907,28 +906,24 @@ func TestProjectPolicyPublishRefusesAnEmptyBudgetMode(t *testing.T) {
 func TestPublishingTheOldWordIsRefused(t *testing.T) {
 	const svc = "credentials_service: { url: https://fugaro-credentials-abc.a.run.app }"
 	const plain = "  acme/app: { provider: github, workflows: [web] }\n"
-	// The switch's own two facts on the repository: the record `fugaro update`
-	// writes when it applies a root with the service on, and the repository's
-	// auth as the run will read it (the record the service narrows a call to).
+	// The switch's own fact on the repository: the record `fugaro update`
+	// writes when it applies a root with the service on.
 	const switched = "  acme/app: { provider: github, workflows: [web], credentials_service_ready: true }\n"
 	replaceRepo := func(s, entry string) string {
 		return strings.Replace(s, "  acme/app: { provider: github, workflows: [web] }\n", entry, 1)
 	}
 	for _, tc := range []struct {
 		name    string
-		auth    string
 		mode    string
 		svc     string
 		repo    string
 		refused bool
 	}{
-		{name: "the word, on a switched api-key repository", auth: config.AuthAPIKey, mode: "off", svc: svc, repo: switched, refused: true},
-		{name: "the word, on a switched oauth repository", auth: config.AuthOAuth, mode: "off", svc: svc, repo: switched, refused: true},
-		{name: "the word, on a repository whose root was applied without the service", auth: config.AuthAPIKey, mode: "off", svc: svc, repo: plain, refused: true},
-		{name: "the word, on a repository whose record says cascade", auth: config.AuthCascade, mode: "off", svc: svc, repo: switched, refused: true},
-		{name: "the word, on an installation with no credentials service", auth: config.AuthAPIKey, mode: "off", repo: switched, refused: true},
-		{name: "observe", auth: config.AuthAPIKey, mode: config.BudgetObserve, svc: svc, repo: switched},
-		{name: "enforce", auth: config.AuthAPIKey, mode: config.BudgetEnforce, svc: svc, repo: switched},
+		{name: "the word, on a switched repository", mode: "off", svc: svc, repo: switched, refused: true},
+		{name: "the word, on a repository whose root was applied without the service", mode: "off", svc: svc, repo: plain, refused: true},
+		{name: "the word, on an installation with no credentials service", mode: "off", repo: switched, refused: true},
+		{name: "observe", mode: config.BudgetObserve, svc: svc, repo: switched},
+		{name: "enforce", mode: config.BudgetEnforce, svc: svc, repo: switched},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProjectFixture(t, tc.svc+"\n")
@@ -936,7 +931,6 @@ func TestPublishingTheOldWordIsRefused(t *testing.T) {
 				s = replaceRepo(s, tc.repo)
 				return strings.Replace(s, "budget: { mode: enforce, per_run_usd: 5,", "budget: { mode: "+tc.mode+", per_run_usd: 5,", 1)
 			})
-			f.db.Set(creds.PathRepoAuth(mustSlug("github", "acme/app")), map[string]any{"version": creds.RepoAuthVersion, "auth": tc.auth})
 
 			_, _, err := execute(t, "project", "policy", "publish")
 			switch {

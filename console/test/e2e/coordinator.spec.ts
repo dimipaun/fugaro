@@ -57,7 +57,9 @@ import {
   COORDINATOR_EDGE_OVERLAP_CLASS,
   COORDINATOR_FLOOR_AND_WORD,
   COORDINATOR_FLOOR_CLASS,
-  COORDINATOR_FLOOR_VERSION,
+  COORDINATOR_FLOOR_FIX,
+  COORDINATOR_FLOOR_FIX_WORD,
+  COORDINATOR_FLOOR_NEEDED,
   COORDINATOR_FLOOR_VERSION_CLASS,
   COORDINATOR_FLOOR_WORD,
   COORDINATOR_FLOOR_WORD_CLASS,
@@ -544,9 +546,9 @@ test.describe('the Coordinator tab in the dashboard', () => {
       mounted: true,
       title: COORDINATOR_TITLE,
       source: COORDINATOR_SOURCE_LINE,
-      floor: `${COORDINATOR_FLOOR_WORD}${COORDINATOR_FLOOR_VERSION}${COORDINATOR_FLOOR_AND_WORD}${CLI_VERSION_BUILT_AGAINST}`,
+      floor: `${COORDINATOR_FLOOR_WORD}${COORDINATOR_FLOOR_NEEDED}${COORDINATOR_FLOOR_AND_WORD}${CLI_VERSION_BUILT_AGAINST}${COORDINATOR_FLOOR_FIX_WORD}${COORDINATOR_FLOOR_FIX}`,
       floorWord: COORDINATOR_FLOOR_WORD,
-      floorVersion: COORDINATOR_FLOOR_VERSION,
+      floorVersion: COORDINATOR_FLOOR_NEEDED,
       busyLabels: 0,
       slots: 0,
       skeletons: 0,
@@ -557,16 +559,19 @@ test.describe('the Coordinator tab in the dashboard', () => {
     })
     await expect(page.locator(`.${COORDINATOR_TITLE_CLASS}`)).toHaveText(COORDINATOR_TITLE)
     await expect(page.locator(`.${COORDINATOR_SOURCE_CLASS}`)).toHaveText(COORDINATOR_SOURCE_LINE)
-    // The sentence is four runs and two of its classes repeat: the console's own
-    // word, the release the read needs, the word joining the two, and the CLI in
-    // hand -- which is the version the handshake answered.
+    // The sentence is six runs and its two classes alternate: the console's own
+    // word, the release the read needs, the word joining the two, the CLI in
+    // hand -- which is the version the handshake answered -- the word naming the
+    // fix, and the command that carries it out.
     await expect(page.locator(`.${COORDINATOR_FLOOR_WORD_CLASS}`)).toHaveText([
       COORDINATOR_FLOOR_WORD,
       COORDINATOR_FLOOR_AND_WORD,
+      COORDINATOR_FLOOR_FIX_WORD,
     ])
     await expect(page.locator(`.${COORDINATOR_FLOOR_VERSION_CLASS}`)).toHaveText([
-      COORDINATOR_FLOOR_VERSION,
+      COORDINATOR_FLOOR_NEEDED,
       CLI_VERSION_BUILT_AGAINST,
+      COORDINATOR_FLOOR_FIX,
     ])
     // And it is a sentence rather than a refusal: no read was made, so there is
     // no operation cell on the tab at all.

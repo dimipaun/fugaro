@@ -478,8 +478,6 @@ func TestChainWireMirrorsCredsvc(t *testing.T) {
 		{"the job's header", gateway.HeaderRunJob},
 		{"the slip's header", gateway.HeaderSlip},
 		{"the claim secret's header", gateway.HeaderSlipClaim},
-		{"the auth mode's header", gateway.HeaderAuthMode},
-		{"the auth account's header", gateway.HeaderAuthAccount},
 		{"the tier's header", gateway.HeaderTier},
 		{"the credential's header", gateway.HeaderCredential},
 		{"the credential owner's header", gateway.HeaderCredentialOwner},

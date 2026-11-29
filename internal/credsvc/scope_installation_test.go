@@ -21,9 +21,8 @@ package credsvc
 // policy, kill switches and readers are objects of the test's own, wraps the
 // deployment's in tripwires that fail what is read of them, and asserts one
 // call reach the scope's readers and the deployment's none: the model path's
-// reads (ServeHTTP's stop switches, its policy and the selector's store; the
-// cascade's repository record — read through the scope's OWN RepoAuth reader,
-// which is C1's rule 2 — and its admission's policy) and the probe's marks.
+// reads (ServeHTTP's stop switches, its policy and the selector's store, and
+// the admission's policy) and the probe's marks.
 
 import (
 	"context"
@@ -151,13 +150,6 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	}
 	if sc.State() != s.server.cfg.State {
 		t.Error("the installation's scope does not answer the state the service was configured with")
-	}
-	// The repository's own auth record is the CALLER's reader and a reader of
-	// its own (C1's rule 2): an installation answers it with the store it has
-	// always held, and a workspace answers it from the MEMBER's database and
-	// never from the state the workspace owns.
-	if sc.RepoAuth() != RepoAuthReader(s.server.cfg.State) {
-		t.Error("the installation's scope does not answer the repository's auth record out of the deployment's own store")
 	}
 	if sc.Outcomes() != nil {
 		t.Error("the installation's scope answered an outcomes reader over a database this fixture's patcher cannot read as a Getter")
@@ -459,35 +451,23 @@ func TestAScopeThatCannotBeBuiltIsTheServicesOwnFailure(t *testing.T) {
 // which are tripwires that fail every read of them.
 //
 // It covers the model path's R1 reads: ServeHTTP's stop switches, its policy's
-// shared node and the store the selector is built over; and candidates' policy
-// (the admission) and the repository's recorded auth — which is read through
-// the scope's OWN RepoAuth reader and never through its state (C1's rule 2),
-// because a record read out of the wrong database is an ABSENT one, which
-// narrowToRepoAuth reads as "the cascade, unchanged" (D2070 (a)) and would
-// serve a member's run the whole of the workspace's pool.
+// shared node and the store the selector is built over, and candidates'
+// policy (the admission).
 func TestTheModelPathReadsTheScopesReadersAndNotTheDeployments(t *testing.T) {
 	// The deployment's own, as tripwires: the switches and the policy fail every
 	// read of them, so a path that reached one answers that read's refusal
-	// instead of serving the call — and the state counts the reads of the
-	// repository's record, which is the one read whose wrong answer is silent
-	// (a record that is not found there means the cascade unchanged).
+	// instead of serving the call.
 	deployKills := &fakeKills{err: errors.New("the deployment's stop switches were read")}
 	deployPolicy := &fakePolicy{
 		sharedErr: errors.New("the deployment's policy was read"),
 		admErr:    errors.New("the deployment's policy was read"),
 	}
-	deployState := newCountingStore()
+	deployState := newFakeStore()
 	s := newSvcWith(t, func(_ *svc, cfg *Config) {
 		cfg.Kills = deployKills
 		cfg.Policy = deployPolicy
 		cfg.State = deployState
 	})
-	// The record is keyed by the slug the cascade reads it with (candidates'
-	// id.Slug), and the deployment's copy says `vertex`: the one recorded auth
-	// this service serves no call by at all (narrowToRepoAuth), so a path that
-	// read it there would refuse this call.
-	deployState.setRepoAuth(s.slug, creds.RepoAuth{Version: creds.RepoAuthVersion, Auth: "vertex"})
-
 	// The scope's own, as a workspace's would be: objects of their own,
 	// working, and recording what the call reads of them.
 	scopedKills := &fakeKills{repos: map[string]bool{}}
@@ -497,14 +477,12 @@ func TestTheModelPathReadsTheScopesReadersAndNotTheDeployments(t *testing.T) {
 		admissions:  map[string]*projectpolicy.RepoPolicy{s.slug: decodeTestChild(t, testChildDoc("default", testAccount))},
 	}
 	scopedState := newFakeStore()
-	scopedState.setRepoAuth(s.slug, creds.RepoAuth{Version: creds.RepoAuthVersion, Auth: config.AuthCascade})
 	// Installed after NewServer, because the resolver it wraps is the server's.
 	s.server.resolver = resolverWithout{
-		inner:    installationResolver{s: s.server},
-		kills:    scopedKills,
-		policy:   scopedPolicy,
-		state:    scopedState,
-		repoAuth: scopedState,
+		inner:  installationResolver{s: s.server},
+		kills:  scopedKills,
+		policy: scopedPolicy,
+		state:  scopedState,
 	}
 
 	resp, body := s.call(t, callBody("ws1-scope-readers"))
@@ -533,9 +511,7 @@ func TestTheModelPathReadsTheScopesReadersAndNotTheDeployments(t *testing.T) {
 		t.Error("the call's placement in the scope's state names no credential")
 	}
 
-	// And the deployment's own were read nowhere — the repository's record
-	// included, whose read the state counts because a wrong store's answer to
-	// it is an absent record and not a failure.
+	// And the deployment's own were read nowhere.
 	if got := deployKills.readCount(); got != 0 {
 		t.Errorf("the deployment's stop switches were read %d times by a call the scope's own answered", got)
 	}
@@ -547,9 +523,6 @@ func TestTheModelPathReadsTheScopesReadersAndNotTheDeployments(t *testing.T) {
 	}
 	if placed, ok := deployState.placed(s.credsRun()); ok {
 		t.Errorf("the call wrote its placement on %q in the deployment's state, want the scope's", placed)
-	}
-	if got := deployState.repoAuthReads(); got != 0 {
-		t.Errorf("the deployment's state was read for the repository's auth record %d times, want none: the record is the scope's own reader and never its state (C1's rule 2)", got)
 	}
 }
 
@@ -700,17 +673,14 @@ func TestTheProbeReadsTheScopesStateAndNotTheDeployments(t *testing.T) {
 	}
 }
 
-// countingStore is a store of the test's own that counts the reads of its marks
-// and of its repository auth records: the two reads two stores can differ by
-// with no observable answer at all — a store with no due mark and a store
-// nobody asked both answer "nothing is due", and a store with no record and one
-// nobody asked both answer "the cascade, unchanged" (D2070 (a)) — so a test
-// that pins WHICH store a call read has to count them.
+// countingStore is a store of the test's own that counts the reads of its
+// marks: that read is one two stores can differ by with no observable answer at
+// all — a store with no due mark and a store nobody asked both answer "nothing
+// is due" — so a test that pins WHICH store a call read has to count it.
 type countingStore struct {
 	*fakeStore
-	mu        sync.Mutex
-	marksR    int
-	repoAuthR int
+	mu     sync.Mutex
+	marksR int
 }
 
 func newCountingStore() *countingStore { return &countingStore{fakeStore: newFakeStore()} }
@@ -727,20 +697,6 @@ func (c *countingStore) markReads() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.marksR
-}
-
-func (c *countingStore) RepoAuth(ctx context.Context, slug string) (creds.RepoAuth, bool, error) {
-	c.mu.Lock()
-	c.repoAuthR++
-	c.mu.Unlock()
-	return c.fakeStore.RepoAuth(ctx, slug)
-}
-
-// repoAuthReads is how many repository auth records it was asked for.
-func (c *countingStore) repoAuthReads() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.repoAuthR
 }
 
 // policySharedReads is how many times a policy of the test's own was asked for
@@ -799,15 +755,14 @@ func (unservedScope) Serves(string) bool { return false }
 func (unservedScope) Caller() Identity { return Identity{} }
 
 // resolverWithout is an installation's resolver answering its scope with one of
-// eight answers changed, and the two groups are the two things a scope can
+// seven answers changed, and the two groups are the two things a scope can
 // disagree with: the three the front door's own guards read (the path the scope
 // does not serve, the caller it does not report, the slip it does not accept),
-// each a deployment whose scope and whose front door disagree; and the five
-// readers R1's seam is about (the policy, the kill switches, the state, the
-// repository's own auth record — a reader OF ITS OWN and never a method of the
-// state, C1's rule 2 — and the offering, which is the POOL a call belongs to),
-// each answered from an object of the test's own where the test sets one, which
-// is what makes a reader that read the deployment instead of the scope fail.
+// each a deployment whose scope and whose front door disagree; and the four
+// readers R1's seam is about (the policy, the kill switches, the state and the
+// offering, which is the POOL a call belongs to), each answered from an object
+// of the test's own where the test sets one, which is what makes a reader that
+// read the deployment instead of the scope fail.
 type resolverWithout struct {
 	inner    ScopeResolver
 	path     string
@@ -816,7 +771,6 @@ type resolverWithout struct {
 	policy   PolicyReader
 	kills    KillReader
 	state    StateStore
-	repoAuth RepoAuthReader
 	offering OfferingReader
 }
 
@@ -826,7 +780,7 @@ func (r resolverWithout) Resolve(ctx context.Context, req *http.Request) (Scope,
 		return nil, err
 	}
 	return scopeWithout{Scope: sc, path: r.path, noCaller: r.noCaller, noSlip: r.noSlip,
-		policy: r.policy, kills: r.kills, state: r.state, repoAuth: r.repoAuth, offering: r.offering}, nil
+		policy: r.policy, kills: r.kills, state: r.state, offering: r.offering}, nil
 }
 
 type scopeWithout struct {
@@ -838,14 +792,13 @@ type scopeWithout struct {
 	// noSlip refuses the slip (R18): a workspace's scope, whose callers present
 	// none.
 	noSlip bool
-	// policy, kills, state, repoAuth and offering are the scope's readers where
-	// the test answers them from its own object, and nil where it does not: a nil
-	// one answers the scope this wraps, so a test names only the readers its
-	// claim is about.
+	// policy, kills, state and offering are the scope's readers where the test
+	// answers them from its own object, and nil where it does not: a nil one
+	// answers the scope this wraps, so a test names only the readers its claim
+	// is about.
 	policy   PolicyReader
 	kills    KillReader
 	state    StateStore
-	repoAuth RepoAuthReader
 	offering OfferingReader
 }
 
@@ -879,13 +832,6 @@ func (s scopeWithout) State() StateStore {
 		return s.Scope.State()
 	}
 	return s.state
-}
-
-func (s scopeWithout) RepoAuth() RepoAuthReader {
-	if s.repoAuth == nil {
-		return s.Scope.RepoAuth()
-	}
-	return s.repoAuth
 }
 
 func (s scopeWithout) Offering() OfferingReader {

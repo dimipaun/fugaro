@@ -1697,7 +1697,10 @@ and asks the operator for one of two answers: cancel, which is the default, or g
 | Region | Hook | What it holds |
 |---|---|---|
 | The task | `console-confirm-task` | the `pre` holding the task text as submitted, drawn in full and bounded, so a long task scrolls inside the box rather than being shortened or pushing the two answers off the window |
-| The field list | `console-confirm-fields` | the `dl` holding the `dt`/`dd` field rows, carrying the one rule that wraps a long value inside its `dd` rather than widening the window |
+| The field list | `console-confirm-fields` | the `dl` holding the `dt`/`dd` field rows: **a two-column grid** (`12rem minmax(0, 1fr)`, baseline-aligned), the label in the fixed column and right-aligned against what it names, and the one rule that wraps a long value inside its `dd` rather than widening the window |
+| A field's control | `console-confirm-field-text` / `console-confirm-field-number` / `console-confirm-field-select` | the one control of a field row, one hook per type the field engine draws (D3537): the stylesheet gives each its own width — a text field the column's room up to 48ch, a number 10ch, a select up to 32ch. A **secret** field is a text field with a text field's width and a `password` control the view never fills, and a **checkbox** carries no width hook at all |
+| A field's help line | `console-confirm-field-help` | the one sentence under a field saying what it is for, in the labels' quieter ink and drawn only where the field has one |
+| A field's error line | `console-confirm-field-error` | the validation sentence under **its own** field, in the refusal's ink, and the element the control's `aria-describedby` names (D3537). It is drawn empty while the field is valid, because the id an attribute points at has to exist either way |
 | The answers | `console-confirm-actions` | the row the view appends its two buttons to: the confirming one, and Cancel |
 
 **Its hooks are classes and not the picker's ids**, although its document is hand-written
@@ -1706,12 +1709,14 @@ stylesheet for id selectors and holds every one of them to the ids `installation
 declares, so a second document's ids in this file would read there as rules for a page that
 is not served. The four containers the view looks up (`confirm-status`, `confirm-fields`,
 `confirm-task`, `confirm-actions`) are the document's own declarations, and the ids and the
-three hooks above are the whole of what the window carries: **no `data-*` of its own, and no
+hooks above are the whole of what the window carries: **no `data-*` of its own, and no
 rule here keyed on a theme attribute**, since the window is one surface with one ground. The
 field rows are the view's `dt`/`dd` pairs and carry **no hook of their own**: the `dl` that
-holds them is `console-confirm-fields`, whose one rule wraps a long value inside its `dd`,
-and apart from that they carry only what `base.css`'s reset gives every `dt` and `dd`. A
-rule that wanted a hook on a row itself adds it here first.
+holds them is `console-confirm-fields`, whose grid rules place a label and its value, and
+apart from that a row carries only what `base.css`'s reset gives every `dt` and `dd`. **What
+does carry a hook is what a field holds** (D3537): the control, by its type, and the help and
+error lines under it — the rows that name those are this table's, and a field engine that
+wanted a sixth kind, or a line of its own, adds it here first.
 
 ---
 

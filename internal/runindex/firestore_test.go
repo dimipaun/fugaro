@@ -3,7 +3,9 @@ package runindex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,6 +140,18 @@ func ids(page Page) []string {
 		out = append(out, e.RunID)
 	}
 	return out
+}
+
+// planIndexCount is how many run queries the fake has answered: one per index
+// query the reader made, whatever the page behind it.
+func planIndexCount(f *indexFixture) int {
+	n := 0
+	for _, r := range f.fs.Requests() {
+		if strings.HasSuffix(r.Path, ":runQuery") {
+			n++
+		}
+	}
+	return n
 }
 
 // rowOf is one run's row of a page.
@@ -391,6 +405,9 @@ func TestFirestoreReaderPages(t *testing.T) {
 		for _, filter := range []Filter{
 			{PlanTask: "RI3", States: []runstore.Status{runstore.StatusSucceeded}},
 			{PlanTask: "RI3", PR: 12},
+			{PlanPrefix: "RI", PlanTask: "RI3"},
+			{PlanPrefix: "RI", Limit: 10},
+			{PlanPrefix: "RI", After: runMid},
 			{Active: true, States: []runstore.Status{runstore.StatusSucceeded}},
 			{Limit: -1},
 		} {
@@ -399,4 +416,71 @@ func TestFirestoreReaderPages(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestListByPlanPrefix reads a plan's runs with one query: every entry whose
+// plan task belongs to the plan, in the page's own order, and no other
+// repository's.
+func TestListByPlanPrefix(t *testing.T) {
+	f := newIndexFixture(t)
+	f.fs.BuildIndexes()
+	f.seed(Entry{RunID: runMid, Slug: pageSlug, UpdatedAt: indexAt(9, 0), Status: runstore.StatusSucceeded, PlanTask: "console-fixes/GW1a"})
+	f.seed(Entry{RunID: runTieLow, Slug: pageSlug, UpdatedAt: indexAt(10, 0), Status: runstore.StatusFailed, PlanTask: "console-fixes/GW1b"})
+	f.seed(Entry{RunID: runNewest, Slug: pageSlug, UpdatedAt: indexAt(11, 0), Status: runstore.StatusSucceeded, PlanTask: "other-plan/GW1a"})
+	f.seed(Entry{RunID: runOldest, Slug: otherSlug, UpdatedAt: indexAt(8, 0), Status: runstore.StatusCancelled, PlanTask: "console-fixes/GW1a"})
+
+	before := planIndexCount(f)
+	page := f.list(Filter{Slugs: []string{pageSlug}, PlanPrefix: "console-fixes"})
+	if got, want := ids(page), []string{runTieLow, runMid}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("one repository's plan = %v, want %v", got, want)
+	}
+	if n := planIndexCount(f) - before; n != 1 {
+		t.Fatalf("a plan's runs cost %d queries, want 1", n)
+	}
+	if got, want := ids(f.list(Filter{PlanPrefix: "console-fixes"})), []string{runTieLow, runMid, runOldest}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("every repository's plan = %v, want %v", got, want)
+	}
+}
+
+// TestPlanPrefixExcludesSiblingPlan: a plan whose id begins with another's
+// ("plan-ab" against "plan-a") is not that plan's, and the range never reaches
+// it -- its tasks are "plan-ab/<task>", above the range's upper bound.
+func TestPlanPrefixExcludesSiblingPlan(t *testing.T) {
+	f := newIndexFixture(t)
+	f.fs.BuildIndexes()
+	f.seed(Entry{RunID: runMid, Slug: pageSlug, UpdatedAt: indexAt(9, 0), Status: runstore.StatusSucceeded, PlanTask: "plan-a/X"})
+	f.seed(Entry{RunID: runTieLow, Slug: pageSlug, UpdatedAt: indexAt(10, 0), Status: runstore.StatusFailed, PlanTask: "plan-ab/X"})
+	if got, want := ids(f.list(Filter{PlanPrefix: "plan-a"})), []string{runMid}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("plan-a = %v, want %v", got, want)
+	}
+}
+
+// TestPlanPrefixExcludesNestedPlan: plan ids nest, so a plan's prefix also
+// covers a nested plan's tasks; the read keeps only the plan's own.
+func TestPlanPrefixExcludesNestedPlan(t *testing.T) {
+	f := newIndexFixture(t)
+	f.fs.BuildIndexes()
+	f.seed(Entry{RunID: runMid, Slug: pageSlug, UpdatedAt: indexAt(9, 0), Status: runstore.StatusSucceeded, PlanTask: "a/X"})
+	f.seed(Entry{RunID: runTieLow, Slug: pageSlug, UpdatedAt: indexAt(10, 0), Status: runstore.StatusFailed, PlanTask: "a/b/X"})
+	if got, want := ids(f.list(Filter{PlanPrefix: "a"})), []string{runMid}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("a = %v, want %v", got, want)
+	}
+	if got, want := ids(f.list(Filter{PlanPrefix: "a/b"})), []string{runTieLow}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("a/b = %v, want %v", got, want)
+	}
+}
+
+// TestPlanPrefixMissingIndexIsTyped: until the composite index is built the
+// database answers FAILED_PRECONDITION, and the reader hands the caller
+// ErrIndexMissing so it can fall back rather than fail (GW1b).
+func TestPlanPrefixMissingIndexIsTyped(t *testing.T) {
+	f := newIndexFixture(t)
+	f.seed(Entry{RunID: runMid, Slug: pageSlug, UpdatedAt: indexAt(9, 0), Status: runstore.StatusSucceeded, PlanTask: "console-fixes/GW1a"})
+	if _, err := f.read.List(context.Background(), Filter{Slugs: []string{pageSlug}, PlanPrefix: "console-fixes"}); !errors.Is(err, ErrIndexMissing) {
+		t.Fatalf("without the index = %v, want ErrIndexMissing", err)
+	}
+	f.fs.BuildIndexes()
+	if got, want := ids(f.list(Filter{Slugs: []string{pageSlug}, PlanPrefix: "console-fixes"})), []string{runMid}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("with the index = %v, want %v", got, want)
+	}
 }

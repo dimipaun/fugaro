@@ -83,6 +83,28 @@ func TestFakeRejectsIndexedQuery(t *testing.T) {
 
 const runQueryPath = "/v1/projects/p-1234/databases/(default)/documents:runQuery"
 
+// TestFakePlanPrefixNeedsTheIndex pins the missing-index simulation the run
+// index's per-plan read leans on (D3535): a query naming an equality beside a
+// range on another field is refused 400 FAILED_PRECONDITION until BuildIndexes
+// says the installation has its composite indexes, and served after.
+func TestFakePlanPrefixNeedsTheIndex(t *testing.T) {
+	f := NewFirestore(t)
+	f.Set("runIndex", "run-a", map[string]any{"slug": "s", "plan_task": "plan-a/X"})
+	f.Set("runIndex", "run-b", map[string]any{"slug": "s", "plan_task": "plan-b/X"})
+	q := `{"structuredQuery":{"from":[{"collectionId":"runIndex"}],"where":{"compositeFilter":{"op":"AND","filters":[
+	 {"fieldFilter":{"field":{"fieldPath":"slug"},"op":"EQUAL","value":{"stringValue":"s"}}},
+	 {"fieldFilter":{"field":{"fieldPath":"plan_task"},"op":"GREATER_THAN_OR_EQUAL","value":{"stringValue":"plan-a/"}}},
+	 {"fieldFilter":{"field":{"fieldPath":"plan_task"},"op":"LESS_THAN","value":{"stringValue":"plan-a0"}}}]}},
+	 "orderBy":[{"field":{"fieldPath":"plan_task"}}]}}`
+	if code, b, _ := rtdbDo(t, "POST", f.URL+runQueryPath, q, nil); code != 400 || !strings.Contains(b, "index") {
+		t.Fatalf("without the index = %d %s, want 400 naming the index", code, b)
+	}
+	f.BuildIndexes()
+	if ids := fakeQueryIDs(t, f, q); !reflect.DeepEqual(ids, []string{"run-a"}) {
+		t.Fatalf("with the index = %v, want the one plan-a run", ids)
+	}
+}
+
 // fakeQueryIDs posts a structured query and returns the document IDs the fake
 // answered, in order.
 func fakeQueryIDs(t *testing.T, f *Firestore, q string) []string {

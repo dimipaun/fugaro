@@ -91,6 +91,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/gitprov/providers/providers.go":  "FromEnv and Proxied's admission of a kind, and the refusal's text",
 	"internal/gitproxy/rules.go":               "the proxy's repository routes, whose canonical path is built from the kind",
 	"internal/imagesurvey/signals.go":          "NOT a forge kind: the bitbucket-pipelines.yml marker the survey looks for",
+	"internal/identitywire/runscope.go":        "the run-scope contract's two forge spellings (Forge, ForgeGitHub and ForgeBitbucket), which are the claim a run's identity carries and not a host table: the kinds a launcher may claim are config.Providers', and a third forge's kind reaches this file as one more constant and one more row here",
 	"internal/infra/catalogcheck.go":           "the catalog check's credential per provider",
 	"internal/infra/discover_github.go":        "the kind every repository the App answers with carries",
 	"internal/infra/projectjobs.go":            "githubProvider, bitbucketProvider and sharedJobProviders: the shared coding jobs only GitHub has, and the implicit review job each kind gets",

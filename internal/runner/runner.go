@@ -168,6 +168,15 @@ type Deps struct {
 	// that never upgraded, and nothing is checked for it.
 	UpgradedDir string
 	UpgradedSha string
+	// ClaudeDir and ClaudeSum, when set, are the read-only install of the
+	// release's Claude Code exec fetched before the run started
+	// (selfupgrade.EnsureClaude, D3466): the directory is already first on
+	// every stage's PATH (PathPrepend, built by exec), and before every stage
+	// the runner checks it still holds exactly that one binary — a tool
+	// planted beside it, or a file written over it, would be what the next
+	// stage runs (F33). Empty is a run that kept the image's own claude.
+	ClaudeDir string
+	ClaudeSum string
 }
 
 type run struct {
@@ -6166,10 +6175,16 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	// A run that upgraded itself re-checks the install before every stage:
 	// the binary it re-exec'd is read-only, but the job runs as one non-root
 	// user, which could plant a tool beside it for a later stage to find
-	// (F33).
-	if err := selfupgrade.Check(r.d.UpgradedDir, r.d.UpgradedSha); err != nil {
-		r.fail("stage " + name + ": " + err.Error())
-		return agent.Result{}, false, err
+	// (F33). The release's own Claude Code, which exec installed before the
+	// run started, is checked the same way.
+	for _, inst := range []struct{ dir, sum, name string }{
+		{r.d.UpgradedDir, r.d.UpgradedSha, selfupgrade.BinaryName},
+		{r.d.ClaudeDir, r.d.ClaudeSum, selfupgrade.ClaudeName},
+	} {
+		if err := selfupgrade.Check(inst.dir, inst.sum, inst.name); err != nil {
+			r.fail("stage " + name + ": " + err.Error())
+			return agent.Result{}, false, err
+		}
 	}
 	if r.budget.Exhausted() {
 		r.fail("time budget exhausted before stage " + name)
@@ -6269,7 +6284,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		// absolute path, so nothing else moves with the working directory.
 		req.Dir = opts.Dir
 	}
-	req.Model, req.MaxBudgetUSD = r.stageModel(name), r.stageBudget(opts)
+	req.Model, req.MaxBudgetUSD = r.stageModel(name), r.stageFlagUSD(name, opts)
 	if opts.YieldAsk != nil {
 		// The agent stops itself at its next quiet point when this closes
 		// (RM3, internal/agent/quiet.go); the bound is how long it may wait

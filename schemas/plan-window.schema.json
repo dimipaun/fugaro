@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/plan-window.schema.json",
+  "title": "Fugaro plan window",
+  "description": "The document `fugaro plan status --window --json` prints and a paged `--expand` read returns (docs/console-fixes-late-nov/contract-window.md, C-WINDOW; D3533, D3534, D3545). Per plan: the open tasks the graph draws, the edges between them, how many of the plan's tasks are closed (`done_count`, the one \"N done\" node of D3533) and one `more` per point an open chain was cut at, carrying how many nodes that cut hides. `next_page` is the token a paged expand hands back to read the page after the one it answered, and it is absent from a `--window` read, which is never paged. A node's `state` is one of `plan.State`'s own six words (A3): the four open ones on a window's own nodes, `done` or `cancelled` on an expanded done page, and a cancelled task counts in `done_count`. An edge's `from` is the task and its `to` is what it needs, the direction the CLI's wire edges already carry (§6.22), and both ends are ids of that plan's `nodes` — an edge to a node the window does not draw is not drawable and neither side writes one. The document is not closed: members are only ever added within a version, so additionalProperties is left true everywhere, because a consumer that refused a member this schema does not know would refuse a newer CLI's document (contract-window.md, \"The decoder\").",
+  "type": "object",
+  "required": ["plans", "warnings"],
+  "properties": {
+    "plans": {
+      "type": "array",
+      "description": "One entry per plan the read found, in the walk's own path order; `[]` when the checkout holds none. A `--window` read carries every plan, and an `--expand` read carries exactly one — the plan it was asked for — because the renderer already holds the rest.",
+      "items": {
+        "$ref": "#/$defs/plan"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "description": "The read's own lines: the sentences the plain read prints for an artifact it could not read, so a plan missing from `plans` is said rather than implied. `[]` for a read that could read everything.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "plan": {
+      "type": "object",
+      "required": ["plan", "nodes", "edges", "done_count", "more"],
+      "properties": {
+        "plan": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The plan's id as `plan.IDFromPath` gives it: one or more [a-z0-9][a-z0-9-]* segments joined by `/` (internal/plan/read.go). Plan ids nest, which is why the argv's plan and node are two words rather than one <plan>/<node>."
+        },
+        "nodes": {
+          "type": "array",
+          "description": "The tasks this read hands a renderer. A `--window` read lists every open task of the plan and the tasks its chains reach downstream up to three hops; an expand lists one page of the plan's closed or cut work. `[]` is a plan whose chains hold no open task (its closed work is `done_count`) or a page that is empty.",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "description": "The dependencies between the nodes this document carries, and no others: both ends of every edge are ids of `nodes` above.",
+          "items": {
+            "$ref": "#/$defs/edge"
+          }
+        },
+        "done_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many of the plan's tasks are closed — merged and cancelled, which A3 counts as done. It is the plan's own figure and is repeated unchanged on every page of an expand, so a page never moves the \"N done\" node."
+        },
+        "more": {
+          "type": "array",
+          "description": "One entry per cut point of the plan's open chains, and `[]` for a plan whose window cut nothing. It is the plan's own list and is repeated unchanged on every page of an expand, so paging never drops a \"+N more\" node.",
+          "items": {
+            "$ref": "#/$defs/cut"
+          }
+        },
+        "next_page": {
+          "type": ["string", "null"],
+          "pattern": "^[A-Za-z0-9_=]{1,256}$",
+          "description": "The token that reads the page after the one this document answered, or `null` when this answer is the last page. It is absent from a `--window` read, which is never paged, and a decoder reads absent and null alike — a page nobody continues. The token is opaque: no reader parses it, and it is passed back with the same `--expand` and `--node` words that answered with it. The `pattern` constrains a string; `null` is the last page."
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": ["id", "state", "title"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The task's id as the plan's artifact spells it, and the word `--node` takes to page the cut point behind it. The schema holds it to a non-empty string and not to the argv's grammar: an id is a plan's own name, and a window that vanished whole because one task id carried a character that grammar does not take would hide a graph to protect a control (contract-window.md, \"The decoder\")."
+        },
+        "state": {
+          "enum": ["running", "done", "cancelled", "blocked", "ready", "not-started"],
+          "description": "One of `plan.State`'s six words, in the CLI's own order (internal/plan/state.go): a window's own nodes carry the four open ones (running, blocked, ready, not-started — the mapping A3 fixes) and a page of the done node carries `done` or `cancelled`."
+        },
+        "title": {
+          "type": "string",
+          "description": "What a person reads on the node, as the plan's artifact writes it. It is text out of a repository, so a screen draws it through the sanitizer like every other title."
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": ["from", "to"],
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The task that needs `to`: the direction the CLI's own wire edges carry (§6.22, ee/graph/source_coordinator.go's NodeKey(edge.Task) → NodeKey(edge.Needs)). An id of the `nodes` of the same plan entry."
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The task `from` depends on. An id of the `nodes` of the same plan entry."
+        }
+      }
+    },
+    "cut": {
+      "type": "object",
+      "required": ["after", "count"],
+      "properties": {
+        "after": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The drawn node an open chain was cut after: the node a \"+N more\" node is drawn behind, and the word `--node` takes to page the rest. An id of the `nodes` of the same plan entry."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many nodes this cut hides — the open tasks that chain reaches past the third hop. Never 0: a cut that hides nothing is not a cut point, and a \"+0 more\" node is not one a renderer may draw."
+        }
+      }
+    }
+  }
+}

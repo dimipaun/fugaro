@@ -741,25 +741,7 @@ func (r *run) serviceUpstream() (gateway.Upstream, error) {
 		// should stop where the reason is known rather than there.
 		return gateway.Upstream{}, fmt.Errorf("starting the gateway: a run whose auth is %s has no Cloud Run job name to report", r.modelAuth())
 	}
-	up := gateway.Upstream{Kind: gateway.KindService, BaseURL: url, Service: r.serviceIdentities(url, job, sess.IDToken())}
-	if auth := r.modelAuth(); ServiceSwitchedAuth(auth) {
-		// What this run's own repository goes out on, declared so the service
-		// can hold the call to that repository's record (D2070 (a), B2.1). A
-		// cascade run declares nothing: the record the service narrows it to
-		// is its own repository's already, and "" is the contract's "no
-		// declaration" (credsvc.RequestFromHTTP).
-		up.AuthMode = auth
-		if auth == "oauth" {
-			// The account this run was launched on, spelled as a message
-			// spells one: the run's own selection, "" being the account a run
-			// that named none uses (config.DefaultClaudeAccount). It is what
-			// the service reads the repository's accounts against, so a run
-			// launched on an account that repository's record does not name is
-			// refused rather than served another's.
-			up.Account = selectedName(r.launchAccount())
-		}
-	}
-	return up, nil
+	return gateway.Upstream{Kind: gateway.KindService, BaseURL: url, Service: r.serviceIdentities(url, job, sess.IDToken())}, nil
 }
 
 // serviceIdentities is how every call this run makes to the credentials service
@@ -1783,8 +1765,8 @@ func levelModelPath(level policy.Level) string {
 }
 
 // checkProviderModels is the owner's data policy for provider models
-// (config.CheckProviderPolicy, config.CheckProviderAuth). The run's own
-// allowed_models layer is the file's here; the merged list is CheckAllowed's.
+// (config.CheckProviderPolicy). The run's own allowed_models layer is the
+// file's here; the merged list is CheckAllowed's.
 func (r *run) checkProviderModels() error {
 	var allowed []string
 	if b := r.cfg.Budget; b != nil {
@@ -1800,19 +1782,16 @@ func (r *run) checkProviderModels() error {
 			return fmt.Errorf("pricing the models: %w", err)
 		}
 	}
-	// The four checks below judge an Agent's pins, and a review level's own
+	// The three checks below judge an Agent's pins, and a review level's own
 	// model is a pin of its stage: checkModels runs each of them over the
 	// level models too, so a model a level 3 names passes the same data
-	// policy, the same auth rule, the same gateway rule and the same price
-	// rule the coder's does. Without it a provider whose allow_data_to does
-	// not name this repository could serve a level, and the repository's code
-	// would be sent there (L4.5).
+	// policy, the same gateway rule and the same price rule the coder's does.
+	// Without it a provider whose allow_data_to does not name this repository
+	// could serve a level, and the repository's code would be sent there
+	// (L4.5).
 	ps := r.checkModels(func(a config.Agent) []config.Problem {
 		return config.CheckProviderPolicy(a, allowed, r.spec.Repo, r.modelProviders(), prices)
 	})
-	ps = append(ps, r.checkModels(func(a config.Agent) []config.Problem {
-		return config.CheckProviderAuth(a, r.modelProviders())
-	})...)
 	if len(ps) > 0 {
 		return refusal("the models are not approved for this repository", ps)
 	}

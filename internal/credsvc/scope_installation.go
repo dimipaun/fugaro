@@ -259,17 +259,8 @@ func (sc installationScope) Policy() PolicyReader { return sc.s.cfg.Policy }
 func (sc installationScope) Kills() KillReader { return sc.s.cfg.Kills }
 
 // State is the installation's own cascade state, and the whole of it: the
-// configuration's store is a creds.Store, which StateStore (creds.CascadeState)
-// and RepoAuthReader both take, so the installation answers the split's two
-// readers with the one value it has always held.
+// configuration's store is a creds.Store, which is StateStore (creds.CascadeState).
 func (sc installationScope) State() StateStore { return sc.s.cfg.State }
-
-// RepoAuth answers the record one repository's own fugaro.yaml wrote out of the
-// installation's database, which is where its own `fugaro update` wrote every
-// record. It is the caller's reader and never the workspace's (C1's rule 2):
-// a workspace answers it from the MEMBER's database, because that is whose
-// update wrote it.
-func (sc installationScope) RepoAuth() RepoAuthReader { return sc.s.cfg.State }
 
 // Outcomes is the installation's write-once outcomes node, derived from the
 // database the service was configured with rather than from a field of its own:

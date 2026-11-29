@@ -136,10 +136,35 @@ type BuildResult struct {
 	Superseded bool `json:"superseded,omitempty"`
 }
 
-// TemplateSalt is the hex SHA-256 of the embedded cloudbuild.yaml and the
-// fugaro version: a build record carries it, so a change to either
-// shows as a changed build.
+// TemplateSaltV2Prefix marks the salt of TemplateSalt: a record that carries it
+// was written by a release that keeps the fugaro version out of the digest, so
+// the check compares it as it stands. A salt without it was written before
+// D3468 and is recomputed instead.
+const TemplateSaltV2Prefix = "v2:"
+
+// TemplateSalt is the digest of the embedded cloudbuild.yaml, prefixed v2: a
+// build records it and the check compares its own with the record's, so a
+// change to how the engine builds an image shows as a changed build.
+//
+// The fugaro version is deliberately not in it (D3468): every release carries
+// another version, so covering it made each release rebuild every image in the
+// catalog, which is the nightly's business (D3445). The version parameter is
+// kept — a caller states the binary it is — and ignored.
+//
+// The prefix tells this salt from the one a release before wrote, which covers
+// the version as well as the template and carries no prefix: a record with one
+// can only be read by recomputing it (TemplateSaltV1).
 func TemplateSalt(version string) string {
+	sum := sha256.Sum256(images.CloudBuild)
+	return TemplateSaltV2Prefix + hex.EncodeToString(sum[:])
+}
+
+// TemplateSaltV1 is the salt as every release before D3468 computed it: the
+// hex SHA-256 of the embedded cloudbuild.yaml and the fugaro version. A catalog
+// record written by one of those carries it, and the check recomputes it from
+// the release that record's own base image names to tell a template change from
+// the release that moved.
+func TemplateSaltV1(version string) string {
 	h := sha256.New()
 	h.Write(images.CloudBuild)
 	h.Write([]byte("\x00" + version))
@@ -174,6 +199,9 @@ var (
 	registryHostRE = regexp.MustCompile(`^([a-z]+-[a-z]+[0-9]+)-docker\.pkg\.dev/([a-z][a-z0-9-]{4,28}[a-z0-9])$`)
 	// sha256HexRE is a sha256 sum as 64 hex digits.
 	sha256HexRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// templateSaltRE is a build template's salt: TemplateSalt's v2: digest, or
+	// the unprefixed digest a release before D3468 wrote.
+	templateSaltRE = regexp.MustCompile(`^(?:v2:)?[0-9a-f]{64}$`)
 )
 
 // The credential step's provider secret, as the variable it reads, and the
