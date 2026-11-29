@@ -566,7 +566,7 @@ func TestUpdateDoesNotRetireBeforeThePrecondition(t *testing.T) {
 		e, out := stageEngine(t, "", nil)
 		lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: sharedRegion}
 		spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BitbucketProxied: true}
-		holds, err := e.r.rootRetireHolds(t.Context(), nil, lc, spec, nil)
+		holds, err := e.r.rootRetireHolds(t.Context(), nil, lc, spec, nil, true)
 		if err != nil {
 			t.Fatalf("the precondition's read failed: %v", err)
 		}

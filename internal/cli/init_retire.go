@@ -20,6 +20,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // This file is the retirement: the one flow in fugaro that deletes a cloud
@@ -639,10 +641,10 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 //     coding agent's session) prints one line and leaves the retirement to the
 //     next update, exactly as retireManaged refuses to retire for the same
 //     reason.
-func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions) error {
+func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions, act bool) error {
 	names, err := infra.RepoStateObjects(ctx, c, stateBucket, slug)
 	if err != nil {
-		if r.o.retire {
+		if act {
 			// --retire acts on the set, so it may not act on a set it could
 			// not read -- readRetirements' own rule for a state that would
 			// not open.
@@ -652,7 +654,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 		return nil
 	}
 	if len(names) == 0 {
-		if r.o.retire {
+		if act {
 			fmt.Fprintf(r.w, "Nothing to retire: %s has no Terraform state of its own in gs://%s, so it has no repository root to retire.\n", oneLineCLI(spec.Name), stateBucket)
 		}
 		r.retireLooked = true
@@ -713,7 +715,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 		// one that makes it.
 		return nil
 	}
-	holds, err := r.rootRetireHolds(ctx, c, lc, spec, rets)
+	holds, err := r.rootRetireHolds(ctx, c, lc, spec, rets, act)
 	if err != nil {
 		return err
 	}
@@ -803,11 +805,13 @@ func (r *initRun) forgetRetiredRoot(ctx context.Context, c *infra.Clients, t *tf
 //     (M6's mark is read from the published node and from nowhere else).
 //
 // The reads fail closed. A listing that could not be made, and a state that
-// names no job to ask about, hold the retirement and say so -- on a run without
-// --retire, which is the run that must go on to do the rest of the update. With
-// --retire the read's failure is the run's failure, the rule readRetirements
-// keeps for the same reason.
-func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.RepoSpec, rets []infra.Retirement) (bool, error) {
+// names no job to ask about, hold the retirement and say so -- on a run that
+// only offers the retirement, which is the run that must go on to do the rest
+// of the update. On a run that ACTS on the set -- --retire, and UO2's
+// whole-project walk, which acts on the project's own repositories rather than
+// on a flag -- the read's failure is the run's failure, the rule
+// readRetirements keeps for the same reason.
+func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.RepoSpec, rets []infra.Retirement, act bool) (bool, error) {
 	why := ""
 	// An image that resolved to nothing is one that does not resolve: the
 	// resolver answers ("", nil) for an installation whose config names no base
@@ -826,7 +830,7 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 	}
 	jobs, answered, warning := infra.InFlightJobs(ctx, c, spec, rets)
 	if !answered {
-		if r.o.retire {
+		if act {
 			return false, remote(errors.New(warning))
 		}
 		r.noteRootRetireHold(spec, "whether a run is executing on its jobs could not be read", "a later update retires it once that read answers")
@@ -1671,4 +1675,164 @@ func updateRecordRows(rets []infra.Retirement) []localcfg.UpdateRetirement {
 		})
 	}
 	return out
+}
+
+// servedRepo is one enrolled repository UO2's walk retires the root of: the
+// view it was read through and the provider its slug and spec are computed
+// with.
+type servedRepo struct {
+	view     repoView
+	provider string
+}
+
+// retireEnrolledRoots is UO2's whole-project walk (D3421): the update that
+// runs outside any checkout takes every enrolled repository off the
+// per-repository terrace the release behind it left -- the jobs and schedulers
+// deleted, the secret containers kept -- with no flag naming one of them and
+// no checkout of any of them.
+//
+// It is one pass over the repositories the project enrols (e.repos, the reader
+// every stage of this run reads), and per repository the same flow the door
+// runs for its own (retireSharedRoot): the state listing that says whether
+// there is a root of its own at all, the whole-root destroy behind the
+// retirement's own confirmations, the API delete of the jobs no apply can
+// finish, and the forget of an emptied state object. What the door reads out
+// of a checkout goes unread here and is composed from the default branch's own
+// fugaro.yaml instead (repoView.Cfg): a repository whose spec cannot be
+// composed that way is named in one line and left for the update that runs in
+// its checkout.
+//
+// Two facts decide whether a repository is retired here, and both are about it
+// having somewhere to run once its own root is gone:
+//
+//   - a shared-job profile admits it (infra.SharedRepo, read over the policy
+//     this update is about to publish: every default-named profile is held to
+//     the enrolment, admitEnrolledProfiles, which is how a repository enrolled
+//     after the profile was written is admitted). A repository no profile
+//     serves keeps its root, and one line names it and the profile to add
+//     (D3458).
+//   - its workflows can run on the project's shared job (infra.RepoSpec's
+//     Shared, M6): a repository whose workflows need its own image keeps its
+//     root until the shared job carries them.
+//
+// Everything else the flow already holds: a job with a run in flight, an image
+// that does not resolve and a Bitbucket proxy that is off each leave the
+// repository with one line and are retried by a later update (rootRetireHolds,
+// F38, D3450).
+func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error {
+	lc := e.lc
+	views, _ := e.repos(ctx)
+	if len(views) == 0 {
+		r.enrolmentNote = "the project lists no repository, so none of them has a root of its own to retire"
+		return nil
+	}
+	p, found, err := repoPolicyRead(ctx, lc)
+	if err != nil {
+		r.warn(fmt.Sprintf("no repository's own root is retired here: the project's policy could not be read (%v); the next update retires them once that read answers", err))
+		return nil
+	}
+	policy := enrolledPolicy(repoPolicyInput(lc, p, found, err))
+	var served []servedRepo
+	for _, v := range canonicalViews(views) {
+		if !v.Read() {
+			// A repository this run could not read is one it cannot compose a
+			// root of (R13): its own root keeps running it, and it is the line
+			// the reader's other stages print.
+			continue
+		}
+		provider := v.Provider
+		if provider == "" {
+			provider = repoProviderOf(lc, v.Repo)
+		}
+		if !infra.SharedRepo(policy, provider, v.Repo) {
+			r.noteUnservedRepo(policy, v.Repo, provider)
+			continue
+		}
+		served = append(served, servedRepo{view: v, provider: provider})
+	}
+	if len(served) == 0 {
+		r.enrolmentNote = fmt.Sprintf("none of the project's %d enrolled %s keeps a root of its own: every one of them is on the project's shared jobs", len(views), plural(len(views), "repository", "repositories"))
+		return nil
+	}
+	inst, err := installSpec(r.o, lc, r.withheld)
+	if err != nil {
+		return err
+	}
+	c, err := newInitClients(ctx, lc)
+	if err != nil {
+		return err
+	}
+	if err := r.resourceManager(ctx, c); err != nil {
+		return err
+	}
+	switch exists, err := infra.CheckStateBucket(ctx, c, lc.GCPProject, inst.StateBucket); {
+	case err != nil:
+		return initErr(err)
+	case !exists:
+		return noInstallationRefusal(inst.StateBucket)
+	}
+	outs, err := r.installationOutputs(ctx, lc, e.bin, inst.StateBucket)
+	if err != nil {
+		return err
+	}
+	retired, holds := 0, 0
+	var rets []infra.Retirement
+	for _, s := range served {
+		slug, err := task.Slug(s.provider, s.view.Repo)
+		if err != nil {
+			r.warn(fmt.Sprintf("%s's own root is not retired here: %v", oneLineCLI(s.view.Repo), err))
+			continue
+		}
+		rdir, err := infra.RepoWorkdir(os.Getenv, lc.GCPProject, slug)
+		if err != nil {
+			r.warn(fmt.Sprintf("%s's own root is not retired here: %v", oneLineCLI(s.view.Repo), err))
+			continue
+		}
+		wd, t, err := r.terraform(e.bin, rdir, "repo")
+		if err != nil {
+			return err
+		}
+		r.res.Workdir = wd.Dir
+		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: s.view.Repo, Cfg: s.view.Cfg, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
+		if err != nil {
+			r.warn(fmt.Sprintf("%s's own root is not retired here: its spec could not be composed from its default branch (%v); an update in its checkout retires it", oneLineCLI(s.view.Repo), err))
+			continue
+		}
+		if !spec.Shared {
+			r.warn(fmt.Sprintf("note: %s's own root is not retired here: its workflows need the repository's own image, which the project's shared job cannot run; a later update retires it", oneLineCLI(spec.Name)))
+			continue
+		}
+		r.retired, r.retireWholeRoot, r.retireSet = false, false, nil
+		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
+			return err
+		}
+		if r.retired {
+			retired++
+			rets = append(rets, r.retireSet...)
+			continue
+		}
+		holds++
+	}
+	if len(rets) > 0 {
+		r.res.Retire = rets
+	}
+	r.enrolmentNote = fmt.Sprintf("retired the own roots of %d of the project's %d enrolled %s", retired, len(views), plural(len(views), "repository", "repositories"))
+	if holds > 0 {
+		r.enrolmentNote = fmt.Sprintf("%s; %d left for a later update", r.enrolmentNote, holds)
+	}
+	return nil
+}
+
+// noteUnservedRepo is UO2's one line for a repository no shared-job profile
+// serves (D3458): the line names the repository and the profile setting --
+// the profile, with the resources and the image it carries -- the project has
+// yet to add for it. Its own root is not retired: nothing else runs its
+// workflows, and no per-repository job is made for it here either.
+func (r *initRun) noteUnservedRepo(policy *projectpolicy.Policy, repo, provider string) {
+	if provider == "" {
+		r.warn(fmt.Sprintf("note: %s runs on no shared profile: this machine's config records no provider for it, so add repos.%s.provider to the project's settings and update again", oneLineCLI(repo), repo))
+		return
+	}
+	name := projectpolicy.ProfileToAdd(policy.Profiles, provider)
+	r.warn(fmt.Sprintf("note: %s runs on no shared profile: add profiles.%s (its resources and image) to the project's settings and update again", oneLineCLI(repo), name))
 }

@@ -41,7 +41,20 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 			if err := e.environment(); err != nil {
 				return err
 			}
-			return e.r.repoEngine(ctx, ".", e.bin, true)
+			// UO2 (D3421): the project's default profiles are held to the
+			// enrolment before anything reads them, so that the repository
+			// this stage covers — the checkout's own, or every one the
+			// project enrols — is admitted whatever list the profile was
+			// written with.
+			e.r.admitEnrolledProfiles(e.lc)
+			s.resolve(ctx)
+			if s.tg != nil {
+				return e.r.repoEngine(ctx, ".", e.bin, true)
+			}
+			if !s.walks() {
+				return nil
+			}
+			return e.r.retireEnrolledRoots(ctx, e)
 		},
 		// A repository a deployed profile admits is enrolled with no
 		// repository-level Terraform (M7, D2312), and the engine records that
@@ -56,10 +69,22 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 	return s
 }
 
+// walks is whether this run is the one UO2's whole-project walk belongs to:
+// `fugaro update`, which is the command that owns a project whole, and never a
+// reading run. `fugaro setup` does not walk — it is a first run whose plan the
+// operator reads before anything exists, and every later run of the project is
+// an update — and the wizard's own note about enrolling a repository from a
+// checkout is the setup door's (asksEnrolNote), which is why the walk is asked
+// for here rather than by the door's name alone.
+func (s *repositoryStage) walks() bool {
+	o := s.e.r.o
+	return o.doorName() == updateDoor.name && !o.planOnly && !o.forget && !o.printVars
+}
+
 func (s *repositoryStage) resolve(ctx context.Context) {
 	if s.tg == nil && s.st == (initflow.Status{}) {
 		s.tg, s.st = resolveRepoTarget(ctx, s.e.lc.Name)
-		if s.tg == nil && s.e.r.o.githubAppID != "" && !s.warned {
+		if s.tg == nil && s.e.r.o.githubAppID != "" && !s.warned && !s.walks() {
 			s.warned = true
 			s.e.r.warn("--github-app-id is not used: the repository stage is " + string(s.st.State) + " (" + oneLineCLI(s.st.Detail) + ")")
 		}
@@ -84,7 +109,15 @@ func (s *repositoryStage) Missing() []string {
 func (s *repositoryStage) Check(ctx context.Context) (initflow.Status, error) {
 	s.resolve(ctx)
 	if s.tg == nil {
-		return s.st, nil
+		// UO2 (D3421): an update that is not in a checkout covers the whole
+		// project — every repository the project enrols, read at its own
+		// default branch, and each one's own root retired once a shared-job
+		// profile admits it. A run that does not walk (the wizard's, a
+		// reading one) reports the target's own refusal, unchanged.
+		if !s.walks() {
+			return s.st, nil
+		}
+		return initflow.Status{State: initflow.Todo, Detail: "covers every enrolled repository: each one's own root is retired once a shared-job profile admits it"}, nil
 	}
 	repo := pluginwire.Printable(s.tg.repo)
 	if s.notOnboarding {

@@ -5468,6 +5468,43 @@ func billableBuildLeft(embedded bool, door string) initflow.Left {
 	return promptLeft(initflow.Repository, "run the command below: it asks you nothing and builds the images (the first build is billable)", door, "--repo")
 }
 
+// admitEnrolledProfiles is UO2's admission (D3421) on the config this run
+// publishes: every repository the project enrols runs on the project's shared
+// jobs, so the project's default profile of each provider is held to the
+// enrolment and not to the list it was written with — the repositories this
+// config listed the day it was written (projectpolicy.DefaultProfileEnrolment
+// states the rule). The policy stage runs after this one, composes the node
+// from this config, and so publishes the widened profile.
+//
+// It writes nothing to a profile the operator named: only the default names,
+// which are the project's own fallback, are widened.
+func (r *initRun) admitEnrolledProfiles(lc *localcfg.Config) {
+	if lc == nil {
+		return
+	}
+	for name, pr := range lc.Profiles {
+		if len(pr.AllowRepos) > 0 && projectpolicy.IsDefaultProfileName(name, pr.Provider) {
+			pr.AllowRepos = nil
+			lc.Profiles[name] = pr
+		}
+	}
+}
+
+// enrolledPolicy is the published node as this update reads it: the same
+// widening on the node's side (admitEnrolledProfiles is the config's), so
+// that the mark a repository is enrolled by — infra.RepoSpec's Shared, M6 —
+// and the retirement that follows it are read against the enrolment this run
+// has, not against the profiles an earlier run wrote. The node itself is
+// republished by the policy stage, which is what a launch after this update
+// reads.
+func enrolledPolicy(p *projectpolicy.Policy) *projectpolicy.Policy {
+	if p == nil {
+		return nil
+	}
+	p.Profiles = projectpolicy.DefaultProfileEnrolment(p.Profiles)
+	return p
+}
+
 // repoEngine is update --repo's engine for the checkout at dir. The converge's
 // repository stage runs it too (embedded): then the result is the converge's
 // to print, and bin is the terraform its environment check already found.
@@ -5757,7 +5794,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// what this run applies and what --forget has to take away, and --forget
 	// reads no spec at all.
 	p, found, err := repoPolicyRead(ctx, lc)
-	in.Policy = repoPolicyInput(lc, p, found, err)
+	in.Policy = enrolledPolicy(repoPolicyInput(lc, p, found, err))
 	if o.forget {
 		if infra.SharedRepo(in.Policy, cfg.Git.Provider, repo) {
 			// M7, D2312 as amended: a repository a deployed profile admits has
@@ -5852,7 +5889,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
 			return err
 		}
-		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, rootOpts); err != nil {
+		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, rootOpts, r.o.retire); err != nil {
 			return err
 		}
 		if !embedded {

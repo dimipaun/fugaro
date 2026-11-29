@@ -35,6 +35,59 @@ func DefaultProfileNameFor(provider string, first bool) string {
 	return DefaultProfileName + "-" + provider
 }
 
+// IsDefaultProfileName reports whether name is a default profile name of
+// provider: DefaultProfileName, or DefaultProfileName-<provider> for the
+// provider it serves. A profile of another name is the operator's.
+func IsDefaultProfileName(name, provider string) bool {
+	return name == DefaultProfileName || (provider != "" && name == DefaultProfileName+"-"+provider)
+}
+
+// DefaultProfileEnrolment is the admission UO2 (D3421) writes: every
+// repository the project enrols runs on the project's shared jobs, so the
+// project's default profile of each provider admits the whole enrolment and
+// the profile's own allow_repos is cleared.
+//
+// A default profile's list is derived when it is written — the writer's is
+// cli.defaultProfile, filled from the repositories this machine's config
+// listed that day — and reading it as a gate keeps a repository enrolled
+// since on a per-repository job for ever, which is the state `fugaro update`
+// is not allowed to leave a project in. With the list cleared, Admits falls
+// back to the project's own allow_repos, which is the enrolment of record
+// (publishAllowRepos keeps it, and `fugaro project repos add` publishes it):
+// one list decides which repositories the project's shared jobs serve.
+//
+// It is deliberately not a change to Admits. Admits is the gate a run of a
+// shared job is held to (internal/runner's admissionCheck and internal/credsvc's
+// pairShared on the serving side), and a profile an operator wrote with a
+// narrower list — its own name, or a default it narrowed on purpose — must
+// keep refusing what it excludes; M6's mark reads the same verdict.
+func DefaultProfileEnrolment(profiles map[string]Profile) map[string]Profile {
+	if len(profiles) == 0 {
+		return profiles
+	}
+	out := make(map[string]Profile, len(profiles))
+	for name, pr := range profiles {
+		if len(pr.AllowRepos) > 0 && IsDefaultProfileName(name, pr.Provider) {
+			pr.AllowRepos = nil
+		}
+		out[name] = pr
+	}
+	return out
+}
+
+// ProfileToAdd is the default profile a project that serves nothing to a
+// repository's provider has yet to define: DefaultProfileName when the
+// project defines no default profile at all, and otherwise the provider's own
+// default name. It is the profile the one line UO2 prints for such a
+// repository names (D3458), computed here because the writer's naming rule is
+// this file's (DefaultProfileNameFor).
+func ProfileToAdd(profiles map[string]Profile, provider string) string {
+	if _, ok := profiles[DefaultProfileName]; !ok {
+		return DefaultProfileName
+	}
+	return DefaultProfileNameFor(provider, false)
+}
+
 // Profile is one project job's shape (design §4.1): the unit shared by every
 // repository admitted to it. Cloud Run cannot vary the image, the service
 // account, cpu, memory or the task timeout per execution, so a profile names
