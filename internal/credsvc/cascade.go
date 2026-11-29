@@ -120,7 +120,7 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 		// who the caller is (pairReview), and a call its credential can run is
 		// offered exactly that credential.
 		model, _ := callModel(body)
-		out, skipped, err := s.offeringsForReview(ctx, id, canonical, ra.Account, reviewOfferings(b), model)
+		out, skipped, err := s.offeringsForReview(ctx, id, canonical, reviewAccountName(shared, ra.Account), reviewOfferings(b), model)
 		if err != nil {
 			return nil, creds.StrategyFailover, "", nil, err
 		}
@@ -714,6 +714,28 @@ func (s *Server) admittedAccounts(ctx context.Context, id Identity, canonical st
 		}
 		if projectpolicy.AdmitRepo(acct.AllowRepos, canonical) {
 			out[name] = true
+		}
+	}
+	if id.JobClass == ClassReview {
+		// A profile's no-account review job is spelled config.DefaultClaudeAccount
+		// on the account axis, and the policy's default_claude_account names the
+		// account that job is served as (reviewAccountName). That name is the
+		// caller's account throughout — the pairing admits it by that one
+		// (pairReview), the call is offered it (candidatesFor) and its verdict is
+		// signed under it (verdict.go's sign) — so the admission is the resolved
+		// name's and never the spelling's own: the entry under the spelling is
+		// made the resolved account's answer, present where all three legs admit
+		// that account and gone where they do not. Left standing, the spelling's
+		// own entry would admit a caller by an accounts-block entry — its own
+		// allow_repos — that the account it is then served as never held.
+		if ra, ok := s.reviewAccount(id.JobAccount); ok {
+			if name := reviewAccountName(shared, ra.Account); name != ra.Account {
+				if out[name] {
+					out[ra.Account] = true
+				} else {
+					delete(out, ra.Account)
+				}
+			}
 		}
 	}
 	if id.JobClass != ClassShared {
