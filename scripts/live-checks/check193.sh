@@ -430,6 +430,13 @@ guard_one_repo() { # guard_one_repo REPO KNOB
   case "$repo" in
   */*/* | /* | */ | "") stop "$knob must be <workspace>/<repository> and it is '$repo'" ;;
   esac
+  # A value with no slash at all (`acme`) is not caught by the shapes above: a
+  # repository is always <workspace>/<repository>, and a workspace alone would be
+  # passed to `fugaro run --repo` as if it were one.
+  case "$repo" in
+  */*) ;;
+  *) stop "$knob must be <workspace>/<repository> and it is '$repo'" ;;
+  esac
   owner=${repo%%/*}
   case "$owner" in
   belong) stop "$repo names the owner's own workspace ($owner): this check runs against sandbox repositories of the fugaro-dev installation and nothing else, never belong" ;;
