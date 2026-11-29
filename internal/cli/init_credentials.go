@@ -529,9 +529,9 @@ func (r *initRun) credentialsBundleReady(ctx context.Context, lc *localcfg.Confi
 //     still mount the key it was told to stop using.
 //   - `oauth` goes out on EVERY account its runs may be launched on, which is
 //     infra.WorkflowAccounts' answer for this repository — the accounts its
-//     allow-list admits, which is exactly the list the record this same run
-//     writes names (repoAuthRecord). All of them and not the one its
-//     fugaro.yaml happens to name: a launch may name another allow-listed
+//     allow-list admits, which is exactly the list this same run's own
+//     readiness check reads (credentialsBundleServes). All of them and not the
+//     one its fugaro.yaml happens to name: a launch may name another allow-listed
 //     account with `--token` (D2070 (a), the account being per workflow and
 //     per run), and the service refuses a run that declares an account the
 //     bundle holds no credential under — with no fallback to the token the
@@ -720,8 +720,8 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 // made with, and a record judged on a working tree the runs never see is the
 // same disagreement one edit away. accounts is infra.WorkflowAccounts' answer
 // for this repository — the accounts its jobs go out on, which is the same
-// list the record this run goes on to write names (repoAuthRecord), so the
-// bundle has to hold every one of them and not the one the document happens to
+// list credentialsBundleServes reads, so the bundle has to hold every one of
+// them and not the one the document happens to
 // name: a launch may declare any of them (`--token`, D2070 (a)). mode is the
 // node's own budget mode as B1.8b reads it, and nothing here reads it: the
 // switch stopped taking a mode (AB15, D3009) — a repository whose runs have a
