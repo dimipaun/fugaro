@@ -327,8 +327,8 @@ func personHalfOf(sc Scope) (PersonScope, bool) {
 //     function's.
 //   - the repository's OWN Anthropic key, where the bundle holds one, at tier B
 //     (D3008). A repository with such an entry is served that key and not the
-//     project's — which narrowToRepoAuth is what enforces, because the two are
-//     both tier B and the paid tier is not what tells them apart.
+//     project's — which ownKeyBeforeTheProjects is what enforces, because the
+//     two are both tier B and the paid tier is not what tells them apart.
 //
 // An entry the bundle does not hold is not offered: ReadProviderKey is what
 // answers that, and a candidate the service would then fail to attach is worse
@@ -1293,7 +1293,7 @@ func noCandidatesMessage(tried []Tried) string {
 		// Nothing was dropped because nothing was there to drop, and the only
 		// way to an empty list without a drop is a bundle whose model
 		// credentials are empty: every other filter reports what it removed
-		// (candidates, the slip fence, narrowToRepoAuth).
+		// (candidates, the slip fence, the repository's own entries).
 		return noCandidatesHead + ": this installation's bundle holds no model credential at all"
 	}
 	return noCandidatesHead + "; considered and dropped: " + triedLine(tried)

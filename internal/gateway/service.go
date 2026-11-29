@@ -101,17 +101,6 @@ const (
 	// it is never logged and never written into an error, a halt's detail or a
 	// record, and the workspace keeps only its hash.
 	WorkspaceSlipClaimHeader = "X-Fugaro-Workspace-Slip-Claim"
-	// HeaderAuthMode is the auth the run's own repository goes out on, as the
-	// runner declares it (B2.2, credsvc.HeaderAuthMode). It is a statement
-	// and never evidence: the service decides from the record `fugaro update`
-	// wrote for that repository and reads this only to check the two agree
-	// (D2070 (a), R7), so a value the agent chose would be refused rather
-	// than served.
-	HeaderAuthMode = "X-Fugaro-Auth-Mode"
-	// HeaderAuthAccount names the Claude account an oauth run goes out on,
-	// spelled as config.ClaudeAccountNameRE spells one. It is read for one
-	// thing only, whether the repository's record names that account.
-	HeaderAuthAccount = "X-Fugaro-Auth-Account"
 )
 
 // The answer headers of the contract (credsvc.HeaderTier,
@@ -555,18 +544,12 @@ func (s *Server) serviceUpstream(ctx context.Context, rt route, in http.Header) 
 	// not have them arrive as if the service had answered with them. No
 	// header naming a model is ever SET here: the service reads the model a
 	// call is for from the request's body (chainwire.go).
-	for _, k := range []string{HeaderTier, HeaderCredential, HeaderCredentialOwner, HeaderSwitch, HeaderProbe, HeaderSlip, HeaderSlipClaim, WorkspaceSlipHeader, WorkspaceSlipClaimHeader, HeaderAuthMode, HeaderAuthAccount, HeaderProvider, HeaderStage, HeaderSource, HeaderFallback, HeaderModel} {
+	for _, k := range []string{HeaderTier, HeaderCredential, HeaderCredentialOwner, HeaderSwitch, HeaderProbe, HeaderSlip, HeaderSlipClaim, WorkspaceSlipHeader, WorkspaceSlipClaimHeader, HeaderProvider, HeaderStage, HeaderSource, HeaderFallback, HeaderModel} {
 		h.Del(k)
 	}
 	h.Set("Authorization", "Bearer "+id)
 	h.Set(HeaderRunIdentity, run)
 	h.Set(HeaderRunJob, sv.Job)
-	if mode := s.o.Upstream.AuthMode; mode != "" {
-		h.Set(HeaderAuthMode, mode)
-	}
-	if account := s.o.Upstream.Account; account != "" {
-		h.Set(HeaderAuthAccount, account)
-	}
 	if slip.id != "" {
 		h.Set(slip.header, slip.id)
 		h.Set(slip.claimHeader, slip.claim)
