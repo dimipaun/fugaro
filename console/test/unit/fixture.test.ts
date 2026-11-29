@@ -714,6 +714,23 @@ describe('the committed synthetic fixture', () => {
       // `decodeSnapshot` and to `buildLiveModel` directly.
       'paused-run.json',
       'paused-run.json.license',
+      // `plan-window.json` is the tenth invented document and the graph-window
+      // slice's own (task C-WINDOW, D3533, D3534, D3545): one
+      // `plan status --window --json` document, written from the shape its
+      // contract fixes (`docs/console-fixes-late-nov/contract-window.md`) rather
+      // than recorded, so the window's decoder has a document to run over before
+      // `--window` exists in any CLI. Its values are this repository's own plan
+      // -- the graph-window slice's open tasks, two cut points and a plan whose
+      // every task is closed -- spelled the way `plan.IDFromPath` spells an id.
+      // It is JSON and not `.ndjson`, so the sweep above never reads it, and
+      // `test/unit/planwindow.test.ts` is where it is decoded, where its ids are
+      // held to the argv grammar and where it is validated against
+      // `schemas/plan-window.schema.json` -- the same schema GW2b's Go test
+      // validates the real `--window` output against, so the stub and the CLI's
+      // output are held to one document. The fixture stays hand-written: no Go
+      // file writes into `console/` (I-WINDOW).
+      'plan-window.json',
+      'plan-window.json.license',
       // `released-console-status.ts` is not a document but the pinned reader the
       // same task's acceptance asks for: console-v0.125.0's own expression for
       // a finished row's `status`, checked in so `run-paused.test.ts` can ask

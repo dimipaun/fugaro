@@ -507,7 +507,9 @@ commit.
 
 Enabling a job is **a setting `fugaro update` writes**, not a `gcloud` command: the project layer
 gains a `jobs:` block, **`jobs.reports.paused`** and **`jobs.catalog_check.paused`**, each defaulting
-to `true`. `internal/infra` renders each into the installation, and the modules apply `paused` from
+to `true` (**amended by VS4 of [docs/ground-rules](../ground-rules/implementation-plan.md), D3444: the
+catalog check's defaults to `false`, so the nightly rebuild runs unless the layer stops it**).
+`internal/infra` renders each into the installation, and the modules apply `paused` from
 them. **Two reasons this is its own task:** a `gcloud scheduler jobs resume` is reverted by the next
 `fugaro update`, because the module always applies `paused` — and the 0.18.0 catalog check has the
 same gap today from the other side, `paused` being a Terraform variable with **no field in

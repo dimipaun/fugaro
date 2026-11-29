@@ -112,11 +112,35 @@ const (
 	KindLint Kind = "lint"
 )
 
+// Scope is how far back a test verify measures the change it runs, and is what
+// the engine tells the command through EnvScope (D3501).
+type Scope string
+
+const (
+	// ScopeSince is an in-between verify: the change since the last passing
+	// test record on a commit this HEAD still contains, which EnvBase names.
+	ScopeSince Scope = "since"
+	// ScopeRun is the run's final verify, before it decides its outcome: the
+	// whole change against the base branch, which is the selection a run that
+	// knows nothing of scopes has always made.
+	ScopeRun Scope = "run"
+)
+
+// EnvBase and EnvScope carry the selection to the repository's own test
+// command: the commit to measure the change from, and how far back that
+// measurement reaches. A command that reads neither behaves as it did before
+// they existed, and a build, a lint and a test rerun are handed neither.
+const (
+	EnvBase  = "FUGARO_VERIFY_BASE"
+	EnvScope = "FUGARO_VERIFY_SCOPE"
+)
+
 // Record is the result of one `fugaro verify` invocation.
 type Record struct {
 	N         int       `json:"n"`
 	Kind      Kind      `json:"kind"`
 	Rerun     bool      `json:"rerun,omitempty"`
+	Scope     Scope     `json:"scope,omitempty"`
 	HeadSHA   string    `json:"head_sha"`
 	CleanTree bool      `json:"clean_tree"`
 	ExitCode  int       `json:"exit_code"`
@@ -169,10 +193,14 @@ type Options struct {
 	StateDir string
 	Kind     Kind
 	Rerun    bool
-	Env      []string // nil means the current process environment
-	Stdout   io.Writer
-	Stderr   io.Writer
-	Now      func() time.Time
+	// Final is the run's last test verify: it measures the whole change
+	// against the base branch (ScopeRun) rather than the change since the
+	// last passing verify.
+	Final  bool
+	Env    []string // nil means the current process environment
+	Stdout io.Writer
+	Stderr io.Writer
+	Now    func() time.Time
 }
 
 // Run executes the configured command, parses fresh reports and records the result.
@@ -203,6 +231,28 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	clean, err := repo.IsClean(ctx)
 	if err != nil {
 		return Record{}, err
+	}
+	if o.Final {
+		switch {
+		case o.Kind != KindTest:
+			return Record{}, errors.New("--final only applies to test")
+		case o.Rerun:
+			return Record{}, errors.New("--final does not apply to --rerun-failed")
+		}
+	}
+	// What the command is told to measure (D3501). A build, a lint and a test
+	// rerun make no selection of their own: they are handed neither variable
+	// and record no scope, which leaves them exactly as they were.
+	scope := Scope("")
+	if o.Kind == KindTest && !o.Rerun {
+		base := ""
+		scope = ScopeSince
+		if o.Final {
+			scope = ScopeRun
+		} else if base, err = lastPassingHead(ctx, repo, o.StateDir, sha); err != nil {
+			return Record{}, err
+		}
+		env = envWithSelection(env, base, scope)
 	}
 
 	var command string
@@ -255,7 +305,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	}
 
 	rec := Record{
-		Kind: o.Kind, Rerun: o.Rerun, HeadSHA: sha, CleanTree: clean, ExitCode: code,
+		Kind: o.Kind, Rerun: o.Rerun, Scope: scope, HeadSHA: sha, CleanTree: clean, ExitCode: code,
 		TimedOut: timedOut, StartedAt: start.UTC(), DurationS: now().Sub(start).Seconds(),
 	}
 	if o.Kind == KindTest {
@@ -464,6 +514,48 @@ func Records(stateDir string) ([]Record, error) {
 		recs = append(recs, r)
 	}
 	return recs, nil
+}
+
+// lastPassingHead is the commit an in-between verify measures from: the head
+// of the newest passing test record on a commit head still contains, so a
+// record an amend or a rebase left off the branch is skipped rather than
+// measured from. No such record yields "", which the command reads the way it
+// reads an unset variable.
+func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head string) (string, error) {
+	recs, err := Records(stateDir)
+	if err != nil {
+		return "", err
+	}
+	for i := len(recs) - 1; i >= 0; i-- {
+		r := recs[i]
+		if r.Kind != KindTest || !r.Passed || r.HeadSHA == "" {
+			continue
+		}
+		on, err := repo.IsAncestor(ctx, r.HeadSHA, head)
+		if err != nil {
+			return "", err
+		}
+		if on {
+			return r.HeadSHA, nil
+		}
+	}
+	return "", nil
+}
+
+// envWithSelection is env with EnvBase and EnvScope set — base may be empty,
+// which says the command measures from the base branch. An entry the
+// environment already carries is replaced rather than left beside the new one:
+// a command must see the value this verify computed, never one an outer verify
+// left behind. Nothing is written through to env.
+func envWithSelection(env []string, base string, scope Scope) []string {
+	out := make([]string, 0, len(env)+2)
+	for _, e := range env {
+		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
+			continue
+		}
+		out = append(out, e)
+	}
+	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
 }
 
 func lastTest(stateDir string) (*Record, error) {

@@ -2,16 +2,16 @@
 //
 // A work item the daemon's issue ingest wrote carries the issue's id and a
 // SHA-256 of its body, and never the body itself (D2720, X1): that is what
-// keeps a flood of issues from filling a node, and it means the spec a person
-// approves is a title, a repository and a hash. A person approving such an
-// item would then be agreeing to a brief they never read — so the approval
-// reads the issue back through the person's own `gh`, read-only, prints its
-// title and body fenced as data with the body's hash, and refuses when that
-// hash is not the one the item pins: what would be approved is then not what
-// the issue says, and the item is re-synced before it can be (D2741).
+// keeps a flood of issues from filling a node, and it means the spec an
+// approval binds is a title, a repository and a hash. An approval of such an
+// item would then be agreeing to a brief nobody read — so the approval reads
+// the issue back through the caller's own `gh`, read-only, prints its title and
+// body fenced as data with the body's hash, and refuses when that hash is not
+// the one the item pins: what would be approved is then not what the issue
+// says, and the item is re-synced before it can be (D2741).
 //
 // The read is a read. `gh issue view` is the whole of what this file spawns,
-// nothing here writes to GitHub, and the person's own login is what answers:
+// nothing here writes to GitHub, and the caller's own login is what answers:
 // Fugaro holds no credential for this and passes none.
 //
 // The hash rule lives here, in one sentence, because a hash of text read from
@@ -49,7 +49,7 @@ import (
 var approveIssueGH = "gh"
 
 const (
-	// approveIssueTimeout bounds one read. It is the person's own command and
+	// approveIssueTimeout bounds one read. It is the caller's own command and
 	// they are waiting on it, so it is not given the three seconds the watch
 	// loop gives a row it draws: a slow link has room to answer, and a gh that
 	// has hung ends in a refusal rather than on a terminal that never returns.
@@ -119,15 +119,15 @@ func issueBodySHA256(body string) string {
 // approvedIssues prints every issue item this patch approves, in the order the
 // patch lists them, and answers "" when it approves none.
 //
-// It is asked once, after the fence on the person's ops has answered and before
-// the typed confirmation: a run with no terminal, a --json run and a coding
-// agent's session spawn nothing at all, and the text that lands here reaches
-// the person's screen before they type.
+// It is asked once, after Apply has built the state the patch leaves behind and
+// before the write: the text lands on the approver's screen — a session's
+// transcript included — and a body that no longer hashes to what the item pins
+// refuses the patch with nothing written.
 //
 // Every item the approval ops name is read, an item Apply would skip — a digest
-// the node has since moved past — included: the list is what the person is
-// shown and confirms, so the body of every item on it belongs on the screen,
-// and a refusal over one of them is answered by the same re-sync as the rest.
+// the node has since moved past — included: the list is what is being approved,
+// so the body of every item on it belongs on the screen, and a refusal over one
+// of them is answered by the same re-sync as the rest.
 func approvedIssues(ctx context.Context, after orchestrator.State, p orchestrator.Patch) (string, error) {
 	var b strings.Builder
 	seen := make(map[string]bool, len(p.Ops))
@@ -173,10 +173,9 @@ func approvalItemIDs(op orchestrator.Op) []string {
 	return nil
 }
 
-// issueApprovalBlock is one issue item as the confirmation shows it, or the
-// refusal that stands in its place. Nothing is written on any of these paths:
-// the confirmation is before the write, so a refusal here leaves the node as it
-// was.
+// issueApprovalBlock is one issue item as the approver reads it, or the refusal
+// that stands in its place. Nothing is written on any of these paths: the read
+// is before the write, so a refusal here leaves the node as it was.
 func issueApprovalBlock(ctx context.Context, w orchestrator.WorkItem) (string, error) {
 	repo, number, ok := parseExternalIssue(w.External)
 	if !ok {
@@ -275,7 +274,7 @@ func (b *issueReadBounded) hidden() int {
 	return b.dropped
 }
 
-// issueFenceText is one issue as the confirmation shows it: the posture line,
+// issueFenceText is one issue as the approver reads it: the posture line,
 // the issue's own title and body between the fence's delimiters, and the hash
 // of the body the item pins. The hash is inside the block and next to the body
 // it belongs to, so a person comparing what they read against what the item

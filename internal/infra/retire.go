@@ -796,91 +796,127 @@ func RetireAllowDelete(p *tf.Plan, rets []Retirement) []string {
 	return slices.Compact(out)
 }
 
-// ProxiedTokenAccessorAllowDelete is the guard's allow-list for p when the
-// flip's drop is this repository's (RepoSpec.DropsBitbucketToken, B1.13 part
-// two, D500): each delete in p of a job account's own accessor on a credential
-// the credentials service holds instead — the accessor half of the flip, one
-// per workflow this spec deploys that mounts the name.
+// accessorAllowDelete is the guard's allow-list for p when this repository
+// gives up, to the credentials service, secret accessors its jobs and its
+// build hold: every delete in p of one of this root's own accessors that this
+// spec no longer produces. It is one walk of the plan and a predicate, the
+// re-point rule's shape (RepointedGrantAllowDelete, repoint.go), rather than one
+// rule per credential family — so the next class of secret a release serves is
+// a clause of the predicate rather than a fifth allow-list, and the flip that
+// carries it is admitted by the rule rather than by an edit.
 //
-// It exists because that delete is fugaro's own decision and it must not cost
-// the user a flag or a second command (CLAUDE.md's HARD RULE). A managed
-// project's plain `fugaro update` converges the same address through its own
+// The four flips it reads, and the spec's own record of each:
+//
+//   - the proxied Bitbucket token (RepoSpec.DropsBitbucketToken, B1.13 part
+//     two, D500): the job's account accessor on a name the credentials service
+//     holds instead, found by mountsServiceHeldSecret — the Go statement of
+//     modules/workflow/sa.tf's own rule, read off the spec BEFORE Readiness so
+//     the mounts the drop removes are still in it;
+//   - the model credentials (RepoSpec.ModelSecretsServed == anthropic, B2.7,
+//     S2; D2072): the accessors the model drop took, read off the record it
+//     leaves (dropModelMounts keeps the name in SecretIDs with no mount;
+//     modelMountDropped below is that difference less the fetched class's own
+//     half) — the paid key of an `api-key` repository and the OAuth token of an
+//     `oauth` one, the default account's or the one this variant is for;
+//   - the fetched class (config.VaultFetchesClass(workflow), B3.8, S3): the
+//     accessors the vault drop recorded in WorkflowSpec.VaultSecretNames, the
+//     same answer modules/workflow/sa.tf's job_secret_names clause reads;
+//   - the build account's (RepoSpec.BuildMountsServed, B4.9, S4; D2076,
+//     D2077): its module.repo.google_secret_manager_secret_iam_member.build
+//     accessors, one per name RepoSpec.Secrets still declares.
+//
+// It exists because each of those deletes is fugaro's own decision and must not
+// cost the user a flag or a second command (CLAUDE.md's HARD RULE; the findings
+// B1.13's own review left open, issue #2166, and B2.7's, PR 3152). A managed
+// project's plain `fugaro update` converges the same addresses through its own
 // retirement (init's retireManaged, whose guard is RetireAllowDelete above). A
-// project that is not managed takes the ordinary plan, where the retirement
-// set is read and NAMED but nothing removes or deletes it for the user — it is
-// a report there — so the guard would refuse the plan's own delete of an
-// address the state holds and this spec no longer produces, and the run would
-// stop with `fugaro update --repo . --retire` (its two typed confirmations) or
+// project that is not managed takes the ordinary plan, where the retirement set
+// is read and NAMED but nothing removes or deletes it for the user — it is a
+// report there — so the guard would refuse the plan's own delete of an address
+// the state holds and this spec no longer produces, and the run would stop with
+// `fugaro update --repo . --retire` (its two typed confirmations) or
 // `--allow-delete <address>` as the only ways past. Neither may be a step a
-// plain `fugaro update --repo` owes for the flip, so the addresses the flip
-// itself takes away are admitted here instead.
+// plain `fugaro update --repo` owes for a flip, so the addresses the flips
+// themselves take away are admitted here instead.
 //
-// spec is the repository's own, BEFORE Readiness: the mounts the drop removes
-// are still in it, which is what lets mountsServiceHeldSecret state the
-// module's rule here rather than a second version of it. That rule is the
-// whole filter — a name config.ProxiedGitSecretNames lists, mounted by a
-// workflow this spec still deploys — so the accessor of a variant that has
-// left the configuration is not one of these and stops the run as it always
-// has (that retirement is what --retire is for), and nothing else a plan does
-// to any address is touched: the guard judges every other change as before.
-//
-// The plan is the state's own answer about what exists: Terraform plans a
-// destroy only for an instance the state holds, so an address p does not
-// delete is not named here whatever the spec says, and a run whose state read
-// failed still converges (it has no plan delete to admit).
-func ProxiedTokenAccessorAllowDelete(p *tf.Plan, spec RepoSpec) []string {
-	if p == nil || !spec.DropsBitbucketToken() {
+// Nothing else a plan does to any address is touched: the guard judges every
+// other change as before. A name this spec still produces is never admitted (a
+// variant the configuration has left, or a name the service does not hold or
+// fetch, stops the run as it always has — that retirement is what --retire is
+// for), no create is ever admitted, and the plan stays the state's own answer
+// about what exists: Terraform plans a destroy only for an instance the state
+// holds, so a run whose state read failed still converges.
+func accessorAllowDelete(p *tf.Plan, spec RepoSpec) []string {
+	if p == nil {
 		return nil
 	}
-	return jobAccessorAllowDelete(p, spec, func(ws WorkflowSpec, key string) bool {
-		return mountsServiceHeldSecret(ws, key, spec.BitbucketProxied, spec.ModelSecretsServed)
-	})
+	var out []string
+	for _, rc := range p.ResourceChanges {
+		if !slices.Contains(rc.Change.Actions, "delete") {
+			continue
+		}
+		if spec.admitsAccessorDelete(rc.Address) {
+			out = append(out, rc.Address)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
-// ModelAccessorAllowDelete is the guard's allow-list for p when this
-// repository's job gives up its account's accessor on the model credentials
-// the credentials service now serves it (B2.7, S2; D2072): one address per
-// Claude credential a workflow this spec deploys stopped mounting — the paid
-// key of an `api-key` repository, and the OAuth token of an `oauth` one, the
-// default account's or the one this variant is for.
-//
-// It is B1.13's rule for the S2 flip, and it exists for the same reason
-// (CLAUDE.md's HARD RULE; the finding B2.7's own review left open, PR 3152):
-// the plan that lands the flip deletes an accessor the state holds and
-// this tree's spec no longer produces — a managed project's own retirement
-// converges it (init's retireManaged, whose guard is RetireAllowDelete) and a
-// project that is not managed takes the ordinary plan, where the run would
-// stop with `--retire`'s two typed confirmations or `--allow-delete` as the
-// only ways past a delete fugaro itself decided. One plain
-// `fugaro update --repo` applies it instead.
-//
-// The filter is the drop's own effect, because — unlike the Bitbucket token,
-// whose drop is Readiness' and whose mount is therefore still in the spec the
-// guard is handed — the model drop runs while the spec is BUILT
-// (repoCtx.workflow, so that the tfvars and the module read one answer about
-// one job): by the time any guard sees this spec, the mounts it took are gone
-// from WorkflowSpec.SecretEnv. What is left to read is the record the drops
-// that keep the container make of themselves: dropModelMounts and
-// dropVaultMounts clear the mount and leave the name in
-// WorkflowSpec.SecretIDs (the container stays declared — it carries
-// prevent_destroy and it is still the service's, D2074), while Readiness' own
-// drops (dropMount: a job that reads nothing from the container any more) take
-// the name out of SecretIDs with its mount. So a name this root still declares
-// and this job no longer mounts is one of those two flips', and
-// VaultSecretNames is the fetched class's own list of its half (B3.8,
-// dropVaultMounts): what is left is exactly the model drop's. The arm's own
-// exclusions fall out of the same difference rather than being stated again —
-// a mixed stage account's token and a provider's key are still mounted, so
-// they are not in it (B0, docs/mixed-credentials/spec.md §11; R6, D1634) —
-// and RepoSpec.ModelSecretsServed is the gate, so the repository the switch
-// holds off admits nothing here and neither does the cascade, whose job mounts
-// no model credential at all (D2072, G17). Nothing else a plan does to any
-// address is touched: the guard judges every other change as before.
-func ModelAccessorAllowDelete(p *tf.Plan, spec RepoSpec) []string {
-	if p == nil || spec.ModelSecretsServed != config.ModelSecretServedAnthropic {
-		return nil
+// admitsAccessorDelete is whether addr is a secret accessor of this repository
+// root that spec no longer produces, under one of the four flips above. The
+// address is parsed once, here, for both shapes — a workflow job's accessor and
+// the build's — so the two cannot drift about what they are reading.
+func (spec RepoSpec) admitsAccessorDelete(addr string) bool {
+	segs := addressSegments(addr)
+	if len(segs) < 4 || segs[0] != "module" || segs[1] != "repo" {
+		return false
 	}
-	return jobAccessorAllowDelete(p, spec, modelMountDropped)
+	typ, name, key := resourceOf(segs)
+	if typ != "google_secret_manager_secret_iam_member" {
+		return false
+	}
+	switch name {
+	case "job":
+		variant, ok := workflowVariantOf(segs)
+		if !ok {
+			return false
+		}
+		ws, deployed := spec.Workflows[variant]
+		return deployed && spec.dropsJobAccessor(ws, key)
+	case "build":
+		// The build's own accessor is module.repo.<type>.build[key] and nothing
+		// deeper: a four-segment address, unlike the job's own below a workflow
+		// module. spec.Secrets is what says the name is still this repository's
+		// (the mounts SecretMounts produced before the flips took them off the
+		// spec), so the accessor of a secret the configuration has left behind
+		// is not admitted and stops the run as it always has.
+		if len(segs) != 4 || !spec.BuildMountsServed() {
+			return false
+		}
+		_, declared := spec.Secrets[key]
+		return declared
+	}
+	return false
+}
+
+// dropsJobAccessor is whether one of the three JOB flips takes this workflow's
+// account accessor on key away: the proxied token's, the model drop's, or the
+// fetched class's. Their gates and filters are their own predicates rather than
+// being restated, and what that leaves out is left out for the same reason a
+// plan's own deletes are judged as before: a name the service does not hold or
+// fetch, or one this job still mounts, is admitted by none of the three, so a
+// delete of it is the operator's own change (D2071, D2072, G17).
+func (spec RepoSpec) dropsJobAccessor(ws WorkflowSpec, key string) bool {
+	if spec.DropsBitbucketToken() &&
+		mountsServiceHeldSecret(ws, key, spec.BitbucketProxied, spec.ModelSecretsServed) {
+		return true
+	}
+	if spec.ModelSecretsServed == config.ModelSecretServedAnthropic && modelMountDropped(ws, key) {
+		return true
+	}
+	return config.VaultFetchesClass(config.VaultSecretClassWorkflow) &&
+		slices.Contains(ws.VaultSecretNames, key)
 }
 
 // modelMountDropped reports whether name is one the model drop took off ws:
@@ -909,134 +945,6 @@ func modelMountDropped(ws WorkflowSpec, name string) bool {
 		}
 	}
 	return true
-}
-
-// VaultAccessorAllowDelete is the guard's allow-list for p when this
-// repository's job gives up its account's accessor on the workflow secrets the
-// credentials service FETCHES for it (B3.8, S3; RepoSpec.Workflows' own
-// VaultSecretNames, which is the same answer modules/workflow/sa.tf's
-// job_secret_names clause reads): one address per workflow this spec deploys
-// that fetches the name.
-//
-// It is B1.13's rule for a second class of secret, and it exists for the same
-// reason (CLAUDE.md's HARD RULE, the review finding ProxiedTokenAccessorAllowDelete
-// above carries): the plan that lands the flip deletes an accessor the state
-// holds and this tree's spec no longer produces, a managed project's own
-// retirement converges it (init's retireManaged, whose guard is
-// RetireAllowDelete), and a project that is not managed takes the ordinary plan
-// — where the run would stop with `--retire`'s two typed confirmations or
-// `--allow-delete` as the only ways past a delete fugaro itself decided. One
-// plain `fugaro update --repo` applies it instead.
-//
-// The filter is the drop's own list, read off the spec: config's class list is
-// the switch (config.VaultFetchesClass, the same answer dropVaultMounts reads
-// before it takes a mount away), and ws.VaultSecretNames is what that drop
-// recorded for this workflow — so a name the service does not fetch for it (a
-// provider key the run's route forwards rather than attaches, the App key while
-// service_held_secret_names is empty, a secret D2313 leaves storeless here) is
-// not admitted, and the accessor of a variant that has left the configuration
-// stops the run as it always has. Nothing else a plan does to any address is
-// touched, and the service's own grant on the container is not this list's
-// business: the fetched class is the one flip that keeps it (D2074, B3.8's
-// sa.tf), so this flip's own plan carries no delete of it.
-func VaultAccessorAllowDelete(p *tf.Plan, spec RepoSpec) []string {
-	if p == nil || !config.VaultFetchesClass(config.VaultSecretClassWorkflow) {
-		return nil
-	}
-	return jobAccessorAllowDelete(p, spec, func(ws WorkflowSpec, key string) bool {
-		return slices.Contains(ws.VaultSecretNames, key)
-	})
-}
-
-// BuildAccessorAllowDelete is the guard's allow-list for p when this
-// repository's BUILD account gives up its accessor on the secrets a served
-// build no longer mounts (B4.9, S4; D2076, D2077): one address per secret the
-// build's own list named before the drop — the provider credential and the
-// workflows' own build secrets (RepoSpec.BuildSecrets, and
-// WorkflowSpec.BuildSecrets before it emptied).
-//
-// It is B1.13's rule and B3.8's for a third class of principal, and it exists
-// for the same reason (CLAUDE.md's HARD RULE, the review finding
-// ProxiedTokenAccessorAllowDelete above carries): the plan that lands the flip
-// deletes accessors the state holds and this tree's spec no longer produces — a
-// managed project's own retirement converges them (init's retireManaged, whose
-// guard is RetireAllowDelete) and a project that is not managed takes the
-// ordinary plan, where the run would stop with `--retire`'s two typed
-// confirmations or `--allow-delete` as the only ways past a delete fugaro
-// itself decided. One plain `fugaro update --repo` applies it instead.
-//
-// The filter is the drop's own gate and the repository's own declarations,
-// because a served spec records no build list at all: RepoSpec.BuildMountsServed
-// is the same answer modules/repo/build.tf's local.build_mounts_served computes
-// (the class "build" of config.BuildServedSecretClasses, on a repository whose
-// build carries the credentials service's address — IS6), and under it the
-// module declares no accessor of this resource, so every delete of one the plan
-// carries is the flip's. spec.Secrets
-// is what says the name is still this repository's: it holds every logical name
-// the root still declares (the mounts SecretMounts produced before the flips
-// took them off the spec), so the accessor of a secret the configuration has
-// left behind is not admitted and stops the run as it always has — that
-// retirement is what --retire is for. Nothing else a plan does to any address
-// is touched, and the check job's own mount is not this list's business: it is
-// no IAM member (modules/repo/check.tf's secret_key_ref), so the flip's plan
-// carries no delete under any guard for it.
-func BuildAccessorAllowDelete(p *tf.Plan, spec RepoSpec) []string {
-	if p == nil || !spec.BuildMountsServed() {
-		return nil
-	}
-	var out []string
-	for _, rc := range p.ResourceChanges {
-		if !slices.Contains(rc.Change.Actions, "delete") {
-			continue
-		}
-		segs := addressSegments(rc.Address)
-		if len(segs) != 4 || segs[0] != "module" || segs[1] != "repo" {
-			continue
-		}
-		typ, name, key := resourceOf(segs)
-		if typ != "google_secret_manager_secret_iam_member" || name != "build" {
-			continue
-		}
-		if _, declared := spec.Secrets[key]; !declared {
-			continue
-		}
-		out = append(out, rc.Address)
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
-
-// jobAccessorAllowDelete is the walk both flips' allow-lists share: every
-// delete in p of a job account's own accessor in one of this repository root's
-// workflows, admitted when admits says this spec does not produce it. The
-// address shape is parsed once, here, so the two cannot drift about what they
-// are reading, and each flip's own rule stays in its own function above.
-func jobAccessorAllowDelete(p *tf.Plan, spec RepoSpec, admits func(WorkflowSpec, string) bool) []string {
-	var out []string
-	for _, rc := range p.ResourceChanges {
-		if !slices.Contains(rc.Change.Actions, "delete") {
-			continue
-		}
-		segs := addressSegments(rc.Address)
-		if len(segs) < 4 || segs[0] != "module" || segs[1] != "repo" {
-			continue
-		}
-		typ, name, key := resourceOf(segs)
-		if typ != "google_secret_manager_secret_iam_member" || name != "job" {
-			continue
-		}
-		variant, ok := workflowVariantOf(segs)
-		if !ok {
-			continue
-		}
-		ws, deployed := spec.Workflows[variant]
-		if !deployed || !admits(ws, key) {
-			continue
-		}
-		out = append(out, rc.Address)
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
 }
 
 // StateRmFunc is (*tf.TF).StateRm: the one terraform call a retirement's

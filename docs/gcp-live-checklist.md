@@ -24937,7 +24937,7 @@ bash scripts/live-checks/check-760-runs-ls-speed.sh --installation <installation
 
 ## Check 790: the upgrade that gives an installation its budget database, watched across a run already in flight (an installation at the previous release, never `belong`; run by you; NOT RUN)
 
-**NOT RUN.** Written by task **AB14** of
+**RUN 2026-11-29: PASSED**, exit 0, every row (premise, unpriced, mode-off, restore). Written by task **AB14** of
 [always-a-budget/implementation-plan.md](always-a-budget/implementation-plan.md), its "### AB14: the live
 checks, as scripts" and its "Checks 790 and 791"; the three questions it answers are **U1**, **U2** and
 **U4** of [always-a-budget/reconciliation.md](always-a-budget/reconciliation.md) §7, and the behaviour it reads
@@ -25124,9 +25124,9 @@ names the directory to remove by hand). The **two runs are left to end on their 
 their pull requests and branches are the runs' own: the check closes, edits and deletes none of them. Nothing
 else was created. **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
-## Check 791: the two refusals the release adds in every mode, read on subjects the check builds itself (never `belong`; run by you; NOT RUN)
+## Check 791: the two refusals the release adds in every mode, read on subjects the check builds itself (never `belong`; run by you; RUN 2026-11-29: PASSED)
 
-**NOT RUN.** Written by task **AB14** of
+**RUN 2026-11-29: PASSED**, exit 0, every row (premise, unpriced, mode-off, restore). Written by task **AB14** of
 [always-a-budget/implementation-plan.md](always-a-budget/implementation-plan.md), its "### AB14: the live
 checks, as scripts" and its "Checks 790 and 791"; the two statements it reads back are **D3020** (a model with
 no price is refused **in every mode**, with the `model_prices` entry named as the fix) and **D3022** (a
@@ -28144,11 +28144,13 @@ bash scripts/check-870-run-index-timings.sh <fugaro-project>
 `CHECK870_CHECKOUT` (default `.`) and runs it there, once per task of the plans under `docs/` it finds. It calls it
 with `--no-merges`: the plan's own reading is `plan status --json --all`, and `--no-merges` leaves out only the `gh`
 lookups, which cost the network rather than the index and would put a figure this check is not about into the reading
-(`CHECK870_MERGES=yes` takes it the plan's literal way). `CHECK870_FUGARO` names the binary when it is not `fugaro`.
-It needs `bash`, `mktemp`, `python3`, `perl` and a `fugaro` on `PATH`. It refuses to start in a coding agent's session
-and in a traced shell, and **never `belong`**: a project whose name, and a config whose own members, carry it are
-refused by name before a single call. Every call runs with stdin closed, and nothing is written outside its own
-scratch directory.
+(`CHECK870_MERGES=yes` takes it the plan's literal way). `CHECK870_FUGARO` names the binary when it is not `fugaro`,
+and the project is the argument, or the exported `FUGARO_PROJECT` (the register's Preconditions) when no argument is
+given — `--project` takes the Fugaro project, never the GCP project's id, and with neither the check refuses and names
+that export. It needs `bash`, `mktemp`, `python3`, `perl` and a `fugaro` on `PATH`. It refuses to start in a coding
+agent's session and in a traced shell, and **never `belong`**: a project whose name, or a checkout whose path, carries
+it is refused by name before a single call, and the check reads no config of its own. Every call runs with stdin
+closed, and nothing is written outside its own scratch directory.
 
 **Reading the result.** Progress goes to stderr; ONE block on stdout, headed `CHECK 870 RESULT`, is what you copy
 back. Its rows are `key state detail`, and its last line is the verdict and the exit status:
@@ -28364,9 +28366,9 @@ config. **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 **Paste back:** every `FACT` line above — the startup reading and how it was read, the empty Crashlytics after the crash and the relaunch, and the deletion of the unsent. Until this check runs, T3.1's fail-closed switch is built and **unverified live**: the hermetic tests pin the reader's four answers, and this check is the reading that a real build before pairing sends nothing **once a task wires the entry** (the prerequisite above). **No agent runs any step of it** — every step is yours.
 
 
-## Check 940: the repository-to-image map keyed by provider, on a live installation (an installation you name, never `belong`; run by you; NOT RUN)
+## Check 940: the repository-to-image map keyed by provider, on a live installation (an installation you name, never `belong`; run by you; RUN 2026-11-29: PASSED)
 
-**NOT RUN.** Written by task **K1** of
+**RUN 2026-11-29: PASSED**, exit 0, every row (node, survey, both jobs, restore). Written by task **K1** of
 [docs/image-map-by-provider/implementation-plan.md](image-map-by-provider/implementation-plan.md), whose
 **Check 940** is that plan's owner-run half. Nothing offline settles it: whether the published node really
 carries `repo_images` and no `image_map`, whether `fugaro image survey --json` really prints version 2, and
