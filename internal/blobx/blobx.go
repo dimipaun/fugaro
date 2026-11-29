@@ -29,8 +29,8 @@ import (
 	_ "gocloud.dev/blob/fileblob" // file:// buckets
 	"gocloud.dev/blob/gcsblob"    // gs:// buckets, and OpenOnToken's client
 	_ "gocloud.dev/blob/memblob"  // mem:// buckets
-	"golang.org/x/oauth2"
 	"gocloud.dev/gcerrors"
+	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 )
