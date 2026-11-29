@@ -69,6 +69,10 @@ type anywhereRig struct {
 func newAnywhereRig(t *testing.T, node map[string]any) *anywhereRig {
 	t.Helper()
 	r := newConvergeRigRaw(t, node, refreshYAML)
+	// The reader is production's, and the whole binary's default is the
+	// checkout stand-in the converge's tests were written against (main_test.go):
+	// this fixture is the one that reads for real, so it says so.
+	stubEnrolledRepos(t, readEnrolledRepos)
 	mint := startReadMintStandInTLS(t)
 	setReviewReadIdentity(t)
 	forge := startEnrolledForgePaths(t, map[string]map[string]string{
