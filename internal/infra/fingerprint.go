@@ -14,10 +14,10 @@ import (
 )
 
 // FingerprintMaxAge is how long a stored fingerprint may skip a root's plan
-// before the root is planned anyway: a change made by hand in the cloud is
-// not visible in any input this program renders, so a fingerprint younger
-// than nothing renews forever against it (O5). 24 hours is the answer D3464
-// gave.
+// before the root is planned anyway. A change made by hand in the cloud is
+// visible in no input this program renders, so with no maximum age a
+// fingerprint would renew itself against one forever (O5). 24 hours is the
+// answer D3464 gave.
 const FingerprintMaxAge = 24 * time.Hour
 
 // Fingerprint is one Terraform root's inputs, hashed, and the outputs the
