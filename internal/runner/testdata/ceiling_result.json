@@ -132,6 +132,20 @@
       "skipped": 0,
       "started_at": "<time>",
       "tests": 3
+    },
+    {
+      "clean_tree": true,
+      "duration_s": 0,
+      "exit_code": 0,
+      "failures": 0,
+      "head_sha": "<sha>",
+      "kind": "test",
+      "n": 2,
+      "passed": true,
+      "scope": "run",
+      "skipped": 0,
+      "started_at": "<time>",
+      "tests": 3
     }
   ],
   "version": 1,

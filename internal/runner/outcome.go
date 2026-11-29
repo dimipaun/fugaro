@@ -11,14 +11,23 @@ import (
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
-// latestVerifiedTest returns the last test record on sha with a clean tree.
+// latestVerifiedTest returns the last clean-tree test on sha that verified the
+// whole run (TV2, docs/in-run-targeted-verify): a record of scope since
+// measured only the change since the last passing verify, so it is no answer
+// to "tests passed on the final commit" — nowhere a run says a commit is
+// verified, or reads how its suite went, does such a record count. A record
+// with no scope — written before the scopes existed — is read as the whole-run
+// verify it always was. The run's own last verify leaves one on the commit it
+// ships (finalVerify, gate.go); a report run's step leaves one on the commit
+// its step made (digest.go, reports_commit.go).
 func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
 	var latest *verify.Record
 	for i := range records {
 		r := &records[i]
-		if r.Kind == verify.KindTest && r.HeadSHA == sha && r.CleanTree {
-			latest = r
+		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree || r.Scope == verify.ScopeSince {
+			continue
 		}
+		latest = r
 	}
 	return latest
 }
@@ -152,8 +161,9 @@ func guidanceDecision() Decision {
 }
 
 // Decide applies the PR outcome rule (design §4.2): ready only if the latest
-// test record on finalSHA with a clean tree passed and the last review either
-// shipped or left nothing the run's mode blocks on (T3.1, D7). A clean or
+// test record on finalSHA with a clean tree that verified the whole run
+// (latestVerifiedTest, TV2) passed and the last review either shipped or
+// left nothing the run's mode blocks on (T3.1, D7). A clean or
 // fixed check gate (gate.go) never reaches Decide: a clean gate ends the run
 // as succeeded with outcome none before any PR exists, and a fixed one goes on
 // to review as usual.

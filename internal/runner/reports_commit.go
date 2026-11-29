@@ -145,7 +145,7 @@ func (r *run) reportsCommitStep(ctx context.Context) error {
 		// it -- the step takes implement's place and no model writes a report --
 		// and without it every commit run's pull request would be a draft whose
 		// reason names a test run no step of the recipe was asked for.
-		r.verifyOnce(ctx, verify.KindTest, "the commit-reports step's reports")
+		r.verifyOnce(ctx, verify.KindTest, "the commit-reports step's reports", true)
 		// The commit this step just made is the one the pull request must carry
 		// and nothing else: it is recorded here, before the recipe's review
 		// runs, so finalize can put the branch back to it and refuse a branch

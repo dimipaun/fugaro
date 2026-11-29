@@ -206,10 +206,12 @@ func storedPR(t *testing.T, h *harness) *runstore.PRRef {
 	return rec.PR
 }
 
-// TestOpensDraftAfterFirstVerifiedStage: the draft appears after the first
-// verified implement stage, not at the start, with no reviewers; the number
-// is already in the record; reviewers come only after the flip to ready.
-func TestOpensDraftAfterFirstVerifiedStage(t *testing.T) {
+// TestOpensDraftAfterTheFirstStage: the draft appears at the first stage's
+// checkpoint push, not at the start, marked not verified (a stage's own
+// verify proves the change since the last passing one and not the branch,
+// TV2), with no reviewers; the number is already in the record; reviewers
+// come only after the flip to ready.
+func TestOpensDraftAfterTheFirstStage(t *testing.T) {
 	h := prHarness(t, prCfg(t, 2, ""))
 	var seen int
 	var draft bool
@@ -230,7 +232,7 @@ func TestOpensDraftAfterFirstVerifiedStage(t *testing.T) {
 	if seen != 1 || !draft || len(reviewers) != 0 || saved == nil || saved.Number != 1 || saved.Desc == "" || saved.StatusAt == nil {
 		t.Fatalf("at the review stage: PRs=%d draft=%v reviewers=%v saved=%+v", seen, draft, reviewers, saved)
 	}
-	if !strings.Contains(body, statusBegin) || !strings.Contains(body, "**Running**") || !strings.HasPrefix(body, "Adds feature.txt.") {
+	if !strings.Contains(body, statusBegin) || !strings.Contains(body, "**Running: work in progress, not verified**") || !strings.HasPrefix(body, "Adds feature.txt.") {
 		t.Fatalf("early body:\n%s", body)
 	}
 	if rec.Status != runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeReady || rec.PR.Number != 1 {
@@ -264,10 +266,11 @@ func TestOpensDraftAfterFirstVerifiedStage(t *testing.T) {
 	}
 }
 
-// TestNoPushWithoutVerifiedTest: an implement stage without a passing test
-// on a clean tree at HEAD pushes nothing and opens nothing; finalize opens
-// the draft as before. With checkpoints off (an unverified boundary pushes
-// since 0.5.1).
+// TestNoPushWithoutVerifiedTest: an implement stage that verified nothing
+// pushes nothing and opens nothing while the run goes on; the run's own last
+// verify is what carries the branch, once the stages are over (TV2,
+// docs/in-run-targeted-verify). With checkpoints off (an unverified boundary
+// pushes since 0.5.1).
 func TestNoPushWithoutVerifiedTest(t *testing.T) {
 	h := prHarness(t, prCfg(t, 2, ", checkpoints: false"))
 	rec, err := h.run(t, commitOnly("feature"), probe(func(t *testing.T) {
@@ -278,24 +281,25 @@ func TestNoPushWithoutVerifiedTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec.Outcome != runstore.OutcomeDraft || !onlyPR(t, h.provider).Draft {
+	if rec.Outcome != runstore.OutcomeReady || onlyPR(t, h.provider).Draft {
 		t.Fatalf("rec = %+v", rec)
 	}
-	if h.provider.State.Calls[0].Op != "EnsurePR" || len(onlyPR(t, h.provider).Reviewers) != 0 {
+	if h.provider.State.Calls[0].Op != "EnsurePR" {
 		t.Fatalf("calls = %q", ops(h))
 	}
 }
 
-// TestFirstRoundFailsThenFixOpensDraft: a first round that fails verification
-// opens nothing; the fix stage that verifies opens the draft. With
-// checkpoints off (an unverified boundary pushes since 0.5.1).
-func TestFirstRoundFailsThenFixOpensDraft(t *testing.T) {
+// TestAFailedFirstRoundPushesNothingWithCheckpointsOff: with checkpoints off
+// nothing is pushed and no draft opens while the stages run — a first round
+// whose tests fail least of all, and a stage's verify (the change since the
+// last passing one, TV2) is no proof of the branch either — so the pull
+// request opens at finalize, ready, once the fix and the run's own last
+// verify have passed.
+func TestAFailedFirstRoundPushesNothingWithCheckpointsOff(t *testing.T) {
 	h := prHarness(t, prCfg(t, 3, ", checkpoints: false"))
 	h.fails(t, "beta")
 	clear := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
-		if err := os.WriteFile(h.failsFile, nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		h.clearFails(t)
 		return fixVerified(t, ctx, req)
 	}
 	var afterFirst, afterFix int
@@ -311,7 +315,7 @@ func TestFirstRoundFailsThenFixOpensDraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if afterFirst != 0 || afterFix != 1 || rec.Outcome != runstore.OutcomeReady {
+	if afterFirst != 0 || afterFix != 0 || rec.Outcome != runstore.OutcomeReady || onlyPR(t, h.provider).Draft {
 		t.Fatalf("PRs after the first round %d, after the fix %d; rec = %+v", afterFirst, afterFix, rec)
 	}
 }
@@ -861,10 +865,13 @@ func TestFollowUpOnReadyPRDoesNotReRequest(t *testing.T) {
 
 // TestFollowUpWithoutSectionChangesOnlyDraftState: a PR with no status
 // section (opened by the finalize-only flow) is left alone but for its draft
-// state; the title and description are never written.
+// state; the title and description are never written. The first run's own last
+// verify fails (TV2, docs/in-run-targeted-verify), which is what leaves it a
+// draft for the follow-up to lift.
 func TestFollowUpWithoutSectionChangesOnlyDraftState(t *testing.T) {
 	cfg := prFollowYAML(t, ", early_draft: false")
-	h := followUpHarness(t, cfg, nil, commitOnly("feature"), review("ship", 0))
+	h := followUpHarness(t, cfg, func(h *harness) { h.fails(t, "beta") }, implement("feature"), review("ship", 0))
+	h.harness.clearFails(t)
 	st := h.state(t)
 	if !st.PRs[0].Draft || strings.Contains(st.PRs[0].Body, "fugaro:status") {
 		t.Fatalf("first run's PR = %+v", st.PRs[0])

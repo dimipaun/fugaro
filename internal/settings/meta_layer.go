@@ -124,7 +124,7 @@ func registerLayerMeta() {
 	})
 	each("layer.defaults.git.pr.early_draft", Meta{
 		Label:       "Open early drafts",
-		Description: "Whether a first run opens its draft pull request at the first checkpoint push, or at the first verified stage end when checkpoints are off, instead of only at finalize.",
+		Description: "Whether a first run opens its draft pull request at the first checkpoint push, instead of only at finalize. With checkpoints off it opens at finalize either way.",
 		Group:       GroupProfiles,
 		Type:        TypeBool,
 	})
