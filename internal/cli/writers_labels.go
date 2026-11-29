@@ -146,7 +146,7 @@ const (
 	// node rather than this file — so no settings command writes an entry, and
 	// none writes the row (the refusal a hand edit would need is the map's own
 	// reader, which names the entry it does not find).
-	reasonWorkflowImages = "a key of the local config's `workflow_images` map: `fugaro update`'s migration maps every workflow with an image definition onto a catalog entry and records it here (IM7), and no settings command writes an entry"
+	reasonWorkflowImages = "`fugaro update` writes it as it maps each workflow with an image definition onto a catalog entry (IM7): no settings command writes an entry"
 )
 
 // settingsLabelRows is the table: every row this file answers for. It is
