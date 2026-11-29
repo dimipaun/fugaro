@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Check 50 — a Claude senior through a provider route, and whether its cache
-# markers survive (installation fugaro, sandbox repository only, never belong).
+# Check 50 — one task run on a Claude model through the Anthropic path and the
+# same task through a provider route: what cache_read the routed run's own
+# `model call` lines report, and what each run costs (installation fugaro,
+# sandbox repository only, never belong).
 #
 # Plan task KS17 writes this check; its subject is the register's own Check 50,
 # and the plan's §9 runs it before release A is cut, with KS20 merging the
-# result. It is the one owner-run step of the phase: whether Claude Code's cache
-# markers survive the Anthropic-compatible endpoint a provider route serves, and
-# what a routed Claude senior therefore costs against the same task run direct.
+# result. Its premise was rewritten by the keys-through-service phase: every
+# model key now reaches a run through the credentials service and no job mounts
+# one, so the direct run is whatever the service serves a Claude call from, and
+# nothing below disables or re-enables a secret version.
 #
 # What it measures:
 #
@@ -14,80 +17,58 @@
 #     checkout must answer the installation `fugaro` (the GCP project
 #     `fugaro-dev`), and the checkout's own origin must be the sandbox
 #     repository. Both are ASSERTED, because every write below lands in them —
-#     the sandbox checkout's `fugaro.yaml`, the operator's project config, the
-#     published policy and the job's environment — and a `fugaro-dev` shell
-#     sitting in another repository's checkout would turn this into a real
-#     change on a real repository;
+#     the sandbox checkout's `fugaro.yaml`, the operator's project config and
+#     the published policy — and a `fugaro-dev` shell sitting in another
+#     repository's checkout would turn this into a real change on a real
+#     repository;
 #   * the state before, which the restore puts back: the runs list (no run in
 #     flight), the operator's config's `routing:` block, the published policy's
 #     own routing member and the one word its absence/presence makes
 #     (`no-policy`, `policy-no-routing`, `policy-routing`), the sandbox
-#     checkout's pins at HEAD, the repository's job environment NAMES, the
-#     container that job is fed `ANTHROPIC_API_KEY` from (the key's secret is
-#     derived per scope, `fugaro-<slug>-anthropic-api-key-<hash>`: the check
-#     resolves it from the mount rather than guessing the logical name) and that
-#     version's NUMBER and state, and which route of the project claims the
-#     route's own spelling of the senior — never a value of any of them;
-#   * the refusal (step 2): with the switch written nowhere, a pin naming the
-#     route's own spelling `anthropic/claude-sonnet-5.5`, priced but claimed by
-#     no route entry, must be refused by `fugaro validate` and by the launch —
-#     a price row is not a permission. A priced ID that RUNS is reported as the
-#     finding it is;
-#   * the safeguard (step 2): with no enabled version of `anthropic-api-key`
-#     and a Claude pin, `fugaro validate`'s note must name the switch
-#     (`routing.claude: openrouter`). A note that is there and names something
-#     else is a failure; the older note, which names no switch, is recorded as
-#     *Task 1b.3 not in this binary* — not a failure, and not a pass either;
-#   * the claim and the switch (step 3): the route entry claims the ID
-#     (`providers.<route>.models`) and its `allow_data_to` names this
-#     repository (D1b's written safeguard), the operator's config carries
+#     checkout's pins at HEAD and the repository's job environment NAMES —
+#     never a value of any of them;
+#   * the switch (step 2): the route entry claims the senior
+#     (`providers.<route>.models`) and its `allow_data_to` names this repository
+#     (D1b's written safeguard), the operator's config carries
 #     `routing.claude: {via: openrouter, models: [claude-sonnet-5-5]}` and the
 #     node is published — the job's environment names `FUGARO_MODEL_PRICES` and
-#     `fugaro budget prices` prices the routed ID; the sandbox checkout refuses
-#     a `routing:` key of its own (D1a, KnownFields), and one half without the
-#     other routes nothing;
-#   * the two compared runs (steps 4 and 5), one direct and one routed, the same
+#     `fugaro budget prices` prices the routed ID. One half without the other
+#     routes nothing. The repository config still refuses a `routing:` key of
+#     its own (D1a, KnownFields);
+#   * the two compared runs (steps 3 and 4), one direct and one routed, the same
 #     committing task each: the reviewer stage's own `model call` lines from
 #     Cloud Logging — `route` (absent on a direct call, and its absence is the
 #     evidence), `serving_model`, `priced_as` and the token counts — and each
-#     run's record for `cost.model_usd` and `cost.reported_usd`. THE NUMBER is
-#     the routed run's `cache_read`, recorded first in its own row with the
-#     supporting facts beside it;
-#   * the `auto` case (step 6), the same task twice with the key version
-#     enabled and then disabled: with a key the call goes direct and the
-#     canonical ID serves it, with none the call is routed and the route's own
-#     ID serves it, and the version is re-enabled and read back as ENABLED.
-#     A run that falls through to a direct call with the key missing is the
-#     failure this case exists for.
+#     run's record for `cost.model_usd`. THE NUMBER is the routed run's
+#     `cache_read`, recorded first in its own row with the supporting facts
+#     beside it.
 #
 # Usage:      bash scripts/live-checks/check50.sh --sandbox <the sandbox repository checkout>
-#             bash scripts/live-checks/check50.sh --sandbox <path> --route <the provider route> --price-in 3 --price-out 15
 #             bash scripts/live-checks/check50.sh --sandbox <path> --dry-run
 #             bash scripts/live-checks/check50.sh --help
 # Needs:      bash, mktemp, date, python3 (every `--json` document is read with
 #             it, and so is the one pin this check writes into the checkout),
 #             git (the repository's name and the pins at HEAD), gcloud
-#             (authenticated as YOU and able to read Cloud Run, Secret Manager,
-#             Cloud Logging and the runs bucket, and to enable/disable a secret
-#             version) and fugaro (the release that carries phase 1b).
+#             (authenticated as YOU and able to read Cloud Run, Cloud Logging
+#             and the runs bucket) and fugaro (the release that carries the
+#             routing switch and the credentials service).
 # Where:      your own machine, the installation `fugaro` (GCP project
 #             `fugaro-dev`) and the sandbox repository only, at your own
 #             terminal: a coding agent's session is refused by name, and so is
 #             anything naming belong.
-# Creates:    five billable sandbox runs (two compared, two `auto`, one
-#             restore) and it writes real configuration: the operator's project
-#             config (a price row, a route claim, the switch), the published
-#             policy node, the sandbox checkout's `fugaro.yaml` pin, and the
-#             repository's job environment through `fugaro update --repo .`.
-#             Every one of them is put back by step 7 — the checkout's pin from
-#             HEAD, that file having been read with no uncommitted change in it
-#             before anything was written (a checkout whose `fugaro.yaml` is
-#             dirty is refused rather than written and discarded), and the rest
-#             from copies taken before anything was written — and the runs' own
-#             branches and pull requests are left for YOU to decline: this check
-#             merges nothing.
+# Creates:    three billable sandbox runs (two compared, one restore) and it
+#             writes real configuration: the operator's project config (a route
+#             claim, the switch), the published policy node, the sandbox
+#             checkout's `fugaro.yaml` pin, and the repository's job
+#             environment through `fugaro update --repo .`. Every one of them is
+#             put back by step 5 — the checkout's pin from HEAD, that file
+#             having been read with no uncommitted change in it before anything
+#             was written (a checkout whose `fugaro.yaml` is dirty is refused
+#             rather than written and discarded), and the rest from copies taken
+#             before anything was written — and the runs' own branches and pull
+#             requests are left for YOU to decline: this check merges nothing.
 # Costs:      real money on both sides of the comparison — Anthropic tokens on
-#             the direct runs and provider credit on the routed ones.
+#             the direct run and provider credit on the routed one.
 # Runs:       by YOU. No agent runs any step of it: what it measures is a live
 #             installation, a live policy and live model calls, and it spends
 #             money and writes configuration to measure them. Its own test
@@ -96,9 +77,9 @@
 #             assertion or a Ctrl-C — and with it every record this attempt made,
 #             which is what keeps one attempt's policy state from being read as
 #             the next one's (the register's own one-attempt rule). A run that
-#             stops early puts the config, the checkout's pin and a disabled
-#             secret version back from the trap, and says what is still
-#             published and the one command that drops it.
+#             stops early puts the config, the checkout's pin and the policy back
+#             from the trap, and says what is still published and the one command
+#             that drops it.
 # Output:     progress on stderr, the owner-facing commands' own output on the
 #             terminal, and ONE block on stdout headed CHECK 50 RESULT, then
 #             CHECK 50 RESULT END (exit N). Exit 0: every criterion held. 1: a
@@ -108,13 +89,14 @@
 #             or a run's reviewer stage produced no `model call` line at all. A
 #             key the run never reached reads `FAIL — not reached`.
 #
-# Knobs (all CHECK50_*): DRY_RUN, KEEP_SCRATCH, SANDBOX, ROUTE, WORKFLOW,
-# PRICE_IN, PRICE_OUT, TASK and TASK50 (what the runs carry), RUN_TIMEOUT_SECONDS
-# (3600), POLL_SECONDS (15), CLI_TIMEOUT_SECONDS (180), LAUNCH_TIMEOUT_SECONDS
-# (600), REGION (us-east5), CLAIM_ID (anthropic/claude-sonnet-5.5), PIN_ID
-# (claude-sonnet-5-5), ANTHROPIC_SECRET (resolved: the container the job mounts
-# ANTHROPIC_API_KEY from, read off the job itself; CHECK50_ANTHROPIC_SECRET names
-# one by hand) and LOG_VIEW (the Cloud Logging scope the calls are read with).
+# Knobs (all CHECK50_*): DRY_RUN, KEEP_SCRATCH, SANDBOX (the path; the one value
+# with no default, because the check writes in it), PROJECT (fugaro), GCP_PROJECT
+# (fugaro-dev), REGION (us-east5), REPO (edgeappinc/fugarosandbox), ROUTE
+# (openrouter), WORKFLOW, CLAIM_ID (anthropic/claude-sonnet-5.5), PIN_ID
+# (claude-sonnet-5-5), TASK and TASK50 (what the runs carry),
+# RUN_TIMEOUT_SECONDS (3600), POLL_SECONDS (15), CLI_TIMEOUT_SECONDS (180),
+# LAUNCH_TIMEOUT_SECONDS (600) and LOG_VIEW (the Cloud Logging scope the calls
+# are read with).
 set -Eeuo pipefail
 
 # No xtrace, whatever the shell it was started from had: this check reads log
@@ -186,8 +168,6 @@ CONFIG_PATH=""
 STATE_WORD=""
 ROUTE_FOUND=""
 CLAIM_PRICED=""
-VERSION=""
-VERSION_DISABLED=no
 CONFIG_WRITTEN=no
 CHECKOUT_TOUCHED=no
 ENV_WRITTEN=no
@@ -290,40 +270,16 @@ def container_env(doc):
     return {}
 
 
-def env_of(container):
-    """{name: value} of a container's environment. A value that comes from a
-    secret reference reads as the secret's own name: FUGARO_REMOTE is a plain
-    value on this installation, and the fallback is here so a deployment that
-    moved it into Secret Manager is still matched rather than silently skipped.
-    Only NAMES and this one non-secret value are ever read."""
-    out = {}
+def env_names(container):
+    """The NAMES of a container's environment, and nothing else: a value here is
+    a credential (FUGARO_FIREBASE_API_KEY, a provider key) and the only value
+    this check ever reads is none of them."""
+    out = []
     for entry in (container.get("env") or []) if isinstance(container, dict) else []:
         name = text(entry.get("name")) if isinstance(entry, dict) else ""
-        if not name:
-            continue
-        source = (entry.get("valueSource") or {})
-        ref = source.get("secretKeyRef") or {}
-        out[name] = text(entry.get("value")) or text(ref.get("name")) or text(ref.get("secret"))
+        if name and name not in out:
+            out.append(name)
     return out
-
-
-def secret_mount(container, name):
-    """The Secret Manager secret the container's `name` variable is fed from, or
-    "" — for a variable that is not there, and for one that carries a plain
-    value instead of a reference. Only a reference is read, in both spellings
-    the API carries it in, because the other reading is a credential: a job with
-    the key written into its own environment would answer the key itself, and
-    that value would then be an argv of `gcloud secrets versions` and a line
-    printed for the owner to paste back (check-lc4.sh's secret_of reads the same
-    two spellings for the same reason)."""
-    for entry in (container.get("env") or []) if isinstance(container, dict) else []:
-        if not isinstance(entry, dict) or text(entry.get("name")) != name:
-            continue
-        ref = (entry.get("valueFrom") or {}).get("secretKeyRef") or {}
-        if not ref:
-            ref = (entry.get("valueSource") or {}).get("secretKeyRef") or {}
-        return text(ref.get("name") or ref.get("secret"))
-    return ""
 
 
 what = sys.argv[1]
@@ -377,7 +333,7 @@ elif what == "project":
             state = "policy-routing"
             routing = compact(routing_node)
             claude = (routing_node or {}).get("claude") or {}
-            routes_claude = "true" if claude.get("via") not in (None, "", "direct", "cascade") else "false"
+            routes_claude = "true" if claude.get("via") not in (None, "", "direct") else "false"
     print("project=%s" % text(doc.get("project")))
     print("state=%s" % state)
     print("routing=%s" % routing)
@@ -494,7 +450,12 @@ elif what == "jobs":
             first = row
         labels = meta.get("labels") or {}
         label = text(labels.get("fugaro_repo"))
-        env = env_of(container_env(row))
+        env = {}
+        for entry in (container_env(row).get("env") or []):
+            if isinstance(entry, dict):
+                name2 = text(entry.get("name"))
+                if name2 == "FUGARO_REMOTE":
+                    env[name2] = text(entry.get("value"))
         remote = env.get("FUGARO_REMOTE", "")
         owns = "false"
         if slug and label and (label == slug or label.startswith(slug + "-")):
@@ -508,35 +469,9 @@ elif what == "jobs":
     if chosen is None:
         print("job=")
         print("envs=")
-        print("anthropic_secret=")
     else:
-        container = container_env(chosen)
         print("job=%s" % text((chosen.get("metadata") or {}).get("name")))
-        print("envs=%s" % ",".join(sorted(env_of(container).keys())))
-        # The secret the job is actually fed the Anthropic key from: the
-        # container is derived per scope (gcp.SecretID), so the logical name
-        # `anthropic-api-key` names no container at all. A reference may be a
-        # full resource path, so only its last segment is a secret ID.
-        ref = secret_mount(container, "ANTHROPIC_API_KEY")
-        print("anthropic_secret=%s" % (ref.split("/")[-1] if ref else ""))
-elif what == "versions":
-    rows = doc if isinstance(doc, list) else []
-    newest = ""
-    enabled = 0
-    for row in rows:
-        name = text(row.get("name"))
-        state = text(row.get("state"))
-        number = name.split("/")[-1]
-        if state == "ENABLED":
-            enabled += 1
-        if number and (not newest or number > newest):
-            newest = number
-        print("version\t%s\t%s" % (number, state))
-    print("count=%d" % len(rows))
-    print("newest=%s" % newest)
-    print("enabled=%d" % enabled)
-elif what == "version":
-    print("state=%s" % text(doc.get("state")))
+        print("envs=%s" % ",".join(sorted(env_names(container_env(chosen)))))
 else:
     sys.stderr.write("read.py: unknown query %s\n" % what)
     sys.exit(2)
@@ -575,7 +510,7 @@ last_lines() { # last_lines FILE
 # pin_get FILE DOTTED.KEY: one scalar out of the sandbox checkout's own
 # `fugaro.yaml`. It is a small indentation walk and not a YAML parser on
 # purpose: what this check writes and reads there is one leaf under two blocks,
-# the file is the owner's and is put back from HEAD by step 7 whatever happens,
+# the file is the owner's and is put back from HEAD by step 5 whatever happens,
 # so the reading that has to be right is the one that never rewrites a line it
 # was not asked about.
 pin_py() {
@@ -780,14 +715,13 @@ guard_belong() {
 version_row() {
   local v
   v=$("$FUGARO_BIN" version 2>/dev/null | head -n 1 || true)
-  fact "fugaro-version" PASS "${v:-fugaro version printed nothing} — this must be the release that carries phase 1b (R6, 0.8.0): on an earlier release there is no routing switch, and the rows below say what they found rather than what should have been there"
+  fact "fugaro-version" PASS "${v:-fugaro version printed nothing} — this must be a release that carries the routing switch and the credentials service: on an earlier release there is no switch, and the rows below say what they found rather than what should have been there"
 }
 
 # step_installation: the premise of every write below. The installation must be
-# the project-centric sandbox's (the register's first hard stop), and the
-# checkout must be the sandbox repository's (the second): a fugaro-dev shell in
-# another repository's checkout would spend that repository's credentials and
-# change its job.
+# the sandbox project's, and the checkout must be the sandbox repository's: a
+# fugaro-dev shell in another repository's checkout would spend that
+# repository's credentials and change its job.
 step_installation() {
   if [ ! -d "$SANDBOX" ]; then
     die "--sandbox is not a directory: $SANDBOX (pass the checkout of the sandbox repository)"
@@ -830,12 +764,15 @@ step_installation() {
   # is read or printed.
   origin=$(printf '%s' "$origin" | sed -E 's#//[^@/]*@#//#')
   REPO=$(printf '%s' "$origin" | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#' | sed -E 's#\.git$##')
-  if ! printf '%s' "$origin" | grep -Eq '[:/]edgeappinc/fugarosandbox(\.git)?$'; then
-    stop "the checkout at $SANDBOX has origin '${origin:-none}' and Check 50 runs in the sandbox repository (edgeappinc/fugarosandbox) only: every write below — the checkout's own fugaro.yaml, the operator's config, the policy node and the job's environment — lands in the repository this checkout belongs to, so a checkout of another repository is never the one this check runs in"
-  fi
+  case "$REPO" in
+  "$REPO_WANT") ;;
+  *)
+    stop "the checkout at $SANDBOX has origin '${origin:-none}' and Check 50 runs in the sandbox repository (${REPO_WANT}) only: every write below — the checkout's own fugaro.yaml, the operator's config and the policy node — lands in the repository this checkout belongs to, so a checkout of another repository is never the one this check runs in"
+    ;;
+  esac
   # The pin is written into this file and put back with `git checkout --
   # fugaro.yaml`, so a change the owner has not committed would be destroyed by
-  # step 7 — and the restore would still read PASS, because the empty diff that
+  # step 5 — and the restore would still read PASS, because the empty diff that
   # proves the file is back is the same empty diff a discard leaves. The
   # checkout is read before anything is written instead.
   local dirty
@@ -843,28 +780,28 @@ step_installation() {
   if [ -n "$dirty" ]; then
     stop "${SANDBOX}/fugaro.yaml has uncommitted changes in this checkout (git status --porcelain -- fugaro.yaml reads '${dirty}'): this check writes that file — the reviewer pin — and puts it back from HEAD, which would discard the change and then report the file restored, because the empty diff that proves it is back is the same empty diff the discard leaves. Commit or stash it, or run this check from a clean checkout of the sandbox repository"
   fi
-  CONFIG_PATH=$HOME/.config/fugaro/projects/fugaro.yaml
+  CONFIG_PATH=$HOME/.config/fugaro/projects/${PROJECT}.yaml
   if [ ! -f "$CONFIG_PATH" ]; then
-    unmeasured installation "the operator's project config ${CONFIG_PATH} is not a file: routing.claude is written in that file and in no other (D1a), and a project with no config of its own has no provider route and no model_prices to write. Run 'fugaro update' once from a checkout of this installation, or pass CHECK50_CONFIG"
+    unmeasured installation "the operator's project config ${CONFIG_PATH} is not a file: routing.claude is written in that file and in no other (D1a), and a project with no config of its own has no provider route and no model_prices to write. Run 'fugaro update' once from a checkout of this installation, or export CHECK50_CONFIG_PATH"
     PREMISES=no
     return 0
   fi
-  fact installation PASS "${SANDBOX} is the checkout of ${REPO} on the installation fugaro (GCP project ${GCP_PROJECT}, region ${REGION_USED:-unknown}), and its operator config is ${CONFIG_PATH}: every write below lands in this installation and in the sandbox repository, never in belong"
+  fact installation PASS "${SANDBOX} is the checkout of ${REPO} on the installation ${PROJECT} (GCP project ${GCP_PROJECT}, region ${REGION_USED:-unknown}), and its operator config is ${CONFIG_PATH}: every write below lands in this installation and in the sandbox repository, never in belong"
 }
 
 # step_state_before: what the restore puts back, recorded before anything is
-# written. It is also this check's premise: an installation where the senior is
-# already claimed, priced and reachable is one the refusal and the comparison
-# below can be read on.
+# written. It is also this check's premise: an installation whose senior is
+# already priced, with a route entry and a job that names the price table, is
+# one the comparison below can be read on.
 step_state_before() {
   if [ "$PREMISES" != yes ]; then
     unmeasured state-before "there is no installation and checkout to read a state from: the row above says why"
     return 0
   fi
   say "reading the state before: fugaro runs ls, fugaro project show --json, fugaro models ls --json"
-  run_bounded "$CLI_TIMEOUT" project "$SANDBOX" "$FUGARO_BIN" project show --json --project fugaro
+  run_bounded "$CLI_TIMEOUT" project "$SANDBOX" "$FUGARO_BIN" project show --json --project "$PROJECT"
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ] || ! read_json project "$SCRATCH/project.out" "$SCRATCH/project.txt"; then
-    unmeasured state-before "fugaro project show --json did not answer for the installation fugaro (exit ${BOUNDED_STATUS}): the published policy's state is what step 7 restores from, so this check cannot run without it. What it printed is in $SCRATCH/project.out and $SCRATCH/project.err"
+    unmeasured state-before "fugaro project show --json did not answer for the installation ${PROJECT} (exit ${BOUNDED_STATUS}): the published policy's state is what step 5 restores from, so this check cannot run without it. What it printed is in $SCRATCH/project.out and $SCRATCH/project.err"
     PREMISES=no
     return 0
   fi
@@ -872,237 +809,87 @@ step_state_before() {
   case "$STATE_WORD" in
   no-policy | policy-no-routing | policy-routing) ;;
   *)
-    unmeasured state-before "the published policy's state reads '${STATE_WORD}', not one of the three words step 7 branches on: what it printed is in $SCRATCH/project.out"
+    unmeasured state-before "the published policy's state reads '${STATE_WORD}', not one of the three words step 5 branches on: what it printed is in $SCRATCH/project.out"
     PREMISES=no
     return 0
     ;;
   esac
   cp "$SCRATCH/project.out" "$SCRATCH/policy-before.json"
-  # The operator's config: the copy step 7 restores from, checked byte for byte
+  # The operator's config: the copy step 5 restores from, checked byte for byte
   # because a copy that failed silently would leave this check's own switch in
   # the file under a message saying it was put back.
   cp "$CONFIG_PATH" "$SCRATCH/operator-config.before" || {
-    unmeasured state-before "the operator's config ${CONFIG_PATH} could not be copied into the scratch directory, and step 7 restores it from that copy: what the error was is in the message above"
+    unmeasured state-before "the operator's config ${CONFIG_PATH} could not be copied into the scratch directory, and step 5 restores it from that copy: what the error was is in the message above"
     PREMISES=no
     return 0
   }
   if ! cmp -s "$CONFIG_PATH" "$SCRATCH/operator-config.before"; then
-    unmeasured state-before "${SCRATCH}/operator-config.before is not a byte-for-byte copy of ${CONFIG_PATH}: a copy step 7 cannot trust is one that would restore something the owner never wrote"
+    unmeasured state-before "${SCRATCH}/operator-config.before is not a byte-for-byte copy of ${CONFIG_PATH}: a copy step 5 cannot trust is one that would restore something the owner never wrote"
     PREMISES=no
     return 0
   fi
-  run_bounded "$CLI_TIMEOUT" models "$SANDBOX" "$FUGARO_BIN" models ls --json --project fugaro
+  run_bounded "$CLI_TIMEOUT" models "$SANDBOX" "$FUGARO_BIN" models ls --json --project "$PROJECT"
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ] || ! read_json models "$SCRATCH/models.out" "$SCRATCH/models.txt" "$CLAIM_ID"; then
-    unmeasured state-before "fugaro models ls --json did not answer for the installation fugaro (exit ${BOUNDED_STATUS}): the route that claims ${CLAIM_ID} and the price it is charged at cannot be read. What it printed is in $SCRATCH/models.out and $SCRATCH/models.err"
+    unmeasured state-before "fugaro models ls --json did not answer for the installation ${PROJECT} (exit ${BOUNDED_STATUS}): the route that claims ${CLAIM_ID} and the price it is charged at cannot be read. What it printed is in $SCRATCH/models.out and $SCRATCH/models.err"
     PREMISES=no
     return 0
   fi
   ROUTE_FOUND=$(field "$SCRATCH/models.txt" claim_route)
   CLAIM_PRICED=$(field "$SCRATCH/models.txt" claim_priced)
-  run_bounded "$CLI_TIMEOUT" rows "$SANDBOX" "$FUGARO_BIN" runs ls --all --json --project fugaro
+  run_bounded "$CLI_TIMEOUT" rows "$SANDBOX" "$FUGARO_BIN" runs ls --all --json --project "$PROJECT"
   local running="?"
   if [ "$BOUNDED_STATUS" = 0 ] && read_json rows "$SCRATCH/rows-all.out" "$SCRATCH/rows-all.txt"; then
     running=$(awk -F'\t' '$1 == "row" && $4 == "false" { n++ } END { print n + 0 }' "$SCRATCH/rows-all.txt")
   fi
-  say "reading the sandbox checkout's pins at HEAD, the job's environment (its names, and the key container it mounts) and the anthropic key's versions"
+  say "reading the sandbox checkout's pins at HEAD and the repository job's environment names"
   run_bounded "$CLI_TIMEOUT" yamlhead "$SANDBOX" git show HEAD:fugaro.yaml
   read_jobs jobs
   local job=$JOB_NAME envs=${JOB_ENVS:-unread}
-  # The key's container is derived per scope (`fugaro-<slug>-anthropic-api-key-<hash>`),
-  # so the logical name resolves to nothing: the secret this check moves a
-  # version of is the one the job is actually fed from, and
-  # CHECK50_ANTHROPIC_SECRET names one by hand when the job carries no such
-  # mount (a cascade job is served its key by the credentials service, and none
-  # of the runs below would need this one).
-  ANTHROPIC_SECRET=${ANTHROPIC_SECRET:-$JOB_ANTHROPIC_SECRET}
   if [ -z "$job" ]; then
-    unmeasured state-before "no job of ${REPO} is in 'gcloud run jobs list' for ${GCP_PROJECT}: the job's environment is one of the things step 7 compares, and a repository with no job has none to read. Run 'fugaro update --repo .' in ${SANDBOX} once, then run this check"
+    unmeasured state-before "no job of ${REPO} is in 'gcloud run jobs list' for ${GCP_PROJECT}: the job's environment is what prices the routed ID, and a repository with no job has none to read. Run 'fugaro update --repo .' in ${SANDBOX} once, then run this check"
     PREMISES=no
     return 0
   fi
-  if [ -z "$ANTHROPIC_SECRET" ]; then
-    unmeasured state-before "the job ${job} mounts no ANTHROPIC_API_KEY, so this check cannot name the secret whose version it disables and re-enables, and the direct runs need that key. Name it with CHECK50_ANTHROPIC_SECRET=<the secret> and run the check again. The names the job's environment carries are ${envs:-unread}"
+  local routes
+  routes=$(field "$SCRATCH/models.txt" routes)
+  if [ -z "$routes" ]; then
+    unmeasured state-before "the operator's config ${CONFIG_PATH} defines no provider route at all (fugaro models ls --json lists none): the switch sends the senior to the route entry that claims it, and with no entry there is nothing to claim it on. Open a route by hand — providers.<name> with kind, base_url, auth, secret and models, as docs/multi-model.md §2 spells it — then run this check with CHECK50_ROUTE=<name>"
     PREMISES=no
     return 0
   fi
-  run_bounded "$CLI_TIMEOUT" versions "$SANDBOX" gcloud secrets versions list "$ANTHROPIC_SECRET" \
-    --project="${GCP_PROJECT:?}" --format=json
-  local version="none" vstate="none"
-  if [ "$BOUNDED_STATUS" = 0 ] && read_json versions "$SCRATCH/versions.out" "$SCRATCH/versions.txt"; then
-    version=$(field "$SCRATCH/versions.txt" newest)
-    vstate=$(awk -F'\t' -v v="$version" '$1 == "version" && $2 == v { print $3 }' "$SCRATCH/versions.txt")
-  fi
-  # A container that exists with no version at all answers with an empty list
-  # and exit 0, which is the fresh installation terraform leaves: it reads as
-  # "no version" and not as the versionless one the row below would name.
-  [ -n "$version" ] || version=none
-  VERSION="$version"
-  if [ "$version" = none ]; then
-    unmeasured state-before "the installation ${GCP_PROJECT} lists no version of the secret ${ANTHROPIC_SECRET}: the direct runs need that key and the safeguard and the auto case disable and re-enable one of its versions — never a destroy — so this check cannot measure either half. What gcloud printed is in $SCRATCH/versions.err"
+  if [ "$CLAIM_PRICED" != yes ]; then
+    unmeasured state-before "the senior ${CLAIM_ID} is not priced in this project (fugaro models ls --json reads claim_priced=${CLAIM_PRICED:-no}, source '$(field "$SCRATCH/models.txt" claim_source)'): the routed run is charged from that row, and a routed run charged from a fallback is not the figure this check records. Price it with 'fugaro models price set ${CLAIM_ID} --input-per-m <in> --output-per-m <out> --project ${PROJECT}' and run it again"
     PREMISES=no
     return 0
   fi
-  if [ "$vstate" != ENABLED ]; then
-    unmeasured state-before "version ${version} of ${ANTHROPIC_SECRET} reads '${vstate}' and not ENABLED, and this check disables and re-enables the version it runs with: a version that is not enabled to begin with is not one this check may move, and the direct runs would fail for want of a key"
-    PREMISES=no
+  fact state-before PASS "before anything is written: the installation ${PROJECT} is at GCP project ${GCP_PROJECT} (region ${REGION_USED:-unknown}); the published policy reads ${STATE_WORD} $(field "$SCRATCH/project.txt" routing) and its .policy.routing is Claude-routing=$(field "$SCRATCH/project.txt" routes_claude); fugaro project show --json reports ${running} run(s) not terminal over the project; the operator config ${CONFIG_PATH} is copied byte-for-byte into the scratch directory (cmp -s passed) with routing: $(grep -n 'routing:' "$CONFIG_PATH" 2>/dev/null | head -n 1 || echo 'absent (absent means direct, D1b)'); ${CLAIM_ID} is priced (source '$(field "$SCRATCH/models.txt" claim_source)') and claimed by $(if [ -n "$ROUTE_FOUND" ]; then printf 'route %s' "$ROUTE_FOUND"; else printf 'no route (the check claims it in step 2)'; fi); the sandbox checkout's HEAD pin reads agent.models.reviewer: $(grep -E '^ *reviewer:' "$SCRATCH/yamlhead.out" 2>/dev/null | head -n 1 | sed 's/^ *//' || echo unread); and the job ${job}'s environment names ${envs:-unread}"
+}
+
+# step_switch: step 2. The claim on the route entry and the switch in the
+# operator's config, and neither routes on its own — the switch still exists in
+# this binary (fugaro project routing set claude, internal/cli/project_routing.go),
+# so it is written and read here.
+step_switch() {
+  if [ "$PREMISES" != yes ]; then
+    unmeasured switch "there is no installation in the state this check is about: the rows above say why"
     return 0
   fi
-  if [ -z "$ROUTE_FOUND" ] && [ -z "$ROUTE_CLI" ]; then
-    local routes
-    routes=$(field "$SCRATCH/models.txt" routes)
-    if [ -z "$routes" ]; then
-      unmeasured state-before "the operator's config ${CONFIG_PATH} defines no provider route at all (fugaro models ls --json lists none): the switch sends the senior to the route entry that claims it, and with no entry there is nothing to claim it on. Open a route by hand — providers.<name> with kind, base_url, auth, secret and models, as docs/multi-model.md §2 spells it — then run this check with --route <name>"
+  local route=$ROUTE
+  local claimed="already claimed"
+  if [ -n "$ROUTE_FOUND" ] && [ "$ROUTE_FOUND" != "$route" ]; then
+    route=$ROUTE_FOUND
+  fi
+  if [ -z "$ROUTE_FOUND" ]; then
+    if ! printf '%s' ",$(field "$SCRATCH/models.txt" routes)," | grep -Fq -- ",$route,"; then
+      unmeasured switch "this project defines routes $(field "$SCRATCH/models.txt" routes) and ${route} is not one of them: pass the route entry to claim the senior on with CHECK50_ROUTE=<name>, and run the check again"
       PREMISES=no
       return 0
     fi
-  fi
-  if [ "$CLAIM_PRICED" != yes ]; then
-    unmeasured state-before "the senior ${CLAIM_ID} is not priced in this project (fugaro models ls --json reads claim_priced=${CLAIM_PRICED:-no}, source '$(field "$SCRATCH/models.txt" claim_source)'): step 2's refusal is about a PRICED but unclaimed ID — a price row is one of the things that step shows is no permission — and this check cannot make that point about an ID nobody priced. Price it with 'fugaro models price set ${CLAIM_ID} --input-per-m <in> --output-per-m <out> --project fugaro' (or pass --price-in/--price-out to this check, which is the same write) and run it again"
-    PREMISES=no
-    return 0
-  fi
-  fact state-before PASS "before anything is written: the installation fugaro is at GCP project ${GCP_PROJECT} (region ${REGION_USED:-unknown}); the published policy reads ${STATE_WORD}$([ "$STATE_WORD" = no-policy ] && echo ' (none published)' || printf ' with .policy.routing=%s' "${ROUTING:-null}") and fugaro project show --json reports ${running} run(s) not terminal over the project; the operator config ${CONFIG_PATH} is copied byte-for-byte into the scratch directory (cmp -s passed) with routing: $(grep -n 'routing:' "$CONFIG_PATH" 2>/dev/null | head -n 1 || echo 'absent (absent means direct, D1b)'); ${CLAIM_ID} is priced (source '$(field "$SCRATCH/models.txt" claim_source)') and claimed by $(if [ -n "$ROUTE_FOUND" ]; then printf 'route %s' "$ROUTE_FOUND"; else printf 'no route (the check claims it in step 3)'; fi); the sandbox checkout's HEAD pin reads agent.models.reviewer: $(grep -E '^ *reviewer:' "$SCRATCH/yamlhead.out" 2>/dev/null | head -n 1 | sed 's/^ *//' || echo unread); the job ${job}'s environment names are ${envs:-unread}; and ${ANTHROPIC_SECRET} version ${version} reads ${vstate} — the number only, never a value"
-}
-
-# step_refusal: step 2's first half. A pin naming the route's own spelling, with
-# no route entry claiming it, must be refused twice — by the check that judges
-# pins, and by the launch that would carry it.
-step_refusal() {
-  if [ "$PREMISES" != yes ]; then
-    unmeasured refusal "there is no installation in the state this check is about: the rows above say why, and nothing was written to the checkout"
-    return 0
-  fi
-  if [ -n "$ROUTE_FOUND" ]; then
-    fact refusal INFO "the senior ${CLAIM_ID} is claimed by route ${ROUTE_FOUND} on this installation already, so the unclaimed-pin refusal cannot be measured here without dropping that claim first — which this check does not do to an owner's config on the way in. What the switch must never loosen is checked the other way, in the both-halves row below: with the claim dropped while the switch names the model, the publish refuses and names it"
-    return 0
-  fi
-  say "pinning the route's own spelling in ${SANDBOX}/fugaro.yaml (unclaimed, priced) and running fugaro validate"
-  pin_set "$SANDBOX/fugaro.yaml" agent.models.reviewer "$CLAIM_ID" || {
-    unmeasured refusal "the pin could not be written into ${SANDBOX}/fugaro.yaml: what python3 said is above"
-    return 0
-  }
-  CHECKOUT_TOUCHED=yes
-  local readback
-  readback=$(pin_get "$SANDBOX/fugaro.yaml" agent.models.reviewer)
-  if [ "$readback" != "$CLAIM_ID" ]; then
-    unmeasured refusal "the pin written into ${SANDBOX}/fugaro.yaml reads back as '${readback}' and not '${CLAIM_ID}': this check does not write a checkout it cannot read back"
-    return 0
-  fi
-  run_bounded "$CLI_TIMEOUT" validate-refusal "$SANDBOX" "$FUGARO_BIN" validate
-  local vstatus=$BOUNDED_STATUS vout="$SCRATCH/validate-refusal.out"
-  say "launching the run that would carry the unclaimed pin"
-  run_bounded "$LAUNCH_TIMEOUT" launch-refusal "$SANDBOX" "$FUGARO_BIN" run "$TASK" \
-    --repo "$REPO" ${WORKFLOW:+--workflow "$WORKFLOW"} --ref master --json --project fugaro
-  local lstatus=$BOUNDED_STATUS
-  local stated=""
-  if [ "$lstatus" = 0 ] && read_json launch "$SCRATCH/launch-refusal.out" "$SCRATCH/launch-refusal.txt"; then
-    stated=$(field "$SCRATCH/launch-refusal.txt" run_id)
-  fi
-  if [ "$lstatus" = 0 ] && [ -n "$stated" ]; then
-    stop "a PRICED but unclaimed pin RAN: 'fugaro run' exited 0 and named run ${stated} for the task ${TASK} with agent.models.reviewer pinned to ${CLAIM_ID}, which no route entry of the config claims. A priced ID that runs is a permission invented by a price table, and this check stops HERE rather than spending more: watch ${stated} with 'fugaro watch ${stated}', read its record, decline its pull request, and report this line as the finding it is"
-  fi
-  local quoted_v quoted_l
-  quoted_v=$(last_lines "$vout")
-  quoted_l=$(last_lines "$SCRATCH/launch-refusal.err")
-  if [ "$vstatus" = 0 ]; then
-    fact refusal FAIL "fugaro validate exited 0 with agent.models.reviewer pinned to ${CLAIM_ID} and no route entry claiming it: the pin names the route's own spelling, and shipping the routing switch must not loosen what an unclaimed anthropic/<id> pin gets (config.CheckClaudeClaim). What it printed is in $vout"
-    return 0
-  fi
-  if [ "$lstatus" = 0 ]; then
-    fact refusal FAIL "'fugaro run' exited 0 with agent.models.reviewer pinned to ${CLAIM_ID} and no route entry claiming it, and named no run: a launch that answers 0 without naming a run is not a refusal this row can read. What it printed is in $SCRATCH/launch-refusal.out"
-    return 0
-  fi
-  if ! grep -Fq -- "$CLAIM_ID" "$vout" 2>/dev/null; then
-    fact refusal FAIL "fugaro validate refused (exit ${vstatus}), and what it printed does not name ${CLAIM_ID}: the pin this row set is what both refusals have to be about, and a refusal that names nothing the row pinned is one about something else — read $vout"
-    return 0
-  fi
-  fact refusal PASS "with agent.models.reviewer pinned to ${CLAIM_ID} — the route's own spelling, priced and claimed by no route entry — fugaro validate refused (exit ${vstatus}: ${quoted_v}) and the launch refused too (exit ${lstatus}: ${quoted_l}), naming the model; no run was launched, so no upstream was reached: a price row is not a permission, and the switch shipped without loosening this"
-  git -C "$SANDBOX" checkout -- fugaro.yaml 2>/dev/null || true
-}
-
-# step_safeguard: step 2's second half and the design's own safeguard (§6.2) —
-# with no enabled version of the key and a Claude pin, the note must name the
-# switch that fixes the state. It is a note and not a refusal: only the cloud
-# knows whether the secret has a version.
-step_safeguard() {
-  if [ "$PREMISES" != yes ] || [ -z "$VERSION" ] || [ "$VERSION" = none ]; then
-    unmeasured safeguard "there is no anthropic key version this check may disable: the rows above say why, and nothing was written"
-    return 0
-  fi
-  say "disabling version ${VERSION} of ${ANTHROPIC_SECRET} (reversible, and re-enabled in the same step)"
-  run_bounded "$CLI_TIMEOUT" disable "$SANDBOX" gcloud secrets versions disable "$VERSION" \
-    --secret="$ANTHROPIC_SECRET" --project="${GCP_PROJECT:?}" --quiet
-  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured safeguard "gcloud secrets versions disable ${VERSION} did not answer (exit ${BOUNDED_STATUS}): with the key still enabled the missing-key note cannot be produced, and this check never destroys a version to produce one. What gcloud printed is in $SCRATCH/disable.err"
-    return 0
-  fi
-  VERSION_DISABLED=yes
-  pin_set "$SANDBOX/fugaro.yaml" agent.models.reviewer "$PIN_ID" || true
-  CHECKOUT_TOUCHED=yes
-  run_bounded "$CLI_TIMEOUT" validate-safeguard "$SANDBOX" "$FUGARO_BIN" validate
-  local vstatus=$BOUNDED_STATUS vout="$SCRATCH/validate-safeguard.out"
-  say "re-enabling version ${VERSION} of ${ANTHROPIC_SECRET} before anything else"
-  run_bounded "$CLI_TIMEOUT" enable "$SANDBOX" gcloud secrets versions enable "$VERSION" \
-    --secret="$ANTHROPIC_SECRET" --project="${GCP_PROJECT:?}" --quiet
-  local estatus=$BOUNDED_STATUS
-  if [ "$estatus" = 0 ]; then
-    run_bounded "$CLI_TIMEOUT" vstate "$SANDBOX" gcloud secrets versions describe "$VERSION" \
-      --secret="$ANTHROPIC_SECRET" --project="${GCP_PROJECT:?}" --format=json
-    local state="unread"
-    if [ "$BOUNDED_STATUS" = 0 ] && read_json version "$SCRATCH/vstate.out" "$SCRATCH/vstate.txt"; then
-      state=$(field "$SCRATCH/vstate.txt" state)
-    fi
-    if [ "$state" != ENABLED ]; then
-      fact safeguard FAIL "version ${VERSION} of ${ANTHROPIC_SECRET} reads '${state}' after this check re-enabled it: the direct runs and the auto case need that key, and a version left disabled is the one thing this check must never leave behind. Confirm it with 'gcloud secrets versions describe ${VERSION} --secret=${ANTHROPIC_SECRET} --project=${GCP_PROJECT}' and run this check again only once it reads ENABLED"
-      VERSION_DISABLED=yes
-      return 0
-    fi
-    VERSION_DISABLED=no
-  else
-    fact safeguard FAIL "version ${VERSION} of ${ANTHROPIC_SECRET} could not be re-enabled (exit ${estatus}): it was disabled by this check and is STILL DISABLED, so the key the direct runs need is not there. Re-enable it by hand — 'gcloud secrets versions enable ${VERSION} --secret=${ANTHROPIC_SECRET} --project=${GCP_PROJECT} --quiet' — and read the state back before running anything else. What gcloud printed is in $SCRATCH/enable.err"
-    return 0
-  fi
-  local quoted
-  quoted=$(last_lines "$vout")
-  if grep -Fq 'routing.claude: openrouter' "$vout" 2>/dev/null; then
-    fact safeguard PASS "with no enabled version of ${ANTHROPIC_SECRET} and agent.models.reviewer pinned to ${PIN_ID}, fugaro validate's note names the switch — routing.claude: openrouter (${quoted}) — which is the safeguard §6.2 asks for: the owner is told which switch fixes the state, and it stays a note and not a refusal. Version ${VERSION} reads ENABLED again"
-    return 0
-  fi
-  if grep -Eq 'routing\.claude' "$vout" 2>/dev/null; then
-    fact safeguard FAIL "with no enabled version of ${ANTHROPIC_SECRET} and a Claude pin, fugaro validate printed a line naming routing.claude — and NOT routing.claude: openrouter: $(grep -E 'routing\.claude' "$vout" | head -n 3 | tr '\n' ' '). A safeguard that is there and names another switch or route is worse than one that has not landed: read $vout and report this line as it stands (${quoted})"
-    return 0
-  fi
-  if grep -Eq 'MissingAnthropicKey|route the model through a provider|agent\.auth' "$vout" 2>/dev/null; then
-    fact safeguard INFO "Task 1b.3 not in this binary, or no route claims the model yet: with no enabled version of ${ANTHROPIC_SECRET} and a Claude pin, the note fugaro validate printed is the missing-key note and it names no switch — it ends at \"or route the model through a provider\" — where the release that carries phase 1b prints one naming routing.claude: openrouter. Either the binary is older than that release, or no route of this project claims ${CLAIM_ID} for this repository with its allow_data_to written, which is the condition claudeDirectKeyNote appends the switch on (internal/cli/validate.go); step 3 writes that claim and re-reads this note, and nothing later depends on it. The note: ${quoted}"
-    return 0
-  fi
-  fact safeguard FAIL "with no enabled version of ${ANTHROPIC_SECRET} and agent.models.reviewer pinned to ${PIN_ID}, fugaro validate printed no note about the missing key at all (exit ${vstatus}): the state this row produces is exactly the one the note exists for — a Claude pin, a budget that is not the reason, and no key enabled — so an answer with no note is a safeguard that is not there. What it printed is in $vout"
-}
-
-# step_claim_switch: step 3. The claim on the route entry and the switch in the
-# operator's config, and neither routes on its own.
-step_claim_switch() {
-  if [ "$PREMISES" != yes ]; then
-    unmeasured claim-switch "there is no installation in the state this check is about: the rows above say why"
-    return 0
-  fi
-  local route=$ROUTE_FOUND
-  local claimed="already claimed"
-  if [ -z "$route" ]; then
-    route=$ROUTE_CLI
-    if [ -z "$route" ]; then
-      route=$(models_only_route)
-      if [ -z "$route" ]; then
-        unmeasured claim-switch "this project defines more than one provider route ($(field "$SCRATCH/models.txt" routes)) and none of them claims ${CLAIM_ID}, so this check cannot say which one should: pass the route entry to claim it on with --route <name> (or CHECK50_ROUTE), and run the check again"
-        PREMISES=no
-        return 0
-      fi
-    fi
     say "claiming ${CLAIM_ID} on route ${route}: fugaro models add"
     run_bounded "$CLI_TIMEOUT" add "$SANDBOX" "$FUGARO_BIN" models add "$CLAIM_ID" --route "$route" \
-      --project fugaro
+      --project "$PROJECT"
     if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-      unmeasured claim-switch "fugaro models add ${CLAIM_ID} --route ${route} did not succeed (exit ${BOUNDED_STATUS}): the route entry's claim is one half of the switch, so the comparison below has no route to read. A model the catalog does not price needs --price-in and --price-out (dollars per million tokens). What it printed is in $SCRATCH/add.out and $SCRATCH/add.err"
+      unmeasured switch "fugaro models add ${CLAIM_ID} --route ${route} did not succeed (exit ${BOUNDED_STATUS}): the route entry's claim is one half of the switch, so the comparison below has no route to read. What it printed is in $SCRATCH/add.out and $SCRATCH/add.err"
       PREMISES=no
       return 0
     fi
@@ -1117,19 +904,19 @@ step_claim_switch() {
   if [ "$open_all" != true ] && ! printf '%s' ",$allow," | grep -Fq -- ",$REPO,"; then
     say "writing D1b's safeguard: fugaro models provider set ${route} --allow-data-to ${REPO}"
     run_bounded "$CLI_TIMEOUT" allow "$SANDBOX" "$FUGARO_BIN" models provider set "$route" \
-      --allow-data-to "$REPO" --project fugaro
+      --allow-data-to "$REPO" --project "$PROJECT"
     if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-      unmeasured claim-switch "fugaro models provider set ${route} --allow-data-to ${REPO} did not succeed (exit ${BOUNDED_STATUS}): the switch refuses to resolve to a route whose allow_data_to does not name this repository (config.CheckRouting, D1b), so the routed run below would be refused rather than routed. What it printed is in $SCRATCH/allow.err"
+      unmeasured switch "fugaro models provider set ${route} --allow-data-to ${REPO} did not succeed (exit ${BOUNDED_STATUS}): the switch refuses to resolve to a route whose allow_data_to does not name this repository (config.CheckRouting, D1b), so the routed run below would be refused rather than routed. What it printed is in $SCRATCH/allow.err"
       PREMISES=no
       return 0
     fi
     CONFIG_WRITTEN=yes
   fi
-  say "writing the switch: fugaro project routing set claude --via openrouter --models ${PIN_ID}"
+  say "writing the switch: fugaro project routing set claude --via ${route} --models ${PIN_ID}"
   run_bounded "$CLI_TIMEOUT" routing-set "$SANDBOX" "$FUGARO_BIN" project routing set claude \
-    --via openrouter --models "$PIN_ID" --project fugaro
+    --via "$route" --models "$PIN_ID" --project "$PROJECT"
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured claim-switch "fugaro project routing set claude --via openrouter --models ${PIN_ID} did not succeed (exit ${BOUNDED_STATUS}): the switch is the other half, and this check writes it in the operator's own config rather than in the checkout (a repository config has no routing key at all, D1a). What it printed is in $SCRATCH/routing-set.err"
+    unmeasured switch "fugaro project routing set claude --via ${route} --models ${PIN_ID} did not succeed (exit ${BOUNDED_STATUS}): the switch is the other half, and this check writes it in the operator's own config rather than in the checkout (a repository config has no routing key at all, D1a). What it printed is in $SCRATCH/routing-set.err"
     PREMISES=no
     return 0
   fi
@@ -1137,31 +924,22 @@ step_claim_switch() {
   pin_set "$SANDBOX/fugaro.yaml" agent.models.reviewer "$PIN_ID" || true
   CHECKOUT_TOUCHED=yes
   local rstatus=0
-  run_tee publish-claim "$SANDBOX" "$FUGARO_BIN" project policy publish --project fugaro || rstatus=$?
+  run_tee publish-switch "$SANDBOX" "$FUGARO_BIN" project policy publish --project "$PROJECT" || rstatus=$?
   if [ "$rstatus" != 0 ]; then
-    fact claim-switch FAIL "fugaro project policy publish exited ${rstatus} after the switch was written: the publish is what delivers the switch to a run, and a policy that was not published is one no run reads the route from — the check's own switch is (or is not) in ${CONFIG_PATH}, and the runs below would be launched against whatever the node still holds. The last lines it printed are in $SCRATCH/publish-claim.out"
+    fact switch FAIL "fugaro project policy publish exited ${rstatus} after the switch was written: the publish is what delivers the switch to a run, and a policy that was not published is one no run reads the route from — the check's own switch is (or is not) in ${CONFIG_PATH}, and the runs below would be launched against whatever the node still holds. The last lines it printed are in $SCRATCH/publish-switch.out"
     PREMISES=no
     return 0
   fi
   PUBLISHED=yes
-  run_bounded "$CLI_TIMEOUT" project-after "$SANDBOX" "$FUGARO_BIN" project show --json --project fugaro
+  run_bounded "$CLI_TIMEOUT" project-after "$SANDBOX" "$FUGARO_BIN" project show --json --project "$PROJECT"
   local node_routes="unread" node_routing="unread"
   if [ "$BOUNDED_STATUS" = 0 ] && read_json project "$SCRATCH/project-after.out" "$SCRATCH/project-after.txt"; then
     node_routes=$(field "$SCRATCH/project-after.txt" routes_claude)
     node_routing=$(field "$SCRATCH/project-after.txt" routing)
   fi
   if [ "$node_routes" != true ]; then
-    fact claim-switch FAIL "the published node does not route Claude after the check wrote the switch and published it (fugaro project show --json reads .policy.routing=${node_routing:-null}): the runs below would both go direct and the comparison would compare nothing. Read the publish's own output — $SCRATCH/publish-claim.out — and the node with 'fugaro project show --json --project fugaro | jq .policy.routing'"
+    fact switch FAIL "the published node does not route Claude after the check wrote the switch and published it (fugaro project show --json reads .policy.routing=${node_routing:-null}): the runs below would both go direct and the comparison would compare nothing. Read the publish's own output — $SCRATCH/publish-switch.out — and the node with 'fugaro project show --json --project ${PROJECT} | jq .policy.routing'"
     return 0
-  fi
-  run_bounded "$CLI_TIMEOUT" validate-claim "$SANDBOX" "$FUGARO_BIN" validate
-  local resolution="not produced"
-  if grep -Eiq 'resolv' "$SCRATCH/validate-claim.out" 2>/dev/null; then
-    resolution=$(grep -Ei 'resolv' "$SCRATCH/validate-claim.out" | head -n 2 | tr '\n' ' ')
-  fi
-  local note=""
-  if grep -Eq 'routing\.claude: openrouter' "$SCRATCH/validate-claim.out" 2>/dev/null; then
-    note="the note naming the switch is printed here too (the claim is the condition it names it under), so the safeguard row above is answered by this reading: "
   fi
   # The repository half of D1a: the checkout's own file has no shape for a
   # routing key, and a config that decodes with KnownFields(true) refuses one
@@ -1174,33 +952,33 @@ step_claim_switch() {
   pin_set "$SANDBOX/fugaro.yaml" agent.models.reviewer "$PIN_ID" || true
   CHECKOUT_TOUCHED=yes
   if [ "$repo_status" = 0 ]; then
-    fact claim-switch FAIL "with routing.claude.via written into ${SANDBOX}/fugaro.yaml, fugaro validate exited 0: a repository config decodes with KnownFields(true) (internal/config/config.go), so a key the repository's file has no shape for must be REFUSED and not ignored — that refusal is the half of D1a a reader is most likely to assume. What it printed is in $SCRATCH/validate-repo.out"
+    fact switch FAIL "with routing.claude.via written into ${SANDBOX}/fugaro.yaml, fugaro validate exited 0: a repository config decodes with KnownFields(true) (internal/config/config.go), so a key the repository's file has no shape for must be REFUSED and not ignored — that refusal is the half of D1a a reader is most likely to assume. What it printed is in $SCRATCH/validate-repo.out"
     return 0
   fi
   say "reading the price half: fugaro budget prices, and the job's environment through fugaro update --repo ."
-  run_tee update-claim "$SANDBOX" "$FUGARO_BIN" update --repo . --project fugaro || true
+  run_tee update-switch "$SANDBOX" "$FUGARO_BIN" update --repo . --project "$PROJECT" || true
   ENV_WRITTEN=yes
-  run_bounded "$CLI_TIMEOUT" prices "$SANDBOX" "$FUGARO_BIN" budget prices --project fugaro
+  run_bounded "$CLI_TIMEOUT" prices "$SANDBOX" "$FUGARO_BIN" budget prices --project "$PROJECT"
   local prices="unread"
   prices=$(tr '\n' ' ' <"$SCRATCH/prices.out" 2>/dev/null | head -c 300)
   local job_envs
   read_jobs jobs-after-update
   job_envs=${JOB_ENVS:-}
   if ! printf '%s' "$job_envs" | grep -Fq 'FUGARO_MODEL_PRICES'; then
-    fact claim-switch FAIL "the repository's job environment does not name FUGARO_MODEL_PRICES after 'fugaro update --repo .' (it names: ${job_envs:-unread}): the price of the ID the switch sends travels through the job's environment (internal/pricing/overrides.go, written at internal/infra/spec.go), so a routed run whose job carries no price table is charged from a fallback. Read $SCRATCH/update-claim.out for what the update said"
+    fact switch FAIL "the repository's job environment does not name FUGARO_MODEL_PRICES after 'fugaro update --repo .' (it names: ${job_envs:-unread}): the price of the ID the switch sends travels through the job's environment (internal/pricing/overrides.go, written at internal/infra/spec.go), so a routed run whose job carries no price table is charged from a fallback. Read $SCRATCH/update-switch.out for what the update said"
     return 0
   fi
   if ! printf '%s' "$prices" | grep -Fq -- "$CLAIM_ID"; then
-    fact claim-switch FAIL "fugaro budget prices does not print ${CLAIM_ID} (it printed: ${prices:-nothing}): the row a routed call is charged from is the one this step prices, and a routed run charged from a fallback is the thing this row exists to catch"
+    fact switch FAIL "fugaro budget prices does not print ${CLAIM_ID} (it printed: ${prices:-nothing}): the row a routed call is charged from is the one this step prices, and a routed run charged from a fallback is the thing this row exists to catch"
     return 0
   fi
-  fact claim-switch PASS "the route entry ${route} claims ${CLAIM_ID} (${claimed}) with allow_data_to naming ${REPO}, the operator config carries the switch and the published node reads .policy.routing=${node_routing}, the checkout refuses a routing: key of its own (fugaro validate exited ${repo_status}: ${repo_out}), the job's environment names FUGARO_MODEL_PRICES and fugaro budget prices prints the ID: ${note}validate reads: ${resolution}"
+  fact switch PASS "the route entry ${route} claims ${CLAIM_ID} (${claimed}) with allow_data_to naming ${REPO}, the operator config carries the switch via: ${route} --models ${PIN_ID} and the published node reads .policy.routing=${node_routing}, the checkout refuses a routing: key of its own (fugaro validate exited ${repo_status}: ${repo_out}), the job's environment names FUGARO_MODEL_PRICES and fugaro budget prices prints the ID"
 }
 
-# step_direct_routed: step 4 — the same committing task twice, once with the
-# switch off and once with it on. The rows are the reviewer stage's own lines,
-# read from Cloud Logging because `fugaro logs` prints the stage and the message
-# and not the gateway's attributes.
+# step_direct_routed: steps 3 and 4 — the same committing task twice, once with
+# the switch off and once with it on. The rows are the reviewer stage's own
+# lines, read from Cloud Logging because `fugaro logs` prints the stage and the
+# message and not the gateway's attributes.
 step_direct_routed() {
   if [ "$PREMISES" != yes ]; then
     unmeasured direct-run "there is no claimed route and published switch to run against: the rows above say why, and no run was launched"
@@ -1209,12 +987,12 @@ step_direct_routed() {
   fi
   say "the direct run: the switch written via: direct and published"
   run_bounded "$CLI_TIMEOUT" routing-direct "$SANDBOX" "$FUGARO_BIN" project routing set claude \
-    --via direct --project fugaro
+    --via direct --project "$PROJECT"
   local rstatus=0
-  run_tee publish-direct "$SANDBOX" "$FUGARO_BIN" project policy publish --project fugaro || rstatus=$?
+  run_tee publish-direct "$SANDBOX" "$FUGARO_BIN" project policy publish --project "$PROJECT" || rstatus=$?
   if [ "$rstatus" != 0 ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured direct-run "the direct half of step 4 could not be set up: 'fugaro project routing set claude --via direct' answered ${BOUNDED_STATUS} and the publish ${rstatus}. What they printed is in $SCRATCH/publish-direct.out"
-    unmeasured routed-run "the direct half of step 4 could not be set up, so the comparison has no baseline: $SCRATCH/publish-direct.out"
+    unmeasured direct-run "the direct half of step 3 could not be set up: 'fugaro project routing set claude --via direct' answered ${BOUNDED_STATUS} and the publish ${rstatus}. What they printed is in $SCRATCH/publish-direct.out"
+    unmeasured routed-run "the direct half of step 3 could not be set up, so the comparison has no baseline: $SCRATCH/publish-direct.out"
     return 0
   fi
   local key=direct
@@ -1237,18 +1015,18 @@ step_direct_routed() {
     return 0
   fi
   if [ "${drouted:-0}" != 0 ]; then
-    fact direct-run FAIL "${RUN_ID} was launched with the switch written via: direct and ${drouted} of its reviewer stage's ${dcount} model call line(s) carry a route attribute (route(s): $(field "$SCRATCH/$key-calls.txt" routed_routes), serving_model=${dserved:-unknown}): \`route\` is emitted only for a call that went to a provider — an empty one IS the Anthropic upstream (internal/gateway/forward.go, internal/gateway/log.go) — so this run did not go direct at all, and the comparison below would compare a routed run with a routed run. Check the published node with 'fugaro project show --json --project fugaro | jq .policy.routing'"
+    fact direct-run FAIL "${RUN_ID} was launched with the switch written via: direct and ${drouted} of its reviewer stage's ${dcount} model call line(s) carry a route attribute (route(s): $(field "$SCRATCH/$key-calls.txt" routed_routes), serving_model=${dserved:-unknown}): \`route\` is emitted only for a call that went to a provider — an empty one IS the Anthropic upstream (internal/gateway/forward.go, internal/gateway/log.go) — so this run did not go direct at all, and the comparison below would compare a routed run with a routed run. Check the published node with 'fugaro project show --json --project ${PROJECT} | jq .policy.routing'"
     unmeasured routed-run "the run that was meant to be the direct baseline went down a provider, so there is no baseline to compare the routed run against"
     return 0
   fi
   fact direct-run PASS "${RUN_ID} ran the committing task with the switch written via: direct, and NOT ONE of its reviewer stage's ${dcount} model call line(s) carries a route attribute — that absence is the evidence that the call went to Anthropic, and not a missing field: serving_model=${dserved:-unknown}, priced_as=${dpriced:-unpriced}, cache_read=${direct_cache_read:-0}, cache_write_5m=${direct_cache_write:-0}, charged_micros=$(field "$SCRATCH/$key-calls.txt" charged_micros), and the record's cost.model_usd=${direct_model_usd:-0}, cost.reported_usd=$(field "$SCRATCH/$key-record.txt" reported_usd)"
-  say "the routed run: the switch written via: openrouter --models ${PIN_ID} and published"
+  say "the routed run: the switch written via: ${ROUTE} --models ${PIN_ID} and published"
   run_bounded "$CLI_TIMEOUT" routing-routed "$SANDBOX" "$FUGARO_BIN" project routing set claude \
-    --via openrouter --models "$PIN_ID" --project fugaro
+    --via "$ROUTE" --models "$PIN_ID" --project "$PROJECT"
   rstatus=0
-  run_tee publish-routed "$SANDBOX" "$FUGARO_BIN" project policy publish --project fugaro || rstatus=$?
+  run_tee publish-routed "$SANDBOX" "$FUGARO_BIN" project policy publish --project "$PROJECT" || rstatus=$?
   if [ "$rstatus" != 0 ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured routed-run "the routed half of step 4 could not be set up: 'fugaro project routing set claude --via openrouter' answered ${BOUNDED_STATUS} and the publish ${rstatus}. What they printed is in $SCRATCH/publish-routed.out"
+    unmeasured routed-run "the routed half of step 4 could not be set up: 'fugaro project routing set claude --via ${ROUTE}' answered ${BOUNDED_STATUS} and the publish ${rstatus}. What they printed is in $SCRATCH/publish-routed.out"
     return 0
   fi
   key=routed
@@ -1267,10 +1045,10 @@ step_direct_routed() {
     return 0
   fi
   if [ "${rrouted:-0}" = 0 ]; then
-    fact routed-run FAIL "${RUN_ID} ran with the switch published as via: openrouter --models ${PIN_ID}, and NONE of its reviewer stage's ${rcount} model call line(s) carries a route attribute (serving_model=${rserved:-unknown}, errors=${rerrors:-none}): the switch did not reach the run, or the run resolved it away — read the run's own lines rather than the switch you wrote, and check the node with 'fugaro project show --json --project fugaro | jq .policy.routing'. Without a routed line there is no routed number to record"
+    fact routed-run FAIL "${RUN_ID} ran with the switch published as via: ${ROUTE} --models ${PIN_ID}, and NONE of its reviewer stage's ${rcount} model call line(s) carries a route attribute (serving_model=${rserved:-unknown}, errors=${rerrors:-none}): the switch did not reach the run, or the run resolved it away — read the run's own lines rather than the switch you wrote, and check the node with 'fugaro project show --json --project ${PROJECT} | jq .policy.routing'. Without a routed line there is no routed number to record"
     return 0
   fi
-  fact routed-run PASS "${RUN_ID} ran the same task with the switch published as via: openrouter --models ${PIN_ID} and ${rrouted} of its reviewer stage's ${rcount} model call line(s) went to the provider: route=$(field "$SCRATCH/$key-calls.txt" routed_routes), serving_model=${rserved:-unknown}, priced_as=${rpriced:-unpriced}, cache_read=$(field "$SCRATCH/$key-calls.txt" cache_read), cache_write_5m=$(field "$SCRATCH/$key-calls.txt" cache_write_5m), charged_micros=$(field "$SCRATCH/$key-calls.txt" charged_micros), errors=${rerrors:-none}, and the record's cost.model_usd=$(field "$SCRATCH/$key-record.txt" model_usd), cost.reported_usd=$(field "$SCRATCH/$key-record.txt" reported_usd), cost.route_by=$(field "$SCRATCH/$key-record.txt" route_by)"
+  fact routed-run PASS "${RUN_ID} ran the same task with the switch published as via: ${ROUTE} --models ${PIN_ID} and ${rrouted} of its reviewer stage's ${rcount} model call line(s) went to the provider: route=$(field "$SCRATCH/$key-calls.txt" routed_routes), serving_model=${rserved:-unknown}, priced_as=${rpriced:-unpriced}, cache_read=$(field "$SCRATCH/$key-calls.txt" cache_read), cache_write_5m=$(field "$SCRATCH/$key-calls.txt" cache_write_5m), charged_micros=$(field "$SCRATCH/$key-calls.txt" charged_micros), errors=${rerrors:-none}, and the record's cost.model_usd=$(field "$SCRATCH/$key-record.txt" model_usd), cost.reported_usd=$(field "$SCRATCH/$key-record.txt" reported_usd), cost.route_by=$(field "$SCRATCH/$key-record.txt" route_by)"
 }
 
 # step_the_number: step 5, and the point of the whole check. ONE figure first —
@@ -1294,7 +1072,7 @@ step_the_number() {
   direct_usd=$(field "$SCRATCH/direct-record.txt" model_usd)
   local conclusion=""
   if [ "${routed_read:-0}" = 0 ] || [ -z "$routed_read" ]; then
-    conclusion="the routed run reports NO cache_read at all: a routed Claude senior that never reports one is charged at the full input rate for every token it re-sends, which is the difference between list price and several times list price (docs/project-centric/spec.md §6.2). Task 1b.3's paragraph in docs/multi-model.md gains this number and the switch's help text says what it costs, which is a 0.8.0.x patch and the owner's call"
+    conclusion="the routed run reports NO cache_read at all: a routed Claude senior that never reports one is charged at the full input rate for every token it re-sends, which is the difference between list price and several times list price (docs/project-centric/spec.md §6.2). Task 1b.3's paragraph in docs/multi-model.md gains this number and the switch's help text says what it costs, which is a patch and the owner's call"
   else
     conclusion="the routed run DOES report cache reads: ${routed_read} tokens of its reviewer call came out of the cache rather than being re-sent at the full input rate"
   fi
@@ -1302,138 +1080,10 @@ step_the_number() {
   if [ -z "$direct_read" ] || [ "${direct_read:-0}" = 0 ]; then
     baseline=" The direct run reports ${direct_read:-no} cache_read of its own, and a direct run that reports none is NOT a baseline: that is Claude Code's own behaviour with no rewrite in the path, so a zero there is not the route's doing — the comparison needs a task long enough to make a second call in the same session, which is why both runs carry the committing task"
   fi
-  fact the-number INFO "THE NUMBER: the routed run's reviewer-stage cache_read = ${routed_read:-0} — ${conclusion}. Supporting facts: the direct run's cache_read=${direct_read:-0} and cache_write_5m=${direct_write:-0}, the routed run's cache_write_5m=${routed_write:-0}, the two records' cost.model_usd ${direct_usd:-0} (direct) and ${routed_usd:-0} (routed), the same committing task both times (${TASK50}), the pin ${PIN_ID} and the switch via: openrouter --models ${PIN_ID}, and the route ${ROUTE_FOUND:-unknown}.${baseline}"
+  fact the-number INFO "THE NUMBER: the routed run's reviewer-stage cache_read = ${routed_read:-0} — ${conclusion}. Supporting facts: the direct run's cache_read=${direct_read:-0} and cache_write_5m=${direct_write:-0}, the routed run's cache_write_5m=${routed_write:-0}, the two records' cost.model_usd ${direct_usd:-0} (direct) and ${routed_usd:-0} (routed), the same committing task both times (${TASK50}), the pin ${PIN_ID} and the switch via: ${ROUTE} --models ${PIN_ID}, and the route ${ROUTE_FOUND:-unknown}.${baseline}"
 }
 
-# step_auto: step 6 — `auto` is key-presence driven by the run's own credential,
-# so it is read twice: with the key enabled and with it disabled.
-step_auto() {
-  if [ "$PREMISES" != yes ]; then
-    unmeasured auto-with-key "there is no claimed route and published switch to run against: the rows above say why, and no run was launched"
-    unmeasured auto-without-key "there is no claimed route and published switch to run against: the rows above say why, and no run was launched"
-    return 0
-  fi
-  say "the auto case with a key: the switch written via: auto --models ${PIN_ID} and published"
-  run_bounded "$CLI_TIMEOUT" routing-auto "$SANDBOX" "$FUGARO_BIN" project routing set claude \
-    --via auto --models "$PIN_ID" --project fugaro
-  local rstatus=0
-  run_tee publish-auto "$SANDBOX" "$FUGARO_BIN" project policy publish --project fugaro || rstatus=$?
-  if [ "$rstatus" != 0 ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured auto-with-key "the auto case could not be set up: 'fugaro project routing set claude --via auto' answered ${BOUNDED_STATUS} and the publish ${rstatus}. What they printed is in $SCRATCH/publish-auto.out"
-    unmeasured auto-without-key "the auto case could not be set up: $SCRATCH/publish-auto.out"
-    return 0
-  fi
-  local key=auto-key
-  launch_run "$key" "$TASK50" || {
-    unmeasured auto-with-key "$LAUNCH_NOTE"
-    unmeasured auto-without-key "the first auto run did not produce a reading"
-    return 0
-  }
-  local count routed served
-  count=$(field "$SCRATCH/$key-calls.txt" count)
-  routed=$(field "$SCRATCH/$key-calls.txt" routed)
-  served=$(field "$SCRATCH/$key-calls.txt" served)
-  if [ "${count:-0}" = 0 ]; then
-    unmeasured auto-with-key "${RUN_ID} ended '${RUN_STATUS}' and its reviewer stage produced no 'model call' line at all (recorded as *not produced*): the auto case is read from that line, and a stage whose line never reached the log cannot be read"
-    unmeasured auto-without-key "the run with the key enabled produced no reviewer line to compare the keyless run against"
-    return 0
-  fi
-  if [ "${routed:-0}" != 0 ]; then
-    fact auto-with-key FAIL "${RUN_ID} ran with the key version ENABLED and the switch published as via: auto, and ${routed} of its reviewer stage's ${count} model call line(s) carry a route attribute (serving_model=${served:-unknown}): auto is key-presence driven (internal/runner/routing.go) — with a key the pins are left alone and the call goes direct — so a routed line here means the run sent a call to the provider while the key was there. Check the version's state (gcloud secrets versions describe ${VERSION} --secret=${ANTHROPIC_SECRET} --project=${GCP_PROJECT}) and the run's own lines in $SCRATCH/$key-calls.txt"
-    unmeasured auto-without-key "the with-a-key half of the auto case went the wrong way, so the keyless half cannot be read against it"
-    return 0
-  fi
-  fact auto-with-key PASS "${RUN_ID} ran with ${ANTHROPIC_SECRET} version ${VERSION} enabled and the switch published as via: auto: NOT ONE of its reviewer stage's ${count} model call line(s) carries a route attribute — the pins were left alone and the call went direct, with serving_model=${served:-unknown} and priced_as=$(field "$SCRATCH/$key-calls.txt" priced) — which is the with-a-key half of 'auto'"
-  say "disabling version ${VERSION} of ${ANTHROPIC_SECRET} for the keyless half (re-enabled in the same step)"
-  run_bounded "$CLI_TIMEOUT" disable-auto "$SANDBOX" gcloud secrets versions disable "$VERSION" \
-    --secret="$ANTHROPIC_SECRET" --project="${GCP_PROJECT:?}" --quiet
-  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured auto-without-key "gcloud secrets versions disable ${VERSION} did not answer (exit ${BOUNDED_STATUS}): the keyless half cannot be produced without disabling the key, and this check never destroys a version to produce one. What gcloud printed is in $SCRATCH/disable-auto.err"
-    return 0
-  fi
-  VERSION_DISABLED=yes
-  key=auto-nokey
-  launch_run "$key" "$TASK50" || {
-    unmeasured auto-without-key "$LAUNCH_NOTE"
-    return 0
-  }
-  count=$(field "$SCRATCH/$key-calls.txt" count)
-  routed=$(field "$SCRATCH/$key-calls.txt" routed)
-  served=$(field "$SCRATCH/$key-calls.txt" served)
-  local noroute
-  noroute=$(field "$SCRATCH/$key-calls.txt" noroute)
-  say "re-enabling version ${VERSION} of ${ANTHROPIC_SECRET}"
-  run_bounded "$CLI_TIMEOUT" enable-auto "$SANDBOX" gcloud secrets versions enable "$VERSION" \
-    --secret="$ANTHROPIC_SECRET" --project="${GCP_PROJECT:?}" --quiet
-  if [ "$BOUNDED_STATUS" = 0 ]; then
-    run_bounded "$CLI_TIMEOUT" vstate-auto "$SANDBOX" gcloud secrets versions describe "$VERSION" \
-      --secret="$ANTHROPIC_SECRET" --project="${GCP_PROJECT:?}" --format=json
-    local state="unread"
-    if [ "$BOUNDED_STATUS" = 0 ] && read_json version "$SCRATCH/vstate-auto.out" "$SCRATCH/vstate-auto.txt"; then
-      state=$(field "$SCRATCH/vstate-auto.txt" state)
-    fi
-    if [ "$state" = ENABLED ]; then
-      VERSION_DISABLED=no
-    else
-      fact auto-without-key FAIL "version ${VERSION} of ${ANTHROPIC_SECRET} reads '${state}' after this check re-enabled it: the register's step 6 says the version must read state: ENABLED before step 7, and a version left disabled is the one thing this check must never leave behind. Re-enable it by hand — 'gcloud secrets versions enable ${VERSION} --secret=${ANTHROPIC_SECRET} --project=${GCP_PROJECT} --quiet' — and read the state back"
-      return 0
-    fi
-  else
-    fact auto-without-key FAIL "version ${VERSION} of ${ANTHROPIC_SECRET} could not be re-enabled after the keyless run (exit ${BOUNDED_STATUS}): it is STILL DISABLED. Re-enable it by hand — 'gcloud secrets versions enable ${VERSION} --secret=${ANTHROPIC_SECRET} --project=${GCP_PROJECT} --quiet' — before anything else; what gcloud printed is in $SCRATCH/enable-auto.err"
-    return 0
-  fi
-  if [ "${count:-0}" = 0 ]; then
-    unmeasured auto-without-key "${RUN_ID} ran with ${ANTHROPIC_SECRET} version ${VERSION} disabled and its reviewer stage produced no 'model call' line at all (recorded as *not produced*): whether auto routes with no key cannot be read from a run whose reviewer never called a model"
-    return 0
-  fi
-  if [ "${routed:-0}" = 0 ]; then
-    fact auto-without-key FAIL "${RUN_ID} ran with the key version DISABLED and the switch published as via: auto, and NONE of its reviewer stage's ${count} model call line(s) carries a route attribute (serving_model=${served:-unknown}, errors=$(field "$SCRATCH/$key-calls.txt" errors)): with no key the pins are meant to be rewritten to the route's ID (internal/runner/routing.go), and a run that answers without a routed line is one that fell through silently — a call attributed to the direct route with no key to make it is the failure this case exists for"
-    return 0
-  fi
-  if [ "${noroute:-0}" != 0 ]; then
-    fact auto-without-key FAIL "${RUN_ID} ran with the key version DISABLED and ${noroute} of its reviewer stage's ${count} model call line(s) carry NO route attribute while ${routed} carry one: with no key every Claude call of the run must be recorded against the route and not left attributed to the direct one. Read the run's own lines in $SCRATCH/$key-calls.txt and its record in $SCRATCH/$key-record.json"
-    return 0
-  fi
-  fact auto-without-key PASS "${RUN_ID} ran with ${ANTHROPIC_SECRET} version ${VERSION} DISABLED and the switch published as via: auto: all ${count} of its reviewer stage's model call line(s) carry a route attribute — route=$(field "$SCRATCH/$key-calls.txt" routed_routes), serving_model=${served:-unknown}, priced_as=$(field "$SCRATCH/$key-calls.txt" priced) — so with no key the pins were rewritten to the route's ID and nothing fell through to a direct call for want of a key. Version ${VERSION} reads ENABLED again before step 7"
-}
-
-# step_both_halves: step 3's last FACT — one half without the other routes
-# nothing. The claim is dropped while the switch names the model, and the
-# publish must refuse and name it; the other half, a claim with no switch, is
-# step 2's state read above.
-step_both_halves() {
-  if [ "$PREMISES" != yes ] || [ "$PUBLISHED" != yes ]; then
-    unmeasured both-halves "the switch was never published by this check, so the half that has to be refused cannot be produced: the rows above say why"
-    return 0
-  fi
-  say "dropping the claim while the switch names the model: fugaro models rm ${CLAIM_ID}, then a publish"
-  run_bounded "$CLI_TIMEOUT" rm "$SANDBOX" "$FUGARO_BIN" models rm "$CLAIM_ID" --project fugaro
-  local rm_status=$BOUNDED_STATUS rm_out
-  rm_out=$(last_lines "$SCRATCH/rm.err")
-  CONFIG_WRITTEN=yes
-  if [ "$rm_status" = 0 ]; then
-    run_bounded "$CLI_TIMEOUT" publish-noclaim "$SANDBOX" "$FUGARO_BIN" project policy publish --project fugaro
-    local pstatus=$BOUNDED_STATUS pout
-    pout=$(last_lines "$SCRATCH/publish-noclaim.err")
-    if [ "$pstatus" = 0 ]; then
-      fact both-halves FAIL "the claim on ${CLAIM_ID} was dropped while the published switch still names ${PIN_ID}, and 'fugaro project policy publish' exited 0: the switch names a model no provider entry claims, and a publish that accepts it is one where the switch routes on its own. The switch is meant to be an opt-in whose other half is the claim (config.CheckRouting). What the publish printed is in $SCRATCH/publish-noclaim.out"
-      return 0
-    fi
-    if ! grep -Fq -- "$CLAIM_ID" "$SCRATCH/publish-noclaim.err" 2>/dev/null; then
-      fact both-halves FAIL "with the claim on ${CLAIM_ID} dropped and the switch still naming ${PIN_ID}, the publish was refused (exit ${pstatus}) and what it printed does not name the model: a refusal this row cannot read is not the half it is measuring. The refusal: ${pout}"
-      return 0
-    fi
-    fact both-halves PASS "with the claim on ${CLAIM_ID} dropped and the switch still naming ${PIN_ID}, the publish refused (exit ${pstatus}) and named the model — $(grep -F -- "$CLAIM_ID" "$SCRATCH/publish-noclaim.err" | head -n 1) — which is one half of 'neither routes on its own'; the other half is the refusal row above, where the claim was absent and no switch routed anything"
-    return 0
-  fi
-  if grep -Fq -- "$CLAIM_ID" "$SCRATCH/rm.err" 2>/dev/null; then
-    fact both-halves PASS "'fugaro models rm ${CLAIM_ID}' was refused while the published switch names ${PIN_ID} — ${rm_out} — which is one half of 'neither routes on its own', refused one door earlier than the publish: a claim the switch depends on is not dropped out from under it. The other half is the refusal row above, where the claim was absent and no switch routed anything"
-    return 0
-  fi
-  unmeasured both-halves "fugaro models rm ${CLAIM_ID} exited ${rm_status} with a message this check cannot read as either the dropped claim or the refusal: what it printed is in $SCRATCH/rm.out and $SCRATCH/rm.err"
-}
-
-# step_restore: step 7. The operator's config first — the next command reads it —
+# step_restore: step 5. The operator's config first — the next command reads it —
 # then the policy from the recorded word, then the job's environment and the
 # checkout, then one ordinary run, then the notes about what is left for YOU.
 step_restore() {
@@ -1441,7 +1091,7 @@ step_restore() {
   say "restoring: the operator's config, the policy, the job's environment and the checkout"
   if [ -f "$SCRATCH/operator-config.before" ]; then
     if cp "$SCRATCH/operator-config.before" "$CONFIG_PATH" 2>/dev/null && cmp -s "$SCRATCH/operator-config.before" "$CONFIG_PATH"; then
-      notes="$notes the operator config ${CONFIG_PATH} is byte-for-byte the copy step 1 made (cmp -s passed in step 7);"
+      notes="$notes the operator config ${CONFIG_PATH} is byte-for-byte the copy step 1 made (cmp -s passed in step 5);"
     else
       notes="$notes the operator config ${CONFIG_PATH} is NOT byte-for-byte the copy step 1 made — restore it by hand from $SCRATCH/operator-config.before;"
     fi
@@ -1452,45 +1102,45 @@ step_restore() {
   case "$STATE_WORD" in
   no-policy)
     local pstatus=0
-    run_tee publish-restore "$SANDBOX" "$FUGARO_BIN" project policy publish --delete --project fugaro || pstatus=$?
+    run_tee publish-restore "$SANDBOX" "$FUGARO_BIN" project policy publish --delete --project "$PROJECT" || pstatus=$?
     if [ "$pstatus" = 0 ]; then
       policy_line="policy: deleted — step 1 recorded that none was published here"
       PUBLISHED=no
     else
-      policy_line="STILL PUBLISHED: 'fugaro project policy publish --delete --project fugaro' exited ${pstatus}. Step 1 recorded that no policy was published here, so the one this check published in step 3 has to go: from a block whose stdin is not a terminal the command refuses rather than deleting, so run it at your own terminal and type the project's name at the prompt. Read $SCRATCH/publish-restore.out"
+      policy_line="STILL PUBLISHED: 'fugaro project policy publish --delete --project ${PROJECT}' exited ${pstatus}. Step 1 recorded that no policy was published here, so the one this check published in step 2 has to go: from a block whose stdin is not a terminal the command refuses rather than deleting, so run it at your own terminal and type the project's name at the prompt. Read $SCRATCH/publish-restore.out"
     fi
     ;;
   policy-no-routing)
     local pstatus=0
-    run_tee publish-restore "$SANDBOX" "$FUGARO_BIN" project policy publish --remove-routing --project fugaro || pstatus=$?
+    run_tee publish-restore "$SANDBOX" "$FUGARO_BIN" project policy publish --remove-routing --project "$PROJECT" || pstatus=$?
     if [ "$pstatus" = 0 ]; then
       policy_line="policy: the switch dropped with --remove-routing, the rest of the published policy left as step 1 found it"
       PUBLISHED=no
     else
-      policy_line="STILL PUBLISHED: 'fugaro project policy publish --remove-routing --project fugaro' exited ${pstatus}, so the node is STILL the switch this check published in step 3 — routing.claude: via openrouter, which routes every Claude senior in this project through the provider at provider fees until it is dropped. The usual cause is the refusal by design and not an outage: --remove-routing is refused while the config this step has just put back writes a routing.claude switch of its own (buildProjectPolicy, internal/cli/project_cmd.go). Finish by hand: comment out the routing: block in ${CONFIG_PATH}, run 'fugaro project policy publish --remove-routing --project fugaro', then 'cp $SCRATCH/operator-config.before ${CONFIG_PATH}' and confirm with 'fugaro project show --json --project fugaro' that the node carries no routing block. Read $SCRATCH/publish-restore.out"
+      policy_line="STILL PUBLISHED: 'fugaro project policy publish --remove-routing --project ${PROJECT}' exited ${pstatus}, so the node is STILL the switch this check published in step 2 — routing.claude: via ${ROUTE}, which routes every Claude senior in this project through the provider at provider fees until it is dropped. The usual cause is the refusal by design and not an outage: --remove-routing is refused while the config this step has just put back writes a routing.claude switch of its own (buildProjectPolicy, internal/cli/project_cmd.go). Finish by hand: comment out the routing: block in ${CONFIG_PATH}, run 'fugaro project policy publish --remove-routing --project ${PROJECT}', then 'cp $SCRATCH/operator-config.before ${CONFIG_PATH}' and confirm with 'fugaro project show --json --project ${PROJECT}' that the node carries no routing block. Read $SCRATCH/publish-restore.out"
     fi
     ;;
   policy-routing)
     local pstatus=0
-    run_tee publish-restore "$SANDBOX" "$FUGARO_BIN" project policy publish --project fugaro || pstatus=$?
+    run_tee publish-restore "$SANDBOX" "$FUGARO_BIN" project policy publish --project "$PROJECT" || pstatus=$?
     if [ "$pstatus" = 0 ]; then
       policy_line="policy: republished from the operator's config step 1 recorded"
       PUBLISHED=no
     else
-      policy_line="STILL PUBLISHED: the republish exited ${pstatus}, so the node is STILL the switch this check published in step 3 — routing.claude: via openrouter, which routes every Claude senior in this project through the provider at provider fees until the recorded switch replaces it. The usual cause is the refusal by design: a republish is refused while the config names no Claude switch and the published node routes Claude (buildProjectPolicy, internal/cli/project_cmd.go). Finish by hand: write the switch step 1 recorded — $SCRATCH/policy-before.json, .policy.routing — into ${CONFIG_PATH} and publish again. Read $SCRATCH/publish-restore.out"
+      policy_line="STILL PUBLISHED: the republish exited ${pstatus}, so the node is STILL the switch this check published in step 2 — routing.claude: via ${ROUTE}, which routes every Claude senior in this project through the provider at provider fees until the recorded switch replaces it. The usual cause is the refusal by design: a republish is refused while the config names no Claude switch and the published node routes Claude (buildProjectPolicy, internal/cli/project_cmd.go). Finish by hand: write the switch step 1 recorded — $SCRATCH/policy-before.json, .policy.routing — into ${CONFIG_PATH} and publish again. Read $SCRATCH/publish-restore.out"
     fi
     ;;
   *)
     if [ "$PUBLISHED" != yes ]; then
-      policy_line="no policy was published by this check and the recorded state reads '${STATE_WORD:-empty}', so there is nothing to put back: step 1 could not read the node and step 3 never wrote one"
+      policy_line="no policy was published by this check and the recorded state reads '${STATE_WORD:-empty}', so there is nothing to put back: step 1 could not read the node and step 2 never wrote one"
     else
-      policy_line="STILL PUBLISHED or unknown: the recorded state reads '${STATE_WORD:-empty}', so this check does not know what the policy was and did NOT touch it. The node is whatever step 3 published. Compare $SCRATCH/project.out with 'fugaro project show --json --project fugaro' and put it back by hand. NEVER run --delete on a state this check cannot read"
+      policy_line="STILL PUBLISHED or unknown: the recorded state reads '${STATE_WORD:-empty}', so this check does not know what the policy was and did NOT touch it. The node is whatever step 2 published. Compare $SCRATCH/project.out with 'fugaro project show --json --project ${PROJECT}' and put it back by hand. NEVER run --delete on a state this check cannot read"
     fi
     ;;
   esac
   notes="$notes $policy_line;"
   local ustatus=0
-  run_tee update-restore "$SANDBOX" "$FUGARO_BIN" update --repo . --project fugaro || ustatus=$?
+  run_tee update-restore "$SANDBOX" "$FUGARO_BIN" update --repo . --project "$PROJECT" || ustatus=$?
   if [ "$ustatus" = 0 ]; then
     notes="$notes the repository's job environment was put back with 'fugaro update --repo .';"
     ENV_WRITTEN=no
@@ -1507,22 +1157,6 @@ step_restore() {
     fi
   else
     notes="$notes the sandbox checkout was never written to, so there was nothing to restore there;"
-  fi
-  if [ "$VERSION_DISABLED" = yes ] && [ -n "$GCP_PROJECT" ]; then
-    run_bounded "$CLI_TIMEOUT" enable-restore "$SANDBOX" gcloud secrets versions enable "$VERSION" \
-      --secret="$ANTHROPIC_SECRET" --project="$GCP_PROJECT" --quiet
-    if [ "$BOUNDED_STATUS" = 0 ]; then
-      VERSION_DISABLED=no
-      notes="$notes version ${VERSION} of ${ANTHROPIC_SECRET} was disabled when this step started and is enabled again (state: ENABLED);"
-    else
-      notes="$notes version ${VERSION} of ${ANTHROPIC_SECRET} is STILL DISABLED — enable it by hand: 'gcloud secrets versions enable ${VERSION} --secret=${ANTHROPIC_SECRET} --project=${GCP_PROJECT} --quiet';"
-    fi
-  elif [ "$VERSION_DISABLED" = yes ]; then
-    notes="$notes version ${VERSION} of ${ANTHROPIC_SECRET} was disabled by this check and this run never read the project's name, so it cannot enable it again — enable it by hand: 'gcloud secrets versions enable ${VERSION} --secret=${ANTHROPIC_SECRET} --project=<the project> --quiet', and read the state back;"
-  elif [ -n "$GCP_PROJECT" ] && [ -n "$ANTHROPIC_SECRET" ]; then
-    notes="$notes version ${VERSION:-none} of ${ANTHROPIC_SECRET} reads ENABLED (the state step 1 recorded), and no probe version was left behind;"
-  else
-    notes="$notes no secret version was moved: this run stopped before it read the key's versions;"
   fi
   local envs=""
   if [ -n "$GCP_PROJECT" ]; then
@@ -1548,7 +1182,7 @@ step_restore() {
     notes="$notes no ordinary run was launched: the check stopped before it could set the state up;"
   fi
   case "$notes" in
-  *"STILL PUBLISHED"* | *"STILL DISABLED"* | *"STILL differs"* | *"NOT byte-for-byte"*)
+  *"STILL PUBLISHED"* | *"STILL differs"* | *"NOT byte-for-byte"*)
     verdict=FAIL
     ;;
   *)
@@ -1565,8 +1199,8 @@ step_restore() {
 }
 
 # ------------------------------------------------- the restore on the exit trap
-# restore_after_abort: the restore step 7 does, for a run that stopped before it
-# reached step 7. It asks nothing (a `no-policy` deletion prints a typed
+# restore_after_abort: the restore step 5 does, for a run that stopped before it
+# reached step 5. It asks nothing (a `no-policy` deletion prints a typed
 # confirmation and this path has no business prompting), so what it cannot do it
 # names with the one command that finishes it.
 restore_after_abort() {
@@ -1591,54 +1225,40 @@ restore_after_abort() {
       failed=yes
     fi
   fi
-  if [ "$VERSION_DISABLED" = yes ] && [ -n "$GCP_PROJECT" ]; then
-    run_bounded "$CLI_TIMEOUT" enable-abort "$SANDBOX" gcloud secrets versions enable "$VERSION" \
-      --secret="$ANTHROPIC_SECRET" --project="$GCP_PROJECT" --quiet
-    if [ "$BOUNDED_STATUS" = 0 ]; then
-      notes="$notes version ${VERSION} of ${ANTHROPIC_SECRET} was disabled and is enabled again;"
-      VERSION_DISABLED=no
-    else
-      notes="$notes version ${VERSION} of ${ANTHROPIC_SECRET} is STILL DISABLED — enable it by hand: 'gcloud secrets versions enable ${VERSION} --secret=${ANTHROPIC_SECRET} --project=${GCP_PROJECT} --quiet';"
-      failed=yes
-    fi
-  elif [ "$VERSION_DISABLED" = yes ]; then
-    notes="$notes version ${VERSION} of ${ANTHROPIC_SECRET} was disabled by this check and this run never read the project's name — enable it by hand: 'gcloud secrets versions enable ${VERSION} --secret=${ANTHROPIC_SECRET} --project=<the project> --quiet';"
-    failed=yes
-  fi
   if [ "$PUBLISHED" = yes ]; then
     case "$STATE_WORD" in
     policy-routing)
-      run_bounded "$CLI_TIMEOUT" publish-abort "$SANDBOX" "$FUGARO_BIN" project policy publish --project fugaro
+      run_bounded "$CLI_TIMEOUT" publish-abort "$SANDBOX" "$FUGARO_BIN" project policy publish --project "$PROJECT"
       if [ "$BOUNDED_STATUS" = 0 ]; then
         notes="$notes the policy was republished from the operator's config, as step 1 recorded it;"
         PUBLISHED=no
       else
-        notes="$notes the policy this check published is STILL PUBLISHED (the republish answered ${BOUNDED_STATUS}) — routing.claude: via openrouter, which routes every Claude senior in this project through the provider at provider fees until it is dropped. Finish with 'fugaro project policy publish --project fugaro' with the routing: block step 1 recorded back in ${CONFIG_PATH};"
+        notes="$notes the policy this check published is STILL PUBLISHED (the republish answered ${BOUNDED_STATUS}) — routing.claude: via ${ROUTE}, which routes every Claude senior in this project through the provider at provider fees until it is dropped. Finish with 'fugaro project policy publish --project ${PROJECT}' with the routing: block step 1 recorded back in ${CONFIG_PATH};"
         failed=yes
       fi
       ;;
     policy-no-routing)
-      run_bounded "$CLI_TIMEOUT" publish-abort "$SANDBOX" "$FUGARO_BIN" project policy publish --remove-routing --project fugaro
+      run_bounded "$CLI_TIMEOUT" publish-abort "$SANDBOX" "$FUGARO_BIN" project policy publish --remove-routing --project "$PROJECT"
       if [ "$BOUNDED_STATUS" = 0 ]; then
         notes="$notes the switch this check published was dropped with --remove-routing;"
         PUBLISHED=no
       else
-        notes="$notes the policy this check published is STILL PUBLISHED (--remove-routing answered ${BOUNDED_STATUS}) — routing.claude: via openrouter, which routes every Claude senior in this project through the provider at provider fees until it is dropped. Finish with 'fugaro project policy publish --remove-routing --project fugaro', with the config's own routing: block out of the way if the CLI refuses it for that reason;"
+        notes="$notes the policy this check published is STILL PUBLISHED (--remove-routing answered ${BOUNDED_STATUS}) — routing.claude: via ${ROUTE}, which routes every Claude senior in this project through the provider at provider fees until it is dropped. Finish with 'fugaro project policy publish --remove-routing --project ${PROJECT}', with the config's own routing: block out of the way if the CLI refuses it for that reason;"
         failed=yes
       fi
       ;;
     no-policy)
-      notes="$notes the policy this check published is STILL PUBLISHED and this path does not ask the typed confirmation --delete prints: at your own terminal run 'fugaro project policy publish --delete --project fugaro' (type the project's name at the prompt) — step 1 recorded that none was published here;"
+      notes="$notes the policy this check published is STILL PUBLISHED and this path does not ask the typed confirmation --delete prints: at your own terminal run 'fugaro project policy publish --delete --project ${PROJECT}' (type the project's name at the prompt) — step 1 recorded that none was published here;"
       failed=yes
       ;;
     *)
-      notes="$notes the policy this check published may still be published (the recorded state reads '${STATE_WORD:-empty}'): compare 'fugaro project show --json --project fugaro' with $SCRATCH/project.out and put it back by hand;"
+      notes="$notes the policy this check published may still be published (the recorded state reads '${STATE_WORD:-empty}'): compare 'fugaro project show --json --project ${PROJECT}' with $SCRATCH/project.out and put it back by hand;"
       failed=yes
       ;;
     esac
   fi
   if [ "$ENV_WRITTEN" = yes ]; then
-    run_tee update-abort "$SANDBOX" "$FUGARO_BIN" update --repo . --project fugaro || true
+    run_tee update-abort "$SANDBOX" "$FUGARO_BIN" update --repo . --project "$PROJECT" || true
     notes="$notes the repository's job environment was put back with 'fugaro update --repo .' (its output is $SCRATCH/update-abort.out);"
     ENV_WRITTEN=no
   fi
@@ -1647,7 +1267,7 @@ restore_after_abort() {
   else
     RESTORE_VERDICT=PASS
   fi
-  RESTORE_NOTE="this check stopped before step 7, so the restore ran from the exit trap:${notes} Nothing was asked of you, and the runs it had already launched left branches and draft pull requests to decline — NEVER merge one."
+  RESTORE_NOTE="this check stopped before step 5, so the restore ran from the exit trap:${notes} Nothing was asked of you, and the runs it had already launched left branches and draft pull requests to decline — NEVER merge one."
 }
 
 cleanup() {
@@ -1665,11 +1285,19 @@ finish() {
   cleanup
   local facts=$FACTS_CAPTURED
   if [ -z "$facts" ]; then facts="aborted|FAIL|the run stopped before it recorded anything"; fi
-  facts="${facts}"$'\n'"restore|${RESTORE_VERDICT:-FAIL}|${RESTORE_NOTE:-the restore did not run}"
+  if [ -n "$DRY_RUN" ]; then
+    facts="${facts}"$'\n'"restore|INFO|--dry-run wrote nothing — no config, no policy, no checkout, no job environment — so there is nothing to restore"
+  else
+    facts="${facts}"$'\n'"restore|${RESTORE_VERDICT:-FAIL}|${RESTORE_NOTE:-the restore did not run}"
+  fi
   if [ -z "$SCRATCH" ]; then
     facts="${facts}"$'\n'"scratch-removed|PASS|nothing was created: the run stopped before it made a scratch directory"
+  elif [ "$SCRATCH_REMOVED" = yes ]; then
+    facts="${facts}"$'\n'"scratch-removed|PASS|the scratch directory is gone, with every record this attempt made"
+  elif [ -n "$KEEP_SCRATCH" ]; then
+    facts="${facts}"$'\n'"scratch-removed|INFO|CHECK50_KEEP_SCRATCH is set, so the scratch directory is kept on purpose, at $SCRATCH: its facts, the policy node step 1 read, the config copy and the runs' records are in it"
   else
-    facts="${facts}"$'\n'"scratch-removed|$([ "$SCRATCH_REMOVED" = yes ] && echo PASS || echo FAIL)|the scratch directory $([ "$SCRATCH_REMOVED" = yes ] && echo "is gone, with every record this attempt made" || echo "is still there, at $SCRATCH")"
+    facts="${facts}"$'\n'"scratch-removed|FAIL|the scratch directory is still there, at $SCRATCH"
   fi
   local key verdict failed=no
   while IFS='|' read -r key verdict _; do
@@ -1690,26 +1318,19 @@ finish() {
 plan() {
   say "CHECK 50 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [read] fugaro doctor --json in ${SANDBOX} — the installation, and the repository from the checkout's origin"
-  say "  [read] fugaro project show --json, fugaro models ls --json, fugaro runs ls --all, the config's routing: block, the pins at HEAD, the job's environment names and the key container it mounts, the anthropic key's versions"
-  say "  [WRITES, no cloud] the sandbox checkout's fugaro.yaml pin, priced: fugaro models price set ${CLAIM_ID}"
-  say "  [network] fugaro validate and one launch of a PRICED but unclaimed pin — both must refuse, and the run must not start"
-  say "  [WRITES] gcloud secrets versions disable/enable of the anthropic key (reversible), and the note fugaro validate prints with no key"
-  say "  [WRITES] the claim: fugaro models add ${CLAIM_ID} --route <route>, fugaro models provider set <route> --allow-data-to ${REPO:-<owner/name>}"
-  say "  [WRITES] the switch: fugaro project routing set claude --via openrouter --models ${PIN_ID}, then fugaro project policy publish"
+  say "  [read] fugaro project show --json, fugaro models ls --json, fugaro runs ls --all, the config's routing: block, the pins at HEAD and the job's environment names"
+  say "  [WRITES] the claim and the switch: fugaro models add ${CLAIM_ID} --route ${ROUTE}, fugaro models provider set ${ROUTE} --allow-data-to ${REPO:-<owner/name>}, fugaro project routing set claude --via ${ROUTE} --models ${PIN_ID}, then fugaro project policy publish and fugaro update --repo ."
   say "  [network, BILLABLE] two runs of the committing task, one direct and one routed — the comparison, and THE NUMBER"
   say "  [read] gcloud logging read of each run's execution — the reviewer stage's model call lines; gcloud storage cat of each run's record"
-  say "  [network, BILLABLE] two more runs with via: auto, the key enabled and then disabled"
-  say "  [WRITES] fugaro models rm ${CLAIM_ID} while the switch names it — the publish must refuse"
   say "  [WRITES] the restore: the operator's config from the copy, the policy from the recorded word, fugaro update --repo ., the checkout from HEAD, and one ordinary no-change run"
-  for key in installation state-before refusal safeguard claim-switch direct-run routed-run the-number auto-with-key auto-without-key both-halves restore; do
+  for key in installation state-before switch direct-run routed-run the-number restore; do
     fact "$key" INFO "planned: a real attempt measures this row; --dry-run did not"
   done
-  fact dry-run PASS "the plan was printed and nothing was run, written, published or spent: no config, no policy, no checkout, no secret version and no run"
+  fact dry-run PASS "the plan was printed and nothing was run, written, published or spent: no config, no policy, no checkout and no run"
 }
 
-BLOCK_KEYS=(fugaro-version xtrace agent-session belong installation state-before refusal
-  safeguard claim-switch direct-run routed-run the-number auto-with-key
-  auto-without-key both-halves restore scratch-removed)
+BLOCK_KEYS=(fugaro-version xtrace agent-session belong installation state-before switch
+  direct-run routed-run the-number restore scratch-removed)
 
 print_block() { # print_block FACTS STATUS — always on the owner's own stdout
   local facts=$1 status=$2
@@ -1745,35 +1366,21 @@ on_signal() {
 }
 
 # ----------------------------------------------------------------- the helpers
-# models_only_route: the only provider route of the project, or "" when there is
-# none or more than one. A check may not guess which entry an owner means.
-models_only_route() {
-  local routes
-  routes=$(field "$SCRATCH/models.txt" routes)
-  case "$routes" in
-  "" | *,*) return 0 ;;
-  esac
-  printf '%s' "$routes"
-}
-
-# read_jobs KEY: the repository's job, its environment NAMES and the container
-# it is fed the Anthropic key from, out of the job list the installation writes —
-# the job is matched by the repository's own FUGARO_REMOTE and by the fugaro_repo
-# label, and only the environment's NAMES are ever read (FUGARO_FIREBASE_API_KEY
-# is a credential; FUGARO_MODEL_PRICES is the price table the switch's ID is
-# charged from) plus the ANTHROPIC_API_KEY mount's own secret ID, which is a name
-# and not a value. Sets JOB_NAME, JOB_ENVS and JOB_ANTHROPIC_SECRET; all three are
-# empty when the list did not answer or holds no job.
+# read_jobs KEY: the repository's job and the NAMES of its container's
+# environment, out of the job list the installation writes — the job is matched
+# by the repository's own FUGARO_REMOTE and by the fugaro_repo label, and only
+# the environment's NAMES are ever read (FUGARO_FIREBASE_API_KEY is a credential;
+# FUGARO_MODEL_PRICES is the price table the switch's ID is charged from). Sets
+# JOB_NAME and JOB_ENVS; both are empty when the list did not answer or holds no
+# job.
 read_jobs() { # read_jobs KEY
   JOB_NAME=""
   JOB_ENVS=""
-  JOB_ANTHROPIC_SECRET=""
   run_bounded "$CLI_TIMEOUT" "$1" "$SANDBOX" gcloud run jobs list \
     --project="${GCP_PROJECT:?}" --region="${REGION_USED:-$REGION}" --format=json
   if [ "$BOUNDED_STATUS" = 0 ] && read_json jobs "$SCRATCH/$1.out" "$SCRATCH/$1.txt" "$REPO"; then
     JOB_NAME=$(field "$SCRATCH/$1.txt" job)
     JOB_ENVS=$(field "$SCRATCH/$1.txt" envs)
-    JOB_ANTHROPIC_SECRET=$(field "$SCRATCH/$1.txt" anthropic_secret)
   fi
 }
 
@@ -1790,7 +1397,7 @@ launch_run() { # launch_run KEY TASK
   LAUNCH_NOTE=""
   say "launching one run from ${SANDBOX}: ${task}"
   run_bounded "$LAUNCH_TIMEOUT" "$key-launch" "$SANDBOX" "$FUGARO_BIN" run "$task" \
-    --repo "$REPO" ${WORKFLOW:+--workflow "$WORKFLOW"} --ref master --json --project fugaro
+    --repo "$REPO" ${WORKFLOW:+--workflow "$WORKFLOW"} --ref master --json --project "$PROJECT"
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
     LAUNCH_NOTE="the launch did not finish inside ${LAUNCH_TIMEOUT}s and was ended: what it printed is in $SCRATCH/$key-launch.out and $SCRATCH/$key-launch.err"
     return 1
@@ -1875,51 +1482,14 @@ read_run_calls() { # read_run_calls KEY
 # ---------------------------------------------------------------------- inputs
 DRY_RUN_CLI=""
 SANDBOX_CLI=""
-ROUTE_CLI=""
-WORKFLOW_CLI=""
-PRICE_IN_CLI=""
-PRICE_OUT_CLI=""
-TASK_CLI=""
-TASK50_CLI=""
-GCP_PROJECT_WANT=fugaro-dev
 usage() {
   sed -n '2,/^set -Eeuo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&3
 }
 while [ $# -gt 0 ]; do
   case "$1" in
   --sandbox)
-    [ $# -ge 2 ] || die "--sandbox needs a path: the checkout of the sandbox repository (edgeappinc/fugarosandbox), which is where every write lands"
+    [ $# -ge 2 ] || die "--sandbox needs a path: the checkout of the sandbox repository (${REPO_WANT}), which is where every write lands"
     SANDBOX_CLI=$2
-    shift 2
-    ;;
-  --route)
-    [ $# -ge 2 ] || die "--route needs the name of the provider entry that should claim the senior (providers.<name> in the operator's config)"
-    ROUTE_CLI=$2
-    shift 2
-    ;;
-  --workflow)
-    [ $# -ge 2 ] || die "--workflow needs the sandbox's workflow name (the runs below carry it)"
-    WORKFLOW_CLI=$2
-    shift 2
-    ;;
-  --price-in)
-    [ $# -ge 2 ] || die "--price-in needs the input price in dollars per million tokens"
-    PRICE_IN_CLI=$2
-    shift 2
-    ;;
-  --price-out)
-    [ $# -ge 2 ] || die "--price-out needs the output price in dollars per million tokens"
-    PRICE_OUT_CLI=$2
-    shift 2
-    ;;
-  --task)
-    [ $# -ge 2 ] || die "--task needs the text the refusal and restore runs are launched with"
-    TASK_CLI=$2
-    shift 2
-    ;;
-  --task50)
-    [ $# -ge 2 ] || die "--task50 needs the text the compared runs are launched with"
-    TASK50_CLI=$2
     shift 2
     ;;
   --dry-run)
@@ -1939,7 +1509,7 @@ done
 
 SANDBOX=${CHECK50_SANDBOX:-${SANDBOX_CLI:-}}
 if [ -z "$SANDBOX" ]; then
-  die "Check 50 needs --sandbox: the checkout of the sandbox repository (edgeappinc/fugarosandbox). Every write below lands in it. Usage: bash scripts/live-checks/check50.sh --sandbox <the sandbox repository checkout>"
+  die "Check 50 needs the sandbox checkout: export CHECK50_SANDBOX=<the sandbox repository checkout>, or pass --sandbox <path> — every write below lands in it"
 fi
 # Absolute, before anything changes directory: every command below is run from
 # somewhere else, and a relative path would name a different repository there.
@@ -1947,21 +1517,18 @@ case "$SANDBOX" in
 /*) ;;
 *) SANDBOX="$PWD/$SANDBOX" ;;
 esac
-ROUTE_CLI=${CHECK50_ROUTE:-${ROUTE_CLI:-}}
-WORKFLOW=${CHECK50_WORKFLOW:-${WORKFLOW_CLI:-}}
-PRICE_IN=${CHECK50_PRICE_IN:-${PRICE_IN_CLI:-}}
-PRICE_OUT=${CHECK50_PRICE_OUT:-${PRICE_OUT_CLI:-}}
-TASK=${CHECK50_TASK:-${TASK_CLI:-'Do not change any file and do not open a pull request. Reply with the single word ok.'}}
-TASK50=${CHECK50_TASK50:-${TASK50_CLI:-'Add a line to README.md that reads "check 50: routed senior probe", and commit it. Do not open a pull request. Reply with the commit hash.'}}
 DRY_RUN=${CHECK50_DRY_RUN:-$DRY_RUN_CLI}
 KEEP_SCRATCH=${CHECK50_KEEP_SCRATCH:-}
+PROJECT=${CHECK50_PROJECT:-fugaro}
+GCP_PROJECT_WANT=${CHECK50_GCP_PROJECT:-fugaro-dev}
 REGION=${CHECK50_REGION:-us-east5}
-GCP_PROJECT_WANT=${CHECK50_GCP_PROJECT:-$GCP_PROJECT_WANT}
+REPO_WANT=${CHECK50_REPO:-edgeappinc/fugarosandbox}
+ROUTE=${CHECK50_ROUTE:-openrouter}
+WORKFLOW=${CHECK50_WORKFLOW:-}
 CLAIM_ID=${CHECK50_CLAIM_ID:-anthropic/claude-sonnet-5.5}
 PIN_ID=${CHECK50_PIN_ID:-claude-sonnet-5-5}
-# Empty means "not named yet": step 1 resolves it from the job's own
-# ANTHROPIC_API_KEY mount, and CHECK50_ANTHROPIC_SECRET is the override.
-ANTHROPIC_SECRET=${CHECK50_ANTHROPIC_SECRET:-}
+TASK=${CHECK50_TASK:-'Do not change any file and do not open a pull request. Reply with the single word ok.'}
+TASK50=${CHECK50_TASK50:-'Add a line to README.md that reads "check 50: routed senior probe", and commit it. Do not open a pull request. Reply with the commit hash.'}
 LOG_VIEW=${CHECK50_LOG_VIEW:-}
 RUN_TIMEOUT=${CHECK50_RUN_TIMEOUT_SECONDS:-3600}
 POLL_SECONDS=${CHECK50_POLL_SECONDS:-15}
@@ -1974,28 +1541,6 @@ case "$ACCOUNT" in
 *) ACCOUNT="" ;;
 esac
 RUNS_LAUNCHED=""
-
-# price_the_senior: the price row step 2 needs, written only when the owner gave
-# the two rates. The catalog prices the route's own spelling in the release this
-# check is written for, in which case there is nothing to write and the state
-# row reads the price it already has.
-price_the_senior() {
-  if [ -z "$PRICE_IN" ] && [ -z "$PRICE_OUT" ]; then
-    return 0
-  fi
-  if [ -z "$PRICE_IN" ] || [ -z "$PRICE_OUT" ]; then
-    die "--price-in and --price-out name the two rates a model_prices entry states, and one of them is missing: pass both (US dollars per million tokens), or neither"
-  fi
-  say "pricing the senior: fugaro models price set ${CLAIM_ID}"
-  run_bounded "$CLI_TIMEOUT" price "$SANDBOX" "$FUGARO_BIN" models price set "$CLAIM_ID" \
-    --input-per-m "$PRICE_IN" --output-per-m "$PRICE_OUT" --project fugaro
-  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured state-before "fugaro models price set ${CLAIM_ID} did not succeed (exit ${BOUNDED_STATUS}): step 2's refusal needs the senior PRICED, and this row cannot be read without it. What it printed is in $SCRATCH/price.out and $SCRATCH/price.err"
-    PREMISES=no
-    return 0
-  fi
-  CONFIG_WRITTEN=yes
-}
 
 main() {
   need_tools
@@ -2013,14 +1558,9 @@ main() {
   fi
   step_installation
   step_state_before
-  price_the_senior
-  step_refusal
-  step_safeguard
-  step_claim_switch
+  step_switch
   step_direct_routed
   step_the_number
-  step_auto
-  step_both_halves
   step_restore
 }
 
