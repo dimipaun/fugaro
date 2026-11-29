@@ -872,6 +872,12 @@ const prAttempts = 3
 // with that rebase — one spelling, in the package the service owns.
 const storageTokenPath = "/v1/run/storage-token"
 
+// storageTokenTimeout bounds one ask for the run's storage token: the service
+// mints a downscoped token against Google's STS, which is the same round trip
+// a git token's mint is, and it is bounded the same way (internal/credsvc's
+// own service timeouts, and github's serviceMintTimeout).
+const storageTokenTimeout = 30 * time.Second
+
 // errStorageRouteAbsent is the answer of a credentials service that does not
 // serve the storage route at all: a release-behind installation, whose jobs
 // still grant their runs the bucket (C-RS, `slipRouteAbsent`).
@@ -925,6 +931,13 @@ type RunBucketConfig struct {
 func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, error) {
 	if cfg.Backend.Ticket == "" {
 		return blobx.Open(ctx, cfg.URL)
+	}
+	if cfg.Slug == "" || cfg.RunID == "" {
+		// A run's identity is for one repository and one run: the storage
+		// boundary is derived from the repository, and the exchange is checked
+		// against both, so a launch that named neither is a wiring fault and
+		// not a claim to make.
+		return nil, errors.New("this run was launched with an identity ticket and its repository and run id were not named, so there is no identity to claim: this is a wiring fault in the launch, and nothing was asked of the credentials service")
 	}
 	d := Deps{Env: cfg.Env, Backend: cfg.Backend, Execution: cfg.Execution, Log: cfg.Log, Now: cfg.Now}
 	if d.Log == nil {
@@ -995,7 +1008,7 @@ func (r *run) storageToken(ctx context.Context, serviceURL string) (string, time
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("the job's identity token could not be read for the storage token's ask: %w", err)
 	}
-	cctx, cancel := context.WithTimeout(ctx, slipClaimBudget)
+	cctx, cancel := context.WithTimeout(ctx, storageTokenTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(cctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+storageTokenPath, strings.NewReader("{}"))
 	if err != nil {
