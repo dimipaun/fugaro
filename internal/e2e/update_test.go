@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path"
@@ -30,9 +31,13 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
+	"github.com/dimipaun/fugaro/internal/lift"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/place"
+	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/routing"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -1099,6 +1104,250 @@ func TestUpdateMigratesRouting(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(r.cfg); !bytes.Equal(after, before) {
 		t.Errorf("the second update changed the installation's config")
+	}
+}
+
+// The values the repository of TestUpdateMigratesARepositorysLiftedKeys writes
+// for itself: the model it runs, the A/B opt-out and the level it reviews at,
+// each of them a key this release's migration moves into the project (B3, B9,
+// B11 of docs/repo-override-rulings).
+const (
+	liftRepoModel = "claude-haiku-4-5"
+	liftRepoRigor = "pro"
+)
+
+// liftRepoRecipeName and liftRepoRecipeText are the repository recipe the
+// migration publishes into the project's store: .fugaro/recipes/<name>, whose
+// bytes every run of the repository reads from there once it is the project's
+// (D3301, PR4).
+const (
+	liftRepoRecipeName = "nightly"
+	liftRepoRecipeText = "version: 1\nname: nightly\nsteps:\n  - review: { max_rounds: 1 }\n"
+)
+
+// liftRepoAPI is the repository's own host, in the shape the Bitbucket adapter
+// reads: the repository with its default branch, the commit that branch
+// resolves to, one file, and the recipes folder with each of its files
+// (bitbucket's Repository, Commit, Contents and Tree). It answers from the
+// rig's checkout at its head commit, so what the migration reads is the
+// repository this installation holds, and a request it does not know fails the
+// test rather than answering something the migration would not have asked for.
+type liftRepoAPI struct {
+	t      *testing.T
+	head   string
+	yaml   []byte
+	recipe string
+}
+
+func (a *liftRepoAPI) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	const base = "/2.0/repositories/acme/sandbox"
+	writeJSON := func(v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	raw := func(b []byte) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write(b)
+	}
+	switch {
+	case req.URL.Path == base:
+		writeJSON(map[string]any{"is_private": true, "mainbranch": map[string]any{"name": "master"}})
+	case req.URL.Path == base+"/commit/master" || req.URL.Path == base+"/commit/"+a.head:
+		writeJSON(map[string]any{"hash": a.head})
+	case strings.HasSuffix(req.URL.Path, "/fugaro.yaml") && strings.Contains(req.URL.Path, "/src/"):
+		raw(a.yaml)
+	case strings.HasSuffix(req.URL.Path, "/.fugaro/recipes/") && strings.Contains(req.URL.Path, "/src/"):
+		writeJSON(map[string]any{"values": []map[string]any{
+			{"path": ".fugaro/recipes/" + a.recipe + ".yaml", "type": "commit_file", "size": len(liftRepoRecipeText)},
+		}})
+	case strings.HasSuffix(req.URL.Path, "/.fugaro/recipes/"+a.recipe+".yaml") && strings.Contains(req.URL.Path, "/src/"):
+		raw([]byte(liftRepoRecipeText))
+	default:
+		a.t.Errorf("the migration read %s %s, which this repository does not answer", req.Method, req.URL.Path)
+		http.Error(w, "unexpected", http.StatusNotFound)
+	}
+}
+
+// TestUpdateMigratesARepositorysLiftedKeys is I2 end to end: `fugaro update`
+// over an installation whose repository writes every key the migration moves,
+// read through the repository's own host. The first run names each value before
+// it writes any of them, lands the layer, the store and the record, and a run
+// of the repository resolves what its own file declared; the second run moves
+// nothing, names what the repository still writes (D3305), and leaves the
+// project byte for byte as it found it.
+//
+// The runs bucket is a directory of the rig's own and not the gs:// fake the
+// other tests read through: on a fake endpoint `update` reads and writes
+// nothing of the migration, and migrates nothing (fakeEndpointsOnGS), so a run
+// against the fake could not tell a converged project from a skipped one. The
+// bucket is the one the installation records in, which is the bucket a run of a
+// repository reads, so what the migration wrote is read back from it below.
+func TestUpdateMigratesARepositorysLiftedKeys(t *testing.T) {
+	r := newInitRepoRig(t, "acme/sandbox", "https://bitbucket.org/acme/sandbox.git", func(y string) string {
+		y = strings.Replace(y, "agent: { auth: oauth,", "agent: { auth: oauth, model: "+liftRepoModel+",", 1)
+		// The project the repository belongs to: the sandbox fixture names none,
+		// because it is committed once and read by every installation, and a
+		// repository of a real one names its own — which is what the published
+		// layer is checked against below.
+		y = strings.Replace(y, "project: "+initRepoProjectName+"\n", "project: "+initRepoProjectName+"\ngcp_project: "+initRepoProject+"\n", 1)
+		return y + "ab: { rate: 0 }\nrigor: { default: " + liftRepoRigor + " }\n"
+	})
+	r.managedInstallation(t)
+	t.Setenv("FUGARO_BITBUCKET_TOKEN", "bb-lift-e2e-token-1234")
+
+	// The repository's default branch: the rig's checkout at its head commit,
+	// with the recipe the migration moves beside its file.
+	testutil.WriteFiles(t, r.checkout, map[string]string{".fugaro/recipes/" + liftRepoRecipeName + ".yaml": liftRepoRecipeText})
+	testutil.Git(t, r.checkout, "add", "-A")
+	testutil.Git(t, r.checkout, "commit", "-qm", "the recipe the migration moves")
+	api := &liftRepoAPI{t: t, head: testutil.Git(t, r.checkout, "rev-parse", "HEAD"), recipe: liftRepoRecipeName}
+	yaml, err := os.ReadFile(filepath.Join(r.checkout, "fugaro.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.yaml = yaml
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	t.Setenv("FUGARO_BITBUCKET_API_URL", srv.URL+"/2.0")
+
+	runs := filepath.Join(r.dir, "runs")
+	if err := os.MkdirAll(runs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The layer file a run of the release behind leaves in the config
+	// directory: the document the migration edits, and the one the Layer stage
+	// of the same run publishes.
+	layerPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initRepoProjectName+".layer.yaml")
+	shell := []byte("version: 1\nproject: " + initRepoProjectName + "\ngcp_project: " + initRepoProject + "\n")
+	if err := os.WriteFile(layerPath, shell, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The installation's own config at the release behind: the repository it
+	// holds, and the bucket its runs record in.
+	behind := r.cfgText + "bucket_url: file://" + runs + "\n" +
+		"repos:\n  acme/sandbox:\n    provider: bitbucket\n    base_branch: master\n    workflows: [web]\n"
+	if err := os.WriteFile(r.cfg, []byte(behind), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	first := r.fugaroInit(t)
+	if first.code != 0 {
+		t.Fatalf("want exit 0:\n%s\n%s", first.stdout, first.stderr)
+	}
+	// Every value that moves is named, one line, before the first write of the
+	// migration: what a converge does to a person's project is read before it is
+	// done (the HARD RULE on `fugaro update`).
+	named := []string{
+		"acme/sandbox: ab.rate 0 -> ab.repos.acme/sandbox",
+		"project: agent.auth -> oauth",
+		"acme/sandbox: .fugaro/recipes/" + liftRepoRecipeName + ".yaml is published as the project recipe " + liftRepoRecipeName,
+		"acme/sandbox: rigor.default " + liftRepoRigor + " -> defaults.rigor.repos.acme/sandbox",
+	}
+	lastNamed := 0
+	for _, line := range named {
+		at := strings.Index(first.stdout, line)
+		if at < 0 {
+			t.Errorf("the run does not name %q, so the migration moved a value nobody read first:\n%s", line, first.stdout)
+			continue
+		}
+		lastNamed = max(lastNamed, at)
+	}
+	for _, wrote := range []string{"wrote the lifted values into", "published the lifted recipe"} {
+		if at := strings.Index(first.stdout, wrote); at >= 0 && at < lastNamed {
+			t.Errorf("the run wrote (%q at %d) before it had named every value it moved (the last line is at %d):\n%s", wrote, at, lastNamed, first.stdout)
+		}
+	}
+
+	// What the migration left: the record that tells the next update this
+	// repository is done (D3305), the layer every repository of the project
+	// resolves against, and the store the recipe's runs read from.
+	slug, err := task.Slug("bitbucket", "acme/sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := blobx.Open(context.Background(), "file://"+runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	record, err := b.ReadAll(context.Background(), lift.RecordPath(slug))
+	if err != nil {
+		t.Fatalf("the run wrote no %s: a repository without a record is migrated again by the next update: %v", lift.RecordPath(slug), err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(record, &rec); err != nil || rec["at"] == "" {
+		t.Errorf("the record %s is not the object a launcher reads: %s (%v)", lift.RecordPath(slug), record, err)
+	}
+	recAt := strings.Index(first.stdout, "recorded the migration of ")
+	pubAt := strings.Index(first.stdout, "published the project layer of ")
+	if pubAt < 0 || recAt < pubAt {
+		t.Errorf("the record is written before the layer the migration was made in is published (record at %d, publish at %d): a record claims the migration landed:\n%s", recAt, pubAt, first.stdout)
+	}
+	published, err := b.ReadAll(context.Background(), config.LayerKey)
+	if err != nil {
+		t.Fatalf("the run published no %s: nothing of the migration reached the object a run resolves against: %v", config.LayerKey, err)
+	}
+	layer, ps := config.ParseProjectLayer(published, config.LayerAnchor{Project: initRepoProjectName, GCPProject: initRepoProject})
+	if len(ps) > 0 {
+		t.Fatalf("the published layer does not read back: %v\n%s", ps, published)
+	}
+	for _, tc := range []struct {
+		what, got, want string
+	}{
+		{"defaults.agent.model", layer.Defaults.Agent.Model, liftRepoModel},
+		{"defaults.agent.auth", layer.Defaults.Agent.Auth, "oauth"},
+		{"defaults.rigor.repos.acme/sandbox", string(layer.Defaults.Rigor.Repos["acme/sandbox"]), liftRepoRigor},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("the published layer's %s is %q, want %q, the value the repository's own file wrote:\n%s", tc.what, tc.got, tc.want, published)
+		}
+	}
+	if layer.AB == nil || layer.AB.Repos["acme/sandbox"] != 0 {
+		t.Errorf("the published layer's ab.repos is %+v, want acme/sandbox at 0: the repository opted out of A/B sampling and release A stops honouring the key in its own file:\n%s", layer.AB, published)
+	}
+	// A run of the repository resolves what its own file declared: the model it
+	// runs, the level it reviews at, and the recipe it keeps (acceptance 2).
+	cfg, _, probs := config.Resolve(api.yaml, layer)
+	if len(probs) > 0 {
+		t.Fatalf("the repository's own file does not resolve against the published layer: %v", probs)
+	}
+	if cfg.Agent.Model != liftRepoModel {
+		t.Errorf("a run of the repository resolves model %q, want %q, the value its own file wrote and release A drops from it", cfg.Agent.Model, liftRepoModel)
+	}
+	if got := rigor.Resolve(cfg.RigorConfig(), rigor.Request{Repo: "acme/sandbox"}).Level; got != liftRepoRigor {
+		t.Errorf("a run of the repository resolves level %q, want %q, the level its own file set", got, liftRepoRigor)
+	}
+	if stored, err := b.ReadAll(context.Background(), recipe.ObjectKey(liftRepoRecipeName)); err != nil || string(stored) != liftRepoRecipeText {
+		t.Errorf("the project's store holds %q for %s (%v), want the bytes the repository keeps:\n%s", stored, liftRepoRecipeName, err, liftRepoRecipeText)
+	}
+
+	// The second run: the repository is recorded, so nothing moves again, and
+	// what the project holds is byte for byte what the first run left (D3305).
+	second := r.fugaroInit(t)
+	if second.code != 0 {
+		t.Fatalf("the second run: want exit 0:\n%s\n%s", second.stdout, second.stderr)
+	}
+	for _, line := range named {
+		if strings.Contains(second.stdout, line) {
+			t.Errorf("the second run plans %q again:\n%s", line, second.stdout)
+		}
+	}
+	for _, line := range []string{
+		"acme/sandbox: ab.rate is the project's (D3237)",
+		"acme/sandbox: rigor.default is the project's (D3237)",
+		"acme/sandbox: .fugaro/recipes/" + liftRepoRecipeName + ".yaml is left: acme/sandbox is already migrated",
+	} {
+		if !strings.Contains(second.stdout, line) {
+			t.Errorf("the second run does not name %q: a repository that is migrated is told what it still writes, which is what a person deletes:\n%s", line, second.stdout)
+		}
+	}
+	after, err := b.ReadAll(context.Background(), config.LayerKey)
+	if err != nil || !bytes.Equal(after, published) {
+		t.Errorf("the second run changed the published layer:\n%s\nwant\n%s", after, published)
+	}
+	data, _ := os.ReadFile(layerPath)
+	if !bytes.Equal(data, published) {
+		t.Errorf("the layer file after the second run is\n%s\nwant the published document\n%s", data, published)
 	}
 }
 

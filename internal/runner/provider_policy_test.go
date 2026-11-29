@@ -278,13 +278,20 @@ func TestNoCallBeforeRefusal(t *testing.T) {
 		cfg := strings.Replace(providerPinned(t), deepseek, deepseek+":free", 1)
 		refusedBeforeAnyCall(t, providerGW(t, cfg, "acme/app"), "variant")
 	})
+	// The credential is not the question any more (the owner's ruling of
+	// 2026-11-28): what refuses a provider-served pin is the gateway rule, and
+	// the gateway rule reads the mode. An oauth run has no gateway at all, so
+	// its answer is observe whatever the ceiling says (checkProviderModels),
+	// which is why the first case is refused under a harness that carries
+	// enforce; a vertex run has one and is refused by the mode it is given.
+	// Neither refusal names agent.auth.
 	t.Run("oauth", func(t *testing.T) {
 		cfg := strings.Replace(providerPinned(t), "auth: api-key", "auth: oauth", 1)
-		refusedBeforeAnyCall(t, providerGW(t, cfg, "acme/app"), "oauth", "api-key")
+		refusedBeforeAnyCall(t, providerGW(t, cfg, "acme/app"), "budget.mode enforce")
 	})
 	t.Run("vertex", func(t *testing.T) {
 		cfg := strings.Replace(providerPinned(t), "auth: api-key", "auth: vertex", 1)
-		refusedBeforeAnyCall(t, providerRun(t, cfg, "observe", "", nil, "acme/app"), "vertex", "api-key")
+		refusedBeforeAnyCall(t, providerRun(t, cfg, "observe", "", nil, "acme/app"), "budget.mode enforce")
 	})
 	t.Run("the repository's own allowed_models names an unapproved provider model", func(t *testing.T) {
 		cfg := gwConfig(t, "") + "budget:\n  allowed_models: [" + sonnet + ", " + haiku + ", " + deepseek + "]\n"
@@ -345,7 +352,7 @@ func TestUnclaimedClaudeSeniorRefused(t *testing.T) {
 	}
 }
 
-// TestClaimedClaudeSeniorAllowDataToRefused pins the first of the three
+// TestClaimedClaudeSeniorAllowDataToRefused pins the first of the two
 // refusals a claim must not erode (Review Focus 12, the security story): a
 // route that names the Claude ID grants passage through the claim rule and
 // nothing else. The owner's allow_data_to still decides whose code may be
@@ -355,19 +362,19 @@ func TestClaimedClaudeSeniorAllowDataToRefused(t *testing.T) {
 	refusedClaimedRun(t, g, "allow_data_to", "agent.models.reviewer", "agent.models.coder", "acme/app")
 }
 
-// TestClaimedClaudeSeniorOAuthRefused pins the second: an oauth token is a
-// Claude subscription credential and is never sent to another provider,
-// however Claude the pin looks (CheckProviderAuth). This is the case an owner
+// TestClaimedClaudeSeniorOAuthRefused pins the second: a claim buys a provider
+// route and nothing else, and an oauth run has no gateway to carry that route
+// — its answer is observe whatever the harness's mode says (checkProviderModels)
+// — so the claimed senior is refused by the gateway rule, never by the
+// credential (the owner's ruling of 2026-11-28). This is the case an owner
 // reading only the docs would walk into (Review Focus 12).
 func TestClaimedClaudeSeniorOAuthRefused(t *testing.T) {
-	cfg := strings.Replace(claimedPinned(t), "auth: api-key", "auth: oauth", 1)
-	if cfg == claimedPinned(t) {
+	cfg := strings.Replace(claimedSeniorOnly(t), "auth: api-key", "auth: oauth", 1)
+	if cfg == claimedSeniorOnly(t) {
 		t.Fatal("the fixture has no auth line")
 	}
 	g := claimedRun(t, cfg, "enforce", "50", nil, "acme/app")
-	refusedClaimedRun(t, g,
-		"agent.models.reviewer", claimedSenior,
-		"never sent to another provider", "agent.auth: api-key")
+	refusedClaimedRun(t, g, claimedSenior, "is served by a provider, which needs budget.mode enforce")
 }
 
 // TestClaimedClaudeSeniorObserveRefused pins the third: observe never refuses

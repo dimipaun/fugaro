@@ -438,7 +438,6 @@ func (res *workspaceResolver) scopeFor(call MemberCall, node *projectpolicy.Work
 			policy:   RTDBPolicy{DB: db},
 			kills:    workspaceKills{workspace: res.w.Kills(), member: db},
 			state:    res.w.State(),
-			repoAuth: &creds.RTDBStore{DB: memberReadOnly{Getter: db}},
 			outcomes: RTDBOutcomes{DB: db},
 			offering: workspaceOffering{w: res.w, call: call, node: node},
 			forge:    workspaceForge{repos: repos, tokens: workspaceTokensOf(node, call.Member.Project)},
@@ -511,42 +510,6 @@ func (k workspaceKills) Stop(ctx context.Context, slug string) (bool, string, er
 	return RTDBKills{DB: k.member}.Stop(ctx, slug)
 }
 
-// memberReadOnly is one member's database as creds' own reader of the
-// per-repository auth record takes it: a creds.DB, which is what
-// creds.ReadRepoAuth is written against, built over the read-only handle the
-// deployment opens a member with (WorkspaceConfig.Open returns a Getter, and
-// the grant behind it is the read-only role check 771 measures).
-//
-// **The two writers refuse, and nothing on this path reaches them.** The record
-// is read and never written: creds.ReadRepoAuth calls GetETag and nothing else,
-// and the scope hands this value out as a RepoAuthReader — an interface with
-// the one read on it — so the writers exist only because the reader's own
-// package declares them. A service that reached one would be a service writing
-// a member, which is the one thing this deployment must not do (R8), and it
-// would be answered an error rather than a write.
-//
-// GetETag answers no etag because a Get cannot read one and no caller here asks
-// for one: an etag is the condition of a compare-and-set, and every write of
-// the record is the member's own `fugaro update`'s.
-type memberReadOnly struct {
-	Getter
-}
-
-var errMemberReadOnly = errors.New("credsvc: a workspace's scope reads a member's database and holds no write on it, so nothing may be written through this handle (R8)")
-
-func (m memberReadOnly) GetETag(ctx context.Context, path string, out any) (string, bool, error) {
-	found, err := m.Get(ctx, path, out)
-	return "", found, err
-}
-
-func (memberReadOnly) PutIfMatch(context.Context, string, string, any) error {
-	return errMemberReadOnly
-}
-
-func (memberReadOnly) Patch(context.Context, string, map[string]any) error {
-	return errMemberReadOnly
-}
-
 // workspaceRefusalOf maps a verification failure to the status and the type the
 // run reads, exactly as refuseIdentity maps the same three failures for the
 // installation: the job's own token, the run's, and a state the check could not
@@ -570,7 +533,6 @@ type workspaceReaders struct {
 	policy   PolicyReader
 	kills    KillReader
 	state    StateStore
-	repoAuth RepoAuthReader
 	outcomes OutcomeReader
 	offering OfferingReader
 	forge    ForgeReader
@@ -624,7 +586,6 @@ func unservedWorkspaceScope(id Identity, meter *WorkspaceMeter) workspaceScope {
 			policy:   refuse,
 			kills:    refuse,
 			state:    refuse,
-			repoAuth: refuse,
 			outcomes: refuse,
 			offering: refuse,
 			forge:    refuse,
@@ -637,7 +598,6 @@ func (sc workspaceScope) Caller() Identity { return sc.id }
 func (sc workspaceScope) Policy() PolicyReader     { return sc.readers.policy }
 func (sc workspaceScope) Kills() KillReader        { return sc.readers.kills }
 func (sc workspaceScope) State() StateStore        { return sc.readers.state }
-func (sc workspaceScope) RepoAuth() RepoAuthReader { return sc.readers.repoAuth }
 func (sc workspaceScope) Outcomes() OutcomeReader  { return sc.readers.outcomes }
 func (sc workspaceScope) Offering() OfferingReader { return sc.readers.offering }
 func (sc workspaceScope) Forge() ForgeReader       { return sc.readers.forge }
@@ -954,10 +914,6 @@ func (refusingWorkspace) Current(context.Context, creds.Run) (string, bool, erro
 }
 
 func (refusingWorkspace) RoundRobin(context.Context) (int64, error) { return 0, errWorkspaceUnserved }
-
-func (refusingWorkspace) RepoAuth(context.Context, string) (creds.RepoAuth, bool, error) {
-	return creds.RepoAuth{}, false, errWorkspaceUnserved
-}
 
 func (refusingWorkspace) OutcomeExists(context.Context, int64, string, string) (bool, error) {
 	return false, errWorkspaceUnserved

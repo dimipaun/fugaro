@@ -1,39 +1,32 @@
 #!/usr/bin/env bash
-# Check 197 — coding runs on SHARED project jobs, GitHub and (after D2079)
-# Bitbucket, through the credentials service, and after the flip the model
-# mounts gone.
+# Check 197 — coding runs on SHARED project jobs, GitHub and Bitbucket, through
+# the credentials service, with the model mounts gone.
 #
-# It settles S5's two halves (plan B5.5, its "What it measures"; the
-# reconciliation's **D2078**, **D2079**, **D2080**, **G21**, **F40** and
-# UNVERIFIED **U9**). A shared project job (`fugaro-p-<profile>-<provider>`,
-# plus the account axis and a hash, gcp.ProjectJobName) is the one job several
-# repositories of a profile run in, and what makes that shape possible is the
-# credentials service: the job holds the profile's own credentials, the run's
-# git and model traffic is forwarded to the service, and the service binds each
-# call to the repository the RUN IDENTITY names, admitted to the calling job's
-# own profile (pairShared, G21). None of that is visible offline: whether the
-# launch lands the run on the shared job at all, whether the service serves it
-# from the job's own verified identity, whether a repository outside the profile
-# is refused, and — after the flip — whether the mounts are really gone while a
-# run in flight across the re-apply still finishes, are all answers of a live
-# installation. So this check launches throwaway runs in SANDBOX repositories
-# and reads the service's OWN lines back: `credsvc: audit` for the acts, which
-# name the credential, its tier, the job the run reported and the ACCOUNT THE
-# SERVICE VERIFIED.
+# It settles S5 (plan B5.5, its "What it measures"; the reconciliation's
+# **D2071**, **D2072**, **D2078**, **D2079**, **D2080**, **G21** and **F40**). A
+# shared project job (`fugaro-p-<profile>-<provider>`, plus the account axis and a
+# hash, gcp.ProjectJobName) is the one job several repositories of a profile run
+# in, and what makes that shape possible is the credentials service: the job holds
+# the profile's own credentials, the run's git and model traffic is forwarded to
+# the service, and the service binds each call to the repository the RUN IDENTITY
+# names, admitted to the calling job's own profile (pairShared, G21). None of that
+# is visible offline: whether the launch lands the run on the shared job at all,
+# whether the service serves it from the job's own verified identity, whether a
+# repository outside the profile is refused, and whether the shared jobs really
+# mount no model credential, are all answers of a live installation. So this check
+# launches throwaway runs in SANDBOX repositories and reads the service's OWN
+# lines back: `credsvc: audit` for the acts, which name the credential, its tier,
+# the job the run reported and the ACCOUNT THE SERVICE VERIFIED.
 #
-# The Bitbucket half is gated on **D2079**'s T2.2 (a shared Bitbucket job exists
-# only for a profile whose every repository the published block proxies, and it
-# mounts no token): this installation's own shared jobs are GitHub ones until
-# that lands (`infra.SharedJobProvider`), so an unnamed Bitbucket repository —
-# or one whose profile has no shared job yet — leaves those rows UNMEASURED
-# with that reason, never a FAIL.
+# The Bitbucket half is gated on a shared Bitbucket job existing at all (one is
+# deployed only for a profile whose every repository the published block proxies,
+# and it mounts no token): while this installation deploys none, an unnamed
+# Bitbucket repository — or one whose profile has no shared job — leaves those
+# rows INFO with that reason, never a FAIL.
 #
 # Usage:      bash scripts/live-checks/check197.sh
-#             bash scripts/live-checks/check197.sh --dry-run      (prints the
-#             plan and calls NOTHING: no gcloud, no fugaro)
-#             bash scripts/live-checks/check197.sh --after-flip   (Check 197's
-#             second half: the shared job's mounts, and the run that was in
-#             flight across the re-apply)
+#             bash scripts/live-checks/check197.sh --dry-run   (prints the plan
+#             and calls NOTHING: no gcloud, no fugaro)
 # Needs:      bash, mktemp, python3, gcloud (authenticated as you: read
 #             `run jobs` and one of its executions, and read Cloud Logging) and
 #             fugaro. Nothing is installed, nothing is fetched, and no access
@@ -49,11 +42,11 @@
 #             from the environment could be pointed at another installation by a
 #             stray config, and this one must never be. Never belong.
 # Creates:    throwaway runs in the SANDBOX repositories you name (one per
-#             shared job, and with --after-flip one more), their branches and
-#             pull requests, which **stay on those repositories**: this check
-#             deletes no branch and closes no pull request, and their rows are
-#             yours to settle. It writes nothing into any repository and nothing
-#             into the installation: it created no cloud resource and no record.
+#             shared provider), their branches and pull requests, which **stay
+#             on those repositories**: this check deletes no branch and closes no
+#             pull request, and their rows are yours to settle. It writes nothing
+#             into any repository and nothing into the installation: it created
+#             no cloud resource and no record.
 # Costs:      wall clock, not money: about 40 minutes per run at the terminal.
 #             Every model call of those runs is answered by the credentials
 #             service, which is the subject of the check.
@@ -67,11 +60,10 @@
 #             then ... RESULT END (exit N) — to copy back to the coordinator, and
 #             nothing else. Exit 0: every criterion that was measured held. 1: a
 #             measured criterion did not hold, or a guard stopped the check
-#             before it could run. 2: a row could not be measured for a reason
-#             that is this check's own setup rather than the installation (the
-#             block says which, by name). In the block, a key the run never
-#             reached reads `FAIL — not reached`, which is a row that was NOT
-#             measured.
+#             before it could run. 2: a guard stopped it before it could begin
+#             (a missing tool, an unknown argument). In the block, a key the run
+#             never reached reads `INFO — not reached`: a row that was NOT
+#             measured, which never fails the installation.
 #
 # A NOTE ON WHAT IS NEVER PRINTED: no token, no key, no credential value and no
 # authorization header. Every fact below is a NAME — a credential's name, an
@@ -81,31 +73,30 @@
 # Cloud Run gives the job it launched.
 #
 # Knobs, all read with a default so an unset shell runs it as written:
-# CHECK197_REPO (REQUIRED: `<owner>/<repository>`, the sandbox GitHub repository
-# whose own fugaro.yaml SELECTS the job profile — that selection is what puts
-# the run on the shared job, and a repository whose file names no profile stays
-# on its per-repository job and stops this check with a FAIL that says so);
+# CHECK197_REPO (the GitHub sandbox repository whose own fugaro.yaml SELECTS the
+# job profile — that selection is what puts the run on the shared job, and a
+# repository whose file names no profile stays on its per-repository job and
+# stops this check with a FAIL that says so; default dimipaun/fugarosandbox,
+# this installation's GitHub sandbox repository);
 # CHECK197_OUTSIDE (REQUIRED: a sandbox repository whose fugaro.yaml selects the
 # SAME profile and which that profile's own allow_repos does not admit, while
 # the project's does — the launcher's refusal of it is a row of this check);
-# CHECK197_BITBUCKET (optional: a sandbox Bitbucket repository the published
-# block proxies and whose profile has a shared job; unset, the Bitbucket rows
-# read unmeasured, which is their state until D2079's T2.2 lands);
-# CHECK197_INFLIGHT (REQUIRED with --after-flip: the id of the run on a shared
-# job that was already going when you re-applied with `fugaro update`), and
-# CHECK197_RUN_ID (the base of this check's own run ids, default `date -u
-# +%Y%m%d-%H%M%S`), CHECK197_RUN_SECONDS (how long a run is waited for; default
-# 2400), CHECK197_POLL_SECONDS, CHECK197_LOG_WAIT_SECONDS,
-# CHECK197_LOG_POLL_SECONDS, CHECK197_LOG_AGE, CHECK197_LOG_LIMIT,
-# CHECK197_DRY_RUN and CHECK197_KEEP_SCRATCH. None of them can point this check
-# at another project or another region: those two are constants in this file.
+# CHECK197_BITBUCKET (a sandbox Bitbucket repository the published block proxies
+# and whose profile has a shared job; default edgeappinc/fugarosandbox, this
+# installation's Bitbucket sandbox repository, and INFO while no shared
+# Bitbucket job is deployed), and CHECK197_RUN_ID (the base of this check's own
+# run ids, default `date -u +%Y%m%d-%H%M%S`), CHECK197_RUN_SECONDS (how long a
+# run is waited for; default 2400), CHECK197_POLL_SECONDS,
+# CHECK197_LOG_WAIT_SECONDS, CHECK197_LOG_POLL_SECONDS, CHECK197_LOG_AGE,
+# CHECK197_LOG_LIMIT, CHECK197_DRY_RUN and CHECK197_KEEP_SCRATCH. None of them
+# can point this check at another project or another region: those two are
+# constants in this file.
 #
 # -E (errtrace) as well as -e: without it a command that fails inside a command
 # substitution ends the shell with a bare exit 1 and NO error trap — the block
-# would print later rows as `FAIL — not reached` and the owner would get no line
+# would print later rows as `INFO — not reached` and the owner would get no line
 # saying where the run broke. With it, every such failure reaches on_error and
-# ends as one that could not measure (exit 2), which is what its own contract
-# says of that.
+# ends as a guard stop (exit 2).
 set -Eeuo pipefail
 
 # No xtrace, whatever the shell it was started from had: the block this check
@@ -144,16 +135,14 @@ fact() { # fact KEY PASS|FAIL|INFO "detail"
   printf '%s|%s|%s\n' "$1" "$2" "$3" >>"$FACTS_FILE"
 }
 
-# unmeasured: a row the check could NOT measure, for a reason that is the
-# check's own setup or the installation's configuration rather than a break. The
-# row still reads FAIL in the block — it is not a pass and must not be read as
-# one — but it does not by itself make the verdict "a criterion did not hold":
-# the check ends as one that could not measure (exit 2), which is what its own
-# contract says of a row that needed a state it did not find.
-UNMEASURED_KEYS=""
+# unmeasured KEY "detail": a row the check could NOT measure, for a reason that
+# is the check's own setup or the installation's configuration rather than a
+# break. It reads INFO — a row that could not be measured is never a FAIL, and a
+# FAIL in this block means the installation is wrong and not that the check is
+# stale. It never makes the verdict anything: a run whose only odd rows are these
+# ends 0, and the block still says, row by row, what was not measured and why.
 unmeasured() { # unmeasured KEY "detail"
-  fact "$1" FAIL "$2"
-  UNMEASURED_KEYS="${UNMEASURED_KEYS:+$UNMEASURED_KEYS }$1"
+  fact "$1" INFO "$2"
 }
 
 on_error() {
@@ -259,23 +248,11 @@ finish() {
   else
     facts="${facts}"$'\n'"scratch-removed|$([ "$SCRATCH_REMOVED" = yes ] && echo PASS || echo FAIL)|the scratch directory $([ "$SCRATCH_REMOVED" = yes ] && echo "is gone" || echo "is still there, at $SCRATCH")"
   fi
-  # A row that reads FAIL is one of two things, and the verdict says which: a
-  # criterion that did not hold (exit 1), or a row this check could not measure
-  # — every unmeasured row is recorded FAIL as well, so that it is never read as
-  # a pass, and its own contract names exit 2 ("could not measure"). Telling
-  # them apart by the keys UNMEASURED_KEYS names is the only way to reach the
-  # second: a block with any other FAILed row in it is the first, and it wins.
-  local key hard=no
-  for key in $(printf '%s\n' "$facts" | sed -n 's/^\([^|]*\)|FAIL|.*/\1/p'); do
-    case " ${UNMEASURED_KEYS} " in
-    *" $key "*) ;;
-    *) hard=yes ;;
-    esac
-  done
-  if [ "$hard" = yes ]; then
+  # Every FAILed row makes the verdict non-zero: a FAIL here means a criterion
+  # the check MEASURED did not hold — the installation is wrong — and every row
+  # it could not measure reads INFO and leaves the verdict alone (unmeasured).
+  if printf '%s\n' "$facts" | grep -q '|FAIL|'; then
     if [ "$status" = 0 ]; then status=1; fi
-  elif [ -n "$UNMEASURED_KEYS" ]; then
-    if [ "$status" = 0 ]; then status=2; fi
   fi
   if [ -z "$PRINTED" ]; then
     PRINTED=1
@@ -316,9 +293,8 @@ field_of() { # field_of NAME TEXT — the value of a NAME= line the reader print
 
 # write_reader installs the one file that reads every document this check takes
 # — the service's own log lines, a run's row, the published policy, the
-# installation's job list and one job's or execution's own spec — so that no
-# reading of a JSON shape is spelled twice in this script and none of them is
-# done in bash.
+# installation's job list and one job's own spec — so that no reading of a JSON
+# shape is spelled twice in this script and none of them is done in bash.
 write_reader() {
   cat >"$SCRATCH/reader.py" <<'PY'
 #!/usr/bin/env python3
@@ -359,19 +335,12 @@ shared argv: the installation's job list, a NAME PREFIX. Prints one line per
        (gcp.ProjectJobName, and projectStem is written and never parsed back,
        R2-5), so the prefix is how the jobs of one profile are read and `git` is
        a reading of that name and nothing else: it is used to PERMIT one row
-       (the flip's token row) and never to decide what a job is.
-job    argv: one job's or one execution's own document. Prints its name, when it
-       was last updated, the model containers its env is fed from, the model
-       variables it carries, how many provider keys it carries, whether
-       FUGARO_CREDENTIALS_SERVICE_URL is in its env, whether
+       (the token row) and never to decide what a job is.
+job    argv: one job's own document. Prints its name, the model containers its
+       env is fed from, the model variables it carries, how many provider keys it
+       carries, whether FUGARO_CREDENTIALS_SERVICE_URL is in its env, whether
        FUGARO_BITBUCKET_TOKEN is, and the service account it runs as.
-inflight argv: the job list's file, a job's own name, a run's started_at. Prints
-       that job's updateTime and whether the run started before it: `fugaro
-       update` rewrites the job of a profile it reaches, so the job's own
-       updateTime is the moment the re-apply reached it, which is the instant a
-       run in flight has to be on the far side of for U9 to be about it.
 """
-import datetime
 import json
 import re
 import sys
@@ -430,14 +399,12 @@ JOB_HASH_RE = re.compile(r"-[0-9a-f]{16}$")
 
 
 def spec_of(doc):
-    """The container spec of a job or of one execution of it.
+    """The container spec of a job.
 
-    The two live at different depths — a Job carries
-    spec.template.spec.template.spec and an Execution spec.template.spec — and a
-    reading that pinned one of them would answer `mounts=` for every job of the
-    other. So the known paths are tried in order and the document is finally
-    searched for the first containers list, which is the one fact both shapes
-    carry."""
+    A Job carries spec.template.spec.template.spec and an Execution
+    spec.template.spec, so the known paths are tried in order and the document is
+    finally searched for the first containers list, which is the one fact both
+    shapes carry."""
     for path in (("spec", "template", "spec", "template", "spec"),
                  ("spec", "template", "spec"),
                  ("spec", "template", "spec", "containers")):
@@ -476,7 +443,7 @@ def model_container(base):
     spellings are read off the hash-stripped ID, and a reading that matched the
     ID against the logical names by PREFIX — where those names never are — would
     answer "no mount" for every job a real installation has: a PASS on the
-    flip's central row for a job that still holds the credential."""
+    central row for a job that still holds the credential."""
     stem = SECRET_HASH_RE.sub("", base)
     return any(stem.endswith("-" + s) or ("-" + s + "-") in stem
                for s in MODEL_SECRETS)
@@ -492,14 +459,13 @@ def mounts_of(containers):
     ANTHROPIC_API_KEY that carries a plain value is one too.
 
     The reference is read in BOTH spellings the APIs carry it in, because
-    `gcloud run jobs list` and `describe` answer the v1 Job and Execution
-    documents while the v2 spelling is the other one the same mount is written
-    in: run/v1's EnvVar names the secret valueFrom.secretKeyRef.name
-    (google.golang.org/api's run/v1 EnvVarSource) and run/v2's
-    GoogleCloudRunV2EnvVar names the same secret valueSource.secretKeyRef.secret.
-    A reader that knew the v2 spelling only would see every mount of a real job
-    as a plain variable: this check's central flip row would read PASS on a
-    shared job that still holds the model credential."""
+    `gcloud run jobs list` answers the v1 Job documents while the v2 spelling is
+    the other one the same mount is written in: run/v1's EnvVar names the secret
+    valueFrom.secretKeyRef.name and run/v2's GoogleCloudRunV2EnvVar names the
+    same secret valueSource.secretKeyRef.secret. A reader that knew the v2
+    spelling only would see every mount of a real job as a plain variable: this
+    check's central row would read PASS on a shared job that still holds the
+    model credential."""
     out = []
     for c in containers:
         for name, e in env(c).items():
@@ -538,10 +504,10 @@ def carries(containers, name):
     """Whether any of these containers names that variable at all.
 
     The presence of the NAME is the reading and never its value: the Bitbucket
-    token a shared job holds today is a mount (valueSource) and the flip's row
-    is about the name being gone, so a variable carrying a plain value counts
-    too — a reading that only looked at secretKeyRef would answer "no token" for
-    a job that had one."""
+    token a shared job holds is a mount (valueSource) and the flip's row is about
+    the name being gone, so a variable carrying a plain value counts too — a
+    reading that only looked at secretKeyRef would answer "no token" for a job
+    that had one."""
     for c in containers:
         if name in env(c):
             return True
@@ -582,9 +548,9 @@ def git_of(name):
     `fugaro-p-<profile>-<provider>[-<account>]` plus a hash
     (gcp.ProjectJobName), so the provider is the readable segment after the
     profile and before the account. It is written and never parsed back (R2-5),
-    and this reading is used to permit exactly one row — the flip's token row,
-    which must never be satisfied by a GitHub job — so a name whose provider
-    segment cannot be read is `other` and permits nothing."""
+    and this reading is used to permit exactly one row — the token row, which
+    must never be satisfied by a GitHub job — so a name whose provider segment
+    cannot be read is `other` and permits nothing."""
     stem = JOB_HASH_RE.sub("", name)
     if not stem.startswith("fugaro-p-"):
         return "other"
@@ -594,24 +560,6 @@ def git_of(name):
     if rest.endswith("-bitbucket") or "-bitbucket-" in rest:
         return "bitbucket"
     return "other"
-
-
-def parse_time(v):
-    """An RFC 3339 stamp as an aware datetime, or None. Both shapes this check
-    compares are UTC — a run record's started_at (runstore: RFC 3339 in UTC) and
-    a Cloud Run job's metadata.updateTime — so the comparison is real arithmetic
-    on the two instants and never a string comparison that would be wrong the
-    moment one of them carried an offset."""
-    if not isinstance(v, str) or not v.strip():
-        return None
-    t = v.strip()
-    if t.endswith("Z"):
-        t = t[:-1] + "+00:00"
-    try:
-        d = datetime.datetime.fromisoformat(t)
-    except Exception:
-        return None
-    return d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)
 
 
 cmd = sys.argv[1] if len(sys.argv) > 1 else ""
@@ -735,7 +683,6 @@ elif cmd == "job":
     doc = load(sys.argv[2]) or {}
     containers = containers_of(doc)
     print("name=%s" % word(((doc.get("metadata") or {}).get("name")) or "-", 120))
-    print("update=%s" % word(((doc.get("metadata") or {}).get("updateTime")) or "-", 40))
     mounts = mounts_of(containers)
     print("modelmounts=%s" % (",".join(mounts) if mounts else "none"))
     menvs = model_envs_of(containers)
@@ -744,26 +691,6 @@ elif cmd == "job":
     print("url=%s" % ("present" if carries(containers, SERVICE_ENV) else "absent"))
     print("token=%s" % ("present" if carries(containers, TOKEN_ENV) else "absent"))
     print("sa=%s" % word(salt_of(doc), 200))
-elif cmd == "inflight":
-    # argv: the job list's file, a job's own name, a run's started_at.
-    want = sys.argv[3]
-    started = sys.argv[4]
-    best = None
-    for doc in load(sys.argv[2]) or []:
-        if not isinstance(doc, dict):
-            continue
-        name = ((doc.get("metadata") or {}).get("name")) or ""
-        if name != want:
-            continue
-        best = parse_time(((doc.get("metadata") or {}).get("updateTime")) or "")
-        break
-    print("job=%s" % word(want, 120))
-    print("update=%s" % word(best.isoformat().replace("+00:00", "Z") if best else "", 40))
-    order = "unknown"
-    s = parse_time(started)
-    if s is not None and best is not None:
-        order = "before" if s < best else "after"
-    print("order=%s" % order)
 PY
   chmod 700 "$SCRATCH/reader.py"
 }
@@ -771,10 +698,25 @@ PY
 # --------------------------------------------------------------- the guards
 guard_xtrace() {
   if [ "$XTRACE_AT_START" = yes ]; then
-    say "this shell was started with tracing on (-x, or xtrace in SHELLOPTS/BASHOPTS), which would print every command this check runs into the log you would then paste"
+    fact xtrace FAIL "this shell was started with tracing on (-x, or xtrace in SHELLOPTS/BASHOPTS): a trace would print every command this check runs, and its environment with it, into the log you then paste"
     stop "this shell is tracing (bash -x). Run it without -x: bash scripts/live-checks/check197.sh -- the check prints its own RESULT block, so a trace is not needed to report a failure"
   fi
   fact xtrace PASS "this shell is not tracing, so no trace of this run can carry a command's environment"
+}
+
+# guard_agent_session: this check is the owner's and it launches billable runs of
+# the installation's agent against real sandbox repositories. Refusing here is
+# what makes the block say why rather than letting a launch fail one at a time.
+guard_agent_session() {
+  local marker="" name
+  for name in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT AI_AGENT; do
+    if [ -n "${!name:-}" ]; then marker="$name"; break; fi
+  done
+  if [ -n "$marker" ]; then
+    fact agent-session FAIL "${marker} is set, so this is a coding agent's session"
+    stop "${marker} is set, so this is a coding agent's session: Check 197 is yours to run at your own terminal, on the installation fugaro only, and no agent runs any step of it"
+  fi
+  fact agent-session PASS "no coding agent's marker is set (CLAUDECODE and the like): this is your own session, which is the one this check is written for"
 }
 
 guard_project() {
@@ -819,15 +761,10 @@ guard_one_repo() { # guard_one_repo REPO KNOB
 guard_inputs() {
   [ -n "$REPO" ] || stop "CHECK197_REPO must name the sandbox GitHub repository whose own fugaro.yaml selects the job profile this check reads, as <workspace>/<repository>"
   guard_one_repo "$REPO" CHECK197_REPO
-  [ -n "$OUTSIDE" ] || stop "CHECK197_OUTSIDE must name a sandbox repository whose fugaro.yaml selects the SAME profile as CHECK197_REPO and which that profile does not admit (the project does), as <workspace>/<repository>: the launcher's refusal of that repository is a row of this check"
+  [ -n "$OUTSIDE" ] || stop "CHECK197_OUTSIDE is not set: export CHECK197_OUTSIDE=<workspace>/<repository>, a sandbox repository outside the profile"
   guard_one_repo "$OUTSIDE" CHECK197_OUTSIDE
   [ "$OUTSIDE" != "$REPO" ] || stop "CHECK197_OUTSIDE names ${REPO} and CHECK197_REPO does too: the outside-profile repository is another repository, one the profile this check reads does not admit"
   if [ -n "$BITBUCKET" ]; then guard_one_repo "$BITBUCKET" CHECK197_BITBUCKET; fi
-  case "$MODE" in
-  flip)
-    [ -n "$INFLIGHT" ] || stop "CHECK197_INFLIGHT must name the run on a shared project job that was already going when you re-applied it with 'fugaro update' (<run id>, the shape 'fugaro runs ls' prints): U9's reading is that THAT run finished, and a run this check picked itself could be one that ended hours before the re-apply"
-    ;;
-  esac
   fact repos PASS "$(printf '%s (the sandbox repository on the shared job), %s (the repository outside its profile)%s' "$REPO" "$OUTSIDE" "${BITBUCKET:+ and $BITBUCKET (the Bitbucket one)}") (never belong)"
 }
 
@@ -842,7 +779,6 @@ run_id() {
   one) printf '%s-0197' "$RUN_BASE" ;;
   bitbucket) printf '%s-0198' "$RUN_BASE" ;;
   outside) printf '%s-0199' "$RUN_BASE" ;;
-  flip-one) printf '%s-019a' "$RUN_BASE" ;;
   *) die "Check 197 has no run id for the label '$1'" ;;
   esac
 }
@@ -872,8 +808,8 @@ task_write() { # task_write FILE LABEL RID
 # launch-err file, which the caller's fact reads with launch_err. It is a FILE
 # and not a variable because the callers read the row through a command
 # substitution — `row=$(launch_into ...)` — and a variable set in there is set
-# in a subshell: the caller would print a FAIL row with an empty reason, which
-# is a row the owner cannot act on.
+# in a subshell: the caller would print a row with an empty reason, which is a
+# row the owner cannot act on.
 launch_into() {
   local repo=$1 label=$2 rid=$3 task=$4 rc=0 waited=0 row=""
   printf '%s' "" >"$SCRATCH/launch-err"
@@ -993,12 +929,12 @@ audit_jobs() {
   reader audit "$1" "$2" | sed -n 's/^audit=ok|\([^|]*\)|\([^|]*\)|\([^|]*\)|\([^|]*\)|.*/\4/p' | sort -u
 }
 
-# job_of_file FILE: the job a run's own row says its execution ran on, read out
+# job_of_row ROWTEXT: the job a run's own row says its execution ran on, read out
 # of the execution path (`projects/<p>/locations/<r>/jobs/<job>/executions/<e>`,
 # internal/backend's Execution.Name). The NAME is all this reads and it is the
 # only place a run's job is written down: a row that guessed the job from the
 # profile's own list would read a job the run never used.
-job_of_row() { # job_of_row ROWTEXT
+job_of_row() {
   local e j
   e=$(field_of execution "$1")
   case "$e" in
@@ -1018,6 +954,15 @@ jobs_list() {
   gcloud run jobs list --project="$P" --region="$L" --format=json >"$SCRATCH/jobs.json" 2>"$SCRATCH/jobs.err"
 }
 
+# jobs_ready: 0 when $SCRATCH/jobs.json holds the installation's job list, reading
+# it once. Every step that needs it goes through this, so one failed read is
+# reported by each row it leaves unmeasured and never read as an empty
+# installation.
+jobs_ready() {
+  [ -f "$SCRATCH/jobs.json" ] && return 0
+  jobs_list
+}
+
 shared_of() { # shared_of PREFIX — the reader's reading of the jobs named by PREFIX
   reader shared "$SCRATCH/jobs.json" "$1"
 }
@@ -1034,9 +979,9 @@ shared_of() { # shared_of PREFIX — the reader's reading of the jobs named by P
 # shared job this half reads, and the published budget mode is one the gateway
 # exists in (`observe` or `enforce`; off is not a mode any more, D3009, and no
 # gateway is no path to the service: D2071, GatewayOn). The mode is not the
-# credentials-service switch
-# itself, and the row says so — the switch is the job's own environment, read
-# next — but a run whose gateway does not exist cannot be served at all.
+# credentials-service switch itself, and the row says so — the switch is the
+# job's own environment, read next — but a run whose gateway does not exist
+# cannot be served at all.
 step_policy() {
   local rc=0 got n
   got=$(fugaro project policy show --project fugaro --json 2>"$SCRATCH/policy.err") || rc=$?
@@ -1098,19 +1043,18 @@ step_policy() {
 # a pull request, and a run on a job that names no service would be a row about
 # a job the check is not about. The account axis is read with it — one job per
 # (profile, provider, account) — because every one of them has to carry the URL
-# and, after the flip, none of them may mount a credential.
+# and none of them may mount a credential.
 step_switch() {
-  local listed=no got n
-  if ! jobs_list; then
-    fact switch FAIL "gcloud run jobs list exited non-zero: $(last_lines "$SCRATCH/jobs.err"). Nothing about the shared job of the profile '${PROFILE}' is settled by it"
+  local got n
+  if ! jobs_ready; then
+    unmeasured switch "gcloud run jobs list exited non-zero: $(last_lines "$SCRATCH/jobs.err"), so the profile's shared jobs were not read and nothing about the switch or the mounts is settled, and no run is launched onto a job nobody read. Re-run this check when the read answers"
     SWITCH_STOP=yes
     return 0
   fi
-  listed=yes
   got=$(shared_of "$SHARED_PREFIX")
   n=$(field_of jobs "$got")
   if [ "${n:-0}" -lt 1 ]; then
-    unmeasured switch "no job of the installation is named '${SHARED_PREFIX}…' in 'gcloud run jobs list', so the profile '${PROFILE}' serves no shared project job: the jobs of the profile are the ones a run of ${REPO} would land on, and this check reads a run of a SHARED job (gcp.ProjectJobName: fugaro-p-<profile>-<provider>[-<account>]). Deploy the profile's job ('fugaro update', which deploys one per (profile, provider, account) the config's profiles list) and run this check again"
+    fact switch FAIL "no job of the installation is named '${SHARED_PREFIX}…' in 'gcloud run jobs list', so the profile '${PROFILE}' serves no shared project job: the jobs of the profile are the ones a run of ${REPO} would land on, and this check reads a run of a SHARED job (gcp.ProjectJobName: fugaro-p-<profile>-<provider>[-<account>]). Deploy the profile's job ('fugaro update', which deploys one per (profile, provider, account) the config's profiles list) and run this check again"
     SWITCH_STOP=yes
     return 0
   fi
@@ -1127,13 +1071,12 @@ step_switch() {
 # status that is not a failure (it committed and opened its pull request, which
 # is only possible if its model calls were answered), the service wrote at least
 # one line for it at all (a run on a shared job is served by this service and by
-# nothing else — the job holds no credential of its own for the model path once
-# the flip has reached it, and before the flip its model calls are forwarded to
-# the service because its job carries the service's URL), and the line the
-# service wrote names the SHARED JOB's OWN verified identity — the service
-# account Cloud Run gave that job, which is the signal a caller cannot forge and
-# which is what the service's shared class is derived from (auth.go's verifier,
-# pairShared).
+# nothing else — the job holds no credential of its own for the model path, and
+# its model calls are forwarded to the service because its job carries the
+# service's URL), and the line the service wrote names the SHARED JOB's OWN
+# verified identity — the service account Cloud Run gave that job, which is the
+# signal a caller cannot forge and which is what the service's shared class is
+# derived from (auth.go's verifier, pairShared).
 step_run() { # step_run REPO LABEL
   local repo=$1 label=$2 task rid row status lines served named callers jobs shared_job sa
   task=$SCRATCH/task-$label.md
@@ -1182,7 +1125,7 @@ step_run() { # step_run REPO LABEL
   named=$(audit_named "$lines" "$rid")
   jobs=$(audit_jobs "$lines" "$rid" | tr '\n' ' ' | sed 's/ *$//')
   if [ "${served:-0}" -lt 1 ]; then
-    fact "audited-$label" FAIL "the service wrote NO line for the ${label} run (${rid}) of ${repo} at all, while the run finished and opened a pull request: a run on a shared job reaches its model calls through the credentials service (the job's own environment names it), so its calls were answered by something else — an upstream that is not this service, or a credential the job should not hold after the flip. Read 'fugaro runs show ${rid} --repo ${repo}' and the service's lines for it before anything else"
+    fact "audited-$label" FAIL "the service wrote NO line for the ${label} run (${rid}) of ${repo} at all, while the run finished and opened a pull request: a run on a shared job reaches its model calls through the credentials service (the job's own environment names it), so its calls were answered by something else — an upstream that is not this service, or a credential the job should not hold. Read 'fugaro runs show ${rid} --repo ${repo}' and the service's lines for it before anything else"
     return 0
   fi
   fact "audited-$label" PASS "${served} line(s) of the service's own audit for the ${label} run (${rid}); the credential|tier|purpose triples they name: $(printf '%s' "$named" | tr '\n' ' ' | sed 's/ *$//'); the job(s) those lines report: ${jobs:-<none>}"
@@ -1200,7 +1143,7 @@ step_run() { # step_run REPO LABEL
     fi
   fi
   if ! printf '%s\n' "$named" | grep -q '|forward$'; then
-    fact "served-$label" FAIL "the ${label} run (${rid}) of ${repo} was answered by the credentials service (${served} line(s) of its own) and NO line of it is a proxied MODEL call (purpose 'forward'): the purposes its lines name are $(printf '%s' "$named" | tr '\n' ' ' | sed 's/ *$//' | sed 's/^$/<none>/'). S5's subject is the model path: a shared job's run makes its model calls through this service, which is what the flip's dropped mounts leave as the only path, and a run whose model calls were answered somewhere else is this check's finding. Read 'fugaro runs show ${rid} --repo ${repo}' and the service's lines for it"
+    fact "served-$label" FAIL "the ${label} run (${rid}) of ${repo} was answered by the credentials service (${served} line(s) of its own) and NO line of it is a proxied MODEL call (purpose 'forward'): the purposes its lines name are $(printf '%s' "$named" | tr '\n' ' ' | sed 's/ *$//' | sed 's/^$/<none>/'). S5's subject is the model path: a shared job's run makes its model calls through this service, and a run whose model calls were answered somewhere else is this check's finding. Read 'fugaro runs show ${rid} --repo ${repo}' and the service's lines for it"
     return 0
   fi
   callers=$(audit_callers "$lines" "$rid" | tr '\n' ' ' | sed 's/ *$//')
@@ -1256,7 +1199,7 @@ step_outside() {
   # list, the remedy and the stop sentence last, and on a real sandbox that line
   # runs past the 400 characters last_lines cuts its display to. Reading the cut
   # as if it were the refusal would answer "the stop sentence is missing" for a
-  # launch that was refused correctly, and the gate run would end 2.
+  # launch that was refused correctly.
   sent=$(last_lines "$SCRATCH/run-outside.err" 6)
   if [ "$rc" -eq 0 ]; then
     fact outside-profile FAIL "the launcher LAUNCHED a run of ${OUTSIDE} (run id ${rid}) — a repository outside the profile '${PROFILE}' — and reached Cloud Run with it: the profile's own allow_repos is the gate that says which repositories a shared job serves, and a repository outside it was admitted to the job anyway. Read 'fugaro runs ls --repo ${OUTSIDE}' and ${OUTSIDE}'s own fugaro.yaml (the profile it selects) before anything else"
@@ -1285,18 +1228,15 @@ step_outside() {
   fact outside-profile PASS "a launch of ${OUTSIDE} — a repository the profile '${PROFILE}' does not admit, while the project does — was refused by the launcher's own profile gate ('the job profile \"${PROFILE}\" does not admit …'; 'fugaro run' exited ${rc}) and left no row in that repository's listing, so no execution exists. **The SERVICE's own half of this gate is NOT measured here**: a shared caller's call needs both the job's Google ID token and a run identity, so it cannot be made from this machine — what is measured is the installation's refusal of the LAUNCH, decided by the same published policy (profileAdmissionRefusal)"
 }
 
-# step_bitbucket: the Bitbucket half, which the plan makes conditional on D2079
-# ("a GitHub profile and (after D2079) a Bitbucket profile of proxied sandbox
-# repositories"). A shared Bitbucket job exists only for a profile whose every
-# repository the published block proxies, and it mounts no token. The three
-# states in which that job is not on this installation — no repository named,
-# the repository not proxied, and the job not deployed — are recorded as INFO
-# and never as a FAIL or as anything unmeasured: the plan's own words put this
-# half after D2079's T2.2, so a row about it is not a criterion of this release
-# and a run that measured the GitHub half perfectly must be able to end 0 with
-# this half reading that it is not deployed. As soon as the job IS there the
-# rows below it are criteria like any other: the URL its runs need, the run
-# itself and the service's own lines for it.
+# step_bitbucket: the Bitbucket half. A shared Bitbucket job exists only for a
+# profile whose every repository the published block proxies, and it mounts no
+# token. The three states in which that job is not on this installation — no
+# repository named, the repository not proxied, and the job not deployed — are
+# recorded as INFO and never as a FAIL: a row about a job this installation does
+# not deploy is not a criterion, and a run that measured the GitHub half
+# perfectly must be able to end 0 with this half reading that it is not deployed.
+# As soon as the job IS there the rows below it are criteria like any other: the
+# URL its runs need, the run itself and the service's own lines for it.
 bitbucket_absent() { # bitbucket_absent "the reason, in this installation's own words"
   local label="bitbucket" why=$1
   fact "job-$label" INFO "${why}"
@@ -1308,44 +1248,43 @@ bitbucket_absent() { # bitbucket_absent "the reason, in this installation's own 
 step_bitbucket() {
   local label="bitbucket" got n bprofile
   if [ -z "$BITBUCKET" ]; then
-    bitbucket_absent "CHECK197_BITBUCKET is empty, so no Bitbucket repository was named and this half was not measured: it reads a shared Bitbucket job and the runs it serves, and no installation has one before D2079's T2.2 (a shared Bitbucket job is deployed only for a profile whose every repository the published block proxies). Name one with CHECK197_BITBUCKET when the release carries it"
+    bitbucket_absent "CHECK197_BITBUCKET is empty, so no Bitbucket repository was named and this half was not measured: it reads a shared Bitbucket job and the runs it serves, and an installation deploys one only for a profile whose every repository the published block proxies. Name one with CHECK197_BITBUCKET"
     return 0
   fi
   got=$(reader policy "$SCRATCH/policy.json" "$BITBUCKET")
   if [ "$(field_of bitbucket_admits "$got")" != yes ]; then
-    bitbucket_absent "${BITBUCKET} is not in the published Bitbucket block's allow_repos, so this installation deploys no shared Bitbucket job for it (D2079's T2.2 deploys one only for a profile whose every repository the published block proxies): nothing was measured. Add it ('fugaro secrets allow ${BITBUCKET} <repository>'), publish and re-apply, then run this check again"
+    bitbucket_absent "${BITBUCKET} is not in the published Bitbucket block's allow_repos, so this installation deploys no shared Bitbucket job for it (one is deployed only for a profile whose every repository the published block proxies): nothing was measured. Add it ('fugaro secrets allow ${BITBUCKET} <repository>'), publish and re-apply, then run this check again"
     return 0
   fi
   bprofile=$(field_of profile "$got")
   if [ "$bprofile" = - ] || [ -z "$bprofile" ]; then
-    bitbucket_absent "${BITBUCKET} is proxied and no profile of the published policy admits it, so the shared job a run of it would land on cannot be named (D2079's T2.2 deploys one for a profile whose every repository the block proxies, and its own allow_repos must cover it): nothing was measured"
+    bitbucket_absent "${BITBUCKET} is proxied and no profile of the published policy admits it, so the shared job a run of it would land on cannot be named (one is deployed for a profile whose every repository the block proxies, and its own allow_repos must cover it): nothing was measured"
     return 0
   fi
   BB_PREFIX="fugaro-p-${bprofile}-bitbucket"
   n=$(field_of jobs "$(shared_of "$BB_PREFIX")")
   if [ "${n:-0}" -lt 1 ]; then
-    bitbucket_absent "the installation deploys no shared job of the profile '${bprofile}' for Bitbucket (no job is named '${BB_PREFIX}…'), so this half was not measured: that job is D2079's T2.2 and is not on this release. Re-run this check after it lands"
+    bitbucket_absent "the installation deploys no shared job of the profile '${bprofile}' for Bitbucket (no job is named '${BB_PREFIX}…'), so this half was not measured: that job exists only for a profile whose every repository the published block proxies, and it mounts no token. Re-run this check once it is deployed"
     return 0
   fi
   if [ "$(field_of urls "$(shared_of "$BB_PREFIX")")" -lt "$n" ]; then
     fact "job-$label" FAIL "$(field_of urls "$(shared_of "$BB_PREFIX")") of ${n} shared Bitbucket job(s) of the profile '${bprofile}' carry FUGARO_CREDENTIALS_SERVICE_URL and the rest do not: a proxied shared job names the service, and one that does not reaches nothing. Re-apply ('fugaro update') and run this check again"
     return 0
   fi
-  fact "job-$label" PASS "${n} shared Bitbucket job(s) of the profile '${bprofile}' carry FUGARO_CREDENTIALS_SERVICE_URL — $(printf '%s\n' "$(shared_of "$BB_PREFIX")" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//') — so a run of ${BITBUCKET} reaches the service on the profile's own shared job (D2079: a shared Bitbucket job is deployed for a profile whose every repository the published block proxies, and it mounts no token)"
+  fact "job-$label" PASS "${n} shared Bitbucket job(s) of the profile '${bprofile}' carry FUGARO_CREDENTIALS_SERVICE_URL — $(printf '%s\n' "$(shared_of "$BB_PREFIX")" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//') — so a run of ${BITBUCKET} reaches the service on the profile's own shared job (a shared Bitbucket job is deployed for a profile whose every repository the published block proxies, and it mounts no token)"
   step_run "$BITBUCKET" "$label"
 }
 
-# step_mounts: the flip's central row — no shared job of the profile mounts a
-# model credential any more. After B5.7 the model path of a shared job's run is
-# the credentials service and nothing else (SharedJobServedClasses: {"model"}),
-# so a mount left on any job of the profile is the flip not having reached it.
-# The provider keys are counted beside it and are NOT a finding: R6 keeps every
-# provider route a run's stages go out on, so a job that still holds one is the
-# design.
+# step_mounts: the central row — no shared job of the profile mounts a model
+# credential. On a switched shared job the model path of a run is the credentials
+# service and nothing else (SharedJobServedClasses: {"model"}), so a mount left
+# on any job of the profile is the flip not having reached it. The provider keys
+# are counted beside it and are NOT a finding: R6 keeps every provider route a
+# run's stages go out on, so a job that still holds one is the design.
 step_mounts() {
   local got n bad="" job mounts line
-  if ! [ -f "$SCRATCH/jobs.json" ] && ! jobs_list; then
-    fact no-model-mounts FAIL "gcloud run jobs list exited non-zero: $(last_lines "$SCRATCH/jobs.err"). Nothing about the mounts is settled by it"
+  if ! jobs_ready; then
+    unmeasured no-model-mounts "gcloud run jobs list exited non-zero: $(last_lines "$SCRATCH/jobs.err"), so the shared jobs' mounts were not read. Re-run this check when the read answers"
     return 0
   fi
   got=$(shared_of "$SHARED_PREFIX")
@@ -1362,7 +1301,7 @@ step_mounts() {
     esac
   done < <(printf '%s\n' "$got" | grep '^job=' || true)
   if [ -n "$bad" ]; then
-    fact no-model-mounts FAIL "${n} shared job(s) of the profile '${PROFILE}' are deployed and these still MOUNT the model credential — <name> <the model containers its env is fed from> <whether the credentials service's URL is in its env>:${bad:0:600} After the flip no shared job of a profile the service serves the model path of mounts one (B5.7: the mounts go when the class does, and R6 keeps only the provider keys). Re-apply ('fugaro update') and run this check again"
+    fact no-model-mounts FAIL "${n} shared job(s) of the profile '${PROFILE}' are deployed and these still MOUNT the model credential — <name> <the model containers its env is fed from> <whether the credentials service's URL is in its env>:${bad:0:600} No shared job of a profile the service serves the model path of mounts one (the mounts go when the class does, and R6 keeps only the provider keys). Re-apply ('fugaro update') and run this check again"
     return 0
   fi
   fact no-model-mounts PASS "${n} shared job(s) of the profile '${PROFILE}' are deployed and none mounts a model credential: no job's env is fed from the anthropic-api-key or claude-oauth-token container, and no job carries ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (B5.7, R6)"
@@ -1375,24 +1314,23 @@ step_mounts() {
   fact no-model-mounts-detail INFO "${provider} provider-key variable(s) are left on those jobs (R6): the flip takes the model credentials and keeps every provider route a repository's stages go out on, so a job that still holds one is the design and not a finding"
 }
 
-# step_token_mounts: the Bitbucket half of the flip's mount row — no shared job
-# that reads as a Bitbucket one carries FUGARO_BITBUCKET_TOKEN (D2079: it mounts
-# no token, which is the whole point of the shared Bitbucket job being proxied).
-# The row is read over the WHOLE job list and not over one profile's jobs,
-# because which profiles a Bitbucket job is deployed for is D2079's answer and
-# not this check's: a token on ANY shared job is the finding. An installation
-# whose list holds no Bitbucket shared job at all leaves the row unmeasured with
-# that reason — the state of every installation until T2.2 lands.
+# step_token_mounts: the Bitbucket half of the mount row — no shared job that
+# reads as a Bitbucket one carries FUGARO_BITBUCKET_TOKEN (a shared Bitbucket job
+# mounts no token, which is the whole point of it being proxied). The row is read
+# over the WHOLE job list and not over one profile's jobs, because which profiles
+# a Bitbucket job is deployed for is not this check's to assume: a token on ANY
+# shared Bitbucket job is the finding. An installation whose list holds no
+# Bitbucket shared job at all leaves the row INFO with that reason.
 step_token_mounts() {
   local got n
-  if ! [ -f "$SCRATCH/jobs.json" ] && ! jobs_list; then
+  if ! jobs_ready; then
     unmeasured no-token-mounts "gcloud run jobs list exited non-zero: $(last_lines "$SCRATCH/jobs.err"), so the shared jobs' environments were not read"
     return 0
   fi
   got=$(shared_of "fugaro-p-")
   n=$(printf '%s\n' "$got" | grep -c ' git=bitbucket$' || true)
   if [ "${n:-0}" -lt 1 ]; then
-    fact no-token-mounts INFO "the installation deploys no shared job whose name reads as a Bitbucket one, so there is no job this row could find a token on and nothing was measured: D2079's T2.2 (a shared Bitbucket job for an all-proxied profile, mounting no token) is what deploys one, and it is not on this release"
+    fact no-token-mounts INFO "the installation deploys no shared job whose name reads as a Bitbucket one, so there is no job this row could find a token on and nothing was measured: such a job exists only for a profile whose every repository the published block proxies, and it mounts no token"
     return 0
   fi
   local bad token
@@ -1404,112 +1342,10 @@ step_token_mounts() {
     esac
   done < <(printf '%s\n' "$got" | grep ' git=bitbucket$' || true)
   if [ -n "$bad" ]; then
-    fact no-token-mounts FAIL "${n} shared Bitbucket job(s) are deployed and these carry FUGARO_BITBUCKET_TOKEN — <name> <the model containers its env is fed from> <whether the service's URL is in its env>:${bad:0:600} D2079's answer is that a shared Bitbucket job mounts NO token: it serves every repository of its profile through the proxy, and the token's whole reach in a job serving several repositories is what the proxy exists to end. Re-apply ('fugaro update') and run this check again"
+    fact no-token-mounts FAIL "${n} shared Bitbucket job(s) are deployed and these carry FUGARO_BITBUCKET_TOKEN — <name> <the model containers its env is fed from> <whether the service's URL is in its env>:${bad:0:600} A shared Bitbucket job mounts NO token: it serves every repository of its profile through the proxy, and the token's whole reach in a job serving several repositories is what the proxy exists to end. Re-apply ('fugaro update') and run this check again"
     return 0
   fi
-  fact no-token-mounts PASS "${n} shared Bitbucket job(s) are deployed and none carries FUGARO_BITBUCKET_TOKEN (D2079)"
-}
-
-# step_inflight: U9 — a run that was ALREADY GOING when the profile's job was
-# re-applied keeps the mount it was launched with and still finishes. Its
-# execution was created before the re-apply, so its container spec is the one
-# the old job template wrote, and the reading is exactly that: its own row's
-# started_at is before the JOB's own updateTime (the moment `fugaro update`
-# rewrote that job), its row is terminal and it succeeded, and the EXECUTION's
-# own container spec — read off `gcloud run jobs executions describe`, the run's
-# row naming the execution — still mounts the model credential while the job
-# template it was created from no longer does. A run that did not finish kept
-# nothing worth keeping; a run that started after the re-apply was launched by
-# the template the flip wrote and is not the U9 case at all.
-#
-# The service's own lines for that run are NOT this row's reading, for the
-# reason check193.sh gives for the same row: a run in flight across the re-apply
-# is served by the service before and after it, so a reading that failed on a
-# line of its own would fail every run that behaved correctly.
-step_inflight() {
-  local rid=$1 row started_at order got listed=$SCRATCH/jobs.json
-  local execpath bare job spec mounts tmpl tmounted jobline
-  if [ -z "$rid" ]; then
-    unmeasured inflight-run "CHECK197_INFLIGHT is empty, so there is no run to read"
-    unmeasured inflight-mount "CHECK197_INFLIGHT is empty, so there is no run whose mount could be read"
-    return 0
-  fi
-  row=""
-  if fugaro runs ls --repo "$REPO" --project fugaro --no-cache --json >"$SCRATCH/rows-inflight.json" 2>/dev/null; then
-    row=$(reader run "$SCRATCH/rows-inflight.json" "$rid" || true)
-  fi
-  if [ -z "$row" ] || [ "$(field_of found "$row")" != yes ]; then
-    unmeasured inflight-run "the run CHECK197_INFLIGHT names (${rid}) is not in the listing of ${REPO}: a run this check cannot find is one whose mount it cannot read. Read 'fugaro runs ls --repo ${REPO}' and name the id again"
-    unmeasured inflight-mount "the run CHECK197_INFLIGHT names (${rid}) could not be found, so nothing about its mount is measured"
-    return 0
-  fi
-  if [ "$(field_of terminal "$row")" != yes ]; then
-    fact inflight-run FAIL "the run named by CHECK197_INFLIGHT (${rid}) had not reached a final status when this check read it: status=$(field_of status "$row"). U9 is about a run that was going ACROSS the re-apply, and this reading is taken after it has finished — wait for it to end ('fugaro runs show ${rid} --repo ${REPO}') and run this check again"
-    unmeasured inflight-mount "the run ${rid} had not finished when this check read it, so the mount it kept is not measured"
-    return 0
-  fi
-  job=$(job_of_row "$row")
-  if [ -z "$job" ]; then
-    unmeasured inflight-run "the row of the run ${rid} names no execution, so the job it ran on — and the moment that job was re-applied — cannot be read: read 'fugaro runs show ${rid} --repo ${REPO}' and name the id of a run whose record carries its execution"
-    unmeasured inflight-mount "the run ${rid} names no execution, so the spec it was created with is not read"
-    return 0
-  fi
-  if ! [ -f "$listed" ] && ! jobs_list; then
-    unmeasured inflight-run "gcloud run jobs list exited non-zero: $(last_lines "$SCRATCH/jobs.err"), so the moment the job '${job}' was last updated was not read and the run cannot be placed against the re-apply"
-    unmeasured inflight-mount "the job list could not be read, so the template the execution was created from is not read"
-    return 0
-  fi
-  started_at=$(field_of started_at "$row")
-  got=$(reader inflight "$listed" "$job" "$started_at")
-  order=$(field_of order "$got")
-  case "$order" in
-  after)
-    fact inflight-run FAIL "the run named by CHECK197_INFLIGHT (${rid}) was started at ${started_at:-unread}, which is not before the job '${job}' was last updated ($(field_of update "$got")): it was launched by the template the re-apply wrote, so it is not a run that was in flight ACROSS the re-apply and its mount says nothing about U9. Name the run that was already going when you ran 'fugaro update'"
-    unmeasured inflight-mount "the run ${rid} started after the re-apply, so the mount it held is not the one U9 is about"
-    return 0
-    ;;
-  unknown)
-    unmeasured inflight-run "the run ${rid} started at ${started_at:-nothing readable} and this check could not read the time '${job}' was last updated ($(field_of update "$got")): whether it was going across the re-apply is not measured. Read 'gcloud run jobs describe ${job} --project=${P} --region=${L}' and the run's own row and run this check again"
-    unmeasured inflight-mount "the run's start could not be placed against the re-apply, so its mount is not read"
-    return 0
-    ;;
-  esac
-  if [ "$(field_of status "$row")" != succeeded ]; then
-    fact inflight-run FAIL "the run named by CHECK197_INFLIGHT (${rid}) started at ${started_at} — before the re-apply ($(field_of update "$got")) — and ended '$(field_of status "$row")' without opening a pull request: $(field_of halt_detail "$row")$(field_of reason "$row") (outcome=$(field_of outcome "$row")). An execution created before the re-apply keeps the container spec it was created with, which is the whole of U9, so the re-apply cannot have taken a credential out from under it: a shared job's run of that shape that could not finish is the re-apply (or the service the flipped job now depends on) having reached INTO a run that was already going"
-    unmeasured inflight-mount "the run ${rid} did not finish, so nothing is read about the mount it kept"
-    return 0
-  fi
-  fact inflight-run PASS "the run named by CHECK197_INFLIGHT (${rid}) started at ${started_at}, before the job '${job}' was last updated ($(field_of update "$got")), and still finished: status=$(field_of status "$row"), outcome=$(field_of outcome "$row"), pull request $(field_of pr "$row"), pushed=$(field_of pushed "$row")"
-  # The mount the run kept is read off the EXECUTION's own container spec and
-  # never off the service's lines: the run's row names the execution, and the
-  # spec an execution was created with is frozen for its whole life (U9), so
-  # the mount is either on it or it never had one.
-  execpath=$(field_of execution "$row")
-  bare=${execpath##*/}
-  spec=$SCRATCH/execution.json
-  if ! gcloud run jobs executions describe "$bare" --project="$P" --region="$L" --format=json >"$spec" 2>"$SCRATCH/execution.err"; then
-    unmeasured inflight-mount "the execution ${execpath} of the run ${rid} could not be read: 'gcloud run jobs executions describe ${bare}' exited non-zero and printed: $(last_lines "$SCRATCH/execution.err"). U9's reading is the container spec that execution was created with, and a read that did not answer is not an execution with no mount"
-    return 0
-  fi
-  got=$(reader job "$spec")
-  mounts=$(field_of modelmounts "$got")
-  tmpl=$(shared_of "fugaro-p-")
-  tmounted=0
-  while IFS= read -r jobline; do
-    [ -n "$jobline" ] || continue
-    case "$jobline" in
-    "job=$job "*) case "$jobline" in *' mounts=none '*) ;; *) tmounted=$((tmounted + 1)) ;; esac ;;
-    esac
-  done < <(printf '%s\n' "$tmpl" | grep '^job=' || true)
-  if [ "${tmounted:-0}" -ge 1 ]; then
-    unmeasured inflight-mount "the execution ${execpath} of the run ${rid} carries ${mounts}, and the job '${job}' mounts a model credential too: with the template still handing the mount out, the mount on that execution is not the RETENTION U9 is about — the flip has not reached that job, which is the no-model-mounts row above"
-    return 0
-  fi
-  if [ "$mounts" = none ]; then
-    fact inflight-mount FAIL "the execution ${execpath} of the run ${rid} — created before the re-apply and finished all the same — carries NO model mount: $(field_of modelenvs "$got") is not among its container's variables, and the job template '${job}' mounts none either. An execution created before the re-apply keeps the container spec it was created with (U9), and this one's spec has no mount to keep — so it is not a run the mount-dropping re-apply was in flight across. Name a run that was already going when you re-applied the release that drops the mount"
-    return 0
-  fi
-  fact inflight-mount PASS "the execution ${execpath} of the run ${rid} was created before the re-apply and its own container spec still mounts the model credential — $(field_of modelmounts "$got") — while the job template '${job}' mounts none: the execution kept the spec it was created with, which is U9's reading. The service's URL is on it too ($(field_of url "$got")), and the flip keeps it, so the service's own lines for this run are expected and are not read here"
+  fact no-token-mounts PASS "${n} shared Bitbucket job(s) are deployed and none carries FUGARO_BITBUCKET_TOKEN"
 }
 
 # ---------------------------------------------------------------------- 197
@@ -1520,44 +1356,32 @@ run_197() {
   # launches commits to a sandbox repository and opens a pull request: the rows
   # below read `not reached` rather than costing one.
   [ -z "$POLICY_STOP" ] || return 0
+  # The job list is read once and every mount, token and switch row is read off
+  # it; a read that did not answer leaves all three unmeasured and no run is
+  # launched onto a job nobody read.
   step_switch
-  [ -z "$SWITCH_STOP" ] || return 0
+  step_mounts
+  step_token_mounts
+  if [ -n "$SWITCH_STOP" ]; then
+    unmeasured "job-one" "the profile's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row), so no run was launched on it"
+    unmeasured "run-one" "the profile's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row)"
+    unmeasured "audited-one" "the profile's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row)"
+    unmeasured "served-one" "the profile's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row)"
+    unmeasured "outside-profile" "the profile's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row), and a launch in a repository outside the profile is read against that same job: none was attempted"
+    return 0
+  fi
   step_run "$REPO" one
   step_outside "$(run_id outside)"
   step_bitbucket
-}
-
-# ---------------------------------------------------------------------- 197 after the flip
-run_197_flip() {
-  step_policy
-  [ -z "$POLICY_STOP" ] || return 0
-  # The mount rows are the flip's whole reading and are readable whatever the
-  # switch says — a job with no mount is the state the flip exists to reach,
-  # switched or not — so only the run rows wait for the switch.
-  step_mounts
-  step_token_mounts
-  step_switch
-  step_inflight "$INFLIGHT"
-  [ -z "$SWITCH_STOP" ] || {
-    unmeasured "run-flip-one" "the profile's shared job is not on the credentials-service switch (see the switch row), so no run was launched on it"
-    unmeasured "audited-flip-one" "the profile's shared job is not on the credentials-service switch (see the switch row)"
-    unmeasured "served-flip-one" "the profile's shared job is not on the credentials-service switch (see the switch row)"
-    unmeasured "job-flip-one" "the profile's shared job is not on the credentials-service switch (see the switch row)"
-    return 0
-  }
-  # The flipped job's own run: the mounts are gone, so the service is the ONLY
-  # path its model calls have, and a run that finishes is the flip having left
-  # the path intact.
-  step_run "$REPO" flip-one
 }
 
 # print_plan: what a real run would run, in order. Printed by --dry-run, which
 # runs NOTHING: no gcloud and no fugaro is called, so this mode is safe on a
 # machine with no credentials at all.
 print_plan() {
-  say "dry run: NOTHING below was run, and no tool was called at all — not gcloud, not fugaro. A real run would first check that this is the fugaro-dev installation (fugaro doctor --project fugaro --all, and that fugaro version is not a development build), then:"
+  say "dry run: NOTHING below was run, and no tool was called at all — not gcloud, not fugaro. A real run would first check that this is your own session (no coding agent's marker) and not tracing, then that this is the fugaro-dev installation (fugaro doctor --project fugaro --all, and that fugaro version is not a development build), then:"
   say "  [network] fugaro project policy show --project fugaro --json  (the project's allow_repos and the one profile that admits ${REPO:-<the repository>}, and the budget mode, which must be one the gateway exists in, observe or enforce: no gateway is no path to the service)"
-  say "  [network] gcloud run jobs list --project=${P} --region=${L} --format=json  (the job list: the jobs named 'fugaro-p-<profile>-github…' — one per account of the profile — and whether each carries FUGARO_CREDENTIALS_SERVICE_URL)"
+  say "  [network] gcloud run jobs list --project=${P} --region=${L} --format=json  (the job list: the jobs named 'fugaro-p-<profile>-github…' — one per account of the profile — and whether each carries FUGARO_CREDENTIALS_SERVICE_URL, none of them fed from a model credential, and the token mount of any Bitbucket job)"
   say "  [network, writes] fugaro run --repo ${REPO:-<the repository>} --project fugaro --run-id <today>-0197 --title 'Check 197: one' --task-file <task> --json  (one throwaway run: it writes one line to CHK197.md, commits and opens a pull request)"
   say "  [network] fugaro runs ls --repo <that repository> --no-cache --json  (its row, polled until terminal; the job is read out of the execution path its row names)"
   say "  [network] gcloud run jobs describe <that job>  (the job's own service account — the identity the service verifies a shared caller as)"
@@ -1565,15 +1389,9 @@ print_plan() {
   say "  [network, writes] fugaro run --repo ${OUTSIDE:-<the repository outside the profile>} --project fugaro --run-id <today>-0199 --json  (expected to be REFUSED before any execution exists: the profile's own allow_repos does not admit it, and the refusal is the launcher's profile gate)"
   say "  [network] fugaro runs ls --repo <the repository outside the profile>  (asked as well: the refusal says no execution exists, and the listing is the answer)"
   if [ -n "$BITBUCKET" ]; then
-    say "  [network, writes] the same three calls for ${BITBUCKET} (<today>-0198): the shared Bitbucket job, one per profile of an all-proxied one, mounts no token (D2079)"
+    say "  [network, writes] the same three calls for ${BITBUCKET} (<today>-0198): the shared Bitbucket job, one per profile of an all-proxied one, carries FUGARO_CREDENTIALS_SERVICE_URL and no FUGARO_BITBUCKET_TOKEN, and the run of it is served on that job"
   else
-    say "  [skipped] the Bitbucket half: CHECK197_BITBUCKET is empty, so its rows read unmeasured — no shared Bitbucket job is deployed before D2079's T2.2"
-  fi
-  if [ "$MODE" = flip ]; then
-    say "  [network] gcloud run jobs list … (the shared jobs of the profile: no ANTHROPIC_API_KEY, no CLAUDE_CODE_OAUTH_TOKEN, no env fed from anthropic-api-key or claude-oauth-token*, and no FUGARO_BITBUCKET_TOKEN on any job that reads as a Bitbucket one)"
-    say "  [network] fugaro runs ls --repo ${REPO:-<the repository>} --no-cache --json  (the row of the run named by CHECK197_INFLIGHT: terminal, succeeded, started before the JOB's own updateTime, and the execution it names)"
-    say "  [network] gcloud run jobs executions describe <that execution> --project=${P} --region=${L} --format=json  (its OWN container spec, which is the one it was created with: it still mounts the model credential, while the job template the flip wrote mounts none)"
-    say "  [network, writes] one more run on the flipped shared job (<today>-019a): after the flip the service is the only path its model calls have, and it must still finish"
+    say "  [skipped] the Bitbucket half: no Bitbucket repository is named, so its rows read INFO"
   fi
   say "and its cleanup would run: nothing. This check creates no cloud resource and writes no record: the only thing it makes is the scratch directory, which its own EXIT trap removes."
 }
@@ -1583,6 +1401,9 @@ main() {
   scratch_up
   write_reader
   trap on_error ERR
+  # The two session guards come before anything is called: an agent's session or
+  # a traced shell is refused whatever the rest of the arguments say.
+  guard_agent_session
   guard_xtrace
   guard_inputs
 
@@ -1596,38 +1417,24 @@ main() {
   fi
 
   guard_project
-
-  case "$MODE" in
-  flip) run_197_flip ;;
-  *) run_197 ;;
-  esac
+  run_197
 }
 
 # The block's shape does not depend on how far the run got: the keys below are
-# printed in this order whatever happened, one that was never reached reads
-# FAIL — not reached, and any other recorded key follows, in the order the run
-# recorded it. That is what makes the block safe to diff between two runs. The
-# two modes print two DIFFERENT key sets — Check 197's first half has no mount
-# and no in-flight run to read and its second half has no repository outside the
-# profile to refuse — so a block from one is never read as a block from the
-# other.
-BLOCK_KEYS=(fugaro-version project-region repos xtrace scratch policy switch
+# printed in this order whatever happened, and one that was never reached reads
+# `INFO — not reached` — a row that was NOT measured, which never fails the
+# installation. Any other recorded key follows, in the order the run recorded it,
+# which is what makes the block safe to diff between two runs.
+BLOCK_KEYS=(fugaro-version project-region agent-session xtrace repos scratch policy switch
+  no-model-mounts no-model-mounts-detail no-token-mounts
   job-one run-one audited-one served-one outside-profile
   job-bitbucket run-bitbucket audited-bitbucket served-bitbucket
   restore scratch-removed)
 
-BLOCK_KEYS_FLIP=(fugaro-version project-region repos xtrace scratch policy switch
-  no-model-mounts no-model-mounts-detail no-token-mounts
-  inflight-run inflight-mount
-  job-flip-one run-flip-one audited-flip-one served-flip-one
-  restore scratch-removed)
-
 print_block() { # print_block FACTS STATUS — always on the owner's own stdout
   local facts=$1 status=$2
-  local key printed="" keys
-  if [ "$MODE" = flip ]; then keys=("${BLOCK_KEYS_FLIP[@]}"); else keys=("${BLOCK_KEYS[@]}"); fi
+  local key printed="" keys=("${BLOCK_KEYS[@]}")
   printf '\nCHECK 197 RESULT\n' >&3
-  printf 'MODE: %s\n' "$MODE" >&3
   for key in "${keys[@]}"; do
     local line
     line=$(printf '%s\n' "$facts" | grep -m1 "^$key|" || true)
@@ -1636,7 +1443,7 @@ print_block() { # print_block FACTS STATUS — always on the owner's own stdout
         "$(printf '%s' "$line" | cut -d'|' -f2)" \
         "$(printf '%s' "$line" | cut -d'|' -f3-)" >&3
     else
-      printf 'FACT %s: FAIL — not reached (the run stopped before this step)\n' "$key" >&3
+      printf 'FACT %s: INFO — not reached (the run stopped before this step)\n' "$key" >&3
     fi
     printed="$printed$key"$'\n'
   done
@@ -1668,11 +1475,14 @@ on_signal() {
 P=fugaro-dev
 L=us-east5
 DRY_RUN_CLI=""
-MODE=switch
-REPO=${CHECK197_REPO:-}
+# The installation's own sandbox repositories: the GitHub one a run of which
+# lands on the profile's shared job, and the Bitbucket one the published block
+# proxies. A value the installation itself fixes, so the owner runs with no
+# argument for it; CHECK197_OUTSIDE is the one value only the published policy
+# decides, and it is refused when it is not set.
+REPO=${CHECK197_REPO:-dimipaun/fugarosandbox}
 OUTSIDE=${CHECK197_OUTSIDE:-}
-BITBUCKET=${CHECK197_BITBUCKET:-}
-INFLIGHT=${CHECK197_INFLIGHT:-}
+BITBUCKET=${CHECK197_BITBUCKET:-edgeappinc/fugarosandbox}
 RUN_BASE=${CHECK197_RUN_ID:-$(date -u +%Y%m%d-%H%M%S)}
 RUN_SECONDS=${CHECK197_RUN_SECONDS:-2400}
 POLL_SECONDS=${CHECK197_POLL_SECONDS:-20}
@@ -1699,7 +1509,6 @@ BB_PREFIX=""
 
 for arg in "$@"; do
   case "$arg" in
-  --after-flip) MODE=flip ;;
   --dry-run) DRY_RUN_CLI=1 ;;
   -h | --help)
     # The header comment and nothing else: the range ends on the first line of

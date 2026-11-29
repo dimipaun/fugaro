@@ -72,21 +72,19 @@ const craftNodeKeyPrefix = "crafts"
 // poolRefusal is why this service's own rules leave a call nothing it can serve
 // it by. It is a type of its own rather than one more error string for the
 // handler's single sentence: the refusal's own sentence is what the run needs
-// to read — the pool and its members, the repository's recorded auth and what
-// the call declared, the switch or the path that would let it serve — and the
-// caller's error branch has no other case it could be confused with.
+// to read — the pool and its members, the repository's own entries, the switch
+// or the path that would let it serve — and the caller's error branch has no
+// other case it could be confused with.
 //
-// Three walks refuse with it, and each is a call whose candidate list a
+// Two walks refuse with it, and each is a call whose candidate list a
 // document decided rather than the bundle: the project's crafts
 // (poolOffering), which leave a call nothing when every access of theirs serves
-// nothing; the repository's own recorded auth (narrowToRepoAuth, B2.1), which
-// serves a repository only what its own configuration names and refuses a call
-// whose declaration disagrees with that record; and the personal half
-// (personal_workspace.go's reader, WC5), which refuses a call under a slip that
-// names a person's token the member's switch is off for — or whose switch could
-// not be read — rather than moving it to the shared entries (R11). None of them
-// answers an empty list, which the selector would turn into a sentence about the
-// bundle and send an operator looking in the wrong document.
+// nothing; and the personal half (personal_workspace.go's reader, WC5), which
+// refuses a call under a slip that names a person's token the member's switch is
+// off for — or whose switch could not be read — rather than moving it to the
+// shared entries (R11). Neither answers an empty list, which the selector would
+// turn into a sentence about the bundle and send an operator looking in the
+// wrong document.
 //
 // The sentences the document walks build name credentials, pools and accounts
 // by NAME and never by value, the way every other refusal on this path does: it
@@ -117,11 +115,9 @@ type poolRefusal struct {
 	// policy.
 	class string
 	// tried is what such a walk considered and why each was left out, filled by
-	// the caller that holds both halves of the list (candidates, cascade.go). It
-	// is bounded by the contract's own rules before it is written
-	// (boundedTried): a body the writer would refuse whole is answered as
-	// state_unavailable, which is the mis-diagnosis the class above exists to
-	// end.
+	// the caller that holds both halves of the list (candidates, cascade.go). A
+	// body the writer would refuse whole is answered as state_unavailable,
+	// which is the mis-diagnosis the class above exists to end.
 	tried []Tried
 }
 

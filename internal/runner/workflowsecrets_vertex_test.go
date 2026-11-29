@@ -138,7 +138,7 @@ func TestVertexRunHasRunIdentity(t *testing.T) {
 	}
 	// And the half the auth does NOT take: a vertex run reads no credential of
 	// the service's, so the call carries none of its own (G7, F17).
-	for _, hdr := range []string{"X-Api-Key", gateway.HeaderAuthMode} {
+	for _, hdr := range []string{"X-Api-Key"} {
 		if v := calls[0].header.Get(hdr); v != "" {
 			t.Errorf("the call carries %s=%q, which a fetch neither has nor needs", hdr, v)
 		}

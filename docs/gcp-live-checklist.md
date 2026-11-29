@@ -1069,10 +1069,10 @@ probe account carries predefined grants only).
 | 191 | The Bitbucket proxy end to end ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B1.11** and its "Checks 190–192"; the reconciliation's **D493**; the plan's **G2**, **G4**, **G6** and **G7**): on installation `fugaro` with its credentials service on and a sandbox Bitbucket repository that is **on the credentials-service switch** (`agent.auth: cascade` for it, with a model credential in the service's bundle, its root re-applied) **and published with `proxy: true`** — the published half alone is **inert**: a repository off the switch holds its own Bitbucket token and is served by nothing — a throwaway run of that repository clones, commits one line, pushes its branch and opens its pull request **through the credentials service** — the job holds no Bitbucket token at all — and then the calls **that same run** makes are refused with the service's own words and **audited**: another repository (`other_repository`), a push to `main` (`other_ref`), a tag (`tag_ref`), a delete (`ref_delete`), a write to **another pull request of that same repository** (`other_pull_request` — a call naming another *repository* is refused for the repository before the pull-request rules are reached, so this attempt has to be a pull request of the run's own repository that is not the run's own), a merge and `/workspaces` (both `call_not_allowed`); a **review-only** run (launched with `--pr`, the working run's own pull request, which is what a review-mode recipe requires) has no branch of its own, so a push of it is refused and audited under one of the **two** classes `internal/gitproxy`'s rules can answer for a review identity — `read_only` (the installation's review-only job class, refused before the push's own rules are read) or `no_run_branch` (an identity that is not read-only and carries no `fb`) — and the row reads the class the service itself wrote rather than pinning one of the two; and a probe launched after its outcome node was **written by hand** is refused as an ended identity. Every row is a refusal, and only a run can ask for one: a run's identity is sealed to its own execution (a launch token and the job identity), so a call made from your machine is answered about **that** identity and not about a run's — which is why the check launches throwaway runs whose **own check command** makes the attempts and prints one line per attempt, **with no model in the loop at all**: the sandbox repository's `commands.test` is Check 191's probe (`scripts/live-checks/check191-probe.sh`, which you copy into that repository and name in its `fugaro.yaml`), and the runner runs it as shell, at the run's own identity and through the run's own loopback forwarder, before the run's first model call | See "Check 191" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded, and a repository whose workspace is `belong` is refused by name), against **sandbox** Bitbucket repositories only, with the steps [secrets-brokering/check191-steps.md](secrets-brokering/check191-steps.md); the script is `scripts/live-checks/check191.sh`, its own test `scripts/live-checks/check191_test.sh`, and **no agent runs any step of it** — and `CHECK191_REPO` must be a sandbox repository that **carries the probe** (`scripts/live-checks/check191-probe.sh` copied into it and named in its own `commands.test`, the exact diff and command in the steps file): a repository that does not carry it is refused, exit `2`, rather than read as a proxy finding | Three throwaway runs of the sandbox repository (a working run, a review-only run and the ended-run probe), **one Realtime Database node** (`outcomes/<UTC epoch day>/<slug>/<run id>`, hand-written with your own credentials — the register's Check 95 step 3 is the same write — and deleted again by the restore, which reads it back), and the working run's branch and pull request, which **stay on the sandbox repository**: this check holds no Bitbucket credential of its own and cannot delete them. A run's own record stays, which is what `fugaro runs ls` shows. **Wall clock, not money: about 40 minutes per run** at the terminal. **USER-RUN, RUN 2026-11-17: PASSED for every pre-flip row it can measure** (exit `2`: `review-run` is the row the run could not measure — it is what set the exit code — while Check 192's `--after-flip` half and the `--dry-run` row are rows this mode never reaches, and the register's own section says what each is): it runs on the **released** build whose **runner** carries the proxy — **0.22.0**: 0.21.0 is the first tag holding `internal/credsvc/bitbucketproxy.go` (the plan's Levels table gives the proxy chain 0.15.0, which has no proxy to measure) and was cut **without** the runner's, which landed in the release after it (`internal/cli/recipes_skew.go`'s `proxySince`) — and not on a development build — a build from a checkout resolves no released credentials-service image to deploy (`internal/cli/init_credentials.go`, `resolveCredentialsImage`), so `fugaro version` must not print `dev`. |
 | 192 | The flip ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B1.11**'s `--after-flip` mode; **D500**, **O7**; the plan's **G1** and **G9**): after the flip, the repository's jobs **no longer mount `bitbucket-token`** and its job accounts hold **no role on it**, a run of that repository still clones, pushes and opens its pull request (the credential now comes from the credentials service), `fugaro doctor` reports `bitbucket-direct` clean for it. It is the reading the flip is gated on: the mount and the accessor are the two things the flip takes away, and the run is what says the repository still works without them. A `plain-repo` row, which read a Bitbucket repository the policy does not proxy, was **removed 2026-11-22**: shared jobs give a repository no job of its own and mount no Bitbucket token, so the row could never pass | See "Check 192" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded, never `belong`), as `bash scripts/live-checks/check191.sh --after-flip` with `CHECK191_REPO` **from the proxied repository's own checkout** (or name it with `CHECK191_CHECKOUT`; its `doctor` row cannot be read anywhere else, so the check refuses a directory that is not that repository's before launching anything), after the flip has been applied; the steps are [secrets-brokering/check191-steps.md](secrets-brokering/check191-steps.md), the test is `scripts/live-checks/check191_test.sh`, and **no agent runs any step of it** | One throwaway run in the proxied repository and **nothing else**: no node is written and nothing is deleted — the branch and pull request that run opens stay on the sandbox repository, and its row is yours to settle. **Wall clock, not money: about 40 minutes.** **USER-RUN. RUN 2026-11-22: PASSED** for the five rows it measures (jobs, mount, accessor, doctor, run-still-works; the block is under Check 192 below). |
 | 193 | An `api-key` and an `oauth` repository through the credentials service, and the two boundaries around them ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B2.5** and its "Checks 193–197"; the reconciliation's **D2070 (a)**, **D2071** and **F29**, and **U9** in the flip's half): on installation `fugaro`, with one `api-key` sandbox repository and one `oauth` one **on the credentials-service switch**, a run of each is served by the service — the service's own audit line names the credential and its tier, the paid key at **B** for the `api-key` repository's run and an account's token at **A** for the `oauth` one — the `oauth` run's lines name the account **it declared** and no other account its own record allows, and whichever of the two the published policy admits with `proxy: true` has its run's own git traffic forwarded by the service (**F29**). `--after-flip` is the second half and reads the flip: **neither job mounts a model credential**, a run of each still succeeds, and a run **started before the re-apply** kept its own mount and still finished (**U9**, which only a run in flight across the re-apply can show) | See "Check 193" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all` must answer that this is the `fugaro-dev` installation, or the check stops; never `belong`), with `CHECK193_REPOS=<api-key repo>,<oauth repo>`, first as `bash scripts/live-checks/check193.sh --dry-run` (it prints the plan and **calls nothing at all** — no `gcloud`, no `fugaro`, no `curl`) and then without it; `--after-flip` is a second run, after the flip, and it also needs `CHECK193_INFLIGHT=<the run of one of the two that was already going when you re-applied>`; the steps are [secrets-brokering/check193-steps.md](secrets-brokering/check193-steps.md), the script is `scripts/live-checks/check193.sh`, its own test `scripts/live-checks/check193_test.sh`, and **no agent runs any step of it** | Two throwaway runs in the switch mode and two more with `--after-flip`, and **nothing else**: no node is written, no credential is minted and nothing is deleted — the check **reads** each repository's own `creds/repoauth/<slug>` record and never writes one, and the branches and pull requests those runs open stay on the sandbox repositories and are yours to settle. **Wall clock, not money: a run each, about 30–40 minutes.** **USER-RUN, NOT RUN.** |
-| 194 | A repository's workflow secrets read by the credentials service instead of mounted into its job, and the two boundaries around them ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B3.6** and its "Checks 193–197"; the reconciliation's **D2073**, **D2074**, **D1262**, **D1264**, **D1267**, **D2313**, **G18**, **G19**, **F33**, **F4** and **R6**, and **U9** in the flip's half): on installation `fugaro`, one sandbox repository whose workflow declares two secrets — one allow-listed to that repository alone, one admitting the whole workspace — with `fugaro update --repo` run there: the check **reads** its `creds/workflowsecrets/<slug>` record back and requires it to name a **project** container of the installation for each variable and no key this release does not model (a member that could hold a value is a FAIL, **G18**), every job of that repository to be fed each variable out of the container the record names and none to carry one as a plain value (the fetch reads what the mount reads, **F33**/**D1267**), a run of it to finish with the sandbox's own verify failing on an empty variable — so both values reached it — and a **second** sandbox repository to be refused the per-repository one: its own record names no container for it and no job of it carries it, while the workspace entry serves it the other. `--after-flip` is the second half and reads the flip: no job of the repository hands a run either variable **in any form** (the flip takes the mount, and the address a run reaches the service at is not read off the jobs — it is a launch-time entry `fugaro run` puts on the run's own **execution**, and no job template of a repository carries it), a run launched after it finishes all the same with the service's own `credsvc: audit` lines naming **both** containers the record names under the purpose `workflow-secret`, the account the run's job runs as holding **no `secretAccessor`** on either container's IAM policy, and a run **started before the re-apply** having kept the container spec it was created with and still finished (**U9**) | See "Check 194" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all` must print its `project: … (GCP fugaro-dev,` line, or the check stops; never `belong`), with `CHECK194_REPO=<the repository under test>` and `CHECK194_OTHER_REPO=<the second repository>`, first as `bash scripts/live-checks/check194.sh --dry-run` (it prints the plan and **calls nothing at all** — no `gcloud`, no `fugaro`, no `curl`) and then without it; `--after-flip` is a second run, after the flip, and it also needs `CHECK194_INFLIGHT=<the run of the repository under test that was already going when you re-applied>`; the steps are [secrets-brokering/check194-steps.md](secrets-brokering/check194-steps.md), the script is `scripts/live-checks/check194.sh`, its own test `scripts/live-checks/check194_test.sh`, and **no agent runs any step of it** | One throwaway run in the switch mode and one more with `--after-flip`, and **nothing else**: no record is written, no workflow secret's value is read and nothing is deleted — the check **reads** `creds/workflowsecrets/<slug>`, the containers' own IAM policies, the jobs and the service's own lines, and the branches and pull requests those runs open stay on the sandbox repository and are yours to settle. **Wall clock, not money: a run each, about 40 minutes.** **USER-RUN, NOT RUN.** |
+| 194 | A repository's workflow secrets read by the credentials service instead of mounted into its job, and the boundary around them ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B3.6** and its "Checks 193–197"; the reconciliation's **D2073**, **D1262**, **D1264**, **D1267**, **D2313**, **G18**, **G19**, **F33**, **F4** and **R6**): on installation `fugaro`, one sandbox repository whose workflow declares two secrets — one allow-listed to that repository alone, one admitting the whole workspace — with `fugaro update --repo` run there: the check **reads** its `creds/workflowsecrets/<slug>` record back and requires it to name a **project** container of the installation for each variable and no key this release does not model (a member that could hold a value is a FAIL, **G18**), no job of that repository to hand a run either variable **in any form** (the flip is in the release and deployed, and the address a run reaches the service at is not read off the jobs: it is a launch-time entry `fugaro run` puts on the run's own **execution**, and no job template of a repository carries it), a run of it to finish with the sandbox's own verify failing on an empty variable — so both values reached it — with the service's own `credsvc: audit` lines for that run naming **both** containers the record names under the purpose `workflow-secret`, and a **second** sandbox repository to be refused the per-repository one: its own record names no container for it and no job of it carries it, while the workspace entry serves it the other | See "Check 194" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all` must print its `project: … (GCP fugaro-dev,` line, or the check stops; never `belong`), and a coding agent's session is refused: every value has a default — the two sandbox repositories (`edgeappinc/fugarosandbox`, `dimipaun/fugarosandbox`), the two variables (`DEPLOY_TOKEN`, `PROJECT_TOKEN`) and the local config's own `budget.rtdb_url` — so it runs with no arguments, and the two that are this machine's are refused with the one line that says what to export; one command, `bash scripts/live-checks/check194.sh` (add `--dry-run` for the plan first: it **calls nothing at all** — no `gcloud`, no `fugaro`, no `curl`); the steps are secrets-brokering/check194-steps.md, the script is `scripts/live-checks/check194.sh`, its own test `scripts/live-checks/check194_test.sh`, and **no agent runs any step of it** | One throwaway run, and **nothing else**: no record is written, no workflow secret's value is read and nothing is deleted — the check **reads** `creds/workflowsecrets/<slug>`, the jobs, one execution and the service's own lines, and the branch and pull request that run opens stay on the sandbox repository and are yours to settle. **Wall clock, not money: about 40 minutes.** **USER-RUN, NOT RUN.** |
 | 195 | A Cloud Build step calls an IAM-only Cloud Run service ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B4.1** and its "Checks 193–197"; the reconciliation's **U4** and **U10**): on installation `fugaro`, a **throwaway** Cloud Run service deployed **with IAM required and no public invoker** (both asserted: `get-iam-policy` names no `allUsers` and no `allAuthenticatedUsers` — read **before** anything is called — and an unauthenticated `GET` on the service's own URL is refused, which is the only thing that sees a project-level binding), a **throwaway service account** granted `roles/run.invoker` **on that service alone**, and a **throwaway Cloud Build whose step runs as that account**, mints an **ID token** for the service's URL out of the build's **own metadata server**, **the way the product's own catalog build step mints it** (the default account's identity endpoint, the audience URL-encoded, no `format` parameter, and curl's own words kept when it answers nothing), and calls it: **PASS on a 200**, the token's `email` claim asserted — printed in the step's own line, which the step writes into an **object in a bucket this run creates and deletes** *and* into the build's own log, and named by the step's exit code `0`, read out of the **build's own record**, when neither carried it — and never the token. It is the reading S4's build exception rests on — B4.3's `VerifyBuild` and B4.4's Terraform grant are both built on it, and neither can settle it offline, because the token comes out of a real build's metadata server and only Cloud Run can say whether the grant admits the call | See "Check 195" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro` must answer that this is the `fugaro-dev` installation; never `belong`), first as `bash scripts/live-checks/check195.sh --dry-run` (it prints the plan and **calls nothing at all** — no `gcloud`, no `fugaro`, no `curl`) and then without it; the steps are [secrets-brokering/check195-steps.md](secrets-brokering/check195-steps.md), the script is `scripts/live-checks/check195.sh`, its own test `scripts/live-checks/check195_test.sh`, and **no agent runs any step of it** | One throwaway Cloud Run service (`fugaro-chk195`, deployed from Google's own public Cloud Run sample container: the check builds and pushes nothing of its own), one throwaway service account (`fugaro-chk195-caller`), the `roles/run.invoker` binding on that service, one project-level `roles/logging.logWriter` binding (which a build that names its own service account needs to write the log the token's email claim is read out of) and one throwaway GCS bucket (`fugaro-dev-chk195-<nonce>`, labelled `chk195=<nonce>` so the Restore only ever deletes its own) carrying `roles/storage.objectCreator` for that account and the step's one line in an object inside it, and the `roles/iam.serviceAccountOpenIdTokenCreator` binding on that account's **own** account, without which the metadata server serves the build no ID token (the owner's run of 2026-11-27 answered 404 there, step exit 14) — all of them deleted by the Restore, which removes the bucket **before** the project binding and the project binding **before** the account, which takes the self-grant, and reads all five back. A service or an account of those two names that was **already there** is a hard stop, and so is a filtered **list that could not be read** (not the answer "it is not there") or a project policy that **already names** the account — a leftover binding at that address, which neither list can show: the check never adopts or deletes what it did not create. **Minutes at the terminal, not money** (one build and one idle-free Cloud Run service). What is left is the **build's own record** in the project's Cloud Build history, which is the project's log of what ran. **USER-RUN, RUN 2026-11-26: DONE, call row NOT MEASURED (owner accepted).** Run **twice on 2026-11-24**: both builds ended FAILURE at step 0 in about 40 s — which a non-200 answer fails by design — and the step's own line reached neither Cloud Logging nor anywhere else, so neither attempt says what the service answered. The line now goes into an object in a bucket the check creates and reads first, and the answer is still to be read. |
 | 196 | A repository's image build and its daily image check through the credentials service, GitHub and Bitbucket, post-flip ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B4.7** and its "Checks 193–197"; the reconciliation's **D2076**, **D2077**, **R5**, **R6**, **G18**, **G19**, **G20**, **F28**, **F29** and **U9**): on installation `fugaro`, a GitHub and a Bitbucket sandbox repository whose newest **catalog entry's** build (the entry the repository's effective `image_map` names — built from that entry's **source** repository, which is not the served repository when one entry serves several; the `_IMAGE` substitution is the catalog image `catalog-<entry>` — D1900 turned repository-level derived images off, so `fugaro image build <entry>` or `fugaro apply` is what submits it, never `fugaro image refresh`) ended **SUCCESS**, ran as the installation's **build identity** (`fugaro-build-identity@fugaro-dev.iam.gserviceaccount.com`, read off the build's own `serviceAccount` field and not taken on trust, which is what `gcp.CatalogBuildSpec.check` admits) and carries **no** secret of its own: its request names **0** `availableSecrets` and **0** `secretEnv` entries and **does** name the installation's credentials service (`_CREDENTIALS_SERVICE_URL`, which a submission refuses to leave empty), because the mount went with the build identity's accessor on it and its credential step asks that service's **entry** route for the git credential of the entry it bakes, as the project's build identity — the caller that route admits (**IS8**, **D3330**) — so B4.9's flip neither gives nor takes a mount on it — while the service's **own** `credsvc: audit` line of purpose `build` for each repository, where one exists, names the credential it served (the App key by name for a GitHub repository, a `bitbucket-token…` for a Bitbucket one, **G18**) and — the one field a call cannot claim for itself (**G20**) — the **caller** Cloud Run minted the build's ID token for, which must be that repository's build account, so a build of one repository is served its own provider's credential and its own record and never another's; a catalog build's own call is answered by the service's **entry** route, whose lines name the project's build identity and **no** repository (one token covers the entry's repositories), so no line of its can read under a repository's slug, and no line beside no refusal is read **INFO** rather than ending the mode on a correct installation, where a **refused** line under that slug is a **FAIL**; the repository's own daily check job (the `fugarochk-…` job labelled with its slug) runs as its build account, **mounts no** Secret Manager container and **is handed `FUGARO_CREDENTIALS_SERVICE_URL` instead** — the shape the flip (B4.9) leaves, the mount having gone with the credential moving to the service, so a job that still mounts one and a job with neither are each a **FAIL** — and its newest execution ended **completed**; and the service's own IAM policy admits repository build accounts of `fugaro-dev` and names **no** `allUsers` and **no** `allAuthenticatedUsers` — the front door B4.4's grant is, and where an identity that is not one of this installation's build accounts is refused before the route's own check. The check is **one post-flip pass** (**B4.9**, **D2077**): there is no switch mode, no `--after-flip` and no step that needs a root re-applied or a run timed between two passes. A row that **could not be measured** — no build of a repository in the window, a log read that failed, a job or an execution that could not be read — reads **INFO** and ends the run as exit 2, never as a **FAIL**. A **FAIL stops S4** and returns to the owner as a decision: it is the gate B4.8's flip does not go on past | See "Check 196" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all` must print its `project: … (GCP fugaro-dev,` line, or the check stops; `fugaro version` must not print `dev`, and never `belong`), with `CHECK196_REPO` (default `dimipaun/fugarosandbox`) for the GitHub sandbox repository and `CHECK196_BITBUCKET` (default `edgeappinc/fugarosandbox`) for the Bitbucket one — so no argument is needed, while an empty value is refused with the line to export — first as `bash scripts/live-checks/check196.sh --dry-run` (it prints the plan and **calls nothing at all** — no `gcloud`, no `fugaro`) and then without it; the steps are [secrets-brokering/check196-steps.md](secrets-brokering/check196-steps.md), the script is `scripts/live-checks/check196.sh`, its own test `scripts/live-checks/check196_test.sh`, and **no agent runs any step of it** | **Nothing**: the check creates no cloud resource, submits no build, writes no record and deletes nothing, so the only thing its Restore removes is its own scratch directory (which the exit trap takes too, so a Ctrl-C leaves nothing behind). The builds and the check executions it reads are the ones **you** submitted — the sandbox repositories' catalog entries with `fugaro image build <entry>` or `fugaro apply` (task B4.8; `fugaro image refresh` is refused under D1900 and builds nothing) — and they are the project's own records rather than resources this check made. A repository whose build is not among the installation **region's** last `CHECK196_BUILDS` (default 50) builds is a row that **could not be measured** (exit 2) and never a pass, and the block says so by name (`gcloud builds list` with no `--region` reads the global builds, which hold no catalog build at all). **Minutes at the terminal, not money.** **USER-RUN, NOT RUN.** |
-| 197 | Coding runs on the profile's **shared** project jobs through the credentials service, GitHub and Bitbucket, and the flip ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B5.5** and its "Checks 193–197"; the reconciliation's **D2071**, **D2072**, **D2078**, **D2079** and **D2080**, and **G21**, **F40** and **U9**): on installation `fugaro`, a sandbox repository whose own `fugaro.yaml` selects a job profile lands its run on that profile's **shared** job — the job the run's own row names is one of the profile's `fugaro-p-<profile>-github…` jobs, and the job carries `FUGARO_CREDENTIALS_SERVICE_URL`, which is the switch a launcher writes and nothing else can — and the run is served: the service's own `credsvc: audit` lines for it name the credential, the tier and a **model** call, and the **caller** on them (the identity the service verified, `AuditEvent.Caller`, the account Cloud Run minted the shared job's ID token for, read off the job's own spec) is that job's own service account, which is the one field of those lines a run cannot claim for itself (**G21**); a repository the project admits and that profile's own `allow_repos` does not is **refused at the launch** — the launcher's own sentence, and no row in that repository's listing — while the service's own half of that gate is **not measurable from the owner's machine** at all, because a shared caller's call needs both the job's Google ID token and a run identity (**F40**), and the check says so in its own block rather than reading the launcher's refusal as the service's; and the Bitbucket half (**D2079**) reads the same three things for the profile's shared Bitbucket job, which carries `FUGARO_CREDENTIALS_SERVICE_URL` (the token that job mounts **nothing** of is the flip's own `no-token-mounts` row), reading **INFO** rather than FAIL while no such job is deployed, which is the plan's own "(after D2079)" and is why a run that measures the GitHub half perfectly ends `0`. `--after-flip` is the second half and reads the flip: **no** shared job of the profile mounts `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` or is fed from the `anthropic-api-key` / `claude-oauth-token*` Secret Manager IDs (the derived id a job mounts, so the logical name is its last readable segment), provider keys left in place are counted and are **not** a finding (**R6**), one more run still succeeds with the service the only path its model calls have, and a run **started before the re-apply** kept the mount it was **created** with and still finished (**U9**, which only a run in flight across the re-apply can show). A **FAIL in the switch mode stops S5** and returns to the owner as a decision: it is the gate B5.7's flip does not go on past | See "Check 197" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all` must print its `project: … (GCP fugaro-dev,` line, or the check stops; `fugaro version` must not print `dev`, and never `belong`), with `CHECK197_REPO=<owner>/<repository>`, `CHECK197_OUTSIDE=<owner>/<repository>` outside that profile and, optionally, `CHECK197_BITBUCKET`, first as `bash scripts/live-checks/check197.sh --dry-run` (it prints the plan and **calls nothing at all** — no `gcloud`, no `fugaro`) and then without it; `--after-flip` is a second run, after the flip, and it also needs `CHECK197_INFLIGHT=<the run of that repository that was already going when you re-applied>`; the steps are [secrets-brokering/check197-steps.md](secrets-brokering/check197-steps.md), the script is `scripts/live-checks/check197.sh`, its own test `scripts/live-checks/check197_test.sh`, and **no agent runs any step of it** | One throwaway run in the switch mode (two with `--after-flip`), one **refused** launch in the repository outside the profile, and in the flip mode one run of the repository that is **still going** when you re-apply — and **nothing else**: no cloud resource is created, no record is written, no node is read, no credential is minted and nothing is deleted, so the only thing the Restore removes is the check's own scratch directory. The runs commit one line to `CHK197.md`, push a branch and open a pull request on the sandbox repository, and those stay: this check holds no credential to close them and they are yours to settle. **Wall clock, not money: a run each, about 30–40 minutes.** **USER-RUN, NOT RUN.** |
+| 197 | Coding runs on the profile's **shared** project jobs through the credentials service, GitHub and Bitbucket, against the installation as it is now ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B5.5** and its "Checks 193–197"; the reconciliation's **D2071**, **D2072**, **D2078**, **D2079** and **D2080**, and **G21** and **F40**): on installation `fugaro`, a sandbox repository whose own `fugaro.yaml` selects a job profile lands its run on that profile's **shared** job — the job the run's own row names is one of the profile's `fugaro-p-<profile>-github…` jobs, and the job carries `FUGARO_CREDENTIALS_SERVICE_URL`, which is the switch a launcher writes and nothing else can — and the run is served: the service's own `credsvc: audit` lines for it name the credential, the tier and a **model** call, and the **caller** on them (the identity the service verified, `AuditEvent.Caller`, the account Cloud Run minted the shared job's ID token for, read off the job's own spec) is that job's own service account, which is the one field of those lines a run cannot claim for itself (**G21**); a repository the project admits and that profile's own `allow_repos` does not is **refused at the launch** — the launcher's own sentence, and no row in that repository's listing — while the service's own half of that gate is **not measurable from the owner's machine** at all, because a shared caller's call needs both the job's Google ID token and a run identity (**F40**), and the check says so in its own block rather than reading the launcher's refusal as the service's; and the Bitbucket half (**D2079**) reads the same three things for the profile's shared Bitbucket job, which carries `FUGARO_CREDENTIALS_SERVICE_URL` (the token that job mounts **nothing** of is the flip's own `no-token-mounts` row), reading **INFO** rather than FAIL while no such job is deployed, which is the plan's own "(after D2079)" and is why a run that measures the GitHub half perfectly ends `0`. The same pass reads the flip: **no** shared job of the profile mounts `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` or is fed from the `anthropic-api-key` / `claude-oauth-token*` Secret Manager IDs (the derived id a job mounts, so the logical name is its last readable segment), and no shared Bitbucket job carries `FUGARO_BITBUCKET_TOKEN`; provider keys left in place are counted and are **not** a finding (**R6**). A row it cannot measure reads **INFO** and never fails the installation. A **FAIL stops S5** and returns to the owner as a decision | See "Check 197" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all` must print its `project: … (GCP fugaro-dev,` line, or the check stops; `fugaro version` must not print `dev`, and never `belong`), with `CHECK197_OUTSIDE=<owner>/<repository>`, a sandbox repository outside the profile the check reads (the sandbox repositories and the profile are the check's own defaults), first as `CHECK197_OUTSIDE=<owner>/<outside> bash scripts/live-checks/check197.sh --dry-run` (it prints the plan and **calls nothing at all** — no `gcloud`, no `fugaro`) and then without it, `CHECK197_OUTSIDE` being the one value the installation does not fix; the steps are [secrets-brokering/check197-steps.md](secrets-brokering/check197-steps.md), the script is `scripts/live-checks/check197.sh`, its own test `scripts/live-checks/check197_test.sh`, and **no agent runs any step of it** | One throwaway run on the profile's shared job, one **refused** launch in the repository outside the profile, and **nothing else**: no cloud resource is created, no record is written, no node is read, no credential is minted and nothing is deleted, so the only thing the Restore removes is the check's own scratch directory. The runs commit one line to `CHK197.md`, push a branch and open a pull request on the sandbox repository, and those stay: this check holds no credential to close them and they are yours to settle. **Wall clock, not money: a run each, about 30–40 minutes.** **USER-RUN, NOT RUN.** |
 | 270 | A Critical run whose L3 rejects once ([`docs/review-levels-ab-jobmax/`](review-levels-ab-jobmax/implementation-plan.md), its task **X1** and its Check 270; the subject is L4.2, merged — the runner runs level 3, skips L2 after an L3 bounce, and decides by the highest level): one run of the sandbox repository at `rigor: critical`, launched with `fugaro run` and **not through the orchestrator** (this plan's checks launch no orchestrator task; the orchestrator's launcher is measured by its own Checks 300–305), whose adversarial review rejects once; then the pull request's body showing **L2's head older than L3's** — after the bounce the cheap loop runs and level 2 is never reviewed again, so a run that ships carries a level 2 verdict about an earlier head than the one it ships — and `result.json` recording the three tiers, `first`, `senior` and `adversarial` | See "Check 270" below; **you** run it, on the sandbox installation and the sandbox repository only, **never `belong`**, and **no agent runs any step of it** | One Critical sandbox run and its review rounds — model spend and a billable execution — and the pull request it opens: closed and its branch deleted in the Restore, and the repository's rigor put back. **OWNER-RUN, NOT RUN.** |
 | 271 | A console crash report, scrubbed, and none with the switch off ([`docs/review-levels-ab-jobmax/`](review-levels-ab-jobmax/implementation-plan.md), its task **X1** and its Check 271, re-worded 2026-11-21; the console's reporter and per-user switch, T2.1 as shipped under the owner's ruling of 2026-10-31; `docs/desktop-console/spec.md` §7.4): a development run of the console (`electron .`, where `--inspect` still reaches the main process — the packaged build's fuses disable it) with the per-user switch on — `<userData>/crash.json` holding `true`, written by the application menu's **Send Crash Reports** item and applied at the next launch — crashed once by an uncaught exception thrown in its main process (the capture path the reporter registers, `onUncaughtExceptionIntegration()`; a native `process.crash()` sends nothing, no minidump integration being registered); the event arriving at Sentry (the build's one embedded public DSN, `console/src/main/crash-dsn.ts`, hosted in the European Union) carrying the exception's **type and frames only** — each frame an app-relative file with its function, line, column and `in_app` flag, the console's version as `release`, and the build's debug images — and **no message, no path, no user name, no environment and no host name**; and with the switch off — `crash.json` absent, or the menu item turned off and the console relaunched — **none arrives** | See "Check 271" below; **you** run it, on your own machine with a debug build of the console, against no installation, and **no agent runs any step of it** | Nothing billable and no model call: a local debug build and the events the project's own Sentry receives, deleted there in the Restore. **OWNER-RUN, NOT RUN.** |
 | 272 | The app's crash reports before pairing: none sent, and the unsent deleted ([`docs/review-levels-ab-jobmax/`](review-levels-ab-jobmax/implementation-plan.md), its task **X1** and its Check 272, re-worded 2026-11-21; the app's T3.1 — D731, D734 and D738 — `mobile/src/telemetry/crash.js`, and `mobile/firebase.json`'s `crashlytics_auto_collection_enabled: false`): a development build of the app **before pairing** — no session, so no policy, and the reader fails closed (`crashReportsOf` answers off with reason `no-session`) — crashed once, with **no report arriving** at Crashlytics and the reports the SDK had collected and never sent **deleted** (`deleteUnsentReports`, U2). **The paired half — after pairing, with the project policy's `mobile_crash_reports` published `false` — is written in the section as a marked follow-up, not a runnable step**: the "after pairing" state needs the app's own pairing and session (mobile-identity-pairing **M2**, `mobile/src/pairing/`, the identity-assertion flow, and **M3**, `mobile/src/session/`, the device-bound session), and neither is merged | See "Check 272" below; **you** run it, on a development build of the app and the sandbox project's Firebase console, and **no agent runs any step of it** | Nothing billable and no model call: one development build on one device or emulator, and the sandbox project's Crashlytics. **OWNER-RUN, NOT RUN.** |
@@ -14361,36 +14361,39 @@ record and deletes nothing. The two (or four) runs it launches open a branch and
 and the block names them — they stay on the sandbox repositories, and they are the owner's to settle.
 **No agent runs any step of it.**
 
-## Check 194: a repository's workflow secrets through the credentials service, and the flip (installation `fugaro` only, sandbox repositories only, never `belong`; run by you; NOT RUN)
+## Check 194: a repository's workflow secrets through the credentials service (installation `fugaro` only, sandbox repositories only, never `belong`; run by you; NOT RUN)
 
 **NOT RUN.** Written by task **B3.6** of the secrets-brokering plan
 ([secrets-brokering/implementation-plan.md](secrets-brokering/implementation-plan.md), its "B3.6: Check
-194 written"; the reconciliation's **D2073**, **D2074**, **D1262**, **D1264**, **D1267**, **D2313**,
-**G18**, **G19**, **F33**, **F4** and **R6**, and **U9** in the flip's half), and **run by the owner**
-twice: the switch mode in task **B3.7**, and `bash scripts/live-checks/check194.sh --after-flip` in task
-**B3.9**, after the flip (B3.8, **G17**). Its steps are
+194 written") and **rewritten after the flip** (**B3.8**, **G17**), which is merged and deployed; **run by
+the owner** in task **B3.7** (the reconciliation's **D2073**, **D1262**, **D1264**, **D1267**, **D2313**,
+**G18**, **G19**, **F33**, **F4** and **R6**). There is **one mode**: the switch mode and its
+`--after-flip` half described a state the installation no longer has, so the check reads the installation
+as it is now — no job of a repository hands a run a workflow secret in any form, and the value a run uses
+is fetched from the credentials service instead. Its steps are
 [secrets-brokering/check194-steps.md](secrets-brokering/check194-steps.md) — this section carries no
 steps of its own. The script is `scripts/live-checks/check194.sh`, with the test that drives it against
 fake tools (`scripts/live-checks/check194_test.sh`). **No agent runs any step of it**, and none has: what
-it measures is a live installation, real runs, and the credentials service's own answers about them.
+it measures is a live installation, real runs, and the credentials service's own answers about them; the
+check refuses a coding agent's session on sight.
 
 **What it settles.** S3 stops a repository's job holding its workflow secrets: `fugaro update --repo`
 writes a record of the containers a run may fetch from, the service serves a fetch out of them at the
 run's bootstrap, and the flip takes the mounts away. Nothing offline settles whether the record names the
-containers the job really mounted, whether a run in a second repository is refused the first one's
+containers the service really reads, whether a run in a second repository is refused the first one's
 secret, or whether a value still reaches a run once its job holds none — so the check reads the record,
-the jobs and the run's own outcome, and it launches one throwaway run to do it. Five things are measured,
-and three of them have a half that only the flip can show:
+the jobs, the service's own lines and the run's own outcome, and it launches one throwaway run to do it.
+Four things are measured:
 
 - **The record**, read out of the installation's own Realtime Database at `creds/workflowsecrets/<slug>`
   — the node `fugaro update --repo` writes (**D2073 (a)**) — where the `<slug>` is the repository's own
   task slug (the readable path, a `-` and 16 hex), read off the **`fugaro_repo` label of its jobs** and
   never spelled out of the repository's name; a repository whose jobs carry no such label leaves the row
-  unmeasured (verdict `2`). Four things are one fact: the node is there; its shape is **closed**
-  (`version` and `workflows`, `env` and `id` per entry — every member of it is a NAME, and a member this
-  release does not model is a FAIL rather than a shrug, because a member nobody reads is one that could
-  hold a value, **G18**); it names a container for **each** of the two variables the sandbox workflow
-  declares; and each of those is the installation's **project-wide** container
+  unmeasured. Four things are one fact: the node is there; its shape is **closed** (`version` and
+  `workflows`, `env` and `id` per entry — every member of it is a NAME, and a member this release does
+  not model is a FAIL rather than a shrug, because a member nobody reads is one that could hold a value,
+  **G18**); it names a container for **each** of the two variables the sandbox workflow declares; and
+  each of those is the installation's **project-wide** container
   (`fugaro-project-<installation>-…`, `gcp.ProjectSecretID`) and **never** the repository's own
   (`fugaro-<readable slug>-…`, `gcp.SecretID`). That last reading is **D2313** read off the wire — the
   decision of 2026-11-13, after this check was planned: a repository-level secret is accepted and
@@ -14400,54 +14403,48 @@ and three of them have a half that only the flip can show:
   repository under test alone, and one admitting the workspace. The check **reads** the record and never
   writes one: the record is what the service serves a run from, and a check that rewrote one and failed
   to put it back would point every fetch of that repository at another container.
-- **The mounts** (**F33**, **D1267**): the fetch reads the container the mount reads, so a variable of
-  interest a job of the repository carries must be fed from the container the record names for it, no
-  job may carry one as a **plain value** (a value written into the job is one a fetch could never be
-  seen to replace), and the **execution the run itself ran on** must read both from those containers —
-  that last part is what makes the run's own verify a reading about these containers rather than about a
-  job spec somebody edited since. A record that could not be settled stops the check **before any run is
-  launched** — a FAIL that costs no run is worth more than one that costs two.
-- **A run's verify** — the plan's "a run's verify sees both". The sandbox repository's own verify
-  command fails on an empty variable (the owner's step: [the steps file](secrets-brokering/check194-steps.md)),
-  so a run whose row reads `succeeded` with a pull request reached its verify stage with both values, out
-  of the containers the row above reads off the execution it ran on. Which container each value came from
-  is the row above and is not guessed from the run's outcome.
+- **No job of the repository hands a run either variable in any form** — not "fed from another
+  container" but not there at all, a plain value included. That is the flip: the value is in the service
+  and nowhere in the job, and a job that still carries one is a repository the release has not reached.
+  The address a run reaches the service at is **not** a reading of the jobs, and the row does not take
+  one there: `FUGARO_CREDENTIALS_SERVICE_URL` is a **launch-time** entry — `fugaro run` hands it to the
+  backend and the backend writes it into the **execution's** container overrides (`internal/cli`'s
+  `credentialsServiceLaunchEnv`, `internal/backend/gcp`'s `Launch`) — so no job template of a repository
+  carries it, and the repository's own check job could not (`internal/infra`'s `platformEnv` is its
+  whole environment but for the check's own spec). What the address is for is what the next row reads:
+  a run whose job held neither variable and which still finished with both values is a fetch that could
+  only have been made with it.
+- **The fetch** — the plan's "a run's verify sees both", read off the service's own lines. The sandbox
+  repository's verify command fails on an empty variable (the owner's step:
+  [the steps file](secrets-brokering/check194-steps.md)), so a run whose row reads `succeeded` with a
+  pull request reached its verify stage with both values; and the service's own `credsvc: audit` lines
+  for that run must name **both** containers the record names under the purpose `workflow-secret`. Those
+  two together are the fetch, and neither is guessed from the other: a line of another purpose is never
+  read (a run's git and model calls are served too, and a row that counted them would call the record's
+  containers served when they were not), and the execution the run ran on is read beside the lines — an
+  execution that still carries either variable means the values came out of the job and not from the
+  service, which is a FAIL with its own sentence, because this row would otherwise be reading a mount as
+  a fetch. A run record that names no execution, or one whose `describe` does not answer, is not a FAIL:
+  the row reads the service's lines and says so.
 - **Another repository's job is refused them** — read where it can be, in the **second** repository's own
   record and its own jobs. The service decides every call from the record of the repository the
   **verified** job account belongs to and is handed nothing else — the call names one environment
   variable and no repository (**G19**, `internal/runner/workflowsecrets.go`) — so the boundary is
   exactly "what is in the caller's own record", and the check reads those same two names against a second
   repository: the entry that lists **one** repository must be refused to the other (no row of its record,
-  no mount on its jobs, no variable in their environment), while the entry that admits the workspace is
-  served to it too. A second repository that knows the per-repository name at all is the row this check
-  exists to catch.
-- **`--after-flip` is the second half**, and it is the reading the flip is gated on: **no job of the
-  repository hands a run either variable in any form** — not "fed from another container" but not there
-  at all — and a run launched after the flip **finishes all the same**, on an execution that carries
-  neither variable, with the service's own `credsvc: audit` lines for it naming **both** of the
-  record's containers under the purpose `workflow-secret` (a line of another purpose is never read: a
-  switched run's git and model calls are served too, and a row that counted them would call the record's
-  containers served when they were not). The address the run reaches the service at is **not** a
-  reading of the jobs, and the row does not take one there: the flip keeps
-  `FUGARO_CREDENTIALS_SERVICE_URL` (B3.8), but it is a **launch-time** entry — `fugaro run` hands it to
-  the backend and the backend writes it into the **execution's** container overrides
-  (`internal/cli`'s `credentialsServiceLaunchEnv`, `internal/backend/gcp`'s `Launch`) — so no job
-  template of a repository carries it, and the repository's own check job could not
-  (`internal/infra`'s `platformEnv` is its whole environment but for the check's own spec). What the
-  address is for is what the `served` row reads: a run whose job held neither variable and which still
-  finished with both values is a fetch that could only have been made with it; the account the run's
-  job runs as holds **no `secretAccessor`**
-  on either container's own IAM policy (**D2074** — the grants are the service's, one per container the
-  job mounts, B3.3 — so after the flip the value reaches the run through the service and the job reads
-  nothing itself); and a run **started before the re-apply** — named by you in `CHECK194_INFLIGHT`, and
-  compared with the repository's jobs' own `updateTime` — **kept the container spec it was created with
-  and still finished** (**U9**): the check reads the execution's **own** spec off
-  `gcloud run jobs executions describe`, and it must still read both variables out of the record's
-  containers while the job template the re-apply wrote hands a run neither. A run named there that
-  started **after** the re-apply is refused, not read: it was launched by the template the re-apply
-  wrote, and its spec says nothing about U9. The service's own lines for that run are deliberately not
-  this row's reading — the address is a launch-time entry the execution is created with, and no re-apply
-  takes it away, so a run in flight across the re-apply is served before and after it.
+  no variable in its jobs' environment, no container of the first repository named by either), while the
+  entry that admits the workspace is served to it too. A second repository that knows the per-repository
+  name at all is the row this check exists to catch. This repository is read and **not** launched in: a
+  run there would cost the sandbox a commit and a pull request and add nothing the two documents do not
+  already say.
+
+**A FAIL is the installation, an INFO is the check.** A row a FAIL lands on means S3 is not in place in
+the repository under test, or the release's flip has not reached its jobs, and it stops S3 as a decision
+(**B3.7** is the gate) rather than something to work around. A row the check could not measure — a read
+that did not answer, a record that is not there, a run that was never launched — reads **INFO**, never
+FAIL, and the verdict is then `2` ("could not measure"): a check that is stale must not look like a
+break, and a FAIL that costs no run is worth more than one that costs two, which is why a record that
+could not be settled stops the check before any run is launched.
 
 **Prerequisites.** Installation `fugaro` only: the project (`fugaro-dev`) and the region (`us-east5`) are
 hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all`
@@ -14457,40 +14454,42 @@ build — a checkout build resolves no released credentials-service image to dep
 build is recorded as a FAILed `fugaro-version` row rather than a stop, so read that row before spending
 forty minutes on a run. Never `belong`. `bash`, `mktemp`, `python3`, `gcloud`, `curl` and `fugaro` on
 PATH, with `gcloud` authenticated as you — the DB read is a `gcloud auth print-access-token` and a GET,
-and the rest are read-only reads of `run jobs`, one execution, a secret's IAM policy and Cloud Logging.
-**Two sandbox repositories of that installation**: the one under test declares the two workflow secrets
-in its own `fugaro.yaml`, with the verify command failing on an empty variable, and the local config's
-`workflow_secrets` block holds an entry listing that repository alone and an entry admitting the
-workspace (both stored project-wide, both of which the record then names as the installation's project
-containers). The **second** repository must not be listed by the per-repository entry — that is what
-makes the boundary readable — and both must have been through `fugaro update --repo` since the release
-that carries B3.1, because the record is keyed by the slug their jobs carry. For `--after-flip`: a run of
-the repository under test that is still going when you re-apply.
+and the rest are read-only reads of `run jobs`, one execution and Cloud Logging. **Every value has a
+default**: the two sandbox repositories (`edgeappinc/fugarosandbox` under test and
+`dimipaun/fugarosandbox` as the second), the two variables (`DEPLOY_TOKEN` and `PROJECT_TOKEN`) and the
+local config's own `budget.rtdb_url`, so the check runs with **no arguments at all** when the
+installation is the usual one; the two values this machine alone knows — the Realtime Database URL and
+the installation's own project name (`fugaro`, not the GCP project `fugaro-dev`) — are refused with the
+one line that says which to export (`CHECK194_CONFIG`). **Two sandbox repositories of that installation**:
+the one under test declares the two workflow secrets in its own `fugaro.yaml`, with the verify command
+failing on an empty variable, and the local config's `workflow_secrets` block holds an entry listing that
+repository alone and an entry admitting the workspace (both stored project-wide, both of which the record
+then names as the installation's project containers). The **second** repository must not be listed by
+the per-repository entry — that is what makes the boundary readable — and both must have been through
+`fugaro update --repo` since the release that carries B3.1, because the record is keyed by the slug their
+jobs carry.
 
 **A run is the only thing that can show this.** The service binds what it serves to the run that asked
 for it — a run's identity is its own execution's — so a call made from your machine, with your own
 credentials, is answered about **your** identity and can say nothing about what a run in a sandbox
-repository is served. That is why the check launches throwaway runs: one in the switch mode, one more
-with `--after-flip`. Each writes a single line to `CHK194.md`, commits it on its own branch and opens a
-pull request, which is also the positive half of the reading — a run that could not finish would be a
-run whose job held no value and whose fetch nobody answered.
+repository is served. That is why the check launches a throwaway run. It writes a single line to
+`CHK194.md`, commits it on its own branch and opens a pull request, which is also the positive half of
+the reading — a run that could not finish would be a run whose job held no value and whose fetch nobody
+answered.
 
 **What you type** (the full text is in
 [secrets-brokering/check194-steps.md](secrets-brokering/check194-steps.md)):
 
-1. `CHECK194_REPO=<the repository under test> CHECK194_OTHER_REPO=<the second repository> bash scripts/live-checks/check194.sh --dry-run`
-2. the same without `--dry-run`; paste the `CHECK 194 RESULT` block back
-3. after the flip, with a run of the repository under test still going:
-   `CHECK194_REPO=<the repository under test> CHECK194_OTHER_REPO=<the second repository> CHECK194_INFLIGHT=<that run id> bash scripts/live-checks/check194.sh --after-flip --dry-run`
-4. the same without `--dry-run`; paste that block back too, as Check 194 has two runs (B3.7 and B3.9)
+`bash scripts/live-checks/check194.sh` — one command, and paste the `CHECK 194 RESULT` block back. Add
+`--dry-run` first for the plan: it calls nothing at all.
 
-Its runs are named from today's UTC date and time plus four hex characters each (`-0197` in the switch
-mode, `-0198` with `--after-flip`); set `CHECK194_RUN_ID` to reuse a base.
+Its run is named from today's UTC date and time plus four hex characters (`-0197`); set
+`CHECK194_RUN_ID` to reuse a base.
 
 **Restore.** The scratch directory, and nothing else: this check creates no cloud resource, writes no
-record and deletes nothing. The one run of the switch mode and the one more of `--after-flip` open a
-branch and a pull request each, and the block names them — they stay on the sandbox repository, and they
-are the owner's to settle. **No agent runs any step of it.**
+record and deletes nothing. The one run opens a branch and a pull request, and the block names them —
+they stay on the sandbox repository, and they are the owner's to settle. **No agent runs any step of
+it.**
 
 ## Check 195: a Cloud Build step calls an IAM-only Cloud Run service (installation `fugaro` only, never `belong`; run by you; RUN 2026-11-26: DONE, call row NOT MEASURED (owner accepted))
 
@@ -14814,13 +14813,14 @@ behind, and `CHECK196_KEEP_SCRATCH` keeps the directory when you want to read wh
 `CHECK196_PREFLIGHT` does the reads above and exits non-zero for every precondition that does not hold.
 **No agent runs any step of it.**
 
-## Check 197: coding runs on the profile's shared project jobs through the credentials service, GitHub and Bitbucket, and the flip (installation `fugaro` only, never `belong`; run by you; NOT RUN)
+## Check 197: coding runs on the profile's shared project jobs through the credentials service, GitHub and Bitbucket (installation `fugaro` only, never `belong`; run by you; NOT RUN)
 
 **NOT RUN.** Written by task **B5.5** of the secrets-brokering plan
 ([secrets-brokering/implementation-plan.md](secrets-brokering/implementation-plan.md), its "B5.5: Check
-197 written"; the reconciliation's **D2071**, **D2072**, **D2078**, **D2079**, **D2080**, **G21**,
-**F40** and **U9**), and **run by the owner** in task **B5.6** — the switch mode, the gate S5 stops on —
-and again in task **B5.8** after **B5.7**'s flip. The owner's own steps are
+197 written"; the reconciliation's **D2071**, **D2072**, **D2078**, **D2079**, **D2080**, **G21** and
+**F40**), and **run by the owner**. It is ONE pass, against the installation as it is now: B5.7's flip
+(shared jobs give up their model credentials) has shipped, so there is no switch mode to run first, no
+second mode to run after an upgrade, and nothing to time between two runs. The owner's own steps are
 [secrets-brokering/check197-steps.md](secrets-brokering/check197-steps.md) — this section carries no
 steps of its own — and the script is `scripts/live-checks/check197.sh`, with the test that drives it
 against fake tools (`scripts/live-checks/check197_test.sh`). **No agent runs any step of it**, and none
@@ -14831,19 +14831,33 @@ and the credentials service's own answers about them.
 nothing offline settles it: whether a launch lands a run on that shared job at all, whether the service
 serves it from the job's **own verified identity** rather than from something the run could claim,
 whether a repository the profile does not admit is refused, and whether the flip really took the mounts
-away while a run already going still finished, are all answers of a live installation. So the check
-launches throwaway runs in **sandbox** repositories and reads the service's own `credsvc: audit` lines
-back for them: the credential, the tier, a **model** call served (`forward`), and the **caller** — the
-identity the service verified, `AuditEvent.Caller`, the account Cloud Run minted the shared job's ID
-token for, read off the job's own spec — which is the one field of those lines a run cannot forge
-(**G21**). The job the run landed on is read out of the run's own row (the execution path is the only
-place that job is written down), and it must be one of the profile's `fugaro-p-<profile>-github…` jobs,
-each carrying `FUGARO_CREDENTIALS_SERVICE_URL`: that variable is the switch a launcher writes and
-nothing else can (**D2072**), and a job off it holds whatever it mounts and reaches nothing. The
-Bitbucket half (**D2079**) reads the same three things of a shared Bitbucket job whose profile the
-published block proxies — and reads **INFO**, not FAIL, while no such job is deployed, which is the
-plan's own "(after D2079)": a run that measures the GitHub half perfectly ends `0`, and a **FAIL stops
-S5** and comes back to the owner as a decision rather than as something to work around.
+away, are all answers of a live installation. So the check launches throwaway runs in **sandbox**
+repositories and reads the service's own `credsvc: audit` lines back for them: the credential, the tier,
+a **model** call served (`forward`), and the **caller** — the identity the service verified,
+`AuditEvent.Caller`, the account Cloud Run minted the shared job's ID token for, read off the job's own
+spec — which is the one field of those lines a run cannot forge (**G21**). The job the run landed on is
+read out of the run's own row (the execution path is the only place that job is written down), and it
+must be one of the profile's `fugaro-p-<profile>-github…` jobs, each carrying
+`FUGARO_CREDENTIALS_SERVICE_URL`: that variable is the switch a launcher writes and nothing else can
+(**D2072**), and a job off it holds whatever it mounts and reaches nothing. No shared job of the profile
+may mount `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` or be fed from the `anthropic-api-key` /
+`claude-oauth-token*` Secret Manager IDs (the **derived** id a job mounts, so the logical name is its
+last readable segment); provider keys left on a job are **counted** and are **not** a finding, because
+**R6** keeps every provider route a repository's stages go out on. The Bitbucket half (**D2079**) reads
+the same things of a shared Bitbucket job whose profile the published block proxies, and requires that
+job to carry **no** `FUGARO_BITBUCKET_TOKEN` — reading **INFO**, not FAIL, while no such job is
+deployed, which is the plan's own "(after D2079)": a run that measures the GitHub half perfectly ends
+`0`. **A FAIL stops S5** and comes back to the owner as a decision rather than as something to work
+around.
+
+**A row that cannot be measured is INFO, never FAIL.** A read that did not answer (a job list, a
+listing, a log query), a state the installation does not deploy (no shared Bitbucket job), or a knob
+nobody named leaves its row `INFO` with the reason, and the verdict is whatever the rows that WERE
+measured say: **FAIL means the installation is wrong**, and a row the check could not measure never
+fails it. Every required value carries the installation's own default (the GitHub sandbox repository
+`dimipaun/fugarosandbox`, the Bitbucket one `edgeappinc/fugarosandbox`), so the owner runs this with
+`CHECK197_OUTSIDE` alone — the one value only the published policy decides, refused with the line that
+says what to export. The project (`fugaro-dev`) and the region (`us-east5`) are constants in the script.
 
 **One thing this check does not measure, and says so in its own block.** The credentials service's own
 half of the outside-profile gate — a call from a shared job for a repository its profile does not admit
@@ -14854,59 +14868,47 @@ measures the installation's refusal of the **launch** of that repository (the la
 published policy decides, and records the service-side half as not measured rather than reading the
 launcher's refusal as the service's.
 
-**Prerequisites.** Installation `fugaro` only: the project (`fugaro-dev`) and the region (`us-east5`)
-are hard-coded in the script and never read from `gcloud config`; `fugaro doctor --project fugaro --all`
-must print its `project: … (GCP fugaro-dev,` line (the check reads that line, not doctor's exit status,
-which is `1` whenever any check of its own failed), and `fugaro version` must not print `dev`, because a
-build from a checkout resolves no released credentials-service image to deploy, and this whole reading is
-about what that image does. Never `belong`. `bash`, `mktemp`, `python3`, `gcloud` (authenticated as
-you, to read a job list, a job, an execution and Cloud Logging) and `fugaro` on PATH. **No `curl`, no
-access token and no Realtime Database read**: a shared job's credential is the service's own bundle, and
-the one record this path could read — `creds/repoauth`, Check 193's subject — belongs to a
-per-repository job. The owner names a sandbox repository whose own `fugaro.yaml` selects a job profile
-(`CHECK197_REPO`), a second one the project admits and that profile's own `allow_repos` does not
-(`CHECK197_OUTSIDE`), and optionally a proxied sandbox Bitbucket repository (`CHECK197_BITBUCKET`); the
-flip mode additionally needs `CHECK197_INFLIGHT`, a run of that repository that was **already going**
-when the re-apply happened and that finished with a pull request, because a run this check picked itself
-could be one that ended hours before the re-apply and would say nothing about **U9**.
+**Prerequisites.** Installation `fugaro` only: `fugaro doctor --project fugaro --all` must print its
+`project: … (GCP fugaro-dev,` line (the check reads that line, not doctor's exit status, which is `1`
+whenever any check of its own failed), and `fugaro version` must not print `dev`, because a build from a
+checkout resolves no released credentials-service image to deploy, and this whole reading is about what
+that image does. Never `belong`. `bash`, `mktemp`, `python3`, `gcloud` (authenticated as you, to read a
+job list, a job and Cloud Logging) and `fugaro` on PATH. **No `curl`, no access token and no Realtime
+Database read**: a shared job's credential is the service's own bundle, and the one record this path
+could read — `creds/repoauth`, Check 193's subject — belongs to a per-repository job. The owner names a
+sandbox repository whose own `fugaro.yaml` selects a job profile (`CHECK197_OUTSIDE`: a second one the
+project admits and that profile's own `allow_repos` does not); the GitHub and Bitbucket sandbox
+repositories and the published policy's profile are the check's own defaults. **A coding agent's
+session is refused** (the coding-agent markers, `CLAUDECODE` and the like) before anything is read,
+and so is a shell started with tracing on.
 
-**What it creates, and what it costs.** Throwaway runs in the sandbox repositories — one in the switch
-mode, one more with `--after-flip` — each writing one line to `CHK197.md`, committing it, pushing a
-branch and opening a pull request, plus one **refused** launch in the repository outside the profile
-(which leaves nothing). No cloud resource is created, no record is written, no node is read and no
-credential is minted or printed: a shared job's credential is the service's own, which is the subject.
-**Wall clock, not money: a run each, about 30–40 minutes.** The one destructive reading is the flip
-mode's, and it is a reading and not a write: `gcloud run jobs executions describe` on the in-flight
-run's own execution shows it still holding the mount it was **created** with while the job template the
-re-apply wrote holds none.
+**What it creates, and what it costs.** Throwaway runs in the sandbox repositories — one on the shared
+job, plus one **refused** launch in the repository outside the profile, which leaves nothing — each
+writing one line to `CHK197.md`, committing it, pushing a branch and opening a pull request. No cloud
+resource is created, no record is written, no node is read and no credential is minted or printed: a
+shared job's credential is the service's own, which is the subject. **Wall clock, not money: a run
+each, about 30–40 minutes.**
 
-**The two modes, and what each reads.** Without an argument the check runs **Check 197** — the policy
-(the repository admitted to exactly one profile, and a published budget mode of `observe` or `enforce` —
-off is not a mode any more, **D3009**, and the gateway always runs, **D2071**), the profile's shared jobs
-and their switch, the run on the shared job, and the outside-profile refusal — and the Bitbucket rows.
-`bash scripts/live-checks/check197.sh --after-flip` runs the flip's half: **no** shared job of the
-profile mounts `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, or is fed from the `anthropic-api-key`
-or `claude-oauth-token*` Secret Manager IDs (the **derived** id a job mounts, so the logical name is its
-last readable segment); no shared Bitbucket job carries `FUGARO_BITBUCKET_TOKEN` (**D2079**); the
-in-flight run's own execution kept its mount (**U9**); and one more run on the flipped job still
-succeeds. Provider keys left on a job are **counted** and are **not** a finding: **R6** keeps every
-provider route a repository's stages go out on.
+**What it reads.** The published policy (the repository admitted to exactly one profile, and a published
+budget mode of `observe` or `enforce` — off is not a mode any more, **D3009**, and the gateway always
+runs, **D2071**); the installation's job list, for the profile's shared jobs and their switch, their
+mounts and any shared Bitbucket job's token; the run on the shared job and the run's own row; the
+service's own lines for it out of Cloud Logging; and the launcher's refusal of the repository outside
+the profile. All in one pass.
 
 **What you type** (the full text is in
 [secrets-brokering/check197-steps.md](secrets-brokering/check197-steps.md)):
 
-1. `CHECK197_REPO=<owner>/<repository> CHECK197_OUTSIDE=<owner>/<outside> bash scripts/live-checks/check197.sh --dry-run`
-   — it prints the plan and calls **nothing at all**: no `gcloud`, no `fugaro`
+1. `CHECK197_OUTSIDE=<owner>/<outside> bash scripts/live-checks/check197.sh --dry-run` — it prints the
+   plan and calls **nothing at all**: no `gcloud`, no `fugaro`
 2. the same without `--dry-run`; paste the `CHECK 197 RESULT` block back
-3. after B5.7's flip, with a run of the repository going across the re-apply:
-   `CHECK197_REPO=… CHECK197_OUTSIDE=… CHECK197_INFLIGHT=<that run id> bash scripts/live-checks/check197.sh --after-flip --dry-run`,
-   then the same without `--dry-run`, and that block back too
 
 **Restore.** The scratch directory, and nothing else: this check creates no cloud resource, writes no
 record and deletes nothing. The runs it launches open a branch and a pull request each, and the block
 names every run id and pull request number it saw — they stay on the sandbox repositories, and they are
 the owner's to settle, since the check holds no credential to close them. **No agent runs any step of
 it.**
+
 
 ## Check 290: the mixed-credentials run — the coder on its provider route through the gateway, the senior review inside the same loop on a Claude OAuth account (sandbox installation and sandbox repository only, never `belong`; run by you; NOT RUN)
 
@@ -24924,7 +24926,7 @@ bash scripts/live-checks/check-760-runs-ls-speed.sh --installation <installation
 
 ## Check 790: the upgrade that gives an installation its budget database, watched across a run already in flight (an installation at the previous release, never `belong`; run by you; NOT RUN)
 
-**NOT RUN.** Written by task **AB14** of
+**RUN 2026-11-29: PASSED**, exit 0, every row (premise, unpriced, mode-off, restore). Written by task **AB14** of
 [always-a-budget/implementation-plan.md](always-a-budget/implementation-plan.md), its "### AB14: the live
 checks, as scripts" and its "Checks 790 and 791"; the three questions it answers are **U1**, **U2** and
 **U4** of [always-a-budget/reconciliation.md](always-a-budget/reconciliation.md) §7, and the behaviour it reads
@@ -25111,9 +25113,9 @@ names the directory to remove by hand). The **two runs are left to end on their 
 their pull requests and branches are the runs' own: the check closes, edits and deletes none of them. Nothing
 else was created. **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
-## Check 791: the two refusals the release adds in every mode, read on subjects the check builds itself (never `belong`; run by you; NOT RUN)
+## Check 791: the two refusals the release adds in every mode, read on subjects the check builds itself (never `belong`; run by you; RUN 2026-11-29: PASSED)
 
-**NOT RUN.** Written by task **AB14** of
+**RUN 2026-11-29: PASSED**, exit 0, every row (premise, unpriced, mode-off, restore). Written by task **AB14** of
 [always-a-budget/implementation-plan.md](always-a-budget/implementation-plan.md), its "### AB14: the live
 checks, as scripts" and its "Checks 790 and 791"; the two statements it reads back are **D3020** (a model with
 no price is refused **in every mode**, with the `model_prices` entry named as the fix) and **D3022** (a
@@ -28131,11 +28133,13 @@ bash scripts/check-870-run-index-timings.sh <fugaro-project>
 `CHECK870_CHECKOUT` (default `.`) and runs it there, once per task of the plans under `docs/` it finds. It calls it
 with `--no-merges`: the plan's own reading is `plan status --json --all`, and `--no-merges` leaves out only the `gh`
 lookups, which cost the network rather than the index and would put a figure this check is not about into the reading
-(`CHECK870_MERGES=yes` takes it the plan's literal way). `CHECK870_FUGARO` names the binary when it is not `fugaro`.
-It needs `bash`, `mktemp`, `python3`, `perl` and a `fugaro` on `PATH`. It refuses to start in a coding agent's session
-and in a traced shell, and **never `belong`**: a project whose name, and a config whose own members, carry it are
-refused by name before a single call. Every call runs with stdin closed, and nothing is written outside its own
-scratch directory.
+(`CHECK870_MERGES=yes` takes it the plan's literal way). `CHECK870_FUGARO` names the binary when it is not `fugaro`,
+and the project is the argument, or the exported `FUGARO_PROJECT` (the register's Preconditions) when no argument is
+given — `--project` takes the Fugaro project, never the GCP project's id, and with neither the check refuses and names
+that export. It needs `bash`, `mktemp`, `python3`, `perl` and a `fugaro` on `PATH`. It refuses to start in a coding
+agent's session and in a traced shell, and **never `belong`**: a project whose name, or a checkout whose path, carries
+it is refused by name before a single call, and the check reads no config of its own. Every call runs with stdin
+closed, and nothing is written outside its own scratch directory.
 
 **Reading the result.** Progress goes to stderr; ONE block on stdout, headed `CHECK 870 RESULT`, is what you copy
 back. Its rows are `key state detail`, and its last line is the verdict and the exit status:
@@ -28351,9 +28355,9 @@ config. **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 **Paste back:** every `FACT` line above — the startup reading and how it was read, the empty Crashlytics after the crash and the relaunch, and the deletion of the unsent. Until this check runs, T3.1's fail-closed switch is built and **unverified live**: the hermetic tests pin the reader's four answers, and this check is the reading that a real build before pairing sends nothing **once a task wires the entry** (the prerequisite above). **No agent runs any step of it** — every step is yours.
 
 
-## Check 940: the repository-to-image map keyed by provider, on a live installation (an installation you name, never `belong`; run by you; NOT RUN)
+## Check 940: the repository-to-image map keyed by provider, on a live installation (an installation you name, never `belong`; run by you; RUN 2026-11-29: PASSED)
 
-**NOT RUN.** Written by task **K1** of
+**RUN 2026-11-29: PASSED**, exit 0, every row (node, survey, both jobs, restore). Written by task **K1** of
 [docs/image-map-by-provider/implementation-plan.md](image-map-by-provider/implementation-plan.md), whose
 **Check 940** is that plan's owner-run half. Nothing offline settles it: whether the published node really
 carries `repo_images` and no `image_map`, whether `fugaro image survey --json` really prints version 2, and

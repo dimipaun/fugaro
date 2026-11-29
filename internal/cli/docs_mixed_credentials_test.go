@@ -170,10 +170,12 @@ func TestDocsMixedCredentialsRecordsTheRuling(t *testing.T) {
 		"The mix applies only where the run can carry it",
 		"budget.mode: enforce",
 		"`config.CheckMixBudget`",
-		// The rule that stays: a provider pin under oauth, vertex or cascade
-		// is refused as it was (CheckProviderAuth), and an OAuth token still
-		// only ever reaches Anthropic's own endpoint.
-		"CheckProviderAuth",
+		// The rule that stays: an OAuth token only ever reaches Anthropic's
+		// own endpoint, so the mix is the one place it may be held beside a
+		// provider key — and it is the routing's chain, not a repository's
+		// auth, that decides which credential carries a provider's call (the
+		// owner's ruling of 2026-11-28).
+		"Anthropic's own endpoint",
 		// The threat model: who holds the token, what a hostile coder can
 		// reach, and what is allow-listed. The redaction is the run's from
 		// bootstrap rather than the stage's, and it builds on the check that
@@ -300,23 +302,25 @@ func TestDocsMixedCredentialsCorrectsTheStaleMissingList(t *testing.T) {
 // TestDocsMultiModelRecordsTheReviewAccountException: the user doc's refusal
 // list (§5) and its credential section (§3) both carry the exception, because
 // a reader meets the rule in either place: §5 states what is refused, §3 what
-// a key is. The refusal list's own enumeration is pinned elsewhere
-// (TestDocsCredentialsAuthListNamesCascade, which reads the values out of
-// CheckProviderAuth); this test is the exception the same bullet now has to
-// state, and the section that explains it.
+// a key is. §5's bullet is the mix's own since the owner's ruling of
+// 2026-11-28 took `agent.auth` out of the refusal list — what a provider-served
+// pin is refused by is the gateway rule and never the credential — so the
+// bullet this reads is the one that kept the exception: a stage-scoped account
+// outside the one mix that is admitted. This test is that bullet and the
+// section that explains it.
 func TestDocsMultiModelRecordsTheReviewAccountException(t *testing.T) {
 	const path = "docs/multi-model.md"
 	doc := readDoc(t, path)
 
 	var bullet string
 	for _, line := range strings.Split(doc, "\n") {
-		if strings.HasPrefix(line, "- **`agent.auth` is") {
+		if strings.HasPrefix(line, "- **A stage-scoped Claude OAuth account") {
 			bullet = line
 			break
 		}
 	}
 	if bullet == "" {
-		t.Fatalf("%s §5 carries no `agent.auth` is refusal bullet: the list moved and this scan no longer reads it", path)
+		t.Fatalf("%s §5 carries no stage-scoped-account refusal bullet: the list moved and this scan no longer reads it", path)
 	}
 	for _, want := range []string{
 		"api-key",

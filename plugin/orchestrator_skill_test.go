@@ -525,57 +525,71 @@ func TestSkillDecidesLivenessOnTheProjectNotThisMachine(t *testing.T) {
 	}
 }
 
-// personOnlyOps is the class a session may not land and the reference's op
-// table has to say so about: each of these approves work or sets the goal, and
-// each lands for a person at a real terminal and for nobody else (D2706,
-// D2718).
-var personOnlyOps = []string{"work_item_approve", "plan_approve", "goal_set"}
+// approvingOps is the class of op the reference's table has to hand a session
+// (D1225 as amended 2026-11-29): each of these approves work or sets the goal,
+// and a session lands each of them for the person whose credentials it holds.
+var approvingOps = []string{"work_item_approve", "plan_approve", "goal_set"}
 
 // approvingOpRE is the class in the words a patch is written with, for the
 // check below: an op kind in a fenced patch document.
-var approvingOpRE = regexp.MustCompile(`"(work_item_approve|plan_approve|goal_set)"`)
+var approvingOpRE = regexp.MustCompile(`"(work_item_approve|plan_approve)"`)
 
 // approvingOpViolation says why one fenced line may not carry an approving op,
-// and "" when it may. A fence is an instruction — the lint's own reading — so a
-// skill that hands a session a patch document to send is telling it to send it,
-// and D2718 leaves the person's approval a document only the person builds.
+// and "" when it may. A session lands an approval itself now (D1225 as amended
+// 2026-11-29), so a fence may carry one — but an approval binds the spec it
+// names, and the state model refuses one whose digest is not the item's, so a
+// patch document a skill hands a session has to carry the digest with the op or
+// it teaches a patch that is refused.
 func approvingOpViolation(u unit) string {
 	if !u.inBlock {
 		return ""
 	}
-	if m := approvingOpRE.FindString(u.text); m != "" {
-		return "the block carries " + m
+	m := approvingOpRE.FindString(u.text)
+	if m == "" {
+		return ""
+	}
+	if !strings.Contains(u.text, "digest") {
+		return "the block carries " + m + " without the digest it binds"
 	}
 	return ""
 }
 
-// TestSkillNeverTellsTheSessionToApprove (R5, D2703, D2718): what the daemon
-// launches on is a person's approval, and the skill hands a session the two
-// doors that land unapproved — an item declaration and an import — and no way
-// to approve. The reference rows that hand a session an approving op are the
-// failure this reads for, because the table is where a session looks up what it
-// may send.
-func TestSkillNeverTellsTheSessionToApprove(t *testing.T) {
+// TestSkillTellsTheSessionItMayApprove (R5, D2703, D1225 as amended
+// 2026-11-29): the daemon launches on an approval, and a session lands it — so
+// the skill hands a session the two doors that land unapproved, an item
+// declaration and an import, and the approval that starts them, and the
+// reference's op table says a session may send each approving op. A skill that
+// still told a session to ask the person and stop would leave the plan
+// unapproved, and the daemon launching none of it.
+func TestSkillTellsTheSessionItMayApprove(t *testing.T) {
 	skill, ref := orchestratorSkill(t), orchestratorReference(t)
 	section := skillSection(t, skill, handoffAnchor)
 	for _, want := range []string{
-		"approves nothing", "never write it", "the person's own word",
-		"Ask the person for it and stop", "plan_approve", "queued and unapproved",
+		"plan_approve", "queued and unapproved", "digest",
 	} {
 		if !strings.Contains(section, want) {
-			t.Errorf("the hand-off section never says %q, and a session left to work the approval out for itself is one that tries:\n%s", want, section)
+			t.Errorf("the hand-off section never says %q, and a session left to work the approval out for itself is one that leaves the plan unapproved:\n%s", want, section)
+		}
+	}
+	for _, stale := range []string{"Ask the person for it and stop", "never write it"} {
+		if strings.Contains(section, stale) {
+			t.Errorf("the hand-off section still tells a session %q, and a session lands the approval itself now:\n%s", stale, section)
 		}
 	}
 	// The op table says which ops those are, in the one column a session reads
 	// for it.
-	for _, op := range personOnlyOps {
+	for _, op := range approvingOps {
 		row := opTableRow(t, ref, op)
-		if !strings.Contains(row, "a person only") {
-			t.Errorf("reference/state.md's row for %s does not say it is a person's alone:\n%s", op, row)
+		if !strings.Contains(row, "a session") {
+			t.Errorf("reference/state.md's row for %s does not hand a session the op:\n%s", op, row)
+		}
+		if strings.Contains(row, "a person only") {
+			t.Errorf("reference/state.md's row for %s still says it is a person's alone:\n%s", op, row)
 		}
 	}
-	// And no fence in either file carries one: the skill teaches a session to
-	// write patches, so a patch document in a fence is one it would write.
+	// And a fence in either file that carries an approval carries its digest
+	// with it: the skill teaches a session to write patches, so a patch document
+	// in a fence is one it would write.
 	scanned := 0
 	for _, f := range orchestratorSkillFiles(t) {
 		for _, u := range f.units {
@@ -584,7 +598,7 @@ func TestSkillNeverTellsTheSessionToApprove(t *testing.T) {
 			}
 			scanned++
 			if why := approvingOpViolation(u); why != "" {
-				t.Errorf("%s:%d: %s, and an approval is the person's own document:\n%s", f.path, u.line, why, u.text)
+				t.Errorf("%s:%d: %s, and the approval would be refused:\n%s", f.path, u.line, why, u.text)
 			}
 		}
 	}
@@ -592,9 +606,13 @@ func TestSkillNeverTellsTheSessionToApprove(t *testing.T) {
 		t.Error("neither file has a fenced block, so this check passed by reading nothing")
 	}
 	// A predicate that matched nothing would pass the loop above by saying
-	// nothing: this is the line it exists to catch.
+	// nothing: this is the line it exists to catch, and the one it has to let
+	// through.
 	if approvingOpViolation(unit{line: 1, inBlock: true, text: `    { "op": "plan_approve", "plan_approve": { "node": "demo" } }`}) == "" {
-		t.Error("the check does not catch a fence that carries an approval, so the pass above proves nothing")
+		t.Error("the check does not catch a fence that carries an approval without its digest, so the pass above proves nothing")
+	}
+	if why := approvingOpViolation(unit{line: 1, inBlock: true, text: `    { "op": "plan_approve", "plan_approve": { "node": "demo", "items": [{"id": "a", "digest": "sha256:00"}] } }`}); why != "" {
+		t.Errorf("the check refuses an approval that carries its digest, so it is not the rule it claims: %s", why)
 	}
 }
 

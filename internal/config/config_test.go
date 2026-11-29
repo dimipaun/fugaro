@@ -853,9 +853,6 @@ func TestVisionSlotIsJudgedOnlyWhenSet(t *testing.T) {
 	if ps := CheckAllowed(a, policy.Merge(policy.Layer{AllowedModels: list}), list, nil, nil); len(ps) != 0 {
 		t.Errorf("CheckAllowed judges a run that writes no vision model: %v", ps)
 	}
-	if ps := CheckProviderAuth(a, providers); len(ps) != 0 {
-		t.Errorf("CheckProviderAuth judges a run that writes no vision model: %v", ps)
-	}
 	if ps := CheckProviderGateway(a, "", providers, "observe"); len(ps) != 0 {
 		t.Errorf("CheckProviderGateway judges a run that writes no vision model: %v", ps)
 	}
@@ -869,10 +866,7 @@ func TestVisionSlotIsJudgedOnlyWhenSet(t *testing.T) {
 	if got := paths(CheckPins(a, pricing.Embedded())); got != "agent.models.vision" {
 		t.Errorf("a written vision model unpriced: CheckPins reported %q, want agent.models.vision", got)
 	}
-	if got := problemsText(CheckProviderAuth(a, providers)); !strings.Contains(got, "agent.models.vision") {
-		t.Errorf("a written vision model served by a provider under vertex: CheckProviderAuth reported %q", got)
-	}
-	// The other two provider checks reach it as well, each with the rule it
+	// The two provider checks reach it as well, each with the rule it
 	// owns: the allow_data_to rule, which keeps a repository's code from going
 	// to a provider that does not list it, and the gateway rule, which a
 	// provider's calls need on enforce because they are real dollars.

@@ -16,17 +16,16 @@ import (
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // These are B2.2's runner half (F30): an api-key or oauth run whose job carries
-// the credentials service's URL is served by the service, and declares which
-// repository it is and, for oauth, which account. The switch is the URL alone
-// (D2072): B2.3 handed that URL to jobs whose mounts were all still there, and
-// B2.7 dropped the mounts behind it, so a run keyed on the flip list instead
-// would ignore the URL that arrived first. The planted key in the tests below
-// is what holds that: the runner reads the service's answer and never the
-// job's own environment.
+// the credentials service's URL is served by the service, which decides from
+// the call's own verified identity what that repository's runs go out on. The
+// switch is the URL alone (D2072): B2.3 handed that URL to jobs whose mounts
+// were all still there, and B2.7 dropped the mounts behind it, so a run keyed
+// on the flip list instead would ignore the URL that arrived first. The planted
+// key in the tests below is what holds that: the runner reads the service's
+// answer and never the job's own environment.
 //
 // The runs here are built the way C1.15's own tests build them (svcRun,
 // svcSession): the file's auth, the platform's report of the execution, the
@@ -95,12 +94,6 @@ func TestSwitchedAPIKeyRunGoesThroughTheService(t *testing.T) {
 	if up.APIKey != "" || up.Token != nil {
 		t.Errorf("the upstream carries a credential of the job's own: %+v", up)
 	}
-	if up.AuthMode != "api-key" {
-		t.Errorf("the run declares the auth %q, want api-key", up.AuthMode)
-	}
-	if up.Account != "" {
-		t.Errorf("an api-key run declares the account %q, want none", up.Account)
-	}
 	if !r.gatewayOn() {
 		t.Error("the gateway is off for a switched api-key run in observe")
 	}
@@ -110,10 +103,8 @@ func TestSwitchedAPIKeyRunGoesThroughTheService(t *testing.T) {
 }
 
 // TestSwitchedOAuthRunStartsTheGateway: an oauth run was the one auth the
-// gateway never carried (F30), and on the switch it starts — with the
-// declaration the service needs to serve the repository's own account, and
-// with the agent's environment the switch's shape rather than the mounted
-// token's.
+// gateway never carried (F30), and on the switch it starts — with the agent's
+// environment the switch's shape rather than the mounted token's.
 func TestSwitchedOAuthRunStartsTheGateway(t *testing.T) {
 	env, seen := switchedJob(t)
 	r := svcRun(t, "oauth", func(r *run) {
@@ -156,59 +147,8 @@ func TestSwitchedOAuthRunStartsTheGateway(t *testing.T) {
 	if code, body := svcPost(t, r); code != http.StatusOK {
 		t.Fatalf("the agent's call was answered %d: %s", code, body)
 	}
-	got := seen()
-	if len(got) != 1 {
+	if got := seen(); len(got) != 1 {
 		t.Fatalf("the credentials service received %d calls, want one", len(got))
-	}
-	h := got[0].Header
-	if h.Get(gateway.HeaderAuthMode) != "oauth" {
-		t.Errorf("the call declares the auth %q, want oauth", h.Get(gateway.HeaderAuthMode))
-	}
-	if h.Get(gateway.HeaderAuthAccount) != config.DefaultClaudeAccount {
-		t.Errorf("the call declares the account %q, want %q for a run that named none", h.Get(gateway.HeaderAuthAccount), config.DefaultClaudeAccount)
-	}
-}
-
-// TestSwitchedRunSendsItsModeAndAccount: what the run declares is its own
-// repository's auth and, for oauth, the account it was launched on — spelled
-// the way the service reads an account (config.DefaultClaudeAccount for the
-// account a run that named none uses), because the declaration is what the
-// service holds the call to the record `fugaro update` wrote for that
-// repository (D2070 (a), B2.1).
-func TestSwitchedRunSendsItsModeAndAccount(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		auth        string
-		account     string
-		wantMode    string
-		wantAccount string
-	}{
-		{name: "an api-key run declares no account", auth: "api-key", wantMode: "api-key"},
-		{name: "an oauth run that named none", auth: "oauth", wantMode: "oauth", wantAccount: config.DefaultClaudeAccount},
-		{name: "an oauth run launched on an account", auth: "oauth", account: "team-a", wantMode: "oauth", wantAccount: "team-a"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			env, _ := switchedJob(t)
-			r := svcRun(t, tc.auth, func(r *run) {
-				r.d.Env = env
-				r.spend = Spend{Mode: policy.ModeEnforce, Prices: pricing.Embedded()}
-				if tc.account != "" {
-					r.spec = &task.Spec{OAuthToken: tc.account}
-				}
-			})
-			r.sess = svcSession(t)
-
-			up, err := r.gatewayUpstream(context.Background())
-			if err != nil {
-				t.Fatalf("the upstream: %v", err)
-			}
-			if up.AuthMode != tc.wantMode {
-				t.Errorf("the run declares the auth %q, want %q", up.AuthMode, tc.wantMode)
-			}
-			if up.Account != tc.wantAccount {
-				t.Errorf("the run declares the account %q, want %q", up.Account, tc.wantAccount)
-			}
-		})
 	}
 }
 
@@ -226,9 +166,6 @@ func TestUnswitchedAPIKeyRunUnchanged(t *testing.T) {
 	}
 	if up.Kind != "anthropic" || up.APIKey != plantedKey || up.Service != nil {
 		t.Errorf("an unswitched api-key run's upstream is %+v, want the job's own key", up)
-	}
-	if up.AuthMode != "" || up.Account != "" {
-		t.Errorf("an unswitched run declares %q/%q, want no declaration", up.AuthMode, up.Account)
 	}
 	if !r.gatewayOn() {
 		t.Error("the gateway is off for an api-key run in observe")

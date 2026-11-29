@@ -300,7 +300,7 @@ func parseImagesWorkflow(t *testing.T, data []byte) imagesWorkflow {
 // mutation test below can restate them without drifting from the checks.
 const (
 	signPushOnly   = "github.event_name == 'push'"
-	cosignPin      = "sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532"
+	cosignPin      = "sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab"
 	signIdentity   = "https://github.com/dimipaun/fugaro/.github/workflows/images.yml@refs/tags/v$VERSION"
 	signIssuer     = "https://token.actions.githubusercontent.com"
 	indexDigestRef = "${{ steps.index.outputs.digest }}" // the digest the sign step must use
