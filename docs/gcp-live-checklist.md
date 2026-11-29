@@ -16807,8 +16807,9 @@ nothing and exits having declared nothing and written nothing. Every other call 
 ls`, two or three `settings get`, the runs list, the record) beside **one local config write**, which is backed
 up and put back. Give the runs a task that takes **minutes rather than seconds** — the repoint has to land while
 run 1 is still in a stage, and `CHECK550_TASK` is where you say so. On disk it is one scratch directory,
-removed at the end when the restore put everything back. The two runs' pull requests and branches are **not**
-closed by the check: the `restore` row names them, because a pull request is the owner's to close.
+removed at the end when the restore put everything back. Pull requests and branches are **not** closed by the
+check: the `restore` row names the runs it really launched, with the reference it read, because closing one is
+the owner's.
 
 **Run it:**
 

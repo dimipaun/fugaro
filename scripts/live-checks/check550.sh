@@ -321,6 +321,7 @@ elif what == "settings":
     rows = doc.get("settings") or []
     row = rows[0] if rows else {}
     print("key=%s" % flat(row.get("key")))
+    print("value=%s" % flat(row.get("value")))
     print("wins=%s" % flat(row.get("wins")))
     print("state=%s" % flat(row.get("state")))
 elif what == "launch":
@@ -389,11 +390,12 @@ read_accounts() { # read_accounts KEY
   return 0
 }
 
-# read_setting KEY DEST: one settings key's winning value, read with `--json`
-# into $SCRATCH/DEST.txt. `wins` is the value every layer leaves standing — the
-# read a repoint is judged by — and it is read from the document rather than
-# from the table the command prints for a person, which a re-wrapped line would
-# turn into a row about the wrong key.
+# read_setting KEY DEST: one settings key's value, read with `--json` into
+# $SCRATCH/DEST.txt. `value` is the setting's own value — what a run gets for the
+# key — and `wins` beside it is the LAYER that decided it, not the value, so the
+# row is read through the field that carries the value. It is read from the
+# document rather than from the table the command prints for a person, which a
+# re-wrapped line would turn into a row about the wrong key.
 read_setting() { # read_setting KEY DEST
   run_bounded "$CLI_TIMEOUT" "$2" "$SANDBOX" "$FUGARO_BIN" settings get "$1" --json
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then return 1; fi
@@ -776,14 +778,14 @@ choose_key() {
     unmeasured premise "fugaro settings get stages.review.claude_account --json did not answer (exit ${BOUNDED_STATUS}): a repoint moves a stage's account only where a choice key names the alias, and this check cannot say whether one does. Its output is in $SCRATCH/key-stage.out and $SCRATCH/key-stage.err"
     return 1
   fi
-  stage_value=$(field "$SCRATCH/key-stage.txt" wins)
+  stage_value=$(field "$SCRATCH/key-stage.txt" value)
   rc=0
   read_setting default_claude_account key-default || rc=$?
   if [ "$rc" != 0 ]; then
     unmeasured premise "fugaro settings get default_claude_account --json did not answer (exit ${BOUNDED_STATUS}): the second of the two keys a repoint reads could not be read, so this check cannot say which key names the alias ${ALIAS}. Its output is in $SCRATCH/key-default.out and $SCRATCH/key-default.err"
     return 1
   fi
-  default_value=$(field "$SCRATCH/key-default.txt" wins)
+  default_value=$(field "$SCRATCH/key-default.txt" value)
   if [ "$stage_value" = "$ALIAS" ]; then
     KEY_NAMED=stages.review.claude_account
   elif [ "$default_value" = "$ALIAS" ]; then
@@ -836,8 +838,8 @@ choose_key() {
     unmeasured premise "the key ${KEY} could not be read back after it was set (exit ${BOUNDED_STATUS}): this check writes the key and grades the run against it, and it will not grade against a value it cannot read. Its output is in $SCRATCH/key-back.out and $SCRATCH/key-back.err — ${KEY_FILE} is put back from the backup either way"
     return 1
   fi
-  if [ "$(field "$SCRATCH/key-back.txt" wins)" != "$ALIAS" ]; then
-    unmeasured premise "fugaro settings set exited 0 and 'fugaro settings get ${KEY} --json' reads '$(field "$SCRATCH/key-back.txt" wins)': the key this check set is not the key the installation holds, so a repoint below would move no stage's account. What fugaro printed is in $SCRATCH/key-set.out — ${KEY_FILE} is put back from the backup either way"
+  if [ "$(field "$SCRATCH/key-back.txt" value)" != "$ALIAS" ]; then
+    unmeasured premise "fugaro settings set exited 0 and 'fugaro settings get ${KEY} --json' reads '$(field "$SCRATCH/key-back.txt" value)': the key this check set is not the key the installation holds, so a repoint below would move no stage's account. What fugaro printed is in $SCRATCH/key-set.out — ${KEY_FILE} is put back from the backup either way"
     return 1
   fi
   KEY_NAMED=$KEY
@@ -1162,7 +1164,7 @@ restore_all() {
     if ! cp -p "$SCRATCH/own-key.bak" "$KEY_FILE"; then
       RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the backup of ${KEY_FILE} could not be copied back from $SCRATCH/own-key.bak"
     elif read_setting "$KEY" key-restored; then
-      part=$(field "$SCRATCH/key-restored.txt" wins)
+      part=$(field "$SCRATCH/key-restored.txt" value)
       if [ "$part" = "$KEY_WAS" ]; then
         RESTORE_DID="${RESTORE_DID:+$RESTORE_DID; }the choice key ${KEY} is back to '${KEY_WAS:-unset}' in ${KEY_FILE}, copied back from the backup this check took before writing it"
       else
@@ -1205,16 +1207,35 @@ restore_all() {
       RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the alias ${ALIAS} reads ${back:-nothing} after the move back was asked for and exited ${BOUNDED_STATUS}: run 'fugaro accounts alias set ${ALIAS} ${CURRENT} --yes' yourself at your own terminal. What fugaro printed is in $SCRATCH/restore.out and $SCRATCH/restore.err"
     fi
   fi
-  local runs="The two runs ${RUN_ID:-none} and ${RUN2_ID:-none} are real sandbox runs and each opened a pull request: close those and delete their branches yourself once you have read them."
+  # The sentence about the runs is built from the runs this check really
+  # launched: a run that was never launched has no pull request to close, and a
+  # block that told the owner to close two of them anyway would be untrue on
+  # every path that stopped before the launches — the `--yes` gate, a guard, a
+  # dry run. The reference is named when the check read one.
+  local runs="" refs=""
+  if [ -n "$RUN_ID" ]; then refs="${RUN_ID}${RUN_REF:+ (${RUN_REF})}"; fi
+  if [ -n "$RUN2_ID" ]; then refs="${refs:+${refs} and }${RUN2_ID}${RUN2_REF:+ (${RUN2_REF})}"; fi
+  if [ -n "$refs" ]; then
+    if [ -n "$RUN2_ID" ]; then
+      runs=" The two runs ${refs} are real sandbox runs: whatever pull requests they opened are yours to close, with their branches, once you have read them."
+    else
+      runs=" The run ${refs} is a real sandbox run: whatever pull request it opened is yours to close, with its branch, once you have read it."
+    fi
+  fi
   if [ -n "$RESTORE_FAILED" ]; then
     RESTORE_VERDICT=FAIL
-    RESTORE_NOTE="the installation is not where it was: ${RESTORE_FAILED}. ${runs}"
+    RESTORE_NOTE="the installation is not where it was: ${RESTORE_FAILED}.${runs}"
   elif [ -n "$RESTORE_DID" ]; then
     RESTORE_VERDICT=PASS
-    RESTORE_NOTE="put back: ${RESTORE_DID}. ${runs}"
+    RESTORE_NOTE="put back: ${RESTORE_DID}.${runs}"
+  elif [ -n "$RESTORE_NOTE" ]; then
+    # The note already there is the dry run's own: `--dry-run` changed nothing,
+    # and the sentence below would replace what it says with a reading of runs
+    # that were never launched.
+    RESTORE_VERDICT=PASS
   else
     RESTORE_VERDICT=PASS
-    RESTORE_NOTE="nothing was put back, because this run changed nothing of the installation's (the rows above say why). ${runs}"
+    RESTORE_NOTE="nothing was put back, because this run changed nothing of the installation's (the rows above say why).${runs}"
   fi
 }
 

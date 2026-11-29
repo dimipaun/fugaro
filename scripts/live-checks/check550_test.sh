@@ -324,14 +324,19 @@ settings)
   get)
     key=${3:-}
     value=$(setting_value "$key")
-    [ -n "$value" ] || value="none: the run's own chain decides"
+    # `wins` is the layer that decided the value — the local file when it holds
+    # the key, `default` when nothing does — and never the value itself (the
+    # schema's `decider`). The check reads the value out of `value`; a fake that
+    # wrote the value into both fields would let it read the wrong one forever.
+    wins=default
+    if [ -n "$value" ]; then wins=local; fi
     case "$mode" in
     settings-unreadable)
       printf 'settings: this is not a document\n'
       ;;
     *)
-      printf '{"version":1,"settings":[{"key":"%s","scope":"project","value":"%s","wins":"%s","default":{"value":""},"state":"set","levels":[{"layer":"local","value":"%s"}]}]}\n' \
-        "$key" "$value" "$value" "$value"
+      printf '{"version":1,"settings":[{"key":"%s","scope":"project","value":"%s","wins":"%s","default":{"unset":"no key names an account for this stage"},"state":"ok","levels":[{"layer":"local","value":"%s"}]}]}\n' \
+        "$key" "$value" "$wins" "$value"
       ;;
     esac
     ;;
@@ -658,6 +663,11 @@ test_dry_run() {
   expect_contains "$out" "FACT bound: PASS" "dry run: the spend is stated"
   expect_contains "$out" "FACT dry-run: PASS" "dry run: the marker row"
   expect_contains "$out" "FACT restore: PASS" "dry run: the restore row"
+  # The dry run's own note stands, and no pull request is named: this path
+  # launched nothing, and a row that sent the owner to close two of them would
+  # be a sentence about runs that do not exist.
+  expect_contains "$out" "nothing was put back, because --dry-run read the release and the bound and stopped there" "dry run: the restore row says what the dry run did"
+  expect_absent "$out" "pull request" "dry run: no run was launched and none is named"
   expect_contains "$out" "CHECK 550 RESULT END (exit 0)" "dry run: the end line"
   # A row the plan did not measure reads INFO, never PASS: a plan is not a
   # reading, and a block that said PASS would be one nobody took.
@@ -696,6 +706,9 @@ test_happy_path() {
   expect_contains "$out" "review stage was served by ${team_b}" "happy path: the new target"
   expect_contains "$out" "FACT restore: PASS" "happy path: the move back"
   expect_contains "$out" "the alias ${alias_name} stands for ${team_a} again, read back from fugaro accounts ls --json" "happy path: what the restore put back"
+  # The runs are named with the references the check read, so the owner knows
+  # which pull requests the row is about.
+  expect_contains "$out" "The two runs ${run_id} (${slug}/${run_id}) and ${run2_id} (${slug}/${run2_id}) are real sandbox runs" "happy path: the runs the restore row names"
   expect_contains "$out" "CHECK 550 RESULT END (exit 0)" "happy path: the end line"
   # Every command ran in the checkout it belongs to, the alias was moved twice
   # (onto the new account and back), and the records were read at the run's own
@@ -1207,6 +1220,7 @@ test_a_run_that_stops_after_the_premise_puts_everything_back() {
   expect_contains "$out" "FACT restore: PASS" "an aborted run: the trap's restore"
   expect_contains "$out" "put back: the choice key stages.review.claude_account is back to" "an aborted run: the key the trap put back"
   expect_contains "$out" "this check declared is removed again" "an aborted run: the alias the trap removed"
+  expect_absent "$out" "pull request" "an aborted run: no pull request is named, because no run was launched"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "run --repo" "an aborted run: no run was launched"
   [ -z "$(grep '^chk550-' "$dir/state/aliases" 2>/dev/null)" ] || fail "an aborted run: the alias it declared is still there"
   assert_setting "$dir" stages.review.claude_account - "an aborted run: the key it had written is still there"
