@@ -6185,7 +6185,11 @@ func memberGrantClass(member string, people []string) Class {
 // roster's record of removed people, as the member's own address (the roster
 // holds addresses, and a member is "user:" and an address). Both sides are
 // compared without the member prefix, so a roster that wrote either spelling
-// answers the same.
+// answers the same, and the comparison FOLDS CASE, which is the folded
+// comparison every reader of a member text uses (internal/cli's
+// RemovalRecorded, whose comment names this rule): an address recorded as one
+// spelling and read back as another is one person, and a case-sensitive
+// comparison would refuse their removal for ever and leave the grant bound.
 //
 // An empty person and an empty roster entry are both no record: a member of
 // "user:" names nobody, and a roster entry of "" or "user:" is nobody's
@@ -6198,6 +6202,6 @@ func recordedRemoval(people []string, person string) bool {
 	}
 	return slices.ContainsFunc(people, func(p string) bool {
 		p = strings.TrimPrefix(p, workspacePersonPrefix)
-		return p != "" && p == person
+		return p != "" && strings.EqualFold(p, person)
 	})
 }

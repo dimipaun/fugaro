@@ -185,6 +185,22 @@ func TestPersonGrantIsIrreplaceable(t *testing.T) {
 			t.Errorf("RemovalClass of a recorded person's grant with roster %v = %s, want %s: D3454 admits it once the roster records the removal", roster, got, ClassRecreatable)
 		}
 	}
+	// The comparison folds case, as every reader of a member text does
+	// (internal/cli's RemovalRecorded): a record written in one spelling and
+	// read back in another is one person, and a case-sensitive comparison would
+	// refuse their removal for ever and leave the grant bound.
+	for _, tc := range []struct {
+		member string
+		roster []string
+	}{
+		{"user:" + person, []string{"OPERATOR@EXAMPLE.COM"}},
+		{"user:" + person, []string{"user:Operator@Example.com"}},
+		{"user:Operator@Example.COM", []string{person}},
+	} {
+		if got := RemovalClass(grantTo("google_project_iam_member", tc.member), tc.roster); got != ClassRecreatable {
+			t.Errorf("RemovalClass of the grant to %q with roster %v = %s, want %s: the roster's comparison folds case, so the spelling is not what decides a person's removal", tc.member, tc.roster, got, ClassRecreatable)
+		}
+	}
 	// And the record is that person's, not any record at all.
 	if got := RemovalClass(grantTo("google_project_iam_member", "user:"+person), []string{"someone-else@example.com"}); got != ClassIrreplaceable {
 		t.Errorf("RemovalClass of an unrecorded person's grant = %s, want %s: another person's record admits nothing", got, ClassIrreplaceable)
