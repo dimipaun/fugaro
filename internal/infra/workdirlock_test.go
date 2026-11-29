@@ -2,12 +2,14 @@ package infra
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"go/build"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,6 +30,10 @@ import (
 const (
 	lockHelperEnv        = "FUGARO_WORKDIRLOCK_HELPER"
 	lockHelperLockedLine = "the workdir lock is held"
+	// lockHelperRootsEnv names the roots the holder takes with LockRoots
+	// instead of the project-wide lock: a comma-separated list, and empty for
+	// the older binary's holder.
+	lockHelperRootsEnv = "FUGARO_WORKDIRLOCK_ROOTS"
 )
 
 // lockHelperHeld is the lock the holder took, in a variable that outlives every
@@ -41,6 +47,10 @@ const (
 // and the parent's next question, and the lock read as free while the holder
 // was running.
 var lockHelperHeld *WorkdirLock
+
+// lockHelperHeldRoots is the same, for the holder that takes roots: every
+// *os.File inside the *RootsLock has to outlive the collections too.
+var lockHelperHeldRoots *RootsLock
 
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(lockHelperEnv); mode != "" {
@@ -62,10 +72,16 @@ func TestMain(m *testing.M) {
 
 // runWorkdirLockHelper is the second process: it takes the lock, says so on its
 // stdout, and then does what the mode names. It exits 3 when it cannot take the
-// lock, which is a failed test and not a mode.
+// lock, which is a failed test and not a mode. The roots variable decides which
+// lock it takes — the project-wide one (the binary a release behind, and every
+// holder the tests of that lock start), or the named roots'.
 func runWorkdirLockHelper(mode string) {
 	var err error
-	lockHelperHeld, err = LockWorkdirs(os.Getenv, "proj-1234", "fugaro update")
+	if names := os.Getenv(lockHelperRootsEnv); names != "" {
+		lockHelperHeldRoots, err = LockRoots(context.Background(), os.Getenv, "proj-1234", strings.Split(names, ","), "fugaro update", nil)
+	} else {
+		lockHelperHeld, err = LockWorkdirs(os.Getenv, "proj-1234", "fugaro update")
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "the helper could not take the lock:", err)
 		os.Exit(3)
@@ -87,12 +103,16 @@ func runWorkdirLockHelper(mode string) {
 // lockChildEnv is os.Environ with the helper's own variables and the state
 // directory replaced rather than appended: the child reads the first match, so
 // a key the parent also has would otherwise win.
-func lockChildEnv(state, mode string) []string {
+func lockChildEnv(state, mode, roots string) []string {
 	drop := map[string]bool{
-		lockHelperEnv:    true,
-		"XDG_STATE_HOME": true, "XDG_CONFIG_HOME": true, "HOME": true,
+		lockHelperEnv:      true,
+		lockHelperRootsEnv: true,
+		"XDG_STATE_HOME":   true, "XDG_CONFIG_HOME": true, "HOME": true,
 	}
 	out := []string{lockHelperEnv + "=" + mode, "XDG_STATE_HOME=" + state}
+	if roots != "" {
+		out = append(out, lockHelperRootsEnv+"="+roots)
+	}
 	for _, kv := range os.Environ() {
 		if k, _, ok := strings.Cut(kv, "="); ok && drop[k] {
 			continue
@@ -111,8 +131,20 @@ type lockHolder struct {
 
 func startLockHolder(t *testing.T, state, mode string) *lockHolder {
 	t.Helper()
+	return startHolder(t, state, mode, "")
+}
+
+// startRootsHolder starts the holder on the named roots instead of the
+// project-wide lock: the second process a wait is about (LockRoots).
+func startRootsHolder(t *testing.T, state, roots, mode string) *lockHolder {
+	t.Helper()
+	return startHolder(t, state, mode, roots)
+}
+
+func startHolder(t *testing.T, state, mode, roots string) *lockHolder {
+	t.Helper()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = lockChildEnv(state, mode)
+	cmd.Env = lockChildEnv(state, mode, roots)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -158,6 +190,14 @@ func (h *lockHolder) kill(t *testing.T) {
 	if err := h.cmd.Process.Kill(); err != nil {
 		t.Fatalf("killing the holder: %v", err)
 	}
+	_ = h.cmd.Wait()
+}
+
+// stop ends the holder however it is still running, ignoring the errors of a
+// holder that already ended: what a test defers, so a failure midway leaves no
+// second process behind.
+func (h *lockHolder) stop() {
+	_ = h.cmd.Process.Kill()
 	_ = h.cmd.Wait()
 }
 
@@ -418,5 +458,292 @@ func TestWorkdirLockHalvesTakeThePlatformsThatHaveTheirCall(t *testing.T) {
 				t.Errorf("GOOS=%s compiles flock=%v and the no-op=%v, want %v and %v", tc.goos, flock, noLock, tc.flock, tc.noLock)
 			}
 		})
+	}
+}
+
+// setRootWait shortens the wait for one test and puts it back: the interval
+// the liveness line is said at, and the cap the wait refuses after. Both are
+// read while a LockRoots call is running, so the caller sets them before it
+// starts the call and restores them once it has ended.
+func setRootWait(t *testing.T, interval, cap time.Duration) func() {
+	t.Helper()
+	oldInterval, oldCap := rootWaitInterval, rootWaitCap
+	rootWaitInterval, rootWaitCap = interval, cap
+	return func() { rootWaitInterval, rootWaitCap = oldInterval, oldCap }
+}
+
+// rootLockFree reports whether this process can take one root's lock right
+// now, giving it straight back. A held lock is a wait rather than a refusal
+// (LockRoots queues), so the answer is read off a context that ends at once.
+func rootLockFree(t *testing.T, getenv func(string) string, root string) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	l, err := LockRoots(ctx, getenv, "proj-1234", []string{root}, "fugaro update", nil)
+	if err != nil {
+		var busy *WorkdirBusyError
+		if errors.As(err, &busy) || errors.Is(err, context.DeadlineExceeded) {
+			return false
+		}
+		t.Fatalf("taking the %s root: %v", root, err)
+	}
+	if err := l.Release(); err != nil {
+		t.Fatalf("releasing the %s root: %v", root, err)
+	}
+	return true
+}
+
+// TestTwoRootsLockApart: the locks are per root, so a run that holds one root
+// does not stand in the way of a run that holds another — which is what makes
+// two updates' independent work independent (D3465). Before the locks were
+// per root this second take was refused by the project-wide file.
+func TestTwoRootsLockApart(t *testing.T) {
+	_, getenv := lockState(t)
+	installation, err := LockRoots(context.Background(), getenv, "proj-1234", []string{"installation"}, "fugaro update", nil)
+	if err != nil {
+		t.Fatalf("the installation root: %v", err)
+	}
+	defer func() { _ = installation.Release() }()
+	firebase, err := LockRoots(context.Background(), getenv, "proj-1234", []string{"firebase"}, "fugaro update", nil)
+	if err != nil {
+		t.Fatalf("a second root was refused by the first root's lock: %v", err)
+	}
+	defer func() { _ = firebase.Release() }()
+	// Both are held: a run that asks for either one waits rather than walking
+	// in.
+	for _, root := range []string{"installation", "firebase"} {
+		if rootLockFree(t, getenv, root) {
+			t.Errorf("the %s root was free while this process held it", root)
+		}
+	}
+}
+
+// TestHeldRootWaits: a root another process holds is waited on, not refused —
+// the run says it is still waiting (D3436) and takes the lock as soon as the
+// holder lets it go.
+func TestHeldRootWaits(t *testing.T) {
+	state, getenv := lockState(t)
+	holder := startRootsHolder(t, state, "installation", "wait")
+	defer holder.stop()
+	defer setRootWait(t, 20*time.Millisecond, time.Minute)()
+
+	lines := make(chan string, 8)
+	done := make(chan struct{})
+	var lock *RootsLock
+	var err error
+	go func() {
+		lock, err = LockRoots(context.Background(), getenv, "proj-1234", []string{"installation"}, "fugaro update", func(line string) {
+			select {
+			case lines <- line:
+			default:
+			}
+		})
+		close(done)
+	}()
+
+	select {
+	case line := <-lines:
+		if !strings.Contains(line, "still waiting") {
+			t.Errorf("the wait's line is %q, want one that says it is still waiting", line)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the wait said nothing while another process held the root")
+	}
+	select {
+	case <-done:
+		t.Fatal("the lock was taken while another process held it")
+	default:
+	}
+
+	holder.letGo(t)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the lock was never taken after the holder let it go")
+	}
+	if err != nil {
+		t.Fatalf("taking the root after the holder let it go: %v", err)
+	}
+	if err := lock.Release(); err != nil {
+		t.Fatalf("releasing: %v", err)
+	}
+}
+
+// TestWaitCappedNamesHolder: a wait that reaches the cap refuses in one line
+// that names the holder's pid and how long the run waited, rather than waiting
+// for ever.
+func TestWaitCappedNamesHolder(t *testing.T) {
+	_, getenv := lockState(t)
+	first, err := LockRoots(context.Background(), getenv, "proj-1234", []string{"installation"}, "fugaro update", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = first.Release() }()
+	defer setRootWait(t, 5*time.Millisecond, 20*time.Millisecond)()
+
+	start := time.Now()
+	_, err = LockRoots(context.Background(), getenv, "proj-1234", []string{"installation"}, "fugaro setup", nil)
+	if time.Since(start) > 10*time.Second {
+		t.Error("the wait ran past the cap it was given")
+	}
+	var busy *WorkdirBusyError
+	if !errors.As(err, &busy) {
+		t.Fatalf("the wait's refusal is %T (%v), want *WorkdirBusyError", err, err)
+	}
+	if busy.Waited <= 0 {
+		t.Errorf("the refusal does not say how long it waited: %+v", busy)
+	}
+	if busy.PID != os.Getpid() {
+		t.Errorf("the refusal names pid %d, want the holder's own %d", busy.PID, os.Getpid())
+	}
+	got := err.Error()
+	if strings.Contains(got, "\n") {
+		t.Errorf("the refusal is not one line: %q", got)
+	}
+	if !strings.HasPrefix(got, "waited ") || !strings.Contains(got, fmt.Sprintf("(pid %d)", os.Getpid())) {
+		t.Errorf("the refusal is %q, want one that names the wait and the holder's pid", got)
+	}
+}
+
+// TestLocksTakenSorted: the roots are taken in sorted order, whatever order
+// they are asked for in. That is what keeps two runs that want overlapping
+// sets from each holding one of the pair the other waits for (F37): here the
+// held root sorts first, so the run waits for it and never takes the other —
+// an unsorted run would take installation and then wait.
+func TestLocksTakenSorted(t *testing.T) {
+	_, getenv := lockState(t)
+	held, err := LockRoots(context.Background(), getenv, "proj-1234", []string{"firebase"}, "fugaro update", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Release() }()
+	defer setRootWait(t, 5*time.Millisecond, time.Minute)()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	waited := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		// Asked for in the reverse of the sorted order on purpose.
+		l, err := LockRoots(ctx, getenv, "proj-1234", []string{"installation", "firebase"}, "fugaro update", func(string) {
+			select {
+			case waited <- struct{}{}:
+			default:
+			}
+		})
+		if err == nil {
+			_ = l.Release()
+		}
+		done <- err
+	}()
+
+	select {
+	case <-waited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run never waited for the held root")
+	}
+	if !rootLockFree(t, getenv, "installation") {
+		t.Error("installation was taken before firebase: the roots are not taken in sorted order")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the run ended with %v, want the cancelled context", err)
+	}
+}
+
+// TestOldBinaryStillFenced: the project-wide lock file is still taken, in
+// shared mode, so a fugaro a release behind — which takes it exclusively and
+// refuses rather than waits — can neither run beside this one nor be run
+// beside by it (F30).
+func TestOldBinaryStillFenced(t *testing.T) {
+	_, getenv := lockState(t)
+	held, err := LockRoots(context.Background(), getenv, "proj-1234", []string{"installation"}, "fugaro update", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The older binary's own take, while the new code holds the roots: it is
+	// refused, not granted.
+	_, err = LockWorkdirs(getenv, "proj-1234", "fugaro update")
+	var busy *WorkdirBusyError
+	if !errors.As(err, &busy) {
+		t.Fatalf("an older fugaro beside the new one: %v, want a refusal", err)
+	}
+	if err := held.Release(); err != nil {
+		t.Fatal(err)
+	}
+	// And the other way round: while the older binary holds it, the new code
+	// waits rather than taking the roots.
+	old, err := LockWorkdirs(getenv, "proj-1234", "fugaro update")
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	if _, err := LockRoots(short, getenv, "proj-1234", []string{"installation"}, "fugaro update", nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a new run beside an older one: %v, want a wait that ended with the context", err)
+	}
+	if err := old.Release(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := LockRoots(context.Background(), getenv, "proj-1234", []string{"installation"}, "fugaro update", nil)
+	if err != nil {
+		t.Fatalf("after the older binary released it: %v", err)
+	}
+	if err := again.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPrepareWorkdirTouchesOnlyItsRoot: a root's rebuild replaces the tree it
+// owns and nothing else — not another root's files, and not the lock the run
+// holds on a root whose workdir it rebuilds, which the door took before the
+// first PrepareWorkdir and holds to the end of the run.
+func TestPrepareWorkdirTouchesOnlyItsRoot(t *testing.T) {
+	_, getenv := lockState(t)
+	installation, err := InstallationWorkdir(getenv, "proj-1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	firebase, err := FirebaseWorkdir(getenv, "proj-1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PrepareWorkdir(installation, "installation"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PrepareWorkdir(firebase, "firebase"); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(firebase, "keep")
+	if err := os.WriteFile(marker, []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held, err := LockRoots(context.Background(), getenv, "proj-1234", []string{"installation"}, "fugaro update", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Release() }()
+
+	// Both roots are rebuilt again, as a run does at its door and in its
+	// stages, with the lock already taken.
+	if _, err := PrepareWorkdir(installation, "installation"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PrepareWorkdir(firebase, "firebase"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("the installation root's rebuild deleted the firebase workdir's file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(firebase, "gcp", "roots", "firebase")); err != nil {
+		t.Errorf("the installation root's rebuild deleted the firebase root's tree: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(installation, "gcp", "roots", "installation")); err != nil {
+		t.Errorf("the installation root's own rebuild left no tree: %v", err)
+	}
+	// The lock outlived the rebuild of the workdir it lives in: a lock file
+	// the rebuild had deleted would let the next run take a fresh one.
+	if rootLockFree(t, getenv, "installation") {
+		t.Error("the installation root's lock did not survive the rebuild of its workdir")
 	}
 }
