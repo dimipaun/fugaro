@@ -35,6 +35,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
 // testAppID is the App ID a mint call carries. It is not a secret — the
@@ -1440,5 +1441,255 @@ func TestTheServiceTokenContractIsTheMints(t *testing.T) {
 	// pass without looking at anything).
 	if strings.Contains(string(ans), pemCore(t)) {
 		t.Errorf("a mint's answer carries the App key")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The claim set (RS2a)
+// ---------------------------------------------------------------------------
+
+// testProfileJob is a profile job name as C-JOBNAME derives it
+// (`fugaro-p-<profile>-<entry>`): what a launcher of this release names in its
+// claim set. Nothing on these routes reads it — RS1's check is the admission's —
+// and Validate holds a claim set to naming one.
+const testProfileJob = "fugaro-p-profile-one-implement"
+
+// claimsSource is a run-scope source that answers ONE claim set for every
+// identity, which is what a test of this contract needs: the service's real
+// source (I-RS) reads the claims off the identity, so a fixture that answered
+// per identity could not tell a claim set's repository from the identity's, and
+// that difference is the whole of what these tests ask. StorageToken is the
+// stub's own answer: this file is about the git half of the contract.
+type claimsSource struct{ scope identitywire.RunScope }
+
+func (c claimsSource) RunScope(Identity) identitywire.RunScope { return c.scope }
+
+func (c claimsSource) StorageToken(context.Context, identitywire.RunScope) (identitywire.StorageTokenAnswer, error) {
+	return identitywire.StorageTokenAnswer{}, ErrRunScopeUnserved
+}
+
+// withClaims serves one claim set for the rest of the test, and puts the
+// deployment's own source back afterwards: the stub, whose zero answer is the
+// release-behind path every other test in this package runs on.
+func withClaims(t *testing.T, scope identitywire.RunScope) {
+	t.Helper()
+	prev := runScopeSource
+	t.Cleanup(func() { runScopeSource = prev })
+	runScopeSource = claimsSource{scope: scope}
+}
+
+// testClaimSet is a launcher's claim set: the shape a run of this release
+// carries, with the fields a test is not asking about filled in.
+func testClaimSet(repo string, mutate ...func(*identitywire.RunScope)) identitywire.RunScope {
+	scope := identitywire.RunScope{
+		Repo:     repo,
+		Forge:    identitywire.ForgeGitHub,
+		Workflow: testWorkflow,
+		Purpose:  identitywire.PurposeCode,
+		Job:      testProfileJob,
+	}
+	for _, m := range mutate {
+		m(&scope)
+	}
+	return scope
+}
+
+// TestGitTokenFromClaims: which repository an installation token is minted for
+// is the run's claim set's answer and never the calling job account's (F5), and
+// the claim set is the whole boundary (C-RS: "no identity, no token").
+//
+// The claim set here names the installation's OTHER repository while the run
+// identity names the fixture's own, and that is deliberate: the two are
+// different strings in every field (the slug shortens the path, the canonical
+// name carries the forge), so a mint that read the identity's slug — which is
+// what the pairing resolved the route on, one step earlier — answers a
+// different repository and each assertion below fails. A claim set that named
+// the identity's own repository could not tell the two readers apart.
+//
+// The other two halves are the table's and the contract's: a claim no row holds
+// names no repository this service serves, and a claim set that is present and
+// unreadable is refused rather than completed by the reader. The last sub-test
+// is the release-behind path, and it is the one this task's judgement call is
+// about (see the PR body): the ZERO claim set — what the stub answers, and what
+// a launcher whose ticket carries no claims sends — keeps being served what the
+// verified identity itself carries, because the run-scope slice retires nothing
+// and refusing it would halt every run in flight the moment the service is
+// updated (D3602, implementation-plan §Slices).
+func TestGitTokenFromClaims(t *testing.T) {
+	// otherSlug is the storage slug of the installation's second repository:
+	// what a run of it carries in its identity and what its launcher's claim
+	// set names.
+	otherSlug := testSlug(t, testOtherRepoPath)
+
+	t.Run("the claim set's repository is the one the token is minted for", func(t *testing.T) {
+		s, gh := mintSvc(t, nil)
+		withClaims(t, testClaimSet(otherSlug))
+		resp, body := s.mintCall(t, mintBody(testAppID))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the answer is %d, want 200: %s", resp.StatusCode, body)
+		}
+		if ans := mintAnswer(t, body); ans.Repository != testOtherRepo {
+			t.Errorf("the answer's repository is %q, want the claim set's own %q", ans.Repository, testOtherRepo)
+		}
+		lookup, mint := gh.both(t)
+		if want := "/repos/" + testOtherRepoPath + "/installation"; lookup.path != want {
+			t.Errorf("the installation lookup was %s, want the claim set's repository %s", lookup.path, want)
+		}
+		_, name, _ := strings.Cut(testOtherRepoPath, "/")
+		if !strings.Contains(mint.body, `"repositories":["`+name+`"]`) {
+			t.Errorf("the mint asked GitHub for %s, want the claim set's repository %q alone", mint.body, name)
+		}
+	})
+
+	t.Run("a claim set that names no repository is refused", func(t *testing.T) {
+		s, gh := mintSvc(t, nil)
+		withClaims(t, testClaimSet(otherSlug, func(sc *identitywire.RunScope) { sc.Repo = "" }))
+		resp, body := s.mintCall(t, mintBody(testAppID))
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		got := refusal(t, resp.StatusCode, body)
+		if got.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+		}
+		if !strings.Contains(got.Message, "repository") {
+			t.Errorf("the refusal is %q, want it to name the claim that is missing", got.Message)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
+		}
+		if n := s.src.readCount(); n != 0 {
+			t.Errorf("the bundle was read %d times, want none: the claim set comes before it", n)
+		}
+		lines := mintAuditLines(t, s)
+		if len(lines) != 1 {
+			t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+		}
+		if got, want := lines[0]["status"], ErrorUnverifiedRunIdentity; got != want {
+			t.Errorf("the refusal's audit line records status %v, want %q", got, want)
+		}
+	})
+
+	t.Run("a claim set naming a repository the table does not hold is refused", func(t *testing.T) {
+		s, gh := mintSvc(t, nil)
+		// A repository of another member's project: names the claim set may
+		// carry — it is the launcher's own word — and rows this deployment's
+		// table does not have, which is the one answer a mint may not guess at.
+		withClaims(t, testClaimSet(testSlug(t, "kepler/nowhere")))
+		resp, body := s.mintCall(t, mintBody(testAppID))
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
+		}
+		if n := s.src.readCount(); n != 0 {
+			t.Errorf("the bundle was read %d times, want none: the table comes before it", n)
+		}
+		if lines := mintAuditLines(t, s); len(lines) != 1 {
+			t.Errorf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+		}
+	})
+
+	t.Run("a claim set on another forge is refused", func(t *testing.T) {
+		s, gh := mintSvc(t, nil)
+		withClaims(t, testClaimSet(otherSlug, func(sc *identitywire.RunScope) {
+			sc.Forge = identitywire.ForgeBitbucket
+		}))
+		resp, body := s.mintCall(t, mintBody(testAppID))
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		}
+		got := refusal(t, resp.StatusCode, body)
+		if got.Error != ErrorStateUnavailable {
+			t.Errorf("the refusal is %q, want %q", got.Error, ErrorStateUnavailable)
+		}
+		if got.Message != mintWrongForge {
+			t.Errorf("the refusal is %q, want this route's own sentence about the forge", got.Message)
+		}
+		if strings.Contains(got.Message, string(identitywire.ForgeBitbucket)) {
+			t.Errorf("the refusal %q echoes the forge the claim set named: a claim's value is a caller's text", got.Message)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
+		}
+		if n := s.src.readCount(); n != 0 {
+			t.Errorf("the bundle was read %d times, want none: the forge comes before it", n)
+		}
+		if lines := mintAuditLines(t, s); len(lines) != 1 {
+			t.Errorf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+		}
+	})
+
+	t.Run("no claim set at all serves what the identity carries", func(t *testing.T) {
+		// The stub's own answer, which is what a launcher of the release behind
+		// leaves this service to read: the repository is the identity's slug
+		// and the purpose its account's class.
+		s, gh := mintSvc(t, nil)
+		resp, body := s.mintCall(t, mintBody(testAppID))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the answer is %d, want 200: a launcher that writes no claim set keeps being served: %s", resp.StatusCode, body)
+		}
+		if ans := mintAnswer(t, body); ans.Repository != testRepo {
+			t.Errorf("the answer's repository is %q, want the identity's own %q", ans.Repository, testRepo)
+		}
+		lookup, _ := gh.both(t)
+		if want := "/repos/" + testRepoPath + "/installation"; lookup.path != want {
+			t.Errorf("the installation lookup was %s, want the identity's own repository %s", lookup.path, want)
+		}
+	})
+}
+
+// TestContextReposFromClaims: the context mint's boundary is the claim set's
+// context list (F17) and not the identity's own fcr claim, which is the
+// direction that matters: an identity's claim set is the launcher's word about
+// the run, and the list a request is held to is the one the launcher wrote.
+//
+// The two are read apart here by ordering them: the claim set names ONE of the
+// two repositories the identity's fcr names, and the call names the other — a
+// repository the project's own allow-list holds and the fixture's policy admits,
+// so what refuses it is the claim set and not the policy (the two contexts the
+// existing tests cover: TestServiceRefusesContextRepoNotInClaim, for a
+// repository outside the identity's launch, and
+// TestServiceRefusesContextRepoOutsidePolicy, for one the project withdrew).
+// The launch behind this service's own stub is the release-behind path, and the
+// rest of this file's context tests are what hold it: the zero claim set serves
+// the identity's fcr, unchanged.
+func TestContextReposFromClaims(t *testing.T) {
+	s, gh := contextSvc(t, nil)
+	withClaims(t, testClaimSet(s.slug, func(sc *identitywire.RunScope) {
+		sc.ContextRepos = []string{contextRepo}
+	}))
+	// The identity names both, and the claim set names the first alone: the
+	// launcher's list is the reach, and it is narrower than the launch's.
+	launch := []string{contextRepo, contextSecondRepo}
+
+	resp, body := s.contextCall(t, launch, contextBody(contextSecondRepo))
+	if resp.StatusCode != StatusRequestRefused {
+		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusRequestRefused, body)
+	}
+	got := refusal(t, resp.StatusCode, body)
+	if got.Error != ErrorRequestRefused {
+		t.Errorf("the refusal is %q, want %q", got.Error, ErrorRequestRefused)
+	}
+	if !strings.Contains(got.Message, contextSecondRepo) {
+		t.Errorf("the refusal is %q, want it to name the repository the claim set does not hold", got.Message)
+	}
+	if n := gh.count(); n != 0 {
+		t.Errorf("the fake GitHub saw %d requests, want none: the claim set comes before the key", n)
+	}
+
+	// The repository the claim set DOES name is served, so the refusal above is
+	// the boundary and not a service that serves nothing at all.
+	resp, body = s.contextCall(t, launch, contextBody(contextRepo))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the answer is %d, want 200: the claim set's own context repository is what this route is for: %s", resp.StatusCode, body)
+	}
+	ans := contextAnswer(t, body)
+	if len(ans.Tokens) != 1 || !slices.Equal(ans.Tokens[0].Repositories, []string{contextRepo}) {
+		t.Errorf("the answer is %+v, want one token over the claim set's own %s", ans, contextRepo)
 	}
 }
