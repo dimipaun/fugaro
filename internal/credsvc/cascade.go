@@ -855,16 +855,22 @@ func (s *Server) admittedAccounts(ctx context.Context, id Identity, canonical st
 	if id.JobClass == ClassReview {
 		// A profile's no-account review job is spelled config.DefaultClaudeAccount
 		// on the account axis, and the policy's default_claude_account names the
-		// account that job is served as. The pairing looks the caller up under
-		// the row's own spelling (pairReview), so the account this intersection
-		// admits under the policy's name is admitted under that one too — one
-		// account under its two names, and never a second: the entry is added
-		// only where the resolved name is admitted by all three legs, so a
-		// repository the default account is not admitted to admits no review
-		// caller either.
+		// account that job is served as (reviewAccountName). That name is the
+		// caller's account throughout — the pairing admits it by that one
+		// (pairReview), the call is offered it (candidatesFor) and its verdict is
+		// signed under it (verdict.go's sign) — so the admission is the resolved
+		// name's and never the spelling's own: the entry under the spelling is
+		// made the resolved account's answer, present where all three legs admit
+		// that account and gone where they do not. Left standing, the spelling's
+		// own entry would admit a caller by an accounts-block entry — its own
+		// allow_repos — that the account it is then served as never held.
 		if ra, ok := s.reviewAccount(id.JobAccount); ok {
-			if name := reviewAccountName(shared, ra.Account); name != ra.Account && out[name] {
-				out[ra.Account] = true
+			if name := reviewAccountName(shared, ra.Account); name != ra.Account {
+				if out[name] {
+					out[ra.Account] = true
+				} else {
+					delete(out, ra.Account)
+				}
 			}
 		}
 	}

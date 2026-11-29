@@ -639,6 +639,64 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 			t.Errorf("the bundle was read %d times, want none: the pairing comes first", n)
 		}
 	})
+	t.Run("the child names the axis's spelling and the default account does not admit the repository", func(t *testing.T) {
+		// The axis's spelling is a name of its own in the accounts block, and a
+		// repository it admits is not a repository the policy's default account
+		// admits: the child here names the spelling while the account the caller
+		// is served as (testAccount) lists another repository, so admitting the
+		// caller would serve it a credential outside that credential's own
+		// allow_repos. The axis stands for one account, and the one account is
+		// what the admission is read for.
+		s := reviewSvc(t, defaultAccountPolicyDoc(
+			`"`+config.DefaultClaudeAccount+`": {"allow_repos": ["`+testRepo+`"]},
+			"`+testAccount+`": {"allow_repos": ["`+testOtherRepo+`"]}`, testAccount),
+			testChildDoc(config.DefaultClaudeAccount))
+		resp, body := call(t, s)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: the child names the axis's spelling, which is not the account the caller is served as: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity || !strings.Contains(got.Message, "not admitted to the run identity's repository") {
+			t.Errorf("the refusal is %q (%s), want the pairing's own", got.Error, got.Message)
+		}
+		if n := s.up.Count(); n != 0 {
+			t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
+		}
+		if n := s.src.readCount(); n != 0 {
+			t.Errorf("the bundle was read %d times, want none", n)
+		}
+		// And the admission the pairing reads carries no entry of its own for
+		// the axis's spelling: what it answers about that name is the resolved
+		// account's answer, which is what keeps a reader of it from admitting
+		// the spelling by a block entry the served account never held.
+		admitted, err := s.server.admittedAccounts(context.Background(), Identity{
+			JobClass: ClassReview, Slug: s.slug, JobAccount: row.Email, Profile: projectpolicy.DefaultProfileName,
+		}, testRepo)
+		if err != nil {
+			t.Fatalf("reading the admissions: %v", err)
+		}
+		if admitted[config.DefaultClaudeAccount] {
+			t.Errorf("the admissions admit the axis's spelling (%q) on its own accounts-block entry, want the resolved account's answer: %v",
+				config.DefaultClaudeAccount, admitted)
+		}
+	})
+	t.Run("the child names the axis's spelling and not the account it resolves to", func(t *testing.T) {
+		// Both entries admit the repository, and the child names only the
+		// spelling: the account the caller is served as is the policy's default
+		// one, and the child does not name it, so the intersection is empty for
+		// the one name the caller is judged by — the spelling's own entry is not
+		// a second way in.
+		s := reviewSvc(t, defaultAccountPolicyDoc(
+			`"`+config.DefaultClaudeAccount+`": {"allow_repos": ["`+testRepo+`"]},
+			"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`, testAccount),
+			testChildDoc(config.DefaultClaudeAccount))
+		resp, body := call(t, s)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if n := s.up.Count(); n != 0 {
+			t.Errorf("the upstream saw %d requests, want none", n)
+		}
+	})
 	t.Run("the policy names no default account", func(t *testing.T) {
 		// The member is what makes the axis stand for another name: without it
 		// the axis is the unsuffixed account and nothing else, which is the

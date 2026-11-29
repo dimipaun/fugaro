@@ -493,7 +493,17 @@ func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: the repository's admissions could not be read", ErrUnavailable)
 	}
-	if !admitted[ra.Account] {
+	// The account the caller is judged by is the one name it resolves to
+	// (reviewAccountName): a review row of the axis's default spelling is served
+	// as the account the policy's default_claude_account names, so the entry that
+	// admits it — and the one that refuses it — is that account's own. A policy
+	// that cannot be read here is a refusal and not a fallback to the spelling:
+	// the fallback would be exactly the second account's list.
+	shared, found, err := scopeOfCall(ctx, s).Policy().Shared(ctx)
+	if err != nil || !found {
+		return "", fmt.Errorf("%w: the repository's admissions could not be read", ErrUnavailable)
+	}
+	if !admitted[reviewAccountName(shared, ra.Account)] {
 		return "", fmt.Errorf("%w: the calling account is not admitted to the run identity's repository", ErrUnverified)
 	}
 	return canonical, nil
