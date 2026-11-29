@@ -633,12 +633,15 @@ pin_set() { # pin_set FILE DOTTED.KEY VALUE
 }
 
 bound_loop() { # bound_loop SECONDS PID
-  local secs=$1 pid=$2 waited=0
+  local secs=$1 pid=$2 ticks=0 max=$(( $1 * 10 ))
   BOUNDED_TIMED_OUT=no
+  # A tenth of a second between checks, not a whole one: a command that answers
+  # at once still costs a tick, and the fakes the test drives this with are
+  # quick enough that a one-second tick was the whole of a case's wall clock.
   while kill -0 "$pid" 2>/dev/null; do
-    [ "$waited" -lt "$secs" ] || break
-    sleep 1
-    waited=$((waited + 1))
+    [ "$ticks" -lt "$max" ] || break
+    sleep 0.1
+    ticks=$((ticks + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
     BOUNDED_TIMED_OUT=yes
