@@ -34,11 +34,34 @@ const grantSigner = "fugaro-token-signer@" + initProject + ".iam.gserviceaccount
 // The two rows the launcher-does-not-mint switch owns, as their plans carry
 // them: the people's row is a for_each over the roster's members and the
 // orchestrator's a count of one, so each address ends in its own instance key
-// (internal/infra's identityMinterRowPrefixes).
+// (internal/infra's identityMinterRowPrefixes), and the member beside each is
+// the one the module writes it with — the roster member for a person's row,
+// and the resident orchestrator's own account (fugaro-orch, the parsing of
+// which is what makes that removal this program's own binding rather than a
+// membership: tf.RemovalClass).
 var (
-	grantPeopleRow = `module.firebase.google_service_account_iam_member.minter["user:ann@example.invalid"]`
-	grantOrchRow   = "module.installation.google_service_account_iam_member.orchestrator_token_minter[0]"
+	grantPeopleRow    = `module.firebase.google_service_account_iam_member.minter["user:ann@example.invalid"]`
+	grantPeopleMember = "user:ann@example.invalid"
+	grantOrchRow      = "module.installation.google_service_account_iam_member.orchestrator_token_minter[0]"
+	grantOrchMember   = "serviceAccount:" + infra.OrchestratorAccountID + "@" + initProject + ".iam.gserviceaccount.com"
 )
+
+// grantRowChange is one minter row's own removal as a plan carries it: the
+// member the grant names is in the change's before view, which is what the
+// gate's removal class reads (tf.RemovalClass) — and what a bare change() does
+// not write. A planned removal of a member grant that names no member
+// identifies nothing, and the gate refuses it for that (an irreplaceable
+// removal), which is not the world any of these tests is about: terraform
+// shows the attributes the resource has, and the member is one of them.
+func grantRowChange(addr, member string) planChange {
+	return planChange{"address": addr, "type": "google_service_account_iam_member",
+		"change": map[string]any{"actions": []string{"delete"}, "after": nil,
+			"before": map[string]any{
+				"member":             member,
+				"role":               "projects/" + initProject + "/roles/fugaroTokenMinter",
+				"service_account_id": "projects/" + initProject + "/serviceAccounts/" + grantSigner,
+			}}}
+}
 
 // grantIntakePlan is the installation root's plan for one of the module's own
 // services, which is what a rig plants wherever a plan that reports changes is
@@ -104,10 +127,10 @@ func newGrantRig(t *testing.T) *convergeRig {
 		{"stdout": intake},
 		{"stdout": intake},
 		{"stdout": intake},
-		{"stdout": planJSON(t, change(grantOrchRow, "delete"))},
+		{"stdout": planJSON(t, grantRowChange(grantOrchRow, grantOrchMember))},
 	}
 	r.script["plan@firebase"] = map[string]any{"exit": 2}
-	r.script["show@firebase"] = map[string]any{"stdout": planJSON(t, change(grantPeopleRow, "delete"))}
+	r.script["show@firebase"] = map[string]any{"stdout": planJSON(t, grantRowChange(grantPeopleRow, grantPeopleMember))}
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
 		"credentials_service": credentialsServiceOutput(),
 		"intake":              intakeServiceOutput(),
@@ -626,7 +649,7 @@ func TestUpdateMovesTheGrantOnAManagedProject(t *testing.T) {
 	additive := planJSON(t, change("module.installation.google_service_account.scheduler", "create"))
 	r.script["show@installation"] = []map[string]any{
 		{"stdout": additive}, {"stdout": additive}, {"stdout": additive},
-		{"stdout": planJSON(t, change("module.installation.google_service_account.scheduler", "create"), change(grantOrchRow, "delete"))},
+		{"stdout": planJSON(t, change("module.installation.google_service_account.scheduler", "create"), grantRowChange(grantOrchRow, grantOrchMember))},
 	}
 	r.save(t)
 
