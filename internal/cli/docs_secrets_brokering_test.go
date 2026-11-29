@@ -583,18 +583,19 @@ func TestDocsCheck197IsRegistered(t *testing.T) {
 
 // TestDocsCheck194IsRegistered: B3.6 writes Check 194, S3's own reading — a
 // repository's workflow secrets served by the credentials service instead of
-// mounted into its job, and the flip measured by the same script's
-// `--after-flip` — and the register carries both halves of its registration, in
-// the pairing TestDocsCheck190IsRegistered, TestDocsCheck193IsRegistered and
-// TestDocsCheck195IsRegistered pin: a `| 194 |` row in the summary table and a
-// `## Check 194:` section below it. A row without its section is a promise of
-// steps that are not written, and a section without its row is a check nothing
-// points at. The section says five things a reader needs and cannot infer: the
-// check is **NOT RUN** (the owner runs it in B3.7, and again in B3.9 after the
-// flip), no agent runs any step of it, the owner's own steps are in the work's
-// own file rather than in the register, it has two halves — one script, one
-// `--after-flip` — because a section that named only the first would read as a
-// check the flip is not measured by, and the containers the record names are the
+// mounted into its job — and the register carries both halves of its
+// registration, in the pairing TestDocsCheck190IsRegistered,
+// TestDocsCheck193IsRegistered and TestDocsCheck195IsRegistered pin: a `| 194 |`
+// row in the summary table and a `## Check 194:` section below it. A row without
+// its section is a promise of steps that are not written, and a section without
+// its row is a check nothing points at. The section says what a reader needs and
+// cannot infer: the check is **NOT RUN** (the owner runs it in B3.7); no agent
+// runs any step of it; the owner's own steps are in the work's own file rather
+// than in the register; it has ONE mode, because the flip is merged and deployed
+// and a switch mode would describe a state the installation no longer has; every
+// value it needs has a default, so the owner runs it with no arguments; a row it
+// cannot measure is INFO and never FAIL, a FAIL being the installation and never
+// the check being stale; and the containers the record names are the
 // installation's PROJECT ones and never a repository's (D2313), which is the one
 // reading a person setting the allow-list up cannot guess: the plan's "one
 // per-repository and one project workflow secret" predates that decision, and a
@@ -618,7 +619,7 @@ func TestDocsCheck194IsRegistered(t *testing.T) {
 	}
 	flat := strings.ToLower(flattenDoc(section))
 	for _, want := range []string{
-		// The banner, before either run of it: nothing has measured S3 yet.
+		// The banner, before the run of it: nothing has measured S3 yet.
 		"**not run",
 		// The register's own rule for an owner-run check: no agent runs any step
 		// of it, and the text has to say so.
@@ -626,14 +627,21 @@ func TestDocsCheck194IsRegistered(t *testing.T) {
 		// Where the owner's own steps live, so the section does not have to carry
 		// them (and cannot drift from them).
 		"secrets-brokering/check194-steps.md",
-		// The second half: one script, and the mode the flip is read by.
-		"check194.sh --after-flip",
+		// One mode, named as one: a section that still described a switch mode
+		// would send the owner looking for a state the installation no longer has.
+		"there is **one mode**",
+		// Every value defaulted, so the owner's command is one command.
+		"no arguments at all",
+		// A row the check could not measure is the check's own, and a FAIL is the
+		// installation: a section that read the two the other way round would make
+		// a stale check look like a break.
+		"an info is the check",
 		// Which containers the record may name, which is the reading D2313 moved
 		// after this check was planned.
 		"**d2313**",
 	} {
 		if !strings.Contains(flat, want) {
-			t.Errorf("Check 194's section does not say %q: the check is owner-run, not yet run, its steps are the work's own file, its second half is the --after-flip mode, and the containers it reads are the installation's project ones whatever the allow-list entry says — a section that leaves any of them out reads as something an agent did, as a check the flip is not measured by, or as a per-repository container the merged code never writes", want)
+			t.Errorf("Check 194's section does not say %q: the check is owner-run, not yet run, its steps are the work's own file, it has one mode with every value defaulted, an INFO row is the check and never a FAIL, and the containers it reads are the installation's project ones whatever the allow-list entry says — a section that leaves any of them out reads as something an agent did, as a switch mode the installation no longer has, as a command the owner has to assemble, or as a per-repository container the merged code never writes", want)
 		}
 	}
 }
