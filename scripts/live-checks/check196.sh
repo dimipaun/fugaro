@@ -57,7 +57,7 @@
 # build of a repository in the window, a log read that failed, a job or an
 # execution that could not be read — reads INFO and never FAIL, and the run ends
 # as one that could not measure (exit 2). A FAIL stops S4 and returns to the owner
-# as a decision (B4.8 is the gate, B4.10 the flip's).
+# as a decision, which is the gate B4.8 is.
 #
 # Usage:      bash scripts/live-checks/check196.sh
 #             bash scripts/live-checks/check196.sh --dry-run      (prints the plan
