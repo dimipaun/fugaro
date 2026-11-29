@@ -76,7 +76,13 @@ const (
 // waits for it exactly as it waits for the run that is going, and the paused run
 // is a fact of its own under the count's line.
 func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
-	r := newConvergeRig(t, v3Node(nil))
+	// The two-repository fixture I1's other end-to-end tests run on (R22,
+	// acceptance 7): the update this test watches applies while the runs are in
+	// flight for a project whose every repository is read from its default
+	// branch, which is what makes each write the run goes on making one the
+	// update could have moved.
+	a := newAnywhereRig(t, v3Node(nil))
+	r := a.convergeRig
 	// The rig's project is a managed one (newInitRig's own marks, and the
 	// reason TN1's stop — T3 of docs/managed-flag-ergonomics — lets this update
 	// through), and the credentials the gate's own record is written with are
@@ -99,6 +105,11 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 	// the local config the way an installation of the release behind has it.
 	r.appendConfig(t, "image_map:\n  acme/app: app\n")
 	registerInstallation(t, r.initRig)
+	// registerInstallation has just copied the rig's own config over the file
+	// the run reads, so the two facts the anywhere fixture needs are written
+	// again: both repositories on one code host, and the credentials service
+	// every read goes through (the installer's copy carries neither).
+	anywhereProjectConfig(t, a.mint.url)
 	r.seedProjectKey(t, "deploy-token")
 	// The deployed rules are the release behind's document and not a stand-in:
 	// the add-only assertion below is a diff against what a run of that release
