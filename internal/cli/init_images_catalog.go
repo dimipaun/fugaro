@@ -433,7 +433,7 @@ func catalogLeftFor(missed []catalogLeft) *initflow.Left {
 		names = append(names, fmt.Sprintf("%s (%s's checkout): %s", pluginwire.Printable(m.entry.entry.Name), pluginwire.Printable(m.entry.repo.Repo), m.why))
 		cmds = append(cmds, catalogBuildCommand(m.entry.entry.Name))
 	}
-	text := fmt.Sprintf("this run did not rebuild %d catalog image(s): %s. Run each command below in the checkout it names, then %s again", len(missed), strings.Join(names, ", "), selfCommand()+" update")
+	text := fmt.Sprintf("this run did not rebuild %d catalog image(s) that are on a base older than this release's: %s. Run each command below in the checkout it names, then fugaro update again", len(missed), strings.Join(names, ", "))
 	return &initflow.Left{
 		Stage:    initflow.Images,
 		Kind:     initflow.LeftCommand,
