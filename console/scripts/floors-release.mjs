@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See console/LICENSE.md for the terms.
 //
