@@ -325,7 +325,7 @@ func TestRefusalLogNamesTheSecretReadThatFailed(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	sel := &creds.Selector{
-		Store:    &stateReads{Store: s.state},
+		Store:    &stateReads{CascadeState: s.state},
 		Settings: settingsOf(s.policy.shared),
 		Now:      func() time.Time { return s.now },
 	}
