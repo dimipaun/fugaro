@@ -2770,11 +2770,14 @@ func claimsScope(repo string) identitywire.RunScope {
 // nothing but a resolution of it — which is the shape every profile job has
 // once the switch is on.
 //
-// Three cases, and the first is the failure the red step names: the claims name
+// Four cases, and the first is the failure the red step names: the claims name
 // the profile's OTHER repository, so the call is served for it (the fetch
 // reaches bitbucket.org on that repository's path, and the audit line names it)
 // where the pairing the front door made answered the repository the run
-// identity's slug named and refused everything else.
+// identity's slug named and refused everything else. The second is the other
+// half of what the same claims decide (C-RS: purpose decides whether the run
+// may write at all): a review run reaches the same repository as a reader, on a
+// job whose class says nothing about it.
 func TestBitbucketScopeFromClaims(t *testing.T) {
 	t.Run("the claims' repository is the scope", func(t *testing.T) {
 		s, up, token := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
@@ -2797,6 +2800,32 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 		line := s.onlyAuditLine(t)
 		if line["repository"] != sibling || line["caller"] != testSharedSA {
 			t.Errorf("the audit line = %v, want the claims' repository %q called by %q", line, sibling, testSharedSA)
+		}
+		s.noTokenAnywhere(t, token, string(ans))
+	})
+
+	t.Run("a review run's push is refused for its purpose alone", func(t *testing.T) {
+		s, up, token := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
+		sibling := bitbucketSlug(t, proxySiblingRepo)
+		claims := claimsScope(sibling)
+		claims.Purpose = identitywire.PurposeReview
+		withRunScope(t, claims)
+
+		// The push is the very ref a coding run of this repository may move,
+		// and the caller is a SHARED profile job: its class is the coding one
+		// (sharedCodingProfile), so a read-only answer here is the claims' own
+		// and nothing else — a profile job's account speaks for every run on
+		// it, which is why the purpose has to.
+		body := proxyUpdateRequest("refs/heads/" + s.proxyBranch())
+		resp, ans := s.proxySharedCall(t, http.MethodPost,
+			proxyPath(proxySiblingRepo+".git/git-receive-pack"), []byte(body+"PACK"), s.slug)
+		proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonReadOnly)
+		if n := up.count(); n != 0 {
+			t.Fatalf("the upstream saw %d calls, and a review run's push forwards no byte: %+v", n, up.calls())
+		}
+		line := s.onlyAuditLine(t)
+		if line["repository"] != sibling || line["purpose"] != PurposeGit {
+			t.Errorf("the audit line = %v, want the claims' repository %q under the git purpose", line, sibling)
 		}
 		s.noTokenAnywhere(t, token, string(ans))
 	})

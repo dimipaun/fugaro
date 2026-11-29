@@ -38,10 +38,11 @@ package credsvc
 //     the published block. This file owns no rule about what a run may fetch,
 //     push or write — a second spelling of those rules is how they drift, and
 //     the rules are the security-sensitive half of this work. What it hands
-//     the rules is the one fact they cannot read off a run identity: the class
-//     of the job that called (proxyIdentity), which is what makes the
-//     installation's review-only job write nothing here exactly as it writes
-//     nothing through the token set it is minted elsewhere (D1065).
+//     the rules are the two facts a call cannot be decided without: the class
+//     of the job that called and the purpose the run's claim set states
+//     (proxyIdentity), which are what make the installation's review-only job
+//     and every review run write nothing here exactly as they write nothing
+//     through the token set they are minted elsewhere (D1065, RS2b).
 //   - The upstream URL is REBUILT from what the classification decided on
 //     (G13): the host, the workspace and the repository from the canonical
 //     repository the run's claims or its pairing answered, the action from the
@@ -116,6 +117,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitproxy"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -300,14 +302,21 @@ func pairingCovers(repos []string, repo string, table map[string]string) (string
 // Identity, filled from the verified identity's claims and from the class of
 // the job it called from, and from nothing the request carries.
 //
-// The class is the one fact of it a claim cannot carry, and the reason this is
-// a function rather than two struct literals: the review-only job and a
-// review-mode run of a per-repository job are minted the same claims (fpr, no
-// fb), and only the first of the two is read-only (gitproxy's
-// Identity.ReadOnly). Reading the class here, once, is what keeps the two
-// decisions the rules make on it - may this call be made, and may this write's
-// body be sent - from disagreeing about which caller they are answering.
-func proxyIdentity(id Identity) gitproxy.Identity {
+// Whether the caller may write at all has two sources and they are not two
+// answers: the class of the job, which is what a claim cannot carry (the
+// review-only job and a review-mode run of a per-repository job are minted the
+// same claims - fpr, no fb - and only the first of the two is read-only), and
+// the purpose a run's own claim set states, which is what a profile job cannot
+// carry (every profile job's runs claim from one account, so the class of the
+// caller says nothing about the run; C-RS, purpose decides whether the run may
+// write at all). Reading both here, once, is what keeps the two decisions the
+// rules make on them - may this call be made, and may this write's body be
+// sent - from disagreeing about which caller they are answering.
+//
+// claims is the zero scope for a caller whose identity carries none - a build,
+// and a run of the release behind - and it then answers nothing here, exactly
+// as it answers nothing about the repository (bitbucketProxy).
+func proxyIdentity(id Identity, claims identitywire.RunScope) gitproxy.Identity {
 	return gitproxy.Identity{
 		Run:    id.Run,
 		Branch: id.Branch,
@@ -321,8 +330,10 @@ func proxyIdentity(id Identity) gitproxy.Identity {
 		// installation's, and what keeps a build from writing with it is
 		// this line. A build has no branch and no pull request either, so its
 		// push is refused on the ref as well; the read-only answer is the one
-		// that says why without reading a pack.
-		ReadOnly: id.JobClass == ClassReview || buildCall(id),
+		// that says why without reading a pack. A review run's is the claims'
+		// own answer, for the reason the repository is theirs: it runs on an
+		// ordinary profile job, which the class cannot speak for.
+		ReadOnly: id.JobClass == ClassReview || buildCall(id) || claims.Purpose.ReadOnly(),
 	}
 }
 
@@ -717,6 +728,10 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 		return
 	}
 	purpose, credential := gitproxyAct(req.Kind)
+	// The run's own claim set, read once and used twice: for the repository the
+	// call is served for, and for what the rules are told about the caller
+	// (proxyIdentity). A second read of the source could answer differently.
+	var claimed identitywire.RunScope
 	if buildCall(id) {
 		purpose, credential = buildGitproxyAct(req.Kind)
 		// A build's own binding (B1, rule 9), in the one place the run's is
@@ -762,13 +777,15 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 		// resolve is refused and never fallen back to the pairing: the run's
 		// identity names a repository no route of this deployment serves, and
 		// the class is the rules' own for a repository the run does not reach.
-		if claims := runScopeSource.RunScope(id); claims.Validate() == nil {
-			claimed, ok := claimedRepository(sc, claims)
+		claims := runScopeSource.RunScope(id)
+		if claims.Validate() == nil {
+			claimed = claims
+			canonicalRepo, ok := claimedRepository(sc, claims)
 			if !ok {
 				s.refuseProxy(ctx, w, id, purpose, credential, gitproxy.ReasonOtherRepository)
 				return
 			}
-			canonical = claimed
+			canonical = canonicalRepo
 			// The repository this route's own lines name is the run's own, and
 			// the claims have just answered it: a line written under the
 			// pairing's name while the call was served for the claims'
@@ -877,7 +894,7 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// account: what this route forwards reaches the whole workspace, so the
 	// repository a call is served for is fixed before the rules see it and is
 	// never widened by anything the request names.
-	if verdict := gitproxy.Decide(req, proxyIdentity(id), canonical, shared.BitbucketToken); !verdict.Allow {
+	if verdict := gitproxy.Decide(req, proxyIdentity(id, claimed), canonical, shared.BitbucketToken); !verdict.Allow {
 		s.refuseProxyRepository(ctx, w, id, purpose, credential, verdict.Reason, req.Repo, canonical)
 		return
 	}
@@ -987,7 +1004,7 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 				s.refuseUnavailable(ctx, w, id, purpose, credential, "the pull request a write names could not be read")
 				return
 			}
-			if verdict := gitproxy.CheckPRWrite(pr, prBody, proxyIdentity(id), canonical); !verdict.Allow {
+			if verdict := gitproxy.CheckPRWrite(pr, prBody, proxyIdentity(id, claimed), canonical); !verdict.Allow {
 				s.refuseProxy(ctx, w, id, purpose, credential, verdict.Reason)
 				return
 			}
