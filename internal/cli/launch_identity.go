@@ -468,6 +468,13 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 	if err != nil {
 		return identitywire.TicketRequest{}, err
 	}
+	// The purpose follows the branch the launch names (the ask's own fields,
+	// above): this is the one place the two are decided, so a launch cannot ask
+	// for the write set of a branch it does not push.
+	purpose := identitywire.PurposeReview
+	if branch != "" {
+		purpose = identitywire.PurposeCode
+	}
 	window, err := e.launchIdentityWindow(ctx, slug, spec, job)
 	if err != nil {
 		return identitywire.TicketRequest{}, err
@@ -476,6 +483,20 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 		Slug: slug, Run: spec.RunID, Account: account, Launcher: me,
 		Branch: branch, PullRequests: budgetPRs(spec), ContextRepos: spec.ContextRepos,
 		MaxRuntimeSeconds: int(window / time.Second), Attempt: e.issuerAttempt,
+		// RS7: the workflow the run implements, and whether it codes or
+		// reviews. The purpose is decided by the branch this ask names and by
+		// nothing else — a launch that names none pushes nothing, which a
+		// review, an artifact and an evaluate launch alike do — because the
+		// purpose is what the git token's permission set is chosen by (F5, F6):
+		// the service refuses the code purpose to an ask that names no branch
+		// (token.Claims.ValidateAt), so the ask and the claim set it becomes
+		// cannot disagree.
+		//
+		// ProfileJob is left empty, and that is C-RS's own arm for it: no
+		// launch of this release lands on a profile job — one lands on the
+		// per-account job the release behind deploys, whose placement is that
+		// job's own — and a launcher names one once J3 targets it.
+		Workflow: spec.Workflow, Purpose: purpose,
 	}
 	if e.issuerAttempt != "" {
 		// An orchestrator's ask may name no context repository at all (D3136),

@@ -191,10 +191,33 @@ func (s *Session) UID() string { return s.uid }
 // Claims are the run's claims as the custom token carried them (and the
 // ID token was checked to carry): the budget session needs rb to stamp its
 // registry entry and outcome, which the rules compare with the token's.
-func (s *Session) Claims() Claims {
-	extra, _ := s.want["claims"].(map[string]any)
+func (s *Session) Claims() Claims { return claimsOfPayload(s.want) }
+
+// ClaimsOf reads the claims a custom token carries back out of it, and it
+// checks no signature: what it answers is what the token SAYS, which is the
+// payload the signer signed and not a proof that the signer signed it. The
+// caller holds the token from a place only its own issuer could have put it —
+// the launcher's sealed object, the service's answer to this run's claim — and
+// what it is read for is the identity the run is (the runner re-checks it,
+// internal/runner), never a decision about another caller. What the exchange
+// does with the token is different and stays different: it is verified there,
+// against the ID token the provider issues for it (adopt's sameIdentity).
+func ClaimsOf(custom string) (Claims, error) {
+	p, err := parseJWT(custom)
+	if err != nil {
+		return Claims{}, err
+	}
+	return claimsOfPayload(p), nil
+}
+
+// claimsOfPayload maps a token's decoded payload into Claims, and it is one
+// function because two readers need the same mapping: the session's live
+// ID token, and a custom token read back before it is exchanged (ClaimsOf).
+func claimsOfPayload(p map[string]any) Claims {
+	extra, _ := p["claims"].(map[string]any)
 	c := Claims{Slug: claimString(extra, "fs"), Run: claimString(extra, "fr"), FP: claimString(extra, "fp"), RB: claimString(extra, "rb"),
-		Branch: claimString(extra, ClaimBranch)}
+		Branch: claimString(extra, ClaimBranch), Workflow: claimString(extra, ClaimWorkflow),
+		Purpose: claimString(extra, ClaimPurpose), ProfileJob: claimString(extra, ClaimProfileJob)}
 	if fx, ok := claimInt(extra, "fx"); ok {
 		c.FX = time.UnixMilli(fx).UTC()
 	}
