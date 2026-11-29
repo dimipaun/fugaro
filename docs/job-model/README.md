@@ -11,7 +11,7 @@ per-account jobs and review twins retire.
 | --- | --- |
 | [spec.md](spec.md) | The owner's spec, as written |
 | [reconciliation.md](reconciliation.md) | Findings against the code and the answered decisions; wins over the spec |
-| [implementation-plan.md](implementation-plan.md) | Modules `run-scope`, `profile`, `images`, `jobs`; 29 tasks across two releases |
+| [implementation-plan.md](implementation-plan.md) | Modules `run-scope`, `profile`, `images`, `jobs`; 36 tasks across two releases |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, read by `fugaro plan graph` |
 
 Supersedes the scheduling of [docs/repo-image-removal](../repo-image-removal/README.md) (resumed here
