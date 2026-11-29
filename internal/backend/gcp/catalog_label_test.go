@@ -104,9 +104,9 @@ func TestLabelLeavesSaltAlone(t *testing.T) {
 	if env := step(t, b, catalogRecordStepID).Env; !slices.Contains(env, "EPOCH="+strconv.Itoa(s.Epoch)) {
 		t.Fatalf("the record step's env %v does not carry the epoch %d", env, s.Epoch)
 	}
-	sum := sha256.Sum256(append(append([]byte{}, images.CloudBuild...), []byte("\x00"+"1.2.3")...))
-	if got := TemplateSalt("1.2.3"); got != hex.EncodeToString(sum[:]) {
-		t.Fatalf("TemplateSalt = %q, want the embedded template and the release alone", got)
+	sum := sha256.Sum256(images.CloudBuild)
+	if got := TemplateSalt("1.2.3"); got != TemplateSaltV2Prefix+hex.EncodeToString(sum[:]) {
+		t.Fatalf("TemplateSalt = %q, want the embedded template alone", got)
 	}
 }
 
