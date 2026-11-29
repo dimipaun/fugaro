@@ -49,13 +49,13 @@ func newOrchestratorImportCmd() *cobra.Command {
 			"by the same validator and bounded by the same caps as fugaro orchestrator\n" +
 			"patch: it is the one document in this loop written by a model, and everything\n" +
 			"it carries is data, never an instruction.\n\n" +
-			"The dump lands as the person who runs this, because the migration is theirs\n" +
-			"to make, and it lands nothing a session may not land: approving a work\n" +
-			"item, setting the goal and closing a decision that waits on anyone but a\n" +
-			"session are the person's own word, given at a real terminal over the spec\n" +
-			"they read (fugaro orchestrator patch). So no dump approves work and no dump\n" +
-			"closes a decision of the person's — not even one the dump raises and closes\n" +
-			"itself — and every work item the dump declares arrives unapproved.\n\n" +
+			"The dump lands as a session, for the person whose credentials run it, and\n" +
+			"it lands nothing a session may not land: a phase, a run id, a spent\n" +
+			"approval, an attempt count, an intent, an escalation, an external id and an\n" +
+			"adoption mark are the daemon's, and a dump carrying one is refused whole\n" +
+			"(fugaro orchestrator patch). An approval it carries is recorded with that\n" +
+			"person's name, and it binds the digest the dump gives: a dump that approves\n" +
+			"a spec the item no longer has is refused.\n\n" +
 			"--name imports into one of the project's named orchestrators instead of the\n" +
 			"project's own: `--name night` writes `<project>~night`'s plan and state nodes.",
 		Args: cobra.NoArgs,
@@ -144,8 +144,8 @@ type orchestratorPlanItemDoc struct {
 //
 // It lands as a session and never as a person: the party that runs it is the
 // session in the checkout the plan merged in, and nothing it writes approves
-// anything — an approval is the person's own word, given later over the items
-// this prints (D2706).
+// anything — the items are approved later, by one plan_approve op carrying the
+// digests this prints (D2706).
 func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions) error {
 	ctx := cmd.Context()
 	root, err := gitRead(ctx, ".", "rev-parse", "--show-toplevel")
@@ -286,7 +286,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 			len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(name), safetext.Field(id), next.Rev)
 	}
 	if unapproved > 0 {
-		fmt.Fprintf(w, "%d of the plan's %d %s unapproved: approving them is your own word at a real terminal, and --json prints the {id, digest} list an approval takes\n",
+		fmt.Fprintf(w, "%d of the plan's %d %s unapproved: approve them with fugaro orchestrator patch, and --json prints the {id, digest} list an approval takes\n",
 			unapproved, len(ids), plural(len(ids), "task", "tasks"))
 	}
 	return nil
@@ -298,7 +298,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 //
 // It reads the state rather than the ops, so the list is the same one whether
 // the import wrote an item, found it standing, or linked to an item the daemon
-// had already adopted: what a person approves is the item in the node, and that
+// had already adopted: what an approval binds is the item in the node, and that
 // is what the digest is taken from.
 func planImportItems(s orchestrator.State, ids []string) ([]orchestratorPlanItemDoc, int) {
 	items := make([]orchestratorPlanItemDoc, 0, len(ids))
@@ -345,10 +345,8 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	if !ok {
 		return userErr("the database answered without its own clock, and every stamp this import writes comes from it (D1230)")
 	}
-	// The person's own ops are refused before the person's name is looked up,
-	// because nothing about this run may land them: what an approval, the goal
-	// and a decision the session does not own need is the person's word at a
-	// terminal over the spec they read, and a dump is model output.
+	// The daemon's own bookkeeping is refused before anything else is read: a
+	// dump is a session's own record, and the loop's fields are the loop's.
 	//
 	// The question is put to the state model rather than to a list of op names
 	// kept here: the document is folded as a session would fold it, and what a
@@ -358,14 +356,21 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	// yet when the scan runs, so its class reads as nobody's and the resolve
 	// looks like any other — and the fold is the same code the write below
 	// runs, so the two cannot disagree.
-	if _, err := orchestrator.Apply(s, p, orchestrator.Actor{Class: orchestrator.Session, Now: now}); errors.Is(err, orchestrator.ErrActorNotAllowed) {
-		return userErr("nothing was written: a dump is a session's own record and lands nothing a session may not land — approving a work item, setting the goal and closing a decision that waits on anyone but a session are the person's own word at a real terminal over the spec they read (fugaro orchestrator patch): %v", err)
+	actor := orchestrator.Actor{Class: orchestrator.Session, Now: now}
+	if _, err := orchestrator.Apply(s, p, actor); errors.Is(err, orchestrator.ErrActorNotAllowed) {
+		return userErr("nothing was written: a dump is a session's own record and lands nothing a session may not land — a phase, a run id, a spent approval, an attempt count, an intent, an escalation, an external id and an adoption mark are the daemon's (fugaro orchestrator patch): %v", err)
 	}
-	name, err := authenticatedUser(ctx, t.lc)
-	if err != nil {
-		return userErr("the dump lands as the person whose migration it is, and this run could not read who its credentials belong to: %v", err)
+	if approvalOps(p) > 0 {
+		// An approval is recorded with the name of the person whose credentials
+		// carried the dump, and a session acts for that person (D1225 as amended
+		// 2026-11-29).
+		name, err := authenticatedUser(ctx, t.lc)
+		if err != nil {
+			return userErr("an approval is recorded with the name of the person whose credentials sent it, and this run could not read who they belong to: %v", err)
+		}
+		actor.Name = name
 	}
-	next, err := orchestrator.Apply(s, p, orchestrator.Actor{Class: orchestrator.Person, Name: name, Now: now})
+	next, err := orchestrator.Apply(s, p, actor)
 	if err != nil {
 		if errors.Is(err, orchestrator.ErrStaleRev) {
 			return userErr("%v: the dump carries the revision it was built from, and it has to be the node's — read it with %s and write the dump again from the revision it prints", err, orchestratorStateCommand(o.name))
@@ -382,13 +387,13 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
 			Version: orchestratorOutputVersion, Kind: "patch", ID: t.id,
-			Rev: next.Rev, Actor: string(orchestrator.Person), Ops: len(p.Ops),
+			Rev: next.Rev, Actor: string(orchestrator.Session), Ops: len(p.Ops),
 		})
 	}
-	fmt.Fprintf(w, "imported %d %s as a %s: orchestrator %s is at rev %d\n",
-		len(p.Ops), plural(len(p.Ops), "op", "ops"), orchestrator.Person, safetext.Field(t.id), next.Rev)
+	fmt.Fprintf(w, "imported %d %s as a session: orchestrator %s is at rev %d\n",
+		len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(t.id), next.Rev)
 	if n := importedUnapproved(next, p); n > 0 {
-		fmt.Fprintf(w, "%d work %s the dump declares arrived unapproved: approving one is your own word at a real terminal (fugaro orchestrator patch)\n",
+		fmt.Fprintf(w, "%d work %s the dump declares arrived unapproved: approve one with fugaro orchestrator patch, carrying the digest fugaro orchestrator state --json prints\n",
 			n, plural(n, "item", "items"))
 	}
 	return nil

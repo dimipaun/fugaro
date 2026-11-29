@@ -17,7 +17,9 @@
 //
 // A session sends it as readily as a person does: a session acts for the person
 // whose credentials it holds (D1225 as amended 2026-11-29). What keeps an
-// approval honest is the digest it carries, not the class of the actor.
+// approval honest is the digest it carries, not the class of the actor. The
+// daemon and the decision agent still may not: the daemon's cycle never
+// approves what it filed (D1226).
 
 package orchestrator
 
@@ -69,6 +71,9 @@ type PlanApproveItem struct {
 // refuses the patch, so one item that cannot be approved cannot hold up the
 // nineteen that can.
 func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
+	if !mayActForAPerson(a.Class) {
+		return fmt.Errorf("%w: a %s may not approve a plan's items", ErrActorNotAllowed, a.Class)
+	}
 	if a.Name == "" {
 		return fmt.Errorf("%w: an approval names the person who gave it", ErrInvalid)
 	}

@@ -505,6 +505,9 @@ func appendEscalation(w *WorkItem, next Escalation) error {
 // that was read, not whatever the item has become since, so editing the spec
 // revokes it and the next approver sees what changed.
 func applyApprove(s *State, op ApproveOp, a Actor) error {
+	if !mayActForAPerson(a.Class) {
+		return fmt.Errorf("%w: a %s may not approve a work item", ErrActorNotAllowed, a.Class)
+	}
 	if a.Name == "" {
 		return fmt.Errorf("%w: an approval names the person who gave it", ErrInvalid)
 	}
@@ -619,7 +622,7 @@ func applyDecisionResolve(s *State, op ResolveOp, a Actor) error {
 	if d.Resolved() {
 		return fmt.Errorf("%w: the decision %q was closed at %s", ErrInvalid, safetext.OneLine(d.ID), d.ResolvedAt.Format(time.RFC3339))
 	}
-	if a.Class != Person && a.Class != Session && a.Class != d.WaitingOn.Class() {
+	if !mayActForAPerson(a.Class) && a.Class != d.WaitingOn.Class() {
 		return fmt.Errorf("%w: the decision %q waits on a %s and a %s answered", ErrActorNotAllowed, safetext.OneLine(d.ID), d.WaitingOn, a.Class)
 	}
 	answer := cleanText(op.Answer, MaxAnswerRunes)
@@ -657,6 +660,9 @@ func applyFactDelete(s *State, op FactOp) error {
 // applyGoalSet writes the standing aim. Only a person's own word sets it, and
 // a session's patch carries that word (D1225 as amended 2026-11-29).
 func applyGoalSet(s *State, op GoalOp, a Actor) error {
+	if !mayActForAPerson(a.Class) {
+		return fmt.Errorf("%w: a %s may not set the goal", ErrActorNotAllowed, a.Class)
+	}
 	goal := cleanText(op.Goal, MaxGoalRunes)
 	if goal == "" {
 		return fmt.Errorf("%w: a goal carries what the loop is for", ErrInvalid)
@@ -664,6 +670,14 @@ func applyGoalSet(s *State, op GoalOp, a Actor) error {
 	s.Goal = goal
 	return nil
 }
+
+// mayActForAPerson reports whether a class lands the ops a person's own word
+// carries: a person, and a session acting for the person whose credentials it
+// holds (D1225 as amended 2026-11-29). The daemon and the decision agent act
+// with nobody watching, so neither approves work, sets the goal, or closes a
+// question a person has to answer — the daemon's own cycle never approves what
+// it filed (D1226), and the decision agent proposes rather than decides.
+func mayActForAPerson(c Class) bool { return c == Person || c == Session }
 
 // indexOf finds a work item's place in the state.
 func (s State) indexOf(id string) (int, bool) {
