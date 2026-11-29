@@ -1,0 +1,85 @@
+# Reconciliation: a job is a profile and an image
+
+Checked against `origin/main` at `3dcf336fe`, 2026-11-29. **Where this file and [spec.md](spec.md)
+disagree, this file wins.** Decisions D3600–D3609; checks 980–981 are reserved for this folder.
+
+## Modules (D3600)
+
+| Id | Responsibility | Depends on |
+| --- | --- | --- |
+| `run-scope` | The credentials service issues git tokens, review read-only tokens and runs-bucket access against the run's identity; the agent loses the job's own token | — |
+| `profile` | A profile is cpu and memory; the published policy is migrated in place | — |
+| `images` | Images come only from the catalog; per-repository images, builds, registries and check jobs go; the parked repo-image-removal plan resumes here | — |
+| `jobs` | A job is (profile, catalog entry) on one service account; the launcher sets the timeout; old jobs retire | `run-scope`, `profile`, `images` |
+
+## Assumptions
+
+- A1. "Job" means a Cloud Run job of the GCP backend. The Cloud Batch backend (one Batch job per run) is out of scope.
+- A2. The catalog's default entry always exists (`fugaro update` writes one on the pinned base image, D2305), so "the plain base image" is that entry.
+- A3. A workflow's `secrets:` declarations stay: they name what a run may fetch, served by secrets-brokering.
+- A4. `cache:` stays: it is the runtime cache, not an image.
+- A5. The shared job's `env` keeps only what is the same for every run of every repository (no forge App ID).
+
+## What the repository already has
+
+| Spec concept | Already in the repository |
+| --- | --- |
+| A shared job per profile | `ProjectJobName(profile, provider, account)`, `internal/backend/gcp/names.go`; deployed by `ProjectJobs`, `internal/infra/projectjobs.go`; one image for all, `projectJobImage` |
+| A run identity | launcher-does-not-mint: the ticket route `internal/credsvc/identity_ticket.go`, claims checked by `identity_scope.go` |
+| Git tokens from the service | `internal/credsvc/github.go` (installation tokens), Bitbucket through `bitbucketproxy*` |
+| A read-only review token | `internal/credsvc/review.go`: `ReviewServiceAccountID`, `ReviewJobAccountFor`, `ReviewVariantSuffix` |
+| Workflow secrets from the service | secrets-brokering (51/65; its switch is owner-run) |
+| Removing per-repository images | `docs/repo-image-removal/` R0–R10 (R0, R1 shipped; R2–R10 parked by D1900) |
+| Baked through the catalog | D1191: `checkout: baked` takes its image from the catalog |
+| Dropping per-account jobs | model-credentials-routing X6, X7, X9 |
+
+## Findings
+
+- **F1 (Exists).** Shared jobs already exist, keyed by (profile, provider, account): `ProjectJobName`. The spec narrows the key to (profile, catalog entry); the provider and account segments and the `-review` variant (`ReviewVariantSuffix` on the account segment) go. `ProjectJobOfPolicy` (`internal/runner/projectjob.go`) recomputes names from the policy to place a run; it must compute (profile, entry) instead.
+- **F2 (Wrong).** Spec item 5 says the one service account holds "no bucket grant beyond what a run needs before it holds its identity". Today the shared job's grant spans every repository's `runs/`, `cache/` and `locks/` (`ProjectBucketCondition`), a widening SECURITY.md and `docs/bucket-iam/spec.md` (D4, D13) record. Nothing under `internal/` issues a downscoped storage token. Run-scoped bucket access is a new mechanism (D3601).
+- **F3 (Gap).** The agent runs in the job's container and can reach the metadata server; the runner itself reads the job's identity there (`metadataIdentityPath`, `internal/runner/gateway.go`). With one account for every job, the job's own token reaches whatever that account can. D3601 requires the agent to be cut off from it; how is U1.
+- **F4 (Exists, changes).** The ticket route admits a run's account through `ticketAccountAdmitted`: a per-repository job account, a `SharedAccounts` row naming the repository, or a `ReviewAccounts` row. With one job account, admission moves wholly to the ticket's claims (repository, forge, Claude account, purpose) checked by `identity_scope.go`; the job account proves only "a Fugaro job called".
+- **F5 (Exists, changes).** `github.go` resolves the repository a token is minted for from the calling job account (`Scope.Repos`). Under the spec the repository and forge come from the run's claims; the token's permissions are `RunTokenPermissions()` for a coding run and the review set for a review run.
+- **F6 (Exists, changes).** The review token is bound to the review job's account (`ReviewJobAccountFor`). It becomes bound to a run whose claims say `review` (spec item 7).
+- **F7 (Gap).** The launcher sets a shared job's per-execution timeout from the profile's `timeout_class` (`launchProjectJobFor`, `internal/cli/project_job.go`; the override in `internal/backend/gcp/run.go`). It moves to the workflow's `timeouts.total` plus `backend.TaskTimeoutSlack`. The job is deployed with Cloud Run's maximum so the override is the only limit.
+- **F8 (Rule).** Removing profile keys from the published policy removes fields a separately released reader consumes: `validTimeoutClass` refuses a profile with no `timeout_class`, so a teammate's older CLI would refuse the new policy. CLAUDE.md: removing a field bumps the format's version. Resolution: the release that switches jobs still writes the retired keys (ignored by new readers); the next release removes them and bumps the policy version, in step with D3602.
+- **F9 (Gap).** `fugaro.yaml` is strict-decoded; `image:`, `dockerfile:`, `checkout: shared` and `resources:` become keys refused with the migration (the `Base` precedent, `internal/config/config.go`). `fugaro update` offers the removal as a diff (D3606, D3609).
+- **F10 (Gap).** A catalog `dockerfile` entry builds from one repository (`Source.Repo`, `internal/config/catalog.go`). One image baking several repositories needs a source naming several, and a baked run must find its repository's checkout in the image (D3607).
+- **F11 (Exists).** model-credentials-routing X6, X7 and X9 rename and retire jobs when the account axis goes. This plan takes over their shared-job and per-repository-job halves. X9's Batch half (`internal/backend/batch/names.go`) stays there (A1).
+- **F12 (Rule).** "`fugaro update` is safe while runs are in flight": deleting a job deletes its executions. D3602 retires old jobs one release after the switch.
+- **F13 (Gap).** The catalog's default entry is the image of every workflow that names none (`projectJobImage`). The spec's `fugaro-p-<profile>` for the base image becomes `fugaro-p-<profile>-<default entry>`: every job name carries an entry.
+- **F14 (Gap).** Per-repository machinery the spec lists as going, verified: `JobName`, `ServiceAccountID`, `BuildServiceAccountID`, `RegistryRepoID`, `CheckJobName` (`internal/backend/gcp/names.go`), the repository root `deploy/terraform/gcp/modules/repo/`, and `BucketCondition`'s per-slug grant.
+- **F15 (Gap).** The ticket must reach the runner but never the agent; the agent's environment is an allow-list (`baseEnv`, `internal/agent/env.go`), and whether the agent can read the runner's process environment is U2.
+
+## Decisions
+
+| # | Question | Answer (2026-11-29) |
+| --- | --- | --- |
+| D3600 | Split into modules? | Four modules: `run-scope`, `profile`, `images`, then `jobs`. As recommended. |
+| D3601 | How is a run kept to its repository's bucket prefix under one account? | The credentials service issues a per-run storage token cut down to the run's repository prefix, and the agent cannot obtain the job's own token. As recommended. |
+| D3602 | When are old jobs retired? | One release after the switch: the switch deploys the new jobs and moves launches; the next `fugaro update` retires per-repository jobs, per-account jobs and review twins. As recommended. |
+| D3603 | What happens to `checkout: baked`? | Kept, through the catalog; **catalog entries are never per-repository** — one entry may bake every repository of the project. Not the recommendation (which was to drop baked). |
+| D3604 | Order against the credential plans? | Ship after launcher-does-not-mint, secrets-brokering's switch and model-credentials-routing release 2 are released; until then `update` skips the job switch for that installation and names the missing piece. As recommended. |
+| D3605 | repo-image-removal? | Un-parked and resumed here as the `images` module, adjusted to jobs per catalog entry; its answered D1190–D1208 carry over. As recommended. |
+| D3606 | Migrating `image:` and `checkout: shared`? | Into catalog entries built with the repository as context; `shared` becomes `baked` on that entry; offered as a `fugaro.yaml` diff, asking nothing. As recommended. |
+| D3607 | One image holding several repositories? | In this plan: a `dockerfile` entry may name several repositories; its build gets each checkout; a baked run of any of them uses it. As recommended. |
+| D3608 | Name of a migrated entry? | By content: identical sources fold into one entry, named after the Dockerfile path or the workflow; never after the repository. As recommended. |
+| D3609 | A workflow's own `resources:`? | Dropped; the workflow runs on the project's default profile unless it names one. Not the recommendation (which was to map to a profile by size). |
+
+Earlier rulings of the same day (in [spec.md](spec.md)): a profile is cpu and memory; a job is
+(profile, catalog entry); one service account with no secret grant (owner-approved); a review is a
+run; the timeout is the run's; the job naming of X6/X7/X9 moves here.
+
+## Open tensions
+
+- **T1. D3609 against "update is the whole upgrade".** A repository whose `resources:` sized a larger machine runs on the default profile after the update and may run out of memory. The update's diff names the dropped values and the profile it now runs on, so the owner can pick one; nothing is asked. Listed for the owner to confirm.
+
+## Open items
+
+- **O1.** The live checks: Check 980 (an installation at the previous release converges, runs in flight finish, on installation `fugaro`) and Check 981 (a run cannot read another repository's prefix or mint a token for another repository, and the agent cannot reach the job's token). Owner-run.
+
+## UNVERIFIED
+
+- **U1.** How the agent is cut off from the metadata server inside a Cloud Run container (gen2): a separate user with a network rule, a loopback proxy the runner owns, or an execution environment option. Settled by a spike task (RS0) run against the sandbox installation by the owner.
+- **U2.** Whether the agent process can read the runner's environment (`/proc/<pid>/environ`) and so the ticket. Settled by RS0.
+- **U3.** Whether GCS downscoped tokens (Credential Access Boundary, `golang.org/x/oauth2/google/downscope`, already a dependency through `golang.org/x/oauth2`) express the `runs/<slug>/`, `cache/<slug>/` and `locks/<slug>/` prefixes the runner uses, including listing. Settled by RS0.
