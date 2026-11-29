@@ -379,6 +379,33 @@ func (s *Server) reviewAccount(email string) (ReviewJobAccount, bool) {
 	return ra, ok
 }
 
+// reviewAccountName is the account one review row's name stands for in the
+// published policy: the account axis spells a profile's no-account job
+// config.DefaultClaudeAccount (config.ReviewVariantAccount), and that name is
+// the project's default account — the policy's own default_claude_account where
+// it names one other than itself, and the unsuffixed account where it names
+// none. Every other value is its own name, so a review job of a named account
+// resolves to the account the policy's accounts block is already keyed by.
+//
+// It is the ONE mapping and never a second admission: what the resolved name is
+// asked about is the same intersection every other caller is judged by (the
+// repository's own node, the account's allow_repos and the project's
+// allow-list, admittedAccounts), so the axis spelling reaches exactly the
+// account default_claude_account names and no account beside it. The axis's two
+// values that name no account at all — the project's own Anthropic key and the
+// provider key — are not the default account and are returned as they are.
+func reviewAccountName(shared *projectpolicy.Policy, account string) string {
+	if shared == nil || account != config.DefaultClaudeAccount {
+		return account
+	}
+	// A policy that names no default, or names the unsuffixed account itself,
+	// says what the axis already says: the account is this one.
+	if def := shared.DefaultClaudeAccount; def != "" && def != config.DefaultClaudeAccount {
+		return def
+	}
+	return account
+}
+
 // sharedAccount is the shared class's row of the calling account, looked up by
 // the FOLDED account for the reason reviewAccount gives: the table is keyed by
 // the folded email and the account Verify answers with is the verifier's own

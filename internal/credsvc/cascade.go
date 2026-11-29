@@ -129,7 +129,14 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 			}
 			return claude, creds.StrategyFailover, "", nil, nil
 		}
-		out, skipped := reviewCandidates(reviewOfferings(b), ra.Account)
+		// The credential offered is the one the PAIRING admitted the caller by,
+		// under the name the published policy gives that account
+		// (reviewAccountName): a row of the axis's default account is served the
+		// credential default_claude_account names, and a row of a named account
+		// its own. Reading the row's own spelling alone would offer a credential
+		// the pairing never admitted and leave the call with nothing to be
+		// served by.
+		out, skipped := reviewCandidates(reviewOfferings(b), reviewAccountName(shared, ra.Account))
 		return out, creds.StrategyFailover, "", skipped, nil
 	}
 	// The project's crafts narrow the pool one step further (poolOffering, MC6),
@@ -843,6 +850,22 @@ func (s *Server) admittedAccounts(ctx context.Context, id Identity, canonical st
 		}
 		if projectpolicy.AdmitRepo(acct.AllowRepos, canonical) {
 			out[name] = true
+		}
+	}
+	if id.JobClass == ClassReview {
+		// A profile's no-account review job is spelled config.DefaultClaudeAccount
+		// on the account axis, and the policy's default_claude_account names the
+		// account that job is served as. The pairing looks the caller up under
+		// the row's own spelling (pairReview), so the account this intersection
+		// admits under the policy's name is admitted under that one too — one
+		// account under its two names, and never a second: the entry is added
+		// only where the resolved name is admitted by all three legs, so a
+		// repository the default account is not admitted to admits no review
+		// caller either.
+		if ra, ok := s.reviewAccount(id.JobAccount); ok {
+			if name := reviewAccountName(shared, ra.Account); name != ra.Account && out[name] {
+				out[ra.Account] = true
+			}
 		}
 	}
 	if id.JobClass != ClassShared {
