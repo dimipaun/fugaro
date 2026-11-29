@@ -405,7 +405,20 @@ var grantRules = map[string]map[string]who{
 		// condition, so a plan that moved the role to another bucket, or this
 		// bucket's role to another member, is refused —
 		// TestMCPAccountIsItsOwnPrincipalKind's subject.
-		"roles/storage.objectAdmin": toPeople | toMCP,
+		//
+		// ... and toCredentials is D3613's grant (RS3): the credentials
+		// account's object access on the runs bucket, which is what the storage
+		// token route cuts a run's token down from. Like the front door's, the
+		// bit opens this cell for one grant only, and credentialsRunsBucketGrant
+		// closes it again to this run's buckets under the four-prefix condition
+		// the module sets — the account is the ONE identity that holds the
+		// bucket on purpose (the per-run narrowing is the boundary token's, so
+		// the condition names the four run roots and no repository), and it is
+		// the condition that keeps the account off the bucket's root, where the
+		// managed marker lives (SECURITY.md:56). So a plan that moved the role
+		// to another bucket the configuration does not name, or put any other
+		// condition on it, is refused.
+		"roles/storage.objectAdmin": toPeople | toMCP | toCredentials,
 		// objectUser is people only under the launchers' condition
 		// (bucketCondition). objectViewer's toCoordinator is the aggregation
 		// job's reader on the runs bucket (coordinator plan P5): the account is
@@ -1820,6 +1833,77 @@ func (c Cover) mcpauthStoreGrant(rc ResourceChange) string {
 	return ""
 }
 
+// credentialsRunsBucketGrant says why a BUCKET grant to the credentials
+// service's own account is not D3613's, "" when it is: objectAdmin on one of
+// this run's runs buckets, under the four-prefix condition the module sets,
+// which is the single binding modules/installation/credentials.tf makes
+// (credentials_runs).
+//
+// The account is the one identity that holds the runs bucket (RS3, D3601,
+// D3613), because the Credential Access Boundary token a run is answered is a
+// SUBSET of it: an account that could not reach the bucket would mint a token
+// that reaches nothing. The condition is what keeps that account off anything
+// that is not a run's own data — the bucket's root, where fugaro/managed.json
+// and the delete list live (SECURITY.md:56) — and it names the four roots and
+// NO repository, because the account serves every repository and the
+// per-repository cut is the boundary token's own (internal/credsvc's
+// storageBoundaryRule, TestStorageTokenBoundary). So a condition that named
+// anything else — a repository, a narrower prefix, fewer than four roots —
+// would cut every boundary token below what the route promises.
+//
+// What this check is for is the three ways the grant could move: to a role
+// other than objectAdmin, to a bucket the configuration does not name, or
+// under any other condition.
+//
+// The member is read before this runs: the caller checks it with
+// isCredentialsMember, so what is left to check is the role, the bucket and the
+// condition.
+func (c Cover) credentialsRunsBucketGrant(rc ResourceChange) string {
+	ch := rc.Change
+	if role := str(ch.After["role"]); role != "roles/storage.objectAdmin" {
+		return "grants the credentials service's account " + role + " on a bucket, and D3613 gives it roles/storage.objectAdmin on the runs bucket alone"
+	}
+	b := str(ch.After["bucket"])
+	if !slices.Contains(c.Buckets, b) {
+		return "grants the credentials service's account a role on bucket " + b + ", which is not one of this run's runs buckets"
+	}
+	conds, why := grantConditions(ch, "a bucket grant")
+	if why != "" {
+		return why
+	}
+	if len(conds) != 1 {
+		return "grants the credentials service's account its runs bucket role under " + strconv.Itoa(len(conds)) + " conditions, and the module sets one: the four run roots, so the account reaches nothing else of the bucket"
+	}
+	if got, want := str(conds[0]["expression"]), CredentialsRunsCondition(b); got != want {
+		return "grants the credentials service's account its runs bucket role under the condition\n" + got + "\nwant the four run roots and no repository, the boundary token's own cut being elsewhere:\n" + want
+	}
+	return ""
+}
+
+// CredentialsRunsCondition is the one expression the credentials service's
+// account is bound under on the runs bucket (credentials.tf's local
+// credentials_runs_condition, D3613): the bucket's four run roots and no
+// repository. It is here rather than built twice — in the module and in this
+// check — for the reason every other condition of the modules has its builder
+// beside its check: a test that spells the expression a second time stops
+// testing the module and starts testing itself.
+//
+// The four are the run's own data (runs/, locks/, tokens/) and the cache root
+// the run-scope contract moves to (cache2/, D3601) — the same four
+// internal/credsvc's storagePrefixRoots names, and the prefixes the storage
+// answer promises. cache/ is deliberately absent: it is the old cache root
+// every job's own grants already cover.
+func CredentialsRunsCondition(bucket string) string {
+	out := ""
+	for _, prefix := range []string{"runs", "locks", "tokens", "cache2"} {
+		if out != "" {
+			out += " || "
+		}
+		out += `resource.name.startsWith("projects/_/buckets/` + bucket + `/objects/` + prefix + `/")`
+	}
+	return out
+}
+
 // mcpauthStateReadGrant says why a PROJECT grant to the front door's own
 // account is not O16b's read of the orchestrator's node, "" when it is: the
 // account's second role, on the project the role was declared in, under no
@@ -2128,6 +2212,15 @@ var credentialsServiceEnv = []string{
 	"FUGARO_PROJECT", "FUGARO_GCP_PROJECT", "FUGARO_REGION",
 	"FUGARO_RTDB_URL", "FUGARO_FIREBASE_PROJECT",
 	"FUGARO_CREDENTIALS_SERVICE_URL", "FUGARO_JOB_ACCOUNTS",
+	// ... and the runs bucket the storage token route downscopes over (RS3,
+	// D3601, F18): a bucket NAME and not a credential, always rendered — the
+	// bucket is the installation's own, so there is no state in which this
+	// service runs beside no bucket — and read by `credentials serve` as an
+	// optional value, so an installation whose module does not carry it starts
+	// with a storage route that refuses rather than one that mints over
+	// nothing. It is the same name the intake's own container carries
+	// (intakeServiceEnv), for the same bucket.
+	"FUGARO_RUNS_BUCKET",
 	"FUGARO_VERIFIER_ACCOUNTS", "FUGARO_PERSON_ACCOUNTS",
 	"FUGARO_COORDINATOR_ACCOUNT", "FUGARO_REVIEW_JOB_ACCOUNTS",
 	"FUGARO_LAUNCHER_ACCOUNTS", "FUGARO_SHARED_JOB_ACCOUNTS",
@@ -2835,15 +2928,19 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 	}
 	if why == "" && t == "google_storage_bucket_iam_member" {
 		// The member says WHICH bucket check this is: the intake's own read is
-		// one object under its own condition (intakeAdminListGrant), and
-		// bucketCondition is what judges every other grant — a launcher's, a
-		// job's, an account's — under the bucket conditions the modules write.
-		// The two are alternatives and not two checks in a row: bucketCondition
-		// refuses every conditioned objectViewer that is not a repository's or
-		// a job's, so an intake grant reaching it would be refused for being
-		// the very thing this check accepts.
+		// one object under its own condition (intakeAdminListGrant), the
+		// credentials service's account holds D3613's four-run-roots grant
+		// (credentialsRunsBucketGrant), and bucketCondition is what judges
+		// every other grant — a launcher's, a job's, an account's — under the
+		// bucket conditions the modules write. They are alternatives and not
+		// checks in a row: bucketCondition refuses EVERY conditioned grant of
+		// objectAdmin or objectViewer ("under a condition, which the modules
+		// never do"), so either of the two conditioned grants reaching it
+		// would be refused for being the very thing its own check accepts.
 		if c.isIntakeMember(str(rc.Change.After["member"])) {
 			why = c.intakeAdminListGrant(rc)
+		} else if c.isCredentialsMember(str(rc.Change.After["member"])) {
+			why = c.credentialsRunsBucketGrant(rc)
 		} else {
 			why = c.bucketCondition(rc, createdSAIDs, heldSAIDs)
 		}

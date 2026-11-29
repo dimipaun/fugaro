@@ -48,6 +48,12 @@ func withCondFor(after map[string]any, typ, role string, person bool) {
 		// list's single object, under DS2.0's condition — the object, byte for
 		// byte, from the builder the check reads (intakeAdminListGrant).
 		after["condition"] = []any{map[string]any{"title": gcp.IntakeAdminListConditionTitle, "expression": IntakeAdminListCondition("fugaro-runs-proj-1"), "description": nil}}
+	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectAdmin" && strings.HasPrefix(str(after["member"]), "serviceAccount:"+CredentialsAccountID+"@"):
+		// The credentials service's account and D3613's grant (RS3): the four
+		// run roots of this run's bucket, no repository, from the builder the
+		// check reads (credentialsRunsBucketGrant). The condition is what keeps
+		// an account holding every model credential off the bucket's root.
+		after["condition"] = []any{map[string]any{"title": "fugaro-credentials-run-roots", "expression": CredentialsRunsCondition("fugaro-runs-proj-1"), "description": nil}}
 	case typ == "google_project_iam_member" && role == dynamicSecretsRole(SecretListerRole):
 		// ... and the lister, which must carry NO condition: Check 510 refused
 		// secretmanager.secrets.list under the fence, which is why the
@@ -744,7 +750,7 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 	if slices.Contains(FugaroAccounts, CredentialsAccountID) {
 		t.Errorf("the credentials service's account is one of FugaroAccounts, so every toAccounts row accepts it: one confirmation then covers a grant of the history account's datastore.user, a job runner's or a launcher's role to the identity that holds every model credential (ledger #903)")
 	}
-	// The three rows it may hold, and nothing else. A row that gains
+	// The four rows it may hold, and nothing else. A row that gains
 	// toCredentials is a role this account may be granted, so it is a decision
 	// this test makes deliberate.
 	allowed := map[string]map[string]bool{
@@ -755,6 +761,18 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 		// (F7). It is the role of the cell; the ACCOUNT it is on is
 		// issuerMinterGrant's, and TestIssuerMinterGrantIsCovered reads it.
 		"google_service_account_iam_member": {customKey + "fugaroTokenMinter": true},
+		// The runs bucket's object access (RS3, D3613, F18): the one grant
+		// the storage token route downscopes FROM. The service reads its OWN
+		// account's token and mints a boundary token over the run's
+		// repository's four roots, so the account must be able to reach the
+		// bucket at all. Unlike every other row above, the reach this hands
+		// the account IS wide — objectAdmin over the whole bucket — and the
+		// narrowing is elsewhere: it is the condition on the token the
+		// service mints per call (internal/credsvc's storageBoundaryRule,
+		// pinned by TestStorageTokenBoundary). The account therefore holds
+		// the reach a run is refused, and the boundary is what keeps a run
+		// off another repository's objects.
+		"google_storage_bucket_iam_member": {"roles/storage.objectAdmin": true},
 		"google_project_iam_member": {
 			customKey + CredentialsDatabaseRole: true,
 			// The dynamic-delivery pair (D1931, DS2.2): the prefix accessor,
@@ -776,7 +794,7 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 	for typ, row := range grantRules {
 		for key, w := range row {
 			if (w&toCredentials != 0) != allowed[typ][key] {
-				t.Errorf("%s %s: toCredentials is %v, want %v — the service's account holds the bundle's accessor, its two custom roles, the dynamic class's reader half and the issuer's own minter row, and no other role of the installation", typ, key, w&toCredentials != 0, allowed[typ][key])
+				t.Errorf("%s %s: toCredentials is %v, want %v — the service's account holds the bundle's accessor, its two custom roles, the dynamic class's reader half, the issuer's own minter row and the runs bucket's object access, and no other role of the installation", typ, key, w&toCredentials != 0, allowed[typ][key])
 			}
 		}
 	}

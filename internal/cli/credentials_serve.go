@@ -703,6 +703,17 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	if err != nil {
 		return credsvc.Config{}, userErr("%v", err)
 	}
+	// The runs bucket the storage token route downscopes over (RS3, D3601): the
+	// name credentials.tf sets on this container, which is the one the
+	// installation's own Terraform gave the bucket. It is read as an OPTIONAL
+	// value, by the class-specific names' own rule and for the same reason: an
+	// installation whose module does not render the entry yet must start the
+	// service it always did rather than refuse to bind a port, and the storage
+	// route refuses every caller with a service fault instead of minting a
+	// boundary over no resource at all (credsvc's storageToken). An empty value
+	// is that state and not a wrong one, which is the difference between this
+	// name and the seven the process refuses to start without.
+	runsBucket := strings.TrimSpace(getenv(envRunsBucket))
 	// The resident daemon's own class (E16, D2049; F19, O2), read by the build
 	// class's rule and for the same reason: the entry arrives with the daemon
 	// account the installation module creates, so a service deployed by a
@@ -1005,6 +1016,14 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// read reaches the host as the service's own identity and the App ID a
 		// call carries.
 		RepoFiles: credsvc.NewRepoFiles(loader, nil),
+		// The runs bucket the storage token route cuts its boundary down from
+		// (RS3, D3601, F18): read out of this container's own environment above,
+		// and empty on a deployment whose module does not carry it — the route
+		// then refuses rather than minting over no resource. The token it mints
+		// FROM is not a value of this configuration at all: it is the service's
+		// own account's, read from the metadata server on each call
+		// (Server.storageRoot), and it never leaves the process.
+		RunsBucket: runsBucket,
 		// Every audited act goes to the process's log, which is the stream
 		// Cloud Logging reads; the one auditor that redacts is built inside
 		// NewServer (NewProbeAuditor arms it with this service's loader).

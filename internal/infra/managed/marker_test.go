@@ -2328,6 +2328,19 @@ var runAccountGrants = setOf(
 	// that this scan reads the grant as one on another bucket rather than as
 	// one it cannot identify.
 	`google_storage_bucket_iam_member | "roles/storage.objectAdmin" | bucket=google_storage_bucket.mcpauth_store[0].name | google_service_account.mcp_server[0].member | for_each= | perms=`,
+	// Reviewed for RS3 (D3601, D3613): the credentials service's own account,
+	// objectAdmin on the runs bucket — the reach the storage token route cuts
+	// a run's token down from, because a Credential Access Boundary token is a
+	// subset of its subject's and an account that could not reach the bucket
+	// would mint a token that reaches nothing. It is a write role, so what
+	// keeps it off fugaro/managed.json and the delete list is the CONDITION,
+	// which the module sets and this scan reads: the bucket's four run roots
+	// (runs/, locks/, tokens/, cache2/) and no repository, the per-repository
+	// cut being the boundary token's own (internal/credsvc's
+	// storageBoundaryRule, pinned by TestStorageTokenBoundary). The account is
+	// the one identity the installation hands the bucket, and it is not a run
+	// account: no job, build or launcher holds this row.
+	`google_storage_bucket_iam_member | "roles/storage.objectAdmin" | bucket=google_storage_bucket.runs.name | google_service_account.credentials[0].member | for_each= | perms=`,
 	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=var.runs_bucket | google_service_account.job.member | for_each= | perms=`,
 	// The same account's read-only grant on the budget token objects, in the
 	// workflow module (tokens/<slug>/, one repository) and in the project
@@ -4122,6 +4135,21 @@ var narrowingConditions = map[string]bool{
 	// — one prefix, never the bucket's root — is asserted above, on the builder
 	// itself, and the module's own plan is read by the installation root's test.
 	"var.reports.write_condition.expression": true,
+	// The credentials service's own account's grant on the runs bucket (RS3,
+	// D3613, F18), the one write grant in the tree whose condition lives in
+	// the MODULE rather than in a tfvars variable: the bucket it names is the
+	// module's own var.runs_bucket, and the condition is a constant of the
+	// module (the four run roots, no repository) rather than a value the
+	// deploy computes, so there is no variable to hand in and no tfvars key
+	// for an installation's on-disk vars to be missing. The bytes are a plain
+	// literal in modules/installation/credentials.tf (the local
+	// credentials_runs_condition), pinned by deploy/terraform's
+	// TestCredentialsServiceRunsGrantIsTheFourRoots and by
+	// internal/infra/tf's credentialsRunsBucketGrant, which reads the same
+	// four prefixes back off the plan. What it narrows to is what the scan
+	// needs: the four run roots, never the bucket's root, where the creation
+	// fact lives.
+	"local.credentials_runs_condition": true,
 	// The licence renewal job's write grant (plan K4.2): the module is handed
 	// gcp.LicenceWriteCondition, the ONE object the job renews and not a prefix
 	// at all. That the bytes this names are the narrow ones is asserted above,

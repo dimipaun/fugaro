@@ -34,9 +34,10 @@
 
 locals {
   # The whole file is gated on the one variable: null creates nothing, and a
-  # single boolean keeps the eleven resources of this file in step (the account,
+  # single boolean keeps the twelve resources of this file in step (the account,
   # the bundle container, the accessor grant on it, the dynamic class's
-  # conditioned accessor and its lister binding — D1931 — the database role and
+  # conditioned accessor and its lister binding — D1931 — the runs bucket's
+  # object access for the storage token route (D3613), the database role and
   # its two bindings, this service's account's and the mobile service's own, the
   # Vertex role and its binding under local.credentials_vertex_on, and the
   # service — TestCredentialsServiceResourcesAreCounted is what holds this
@@ -47,6 +48,27 @@ locals {
   # var.credentials_service leaves the mobile service's row below uncreated
   # too, and its own switch narrows it further.
   credentials_service_on = var.credentials_service != null
+
+  # What the service's account is held to in the runs bucket (RS3, D3613,
+  # F18): the bucket's four run roots and NO repository, which is the same set
+  # internal/credsvc's storagePrefixRoots spells. It is the condition of the
+  # one bucket grant below, and it is what keeps the account that holds every
+  # model credential off the bucket's root, where fugaro/managed.json and the
+  # delete list live — an unconditioned objectAdmin would be the whole bucket.
+  # It names no repository on purpose: the account serves every repository of
+  # the installation, and the per-repository cut is the Credential Access
+  # Boundary token the storage token route mints per call, whose own condition
+  # adds the run's slug and the trailing slash that refuses a sibling
+  # (internal/credsvc/storagetoken.go, TestStorageTokenBoundary).
+  #
+  # The four roots are the ones a run's own data lives under, plus the two
+  # roots no old job holds any grant on: runs/ and locks/ (a run's records and
+  # its locks), tokens/ (the budget tokens) and cache2/ (the cache root the
+  # run-scope contract moves the cache to, D3601). cache/ is deliberately NOT
+  # here: it is the old cache root every job's own grants already cover, so a
+  # run needs no downscoped token for it, and the storage answer's promise is
+  # exactly these four prefixes (credsvc.StorageTokenResponse.Prefixes).
+  credentials_runs_condition = "resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/locks/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/cache2/\")"
 
   # The release the image pin names, or "" when the reference carries no
   # released version. The digest says nothing about which process is inside it,
@@ -389,6 +411,38 @@ resource "google_project_iam_member" "credentials_lister" {
   depends_on = [google_project_iam_custom_role.secret_lister]
 }
 
+# The service's reach in the RUNS BUCKET (D3613): the object access the storage
+# token route cuts a run's token down from. This grant is why the exchange can
+# happen at all: a Credential Access Boundary token is a SUBSET of its
+# subject's permissions, so an account with no object access on the bucket
+# would mint a token that reaches nothing.
+#
+# The condition is the bucket's four run roots and NO repository slug — the
+# same four internal/credsvc's storagePrefixRoots spells — because the account
+# serves every repository of the installation and the per-repository cut is
+# made somewhere else: on the boundary token the service mints per call, where
+# each rule's condition names one repository's four prefixes and the trailing
+# slash after its slug (internal/credsvc/storagetoken.go,
+# TestStorageTokenBoundary). So this row hands the account exactly the reach a
+# run's token is cut down from and keeps it off the bucket's root, where
+# fugaro/managed.json lives (SECURITY.md:56).
+#
+# One grant, and it does not scale with the number of repositories or runs
+# (Global Constraint 12's shape): the service is the one identity that holds
+# the bucket, and what a run is answered is a token over one repository and
+# nothing else.
+resource "google_storage_bucket_iam_member" "credentials_runs" {
+  count = local.credentials_service_on ? 1 : 0
+
+  bucket = google_storage_bucket.runs.name
+  role   = "roles/storage.objectAdmin"
+  member = google_service_account.credentials[0].member
+  condition {
+    title      = "fugaro-credentials-run-roots"
+    expression = local.credentials_runs_condition
+  }
+}
+
 # The service's reach in Vertex AI, which is the third thing this file grants
 # and the first one a MODEL call needs (CS11, docs/model-credentials-routing):
 # where a project's routing table names Vertex anywhere, the service is what
@@ -667,6 +721,17 @@ resource "google_cloud_run_v2_service" "credentials" {
       env {
         name  = "FUGARO_JOB_ACCOUNTS"
         value = jsonencode(var.credentials_service.job_accounts)
+      }
+      # The runs bucket the storage token route downscopes over (RS3, D3601,
+      # F18): the service cuts a run's token down to that repository's four
+      # prefixes of THIS bucket, out of the object access the grant above gives
+      # it. It is the bucket's own name and never a credential, and it is
+      # always set: the bucket is the installation's and its name is a variable
+      # of this module, so there is no state in which this service runs beside
+      # no bucket.
+      env {
+        name  = "FUGARO_RUNS_BUCKET"
+        value = google_storage_bucket.runs.name
       }
       # The review class's admitted set (C3.9a): the installation's
       # review-only job variants, as the same kind of document — the
