@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -361,5 +362,29 @@ func TestLiveSetListsWithinRunLifetime(t *testing.T) {
 	}
 	if lists != 1 {
 		t.Errorf("%d executions listings, want 1: the listing is bounded by the run lifetime and stops at the first execution older than it, never paging a month of terminal ones", lists)
+	}
+}
+
+// TestLiveSetBoundsWhenTheTimeoutReadFails: a jobs.list that fails is not a
+// reason to fail the listing, nor to go without a word about it. The bound
+// falls back to the run cap (backend.ActiveSince) and the listing says so in
+// one line, so an installation whose jobs are unreadable still answers which
+// runs are going.
+//
+// Mutation caught: failing the whole listing for a read the bound does not
+// need, or falling back silently. That the fallback is still a bound, and not
+// an unbounded list, is what TestLiveSetListsWithinRunLifetime and the
+// backend's own TestActiveSinceFallsBackToMaxRunTime pin.
+func TestLiveSetBoundsWhenTheTimeoutReadFails(t *testing.T) {
+	f := newCloudFixture(t)
+	w := seedLiveWindow(t, f)
+	f.run.FailListWith = http.StatusForbidden
+
+	got, errOut := lsJSON(t, "--state", "running")
+	if len(got.Runs) != 1 || got.Runs[0].RunID != w.running {
+		t.Fatalf("--state running = %v, want the run going %s despite the failed timeout read", runIDs(got.Runs), w.running)
+	}
+	if !strings.Contains(errOut, "longest task timeout") {
+		t.Errorf("stderr = %q, want one line saying the longest task timeout could not be read", errOut)
 	}
 }
