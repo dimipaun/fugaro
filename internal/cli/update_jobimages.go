@@ -118,32 +118,22 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 
 // jobRepos is the repositories this step moves jobs for.
 //
-// Outside a coding agent's session they are the project's enrolled list, read
-// through the installation's credentials service's read mint: the same reader
-// every other stage of the update reads, so a repository this machine's config
-// does not list -- one the published allow-list admits -- has its jobs checked
-// too.
-//
-// The read is the service's mint, so a project that publishes no service has
-// no read path at all: the step then leaves with no repository and no line, the
-// way it always left when its provider was not there. Every repository of such
-// a project would carry the same project-wide reason, and a warning on every
-// update saying no job was checked is the paragraph this release took out of
-// the update's account.
+// Outside a coding agent's session they are the project's enrolled list
+// (e.repos, C1's reader): the same list every other stage of the update reads,
+// memoized with them, so a repository this machine's config does not list --
+// one the published allow-list admits -- has its jobs checked too, and each
+// repository is opened with the installation's credentials service's read mint
+// rather than a credential of this machine's (enrolledProvider, D3343).
 //
 // Under the managed gate in a coding agent's session the mint is refused
-// (D3352) and the enrolled read answers nothing, so the step keeps this
-// machine's own config and the provider its environment holds, which is what it
-// moved jobs with before the enrolled list existed: a gated update still moves
-// them (F38).
+// (D3352), so the step keeps this machine's own config and the provider its
+// environment holds, which is what it moved jobs with before the enrolled list
+// existed: a gated update still moves them (F38).
 func (e *initEngine) jobRepos(ctx context.Context, gated bool) []repoView {
 	if gated {
 		return e.checkoutJobRepos(ctx)
 	}
-	if configuredCredentialsServiceURL(e.lc) == "" {
-		return nil
-	}
-	views, _ := readEnrolledRepos(ctx, enrolledIn{LC: e.lc})
+	views, _ := e.repos(ctx)
 	return views
 }
 
