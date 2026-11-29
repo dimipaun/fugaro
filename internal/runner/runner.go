@@ -51,6 +51,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/selfupgrade"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -158,6 +159,24 @@ type Deps struct {
 	// before the coder stage ends (rule 3). The owner's own bound is fifteen
 	// minutes, which no test can wait for; zero means that bound.
 	WrapUpBound time.Duration
+	// UpgradedDir and UpgradedSha, when set, are the read-only install a
+	// self-upgrade left (selfupgrade.EnvDir and EnvSum, set by exec before it
+	// re-execs): before every stage the runner checks the directory still
+	// holds exactly that binary. The job runs as one non-root user, which
+	// could undo the read-only mode and write its own tool beside the binary
+	// for a later review or finalize stage to find (F33). Empty is a run
+	// that never upgraded, and nothing is checked for it.
+	UpgradedDir string
+	UpgradedSha string
+	// ClaudeDir and ClaudeSum, when set, are the read-only install of the
+	// release's Claude Code exec fetched before the run started
+	// (selfupgrade.EnsureClaude, D3466): the directory is already first on
+	// every stage's PATH (PathPrepend, built by exec), and before every stage
+	// the runner checks it still holds exactly that one binary — a tool
+	// planted beside it, or a file written over it, would be what the next
+	// stage runs (F33). Empty is a run that kept the image's own claude.
+	ClaudeDir string
+	ClaudeSum string
 }
 
 type run struct {
@@ -6152,6 +6171,20 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	if h := r.haltValue(); h != nil {
 		r.save(ctx)
 		return agent.Result{}, false, &HaltError{*h}
+	}
+	// A run that upgraded itself re-checks the install before every stage:
+	// the binary it re-exec'd is read-only, but the job runs as one non-root
+	// user, which could plant a tool beside it for a later stage to find
+	// (F33). The release's own Claude Code, which exec installed before the
+	// run started, is checked the same way.
+	for _, inst := range []struct{ dir, sum, name string }{
+		{r.d.UpgradedDir, r.d.UpgradedSha, selfupgrade.BinaryName},
+		{r.d.ClaudeDir, r.d.ClaudeSum, selfupgrade.ClaudeName},
+	} {
+		if err := selfupgrade.Check(inst.dir, inst.sum, inst.name); err != nil {
+			r.fail("stage " + name + ": " + err.Error())
+			return agent.Result{}, false, err
+		}
 	}
 	if r.budget.Exhausted() {
 		r.fail("time budget exhausted before stage " + name)

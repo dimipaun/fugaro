@@ -173,14 +173,30 @@ func clampWarning(ig policy.Ignored) config.Problem {
 // problem is what the reader fixes first, and the notes are about keys a drop
 // that never happened would have named.
 func resolutionNotes(res *config.Resolution) []config.Problem {
+	notes, _ := resolutionNotesAndRefusals(res, false)
+	return notes
+}
+
+// resolutionNotesAndRefusals is resolutionNotes with L13's dead grade models
+// split off (DK2, R11): where refuseDead is set — the file in hand is the
+// default branch's own — each of the ladder's two grade models is a problem
+// rather than a note, refused with the sentence its own row carries, because
+// the merge has dropped a repository's grade since G3 and nothing a run reads
+// changes by refusing the line. Every other ref keeps the note, as it keeps
+// the drop (R2), and so does every caller that is not judge of a branch
+// (doctor), which is why the two answers come back together.
+func resolutionNotesAndRefusals(res *config.Resolution, refuseDead bool) (notes, problems []config.Problem) {
 	if res == nil {
-		return nil
+		return nil, nil
 	}
-	var notes []config.Problem
 	for _, n := range res.Lifted {
 		// C1's Why names the key itself and begins with its path, so it stands
 		// alone and takes no Path of its own: the line reads "note: <the key>
 		// is the project's choice…", not the key twice (LiftedKey.Why).
+		if refuseDead && deadGradeModelPath(n.Path) {
+			problems = append(problems, config.Problem{Message: n.Why})
+			continue
+		}
 		notes = append(notes, config.Problem{Message: n.Why})
 	}
 	for _, ig := range res.IgnoredKeys {
@@ -193,7 +209,7 @@ func resolutionNotes(res *config.Resolution) []config.Problem {
 		notes = append(notes, config.Problem{Path: ig.Key, Message: fmt.Sprintf(
 			"the repository wrote %s; the project's %s stands: review depth and spend only tighten", ig.Value, ig.Effective)})
 	}
-	return notes
+	return notes, problems
 }
 
 // ceilingText is the ceiling in one line, for update --repo.
@@ -477,11 +493,23 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 	// it. The conventional name stays reserved for that provider either way
 	// (config.ReservedProviderSecret, which the write paths enforce).
 	warnings = append(warnings, config.ProviderSecretWarnings(claimed)...)
-	problems = append(problems, config.CheckProviderAuth(cfg.Agent, claimed)...)
 	agent := cfg.Agent
 	agent.Models.Background = config.EffectiveBackground(agent, claimed)
 	mode := policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode
-	problems = append(problems, config.CheckProviderGateway(agent, agent.Models.Background, claimed, mode)...)
+	// A provider-served pin is judged by the mode the run resolves, and a run
+	// with no gateway resolves none: internal/runner's checkProviderModels
+	// substitutes observe for one, so the pin is refused here exactly as the
+	// run refuses it (C1, R3). The visible half of "has a gateway" is the
+	// credential (runner.GatewayOn), the same approximation routingReachOf
+	// makes: whether the installation has switched this repository on is a
+	// fact about its job's environment, which no command holding a
+	// configuration can read. Judging the pin by the ceiling's mode alone
+	// would print a file valid that every run of it halts on.
+	pinMode := policy.ModeObserve
+	if runner.GatewayOn(cfg.Agent.Auth) {
+		pinMode = mode
+	}
+	problems = append(problems, config.CheckProviderGateway(agent, agent.Models.Background, claimed, pinMode)...)
 	// The run needs the Anthropic API key when a call goes to Anthropic:
 	// config.AnthropicKeyNeeded, the rule init asks too, over the same
 	// effective mode -- so a mode that isn't enforcing says so here as well,
@@ -499,7 +527,7 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 		}
 		notes = append(notes, config.Problem{Path: "agent.auth", Message: msg})
 	}
-	if cfg.Agent.Auth != "oauth" {
+	if runner.GatewayOn(cfg.Agent.Auth) {
 		warnings = append(warnings, config.PinWarnings(agent, prices)...)
 	}
 	return problems, warnings, notes
@@ -1509,10 +1537,10 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 	// ID into the pin, and internal/runner's checkProviderModels then asks
 	// config.CheckProviderPolicy (the owner's data policy for provider models —
 	// the repository's claim on the entry, the variant and the alias rule, and
-	// whether the ID it now names has a price), config.CheckProviderAuth and
-	// config.CheckProviderGateway about exactly those pins, before CheckAllowed
+	// whether the ID it now names has a price) and config.CheckProviderGateway
+	// about exactly those pins, before CheckAllowed
 	// and — with the gateway on — config.CheckPins (budget's own price rule).
-	// validate asked two of them, so a routed Claude pin whose route's row has
+	// validate asks them too, so a routed Claude pin whose route's row has
 	// no price printed "-> openrouter, sent as anthropic/claude-sonnet-5.5" and
 	// exited 0 while every run of the configuration halted in checkProviderModels
 	// with "`anthropic/claude-sonnet-5.5` has no price": the pin now names the
@@ -1539,7 +1567,11 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 			prices, _, _ := priceTable(lc, budgetNow())
 			var ps []config.Problem
 			ps = append(ps, config.CheckProviderPolicy(a, allowed, repo, routes, prices)...)
-			ps = append(ps, config.CheckProviderAuth(a, routes)...)
+			// The mode is the run's own: this block is reached only where a
+			// run takes the route, and a route is taken only with the gateway
+			// on (routingAlways and routingKeyless are both a credential that
+			// carries one), so there is no no-gateway answer to substitute
+			// here the way providerProblems substitutes one.
 			ps = append(ps, config.CheckProviderGateway(a, bg, routes, mode)...)
 			if prices != nil && runner.GatewayOn(cfg.Agent.Auth) {
 				// CheckPins is the runner's other price rule, and it runs only
@@ -2129,6 +2161,26 @@ func setsPolicy(cfg *config.Config) bool {
 		cfg.Agent.MaxOutputTokens != (config.RoleTokens{}) || cfg.RepoGovernanceSet
 }
 
+// onDefaultBranch reports whether path is the fugaro.yaml of a checkout whose
+// working branch is that checkout's default branch — the branch the ruling
+// makes authoritative (R2, R11), read here the way every launch gate reads it
+// (defaultBranchRef, origin/HEAD else origin/main or origin/master, over
+// remote-tracking refs only). False outside a checkout, with no default branch
+// known locally, and on a detached HEAD, which is no branch to be the default
+// one (branchNote's reading).
+func onDefaultBranch(ctx context.Context, path string) bool {
+	dir := filepath.Dir(path)
+	ref := defaultBranchRef(ctx, dir)
+	if ref == "" {
+		return false
+	}
+	cur, err := gitRead(ctx, dir, "branch", "--show-current")
+	if err != nil || cur == "" {
+		return false
+	}
+	return cur == strings.TrimPrefix(ref, "origin/")
+}
+
 // branchNote says, when the file is a checkout's and its branch isn't the
 // default branch, that the runner reads policy from the default branch's file
 // and this file can only tighten it. "" when the file isn't in a checkout, is on a detached HEAD or
@@ -2311,7 +2363,17 @@ func newValidateCmd() *cobra.Command {
 				// The keys the project now owns and the values the merge
 				// dropped, before the file's own checks: they are about the
 				// file in hand, and a reader meets them first (S2).
-				notes = append(notes, resolutionNotes(rf.Res)...)
+				// L13's dead grade models are the one lifted key refused
+				// rather than noted when the file in hand is the default
+				// branch's own (DK2, R11): the merge has dropped them since
+				// G3, so refusing the line costs a run nothing, where an older
+				// ref keeps the drop and the note (R2). A file that is no
+				// checkout's, and one on another branch, is not the default
+				// branch's own, and neither is doctor's read, which judges no
+				// branch and so keeps every note.
+				resNotes, resProblems := resolutionNotesAndRefusals(rf.Res, onDefaultBranch(cmd.Context(), path))
+				notes = append(notes, resNotes...)
+				problems = append(problems, resProblems...)
 				// Every offline check this file has on this installation's
 				// backend: the file's own, the compute limits, and the Batch
 				// backend's offline checks (plan 2026-10-19-compute-backend.md

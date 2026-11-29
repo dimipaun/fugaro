@@ -266,10 +266,9 @@ var yamlMeta = map[string]Row{
 	// D2039): the model each rung runs and the credential or pool its calls go
 	// out on, the pair a craft carries. The MERGE column reads replace and the
 	// rule is stricter than that word: a grade is the project's own model
-	// choice, so a repository's entry never decides the value a run gets —
-	// internal/policy records it in the run's ignored list (tightenGrades) and
-	// the project's stands. What a repository's entry says is which model it
-	// would have run, and the record is where that is kept.
+	// choice, so a repository's entry never decides the value a run gets: its
+	// own reader drops it before a layer is built (config.LiftedKeys) and the
+	// project's stands.
 	"model_grades.strong.model":     {Owner: "models", Default: unset("none: a rung whose grade the project sets nowhere refuses and asks"), Doc: docEscalation},
 	"model_grades.strong.access":    {Owner: routingOwnerToken, Default: unset("the project's default credential"), Doc: docEscalation},
 	"model_grades.strongest.model":  {Owner: "models", Default: unset("none: a rung whose grade the project sets nowhere refuses and asks"), Doc: docEscalation},
@@ -845,8 +844,8 @@ var layerRows = []Row{
 	layerRow("defaults.agent.crafts.merge-judge.model", "the coder's model", "models", docCrafts),
 	layerRow("defaults.agent.crafts.merge-judge.access", "none: only the local config and the policy node name a credential", "accounts", docCrafts),
 	// The grades' layer rows (E2, D2039): the project layer sets both halves
-	// for every repository of it, and a repository's own entry is recorded
-	// rather than applied (internal/policy's tightenGrades). A grade nobody set
+	// for every repository of it, and a repository's own entry is dropped
+	// rather than applied (config.LiftedKeys). A grade nobody set
 	// is not a model Fugaro chooses for the rung — it refuses and asks.
 	layerRow("defaults.model_grades.strong.model", "none: a rung whose grade the project sets nowhere refuses and asks", "models", docEscalation),
 	layerRow("defaults.model_grades.strong.access", "the project's default credential", routingOwnerToken, docEscalation),
@@ -963,7 +962,9 @@ var layerRows = []Row{
 	layerRow("ab.judge_model", "the A/B design's own judge", "models", docModels),
 	layerRow("ab.exchange_rate", "the A/B design's own rate", "models", docModels),
 
-	// The two schedules (R13). They are the installation's only keys in this
+	// The two schedules (R13), whose defaults differ (D3444): the catalog
+	// check's nightly rebuild runs unless the layer stops it, and the reports
+	// job stays paused. They are the installation's only keys in this
 	// table whose loosening direction starts something: paused: false is what
 	// makes a job run, so the key is the operator's own and a repository writes
 	// no jobs: block at all. Owner `settings set` (R1 of docs/config-ownership):
@@ -974,7 +975,7 @@ var layerRows = []Row{
 	// write meets and the coding agent's session's own refusal are what stand
 	// in front of starting a job.
 	layerValueRow("jobs.reports.paused", "true", "settings set", docPeriodicReviews),
-	layerValueRow("jobs.catalog_check.paused", "true", "settings set", docPeriodicReviews),
+	layerValueRow("jobs.catalog_check.paused", "false", "settings set", docPeriodicReviews),
 
 	// The project layer's own half of the security list (D1501) and the switch
 	// that is its alone (D1517, D1503): the rows the layer adds for every

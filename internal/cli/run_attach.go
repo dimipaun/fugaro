@@ -592,8 +592,7 @@ func attachRouteFor(auth string) string {
 //     takes. The route is named by ag.Auth, because "direct" is Vertex for a
 //     default configuration and Anthropic only under api-key, oauth or
 //     cascade: the models arrive at a destination the auth mode picks, and the
-//     line has to name the one the bytes reach (config.CheckProviderAuth's own
-//     reading of the four).
+//     line has to name the one the bytes reach.
 //
 // The models are NeedsAnthropicKey's own, in its own order (coder, reviewer,
 // EffectiveBackground, the vision slot when it is set) — NOT

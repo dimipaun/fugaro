@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +28,119 @@ func stubEnrolledRepos(t *testing.T, impl func(context.Context, enrolledIn) ([]r
 	old := enrolledReposImpl
 	t.Cleanup(func() { enrolledReposImpl = old })
 	enrolledReposImpl = impl
+}
+
+// stubCheckoutRepos stands the working directory's own checkout in for the
+// enrolled list, which is the reader R21 kept every existing test green with
+// until I1 replaced it with U2's: the converge family's repositories are local
+// checkouts with no code host behind them, and what those tests assert about a
+// repository is what its own checkout holds.
+//
+// It is the deleted stub's body, kept here because a test fixture may read a
+// directory where no stage of `fugaro update` may: the stages read the list.
+// A test that is about the reader itself (update_repos_read_test.go) stands its
+// own opener in, and I1's end-to-end tests build newConvergeRigRaw and read for
+// real.
+func stubCheckoutRepos(t *testing.T) {
+	t.Helper()
+	stubEnrolledRepos(t, checkoutView)
+}
+
+// checkoutView is one repository read out of the working directory: the
+// checkout the run was started in as a single view, read the way the stages
+// read it before the enrolled list existed, or none outside a checkout.
+func checkoutView(ctx context.Context, in enrolledIn) ([]repoView, []string) {
+	root, err := gitRead(ctx, ".", "rev-parse", "--show-toplevel")
+	if err != nil || root == "" {
+		return nil, nil
+	}
+	oi, ok := readOrigin(ctx, root)
+	if !ok {
+		return nil, nil
+	}
+	v := repoView{Repo: oi.Repo, Provider: repoProviderOf(in.LC, oi.Repo)}
+	db := defaultBranchParse(ctx, root)
+	// The two shapes are whole ones (update_repos.go): a view that can be
+	// read gets all of the read shape and a view that cannot gets the reason
+	// alone, so a stage never holds half a repository.
+	switch {
+	case db.ref == "":
+		v.Unread = "no origin/HEAD, origin/main or origin/master here, so its default branch could not be read"
+	case !db.read:
+		v.Unread = "no fugaro.yaml on the default branch"
+	case db.cfg == nil:
+		v.Unread = "its fugaro.yaml is not valid: " + firstProblemText(db.problems)
+	default:
+		v.Branch = strings.TrimPrefix(db.ref, "origin/")
+		v.Head = headOfDefaultBranch(ctx, root, db.ref)
+		v.YAML = db.data
+		v.Cfg = db.cfg
+		v.Files = checkoutFiles(root, in.ExtraPaths)
+	}
+	if v.Unread != "" {
+		v.Unread = unreadReason(v.Unread)
+	}
+	return []repoView{v}, nil
+}
+
+// checkoutFiles is the extra paths a caller asked for, read out of the
+// checkout this stand-in knows: a path ending in "/" is a folder and is walked,
+// anything else is one file, and each file is keyed by its path in the
+// repository -- which is what repoView.Files holds and what repofiles answers
+// (U1). A path the checkout does not hold answers no files, which is the
+// ordinary case for the paths `fugaro update` asks for (a checkout that keeps
+// no backlog) and never a repository nobody could read.
+func checkoutFiles(root string, paths []string) map[string][]byte {
+	var out map[string][]byte
+	for _, p := range paths {
+		at := filepath.Join(root, filepath.FromSlash(p))
+		if !strings.HasSuffix(p, "/") {
+			if data, err := config.ReadRegular(at, config.MaxCheckoutFile); err == nil {
+				if out == nil {
+					out = map[string][]byte{}
+				}
+				out[p] = data
+			}
+			continue
+		}
+		_ = filepath.WalkDir(at, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return nil
+			}
+			data, err := config.ReadRegular(path, config.MaxCheckoutFile)
+			if err != nil {
+				return nil
+			}
+			if out == nil {
+				out = map[string][]byte{}
+			}
+			out[filepath.ToSlash(rel)] = data
+			return nil
+		})
+	}
+	return out
+}
+
+// unreadReason is the reason a view that could not be read carries, as
+// repoView promises it: one printable line, bounded. The reason is
+// repository-controlled text (a parse's own sentence about the file it read),
+// and a stage may print it without newRepoLine -- in a notice, or in doctor's
+// row -- so it goes through newRepoLine's own two passes here. U2's reader
+// makes the same text safe inline (enrolledView).
+func unreadReason(s string) string { return pluginwire.Printable(oneLine(s)) }
+
+// headOfDefaultBranch is the commit a checkout's remote-tracking default
+// branch points at, as last fetched, or "" when git cannot resolve it.
+func headOfDefaultBranch(ctx context.Context, root, ref string) string {
+	sha, err := gitRead(ctx, root, "rev-parse", "--verify", "--quiet", "refs/remotes/"+ref)
+	if err != nil {
+		return ""
+	}
+	return sha
 }
 
 // reposOf is the views' repositories, in the order they came.
@@ -286,6 +401,81 @@ func TestReposNoticesAreTheStepsAlone(t *testing.T) {
 	if got[0].Step != "backlog" || got[0].Repo != "acme/app" || got[0].State != initflow.RepoNeedsYou || got[0].Detail != "the pin" {
 		t.Errorf("the notice is %+v, want the step's own name on the line it reported", got[0])
 	}
+}
+
+// TestRunStagesMarksTheLoop: the same guard as the test above, driven the way
+// a command drives it. That one sets inStages by hand, and the census below
+// reads the source for the one place that may call the loop, so neither holds
+// runStages itself to anything: this one runs a real loop through the entry
+// point every loop goes through, with a stage that reports from its Check the
+// way a real one does (secretsStage.reportList, and every run makes that pass).
+// What it pins is the pair -- a stage's lines are the stage's while the loop
+// runs, a step's are the run's notices after it, and the run's own phase is
+// exactly where it was when the loop returned (C1, U13, R12).
+func TestRunStagesMarksTheLoop(t *testing.T) {
+	lines := []initflow.RepoLine{{Repo: "acme/app", State: initflow.RepoDone, Detail: "stored"}}
+	// A plan-only run reaches every stage's Check, which is where a stage
+	// reports its lines, and applies none of them.
+	opts := func() initflow.Options { return initflow.Options{PlanOnly: true, Out: &syncBuf{}} }
+
+	e := &initEngine{r: &initRun{}}
+	stage := &stubStage{name: initflow.Secrets, onCheck: func() { e.reportRepos(initflow.Secrets, lines) }}
+	if _, err := e.r.runStages(context.Background(), []initflow.Stage{stage}, opts()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(e.reposState.stages); n != 1 {
+		t.Fatalf("the stage reported %d times, want 1: a stage reports its lines while the loop runs, and runStages is what makes it a stage's", n)
+	}
+	if got := e.reposState.stages[0]; got.name != initflow.Secrets || !slices.Equal(got.lines, lines) {
+		t.Errorf("the stage's report is %+v, want the lines it reported under its own name", got)
+	}
+	if got := e.notices(); len(got) != 0 {
+		t.Fatalf("a stage's lines came back as the notices %+v, want none: they are the stage's own, on its result", got)
+	}
+	if e.r.inStages {
+		t.Fatalf("the run still says its stage loop is running after runStages returned: a step after the loop would file its lines as a stage's, and the document would carry none of them")
+	}
+
+	// The same entry point, after the loop: a step has no stage of its own.
+	e.reportRepos("backlog", lines)
+	got := e.notices()
+	if len(got) != 1 {
+		t.Fatalf("the notices are %+v, want the one line the step reported: nothing was running the stage loop", got)
+	}
+	if got[0].Step != "backlog" || got[0].Repo != "acme/app" {
+		t.Errorf("the notice is %+v, want the step's own name on the line it reported", got[0])
+	}
+	if n := len(e.reposState.stages); n != 1 {
+		t.Errorf("the step's line was filed as a stage's (%d stage reports, want 1): only a line reported while the loop runs is one", n)
+	}
+
+	t.Run("a loop inside a loop gives back the outer one's phase", func(t *testing.T) {
+		e := &initEngine{r: &initRun{}}
+		inner := &stubStage{name: initflow.Plugin, onCheck: func() { e.reportRepos(initflow.Plugin, lines) }}
+		outer := &stubStage{name: initflow.Secrets, onCheck: func() {
+			if _, err := e.r.runStages(context.Background(), []initflow.Stage{inner}, opts()); err != nil {
+				t.Errorf("the stage's own loop: %v", err)
+			}
+			if !e.r.inStages {
+				t.Errorf("a loop inside the stage loop left the run saying the stage loop was over: the inner loop gives back the phase it found, and the outer one's stages are still stages")
+			}
+			// Reported after the inner loop returned: the outer stage's line,
+			// which the outer loop is still running for.
+			e.reportRepos(initflow.Secrets, lines)
+		}}
+		if _, err := e.r.runStages(context.Background(), []initflow.Stage{outer}, opts()); err != nil {
+			t.Fatal(err)
+		}
+		if e.r.inStages {
+			t.Fatalf("the run still says its stage loop is running after the outer loop returned")
+		}
+		if n := len(e.reposState.stages); n != 2 {
+			t.Errorf("the two loops' stages reported %d times, want 2: each loop's stage is a stage", n)
+		}
+		if got := e.notices(); len(got) != 0 {
+			t.Errorf("the notices are %+v, want none: every line here was reported while a loop was running", got)
+		}
+	})
 }
 
 // TestRepoNoticesAreRedacted: a step's line about a repository can quote a

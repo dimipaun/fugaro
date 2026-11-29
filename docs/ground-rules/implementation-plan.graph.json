@@ -147,7 +147,7 @@
   },
   {
    "id": "UO4a",
-   "title": "update --repo and its flags go",
+   "title": "update --repo is hidden; its flags go",
    "run": null,
    "version": null,
    "tier": "medium",

@@ -34,7 +34,7 @@
 // picture, so every case below is a case about the drawing rather than about a
 // window.
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   COORDINATOR_ATTRIBUTE,
@@ -48,7 +48,9 @@ import {
   COORDINATOR_EMPTY_WORD,
   COORDINATOR_FLOOR_AND_WORD,
   COORDINATOR_FLOOR_CLASS,
-  COORDINATOR_FLOOR_VERSION,
+  COORDINATOR_FLOOR_FIX,
+  COORDINATOR_FLOOR_FIX_WORD,
+  COORDINATOR_FLOOR_NEEDED,
   COORDINATOR_FLOOR_WORD,
   COORDINATOR_GAP,
   COORDINATOR_GRAPH_CLASS,
@@ -129,8 +131,26 @@ import { BUSY_SLOT_CLASS } from '../../src/renderer/section'
 import type { WorkerLike } from '../../src/renderer/graph/layout-client'
 import type { Positions } from '../../src/renderer/graph/layout-client'
 import { UNAVAILABLE_MARK } from '../../src/shared/availability'
+import { CONSOLE_CLI_UPGRADE_COMMAND, UNREADABLE_VERSION } from '../../src/shared/version'
 import { decodeGraphDocument, decodeOrchestratorMap } from '../../src/shared/schema'
 import type { GraphView, OrchestratorMapView } from '../../src/shared/schema'
+
+/**
+ * FLOOR is the release the floor sentence names, and the mock below is the one
+ * thing the floor case cannot reach without it: `ORCHESTRATOR_MAP_CLI_FLOOR` is
+ * `null` on this tree -- `orchestrator map --json` is registered from `ee/` and
+ * no release carries it -- so the tab's needed-version cell says what the read
+ * needs rather than naming a version, and no case could see the sentence a
+ * released floor draws (D3538). `coordinator.ts` composes that cell at module
+ * load from the constant, so the mock sets it before the module is imported;
+ * every other export is the real one.
+ */
+const FLOOR = vi.hoisted(() => '1.4.0')
+
+vi.mock('../../src/shared/version', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/shared/version')>()
+  return { ...real, ORCHESTRATOR_MAP_CLI_FLOOR: FLOOR }
+})
 
 // ---------------------------------------------------------------------------
 // The harness: a fake element that refuses what a screen may not do.
@@ -839,17 +859,29 @@ describe('the Coordinator tab as a graph (CG7b, D3210)', () => {
       }
     })
 
-    it('names the release the tab needs instead of drawing a map it cannot read', () => {
+    it('names the installed and needed versions and the upgrade command', () => {
       const tree = renderCoordinatorFloor(coordinatorFactory, 'light', '0.9.0')
       expect((tree as FakeScreen).classes).toContain('coordinator')
       expect(tree.getAttribute('data-theme')).toBe('light')
       expect(textOf(tree, COORDINATOR_TITLE_CLASS)).toBe(COORDINATOR_TITLE)
       const note = one(tree, COORDINATOR_FLOOR_CLASS)
-      expect(drawn(note)).toContain(COORDINATOR_FLOOR_WORD)
-      expect(drawn(note)).toContain(COORDINATOR_FLOOR_AND_WORD)
-      expect(drawn(note)).toContain('0.9.0')
+      // One line, and the three facts a person acts on (D3538): the version in
+      // hand, the release the read needs -- from the floor constant, spelled
+      // below so the claim is about the cell and not about a constant's value --
+      // and the one command that gets it.
+      expect(said(note)).toBe(
+        `${COORDINATOR_FLOOR_WORD}${COORDINATOR_FLOOR_NEEDED}${COORDINATOR_FLOOR_AND_WORD}` +
+          `0.9.0${COORDINATOR_FLOOR_FIX_WORD}${COORDINATOR_FLOOR_FIX}`,
+      )
+      expect(COORDINATOR_FLOOR_NEEDED).toBe(`fugaro ${FLOOR}`)
+      expect(COORDINATOR_FLOOR_FIX).toBe(CONSOLE_CLI_UPGRADE_COMMAND)
       expect(all(tree, COORDINATOR_GRAPH_CLASS)).toHaveLength(0)
       expect(all(tree, COORDINATOR_EMPTY_CLASS)).toHaveLength(0)
+    })
+
+    it('says a version it could not read rather than drawing an empty one', () => {
+      const tree = renderCoordinatorFloor(coordinatorFactory, 'light', '')
+      expect(drawn(one(tree, COORDINATOR_FLOOR_CLASS))).toContain(UNREADABLE_VERSION)
     })
 
     it('draws in both themes', () => {

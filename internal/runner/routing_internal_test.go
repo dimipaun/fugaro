@@ -200,8 +200,7 @@ func TestRoutingDoesNothingWithoutAGateway(t *testing.T) {
 // skipped, with one line saying so, and the pins keep Claude's own IDs.
 //
 // via: openrouter is not skipped: it names the route outright, and a Vertex run
-// that carries it is refused downstream by config.CheckProviderAuth ("a run
-// does not mix credentials") rather than quietly routed.
+// that carries it takes the route rather than being quietly kept direct.
 //
 // Hand mutation this fails on: treating auto as openrouter for every credential
 // (the resolver's own answer, before the caller that knows the credential

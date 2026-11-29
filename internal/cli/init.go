@@ -1989,6 +1989,24 @@ func (r *initRun) stageDetail() io.Writer {
 	return streamOut(r.rep, r.repLog, r.w)
 }
 
+// configWriteAccount is where the prose of a config write goes — the diff of
+// the file and the path its backup landed at: the log always, and the terminal
+// only where the run has no log to keep it in (G5's read-only state directory,
+// and the runs built outside the converge). A write's own line, one per
+// repository, is a step's line and goes to stageDetail; this is everything
+// under it.
+func (r *initRun) configWriteAccount() io.Writer {
+	if r.rep != nil {
+		// A converge stage's own writer: the log always, the terminal under
+		// --verbose, exactly as stageDetail has it.
+		return streamOut(r.rep, r.repLog, r.w)
+	}
+	if r.repLog != nil {
+		return r.repLog
+	}
+	return r.w
+}
+
 // failureShown marks a failed stage's error as one the screen has already read:
 // the step line and the account under it are the whole of that error on the
 // terminal, so main's top-level line would be the same failure a second time
@@ -2630,12 +2648,17 @@ func installOptionsCarrying(o *initOptions, lc *localcfg.Config, carried []strin
 		return infra.InstallationSpec{}, initErr(err)
 	}
 	if o.createProject {
-		// Every project this run creates is managed (markCreated records the
-		// fact and the label whichever flags were passed, T2a), so every
-		// creating run is held to the managed project's one rule about the
-		// state bucket, checked on the RESOLVED name: --state-bucket and the
-		// project config are both inputs to it (infra.Installation's firstOf),
-		// so the check is here rather than on the flag alone.
+		// The gate is the run's creation of this installation's project, and
+		// not --create-project's spelling of it: settleCreation sets the same
+		// field on every first run of `setup`, whose creation no flag names,
+		// and every project a creating run makes Fugaro's is managed
+		// (markCreated records the fact and the label whichever flags were
+		// passed, T2a) — so the run that creates without saying so is held to
+		// the managed project's one rule about the state bucket exactly as one
+		// that passes the flag is. The check reads the RESOLVED name:
+		// --state-bucket and the project config are both inputs to it
+		// (infra.Installation's firstOf), so it is here rather than on the
+		// flag alone.
 		if err := checkManagedStateBucket(spec); err != nil {
 			return infra.InstallationSpec{}, err
 		}
@@ -2646,18 +2669,20 @@ func installOptionsCarrying(o *initOptions, lc *localcfg.Config, carried []strin
 // jobsPaused is the project layer's jobs: block (R13) as the installation's
 // options take it: whether each of the project's two scheduled jobs is stopped.
 // A file this run can read gives both values — the ones the layer states, and
-// paused where it states nothing (config.Jobs' own default) — and a file it
-// cannot read gives none at all, which infra.InstallOptions reads as paused.
+// each job's own default where it states nothing (config.Jobs, D3444: the
+// reports job stopped, the catalog check running) — and a file it cannot read
+// gives none at all, which infra.InstallOptions reads as those same defaults.
 //
 // It reads the LOCAL layer file — the one the owner edits and the run's layer
 // stage publishes — because the installation stage runs before that stage and
-// this is the only copy readable without the runs bucket. Silence is paused
-// along every way of having no value: no file, a file this CLI does not read
-// (a symlink, an oversized one), a file that does not parse. An unreadable
-// file is not silently accepted as an answer — it is not an answer at all, and
-// the layer stage refuses it moments later with the message that names it —
-// while the one thing neither direction may do is start a schedule the owner
-// never asked for.
+// this is the only copy readable without the runs bucket. Having no value along
+// every other way — no file, a file this CLI does not read (a symlink, an
+// oversized one), a file that does not parse — is the defaults, not an answer
+// of its own. An unreadable file is not silently accepted as an answer — it is
+// not an answer at all, and the layer stage refuses it moments later with the
+// message that names it — and the value a schedule takes by accident may be
+// neither one: the job's own default is the figure its schedule was designed
+// around.
 //
 // The installation's own apply does not stop at that silence: where this run's
 // layer stage will not leave the local file's bytes in place — the file is not
@@ -2686,21 +2711,20 @@ func jobsPaused(lc *localcfg.Config) (*bool, *bool) {
 // local file's own bytes in place: the stage seeds a file that is not there
 // FROM that object, and re-seeds one the object has moved past (D854's stale
 // state), and it runs after the installation stage. Without this, a `fugaro
-// update` on either machine would apply the silence of a file that is not the
-// project's answer (paused) and stop a schedule the published layer has
-// started, until the next update.
+// update` on either machine would apply the defaults of a file that is not the
+// project's answer and run or stop a schedule the published layer answers
+// otherwise, until the next update.
 //
 // Which of the two files this run leaves in place is the layer stage's own
 // decision, so it is the stage's own reading that answers it here (layerPlanFor)
 // rather than a second rule that could drift from it. Every other state — the
 // file is published as it stands, or it already is the published layer —
 // settles the question by itself, whatever it says: silence in the file the
-// stage publishes is its answer, and nothing the published object says may
-// overrule it. A bucket that cannot be read, a layer this CLI does not read and
-// a spec that carries neither of the scheduled jobs all leave the spec exactly
-// as installOptions built it: paused, which is also what each module defaults
-// its own value to, and the layer stage names the read that failed a moment
-// later.
+// stage publishes is each job's own default, and nothing the published object
+// says may overrule it. A bucket that cannot be read, a layer this CLI does not
+// read and a spec that carries neither of the scheduled jobs all leave the spec
+// exactly as installOptions built it — the layer's silence, which is each job's
+// own default — and the layer stage names the read that failed a moment later.
 //
 // Both jobs are corrected together, and the read is one: jobs.catalog_check and
 // jobs.reports are two keys of one object, so a run that has to ask the bucket
@@ -2750,11 +2774,11 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 // The refusal covers both spellings of the same decision — --state-bucket on
 // the command line and terraform.state_bucket in the project's config — because
 // it reads the resolved spec, which is the value the creation would actually
-// use, and it says so: the fix is where the value comes from, and not
-// "create the project unmanaged instead". An unmanaged creation resolves
-// terraform.state_bucket from the same config, so its state would sit in the
-// same bucket, and the managed flag of it is refused for it (managedFlag's own
-// check, added with this one) — a run told to take the long way round would
+// use, and it says so: the fix is where the value comes from, and not "create
+// the project unmanaged instead" — there is no such creation to take, since
+// every project a run creates is managed now (D2214) — nor "flag it managed
+// later": the flag refuses a project whose config records another bucket for
+// this same reason (managedFlag's own check), so a run sent that way would
 // arrive at the same refusal one command later, with a project created in the
 // meantime. It is the rule the neighbouring managed paths keep: `fugaro managed
 // flag` refuses a project whose runs bucket or whose state bucket is not the
@@ -4771,13 +4795,16 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 		}
 		return nil
 	}
-	// The diff is what the confirmation below is about: it stays on screen where
-	// that question is really asked (a project whose gate does not stand in),
-	// and under the gate — where nothing is asked of anybody — it is the run's
-	// own account of the file (stageDetail).
-	diff := r.w
-	if r.gateStandsIn() {
-		diff = r.stageDetail()
+	// Where the diff goes: it is the account of the write and, where a question
+	// is really asked, the question's own content. A run that asks nothing —
+	// an answered confirmation, and the gate that stands in for one — keeps it
+	// in the log, because the terminal of an update owes a person one line per
+	// write and not a wall of YAML (D1354, and the same reason stageDetail
+	// exists for every other step): what the file gained is still there to read
+	// in the log and in --json.
+	diff := r.configWriteAccount()
+	if !confirmed && !(r.gateStandsIn() && r.conditions().Agent != "") {
+		diff = r.w
 	}
 	fmt.Fprintf(diff, "The local config %s changes:\n%s", path, lineDiff(string(old), string(data)))
 	if !confirmed {
@@ -4807,7 +4834,7 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 			return userErr("backing up the local config: %v", err)
 		}
 		r.res.Backup = backup
-		fmt.Fprintf(r.stageDetail(), "backed up the old local config to %s\n", backup)
+		fmt.Fprintf(r.configWriteAccount(), "backed up the old local config to %s\n", backup)
 	}
 	if err := writeFileAtomic(path, data); err != nil {
 		return userErr("writing the local config: %v", err)
@@ -6058,7 +6085,7 @@ func (r *initRun) appPreCheck(ctx context.Context, lc *localcfg.Config, spec inf
 			var drift *driftError
 			if errors.As(err, &drift) {
 				why = drift.short()
-				fix = "\n  fix: run " + selfCommand() + " " + r.o.doorName() + " --repo " + spec.Name + " in its checkout, so the mounts and the grants agree again"
+				fix = "\n  fix: run " + selfCommand() + " " + r.o.doorName() + " --repo in " + spec.Name + "'s checkout, so the mounts and the grants agree again"
 			}
 			fmt.Fprintf(r.w, "GitHub App check for %s was not made: %s%s\n  The first image build is not offered until this is fixed (nothing was billed).\n", spec.Name, why, fix)
 			return why
@@ -6780,21 +6807,25 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 		if gated {
 			r.res.Changes = &counts
 		} else {
-			// The flag's list and the flips' own accessor deletes, one
-			// allowance per flip: the drop is fugaro's decision, and the
-			// ordinary path — the one a project that is not managed takes —
-			// may not owe the user a flag or a second command for it (the
-			// proxied token's is infra.ProxiedTokenAccessorAllowDelete, the
-			// model credentials' is infra.ModelAccessorAllowDelete, the
-			// fetched class's is infra.VaultAccessorAllowDelete, the S4
-			// flip's are infra.BuildAccessorAllowDelete; CLAUDE.md's HARD
-			// RULE, and the switch in init_retire.go's retireManaged is the
-			// managed path's own). Every other change in this plan is judged
-			// exactly as it was.
-			allowed := append(slices.Clone(r.o.allowDelete), infra.ProxiedTokenAccessorAllowDelete(plan, spec)...)
-			allowed = append(allowed, infra.ModelAccessorAllowDelete(plan, spec)...)
-			allowed = append(allowed, infra.VaultAccessorAllowDelete(plan, spec)...)
-			allowed = append(allowed, infra.BuildAccessorAllowDelete(plan, spec)...)
+			// The flag's list and the update's own removals, in one call
+			// (infra.OwnRemovalsAllowDelete): the credential flips'
+			// accessor deletes — the proxied token's, the model
+			// credentials', the fetched class's and the S4 build flip's,
+			// one rule over the spec — and the grants this update
+			// re-points, whose container or service moved under them
+			// (that half is infra.RepointedGrantAllowDelete). Both are fugaro's own
+			// decision, and the ordinary path — the one a project that is
+			// not managed takes — may not owe the user a flag or a second
+			// command for either (CLAUDE.md's HARD RULE; the switch in
+			// init_retire.go's retireManaged is the managed path's own).
+			// A re-point is the one such removal a plain run could not be
+			// told to make: the retirement's list is bounded to the
+			// addresses this spec no longer produces, so --retire can
+			// never name one, and a managed project's refusal names no
+			// flag at all — which is what left the owner's run of
+			// 2026-11-27 holding a command its own guard refused. Every
+			// other change in this plan is judged exactly as it was.
+			allowed := append(slices.Clone(r.o.allowDelete), infra.OwnRemovalsAllowDelete(plan, spec)...)
 			if err := r.guard(ctx, c, plan, allowed); err != nil {
 				return plan, err
 			}

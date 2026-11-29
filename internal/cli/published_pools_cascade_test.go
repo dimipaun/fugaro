@@ -223,3 +223,28 @@ func TestPublishedCraftPoolsDropTheNewMembers(t *testing.T) {
 		}
 	}
 }
+
+// TestAPoolTheProjectOwnsIsPublishedLegacyOpen: the pool the routing migration
+// writes for an installation's own accounts names the project as its principal
+// and no owner, and no cascade marker. It is published as the ordinary
+// legacy_open pool, because refusing it left the routing table unpublished and
+// every call of the project not admitted.
+func TestAPoolTheProjectOwnsIsPublishedLegacyOpen(t *testing.T) {
+	f := newProjectFixture(t, "routing: { claude: { via: cascade } }\n"+
+		"credentials:\n"+
+		"  - { name: claude-sub, type: claude-oauth }\n"+
+		"  - { name: claude-two, type: claude-oauth }\n"+
+		"pools:\n"+
+		"  - { name: shared, rule: failover, members: [claude-sub, claude-two], principal: { kind: project, id: acme } }\n")
+	out, _, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("the publish of a pool the project owns was refused: %v\n%s", err, out)
+	}
+	pool, ok := publishedCraftPool(t, publishedPolicy(t, f), "shared")
+	if !ok {
+		t.Fatalf("the node holds no pool named shared:\n%s", out)
+	}
+	if !pool.LegacyOpen || pool.Owner != "" {
+		t.Errorf("craft_pools shared = %+v, want an ownerless legacy_open pool", pool)
+	}
+}

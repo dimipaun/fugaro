@@ -209,8 +209,8 @@ func (r *run) routeModel(model string) (string, error) {
 // grade runs are the project layer's to say, and the merge's first layer — the
 // ceiling, which is the owner's published policy node or the copy of his
 // project layer this job carries (policyCeiling, and policy.tightenGrades,
-// which records every later layer's attempt instead of taking it) — is the
-// only layer that fills r.policy.Grades. So a repository's file and the task
+// which reads that layer's grades and no later layer's) — is the only layer
+// that fills r.policy.Grades. So a repository's file and the task
 // itself cannot reach a model or a credential through this field even by
 // writing one: the value is looked up in the project's own table or the run
 // refuses, which is what makes the two halves of a grade one choice rather
@@ -537,9 +537,9 @@ const (
 	// provider" and sending the prompt to a third party the switch never chose
 	// for this credential. That is a skip, not a refusal: the same policy
 	// serves a project's api-key jobs too, and the owner wrote auto to follow
-	// the credential. via: openrouter still routes a Vertex run — and is
-	// refused downstream for the reason it always is, that a run does not mix
-	// credentials (config.CheckProviderAuth).
+	// the credential. via: openrouter still routes a Vertex run: the switch
+	// names the route outright, and the routing table's chain is what decides
+	// whether the call may go out.
 	RoutingInertAutoVertex RoutingInert = "auto-vertex"
 	// RoutingInertAutoKey: via: auto is key-presence driven, as the design
 	// spells it. With an Anthropic key stored in the job the direct route is

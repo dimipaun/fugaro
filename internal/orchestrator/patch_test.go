@@ -11,18 +11,18 @@ import (
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
-// TestAgentActorCannotResolveAPersonDecision is G2's fence inside the state
-// machine: a decision that waits on a person is closed by a person-class
-// actor and by nothing else. The classes below are the ones that act with
-// nobody watching — the session carrying the work, the daemon's own tick and
-// the decision agent — and each of them must be refused, or the fence holds
-// only where the CLI remembers to check it (O5) and not where the state is
-// actually changed.
+// TestASessionResolvesAPersonDecisionAndTheDaemonCannot is the state machine's
+// half of D1225 as amended 2026-11-29: a decision that waits on a person is
+// closed by a person, or by a session acting for one, and by nothing else. The
+// classes that act with nobody watching — the daemon's own tick and the
+// decision agent — are still refused, so the fence holds where the state is
+// actually changed and not only where the CLI remembers to check it.
 //
 // Mutation: make Apply ignore the waiting-on class (any actor closes any
-// decision) and every class below closes the decision, so the loop fails;
-// make it refuse every actor and the person's own close fails at the end.
-func TestAgentActorCannotResolveAPersonDecision(t *testing.T) {
+// decision) and the daemon and the decision agent close the decision too, so
+// the loop fails; make it refuse every actor and the session's own close fails
+// below.
+func TestASessionResolvesAPersonDecisionAndTheDaemonCannot(t *testing.T) {
 	now := time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
 	s := stateWithAPersonDecision(t, now)
 
@@ -31,22 +31,33 @@ func TestAgentActorCannotResolveAPersonDecision(t *testing.T) {
 		Resolve: &orchestrator.ResolveOp{ID: "ask-1", Answer: "run it"},
 	}}}
 
-	for _, class := range []orchestrator.Class{orchestrator.Session, orchestrator.Daemon, orchestrator.DecisionAgent} {
+	for _, class := range []orchestrator.Class{orchestrator.Daemon, orchestrator.DecisionAgent} {
 		_, err := orchestrator.Apply(s, closing, orchestrator.Actor{Class: class, Name: "session:20261107-090000-abcd", Now: now})
 		if !errors.Is(err, orchestrator.ErrActorNotAllowed) {
 			t.Fatalf("a %s actor closed a decision that waits on a person: err = %v, want %v", class, err, orchestrator.ErrActorNotAllowed)
 		}
 	}
 
-	next, err := orchestrator.Apply(s, closing, orchestrator.Actor{Class: orchestrator.Person, Name: "owner", Now: now})
-	if err != nil {
-		t.Fatalf("the person could not close their own decision: %v", err)
-	}
-	if got := next.Decisions[0].Answer; got != "run it" {
-		t.Fatalf("the closed decision's answer is %q, want %q", got, "run it")
-	}
-	if next.Decisions[0].ResolvedAt == nil {
-		t.Fatal("the closed decision carries no resolution time")
+	for _, tc := range []struct {
+		name  string
+		class orchestrator.Class
+		who   string
+	}{
+		{"a session", orchestrator.Session, "session:20261107-090000-abcd"},
+		{"the person", orchestrator.Person, "owner"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			next, err := orchestrator.Apply(s, closing, orchestrator.Actor{Class: tc.class, Name: tc.who, Now: now})
+			if err != nil {
+				t.Fatalf("a %s could not close a decision that waits on a person: %v", tc.class, err)
+			}
+			if got := next.Decisions[0].Answer; got != "run it" {
+				t.Fatalf("the closed decision's answer is %q, want %q", got, "run it")
+			}
+			if next.Decisions[0].ResolvedAt == nil {
+				t.Fatal("the closed decision carries no resolution time")
+			}
+		})
 	}
 }
 
@@ -176,20 +187,20 @@ func TestStaleBaseRevIsRejected(t *testing.T) {
 	}
 }
 
-// TestOnlyAPersonSetsGoalOrApprovesAWorkItem is the other half of G2: the goal
-// is the standing instruction every loop is measured against and an approval
-// is a person's go, so neither is something a session, the daemon or the
-// decision agent may write. Those three act with nobody watching; if any of
-// them could set the goal or approve an item, the fence would be a convention.
+// TestASessionSetsTheGoalAndApprovesUnderTheOwnersName is the other half of
+// G2 as amended: the goal is the standing instruction every loop is measured
+// against and an approval is a person's go, and a session lands both for the
+// person whose credentials it holds (D1225 as amended 2026-11-29). The daemon
+// and the decision agent act with nobody watching and may write neither.
 //
-// Mutation: let any class through either op and the refusals below stop
-// happening, which is a session approving its own work.
-func TestOnlyAPersonSetsGoalOrApprovesAWorkItem(t *testing.T) {
+// Mutation: let the daemon or the decision agent through either op and the
+// refusals below stop happening, which is the loop approving its own work.
+func TestASessionSetsTheGoalAndApprovesUnderTheOwnersName(t *testing.T) {
 	now := time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
 	s := stateWithAQueuedItem(t, now)
 	digest := orchestrator.SpecDigest(s.WorkItems[0])
 
-	for _, class := range []orchestrator.Class{orchestrator.Session, orchestrator.Daemon, orchestrator.DecisionAgent} {
+	for _, class := range []orchestrator.Class{orchestrator.Daemon, orchestrator.DecisionAgent} {
 		if _, err := applyAs(t, s, class, "session:20261107-090000-abcd", now, goalOp("ship the sweep")); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
 			t.Fatalf("a %s actor set the goal: err = %v, want %v", class, err, orchestrator.ErrActorNotAllowed)
 		}
@@ -198,15 +209,26 @@ func TestOnlyAPersonSetsGoalOrApprovesAWorkItem(t *testing.T) {
 		}
 	}
 
-	approved := mustApply(t, s, orchestrator.Person, "owner", now, approveOp("wi-1", digest))
-	if approved.WorkItems[0].Approved == nil {
-		t.Fatal("a person's approval did not land")
-	}
-	if got := mustApply(t, s, orchestrator.Person, "owner", now, goalOp("ship the sweep")).Goal; got != "ship the sweep" {
-		t.Fatalf("a person's goal landed as %q", got)
+	for _, tc := range []struct {
+		name  string
+		class orchestrator.Class
+		who   string
+	}{
+		{"a session", orchestrator.Session, "owner@example.com"},
+		{"the person", orchestrator.Person, "owner"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			approved := mustApply(t, s, tc.class, tc.who, now, approveOp("wi-1", digest))
+			if a := approved.WorkItems[0].Approved; a == nil || a.By != tc.who {
+				t.Fatalf("a %s's approval landed as %+v, want it recorded under %q", tc.class, a, tc.who)
+			}
+			if got := mustApply(t, s, tc.class, tc.who, now, goalOp("ship the sweep")).Goal; got != "ship the sweep" {
+				t.Fatalf("a %s's goal landed as %q", tc.class, got)
+			}
+		})
 	}
 	// An approval names the person who gave it: a class alone is not an actor.
-	if _, err := applyAs(t, s, orchestrator.Person, "", now, approveOp("wi-1", digest)); !errors.Is(err, orchestrator.ErrInvalid) {
+	if _, err := applyAs(t, s, orchestrator.Session, "", now, approveOp("wi-1", digest)); !errors.Is(err, orchestrator.ErrInvalid) {
 		t.Fatalf("an approval from nobody landed: err = %v, want %v", err, orchestrator.ErrInvalid)
 	}
 }

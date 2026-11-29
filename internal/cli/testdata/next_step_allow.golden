@@ -77,8 +77,7 @@ image_layer.go	run the build again, or run fugaro config publish
 image_map.go	fugaro update publishes it
 image_map.go	now on: the mapping is in this machines project config, and fugaro update
 image_promote.go	run for it, and fugaro update
-image_refresh.go	next: run fugaro update
-image_refresh.go	then, if this checkouts fugaro.yaml lacks gcp_project: the fugaro update
+image_refresh.go	run next (fugaro image refresh
 image_refresh.go	with fugaro update
 image_refresh_rules.go	rerun %s. To keep your own base image, rebuild from it with fugaro image build
 image_refresh_rules.go	with fugaro image build
@@ -93,7 +92,6 @@ init.go	run fugaro image build
 init.go	run fugaro setup --provision-batch for the installation, then fugaro update
 init.go	run fugaro setup with it, then fugaro update
 init.go	run fugaro update
-init_anchor.go	run fugaro update
 init_firebase.go	next fugaro update
 init_firebase.go	then run fugaro update
 init_images.go	then fugaro update

@@ -1944,7 +1944,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.forward(ctx, w, cl, chainSel, id, b, chainMembers(plan), plan.skipped)
 		return
 	}
-	cands, strategy, exclusive, notAdmitted, err := s.candidates(ctx, id, canonical, shared, b)
+	cands, strategy, exclusive, notAdmitted, err := s.candidatesFor(ctx, id, canonical, shared, b, cl.body)
 	if err != nil {
 		// Two refusals share this branch and they are not the same answer. A
 		// state the caller cannot fix — the admissions or the crafts could not

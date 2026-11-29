@@ -581,10 +581,24 @@ func TestEnrolledReposNamePatterns(t *testing.T) {
 type enrolledForge struct {
 	mu    sync.Mutex
 	auths []string
-	files map[string]string
+	files map[string]map[string]string
 }
 
 func startEnrolledForge(t *testing.T, files map[string]string) *enrolledForge {
+	t.Helper()
+	paths := make(map[string]map[string]string, len(files))
+	for repo, yaml := range files {
+		paths[repo] = map[string]string{repofiles.YAML: yaml}
+	}
+	return startEnrolledForgePaths(t, paths)
+}
+
+// startEnrolledForgePaths is startEnrolledForge with every file of each
+// repository to serve, by its path in the repository: a repository the
+// project's reader must find more than a fugaro.yaml in — the plugin pin's
+// .claude/settings.json is the one `fugaro update` asks for — needs its own
+// map, and one that holds a single file is the map startEnrolledForge builds.
+func startEnrolledForgePaths(t *testing.T, files map[string]map[string]string) *enrolledForge {
 	t.Helper()
 	f := &enrolledForge{files: files}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -593,14 +607,16 @@ func startEnrolledForge(t *testing.T, files map[string]string) *enrolledForge {
 		files := f.files
 		f.mu.Unlock()
 		rest, repo := splitRepoPath(r.URL.Path)
-		yaml, ok := files[repo]
+		at, ok := files[repo]
+		path := strings.TrimPrefix(rest, "/contents/")
+		data, holds := at[path]
 		switch {
 		case ok && rest == "":
 			_ = json.NewEncoder(w).Encode(map[string]any{"private": false, "default_branch": "main"})
-		case ok && rest == "/contents/"+repofiles.YAML:
+		case ok && strings.HasPrefix(rest, "/contents/") && holds:
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"type": "file", "encoding": "base64", "size": len(yaml),
-				"content": base64.StdEncoding.EncodeToString([]byte(yaml)),
+				"type": "file", "encoding": "base64", "size": len(data),
+				"content": base64.StdEncoding.EncodeToString([]byte(data)),
 			})
 		case ok && rest == "/commits/HEAD":
 			_ = json.NewEncoder(w).Encode(map[string]any{"sha": reviewHeadSHA})

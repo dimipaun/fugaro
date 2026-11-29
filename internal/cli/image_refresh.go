@@ -116,9 +116,13 @@ type refreshOptions struct {
 	// managed is the gate this run is under: the value openRefreshManaged
 	// returned, set by runImageRefresh and nil for every run the gate has
 	// nothing to answer — one that is neither a coding agent's session nor a
-	// person's own run at a terminal that would be asked. It travels with the options
-	// rather than as another parameter because it is not a flag and because it
-	// is the same value at every step of the run: the plan carries it to step 4
+	// person's own run at a terminal that would be asked. A caller that drives
+	// several refreshes in one command sets it before each of them — the
+	// converge's checkout stage, with the read it made once for the command
+	// (D1015, init_checkout_upgrade.go's refreshGate) — and runImageRefresh
+	// reads only where it is nil. It travels with the options rather than as
+	// another parameter because it is not a flag and because it is the same
+	// value at every step of the run: the plan carries it to step 4
 	// (refreshPlan.managed), and preflight uses the installation the gate
 	// already read instead of selecting one a second time.
 	managed *refreshManaged
@@ -498,7 +502,7 @@ func (p *refreshPlan) print(w io.Writer) {
 		fmt.Fprintf(w, "     %s: %s\n", wf, p.why[wf])
 	}
 	if p.root != "" {
-		fmt.Fprintln(w, "  5. then, if this checkout's fugaro.yaml lacks gcp_project: the fugaro update --anchor command to run next (fugaro image refresh never writes fugaro.yaml)")
+		fmt.Fprintln(w, "  5. then, if this checkout's fugaro.yaml lacks gcp_project: the fugaro project repos add <owner/name> command to run next (fugaro image refresh never writes fugaro.yaml)")
 	}
 }
 
@@ -539,7 +543,7 @@ func newImageRefreshCmd() *cobra.Command {
 			"the cap has no room for is refused with the command that raises it — an\n" +
 			"installation with no budget backend (budget.rtdb_url unset) has no lease to\n" +
 			"take, and its builds are submitted uncounted);\n" +
-			"(5) names fugaro update --anchor when fugaro.yaml lacks gcp_project.\n\n" +
+			"(5) names fugaro project repos add <owner/name> when fugaro.yaml lacks gcp_project.\n\n" +
 			"A base_images entry that is neither this release's pin nor a release image\n" +
 			"an earlier fugaro copied (a development or hand-pushed image) stops it\n" +
 			"before anything changes, whoever is there: remove the entry from the local\n" +
@@ -698,9 +702,22 @@ var newRefreshSteps = func(r *initRun, e *initEngine, p *refreshPlan) refreshSte
 // refreshAnchorNote is step 5 (D10): the next command when the checkout
 // lacks gcp_project; refresh never writes it.
 func refreshAnchorNote(ctx context.Context, w io.Writer, root, here string, lc *localcfg.Config) {
-	if co, err := checkoutProject(ctx, root); err == nil && needsAnchorHint(ctx, co, lc) {
-		fmt.Fprintf(w, "next: run fugaro update --anchor in %s to add the gcp_project line to fugaro.yaml (it checks the images first; fugaro image refresh never writes fugaro.yaml)\n", here)
+	co, err := checkoutProject(ctx, root)
+	if err != nil {
+		return
 	}
+	if repo, ok := needsAnchorHint(ctx, co, lc); ok {
+		fmt.Fprintf(w, "next: run fugaro project repos add %s in %s to add the gcp_project line to fugaro.yaml (it checks the images first; fugaro image refresh never writes fugaro.yaml)\n", repo, here)
+	}
+}
+
+// refreshInitOptions is the run options a refresh's own read and steps are made
+// with, from the options the caller gave: one function so that a caller reading
+// the gate for a refresh it drives (the converge's checkout stage) asks it of
+// the same flags runImageRefresh would have asked it of, and a second copy of
+// this literal cannot drift from it.
+func refreshInitOptions(o refreshOptions) *initOptions {
+	return &initOptions{cloud: o.cloud, imageSource: o.imageSource, expectDigests: o.expectDigests, yes: o.yes, ask: o.ask, door: o.door}
 }
 
 func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
@@ -719,8 +736,16 @@ func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 	// behind r.confirm/r.ask ask the gate beside it: in a managed project's own
 	// terminal the marks are read and the typed name is replaced
 	// (refreshManaged.asksNothing, and r.refresh below).
-	iopts := &initOptions{cloud: o.cloud, imageSource: o.imageSource, expectDigests: o.expectDigests, yes: o.yes, ask: o.ask, door: o.door}
-	o.managed = openRefreshManaged(ctx, cmd, o, iopts)
+	iopts := refreshInitOptions(o)
+	// The gate's read, unless the caller already made it: the converge's
+	// checkout stage refreshes every repository of the project, and D1015's one
+	// read per command is one read for that command, so the stage hands each
+	// refresh the answer it read for the first (init_checkout_upgrade.go's
+	// refreshGate). A caller that made none — the command itself, and every
+	// helper of a test — leaves this nil and pays for its own.
+	if o.managed == nil {
+		o.managed = openRefreshManaged(ctx, cmd, o, iopts)
+	}
 	// --ask answers for the marks, and it answers before the command's own
 	// refusal: the flag's whole rule is that a managed project's confirmations
 	// asked for where nobody can answer them are a refusal and never a

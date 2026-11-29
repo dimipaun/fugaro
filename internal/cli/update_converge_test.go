@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,7 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -26,8 +30,11 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/lift"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -319,7 +326,27 @@ func newConvergeRig(t *testing.T, node map[string]any) *convergeRig {
 // newConvergeRigYAML is newConvergeRig over a checkout whose default branch
 // holds yaml as fugaro.yaml: the fixture for the update door's own failures,
 // where the file the repository stage reads is the thing that is wrong.
+//
+// It stands a reader in for the project's enrolled list (stubCheckoutRepos):
+// the fixture's repositories are local checkouts with no code host behind them,
+// and every test built on it was written against the list the checkout is --
+// one repository, read out of the working directory (R21). I1's end-to-end
+// tests are the ones that read for real, and they build newConvergeRigRaw.
 func newConvergeRigYAML(t *testing.T, node map[string]any, yaml string) *convergeRig {
+	t.Helper()
+	r := newConvergeRigRaw(t, node, yaml)
+	stubCheckoutRepos(t)
+	return r
+}
+
+// newConvergeRigRaw is newConvergeRigYAML with the project's enrolled list read
+// the way production reads it: the fixture's repositories as the code host
+// serves their default branches, through the credentials service's read mint
+// (U2). A fixture that builds it has to stand a code host and a mint in for
+// them (update_anywhere_test.go's anywhereRig is the one that does), and it is
+// what makes a run's per-repository lines a fact of the project rather than of
+// the directory the run was started in (R10).
+func newConvergeRigRaw(t *testing.T, node map[string]any, yaml string) *convergeRig {
 	t.Helper()
 	// The rig is a managed installation (the shared fixture's default), so the
 	// steps this door admits write an audit record, and a record has to name the
@@ -1870,6 +1897,71 @@ func TestRulesConvergeFromThePreviousVersion(t *testing.T) {
 	run.laterWrites(t, r)
 }
 
+// TestUpdateConvergesTheBriefFromThePreviousGeneration: an installation whose
+// deployed rules are the release behind's — generation 11, the mailbox's
+// signature and the typed launch with no `brief` — reaches the shaped task a
+// launch may carry with `fugaro update` alone, in the one rules stage every
+// generation is met through (CLAUDE.md's HARD RULE; mobile plan tasks P5.4.2
+// and P5.4.3).
+//
+// The fixture is the release behind rather than a copy of this binary's
+// document with the `brief` deleted, because the point of the bump is what a
+// shipped binary really deploys: v0.29.0 carries generation 11 and a template
+// with no `brief`, so an installation at 11 is refused the field at the
+// database — a phone's "go" is dropped with no error — and the marker both
+// binaries read as 11 would let the older binary redeploy its own document over
+// one that has it. The assertions below read the deployed document, so what
+// converges is the field and not merely the number: the inbox's `$msg` gains
+// exactly the `brief` child the template writes, gated on the launch and the
+// agent.
+func TestUpdateConvergesTheBriefFromThePreviousGeneration(t *testing.T) {
+	// The fixture is read before the rig is built: newConvergeRig chdirs into
+	// the checkout it makes, and the path below is this package's own.
+	raw, err := os.ReadFile("../budget/rules/testdata/rules.generation11.json")
+	if err != nil {
+		t.Fatalf("reading the generation-11 fixture: %v", err)
+	}
+	r := newConvergeRig(t, currentNode())
+	currentRelease(t)
+	r.db.SetRules(raw)
+	if got := r.db.Value(projectpolicy.PathRulesMarker()); fmt.Sprint(got) != fmt.Sprint(projectpolicy.RulesVersion-1) {
+		t.Fatalf("the fixture carries %s = %v, want the previous generation %d: it is not an installation whose rules predate the shaped task",
+			projectpolicy.PathRulesMarker(), got, projectpolicy.RulesVersion-1)
+	}
+	if infra.SameJSON(r.db.Rules(), generatedRules(t)) {
+		t.Fatal("the fixture's deployed rules are already the document this binary generates, so nothing has to converge")
+	}
+	// The fixture is genuinely the generation behind: it carries the signature
+	// and the typed launch (generation 11's own shapes, J5r and O10) and no
+	// `brief`, which is what this generation adds.
+	inbox := deployedNodeOf(t, deployedRulesOf(t, r.db.Rules()), "mailbox", "$mb", "inbox", "$msg")
+	if _, ok := inbox["sig"]; !ok {
+		t.Fatalf("the fixture's document has no /mailbox/$mb/inbox/$msg/sig: it is not the generation 11 the release behind deploys")
+	}
+	if _, ok := inbox["brief"]; ok {
+		t.Fatalf("the fixture's document already carries /mailbox/$mb/inbox/$msg/brief, so nothing has to converge")
+	}
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if got := r.db.Value(projectpolicy.PathRulesMarker()); fmt.Sprint(got) != fmt.Sprint(projectpolicy.RulesVersion) {
+		t.Errorf("after one fugaro update, %s = %v, want %d", projectpolicy.PathRulesMarker(), got, projectpolicy.RulesVersion)
+	}
+	if !infra.SameJSON(r.db.Rules(), generatedRules(t)) {
+		t.Errorf("the update did not leave this binary's document deployed, so the field below is not under the rules the owner runs:\n%s", r.db.Rules())
+	}
+	// The brief, read back child by child: the deployed inbox admits it on a
+	// launch carrying an agent, bounded by MaxBriefLength, which is what the
+	// phone's "go" needs and what the document behind refuses.
+	after := deployedNodeOf(t, deployedRulesOf(t, r.db.Rules()), "mailbox", "$mb", "inbox", "$msg", "brief")
+	validate, _ := after[".validate"].(string)
+	for _, want := range []string{"'launch'", "child('agent').exists()", fmt.Sprintf("newData.val().length <= %d", rules.MaxBriefLength)} {
+		if !strings.Contains(validate, want) {
+			t.Errorf("the deployed /mailbox/$mb/inbox/$msg/brief .validate = %q, want it to carry %q (the shaped task a launch may carry, bounded by the schema's BRIEF_MAX)", validate, want)
+		}
+	}
+}
+
 // previousGenerationRulesDocument is the document the release before this one
 // deployed: the frozen copy of the golden this generation's leaves were added
 // to (internal/budget/rules/testdata/rules.generation6.json). It is read from
@@ -2733,5 +2825,552 @@ func TestUpdateLeavesTheIntakeAloneWhenTheRosterNamesOnlyALauncher(t *testing.T)
 	}
 	if got, want := infra.IntakeClass(launchers, spec.People), []string{"test@example.com"}; !slices.Equal(got, want) {
 		t.Errorf("the intake's class after the update is %v, want %v: the roster's only person is the installation's own launcher, so the class the revision is handed is one address — the launchers' — whatever the block's own list says", got, want)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// repo-override-rulings I2: the converge over a project whose repositories
+// write every lifted key (docs/repo-override-rulings/implementation-plan.md).
+//
+// C2's migration is one command: `fugaro update` reads every repository it can
+// list, says what each one's runs lose before it writes anything, writes each
+// value into the project layer, the recipe store and the cap nodes, and records
+// the repository once the Layer stage has published the edits. The tests below
+// run that door over a fixture at the previous release whose repositories write
+// every key this release's items lift, and read back what a run of each of them
+// resolves.
+// ---------------------------------------------------------------------------
+
+// The values the fixture's repositories write, one per lifted key a repository's
+// own file may write: B3's fourteen models (D3291), B9's ab.rate and B11's two
+// rigor keys. They are constants rather than literals inside the YAML because
+// the resolutions below are read against them: release A drops those keys from
+// the repository's file (S1), so what a run of the repository resolves after the
+// migration can only be compared with what the file itself said.
+const (
+	liftEveryModel  = "claude-sonnet-5"
+	liftEveryStrong = "claude-opus-5"
+	liftEveryCheap  = "claude-haiku-4-5"
+	liftEveryRigor  = "pro"
+	liftEveryArea   = "ui"
+	liftEveryMatch  = "ui/**"
+	liftEveryLevel  = "critical"
+	liftRecipeName  = "nightly"
+	liftRecipeText  = "version: 1\nname: " + liftRecipeName + "\nsteps:\n  - review: { max_rounds: 1 }\n"
+)
+
+// liftEveryKeyFile is one repository's own fugaro.yaml writing every key this
+// release's migration items move: agent.model, the five role slots, the five
+// crafts' models and the three review levels' models (B3's fourteen, MC1),
+// ab.rate (B9, AB3), and rigor.default with rigor.areas (B11, RG2). The keys a
+// repository needs besides them are there so the same bytes are a file the
+// repository stage would read as a whole document.
+//
+// model_grades is deliberately not among them: L13's two grades are lifted, and
+// their planner is a later release's item (D3299), so a repository that wrote
+// one would be recorded as migrated with the key still unmoved.
+const liftEveryKeyFile = `version: 1
+project: aurora
+gcp_project: ` + initProject + `
+git: { provider: github, base_branch: main }
+agent:
+  auth: oauth
+  model: claude-sonnet-5
+  models:
+    coder: claude-sonnet-5
+    reviewer: claude-sonnet-5
+    background: claude-haiku-4-5
+    vision: claude-haiku-4-5
+    diagnose: claude-haiku-4-5
+  crafts:
+    coder: { model: claude-sonnet-5 }
+    review: { model: claude-sonnet-5 }
+    senior-review: { model: claude-opus-5 }
+    security-review: { model: claude-opus-5 }
+    merge-judge: { model: claude-sonnet-5 }
+  levels:
+    l1: { model: claude-haiku-4-5 }
+    l2: { model: claude-sonnet-5 }
+    l3: { model: claude-opus-5 }
+ab: { rate: 0 }
+rigor:
+  default: pro
+  areas:
+    - name: ui
+      match: ui/**
+      level: critical
+workflows:
+  app: { commands: { build: sh build.sh, test: sh test.sh } }
+  api: { commands: { build: sh build.sh, test: sh test.sh } }
+`
+
+// liftEveryKeyRepos are the repositories this project lists: two of them,
+// writing the same file, so the value the project takes is the one they agree
+// on and no line of one repository claims a model the other wrote differently.
+var liftEveryKeyRepos = []string{"acme/app", "acme/sandbox"}
+
+// liftEveryKeyRepo is one of them as M1's reader would have answered: the
+// default branch's file, and its .fugaro/recipes/nightly.yaml.
+func liftEveryKeyRepo(repo string) lift.Repo {
+	return lift.Repo{
+		Repo: repo, Provider: "github", Branch: "main",
+		Config:  []byte(liftEveryKeyFile),
+		Recipes: []lift.RecipeFile{{Path: liftRecipeName + ".yaml", Data: []byte(liftRecipeText)}},
+	}
+}
+
+// liftStale is what a converge rig is behind on before any of these tests runs
+// it: the previous release's rules generation, and the plugin pin that release
+// left in the checkout.
+var liftStale = []string{"policy-rules-skew", "repo-plugin-pin"}
+
+// liftConvergeBucket points a converge rig's run at the directory its own bucket
+// URL names rather than at the record fake the rig installs. The fake serves the
+// workflow records out of a map and drops every write it is given, so nothing a
+// run wrote into the runs bucket could be read back; the records it serves are
+// planted in that directory instead, and the run (and the launch after it)
+// writes there through blobx. It returns the directory.
+func liftConvergeBucket(t *testing.T) string {
+	t.Helper()
+	dir := strings.TrimPrefix(updatedConfig(t).Bucket, "file://")
+	for key, data := range records {
+		path := filepath.Join(dir, filepath.FromSlash(key))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prev := openRecordBucket
+	openRecordBucket = blobx.Open
+	t.Cleanup(func() { openRecordBucket = prev })
+	return dir
+}
+
+// liftEveryKeyRig is a converge rig whose project lists the named repositories,
+// every one of them writing every lifted key. M1 is replaced by a fixture for
+// the reason that seam exists: a test has no account to read a repository with,
+// and what these tests are about is what the door does with what it read.
+//
+// It returns the rig and the directory the run reads its runs bucket from.
+func liftEveryKeyRig(t *testing.T, repos ...string) (*convergeRig, string) {
+	t.Helper()
+	r := newConvergeRig(t, currentNode())
+	dir := liftConvergeBucket(t)
+	list := make([]lift.Repo, 0, len(repos))
+	for _, repo := range repos {
+		list = append(list, liftEveryKeyRepo(repo))
+	}
+	old := liftRepositories
+	liftRepositories = func(context.Context, *initEngine, *localcfg.Config, []string) ([]lift.Repo, []string, error) {
+		return list, nil, nil
+	}
+	t.Cleanup(func() { liftRepositories = old })
+	return r, dir
+}
+
+// liftConvergeAgain runs the door a second (or third) time over the same rig.
+// convergeOn is the first run's: it asserts the fixture is still stale, which a
+// rig this has already converged never is.
+func liftConvergeAgain(t *testing.T, r *convergeRig) string {
+	t.Helper()
+	currentRelease(t)
+	fakeTerminal(t)
+	isolateGateCredentials(t)
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	if err != nil {
+		t.Fatalf("a later fugaro update stopped at %s (exit %d):\n%s\n%s", stoppedStage(out), ExitCode(err), out, errOut)
+	}
+	return out + errOut
+}
+
+// liftPublishedLayer is the layer document every repository of the project now
+// resolves against: the object the Layer stage published, read by the same
+// reader a run reads one with.
+func liftPublishedLayer(t *testing.T, dir string) *config.ProjectLayer {
+	t.Helper()
+	data, ok := liftBucketFile(t, dir, config.LayerKey)
+	if !ok {
+		t.Fatalf("the run published no %s: nothing of the migration reached the object a run resolves against", config.LayerKey)
+	}
+	layer, ps := config.ParseProjectLayer([]byte(data), config.LayerAnchor{Project: initProjectName, GCPProject: initProject})
+	if len(ps) > 0 {
+		t.Fatalf("the published layer does not read back: %s\n%s", pluginwire.Printable(layerProblemsText(ps)), data)
+	}
+	return layer
+}
+
+// liftLayerTree is that document as the tree it is, for a test that walks the
+// homes config.LiftedKeys names rather than the layer's own fields.
+func liftLayerTree(t *testing.T, dir string) map[string]any {
+	t.Helper()
+	data, ok := liftBucketFile(t, dir, config.LayerKey)
+	if !ok {
+		t.Fatalf("the run published no %s", config.LayerKey)
+	}
+	var tree map[string]any
+	if err := yaml.Unmarshal([]byte(data), &tree); err != nil {
+		t.Fatalf("the published layer does not decode: %v\n%s", err, data)
+	}
+	return tree
+}
+
+// liftHasAt reports whether a decoded document holds anything at path. It is the
+// question this file asks of the layer: the project now answers at that home,
+// whatever shape the home's value has (a scalar model, a level, a sequence of
+// area rules).
+func liftHasAt(tree map[string]any, path []string) bool {
+	cur := any(tree)
+	for _, seg := range path {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return false
+		}
+		cur, ok = m[seg]
+		if !ok {
+			return false
+		}
+	}
+	return cur != nil
+}
+
+// liftEveryHomeSet asserts that the published layer answers at the home of every
+// key this release moves. The walk is driven by config.LiftedKeys — the one
+// answer to "is this key lifted" (C1) — so a key the list gains is one this test
+// asks about; what it leaves out is what the fixture's repositories do not write
+// (the two model grades, whose planner is a later release's item) and the two
+// homes keyed by a repository name, which are asserted per repository below.
+func liftEveryHomeSet(t *testing.T, tree map[string]any) {
+	t.Helper()
+	for _, k := range config.LiftedKeys {
+		if strings.HasPrefix(k.Key, "model_grades.") || strings.Contains(k.Home, "<") {
+			continue
+		}
+		if !liftHasAt(tree, strings.Split(k.Home, ".")) {
+			t.Errorf("the published layer sets nothing at %s, the home of %s: release A drops the key from every repository's file, so a run of one resolves nothing there", k.Home, k.Key)
+		}
+	}
+}
+
+// liftLocalRigorRepo is the level this machine's own layer file states for a
+// repository: the file an owner writes a later value into (D830), parsed by the
+// same reader every publish door parses it with.
+func liftLocalRigorRepo(t *testing.T, repo string) string {
+	t.Helper()
+	text, ok := localLayerText(t)
+	if !ok {
+		t.Fatalf("this machine has no local layer file, so nothing an owner writes is read by any run")
+	}
+	layer, ps := config.ParseProjectLayer([]byte(text), config.LayerAnchor{Project: initProjectName, GCPProject: initProject})
+	if len(ps) > 0 {
+		t.Fatalf("this machine's layer file does not read back: %s\n%s", pluginwire.Printable(layerProblemsText(ps)), text)
+	}
+	return string(layer.Defaults.Rigor.Repos[repo])
+}
+
+// liftLevelModel is one level block's model, "" for a level a document sets no
+// block for.
+func liftLevelModel(l *config.LevelSetting) string {
+	if l == nil {
+		return ""
+	}
+	return l.Model
+}
+
+// liftResolvedModels is what a run of the fixture's repository resolves for B3's
+// fourteen keys once release A has dropped them from its own file. A run that
+// resolved "" would be a stage with no model at all.
+func liftResolvedModels(t *testing.T, cfg *config.Config) {
+	t.Helper()
+	for _, tc := range []struct {
+		key  string
+		got  string
+		want string
+	}{
+		{"agent.model", cfg.Agent.Model, liftEveryModel},
+		{"agent.models.coder", cfg.Agent.Models.Coder, liftEveryModel},
+		{"agent.models.reviewer", cfg.Agent.Models.Reviewer, liftEveryModel},
+		{"agent.models.background", cfg.Agent.Models.Background, liftEveryCheap},
+		{"agent.models.vision", cfg.Agent.Models.Vision, liftEveryCheap},
+		{"agent.models.diagnose", cfg.Agent.Models.Diagnose, liftEveryCheap},
+		{"agent.crafts.coder.model", cfg.Agent.Crafts.Coder.Model, liftEveryModel},
+		{"agent.crafts.review.model", cfg.Agent.Crafts.Review.Model, liftEveryModel},
+		{"agent.crafts.senior-review.model", cfg.Agent.Crafts.SeniorReview.Model, liftEveryStrong},
+		{"agent.crafts.security-review.model", cfg.Agent.Crafts.SecurityReview.Model, liftEveryStrong},
+		{"agent.crafts.merge-judge.model", cfg.Agent.Crafts.MergeJudge.Model, liftEveryModel},
+		{"agent.levels.l1.model", liftLevelModel(cfg.Agent.Levels.L1), liftEveryCheap},
+		{"agent.levels.l2.model", liftLevelModel(cfg.Agent.Levels.L2), liftEveryModel},
+		{"agent.levels.l3.model", liftLevelModel(cfg.Agent.Levels.L3), liftEveryStrong},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("a run of the repository resolves %s = %q, want %q, the value its own file wrote: release A drops that key from the file, so what stands for it is the project's and nothing else", tc.key, tc.got, tc.want)
+		}
+	}
+}
+
+// liftLayerState is everything the migration lands, as one string: this
+// machine's layer file, the published object, the recipe store and each
+// repository's migration record. A run that changes nothing leaves it byte for
+// byte as the run before it did.
+func liftLayerState(t *testing.T, dir string) string {
+	t.Helper()
+	var sb strings.Builder
+	local, _ := localLayerText(t)
+	sb.WriteString("the local layer file:\n" + local + "\n")
+	for _, key := range []string{config.LayerKey, recipe.ObjectKey(liftRecipeName)} {
+		data, ok := liftBucketFile(t, dir, key)
+		sb.WriteString(key + " (" + strconv.FormatBool(ok) + "):\n" + data + "\n")
+	}
+	for _, repo := range liftEveryKeyRepos {
+		record, ok := liftRecordFile(t, dir, liftSlug(t, repo))
+		sb.WriteString(liftSlug(t, repo) + " (" + strconv.FormatBool(ok) + "):\n" + record + "\n")
+	}
+	return sb.String()
+}
+
+// TestUpdateLiftKeepsEveryRunWhereItWas is the migration end to end over a
+// project whose repositories write every lifted key (acceptance 1 and 2):
+// `fugaro update` converges in one run, names every repository whose runs change
+// before it writes anything, writes each one's record, and changes nothing on a
+// second run — and what a run of each repository resolves afterwards is the
+// models (where they agreed), the level, the A/B rate and the recipe text it
+// resolved before those keys were lifted.
+func TestUpdateLiftKeepsEveryRunWhereItWas(t *testing.T) {
+	r, dir := liftEveryKeyRig(t, liftEveryKeyRepos...)
+
+	out := convergeOn(t, r, liftStale)
+
+	// Every line a person reads about a repository, above the first write of the
+	// run (the HARD RULE on fugaro update): the A/B opt-out, the level, the area
+	// rule and the recipe are what each repository's file stated, and each is
+	// named by the repository it is about.
+	for _, repo := range liftEveryKeyRepos {
+		for _, want := range []string{
+			repo + ": ab.rate 0 -> ab.repos." + repo,
+			repo + ": rigor.default " + liftEveryRigor + " -> defaults.rigor.repos." + repo,
+			repo + `: rigor.areas "` + liftEveryArea + `"`,
+			repo + ": " + recipe.RepoPath(liftRecipeName) + " is published as the project recipe " + liftRecipeName,
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the run never says %q:\n%s", want, out)
+			}
+			liftBefore(t, out, want, liftLayerWhat)
+		}
+		if _, ok := liftRecordFile(t, dir, liftSlug(t, repo)); !ok {
+			t.Errorf("%s was migrated and no record says so: the launcher reads that record to tell a migrated repository from one update could not list (D3308)", repo)
+		}
+	}
+
+	// The document every repository of the project resolves against carries each
+	// key at its home, and the two per-repository answers are there by name.
+	tree := liftLayerTree(t, dir)
+	liftEveryHomeSet(t, tree)
+	layer := liftPublishedLayer(t, dir)
+	if got := layer.Defaults.Agent.Model; got != liftEveryModel {
+		t.Errorf("defaults.agent.model is %q, want %q", got, liftEveryModel)
+	}
+	if got := layer.Defaults.Agent.Auth; got != "oauth" {
+		t.Errorf("defaults.agent.auth is %q, want oauth, the value every repository of this project writes", got)
+	}
+	for _, repo := range liftEveryKeyRepos {
+		if layer.AB == nil || layer.AB.Repos[repo] != 0 {
+			t.Errorf("the layer's ab.repos[%s] is not 0, so a run of it is sampled at the project's rate although its file opted out: %+v", repo, layer.AB)
+		}
+		if got := layer.Defaults.Rigor.Repos[repo]; string(got) != liftEveryRigor {
+			t.Errorf("defaults.rigor.repos[%s] is %q, want %q", repo, got, liftEveryRigor)
+		}
+	}
+
+	// And what a run of each repository resolves is what it resolved before.
+	cfg, _, ps := config.Resolve([]byte(liftEveryKeyFile), layer)
+	if len(ps) > 0 {
+		t.Fatalf("the repository's own file does not resolve against the published layer: %s", pluginwire.Printable(layerProblemsText(ps)))
+	}
+	liftResolvedModels(t, cfg)
+	for _, repo := range liftEveryKeyRepos {
+		rc := cfg.RigorConfig()
+		if got := rigor.Resolve(rc, rigor.Request{Repo: repo}).Level; got != liftEveryRigor {
+			t.Errorf("a run of %s resolves level %q, want %q, the level its own file set", repo, got, liftEveryRigor)
+		}
+		got := rigor.Resolve(rc, rigor.Request{Repo: repo, Paths: []string{"ui/main.go"}})
+		if got.Level != liftEveryLevel || got.From != rigor.FromArea {
+			t.Errorf("a run of %s touching ui/main.go resolves %q from %q, want %q from the moved area rule: the rule a repository wrote for its own paths is the project's now, and it decides the same paths", repo, got.Level, got.From, liftEveryLevel)
+		}
+	}
+	if stored, ok := liftBucketFile(t, dir, recipe.ObjectKey(liftRecipeName)); !ok || stored != liftRecipeText {
+		t.Errorf("the project's store holds %q for %s, want the bytes its repositories keep:\n%s", stored, liftRecipeName, liftRecipeText)
+	}
+
+	// The second run: every repository is recorded, so nothing is planned, no
+	// write of the migration happens, and the state every run reads is byte for
+	// byte what the first run left (D3305).
+	before := liftLayerState(t, dir)
+	again := liftConvergeAgain(t, r)
+	for _, said := range []string{liftLayerWhat, "wrote the lifted values", "published the lifted recipe"} {
+		if strings.Contains(again, said) {
+			t.Errorf("the second run took the migration up again (%q):\n%s", said, again)
+		}
+	}
+	for _, repo := range liftEveryKeyRepos {
+		if strings.Contains(again, repo+": ab.rate 0 -> ab.repos."+repo) {
+			t.Errorf("the second run plans %s's migration again:\n%s", repo, again)
+		}
+	}
+	if after := liftLayerState(t, dir); after != before {
+		t.Errorf("the second run changed what the project holds:\n%s\nwant\n%s", after, before)
+	}
+}
+
+// TestUpdateLiftNeverOverwritesALaterProjectValue: a value a person writes into
+// the project after the migration is the project's, and no later update moves a
+// repository's own value over it (C2, D3305). The migration happens once per
+// repository, so the third run is the third that leaves the later value alone.
+func TestUpdateLiftNeverOverwritesALaterProjectValue(t *testing.T) {
+	r, dir := liftEveryKeyRig(t, liftEveryKeyRepos...)
+	convergeOn(t, r, liftStale)
+
+	// The project's answer for acme/app changes after the migration, in the one
+	// file an owner writes it in (D830): from here on it is theirs and no
+	// repository's file states it.
+	const later = "critical"
+	if _, _, err := execute(t, "rigor", "set", later, "--repo", liftEveryKeyRepos[0]); err != nil {
+		t.Fatalf("fugaro rigor set %s --repo %s: %v", later, liftEveryKeyRepos[0], err)
+	}
+	if got := liftLocalRigorRepo(t, liftEveryKeyRepos[0]); got != later {
+		t.Fatalf("this machine's layer file states %q for %s after the write, want %q", got, liftEveryKeyRepos[0], later)
+	}
+
+	// The move the first run planned, and not the note it still prints for the
+	// repository: D3305 keeps naming a file value the project already holds, so a
+	// person can delete the key, while it plans no second move for it.
+	move := liftEveryKeyRepos[0] + ": rigor.default " + liftEveryRigor + " -> defaults.rigor.repos." + liftEveryKeyRepos[0]
+	for _, run := range []string{"the second", "the third"} {
+		out := liftConvergeAgain(t, r)
+		if strings.Contains(out, move) {
+			t.Errorf("%s run plans %s's rigor.default again:\n%s", run, liftEveryKeyRepos[0], out)
+		}
+		if !strings.Contains(out, liftEveryKeyRepos[0]+": rigor.default is the project's (D3237)") {
+			t.Errorf("%s run does not name the rigor.default %s still writes: naming a file value the project already holds is the one thing the migration still does for a repository it has migrated (D3305):\n%s", run, liftEveryKeyRepos[0], out)
+		}
+		if got := liftLocalRigorRepo(t, liftEveryKeyRepos[0]); got != later {
+			t.Errorf("%s run left the project answering %q for %s, want %q: a value written into the project after the migration is never replaced by a repository's own (C2)", run, got, liftEveryKeyRepos[0], later)
+		}
+	}
+	// And the object every run of the project resolves against carries it too:
+	// the layer stage published the file the value was written into.
+	if got := liftPublishedLayer(t, dir).Defaults.Rigor.Repos[liftEveryKeyRepos[0]]; string(got) != later {
+		t.Errorf("the published layer answers for %s with %q, want %q, the value written into the project after the migration", liftEveryKeyRepos[0], got, later)
+	}
+}
+
+// TestUpdateLiftRefusedPublishWritesNoRecord: a record claims that a
+// repository's migration has landed, and what lands the layer half of it is the
+// Layer stage's publish of the document the lift stage edited. A run whose
+// publish is refused — D854's stale layer, whose remedy is the re-seed, which
+// replaces the file with the object and drops the lifted values just written
+// into it — records nothing, so the next update migrates those repositories
+// again (D3306's fail-closed half, acceptance 4).
+func TestUpdateLiftRefusedPublishWritesNoRecord(t *testing.T) {
+	r, dir := liftEveryKeyRig(t, liftEveryKeyRepos...)
+
+	// D854's state: the object the release behind published, a local file that
+	// differs from it, and a generation record the bucket does not answer — a
+	// file:// bucket always answers generation 0, so a record of "1" is one no
+	// object is at.
+	//
+	// The document is testProjectLayer without its flow agent line: the
+	// migration edits defaults.agent, and yamledit cannot write a key inside a
+	// flow map.
+	behind := strings.Replace(testProjectLayer, layerAgentLine, "", 1)
+	layerRigFile(t, filepath.Join(dir, filepath.FromSlash(config.LayerKey)), behind)
+	layerRigFile(t, localLayerPath(t), behind+"jobs:\n  reports: { paused: false }\n")
+	cfg := installationConfigPath()
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, append(data, []byte("layer_generation: \"1\"\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out := convergeOn(t, r, liftStale)
+	if !strings.Contains(out, liftEveryKeyRepos[0]+": ab.rate 0 -> ab.repos."+liftEveryKeyRepos[0]) {
+		t.Fatalf("the stage planned no migration at all:\n%s", out)
+	}
+	if strings.Contains(out, "published the project layer") {
+		t.Fatalf("this run published the project layer after all, so it is not the refused publish this test is about:\n%s", out)
+	}
+	for _, repo := range liftEveryKeyRepos {
+		if _, ok := liftRecordFile(t, dir, liftSlug(t, repo)); ok {
+			t.Errorf("%s is recorded as migrated although the project layer was never published: the record would tell the launcher to resolve a recipe the project does not hold", repo)
+		}
+	}
+	published, _ := liftBucketFile(t, dir, config.LayerKey)
+	if published != behind {
+		t.Errorf("the object the project resolves against changed although this run published nothing:\n%s", published)
+	}
+
+	// The next update: the file and the object agree, so the layer publishes and
+	// the repositories are migrated again — the record lands with the object.
+	again := liftConvergeAgain(t, r)
+	if !strings.Contains(again, liftEveryKeyRepos[0]+": ab.rate 0 -> ab.repos."+liftEveryKeyRepos[0]) {
+		t.Errorf("the run after the refused publish does not migrate the repositories again:\n%s", again)
+	}
+	for _, repo := range liftEveryKeyRepos {
+		if _, ok := liftRecordFile(t, dir, liftSlug(t, repo)); !ok {
+			t.Errorf("%s was migrated by the second run and is still not recorded", repo)
+		}
+	}
+	if got := liftPublishedLayer(t, dir).Defaults.Agent.Model; got != liftEveryModel {
+		t.Errorf("the published layer answers with model %q, want %q: the values the refused run dropped are the project's after the second run", got, liftEveryModel)
+	}
+}
+
+// TestLaunchAfterUpdateFindsTheRecord: a repository whose default branch still
+// holds a folder recipe is refused a launch that names it while it has no
+// migration record — the one documented upgrade step — and the same launch goes
+// past that refusal once `fugaro update` has migrated the repository (D3308,
+// PR1). The record the launcher reads is the one the update's own publish
+// landed.
+func TestLaunchAfterUpdateFindsTheRecord(t *testing.T) {
+	r, dir := liftEveryKeyRig(t, liftEveryKeyRepos[0])
+	folder := map[string]string{recipe.RepoPath(liftRecipeName): liftRecipeText}
+	testutil.WriteFiles(t, r.root, folder)
+	testutil.Git(t, r.root, "add", "-A")
+	testutil.Git(t, r.root, "commit", "-q", "-m", "the repository keeps a recipe")
+	fetched(t, r.root)
+
+	launch := func(runID string) error {
+		t.Helper()
+		_, _, err := executeStdin(t, "", "run", "--run-id", runID, "--workflow", "app", "--recipe", liftRecipeName, "A task")
+		return err
+	}
+	err := launch("20261130-000000-abcd")
+	for _, want := range []string{
+		"recipe " + liftRecipeName + " is still " + liftEveryKeyRepos[0] + "'s own file",
+		recipe.RepoPath(liftRecipeName),
+		"has no migration record",
+		"fugaro update",
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("the launch of a repository whose folder recipe was never published was not refused with %q: %v", want, err)
+		}
+	}
+	if _, ok := liftRecordFile(t, dir, liftSlug(t, liftEveryKeyRepos[0])); ok {
+		t.Fatal("the fixture already carries a migration record, so the refusal above is not the one this test is about")
+	}
+
+	convergeOn(t, r, liftStale)
+
+	if _, ok := liftRecordFile(t, dir, liftSlug(t, liftEveryKeyRepos[0])); !ok {
+		t.Fatal("the update migrated the repository and wrote no record for the launcher to find")
+	}
+	if stored, ok := liftBucketFile(t, dir, recipe.ObjectKey(liftRecipeName)); !ok || stored != liftRecipeText {
+		t.Fatalf("the project's store holds %q for %s, want the bytes of the repository's own file:\n%s", stored, liftRecipeName, liftRecipeText)
+	}
+	err = launch("20261130-010000-abcd")
+	if err != nil && strings.Contains(err.Error(), "has no migration record") {
+		t.Errorf("the launch after the update is still refused over the folder recipe, which the update published as the project's copy:\n%v", err)
 	}
 }

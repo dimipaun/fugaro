@@ -23,7 +23,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
+	"github.com/dimipaun/fugaro/internal/lift"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/versionstamp"
@@ -59,6 +62,11 @@ const (
 	// A full commit id (gitops.ValidCommitSHA): the checkpoint a suspend pushes
 	// and a resume checks out.
 	pausedCheckpoint = "0123456789abcdef0123456789abcdef01234567"
+	// inFlightRecipeName is the repository recipe the run in flight bootstrapped
+	// from, and the one the update publishes as the project's copy beside it
+	// (spec §10, acceptance 8).
+	inFlightRecipeName = "nightly"
+	inFlightRecipeText = "version: 1\nname: " + inFlightRecipeName + "\nsteps:\n  - review: { max_rounds: 1 }\n"
 )
 
 // TestUpdateLeavesARunInFlightRunning: an installation one release behind,
@@ -75,8 +83,21 @@ const (
 // paused chain is in flight the way a running one is (PR12, D3195) — the update
 // waits for it exactly as it waits for the run that is going, and the paused run
 // is a fact of its own under the count's line.
+//
+// The run holds a layer and a recipe of its own — the layer its task carried and
+// the repository recipe it bootstrapped from — and its repository stands under a
+// cap above the project's ceiling (spec §10, acceptance 8). `update` lifts the
+// project's copies of both out from under it and lowers that cap, and the run
+// finishes on the two documents it started with: its record still names them,
+// and every write it makes afterwards still lands under the lower cap.
 func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
-	r := newConvergeRig(t, v3Node(nil))
+	// The two-repository fixture I1's other end-to-end tests run on (R22,
+	// acceptance 7): the update this test watches applies while the runs are in
+	// flight for a project whose every repository is read from its default
+	// branch, which is what makes each write the run goes on making one the
+	// update could have moved.
+	a := newAnywhereRig(t, v3Node(nil))
+	r := a.convergeRig
 	// The rig's project is a managed one (newInitRig's own marks, and the
 	// reason TN1's stop — T3 of docs/managed-flag-ergonomics — lets this update
 	// through), and the credentials the gate's own record is written with are
@@ -91,14 +112,38 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 	// every write it makes afterwards.
 	operatorIdentity(t)
 	r.appendConfig(t, "workflow_secrets:\n  deploy-token: { allow_data_to: [acme/*] }\n")
+	// The map the release behind serves, in the member that release spelled: the
+	// policy stage migrates it while both runs are in flight, which is the write
+	// the owner's requirement names — no step of an update refuses a policy write
+	// over a run, and the node this run publishes carries the map in its new form.
+	// The file is registered below, so the member is one `fugaro update` finds in
+	// the local config the way an installation of the release behind has it.
+	r.appendConfig(t, "image_map:\n  acme/app: app\n")
 	registerInstallation(t, r.initRig)
+	// registerInstallation has just copied the rig's own config over the file
+	// the run reads, so the two facts the anywhere fixture needs are written
+	// again: both repositories on one code host, and the credentials service
+	// every read goes through (the installer's copy carries neither).
+	anywhereProjectConfig(t, a.mint.url)
 	r.seedProjectKey(t, "deploy-token")
 	// The deployed rules are the release behind's document and not a stand-in:
 	// the add-only assertion below is a diff against what a run of that release
 	// was granted by.
 	r.db.SetRules(previousRulesDocument(t))
 	before := rulePaths(t, r.db.Rules())
+	// The layer the run's task carries, where the bucket holds it: the document
+	// the migration edits and republishes, and the one the run's record names.
+	// It goes in before this test serves the bucket from a directory, so the
+	// plant below carries it (liftConvergeBucket's own read of the map).
+	//
+	// The bucket is that directory and not the rig's map-backed fake for the
+	// reason the migration's own tests read it from one: the fake drops every
+	// write, and the Layer stage verifies the object it published by reading it
+	// back — a write it cannot see would stop the update at the layer.
+	records[config.LayerKey] = inFlightLayer()
+	dir := liftConvergeBucket(t)
 	run := startRunInFlight(t, r)
+	holds := holdRunInFlight(t, r, run, dir)
 	held := startPausedRunInFlight(t, r, false)
 	// The release bound answers for this binary's own release, so the update
 	// really raises the required-CLI stamp while the runs are in flight: the one
@@ -142,6 +187,43 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 		t.Errorf("the update's note claims the runs are unaffected, which the budget mode's raise can make false: %q", line)
 	}
 
+	// The run finishes on its own layer and recipe: the update lifted the
+	// project's copies of both — it edited and republished the layer, and it put
+	// the repository's recipe in the store under the project's name — and the
+	// record the run bootstrapped with still names the two documents it read
+	// (spec §10, acceptance 8). The store and the layer object are the project's;
+	// the record is the run's, and no step of an update has a hand on it.
+	published, ok := liftBucketFile(t, holds.dir, config.LayerKey)
+	if !ok {
+		t.Fatalf("the bucket holds no project layer after the update")
+	}
+	if published == holds.layer {
+		t.Errorf("the update republished the layer unchanged, so the run's own copy is not read against a project that moved:\n%s", published)
+	}
+	if got, ok := liftBucketFile(t, holds.dir, recipe.ObjectKey(inFlightRecipeName)); !ok || got != holds.recipe {
+		t.Errorf("the project's store holds %q (found %v) for %s after the update, want the text the run in flight bootstrapped from:\n%s",
+			got, ok, inFlightRecipeName, holds.recipe)
+	}
+	rec, err := run.store.ReadRecord(context.Background())
+	if err != nil {
+		t.Fatalf("reading the run's record after the update: %v", err)
+	}
+	if rec.Recipe == nil || *rec.Recipe != holds.recipeRec {
+		t.Errorf("the run's record names the recipe %+v after the update, want %+v, the one it bootstrapped from: a run in flight finishes on its own copy",
+			rec.Recipe, holds.recipeRec)
+	}
+	if rec.ProjectLayer == nil || *rec.ProjectLayer != holds.layerRec {
+		t.Errorf("the run's record names the layer %+v after the update, want %+v, the one its task carried: a run in flight finishes on its own copy",
+			rec.ProjectLayer, holds.layerRec)
+	}
+	// And the cap its repository stands under was lowered to the ceiling in the
+	// same run (B18, RC4), under a run that leases against it afterwards
+	// (laterWrites below).
+	if got := liftJSON(t, r.db.Value(budget.PathCapsRepo(run.slug))); !sameNode(got, liftJSON(t, holds.loweredCaps)) {
+		t.Errorf("the repository's cap node is %s after the update, want the lowered cap %s: the migration did not lower the node a run in flight leases against",
+			got, liftJSON(t, holds.loweredCaps))
+	}
+
 	// The document the update deployed is this binary's, and it only ADDED to
 	// the one the previous release left: every rule path that was there is there
 	// byte for byte, which is what makes a rule this release adds — a deny
@@ -177,6 +259,26 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 	}
 	if !found || p.Version != projectpolicy.Version {
 		t.Errorf("the policy reads as found=%v version=%d after the update, want version %d", found, p.Version, projectpolicy.Version)
+	}
+
+	// The map's migration landed in the same run, over the runs in flight: the
+	// node carries repo_images and no legacy member (U1b's publish, U1c's
+	// removal), so a run of the release behind that re-reads the policy mid-run
+	// — a cascade call does, through the credentials service — reads a map in
+	// the form this release's readers answer. The migration is a policy write,
+	// and the requirement's own case is that it needs no run to finish first
+	// (docs/design/update-in-flight.md): the runs' writes below are what says the
+	// write was made beside them and not before them.
+	node := convergeNode(t, r)
+	if got := node.RepoImages["github/acme/app"]; got != "app" || len(node.RepoImages) != 1 {
+		t.Errorf("the published node's repo_images reads %v after the update, want the one key of acme/app at github on the entry its legacy map named: the migration did not land over the runs in flight",
+			node.RepoImages)
+	}
+	if node.ImageMap != nil {
+		t.Errorf("the published node still carries image_map = %v after the update: the step after the credentials service takes the legacy member away in the same run (U1c)", node.ImageMap)
+	}
+	if !strings.Contains(out, "the repository-to-image map in ") {
+		t.Errorf("the run does not say the map it migrated, so the migration the run is read over is one the operator never saw:\n%s", out)
 	}
 
 	// The required CLI moved to this release in the same run, over the runs in
@@ -1030,6 +1132,82 @@ func startRunInFlight(t *testing.T, r *convergeRig) *inFlightRun {
 	return &inFlightRun{sess: sess, store: store, slug: slug}
 }
 
+// inFlightHold is what the run in flight holds its own copy of — the layer its
+// task carried, the repository recipe it bootstrapped from, and the cap its
+// repository stands under — with the figures its record names the first two by
+// and the cap the update lowers the node to.
+type inFlightHold struct {
+	dir         string
+	layer       string
+	recipe      string
+	layerRec    runstore.ProjectLayerRecord
+	recipeRec   runstore.RecipeRecord
+	loweredCaps budget.RepoCaps
+}
+
+// inFlightLayer is the project layer the run's task carried: the document the
+// migration edits and republishes. The fixture layer's agent line goes, because
+// the migration writes defaults.agent, and yamledit cannot write a key inside a
+// flow map.
+func inFlightLayer() string { return strings.Replace(testProjectLayer, layerAgentLine, "", 1) }
+
+// holdRunInFlight is the world around the run in flight that makes acceptance 8
+// readable: the bucket holds the layer the run's task carried (dir, the document
+// the migration edits and republishes), the repository holds a recipe of its own
+// (which the migration publishes as the project's copy, PR4) and stands under a
+// cap above the project's ceiling (which RC4 lowers in place, B18). The run's
+// record is the run's own, so the test writes the two fields the runner would
+// have written at bootstrap.
+//
+// M1 is answered by a fixture here for the reason the seam exists: a test has no
+// account to read a repository with, and the case this fixture is for is what
+// the migration does to a run in flight and not how a repository is read.
+func holdRunInFlight(t *testing.T, r *convergeRig, run *inFlightRun, dir string) inFlightHold {
+	t.Helper()
+	old := liftRepositories
+	liftRepositories = func(context.Context, *initEngine, *localcfg.Config, []string) ([]lift.Repo, []string, error) {
+		return []lift.Repo{{
+			Repo: "acme/app", Provider: "github",
+			Config:  []byte("agent:\n  auth: cascade\n"),
+			Recipes: []lift.RecipeFile{{Path: inFlightRecipeName + ".yaml", Data: []byte(inFlightRecipeText)}},
+		}}, nil, nil
+	}
+	t.Cleanup(func() { liftRepositories = old })
+
+	// The ceiling in this rig is the global cap on both dimensions (the run's own
+	// fixture, above), so a node above it is lowered to the global figure — which
+	// is the figure a lease already compares against (RC4's own line), so the run
+	// in flight meets the lower one at its next lease and is held to nothing new.
+	r.db.Set(budget.PathCapsRepo(run.slug), budget.RepoCaps{
+		DailyMicros: microsPtr(200_000_000), PerRunMicros: microsPtr(50_000_000), Repo: "acme/app",
+	})
+	layer := inFlightLayer()
+	hold := inFlightHold{
+		dir:    dir,
+		layer:  layer,
+		recipe: inFlightRecipeText,
+		layerRec: runstore.ProjectLayerRecord{
+			SHA256: config.LayerSum([]byte(layer)), Applied: true,
+		},
+		recipeRec: runstore.RecipeRecord{
+			Name: inFlightRecipeName, Source: string(recipe.SourceRepo), SHA256: recipe.Sum([]byte(inFlightRecipeText)),
+		},
+		loweredCaps: budget.RepoCaps{
+			DailyMicros: microsPtr(150_000_000), PerRunMicros: microsPtr(20_000_000), Repo: "acme/app",
+		},
+	}
+	ctx := context.Background()
+	rec, err := run.store.ReadRecord(ctx)
+	if err != nil {
+		t.Fatalf("reading the run's record: %v", err)
+	}
+	rec.Recipe, rec.ProjectLayer = &hold.recipeRec, &hold.layerRec
+	if err := run.store.WriteRecord(ctx, rec); err != nil {
+		t.Fatalf("writing the run's recipe and layer into its record: %v", err)
+	}
+	return hold
+}
+
 // inFlightRun is the run across the update: its budget session and its run
 // store, the two things its own later writes go through.
 type inFlightRun struct {
@@ -1383,10 +1561,12 @@ func numAt(t *testing.T, db *gcpfake.RTDB, path string) float64 {
 
 // runStoreIn opens the runs bucket the CLI opens — the fixture's own opener, so
 // this is the bucket the update under test reads and writes — and returns a
-// store for one run of it.
+// store for one run of it. The URL is the project's own, which the rig's
+// map-backed fake ignores and a bucket a test serves from a directory
+// (liftConvergeBucket) needs: the run's own writes land where the door reads.
 func runStoreIn(t *testing.T, ctx context.Context, slug, runID string) *runstore.Store {
 	t.Helper()
-	b, err := openRecordBucket(ctx, "")
+	b, err := openRecordBucket(ctx, updatedConfig(t).Bucket)
 	if err != nil {
 		t.Fatal(err)
 	}
