@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 )
 
@@ -270,11 +272,14 @@ type CatalogRecordState struct {
 	DefinitionGeneration int64  `json:"definition_generation"`
 	DefinitionSHA256     string `json:"definition_sha256"`
 	// TemplateSalt is gcp.TemplateSalt of the binary that submitted the build
-	// — the digest of the embedded build template and the fugaro version, which
-	// is how the engine builds a catalog image rather than what the entry
-	// holds. The check compares it with its own, so a release that changes the
-	// build reaches the entries built by the release behind (F33, D1402). It is
-	// "" on a record whose build stated none.
+	// — the digest of the embedded build template, which is how the engine
+	// builds a catalog image rather than what the entry holds. The check
+	// compares it with its own, so a change to the template reaches the
+	// entries built by the release behind (F33, D1402). It is "" on a record
+	// whose build stated none. A salt with no v2: prefix is one a release
+	// before D3468 wrote, which covers the fugaro version as well: it matches
+	// only when it equals TemplateSaltV1 of the template this binary embeds
+	// and the release the record's own base image names.
 	TemplateSalt string `json:"template_salt"`
 	// Epoch is the base-image epoch (BaseEpoch) the build ran under, as the
 	// binary that submitted it stated it: an entry whose record carries
@@ -338,8 +343,23 @@ type CatalogInputs struct {
 	// what a caller that knows no template states, the way the workflow
 	// check's TemplateSalt does.
 	TemplateSalt string
+	// RecordRelease is the fugaro release the record's own base image names
+	// (Record.BaseRef), read by the caller, and "" when that base names no
+	// release of ours. It is what a record's unprefixed TemplateSalt is
+	// recomputed from: the binary that wrote it covered its own release, so
+	// the release is the only way to tell a template change from a release
+	// that moved (D3468).
+	RecordRelease string
+	// Epoch is the base-image epoch this binary builds under (BaseEpoch), and
+	// the base trigger is that number against the record's: an entry built
+	// from other base image files is stale. A new base release, or the same
+	// epoch rebuilt at another digest, is not (D3445, D3446).
+	Epoch int
 	// BaseRef is the base the entry would be built FROM and BaseDigest its
-	// current digest ("" when it couldn't be read).
+	// current digest ("" when it couldn't be read). Neither fires the base
+	// trigger — the epoch does (D3446) — and both are recorded with the
+	// decision, so a rebuild that was backed off is submitted again once the
+	// base's digest moves again.
 	BaseRef, BaseDigest string
 	// Lockfiles reports that the dependency files of the baked repository
 	// the entry was built from moved since the record's commit, which the
@@ -393,11 +413,11 @@ type CatalogDecision struct {
 
 // DecideCatalog evaluates one catalog entry's triggers, in the order the
 // workflow check evaluates them: force, the definition the last build read,
-// the build context it read, the template the build would run, the base, the
-// baked repository's dependency files, then the image's age. Every trigger
-// that fires is recorded, and the reasons keep that order, so a night when
-// both the definition and the base moved records catalog-definition before
-// base. It makes no calls: the caller reads everything first.
+// the build context it read, the template the build would run, the base image's
+// epoch, the baked repository's dependency files, then the image's age. Every
+// trigger that fires is recorded, and the reasons keep that order, so a night
+// when both the definition and the epoch moved records catalog-definition
+// before base. It makes no calls: the caller reads everything first.
 //
 // An entry is backed off exactly as a workflow is (backOffDecision): when a
 // trigger fires and the last build of these very inputs is known, a build
@@ -432,16 +452,13 @@ func DecideCatalog(in CatalogInputs) CatalogDecision {
 		}
 		// The salt is left out when the caller states none, so a caller that
 		// knows no template never fires this trigger on a record it cannot
-		// compare with (the workflow check's own rule).
-		if in.TemplateSalt != "" && in.TemplateSalt != rec.TemplateSalt {
+		// compare with (the workflow check's own rule). A salt the record's own
+		// release wrote is read by recomputing it: the fugaro version was in it
+		// then, and that release is the only one it can have covered (D3468).
+		if in.TemplateSalt != "" && !in.saltMatches(rec) {
 			fired = append(fired, ReasonCatalogTemplate)
 		}
-		switch {
-		case in.BaseRef != rec.BaseRef:
-			fired = append(fired, ReasonBase)
-		case in.BaseDigest == "":
-			notes = append(notes, ReasonBaseUnknown)
-		case in.BaseDigest != rec.BaseDigest:
+		if in.Epoch != rec.Epoch {
 			fired = append(fired, ReasonBase)
 		}
 		if in.Lockfiles {
@@ -474,6 +491,25 @@ func DecideCatalog(in CatalogInputs) CatalogDecision {
 		}
 	}
 	return d
+}
+
+// saltMatches reports whether the record's template salt is the one this build
+// would run. The salt of a record written since D3468 is this binary's own — a
+// digest of the template, prefixed — and is compared with it as it stands. The
+// one a release before wrote carries no prefix and covers the fugaro version as
+// well, so it can only be recomputed: from the template this binary embeds and
+// the release the record's own base names (D3468). A record that states no
+// salt, and one whose release the caller could not read, never match: the entry
+// is rebuilt once, and the record that build writes then carries a salt this
+// check can read.
+func (in CatalogInputs) saltMatches(rec *CatalogRecordState) bool {
+	if strings.HasPrefix(rec.TemplateSalt, gcp.TemplateSaltV2Prefix) {
+		return in.TemplateSalt == rec.TemplateSalt
+	}
+	if rec.TemplateSalt == "" || in.RecordRelease == "" {
+		return false
+	}
+	return rec.TemplateSalt == gcp.TemplateSaltV1(in.RecordRelease)
 }
 
 // CatalogCheckKey is where one catalog entry's check state is written, beside
