@@ -28144,11 +28144,13 @@ bash scripts/check-870-run-index-timings.sh <fugaro-project>
 `CHECK870_CHECKOUT` (default `.`) and runs it there, once per task of the plans under `docs/` it finds. It calls it
 with `--no-merges`: the plan's own reading is `plan status --json --all`, and `--no-merges` leaves out only the `gh`
 lookups, which cost the network rather than the index and would put a figure this check is not about into the reading
-(`CHECK870_MERGES=yes` takes it the plan's literal way). `CHECK870_FUGARO` names the binary when it is not `fugaro`.
-It needs `bash`, `mktemp`, `python3`, `perl` and a `fugaro` on `PATH`. It refuses to start in a coding agent's session
-and in a traced shell, and **never `belong`**: a project whose name, and a config whose own members, carry it are
-refused by name before a single call. Every call runs with stdin closed, and nothing is written outside its own
-scratch directory.
+(`CHECK870_MERGES=yes` takes it the plan's literal way). `CHECK870_FUGARO` names the binary when it is not `fugaro`,
+and the project is the argument, or the exported `FUGARO_PROJECT` (the register's Preconditions) when no argument is
+given — `--project` takes the Fugaro project, never the GCP project's id, and with neither the check refuses and names
+that export. It needs `bash`, `mktemp`, `python3`, `perl` and a `fugaro` on `PATH`. It refuses to start in a coding
+agent's session and in a traced shell, and **never `belong`**: a project whose name, or a checkout whose path, carries
+it is refused by name before a single call, and the check reads no config of its own. Every call runs with stdin
+closed, and nothing is written outside its own scratch directory.
 
 **Reading the result.** Progress goes to stderr; ONE block on stdout, headed `CHECK 870 RESULT`, is what you copy
 back. Its rows are `key state detail`, and its last line is the verdict and the exit status:

@@ -38,6 +38,9 @@
 # Environment CHECK870_CHECKOUT  the checkout `plan status` is run in (default
 #                                `.`: the directory you run this from)
 #             CHECK870_FUGARO    the binary to read (default `fugaro`)
+#             FUGARO_PROJECT     the installation to time, when none is named as
+#                                the argument: `--project` takes the Fugaro
+#                                project, never the GCP project's id
 #             CHECK870_BOUND_MS  the bound each median is judged by, in
 #                                milliseconds (default 1000)
 #             CHECK870_REPEATS   how many times each read is timed (default 3)
@@ -53,8 +56,8 @@
 #             CHECK870_REPEATS times. Every call runs with stdin closed and
 #             nothing is written outside this run's scratch directory.
 # Where:      the project you name, and nothing else. Never `belong`: a project
-#             whose name, and a config whose own members, carry it are refused
-#             by name before a single call.
+#             whose name, or a checkout whose path, carries it is refused by
+#             name before a single call, and the check reads no config.
 # Runs:       by YOU, at your own terminal, on the project you name. It refuses
 #             to start in a coding agent's session (its own test,
 #             check-870-run-index-timings_test.sh, drives it against fakes on
@@ -117,7 +120,8 @@ Usage:
 
 Each read is taken once warm and then three times, and the median of the three
 is judged against 1000 ms: PASS when all three are under it. The checkout named
-with --checkout (default `.`) is where `plan status` is run.
+with --checkout (default `.`) is where `plan status` is run. The project is the
+argument, or the exported FUGARO_PROJECT when no argument is given.
 
   PASS (exit 0)  FAIL (exit 1)  INCOMPLETE (exit 2 stopped, exit 3 unverified)
 USAGE
@@ -185,7 +189,13 @@ done
 guard_xtrace
 guard_agent
 
-[ -n "$PROJECT" ] || stop "no Fugaro project was named (usage: check-870-run-index-timings.sh <fugaro-project>)"
+# The installation to time: the argument, else FUGARO_PROJECT, which the
+# register's Preconditions export for the whole bring-up. It is the Fugaro
+# project's own name (`--project` names an installation), not the GCP project's
+# id, and the check never guesses one.
+PROJECT=${PROJECT:-${FUGARO_PROJECT:-}}
+[ -n "$PROJECT" ] ||
+  stop "no Fugaro project was named: pass it as the argument, or export FUGARO_PROJECT=<the installation's name>"
 
 FUGARO=${CHECK870_FUGARO:-fugaro}
 CHECKOUT=${CHECKOUT:-${CHECK870_CHECKOUT:-.}}

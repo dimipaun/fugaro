@@ -177,6 +177,7 @@ case_dir() { # case_dir <name>
   FAKE870_PLAN_STATUS=0
   FAKE870_GRAPH_STATUS=0
   FAKE870_GRAPH_STUB=
+  FAKE870_PROJECT=
   CHECK870_BOUND_MS=1000
   CHECK870_REPEATS=3
   CHECK870_MERGES=no
@@ -221,9 +222,12 @@ JSON
 # ------------------------------------------------------------------ the runs
 
 run870_raw() { # run870_raw <args...>
+  # FUGARO_PROJECT is cleared, whatever this test's own shell carries, and set
+  # again only where a case asks for it (FAKE870_PROJECT).
   status=0
   out=$(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE \
-    -u CURSOR_AGENT -u AI_AGENT \
+    -u CURSOR_AGENT -u AI_AGENT -u FUGARO_PROJECT \
+    ${FAKE870_PROJECT:+FUGARO_PROJECT="$FAKE870_PROJECT"} \
     PATH="$fakebin:$PATH" FAKE870_LOG="${CALLS:-/dev/null}" FAKE870_DIR="${answers:-$work}" \
     FAKE870_SLEEPS="${FAKE870_SLEEPS:-}" FAKE870_RUNS_STATUS="${FAKE870_RUNS_STATUS:-0}" \
     FAKE870_PLAN_STATUS="${FAKE870_PLAN_STATUS:-0}" FAKE870_GRAPH_STATUS="${FAKE870_GRAPH_STATUS:-0}" \
@@ -457,11 +461,32 @@ test_the_owners_installation_is_refused() {
   [ ! -s "$CALLS" ] || fail "a checkout named belong: it called something: $(head -c 400 "$CALLS")"
 }
 
+# The installation is named by the argument, or by FUGARO_PROJECT when it is
+# exported (the register's Preconditions export it); a shell that carries
+# neither is refused with the one line to export, and one that carries it is
+# refused by name like any other project.
+test_the_project_can_come_from_the_environment() {
+  case_dir env_project
+  FAKE870_PROJECT=fugaro
+  run870
+  expect_status "$status" 0 "FUGARO_PROJECT"
+  expect_contains "$(cat "$CALLS")" "runs ls --json --project fugaro" "the environment named the project"
+  expect_row "$out" runs-ls PASS "the environment named the project"
+
+  case_dir env_belong
+  FAKE870_PROJECT=belong-dev
+  run870
+  expect_status "$status" 2 "an environment project named belong"
+  expect_contains "$err" "the owner's own installation" "an environment project named belong"
+  [ ! -s "$CALLS" ] || fail "an environment project named belong: it called something: $(head -c 400 "$CALLS")"
+}
+
 test_bad_arguments_are_refused() {
   case_dir args
   run870_raw </dev/null
   expect_status "$status" 2 "no project"
   expect_contains "$err" "no Fugaro project was named" "no project"
+  expect_contains "$err" "export FUGARO_PROJECT" "no project: the line to export is named"
   run870_raw one two </dev/null
   expect_status "$status" 2 "two projects"
   expect_contains "$err" "one project is timed at a time" "two projects"
@@ -543,6 +568,7 @@ t test_a_dry_run_calls_nothing
 t test_an_agent_session_is_refused
 t test_a_traced_shell_is_refused
 t test_the_owners_installation_is_refused
+t test_the_project_can_come_from_the_environment
 t test_bad_arguments_are_refused
 t test_a_checkout_that_is_not_there_is_refused
 t test_the_scratch_can_be_kept
