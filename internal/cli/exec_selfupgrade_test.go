@@ -193,7 +193,7 @@ func TestExecUpgradesToStamp(t *testing.T) {
 	})
 	called, exe, env := captureReexec(t)
 
-	_, _, err := execute(t, cloudExecArgs(t, bucket)...)
+	_, errOut, err := execute(t, cloudExecArgs(t, bucket)...)
 	if !*called {
 		t.Fatalf("no re-exec: err = %v", err)
 	}
@@ -215,6 +215,11 @@ func TestExecUpgradesToStamp(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "holds no checkout and this run has no remote") {
 		t.Fatalf("err = %v: the run did not go on past the upgrade", err)
+	}
+	// The upgrade is what a run on an older image logs, with its seconds
+	// (check 961).
+	if !strings.Contains(errOut, "fugaro: upgraded to the launcher's release") || !strings.Contains(errOut, stampGood) {
+		t.Fatalf("the upgrade is not in the run's log:\n%s", errOut)
 	}
 }
 

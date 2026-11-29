@@ -61,13 +61,10 @@ func claudePath(t *testing.T) string {
 // pin, so the digest of what the fake host serves stands in for it.
 func fakeClaudePin(t *testing.T, sum string) {
 	t.Helper()
-	pin, ok := claudePins[runtime.GOARCH]
-	if !ok {
+	if _, ok := claudePins[runtime.GOARCH]; !ok {
 		t.Skipf("no claude pin for %s", runtime.GOARCH)
 	}
-	old := claudePins
-	claudePins = map[string]claudePin{runtime.GOARCH: {pin.arch, sum}}
-	t.Cleanup(func() { claudePins = old })
+	t.Cleanup(PointClaudePinAtForTest(sum))
 }
 
 // claudeHost is a fake downloads host serving the pinned build at the path
@@ -184,8 +181,8 @@ func TestClaudeInstallReadOnly(t *testing.T) {
 	if di.Mode().Perm()&0o222 != 0 {
 		t.Fatalf("directory mode %v is writable", di.Mode())
 	}
-	if entries, err := os.ReadDir(inst.Dir); err != nil || len(entries) != 1 || entries[0].Name() != claudeName {
-		t.Fatalf("the install holds %v, %v; want only %s", entries, err, claudeName)
+	if entries, err := os.ReadDir(inst.Dir); err != nil || len(entries) != 1 || entries[0].Name() != ClaudeName {
+		t.Fatalf("the install holds %v, %v; want only %s", entries, err, ClaudeName)
 	}
 }
 
