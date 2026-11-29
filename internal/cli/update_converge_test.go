@@ -326,7 +326,27 @@ func newConvergeRig(t *testing.T, node map[string]any) *convergeRig {
 // newConvergeRigYAML is newConvergeRig over a checkout whose default branch
 // holds yaml as fugaro.yaml: the fixture for the update door's own failures,
 // where the file the repository stage reads is the thing that is wrong.
+//
+// It stands a reader in for the project's enrolled list (stubCheckoutRepos):
+// the fixture's repositories are local checkouts with no code host behind them,
+// and every test built on it was written against the list the checkout is --
+// one repository, read out of the working directory (R21). I1's end-to-end
+// tests are the ones that read for real, and they build newConvergeRigRaw.
 func newConvergeRigYAML(t *testing.T, node map[string]any, yaml string) *convergeRig {
+	t.Helper()
+	r := newConvergeRigRaw(t, node, yaml)
+	stubCheckoutRepos(t)
+	return r
+}
+
+// newConvergeRigRaw is newConvergeRigYAML with the project's enrolled list read
+// the way production reads it: the fixture's repositories as the code host
+// serves their default branches, through the credentials service's read mint
+// (U2). A fixture that builds it has to stand a code host and a mint in for
+// them (update_anywhere_test.go's anywhereRig is the one that does), and it is
+// what makes a run's per-repository lines a fact of the project rather than of
+// the directory the run was started in (R10).
+func newConvergeRigRaw(t *testing.T, node map[string]any, yaml string) *convergeRig {
 	t.Helper()
 	// The rig is a managed installation (the shared fixture's default), so the
 	// steps this door admits write an audit record, and a record has to name the
