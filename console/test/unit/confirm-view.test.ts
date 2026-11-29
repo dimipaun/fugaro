@@ -1102,7 +1102,7 @@ describe('the entry form the same document draws', () => {
     // in no text and in no attribute of the row.
     const secret = 'a-key-the-window-must-not-hold'
     const document = fakeDocument()
-    const list = document.createElement('dl')
+    const list = document.createElement('dl') as FakeElement
     const field = drawField(document, list, {
       id: 'confirm-field-licence',
       label: 'Licence key',
@@ -1110,13 +1110,14 @@ describe('the entry form the same document draws', () => {
       value: secret,
       help: 'the key from your licence email',
     })
-    expect(field.control.attributes.get('type')).toBe('password')
-    expect(field.control.value).toBe('')
+    const control = field.control as FakeElement
+    expect(control.attributes.get('type')).toBe('password')
+    expect(control.value).toBe('')
     expect(field.read()).toBe('')
     expect(drawnStrings(list).some((text) => text.includes(secret))).toBe(false)
     // A secret is a text field for its width, and it carries the same two lines
     // as any other field.
-    expect(field.control.attributes.get('class')).toBe('console-confirm-field-text')
+    expect(control.attributes.get('class')).toBe('console-confirm-field-text')
     expect(list.children.map((child) => child.tag)).toEqual(['dt', 'dd'])
     expect(list.children[0]?.textContent).toBe('Licence key')
   })
