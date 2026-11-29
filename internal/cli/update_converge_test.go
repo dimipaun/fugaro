@@ -3033,6 +3033,22 @@ func liftEveryHomeSet(t *testing.T, tree map[string]any) {
 	}
 }
 
+// liftLocalRigorRepo is the level this machine's own layer file states for a
+// repository: the file an owner writes a later value into (D830), parsed by the
+// same reader every publish door parses it with.
+func liftLocalRigorRepo(t *testing.T, repo string) string {
+	t.Helper()
+	text, ok := localLayerText(t)
+	if !ok {
+		t.Fatalf("this machine has no local layer file, so nothing an owner writes is read by any run")
+	}
+	layer, ps := config.ParseProjectLayer([]byte(text), config.LayerAnchor{Project: initProjectName, GCPProject: initProject})
+	if len(ps) > 0 {
+		t.Fatalf("this machine's layer file does not read back: %s\n%s", pluginwire.Printable(layerProblemsText(ps)), text)
+	}
+	return string(layer.Defaults.Rigor.Repos[repo])
+}
+
 // liftLevelModel is one level block's model, "" for a level a document sets no
 // block for.
 func liftLevelModel(l *config.LevelSetting) string {
@@ -3201,25 +3217,24 @@ func TestUpdateLiftNeverOverwritesALaterProjectValue(t *testing.T) {
 	if _, _, err := execute(t, "rigor", "set", later, "--repo", liftEveryKeyRepos[0]); err != nil {
 		t.Fatalf("fugaro rigor set %s --repo %s: %v", later, liftEveryKeyRepos[0], err)
 	}
-	// The level the project now holds for acme/app, as a line of the file: the
-	// area rule below it states the same level, so the assertion has to name the
-	// map the entry is in.
-	entry := "repos:\n    " + liftEveryKeyRepos[0] + ": " + later
-	if text, _ := localLayerText(t); !strings.Contains(text, entry) {
-		t.Fatalf("the local layer file does not carry the value written after the migration:\n%s", text)
+	if got := liftLocalRigorRepo(t, liftEveryKeyRepos[0]); got != later {
+		t.Fatalf("this machine's layer file states %q for %s after the write, want %q", got, liftEveryKeyRepos[0], later)
 	}
 
+	// The move the first run planned, and not the note it still prints for the
+	// repository: D3305 keeps naming a file value the project already holds, so a
+	// person can delete the key, while it plans no second move for it.
+	move := liftEveryKeyRepos[0] + ": rigor.default " + liftEveryRigor + " -> defaults.rigor.repos." + liftEveryKeyRepos[0]
 	for _, run := range []string{"the second", "the third"} {
 		out := liftConvergeAgain(t, r)
-		if strings.Contains(out, liftEveryKeyRepos[0]+": rigor.default") {
-			t.Errorf("%s run plans acme/app's rigor.default again:\n%s", run, out)
+		if strings.Contains(out, move) {
+			t.Errorf("%s run plans %s's rigor.default again:\n%s", run, liftEveryKeyRepos[0], out)
 		}
-		text, _ := localLayerText(t)
-		if !strings.Contains(text, entry) {
-			t.Errorf("%s run overwrote the value the project was given after the migration:\n%s", run, text)
+		if !strings.Contains(out, liftEveryKeyRepos[0]+": rigor.default is the project's (D3237)") {
+			t.Errorf("%s run does not name the rigor.default %s still writes: naming a file value the project already holds is the one thing the migration still does for a repository it has migrated (D3305):\n%s", run, liftEveryKeyRepos[0], out)
 		}
-		if strings.Contains(text, "repos:\n    "+liftEveryKeyRepos[0]+": "+liftEveryRigor) {
-			t.Errorf("%s run wrote the repository's own rigor.default back over the project's:\n%s", run, text)
+		if got := liftLocalRigorRepo(t, liftEveryKeyRepos[0]); got != later {
+			t.Errorf("%s run left the project answering %q for %s, want %q: a value written into the project after the migration is never replaced by a repository's own (C2)", run, got, liftEveryKeyRepos[0], later)
 		}
 	}
 	// And the object every run of the project resolves against carries it too:
@@ -3243,8 +3258,13 @@ func TestUpdateLiftRefusedPublishWritesNoRecord(t *testing.T) {
 	// differs from it, and a generation record the bucket does not answer — a
 	// file:// bucket always answers generation 0, so a record of "1" is one no
 	// object is at.
-	layerRigFile(t, filepath.Join(dir, filepath.FromSlash(config.LayerKey)), testProjectLayer)
-	layerRigFile(t, localLayerPath(t), testProjectLayer+"jobs:\n  reports: { paused: false }\n")
+	//
+	// The document is testProjectLayer without its flow agent line: the
+	// migration edits defaults.agent, and yamledit cannot write a key inside a
+	// flow map.
+	behind := strings.Replace(testProjectLayer, layerAgentLine, "", 1)
+	layerRigFile(t, filepath.Join(dir, filepath.FromSlash(config.LayerKey)), behind)
+	layerRigFile(t, localLayerPath(t), behind+"jobs:\n  reports: { paused: false }\n")
 	cfg := installationConfigPath()
 	data, err := os.ReadFile(cfg)
 	if err != nil {
@@ -3267,7 +3287,7 @@ func TestUpdateLiftRefusedPublishWritesNoRecord(t *testing.T) {
 		}
 	}
 	published, _ := liftBucketFile(t, dir, config.LayerKey)
-	if published != testProjectLayer {
+	if published != behind {
 		t.Errorf("the object the project resolves against changed although this run published nothing:\n%s", published)
 	}
 
