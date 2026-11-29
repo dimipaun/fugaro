@@ -578,3 +578,78 @@ func canonicalOf(t *testing.T, repo string) string {
 	}
 	return c
 }
+
+// TestDefaultProfileEnrolmentLeavesTheListsItsRulesRequire: the rule UO2's
+// admission is (projectpolicy.DerivedProfileAllowRepos), member by member. A
+// default profile's own list is the enrolment it was written with — the writer
+// derived it from this machine's config — and clearing it is what makes the
+// project's default profile admit a repository enrolled since. Two rules of the
+// node require a profile to write its own list, and for those the fall-back to
+// the project's is what the rule exists to prevent: a profile naming
+// claude_accounts (D3) and one mounting the Bitbucket credential. A profile the
+// operator named is never touched: its list is a narrowing, not a derivation.
+func TestDefaultProfileEnrolmentLeavesTheListsItsRulesRequire(t *testing.T) {
+	const list = "bitbucket/acme/sandbox"
+	held := map[string]projectpolicy.Profile{
+		// The derived list: cleared, so the profile falls back to the
+		// project's own allow_repos.
+		projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{
+			Provider: "bitbucket", AllowRepos: []string{list}}},
+		// A profile that names an account writes the repositories it serves
+		// exactly, and every account it names must cover them (D3).
+		"standard-b": {JobProfile: config.JobProfile{
+			Provider: "bitbucket", AllowRepos: []string{list}, ClaudeAccounts: []string{"default"}}},
+		// A profile that mounts the credential writes them exactly too: the
+		// token's own block is what bounds it, never the project's list.
+		"standard-c": {JobProfile: config.JobProfile{
+			Provider: "bitbucket", AllowRepos: []string{list}, Secrets: []string{config.BitbucketSecret}}},
+		// The operator's own profile, whatever it is named.
+		"backends": {JobProfile: config.JobProfile{
+			Provider: "bitbucket", AllowRepos: []string{list}}},
+	}
+	got := projectpolicy.DefaultProfileEnrolment(held)
+	if n := len(got[projectpolicy.DefaultProfileName].AllowRepos); n != 0 {
+		t.Errorf("the default profile keeps %d of its derived entries: a repository enrolled after it was written stays off the project's shared jobs", n)
+	}
+	for _, name := range []string{"standard-b", "standard-c", "backends"} {
+		if n := len(got[name].AllowRepos); n != 1 {
+			t.Errorf("profiles.%s lost its own allow_repos (%d left): a node rule reads it, and the fall-back to the project's list is what that rule refuses", name, n)
+		}
+	}
+	if n := len(held[projectpolicy.DefaultProfileName].AllowRepos); n != 1 {
+		t.Errorf("the rule rewrote the map it was given (%d entries left): a caller that reads the profiles it passed in would see a list that is not there", n)
+	}
+}
+
+// TestPublishHoldsTheDefaultProfileToTheEnrolment: UO2's admission where it
+// takes effect — the node a publish writes. The config states a default profile
+// with the list the release behind wrote it with, one entry short of the
+// project's own allow_repos (the repository enrolled since), and the node the
+// explicit door publishes carries no such list: every repository the project
+// enrols runs on the default profile's job. The update's door writes the same
+// node through the same build (policyNodeForPublish,
+// TestUpdateStageAndTheExplicitDoorBuildTheSameNode).
+func TestPublishHoldsTheDefaultProfileToTheEnrolment(t *testing.T) {
+	f := newProjectFixture(t, "")
+	node := staleBudgetNode()
+	node["allow_repos"] = []string{"github/acme/app", "github/acme/hand-added"}
+	f.db.Set(projectpolicy.PathShared(), node)
+	setConfig(t, f, func(s string) string {
+		return s + "profiles:\n  " + projectpolicy.DefaultProfileName + ":\n" +
+			"    provider: github\n    cpu: 2\n    memory: 8Gi\n    timeout_class: 6h\n" +
+			"    allow_repos: [\"github/acme/app\"]\n"
+	})
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the publish refused a config whose default profile names one repository: %v", err)
+	}
+	p := publishedPolicy(t, f)
+	if n := len(p.Profiles[projectpolicy.DefaultProfileName].AllowRepos); n != 0 {
+		t.Fatalf("the published default profile carries %d entries of the list it was written with: a repository enrolled since is not admitted to the project's shared jobs", n)
+	}
+	// The project's own allow_repos names acme/hand-added (v3Node, the project
+	// enrolled list of record) and the profile's derived list did not: the
+	// fall-back to the project's list is the whole of UO2's admission.
+	if !infra.SharedRepo(p, "github", "acme/hand-added") {
+		t.Errorf("acme/hand-added is not admitted by the published node, so nothing runs its workflows on the project's shared job")
+	}
+}
