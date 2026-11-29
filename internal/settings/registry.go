@@ -601,6 +601,10 @@ const (
 	// daemon's guardrails.
 	docEscalation = "docs/outer-loop-escalation/implementation-plan.md"
 	docImages     = "docs/project-image-catalog/spec.md"
+	// docJobModel is the job-model work's plan rather than its spec, for
+	// docEscalation's reason: the spec is the design of that migration and the
+	// plan is where the per-workflow image map it writes is defined (IM7).
+	docJobModel = "docs/job-model/implementation-plan.md"
 	// docDiagnose is the troubleshooting guide's document: it is written for
 	// the model `fugaro troubleshoot` starts, so it is where the key that
 	// chooses that model is stated (D1607).
@@ -1423,6 +1427,14 @@ var localRows = []Row{
 	// that writes it — the owner names that family for the reason the row above
 	// states.
 	loc("repo_images", "none: no repository is mapped, and the catalog's default entry decides the image", "image map", docImages),
+	// The workflow-to-image map is the map above one key further down (IM7 of
+	// docs/job-model, F29): which catalog entry each of the project's workflows
+	// runs, keyed by canonical repository and workflow, written by `fugaro
+	// update`'s migration and read by the profile-job launcher. No command
+	// edits it key by key and `settings set` does not carry it, so the owner is
+	// `update` — the same token the installation's own generations carry, and
+	// the command a person reading the row is sent to.
+	loc("workflow_images", "none: no workflow is mapped, and each workflow's image is the one its repository's key or the catalog's default entry picks", "update", docJobModel),
 	// The bake switch is the setup wizard's question (D1901), answered yes when
 	// it is asked with nothing else, so an installation that never answers it is
 	// told how the absent key reads rather than what a value would be. IS7 asks
