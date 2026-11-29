@@ -22,13 +22,17 @@ the answer DG1a moves that gate onto.
 
 `tf.RemovalClass(rc ResourceChange, people []string) Class` reads two things besides the type.
 
-- **An IAM member grant** is judged by the member it names. A grant to a **service account** is a
-  binding Fugaro wrote — recreatable. A grant to a **person** is membership and irreplaceable, and
-  `update` admits it only when `people` records that person's removal — the roster DG5 writes when a
-  membership command revokes what it can reach (D3454), matched by the same folded comparison every
-  reader of a member text uses, so the spelling an address was recorded in is not what decides it. A grant they could not reach is then removed
-  by the owning member's own `update`. A principal that is neither — a group, a domain, a public
-  member — is refused.
+- **An IAM member grant** is judged by the member it names. A grant to one of **Fugaro's own
+  service accounts** — the IDs the modules create, plus the per-job accounts — is a binding Fugaro
+  wrote, and recreatable. Every other member is membership and irreplaceable: a grant to a person, and
+  a grant to a service account Fugaro did not make (an operator's CI account, say). `update` admits
+  one of those only when `people` records that member's removal — the roster DG5 writes when a
+  membership command revokes what it can reach (D3454), matched by the same folded comparison, over
+  the whole member text, that `cli.RemovalRecorded` makes, so the spelling a member was recorded in is
+  not what decides it. D3123 admits a `serviceAccount:` roster entry like a person's, so the same
+  record admits a service account outside Fugaro's own set. A grant a command could not reach is then
+  removed by the owning member's own `update`. A principal that is neither — a group, a domain, a
+  public member — is refused.
 - **The workspace service account** (`google_service_account` with
   `account_id = fugaro-workspace-iam`, Terraform's `workspace_iam`) is irreplaceable (D3456): `Link`
   is the member owner's act and no admin list exists for `update` to re-grant from, so a recreated

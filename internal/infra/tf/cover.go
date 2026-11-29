@@ -6122,28 +6122,55 @@ func removalClass(t string) Class {
 	return row.class
 }
 
-// accountMemberPrefix is how IAM spells a service account in a grant's member,
-// the class that tells Fugaro's own bindings from membership. The person class
-// is workspacePersonPrefix ("user:"), which the workspace root's own grants
-// already read.
-const accountMemberPrefix = "serviceAccount:"
+// fugaroGrantAccountIDs are the service account IDs that Fugaro's own modules
+// create once per installation or per project, beside the per-job accounts
+// (fugaro-<name>-<8 hex>, jobAccountID): the *AccountID constants above and
+// the fixed FugaroAccounts. A grant to ONE OF THESE is a binding Fugaro wrote
+// and the same apply writes again, so D3430 makes it ClassRecreatable. A
+// service account outside this set is somebody else's — an operator's CI
+// account on the launcher list, or any other `serviceAccount:` member the
+// roster may hold (D3123) — so a grant naming one is membership and is refused
+// unless the roster records its removal.
+//
+// A new *AccountID constant belongs in this list too: an account left out is
+// refused rather than admitted (fail closed), so the omission is a refusal an
+// operator meets, never a grant silently deleted.
+var fugaroGrantAccountIDs = []string{
+	CredentialsAccountID, CoordinatorAccountID, VerifierAccountID,
+	BuildIdentityAccountID, CatalogCheckAccountID, ReportsAccountID,
+	HistoryAccountID, LicenceAccountID, MCPServerAccountID, IntakeAccountID,
+	OrchestratorAccountID, VoiceAccountID, MobileAccountID,
+	DeviceSignerAccountID, DeployerAccountID,
+	WorkspaceServiceAccountID, WorkspaceIAMAccountID,
+}
+
+// fugaroAccountMember reports whether member is a grant to a service account
+// Fugaro's own modules made.
+func fugaroAccountMember(member string) bool {
+	sm := saMember.FindStringSubmatch(member)
+	if sm == nil {
+		return false
+	}
+	return slices.Contains(fugaroGrantAccountIDs, sm[1]) || fixedAccountID(sm[1]) || jobAccountID(sm[1])
+}
 
 // RemovalClass classifies ONE planned removal (D3430): by the type of the
 // object it removes, and — for an IAM member grant — by the member that grant
 // names.
 //
-// A grant to a service account is a binding Fugaro wrote and the same apply
-// writes again, so it is ClassRecreatable. A grant to a person is membership:
+// A grant to one of Fugaro's OWN service accounts is a binding Fugaro wrote and
+// the same apply writes again, so it is ClassRecreatable. Every other member —
+// a person, and a service account Fugaro did not make — is membership:
 // irreplaceable, because `update` never deletes a member's grant on its own —
-// and admitted (ClassRecreatable) only when people records that person's
-// removal, which is the roster DG5 writes when a membership command revokes a
-// person. That is the whole of D3454's hybrid: the command revokes what it can
-// reach and records the person, and the owning member's own `update` may then
-// remove a grant the command could not reach. A principal that is neither a
-// service account nor a recorded person — a group, a domain, a public member —
-// is refused (fail closed), and so are a before view that carries no member at
-// all and a member that names no address ("serviceAccount:" or "user:" with
-// nothing after it): a name a plan did not write is not a member Fugaro made.
+// and admitted (ClassRecreatable) only when people records that member's
+// removal, which is the roster DG5 writes when a membership command revokes
+// it. That is the whole of D3454's hybrid: the command revokes what it can
+// reach and records the member, and the owning member's own `update` may then
+// remove a grant the command could not reach. A principal that is neither — a
+// group, a domain, a public member — is refused (fail closed), and so are a
+// before view that carries no member at all and a member that names no address
+// ("serviceAccount:" or "user:" with nothing after it): a name a plan did not
+// write is not a member Fugaro made.
 //
 // The workspace service account (WorkspaceIAMAccountID, Terraform's
 // workspace_iam) is the one exception among them: D3456 makes it
@@ -6169,39 +6196,47 @@ func RemovalClass(rc ResourceChange, people []string) Class {
 }
 
 // memberGrantClass is the member half of RemovalClass: the class of one IAM
-// member grant, read from the member it names and the roster of people whose
+// member grant, read from the member it names and the roster of members whose
 // removal is recorded.
 func memberGrantClass(member string, people []string) Class {
-	if account, ok := strings.CutPrefix(member, accountMemberPrefix); ok && account != "" {
+	if fugaroAccountMember(member) {
 		return ClassRecreatable
 	}
-	if person, ok := strings.CutPrefix(member, workspacePersonPrefix); ok && recordedRemoval(people, person) {
+	if recordedRemoval(people, member) {
 		return ClassRecreatable
 	}
 	return ClassIrreplaceable
 }
 
-// recordedRemoval reports whether people records the person's removal: the
-// roster's record of removed people, as the member's own address (the roster
-// holds addresses, and a member is "user:" and an address). Both sides are
-// compared without the member prefix, so a roster that wrote either spelling
-// answers the same, and the comparison FOLDS CASE, which is the folded
-// comparison every reader of a member text uses (internal/cli's
-// RemovalRecorded, whose comment names this rule): an address recorded as one
-// spelling and read back as another is one person, and a case-sensitive
-// comparison would refuse their removal for ever and leave the grant bound.
+// recordedRemoval reports whether people records the member's removal. The
+// roster holds the canonical member text ("user:" and an address, and per D3123
+// a "serviceAccount:" member too), so the whole member is what is compared —
+// the same folded comparison internal/cli's RemovalRecorded makes and whose
+// comment names this rule — and the comparison FOLDS CASE: a member recorded as
+// one spelling and read back as another is the same member, and a
+// case-sensitive comparison would refuse their removal for ever and leave the
+// grant bound.
 //
-// An empty person and an empty roster entry are both no record: a member of
-// "user:" names nobody, and a roster entry of "" or "user:" is nobody's
-// removal, so neither admits a delete. That is the fail-closed direction the
-// rule is written in — without it the two blanks would compare equal and a
-// nameless grant would be admitted.
-func recordedRemoval(people []string, person string) bool {
-	if person == "" {
+// A member that names nobody and a roster entry that names nobody are both no
+// record: a member of "user:" or "serviceAccount:" and a roster entry of "" or
+// a bare prefix record nobody's removal, so neither admits a delete. That is
+// the fail-closed direction the rule is written in — without it the two blanks
+// would compare equal and a nameless grant would be admitted.
+func recordedRemoval(people []string, member string) bool {
+	if !namesAMember(member) {
 		return false
 	}
 	return slices.ContainsFunc(people, func(p string) bool {
-		p = strings.TrimPrefix(p, workspacePersonPrefix)
-		return p != "" && strings.EqualFold(p, person)
+		return namesAMember(p) && strings.EqualFold(p, member)
 	})
+}
+
+// namesAMember reports whether a member text names a principal: a class prefix
+// with nothing after it ("user:", "serviceAccount:") names nobody.
+func namesAMember(member string) bool {
+	_, named, ok := strings.Cut(member, ":")
+	if !ok {
+		return member != ""
+	}
+	return strings.TrimSpace(named) != ""
 }

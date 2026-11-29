@@ -31,7 +31,7 @@ func TestRemovalClassFollowsD3430(t *testing.T) {
 		// The bindings Fugaro wrote: a service account's grant of a role, which
 		// the same apply writes again.
 		{"a registry binding", "google_artifact_registry_repository_iam_member",
-			map[string]any{"member": "serviceAccount:fugaro-build@proj-1.iam.gserviceaccount.com"}, ClassRecreatable},
+			map[string]any{"member": "serviceAccount:fugaro-credentials@proj-1.iam.gserviceaccount.com"}, ClassRecreatable},
 		{"a Fugaro-made service account", "google_service_account", map[string]any{"account_id": "fugaro-run"}, ClassRecreatable},
 		// D3430's irreplaceable list, by the types this tree holds: secrets,
 		// buckets, the RTDB, KMS keys and the logs.
@@ -177,13 +177,10 @@ func TestPersonGrantIsIrreplaceable(t *testing.T) {
 			t.Errorf("RemovalClass of a grant to %q = %s, want %s: only a service account and a recorded person are admitted", member, got, ClassIrreplaceable)
 		}
 	}
-	// The roster's record is what admits the removal, in either spelling of the
-	// member: the roster holds the address, and the member is "user:" and the
-	// address.
-	for _, roster := range [][]string{{person}, {"user:" + person}} {
-		if got := RemovalClass(grantTo("google_project_iam_member", "user:"+person), roster); got != ClassRecreatable {
-			t.Errorf("RemovalClass of a recorded person's grant with roster %v = %s, want %s: D3454 admits it once the roster records the removal", roster, got, ClassRecreatable)
-		}
+	// The roster's record is what admits the removal, and the roster holds the
+	// canonical member text, so the whole member is what is compared.
+	if got := RemovalClass(grantTo("google_project_iam_member", "user:"+person), []string{"user:" + person}); got != ClassRecreatable {
+		t.Errorf("RemovalClass of a recorded person's grant = %s, want %s: D3454 admits it once the roster records the removal", got, ClassRecreatable)
 	}
 	// The comparison folds case, as every reader of a member text does
 	// (internal/cli's RemovalRecorded): a record written in one spelling and
@@ -193,17 +190,21 @@ func TestPersonGrantIsIrreplaceable(t *testing.T) {
 		member string
 		roster []string
 	}{
-		{"user:" + person, []string{"OPERATOR@EXAMPLE.COM"}},
+		{"user:" + person, []string{"USER:OPERATOR@EXAMPLE.COM"}},
 		{"user:" + person, []string{"user:Operator@Example.com"}},
-		{"user:Operator@Example.COM", []string{person}},
+		{"user:Operator@Example.COM", []string{"user:" + person}},
 	} {
 		if got := RemovalClass(grantTo("google_project_iam_member", tc.member), tc.roster); got != ClassRecreatable {
 			t.Errorf("RemovalClass of the grant to %q with roster %v = %s, want %s: the roster's comparison folds case, so the spelling is not what decides a person's removal", tc.member, tc.roster, got, ClassRecreatable)
 		}
 	}
-	// And the record is that person's, not any record at all.
-	if got := RemovalClass(grantTo("google_project_iam_member", "user:"+person), []string{"someone-else@example.com"}); got != ClassIrreplaceable {
-		t.Errorf("RemovalClass of an unrecorded person's grant = %s, want %s: another person's record admits nothing", got, ClassIrreplaceable)
+	// And the record is that member's, not any record at all: a bare address is
+	// not the member text the roster holds, and another person's member admits
+	// nothing.
+	for _, roster := range [][]string{{person}, {"user:someone-else@example.com"}} {
+		if got := RemovalClass(grantTo("google_project_iam_member", "user:"+person), roster); got != ClassIrreplaceable {
+			t.Errorf("RemovalClass of a person's grant with roster %v = %s, want %s: only that member's own record admits the removal", roster, got, ClassIrreplaceable)
+		}
 	}
 	// A member that names nobody and a roster entry that records nobody are
 	// both no record: comparing the two blanks must not admit the delete.
@@ -215,29 +216,51 @@ func TestPersonGrantIsIrreplaceable(t *testing.T) {
 	}
 }
 
-// TestServiceAccountGrantIsRecreatable is the other half of the member rule: a
-// binding Fugaro wrote, naming a service account, is one the same apply makes
-// again (D3430), so the gate admits its removal with no roster entry and no
-// approval.
+// TestServiceAccountGrantIsRecreatable is one half of the member rule: a binding
+// Fugaro wrote, naming one of its OWN service accounts, is one the same apply
+// makes again (D3430), so the gate admits its removal with no roster entry and
+// no approval. A service account Fugaro did not make is the other half: its
+// grant is membership and is refused unless the roster records it.
 func TestServiceAccountGrantIsRecreatable(t *testing.T) {
-	const account = "serviceAccount:fugaro-run-proj-1@proj-1.iam.gserviceaccount.com"
-	for _, typ := range []string{
-		"google_project_iam_member",
-		"google_service_account_iam_member",
-		"google_storage_bucket_iam_member",
-		"google_cloud_run_v2_job_iam_member",
-		"google_secret_manager_secret_iam_member",
+	// A per-job account (fugaro-<name>-<8 hex>) and a fixed installation account
+	// are both Fugaro's own.
+	for _, account := range []string{
+		"serviceAccount:fugaro-run-1a2b3c4d@proj-1.iam.gserviceaccount.com",
+		"serviceAccount:" + CoordinatorAccountID + "@proj-1.iam.gserviceaccount.com",
 	} {
-		rc := removal(typ, map[string]any{"member": account, "role": "roles/run.developer"})
-		if got := RemovalClass(rc, nil); got != ClassRecreatable {
-			t.Errorf("RemovalClass(%s, a service account's grant) = %s, want %s: a Fugaro-made binding is recreatable (D3430)", typ, got, ClassRecreatable)
+		for _, typ := range []string{
+			"google_project_iam_member",
+			"google_service_account_iam_member",
+			"google_storage_bucket_iam_member",
+			"google_cloud_run_v2_job_iam_member",
+			"google_secret_manager_secret_iam_member",
+		} {
+			rc := removal(typ, map[string]any{"member": account, "role": "roles/run.developer"})
+			if got := RemovalClass(rc, nil); got != ClassRecreatable {
+				t.Errorf("RemovalClass(%s, a Fugaro account's grant) = %s, want %s: a Fugaro-made binding is recreatable (D3430)", typ, got, ClassRecreatable)
+			}
 		}
 	}
-	// The roster says nothing about service accounts, and it is not needed: a
-	// record of an unrelated person changes nothing.
-	rc := removal("google_project_iam_member", map[string]any{"member": account})
-	if got := RemovalClass(rc, []string{"operator@example.com"}); got != ClassRecreatable {
-		t.Errorf("RemovalClass of a service account's grant with a roster = %s, want %s: a binding is judged by its member, not by the roster", got, ClassRecreatable)
+	// The roster says nothing about Fugaro's own accounts, and it is not needed:
+	// a record of an unrelated person changes nothing.
+	rc := removal("google_project_iam_member", map[string]any{"member": "serviceAccount:fugaro-run-1a2b3c4d@proj-1.iam.gserviceaccount.com"})
+	if got := RemovalClass(rc, []string{"user:operator@example.com"}); got != ClassRecreatable {
+		t.Errorf("RemovalClass of a Fugaro account's grant with a roster = %s, want %s: a binding is judged by its member, not by the roster", got, ClassRecreatable)
+	}
+	// A service account Fugaro did not make — an operator's CI account, say — is
+	// not a binding Fugaro wrote: its grant is membership, refused with no record
+	// and admitted only once the roster names that member (D3123, D3454).
+	const other = "serviceAccount:ci-deploy@operator-project.iam.gserviceaccount.com"
+	if got := RemovalClass(removal("google_project_iam_member", map[string]any{"member": other}), nil); got != ClassIrreplaceable {
+		t.Errorf("RemovalClass of a non-Fugaro service account's grant = %s, want %s: only Fugaro's own accounts are recreatable, and any other service account's grant is membership", got, ClassIrreplaceable)
+	}
+	// A service account merely NAMED like a Fugaro one is not one: the account
+	// ID has to be one Fugaro's modules create.
+	if got := RemovalClass(removal("google_project_iam_member", map[string]any{"member": "serviceAccount:fugaro-not-a-real-account@operator-project.iam.gserviceaccount.com"}), nil); got != ClassIrreplaceable {
+		t.Errorf("RemovalClass of a service account named fugaro-* but not Fugaro's = %s, want %s: only the accounts the modules create are admitted", got, ClassIrreplaceable)
+	}
+	if got := RemovalClass(removal("google_project_iam_member", map[string]any{"member": other}), []string{other}); got != ClassRecreatable {
+		t.Errorf("RemovalClass of a recorded non-Fugaro service account's grant = %s, want %s: the roster is what admits a member Fugaro did not make (D3123)", got, ClassRecreatable)
 	}
 	// The prefix without an address is not an account Fugaro wrote: a plan that
 	// wrote "serviceAccount:" and nothing after it is refused rather than
