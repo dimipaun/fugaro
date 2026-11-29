@@ -39,8 +39,8 @@ type Query struct {
 
 // Range is one inequality on a field: a query naming one reads the documents
 // whose field is at least From and below To, either bound open when nil. It is
-// how a page is read by a key's prefix -- the run index's per-plan read, one
-// range over `plan_task` (D3535) -- rather than by an equality alone.
+// how a page is read by a key's prefix -- the run index's per-plan read is one
+// range over the task key's prefix (D3535) -- rather than by an equality alone.
 //
 // The service requires the range's field to be the query's first orderBy
 // clause, and RunQuery refuses a query that names one without ordering by it
