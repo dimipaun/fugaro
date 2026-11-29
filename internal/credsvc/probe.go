@@ -101,7 +101,7 @@ import (
 // under creds/ that is not a mark and not a run's lease.
 //
 // It is separate from Config.State for the reason Config.DB is separate from
-// it: creds.Store is a selection's state and has no delete and no raw node, so
+// it: creds.CascadeState is a selection's state and has no delete and no raw node, so
 // a lease that is not a credential's mark and not a run's placement has no
 // place in it. *rtdb.Client is one, and so is creds.DB.
 type ProbeLeases interface {

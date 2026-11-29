@@ -25,7 +25,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/creds"
 )
 
 // ownerAccount is the one Claude account this installation's bundle holds and
@@ -34,16 +33,14 @@ import (
 const ownerAccount = "belong"
 
 // ownerShape is the installation the halt happened under: one named account in
-// the bundle, the shared node's accounts block as accountsBlock, the
-// repository's own node as child, and the repository's recorded auth the
-// cascade — which is what puts a run of it through this service at all (B2.1).
+// the bundle, the shared node's accounts block as accountsBlock, and the
+// repository's own node as child.
 func ownerShape(t *testing.T, accountsBlock, child string) *svc {
 	t.Helper()
 	return newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{[]byte(config.ClaudeOAuthTokenPrefix + ownerAccount + ": " + fakeCred(t, ownerAccount) + "\n")}
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", accountsBlock))
 		s.policy.admissions[s.slug] = decodeTestChild(t, child)
-		s.state.setRepoAuth(s.slug, creds.RepoAuth{Version: creds.RepoAuthVersion, Auth: config.AuthCascade})
 	})
 }
 
@@ -168,7 +165,6 @@ func TestCascadeNoCandidatesNamesAnEmptyBundle(t *testing.T) {
 		s.src.docs = [][]byte{[]byte(config.GitHubAppKeySecret + ": |\n" + indented + "\n")}
 		s.policy.shared = decodeTestPolicy(t, testPolicyDoc())
 		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(ownerAccount))
-		s.state.setRepoAuth(s.slug, creds.RepoAuth{Version: creds.RepoAuthVersion, Auth: config.AuthCascade})
 	})
 
 	resp, body := s.call(t, callBody("empty-bundle"))
@@ -210,7 +206,6 @@ func TestCascadeNoCandidatesAtTheListBound(t *testing.T) {
 		s.src.docs = [][]byte{[]byte(doc.String())}
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", ownerAccounts(testRepo)))
 		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount))
-		s.state.setRepoAuth(s.slug, creds.RepoAuth{Version: creds.RepoAuthVersion, Auth: config.AuthCascade})
 	})
 
 	resp, body := s.call(t, callBody("full-list"))
@@ -243,121 +238,59 @@ func TestCascadeNoCandidatesAtTheListBound(t *testing.T) {
 	}
 }
 
-// TestCascadeNoCandidatesOnTheRecordedAuthNamesTheHalf: the second way a
-// repository whose record is not the cascade reaches a call with nothing to
-// select from, and the one the owner's installation of 2026-11-24 hit — the
-// record says oauth and names an account, and the list the admission left holds
-// nothing of that account's. The two states it can be are different fixes: an
-// entry the bundle does not hold is the installation's, and one the admission
-// dropped is the repository's own policy's. The refusal used to answer both
-// with one sentence and the state_unavailable class, which is what sent the
-// owner to the database while the answer was in the bundle.
-func TestCascadeNoCandidatesOnTheRecordedAuthNamesTheHalf(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		// docs is the bundle: the account's own token, or the default
-		// account's where the installation never entered it.
-		docs string
-		// child is the repository's own node: the leg of O4's admission this
-		// case removes the account by.
-		child string
-		// want is the half the refusal has to name, and not the other, and
-		// dropped is the credential the bundle held and the walk left out.
-		want, dropped string
-	}{
-		{
-			name:    "the bundle holds the account and the admission does not name it",
-			docs:    config.ClaudeOAuthTokenPrefix + ownerAccount + ": " + fakeCred(t, ownerAccount) + "\n",
-			child:   testChildDoc(config.DefaultClaudeAccount),
-			want:    "the repository's own admission does not name it",
-			dropped: ownerAccount,
-		},
-		{
-			name:    "the bundle holds no credential for the account",
-			docs:    config.ClaudeOAuthToken + ": " + fakeCred(t, config.DefaultClaudeAccount) + "\n",
-			child:   testChildDoc(ownerAccount),
-			want:    "holds no credential for that account",
-			dropped: config.DefaultClaudeAccount,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newSvcWith(t, func(s *svc, _ *Config) {
-				s.src.docs = [][]byte{[]byte(tc.docs)}
-				s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", ownerAccounts(testRepo)))
-				s.policy.admissions[s.slug] = decodeTestChild(t, tc.child)
-				s.state.setRepoAuth(s.slug, creds.RepoAuth{
-					Version: creds.RepoAuthVersion, Auth: config.AuthOAuth, Accounts: []string{ownerAccount},
-				})
-			})
+// TestCascadeNoCandidatesOnTheAdmissionNamesTheReason: a call whose own
+// repository's admission names none of the credentials the bundle holds reaches
+// the list with nothing to select from, and the refusal names the credential
+// and the one reason it was dropped — the repository's own policy — rather than
+// sending the operator to the installation's bundle, which is where the
+// credential is.
+func TestCascadeNoCandidatesOnTheAdmissionNamesTheReason(t *testing.T) {
+	s := newSvcWith(t, func(s *svc, _ *Config) {
+		s.src.docs = [][]byte{[]byte(config.ClaudeOAuthTokenPrefix + ownerAccount + ": " + fakeCred(t, ownerAccount) + "\n")}
+		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", ownerAccounts(testRepo)))
+		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount))
+	})
 
-			resp, body := s.call(t, callBody("oauth-empty"), declaredCall(config.AuthOAuth, ownerAccount))
-			if resp.StatusCode != StatusUnavailable {
-				t.Fatalf("the refusal answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
-			}
-			e := refusal(t, resp.StatusCode, body)
-			if e.Error != ErrorNoCandidateCredentials {
-				t.Errorf("the refusal is %q, want %q: the state was read, and the answer is in the bundle and the policy",
-					e.Error, ErrorNoCandidateCredentials)
-			}
-			if !strings.Contains(e.Message, tc.want) {
-				t.Errorf("the refusal does not name the half it is: %q", e.Message)
-			}
-			if other := "holds no credential for that account"; tc.want != other && strings.Contains(e.Message, other) {
-				t.Errorf("the refusal names the bundle for a call the admission refused: %q", e.Message)
-			}
-			// What was considered, and the one filter that removed it: the
-			// run's own answer, which is also what its halt is diagnosed from.
-			if len(e.Tried) != 1 || e.Tried[0].Name != tc.dropped ||
-				e.Tried[0].Tier != TierA || e.Tried[0].Reason != ReasonNotAdmitted {
-				t.Errorf("the refusal's tried list is %+v, want one entry naming %q, tier A, %q",
-					e.Tried, tc.dropped, ReasonNotAdmitted)
-			}
-			// The security property this refusal is the other side of: nothing
-			// of the call reaches the upstream, and no value reaches a line.
-			if got := resp.Header.Get(HeaderCredential); got != "" {
-				t.Errorf("a refused call carries the credential header %q", got)
-			}
-			if n := s.up.Count(); n != 0 {
-				t.Errorf("the upstream saw %d calls, want none", n)
-			}
-			for _, v := range []string{fakeCred(t, ownerAccount), fakeCred(t, config.DefaultClaudeAccount)} {
-				if strings.Contains(s.audit.String(), v) || strings.Contains(s.logs.String(), v) || strings.Contains(string(body), v) {
-					t.Fatal("a credential's value reached the audit line, the log or the refusal body")
-				}
-			}
-			// The operator's own line, which is what a halt like this one is
-			// diagnosed from: the class, the sentence and the same list.
-			log := s.logs.String()
-			for _, want := range []string{
-				"type=" + ErrorNoCandidateCredentials,
-				"tried=\"" + tc.dropped + " (" + ReasonNotAdmitted + ")\"",
-			} {
-				if !strings.Contains(log, want) {
-					t.Errorf("the refusal line does not carry %q: %s", want, log)
-				}
-			}
-			// One audited act per refusal (C1.13), with the refusal's own type
-			// as its status — the class the operator greps for.
-			lines := parseAuditLines(t, s.audit.String())
-			if len(lines) != 1 {
-				t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
-			}
-			checkAuditShape(t, lines[0])
-			if got := lines[0]["status"]; got != ErrorNoCandidateCredentials {
-				t.Errorf("the audit line's status is %v, want %q", got, ErrorNoCandidateCredentials)
-			}
-		})
+	resp, body := s.call(t, callBody("admission-empty"))
+	if resp.StatusCode != StatusUnavailable {
+		t.Fatalf("the refusal answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+	}
+	e := refusal(t, resp.StatusCode, body)
+	if e.Error != ErrorNoCandidateCredentials {
+		t.Errorf("the refusal is %q, want %q: the state was read, and the answer is in the bundle and the policy",
+			e.Error, ErrorNoCandidateCredentials)
+	}
+	// What was considered, and the one filter that removed it: the run's own
+	// answer, which is also what its halt is diagnosed from.
+	if len(e.Tried) != 1 || e.Tried[0].Name != ownerAccount ||
+		e.Tried[0].Tier != TierA || e.Tried[0].Reason != ReasonNotAdmitted {
+		t.Errorf("the refusal's tried list is %+v, want one entry naming %q, tier A, %q",
+			e.Tried, ownerAccount, ReasonNotAdmitted)
+	}
+	// The security property this refusal is the other side of: nothing of the
+	// call reaches the upstream, and no value reaches a line.
+	if got := resp.Header.Get(HeaderCredential); got != "" {
+		t.Errorf("a refused call carries the credential header %q", got)
+	}
+	if n := s.up.Count(); n != 0 {
+		t.Errorf("the upstream saw %d calls, want none", n)
+	}
+	for _, v := range []string{fakeCred(t, ownerAccount), fakeCred(t, config.DefaultClaudeAccount)} {
+		if strings.Contains(s.audit.String(), v) || strings.Contains(s.logs.String(), v) || strings.Contains(string(body), v) {
+			t.Fatal("a credential's value reached the audit line, the log or the refusal body")
+		}
+	}
+	// The operator's own line, which is what a halt like this one is
+	// diagnosed from: the class, the sentence and the same list.
+	log := s.logs.String()
+	if !strings.Contains(log, ErrorNoCandidateCredentials) || !strings.Contains(log, ownerAccount) {
+		t.Errorf("the operator's line does not carry the class and the tried list: %q", log)
 	}
 }
 
-// TestCascadeNoCandidatesOnTheRecordedAuthAtTheListBound: the same refusal at
-// the largest list the contract carries. Both halves of it are bounded there —
-// the count by maxTriedEntries, the names by the bundle's own bound — and a
-// list over either is a body the writer refuses whole and answers as
-// state_unavailable, the mis-diagnosis this class exists to end. A credential
-// the admission dropped is reported by both walks (the admission's own skips
-// and the record's narrowing), and the list names it once.
-func TestCascadeNoCandidatesOnTheRecordedAuthAtTheListBound(t *testing.T) {
+// TestCascadeNoCandidatesOnTheAdmissionAtTheListBound: the same bound for a
+// call nothing was admitted for rather than one nothing was offered.
+func TestCascadeNoCandidatesOnTheAdmissionAtTheListBound(t *testing.T) {
 	names := make([]string, 0, maxTriedEntries)
 	var doc strings.Builder
 	for i := 0; i < maxTriedEntries; i++ {
@@ -369,12 +302,9 @@ func TestCascadeNoCandidatesOnTheRecordedAuthAtTheListBound(t *testing.T) {
 		s.src.docs = [][]byte{[]byte(doc.String())}
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", ownerAccounts(testRepo)))
 		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount))
-		s.state.setRepoAuth(s.slug, creds.RepoAuth{
-			Version: creds.RepoAuthVersion, Auth: config.AuthOAuth, Accounts: []string{names[0]},
-		})
 	})
 
-	resp, body := s.call(t, callBody("oauth-full-list"), declaredCall(config.AuthOAuth, names[0]))
+	resp, body := s.call(t, callBody("oauth-full-list"))
 	if resp.StatusCode != StatusUnavailable {
 		t.Fatalf("the refusal answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
 	}

@@ -4582,8 +4582,9 @@ nodes, their leases, the claims and the heartbeat are read from the caller's own
 database node (`roles/firebasedatabase.viewer`), and the coordinator's stored
 views go through the same client — so no provider is opened and no host is
 reached. The console's read sits behind a CLI version floor
-(`ORCHESTRATOR_MAP_CLI_FLOOR`, `console/src/shared/version.ts`) because no
-release carries the command yet.
+(`ORCHESTRATOR_MAP_CLI_FLOOR`, `console/src/shared/version.ts`), `0.29.0`: the
+release that registers the command, `ee/`'s registration being what makes
+`fugaro orchestrator map` a command a binary answers.
 
 ## 7. The CLI gaps, settled against the code
 

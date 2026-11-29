@@ -45,9 +45,11 @@ machine whose config predates it cannot turn a project's daemon back on.
 
 A session in a checkout whose project has a live daemon hands the work over
 rather than launching it: one item for one piece of work, or a plan imported
-whole with `fugaro orchestrator import --plan docs/<plan>`, and it approves
-neither — a person's word is what the daemon launches on. With the switch off,
-or with nobody holding the project's lease, sessions drive the runs as before.
+whole with `fugaro orchestrator import --plan docs/<plan>`, and it approves what
+it hands over — a session acts for the person whose credentials it holds, so it
+lands the approval the daemon launches on (D1225 as amended 2026-11-29). With the
+switch off, or with nobody holding the project's lease, sessions drive the runs
+as before.
 
 Whether a daemon is live is the project's answer and not this machine's: the
 daemon serves the project and one machine holds its lease, so a machine whose

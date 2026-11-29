@@ -4131,16 +4131,16 @@ func TestFilledServiceServedAuthsKeepsProviderKeys(t *testing.T) {
 	}
 }
 
-// TestModelAccessorAllowDeleteIsTheFlipsOwn is B2.7's half of the three tests
-// of the guard's allow-lists (TestProxiedTokenAccessorAllowDeleteIsTheFlipsOwn
-// and TestVaultAccessorAllowDeleteIsTheFlipsOwn carry the other two flips): the
-// guard's allow-list for the model credentials a switched repository's job
-// stops mounting, on a project that is not managed, which is the ordinary plan.
-// That path reads the retirement set and NAMES it and nothing removes it for the
-// user, so the plan's own delete of the accessor this tree stopped producing
-// reached the guard with nothing to allow it and the run owed the person
-// `--allow-delete` or a second command — the HARD RULE broken for the two auths
-// the flip carries (the finding B2.7's own review left open, PR 3152).
+// TestOwnRemovalsAllowDeleteAdmitsTheModelDrop is B2.7's half of the four tests
+// of the guard's allow-list (the proxied token's, the fetched class's and the
+// build flip's carry the other three): the model credentials a switched
+// repository's job stops mounting, on a project that is not managed, which is
+// the ordinary plan. That path reads the retirement set and NAMES it and
+// nothing removes it for the user, so the plan's own delete of the accessor
+// this tree stopped producing reached the guard with nothing to allow it and
+// the run owed the person `--allow-delete` or a second command — the HARD RULE
+// broken for the two auths the flip carries (the finding B2.7's own review left
+// open, PR 3152).
 //
 // The fixtures are both of those auths, because the two reach the drop through
 // different mounts — an `api-key` job mounts the paid key and an `oauth` one the
@@ -4152,17 +4152,17 @@ func TestFilledServiceServedAuthsKeepsProviderKeys(t *testing.T) {
 // keyed on the names of the two default mounts would leave that repository's
 // update owed a flag for half of its flip — design
 // docs/named-oauth-tokens/spec.md §4 T3). A name the job still mounts is not,
-// and neither is the name the fetched class's drop took instead (that accessor
-// is the OTHER flip's delete, and its own list admits it): the two lists
-// partition the plan's deletes rather than overlapping. A variant the
-// configuration has left, a create rather than a delete and an address outside
-// the repository root's module are not admitted either. The clauses after the
-// table are the guard's own inputs: a repository the switch holds off admits
-// nothing (its job keeps every mount, so a delete of one is the operator's own
-// change), the cascade admits nothing (its arm is `all`, and its job mounts no
-// model credential to take away), and neither does a plan the run could not
+// and the name the fetched class's drop took is admitted too: one rule carries
+// every flip's half of the same diff, so the fetched class's accessor is this
+// list's as much as the model drop's. A variant the configuration has left, a
+// create rather than a delete and an address outside the repository root's
+// module are not admitted either. The clauses after the table are the guard's
+// own inputs: a repository the switch holds off admits nothing (its job keeps
+// every mount, so a delete of one is the operator's own change), the cascade
+// admits nothing (its arm is `all`, and its job mounts no model credential to
+// take away), and neither does a plan the run could not
 // read.
-func TestModelAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
+func TestOwnRemovalsAllowDeleteAdmitsTheModelDrop(t *testing.T) {
 	if !slices.Contains(config.ServiceServedAuths, config.AuthOAuth) {
 		t.Fatalf("config.ServiceServedAuths = %v and does not carry %q: B2.7's flip is what makes a switched repository's job give up its Claude mounts, and every row below is about that flip (D2072, G17)", config.ServiceServedAuths, config.AuthOAuth)
 	}
@@ -4212,18 +4212,20 @@ func TestModelAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 	if !slices.Contains(gone, fetched) {
 		t.Fatalf("the plan the flip makes does not carry %s (%v): the fixture's workflow secret is the fetched class's half of the same diff, and the row about it below would pass for the wrong reason", fetched, gone)
 	}
+	// The plan the flip makes, limited to the model drop's own addresses: the
+	// fetched class's half of the same diff is a row of its own below.
 	plan := &tf.Plan{}
-	for _, a := range gone {
+	for _, a := range modelOwn {
 		plan.ResourceChanges = append(plan.ResourceChanges, change(a, "delete"))
 	}
-	if got := ModelAccessorAllowDelete(plan, oauth); !slices.Equal(got, modelOwn) {
-		t.Errorf("the allow-list for the plan the flip makes = %v, want exactly %v: the model drop's accessors are the flip's own and nothing else in that plan is — the fetched class's is the other list's (B3.8), and admitting it here would be an allowance wider than the flip (the plan's other deletes: %v)", got, modelOwn, gone)
+	if got := OwnRemovalsAllowDelete(plan, oauth); !slices.Equal(got, modelOwn) {
+		t.Errorf("the allow-list for the plan the flip makes = %v, want exactly %v: the model drop's accessors are the flip's own, and the one rule admits no name the job still mounts (the flip's whole diff: %v)", got, modelOwn, gone)
 	}
-	// The other flip's own list, on the same plan: the two partition it. This is
-	// what makes the row above a statement about this list rather than about a
-	// plan that happens to carry one address.
-	if got := VaultAccessorAllowDelete(plan, oauth); !slices.Contains(got, fetched) {
-		t.Errorf("the fetched class's list = %v, and %s is not among them: the two flips' drops are one diff, so a reader has to find each half in its own list (G22)", got, fetched)
+	// The fetched class's accessor is the other half of the same diff and the
+	// same rule admits it (B3.8): the flips are separate (G22), but they are one
+	// list now, so a reader finds each half here.
+	if got := OwnRemovalsAllowDelete(planDeleting(fetched), oauth); !slices.Contains(got, fetched) {
+		t.Errorf("the allow-list for the fetched class's accessor = %v, and %s is not among them: the two flips' drops are one diff, and one rule carries every flip (G22)", got, fetched)
 	}
 	// The names the job still mounts, on the same fixture: the container the
 	// model drop left behind is not a licence to delete the mounts that stayed,
@@ -4264,14 +4266,14 @@ func TestModelAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 		{"the paid key's accessor this spec stopped producing", planDeleting(paidKey), apiKey, paidKey, true},
 		{"the account's token of a deployed variant", planDeleting(jobAddr("web_bmb", config.ClaudeAccountSecret("bmb"))), oauth, jobAddr("web_bmb", config.ClaudeAccountSecret("bmb")), true},
 		{"a name the job still mounts", planDeleting(provider), apiKey, provider, false},
-		{"a name the fetched class's drop took instead", planDeleting(fetched), oauth, fetched, false},
+		{"the fetched class's own accessor, which the same update takes", planDeleting(fetched), oauth, fetched, true},
 		{"the coder job of a repository with a mixed stage account", planDeleting(paidKey), mixed, paidKey, true},
 		{"a stage account's token, which the arm never takes", planDeleting(stageToken), mixed, stageToken, false},
 		{"a variant the configuration no longer deploys", planDeleting(goneVariant), oauth, goneVariant, false},
 		{"the same address created, not deleted", &tf.Plan{ResourceChanges: []tf.ResourceChange{change(paidKey, "create")}}, apiKey, paidKey, false},
 		{"an address outside the repository root's module", planDeleting(otherModule), apiKey, otherModule, false},
 	} {
-		got := ModelAccessorAllowDelete(tc.plan, tc.spec)
+		got := OwnRemovalsAllowDelete(tc.plan, tc.spec)
 		if slices.Contains(got, tc.addr) != tc.want {
 			t.Errorf("%s: admitted = %v, want %v (allow-list %v)", tc.what, !tc.want, tc.want, got)
 		}
@@ -4289,7 +4291,7 @@ func TestModelAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 	// from inheriting an allowance nobody decided for it.
 	otherArm := oauth
 	otherArm.ModelSecretsServed = config.ModelSecretServedNone
-	if got := ModelAccessorAllowDelete(planDeleting(modelOwn[0]), otherArm); len(got) != 0 {
+	if got := OwnRemovalsAllowDelete(planDeleting(modelOwn[0]), otherArm); len(got) != 0 {
 		t.Errorf("the allow-list for a root whose arm is %q = %v, want none: the filter reads a difference only the model drop of the anthropic arm makes, and a list that admitted the same address for another arm's root would be one judging a plan it has no answer about", config.ModelSecretServedNone, got)
 	}
 	// A repository the switch holds off: Readiness plans model_secrets_served =
@@ -4300,7 +4302,7 @@ func TestModelAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 	if unswitched.Installation.CredentialsService != nil || unswitched.ModelSecretsServed != config.ModelSecretServedNone {
 		t.Fatalf("the unswitched fixture is served (service %v, served %q): nothing below would be about a repository the switch holds off", unswitched.Installation.CredentialsService, unswitched.ModelSecretsServed)
 	}
-	if got := ModelAccessorAllowDelete(planDeleting(modelOwn[0]), unswitched); len(got) != 0 {
+	if got := OwnRemovalsAllowDelete(planDeleting(modelOwn[0]), unswitched); len(got) != 0 {
 		t.Errorf("the allow-list for a repository the switch holds off = %v, want none: its job mounts the credential it always did, so the drop this list is about is not one its plan makes", got)
 	}
 	// And the cascade, the other arm: its job mounts no model credential at all,
@@ -4309,10 +4311,10 @@ func TestModelAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 	if cascade.ModelSecretsServed != config.ModelSecretServedAll {
 		t.Fatalf("the cascade fixture plans model_secrets_served = %q, want %q", cascade.ModelSecretsServed, config.ModelSecretServedAll)
 	}
-	if got := ModelAccessorAllowDelete(planDeleting(jobAddr("web", config.AnthropicSecret)), cascade); len(got) != 0 {
+	if got := OwnRemovalsAllowDelete(planDeleting(jobAddr("web", config.AnthropicSecret)), cascade); len(got) != 0 {
 		t.Errorf("the allow-list for the cascade = %v, want none: its job mounts no model credential, so every delete of one in its plan is not the flip's", got)
 	}
-	if got := ModelAccessorAllowDelete(nil, apiKey); len(got) != 0 {
+	if got := OwnRemovalsAllowDelete(nil, apiKey); len(got) != 0 {
 		t.Errorf("the allow-list for a run that read no plan = %v, want none", got)
 	}
 }
@@ -5461,7 +5463,7 @@ func TestTheFlipConvergesThroughTheUpdatesOwnRetirement(t *testing.T) {
 	}
 }
 
-// TestProxiedTokenAccessorAllowDeleteIsTheFlipsOwn is the unmanaged half of
+// TestOwnRemovalsAllowDeleteAdmitsTheProxiedTokenDrop is the unmanaged half of
 // the test above: the guard's allow-list for a project that is NOT managed,
 // which takes the ordinary plan. That path reads the retirement set and NAMES
 // it -- nothing removes or deletes it for the user there -- so the plan that
@@ -5485,7 +5487,7 @@ func TestTheFlipConvergesThroughTheUpdatesOwnRetirement(t *testing.T) {
 // credentials go with the arm, so a PROVIDER's key — mounted for a run whose
 // route forwards the value rather than attaching it (R6, D1634) — is the one
 // name of this job the credentials service does not hold.
-func TestProxiedTokenAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
+func TestOwnRemovalsAllowDeleteAdmitsTheProxiedTokenDrop(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+proxiedLocalEntry+proxiedProviderEntry)
 	in.Cfg.Agent.Auth = config.AuthAPIKey
 	serviceReady(t, in.LC, in.Repo)
@@ -5521,7 +5523,7 @@ func TestProxiedTokenAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 		{"the same address created, not deleted", &tf.Plan{ResourceChanges: []tf.ResourceChange{change(bitbucketTokenAccessor, "create")}}, bitbucketTokenAccessor, false},
 		{"an address outside the repository root's module", planDeleting(installation), installation, false},
 	} {
-		got := ProxiedTokenAccessorAllowDelete(tc.plan, spec)
+		got := OwnRemovalsAllowDelete(tc.plan, spec)
 		if slices.Contains(got, tc.addr) != tc.want {
 			t.Errorf("%s: admitted = %v, want %v (allow-list %v)", tc.what, !tc.want, tc.want, got)
 		}
@@ -5538,15 +5540,15 @@ func TestProxiedTokenAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 	if notProxied.DropsBitbucketToken() {
 		t.Fatalf("a node that proxies nothing still drops the token, so the first clause below is never read")
 	}
-	if got := ProxiedTokenAccessorAllowDelete(planDeleting(bitbucketTokenAccessor), notProxied); len(got) != 0 {
+	if got := OwnRemovalsAllowDelete(planDeleting(bitbucketTokenAccessor), notProxied); len(got) != 0 {
 		t.Errorf("the allow-list for a repository that loses no accessor = %v, want none: admitting an address the plan's own spec still produces is how a real delete of somebody else's grant would slip through", got)
 	}
-	if got := ProxiedTokenAccessorAllowDelete(nil, spec); len(got) != 0 {
+	if got := OwnRemovalsAllowDelete(nil, spec); len(got) != 0 {
 		t.Errorf("the allow-list for a run that read no plan = %v, want none", got)
 	}
 }
 
-// TestVaultAccessorAllowDeleteIsTheFlipsOwn is B3.8's own half of the test
+// TestOwnRemovalsAllowDeleteAdmitsTheVaultDrop is B3.8's own half of the test
 // above: the guard's allow-list for the class of secret the credentials service
 // FETCHES, on a project that is not managed, which is the ordinary plan. Its
 // fixture is deliberately NOT a proxied repository — the two flips are separate
@@ -5563,7 +5565,7 @@ func TestProxiedTokenAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 // guard's own inputs (an unfilled class list admits nothing, so does an
 // unswitched repository, and so does a plan the run could not read), and the
 // last one is the flip-back the class list's comment describes.
-func TestVaultAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
+func TestOwnRemovalsAllowDeleteAdmitsTheVaultDrop(t *testing.T) {
 	if !config.VaultFetchesClass(config.VaultSecretClassWorkflow) {
 		t.Fatalf("config.VaultFetchedSecretClasses = %v and does not carry %q: every row below is about the flip being filled (D2072, G17)", config.VaultFetchedSecretClasses, config.VaultSecretClassWorkflow)
 	}
@@ -5608,7 +5610,7 @@ func TestVaultAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 		{"the same address created, not deleted", &tf.Plan{ResourceChanges: []tf.ResourceChange{change(fetched, "create")}}, fetched, false},
 		{"an address outside the repository root's module", planDeleting(installation), installation, false},
 	} {
-		got := VaultAccessorAllowDelete(tc.plan, switched)
+		got := OwnRemovalsAllowDelete(tc.plan, switched)
 		if slices.Contains(got, tc.addr) != tc.want {
 			t.Errorf("%s: admitted = %v, want %v (allow-list %v)", tc.what, !tc.want, tc.want, got)
 		}
@@ -5621,22 +5623,22 @@ func TestVaultAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 	if off.Installation.CredentialsService != nil {
 		t.Fatal("the unswitched fixture carries a credentials service: nothing below would be about a repository the switch holds off")
 	}
-	if got := VaultAccessorAllowDelete(planDeleting(fetched), off); len(got) != 0 {
+	if got := OwnRemovalsAllowDelete(planDeleting(fetched), off); len(got) != 0 {
 		t.Errorf("the allow-list for a repository the switch holds off = %v, want none: a job with no address fetches nothing, so a delete of this address is somebody's real change and the guard judges it as before", got)
 	}
 	old := config.VaultFetchedSecretClasses
 	config.VaultFetchedSecretClasses = nil
 	t.Cleanup(func() { config.VaultFetchedSecretClasses = old })
-	if got := VaultAccessorAllowDelete(planDeleting(fetched), switched); len(got) != 0 {
+	if got := OwnRemovalsAllowDelete(planDeleting(fetched), switched); len(got) != 0 {
 		t.Errorf("the allow-list with the class list empty = %v, want none: this is the state the release before the flip ran, and an allow-list that still admitted its delete would be one that admits a delete no plan of this tree makes", got)
 	}
 	config.VaultFetchedSecretClasses = old
-	if got := VaultAccessorAllowDelete(nil, switched); len(got) != 0 {
+	if got := OwnRemovalsAllowDelete(nil, switched); len(got) != 0 {
 		t.Errorf("the allow-list for a run that read no plan = %v, want none", got)
 	}
 }
 
-// TestBuildAccessorAllowDeleteIsTheFlipsOwn is B4.9's half of the two tests
+// TestOwnRemovalsAllowDeleteAdmitsTheBuildDrop is B4.9's half of the three tests
 // above: the guard's allow-list for the BUILD account's accessors, on a project
 // that is not managed, which is the ordinary plan. Its fixture is deliberately
 // NOT a proxied repository as well (the flips are separate, G22) and it is a
@@ -5648,11 +5650,12 @@ func TestVaultAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 // producing (the build account's on sandbox-probe, the workflow's own build
 // secret, which the flip serves from the credentials service instead) is
 // admitted; a logical name this repository no longer declares, a create rather
-// than a delete, an address under another module and one of the workflow
-// module's own job accessors are not. The clauses after the table are the
+// than a delete and an address under another module are not. A job account's
+// accessor in the workflow module is the fetched flip's own removal, so the one
+// rule admits it too. The clauses after the table are the
 // guard's own inputs (an unswitched repository admits nothing, the class list
 // emptied admits nothing, and so does a plan the run could not read).
-func TestBuildAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
+func TestOwnRemovalsAllowDeleteAdmitsTheBuildDrop(t *testing.T) {
 	if !config.BuildServesClass(config.BuildSecretClassBuild) {
 		t.Fatalf("config.BuildServedSecretClasses = %v and does not carry %q: every row below is about the flip being filled (D2076, D2077)", config.BuildServedSecretClasses, config.BuildSecretClassBuild)
 	}
@@ -5697,11 +5700,11 @@ func TestBuildAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 		{"the accessor this spec stopped producing", planDeleting(dropped), dropped, true},
 		{"the provider credential's own", planDeleting(git), git, true},
 		{"a name this repository no longer declares", planDeleting(gone), gone, false},
-		{"a job account's accessor in the workflow module", planDeleting(jobAddr), jobAddr, false},
+		{"a job account's accessor in the workflow module, which the fetched flip takes", planDeleting(jobAddr), jobAddr, true},
 		{"the same address created, not deleted", &tf.Plan{ResourceChanges: []tf.ResourceChange{change(dropped, "create")}}, dropped, false},
 		{"an address outside the repository root's module", planDeleting(otherModule), otherModule, false},
 	} {
-		got := BuildAccessorAllowDelete(tc.plan, switched)
+		got := OwnRemovalsAllowDelete(tc.plan, switched)
 		if slices.Contains(got, tc.addr) != tc.want {
 			t.Errorf("%s: admitted = %v, want %v (allow-list %v)", tc.what, !tc.want, tc.want, got)
 		}
@@ -5713,17 +5716,17 @@ func TestBuildAccessorAllowDeleteIsTheFlipsOwn(t *testing.T) {
 	if off.Installation.CredentialsService != nil {
 		t.Fatal("the unswitched fixture carries a credentials service: nothing below would be about a repository the switch holds off")
 	}
-	if gots := BuildAccessorAllowDelete(planDeleting(dropped), off); len(gots) != 0 {
+	if gots := OwnRemovalsAllowDelete(planDeleting(dropped), off); len(gots) != 0 {
 		t.Errorf("the allow-list for a repository the switch holds off = %v, want none: its build mounts every secret it ever did, so a delete of this address is somebody's real change and the guard judges it as before", gots)
 	}
 	old := config.BuildServedSecretClasses
 	config.BuildServedSecretClasses = nil
 	t.Cleanup(func() { config.BuildServedSecretClasses = old })
-	if gots := BuildAccessorAllowDelete(planDeleting(dropped), switched); len(gots) != 0 {
+	if gots := OwnRemovalsAllowDelete(planDeleting(dropped), switched); len(gots) != 0 {
 		t.Errorf("the allow-list with the class list empty = %v, want none: this is the state the release before the flip ran, and an allow-list that still admitted its delete would be one that admits a delete no plan of this tree makes", gots)
 	}
 	config.BuildServedSecretClasses = old
-	if gots := BuildAccessorAllowDelete(nil, switched); len(gots) != 0 {
+	if gots := OwnRemovalsAllowDelete(nil, switched); len(gots) != 0 {
 		t.Errorf("the allow-list for a run that read no plan = %v, want none", gots)
 	}
 }
@@ -6550,6 +6553,66 @@ func TestARepoNoProfileAdmitsIsUnmarked(t *testing.T) {
 			}
 			if rs.Shared {
 				t.Errorf("the repository is marked shared, but no deployed profile admits it (M6): policy %+v", tc.policy)
+			}
+		})
+	}
+}
+
+// The GitHub token path a job has, and the one thing the two credential flips
+// may never do: a job either mounts the App key and keeps its own account's
+// accessor on it, or reaches the credentials service that mints its tokens for
+// it — and the second is reachable only through the invoker grant the plan
+// declares per workflow (modules/workflow/sa.tf's
+// google_cloud_run_v2_service_iam_member.credentials, planned from
+// CredentialsServiceAddress). A repository left with neither has no way to get
+// a GitHub token at all, which is what the owner asked to be checked after the
+// run of 2026-11-27 (Part 2 of the task).
+//
+// The invariant is pinned here rather than left to reading, because the half
+// that would break it is not in this tree yet: config.ServiceHeldSecretNames is
+// empty until C2.2's release fills it, and the App key's accessor and mount
+// leave the job in the same plan as that name appears. The day it is filled,
+// the served fixtures must still carry the grant — and this test is what says
+// so, per workflow, over the same address list the retirement set is a
+// difference of.
+func TestRepoKeepsAGitHubTokenPath(t *testing.T) {
+	for _, tc := range []struct {
+		fixture  string
+		served   bool
+		twoFlows bool
+	}{
+		// The service is off: the repository's own path, unchanged (D147).
+		{fixture: "repo_root"},
+		// The service serves: the grant is there, and so is the key it would
+		// replace — the flip is what moves one to the other.
+		{fixture: "repo_root_credentials", served: true},
+		// Two workflows, an installation the service serves: the shape the
+		// owner's own repository has, and the one the five refused addresses
+		// were spread across.
+		{fixture: "repo_root_mixed_served", served: true, twoFlows: true},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			spec := repoRootFixtureSpec(t, tc.fixture)
+			if tc.twoFlows && len(spec.Workflows) < 2 {
+				t.Fatalf("%s deploys %d workflow(s): it no longer stands for a repository with two, which is the shape this test is about", tc.fixture, len(spec.Workflows))
+			}
+			addrs := spec.Addresses()
+			for w := range spec.Workflows {
+				p := `module.repo.module.workflow["` + w + `"].`
+				key := slices.Contains(addrs, p+`google_secret_manager_secret_iam_member.job["github-app-key"]`)
+				invoker := slices.Contains(addrs, p+"google_cloud_run_v2_service_iam_member.credentials[0]")
+				if !key && !invoker {
+					t.Errorf("%s: workflow %q has neither the App key's accessor nor the credentials service's invoker grant, so its job has no way to get a GitHub token", tc.fixture, w)
+				}
+				if !key {
+					t.Errorf("%s: workflow %q lost its App key accessor while config.ServiceHeldSecretNames is empty; the flip that takes it is C2.2's release", tc.fixture, w)
+				}
+				if invoker != tc.served {
+					t.Errorf("%s: workflow %q invoker grant = %v, want %v (CredentialsServiceAddress)", tc.fixture, w, invoker, tc.served)
+				}
+			}
+			if len(spec.Workflows) == 0 {
+				t.Errorf("%s: no workflows, so nothing was checked", tc.fixture)
 			}
 		})
 	}

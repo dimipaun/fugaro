@@ -8,7 +8,7 @@
 # reach is the thing to read. The second run below pins what the plan carries,
 # grant by grant: the five grants this module makes — role, member and
 # condition title — the argv the job runs, the account it runs as, the spec in
-# its environment, the paused schedule and the account Scheduler calls it as,
+# its environment, the schedule's state and the account Scheduler calls it as,
 # and the alert's filter. One of the five is in the Firebase project and not
 # this one: the job's own database role, whose build leases are written there
 # (D1554). The sixth grant, the actAs that lets a build of an entry run as the
@@ -134,7 +134,8 @@ run "exact_grants" {
       scheduler_job    = "fugarochk-catalog"
       scheduler_region = "us-east5"
       schedule         = "17 4 * * *"
-      paused           = true
+      # paused is left unset, so this run pins the module's own default, the
+      # running schedule (D3444).
       # The installation's Firebase project and not this one: the job's build
       # leases are written into that project's database, so that is where its
       # own database role is created and bound (D1554). The value is
@@ -215,10 +216,10 @@ run "exact_grants" {
   }
   assert {
     condition = (
-      google_cloud_scheduler_job.catalog_check[0].paused == true &&
+      google_cloud_scheduler_job.catalog_check[0].paused == false &&
       google_cloud_scheduler_job.catalog_check[0].http_target[0].oauth_token[0].service_account_email == google_service_account.scheduler.email
     )
-    error_message = "the catalog check schedule must start paused (the input's default: a project that publishes a catalog deploys the schedule stopped, and the installation that wants the nightly run writes a false) and Scheduler must call it as the installation's scheduler account, which is the account the invoker grant names"
+    error_message = "the catalog check schedule must run by default (a project that publishes a catalog deploys the schedule running, and the installation that wants it stopped writes a true) and Scheduler must call it as the installation's scheduler account, which is the account the invoker grant names"
   }
   assert {
     condition     = one(one(google_monitoring_alert_policy.image["catalog_check"].conditions).condition_matched_log).filter == "resource.type=\"cloud_run_job\" AND resource.labels.job_name=~\"^fugarochk-\" AND jsonPayload.event=\"catalog-check\" AND severity>=ERROR"

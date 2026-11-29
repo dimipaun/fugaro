@@ -11,8 +11,10 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -187,11 +189,12 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		return err
 	}
 	store := runstore.Open(bucket.Bucket, slug, runID)
+	log = runner.NewLogger(cmd.ErrOrStderr(), "run_id", runID, "repo", slug)
 	// A task a newer launcher stamped upgrades this runner before it does
 	// anything else (spec §6, D3441). Nothing below this line runs in the
 	// process when it upgrades: the installed binary is re-exec'd, and the
 	// strict read of the task the runner makes is the stamped release's own.
-	if err := upgradeToStamp(ctx, cmd, store, runID, platform); err != nil {
+	if err := upgradeToStamp(ctx, cmd, store, runID, platform, log); err != nil {
 		return err
 	}
 
@@ -207,19 +210,27 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 	if err != nil {
 		return fmt.Errorf("finding the fugaro executable: %w", err)
 	}
-	log = runner.NewLogger(cmd.ErrOrStderr(), "run_id", runID, "repo", slug)
+	// The claude the image carries is the one the image was built with, which
+	// a Fugaro release that pins a newer one leaves behind (D3466). The
+	// release's own is fetched here, before any stage runs.
+	claude, err := upgradeClaude(ctx, cmd, store, runID, o.claudeBin, platform, log)
+	if err != nil {
+		return err
+	}
 	prices := execPrices(platform, os.Getenv, warn)
-	rec, runErr := runner.Run(ctx, runner.Deps{
+	rec, runErr := execRun(ctx, runner.Deps{
 		Store: store, OpenProvider: openProvider, ProviderKind: providerKind, Agent: agent.Claude{Bin: o.claudeBin},
 		WorkDir: workDir, Remote: o.remote, StateDir: stateDir, Env: env,
-		PathPrepend: filepath.Dir(exe), Log: log, CancelPoll: o.cancelPoll,
+		PathPrepend: pathPrepend(claude.Dir, filepath.Dir(exe)), Log: log, CancelPoll: o.cancelPoll,
 		Bucket: bucket, Execution: execName, BaseImage: os.Getenv("FUGARO_BASE_IMAGE"),
 		Prices: prices, Spend: spend, SpendErr: spendErr, Providers: providers, Backend: be, BackendErr: beErr,
 		GatewayUpstream: o.gatewayUpstream, ManagedSettingsPath: o.managedSettings,
 		// What a self-upgrade left, when this process is the one that
 		// re-execed it: the runner re-checks the install before every later
-		// stage (F33).
+		// stage (F33). The release's Claude Code, installed above, is checked
+		// the same way.
 		UpgradedDir: os.Getenv(selfupgrade.EnvDir), UpgradedSha: os.Getenv(selfupgrade.EnvSum),
+		ClaudeDir: claude.Dir, ClaudeSum: claude.Sum,
 		// A job belongs to one Fugaro project; a run in the cloud that
 		// doesn't say which is refused at bootstrap. Local is the
 		// exception the runner reads, and its zero value is the cloud, so
@@ -246,6 +257,24 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 // re-exec instead of letting the test process itself be replaced.
 var execSelf = syscall.Exec
 
+// execRun is runner.Run, a variable so a test can read the dependencies an
+// exec built — the installs it hands the runner — instead of starting a run.
+var execRun = runner.Run
+
+// pathPrepend is what a stage finds first on its PATH, in the order given,
+// with the empty entries dropped: the release's Claude Code when the run
+// installed one (D3466), then the directory holding the fugaro binary this
+// run is.
+func pathPrepend(dirs ...string) string {
+	kept := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		if dir != "" {
+			kept = append(kept, dir)
+		}
+	}
+	return strings.Join(kept, string(os.PathListSeparator))
+}
+
 // upgradeToStamp upgrades this runner to the release the run's task was
 // stamped with, when that release is newer, and re-execs the installed
 // binary: the job image's runner is the image's own release, and the
@@ -253,7 +282,7 @@ var execSelf = syscall.Exec
 // stamp that cannot be fetched ends the run in one line naming the version
 // (D3443), recorded like any other failure that happens before the runner
 // starts the run.
-func upgradeToStamp(ctx context.Context, cmd *cobra.Command, store *runstore.Store, runID string, platform backend.Platform) error {
+func upgradeToStamp(ctx context.Context, cmd *cobra.Command, store *runstore.Store, runID string, platform backend.Platform, log *slog.Logger) error {
 	// A local invocation is a person's own binary on a person's own
 	// machine: `--task-file` names it, and it never upgrades itself.
 	if !platform.InCloud() {
@@ -263,6 +292,7 @@ func upgradeToStamp(ctx context.Context, cmd *cobra.Command, store *runstore.Sto
 	if stamp == "" {
 		return nil
 	}
+	start := time.Now()
 	inst, err := selfupgrade.Ensure(ctx, stamp, Version)
 	if err != nil {
 		return recordExecFailure(ctx, cmd, store, runID, err.Error(), time.Now)
@@ -270,11 +300,69 @@ func upgradeToStamp(ctx context.Context, cmd *cobra.Command, store *runstore.Sto
 	if inst.Exe == "" {
 		return nil
 	}
+	log.Info("fugaro: upgraded to the launcher's release", "version", stamp, "seconds", elapsed(start))
 	env := append(os.Environ(), selfupgrade.EnvDir+"="+inst.Dir, selfupgrade.EnvSum+"="+inst.Sum)
 	if err := execSelf(inst.Exe, append([]string{inst.Exe}, os.Args[1:]...), env); err != nil {
 		return recordExecFailure(ctx, cmd, store, runID, "could not run the upgraded fugaro: "+err.Error(), time.Now)
 	}
 	return nil
+}
+
+// upgradeClaude installs the release's pinned Claude Code when the image's is
+// older, and returns the install the run puts first on every stage's PATH
+// (D3466). A local `--task-file` invocation is a person's own claude on a
+// person's own machine, and installs nothing. A fetch that fails ends the run
+// in one line naming the version, recorded like a failed fugaro upgrade
+// (D3443).
+func upgradeClaude(ctx context.Context, cmd *cobra.Command, store *runstore.Store, runID, bin string, platform backend.Platform, log *slog.Logger) (selfupgrade.Install, error) {
+	if !platform.InCloud() {
+		return selfupgrade.Install{}, nil
+	}
+	have, verr := claudeVersion(ctx, bin)
+	if verr != nil {
+		// Unknown is not older (D3449): nothing is fetched for a version
+		// this could not read, and the image's own claude stays.
+		log.Warn("claude: could not read the image's version, so no upgrade was installed", "err", verr.Error())
+	}
+	start := time.Now()
+	inst, err := selfupgrade.EnsureClaude(ctx, have)
+	if err != nil {
+		return selfupgrade.Install{}, recordExecFailure(ctx, cmd, store, runID, err.Error(), time.Now)
+	}
+	if inst.Exe != "" {
+		log.Info("claude: upgraded to the release's pin", "version", selfupgrade.ClaudeVersion,
+			"from", have, "seconds", elapsed(start))
+	}
+	return inst, nil
+}
+
+// claudeVersionTimeout bounds the `claude --version` call. It is generous for
+// a process that only prints a line, and short enough that a binary that hangs
+// costs a run's start and not the whole run.
+const claudeVersionTimeout = 10 * time.Second
+
+// claudeVersion is the version the claude at bin reports, and why it could not
+// be read. `claude --version` prints "2.1.283 (Claude Code)" — the line the
+// base image's own check reads — and the first field of it is the version the
+// release's pin is compared against.
+func claudeVersion(ctx context.Context, bin string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, claudeVersionTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "--version").Output()
+	if err != nil {
+		return "", fmt.Errorf("%s --version: %w", bin, err)
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) == 0 {
+		return "", fmt.Errorf("%s --version printed no version", bin)
+	}
+	return fields[0], nil
+}
+
+// elapsed is a duration in seconds for the log, rounded to the tenth so a
+// reader compares two upgrades rather than reading a float.
+func elapsed(start time.Time) float64 {
+	return time.Since(start).Round(100 * time.Millisecond).Seconds()
 }
 
 // storedStamp reads the launcher's stamp (task.Spec.CLIVersion) out of the

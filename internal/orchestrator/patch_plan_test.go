@@ -124,10 +124,13 @@ func TestPlanApproveApprovesTheListedItems(t *testing.T) {
 	}
 }
 
-// TestPlanApproveRefusedFromSessionAndDaemon is the fence the op stands on. A
-// session can read an item and compute its digest, so nothing but the class of
-// the actor keeps an agent from approving a plan it wrote itself.
-func TestPlanApproveRefusedFromSessionAndDaemon(t *testing.T) {
+// TestPlanApproveLandsForAPersonOrTheirSession is the fence the op stands on.
+// A session acts for the person whose credentials it holds, so it approves a
+// plan's items as readily as the person does (D1225 as amended 2026-11-29); the
+// daemon and the decision agent may not, because the daemon's cycle never
+// approves what it filed (D1226) and the decision agent proposes rather than
+// decides. A digest that is not the item's is what a session cannot get past.
+func TestPlanApproveLandsForAPersonOrTheirSession(t *testing.T) {
 	now := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	plan := "orchestrator-graph-estimates"
 	s := planState(t, now, plan, "wi-1", "wi-2")
@@ -139,6 +142,26 @@ func TestPlanApproveRefusedFromSessionAndDaemon(t *testing.T) {
 		who   string
 	}{
 		{"a session", orchestrator.Session, sessionName},
+		{"the person", orchestrator.Person, "owner"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			next, err := applyAs(t, s, tc.class, tc.who, now, planApproveOp(plan, items...))
+			if err != nil {
+				t.Fatalf("a %s was refused the plan's items: %v", tc.class, err)
+			}
+			for _, id := range []string{"wi-1", "wi-2"} {
+				if a := approvedBy(t, next, id); a == nil || a.By != tc.who {
+					t.Fatalf("%s carries %+v after a %s approved it, and the approval names %q", id, a, tc.class, tc.who)
+				}
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name  string
+		class orchestrator.Class
+		who   string
+	}{
 		{"the daemon", orchestrator.Daemon, "orchestrator-a"},
 		{"a decision agent", orchestrator.DecisionAgent, "decision:20261117-090000-abcd"},
 	} {
@@ -149,9 +172,9 @@ func TestPlanApproveRefusedFromSessionAndDaemon(t *testing.T) {
 		})
 	}
 
-	// A person's approval names the person: an approval nobody signed is one
+	// An approval names the person it is for: an approval nobody signed is one
 	// the record cannot attribute.
-	if _, err := applyAs(t, s, orchestrator.Person, "", now, planApproveOp(plan, items...)); !errors.Is(err, orchestrator.ErrInvalid) {
+	if _, err := applyAs(t, s, orchestrator.Session, "", now, planApproveOp(plan, items...)); !errors.Is(err, orchestrator.ErrInvalid) {
 		t.Fatalf("an unsigned approval landed: err = %v, want %v", err, orchestrator.ErrInvalid)
 	}
 	for _, id := range []string{"wi-1", "wi-2"} {

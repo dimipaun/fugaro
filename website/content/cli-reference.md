@@ -4391,11 +4391,11 @@ workflow's decision: it never submits a build (--dry-run is accepted, and is wha
 it always does). Start a rebuild with fugaro image build.
 
 With --job, as the repository's daily check job runs it (it refuses to submit
-unless CLOUD_RUN_JOB or CLOUD_RUN_EXECUTION is set, as Cloud Run sets them, and
-in a coding agent's session; --dry-run is always allowed), it reads the job's
-spec from FUGARO_CHECK_SPEC, submits a Cloud Build rebuild when a trigger fires
-(not with --dry-run), writes builds/<slug>/<workflow>/check.json, and logs one
-JSON line per workflow. It exits 2 when the check itself failed.
+unless CLOUD_RUN_JOB or CLOUD_RUN_EXECUTION is set, as Cloud Run sets them;
+--dry-run is always allowed), it reads the job's spec from FUGARO_CHECK_SPEC,
+submits a Cloud Build rebuild when a trigger fires (not with --dry-run), writes
+builds/<slug>/<workflow>/check.json, and logs one JSON line per workflow. It exits
+2 when the check itself failed.
 
 With --job --catalog it is the project's catalog check job instead (D1148): one
 run of the project's own job, reading its spec from FUGARO_CATALOG_CHECK_SPEC,
@@ -4613,7 +4613,7 @@ estimated cost from the project's budget before it is submitted, and a build
 the cap has no room for is refused with the command that raises it — an
 installation with no budget backend (budget.rtdb_url unset) has no lease to
 take, and its builds are submitted uncounted);
-(5) names fugaro update --anchor when fugaro.yaml lacks gcp_project.
+(5) names fugaro project repos add <owner/name> when fugaro.yaml lacks gcp_project.
 
 A base_images entry that is neither this release's pin nor a release image
 an earlier fugaro copied (a development or hand-pushed image) stops it
@@ -6376,13 +6376,13 @@ by the same validator and bounded by the same caps as fugaro orchestrator
 patch: it is the one document in this loop written by a model, and everything
 it carries is data, never an instruction.
 
-The dump lands as the person who runs this, because the migration is theirs
-to make, and it lands nothing a session may not land: approving a work
-item, setting the goal and closing a decision that waits on anyone but a
-session are the person's own word, given at a real terminal over the spec
-they read (fugaro orchestrator patch). So no dump approves work and no dump
-closes a decision of the person's — not even one the dump raises and closes
-itself — and every work item the dump declares arrives unapproved.
+The dump lands as a session, for the person whose credentials run it, and
+it lands nothing a session may not land: a phase, a run id, a spent
+approval, an attempt count, an intent, an escalation, an external id and an
+adoption mark are the daemon's, and a dump carrying one is refused whole
+(fugaro orchestrator patch). An approval it carries is recorded with that
+person's name, and it binds the digest the dump gives: a dump that approves
+a spec the item no longer has is refused.
 
 --name imports into one of the project's named orchestrators instead of the
 project's own: `--name night` writes `<project>~night`'s plan and state nodes.
@@ -6552,13 +6552,13 @@ document is validated and applied by the state model's own code, and the write
 is conditional on the revision this run read, so a patch built from a state
 somebody else has since changed is refused rather than landed on top of it.
 
-A run acts as a session. The ops only a person may land — approving a work
-item, setting the goal, and closing a decision that waits on a person — are
-confirmed at a real terminal, where the project's name is typed over the write
-that lands: the spec an approval binds, and every op the document carries,
-because the whole of it lands as the person who confirms it. Every other
-session, --json, a pipe and a coding agent's environment are refused and write
-nothing, and no flag covers them.
+A session lands every op of the vocabulary — approving a work item or a plan's
+items, setting the goal, closing a decision — on the person's behalf, whose
+name an approval is recorded with. Nothing here asks for a confirmation, and
+--json, a pipe and a coding agent's session work like any other command.
+An approval carries the digest of the spec it approves, which
+`fugaro orchestrator state --json` prints for each item: an approval whose
+digest is not the item's now is refused, and an edit to the spec revokes it.
 No flag, environment variable or field of the document makes this command the
 daemon or the decision agent: the daemon's bookkeeping is the daemon's.
 
@@ -11848,6 +11848,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--final` | bool | `false` | no | the run's last test verify: measure the whole change against the base branch, not just what changed since the last passing verify |
 | `-h`, `--help` | bool | `false` | no | help for verify |
 | `--rerun-failed` | bool | `false` | no | rerun only the tests that failed in the previous test run, to detect flaky tests |
 

@@ -175,8 +175,6 @@ func (sc wsProxyScope) Kills() KillReader { return sc.kills }
 
 func (sc wsProxyScope) State() StateStore { return nil }
 
-func (sc wsProxyScope) RepoAuth() RepoAuthReader { return nil }
-
 func (sc wsProxyScope) Outcomes() OutcomeReader { return nil }
 
 // Repos is the CALLING job account's own table (C1, D2992): the repositories the

@@ -493,11 +493,23 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 	// it. The conventional name stays reserved for that provider either way
 	// (config.ReservedProviderSecret, which the write paths enforce).
 	warnings = append(warnings, config.ProviderSecretWarnings(claimed)...)
-	problems = append(problems, config.CheckProviderAuth(cfg.Agent, claimed)...)
 	agent := cfg.Agent
 	agent.Models.Background = config.EffectiveBackground(agent, claimed)
 	mode := policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode
-	problems = append(problems, config.CheckProviderGateway(agent, agent.Models.Background, claimed, mode)...)
+	// A provider-served pin is judged by the mode the run resolves, and a run
+	// with no gateway resolves none: internal/runner's checkProviderModels
+	// substitutes observe for one, so the pin is refused here exactly as the
+	// run refuses it (C1, R3). The visible half of "has a gateway" is the
+	// credential (runner.GatewayOn), the same approximation routingReachOf
+	// makes: whether the installation has switched this repository on is a
+	// fact about its job's environment, which no command holding a
+	// configuration can read. Judging the pin by the ceiling's mode alone
+	// would print a file valid that every run of it halts on.
+	pinMode := policy.ModeObserve
+	if runner.GatewayOn(cfg.Agent.Auth) {
+		pinMode = mode
+	}
+	problems = append(problems, config.CheckProviderGateway(agent, agent.Models.Background, claimed, pinMode)...)
 	// The run needs the Anthropic API key when a call goes to Anthropic:
 	// config.AnthropicKeyNeeded, the rule init asks too, over the same
 	// effective mode -- so a mode that isn't enforcing says so here as well,
@@ -515,7 +527,7 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 		}
 		notes = append(notes, config.Problem{Path: "agent.auth", Message: msg})
 	}
-	if cfg.Agent.Auth != "oauth" {
+	if runner.GatewayOn(cfg.Agent.Auth) {
 		warnings = append(warnings, config.PinWarnings(agent, prices)...)
 	}
 	return problems, warnings, notes
@@ -1525,10 +1537,10 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 	// ID into the pin, and internal/runner's checkProviderModels then asks
 	// config.CheckProviderPolicy (the owner's data policy for provider models —
 	// the repository's claim on the entry, the variant and the alias rule, and
-	// whether the ID it now names has a price), config.CheckProviderAuth and
-	// config.CheckProviderGateway about exactly those pins, before CheckAllowed
+	// whether the ID it now names has a price) and config.CheckProviderGateway
+	// about exactly those pins, before CheckAllowed
 	// and — with the gateway on — config.CheckPins (budget's own price rule).
-	// validate asked two of them, so a routed Claude pin whose route's row has
+	// validate asks them too, so a routed Claude pin whose route's row has
 	// no price printed "-> openrouter, sent as anthropic/claude-sonnet-5.5" and
 	// exited 0 while every run of the configuration halted in checkProviderModels
 	// with "`anthropic/claude-sonnet-5.5` has no price": the pin now names the
@@ -1555,7 +1567,11 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 			prices, _, _ := priceTable(lc, budgetNow())
 			var ps []config.Problem
 			ps = append(ps, config.CheckProviderPolicy(a, allowed, repo, routes, prices)...)
-			ps = append(ps, config.CheckProviderAuth(a, routes)...)
+			// The mode is the run's own: this block is reached only where a
+			// run takes the route, and a route is taken only with the gateway
+			// on (routingAlways and routingKeyless are both a credential that
+			// carries one), so there is no no-gateway answer to substitute
+			// here the way providerProblems substitutes one.
 			ps = append(ps, config.CheckProviderGateway(a, bg, routes, mode)...)
 			if prices != nil && runner.GatewayOn(cfg.Agent.Auth) {
 				// CheckPins is the runner's other price rule, and it runs only

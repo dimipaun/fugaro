@@ -12,6 +12,7 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 )
 
@@ -310,9 +311,10 @@ func catalogInputs(now time.Time) CatalogInputs {
 			DefinitionSHA256: strings.Repeat("a", 64),
 			SourceCommit:     "c1",
 			BaseRef:          "base:1", BaseDigest: digestA,
-			BuiltAt: now.Add(-2 * time.Hour),
+			Epoch: BaseEpoch, BuiltAt: now.Add(-2 * time.Hour),
 		},
 		BaseRef: "base:1", BaseDigest: digestA,
+		Epoch:  BaseEpoch,
 		MaxAge: 24 * time.Hour,
 		Now:    now,
 	}
@@ -415,18 +417,18 @@ func TestDecideCatalogDoesNotFireOnAnUnchangedContext(t *testing.T) {
 // carries, so the engine's own way of building has not moved.
 func catalogTemplateInputs(now time.Time) CatalogInputs {
 	in := catalogInputs(now)
-	in.TemplateSalt, in.Record.TemplateSalt = strings.Repeat("d", 64), strings.Repeat("d", 64)
+	salt := gcp.TemplateSaltV2Prefix + strings.Repeat("d", 64)
+	in.TemplateSalt, in.Record.TemplateSalt = salt, salt
 	return in
 }
 
 // TestDecideCatalogFiresOnATemplateChange: an engine-side change to how a
 // catalog image is built reaches the entries the release behind built. The salt
-// covers the embedded build template and the fugaro version, and the copied
-// definition and the context are the same bytes either way, so without this
-// trigger a release that adds a build step rebuilds every workflow image and no
-// catalog entry at all (F33, D1402's second half). A caller that states no salt
-// fires nothing: it has nothing to compare a record with, which is the workflow
-// check's own rule.
+// covers the embedded build template, and the copied definition and the context
+// are the same bytes either way, so without this trigger a release that adds a
+// build step rebuilds every workflow image and no catalog entry at all (F33,
+// D1402's second half). A caller that states no salt fires nothing: it has
+// nothing to compare a record with, which is the workflow check's own rule.
 func TestDecideCatalogFiresOnATemplateChange(t *testing.T) {
 	now := time.Date(2026, 11, 3, 5, 30, 0, 0, time.UTC)
 	in := catalogTemplateInputs(now)
@@ -437,7 +439,7 @@ func TestDecideCatalogFiresOnATemplateChange(t *testing.T) {
 	// the old template from one of the new, and a template that moved and moved
 	// back is the inputs the last build already ran with.
 	moved := in
-	moved.TemplateSalt = strings.Repeat("e", 64)
+	moved.TemplateSalt = gcp.TemplateSaltV2Prefix + strings.Repeat("e", 64)
 	got := DecideCatalog(moved)
 	if got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonCatalogTemplate}) {
 		t.Fatalf("a changed template: %s %v", got.Decision, got.Reasons)
@@ -446,34 +448,50 @@ func TestDecideCatalogFiresOnATemplateChange(t *testing.T) {
 		t.Fatalf("a changed template fingerprints as the unchanged one (%+v), so the back-off would count it as the same build", got.Inputs)
 	}
 	none := catalogInputs(now)
-	none.Record.TemplateSalt = strings.Repeat("d", 64)
+	none.Record.TemplateSalt = gcp.TemplateSaltV2Prefix + strings.Repeat("d", 64)
 	if got := DecideCatalog(none); got.Decision != Skip || len(got.Reasons) != 0 {
 		t.Fatalf("a caller that states no template: %s %v", got.Decision, got.Reasons)
 	}
 }
 
 // TestCheckRebuildsACatalogImageOnABaseChange: an entry reuses the base and
-// max-age triggers per entry. A base the entry would now be built from is a
-// rebuild even when its definition did not move (that is the security
-// rebuild: the base moved, so every image built on it is stale), an
-// unreadable base digest is a note and never a rebuild, and an image older
-// than the entry's max-age is rebuilt.
+// max-age triggers per entry. The base trigger is the base-image epoch, which a
+// change to the base image's own files moves (D3446) — not the base release the
+// installation runs, and not its digest, both of which move on a Fugaro release
+// that rebuilds nothing (D3445, D3468) — and an image older than the entry's
+// max-age is rebuilt.
 func TestCheckRebuildsACatalogImageOnABaseChange(t *testing.T) {
 	now := time.Date(2026, 11, 3, 5, 30, 0, 0, time.UTC)
 	in := catalogInputs(now)
-	in.BaseDigest = digestB
+	in.Epoch = BaseEpoch + 1
 	if got := DecideCatalog(in); got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonBase}) {
-		t.Fatalf("a moved base: %s %v", got.Decision, got.Reasons)
+		t.Fatalf("a moved epoch: %s %v", got.Decision, got.Reasons)
+	}
+	// A record written before the epoch existed states none, which is stale
+	// too (D3445): the entry is rebuilt once and records the epoch it ran
+	// under.
+	in = catalogInputs(now)
+	in.Record.Epoch = 0
+	if got := DecideCatalog(in); got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonBase}) {
+		t.Fatalf("a record with no epoch: %s %v", got.Decision, got.Reasons)
+	}
+	// A new base release, or the base rebuilt at another digest within the same
+	// epoch, is not a rebuild: the fugaro in the base is what moved, and a job
+	// upgrades itself.
+	in = catalogInputs(now)
+	in.BaseDigest = digestB
+	if got := DecideCatalog(in); got.Decision != Skip || len(got.Reasons) != 0 {
+		t.Fatalf("a moved base digest: %s %v", got.Decision, got.Reasons)
 	}
 	in = catalogInputs(now)
 	in.BaseRef = "base:2"
-	if got := DecideCatalog(in); got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonBase}) {
+	if got := DecideCatalog(in); got.Decision != Skip || len(got.Reasons) != 0 {
 		t.Fatalf("a changed base ref: %s %v", got.Decision, got.Reasons)
 	}
 	in = catalogInputs(now)
 	in.BaseDigest = ""
-	if got := DecideCatalog(in); got.Decision != Skip || !slices.Equal(got.Reasons, []string{ReasonBaseUnknown}) {
-		t.Fatalf("an unknown base digest: %s %v", got.Decision, got.Reasons)
+	if got := DecideCatalog(in); got.Decision != Skip || len(got.Reasons) != 0 {
+		t.Fatalf("an unreadable base digest: %s %v", got.Decision, got.Reasons)
 	}
 	in = catalogInputs(now)
 	in.Record.BuiltAt = now.Add(-25 * time.Hour)
@@ -487,14 +505,14 @@ func TestCheckRebuildsACatalogImageOnABaseChange(t *testing.T) {
 	if got := DecideCatalog(in); got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonCatalogDefinition, ReasonMaxAge}) {
 		t.Fatalf("a changed definition and an old image: %s %v", got.Decision, got.Reasons)
 	}
-	// The definition is evaluated before the base, so a night when both moved
-	// records both in that order: the base switch runs after the definition
+	// The definition is evaluated before the epoch, so a night when both moved
+	// records both in that order: the epoch runs after the definition
 	// comparison and appends to what it recorded, never ahead of it.
 	in = catalogInputs(now)
 	in.DefinitionSHA256 = strings.Repeat("b", 64)
-	in.BaseDigest = digestB
+	in.Epoch = BaseEpoch + 1
 	if got := DecideCatalog(in); got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonCatalogDefinition, ReasonBase}) {
-		t.Fatalf("a changed definition and a moved base: %s %v", got.Decision, got.Reasons)
+		t.Fatalf("a changed definition and a moved epoch: %s %v", got.Decision, got.Reasons)
 	}
 }
 
@@ -613,7 +631,7 @@ func TestCheckCatalogDecidesEveryEntryOfTheCatalog(t *testing.T) {
 	unchanged := catalogInputs(now)
 	unchanged.Entry = "agent"
 	moved := catalogInputs(now)
-	moved.Entry, moved.BaseDigest = "tools", digestB
+	moved.Entry, moved.Epoch = "tools", BaseEpoch+1
 	got, err := CheckCatalog(cat, map[string]CatalogInputs{"agent": unchanged, "tools": moved})
 	if err != nil {
 		t.Fatalf("CheckCatalog: %v", err)

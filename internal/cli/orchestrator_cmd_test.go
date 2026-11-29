@@ -687,6 +687,7 @@ func TestStateJSONListsEveryItemAndTheBriefKeepsTheRunningOneVisible(t *testing.
 			Attempts int    `json:"attempts"`
 			Repo     string `json:"repo"`
 			Spec     string `json:"spec"`
+			Digest   string `json:"digest"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal([]byte(doc), &got); err != nil {
@@ -699,5 +700,11 @@ func TestStateJSONListsEveryItemAndTheBriefKeepsTheRunningOneVisible(t *testing.
 	if last.ID != "live" || last.Phase != "running" || last.RunID != "20261122-183836-7a19" || last.Attempts != 1 ||
 		last.Repo != "acme/repo" || last.Spec != "forge-labels" {
 		t.Errorf("the running item reads %+v", last)
+	}
+	// Every item carries the digest an approval of it binds, so an approver reads
+	// it off this document instead of computing it (D2706).
+	want, _ := storedOrchestratorState(t, f).Item("live")
+	if last.Digest != string(orchestrator.SpecDigest(want)) || last.Digest == "" {
+		t.Errorf("the item's digest is %q, and an approval carries the spec digest %q", last.Digest, orchestrator.SpecDigest(want))
 	}
 }
