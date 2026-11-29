@@ -207,43 +207,17 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 		}
 		out = append(out, c)
 	}
-	// What the repository's OWN configuration says its runs go out on narrows
-	// the admission once more, and it is read from the record `fugaro update`
-	// wrote rather than from what this call declares (creds/repoauth, D2070 (a),
-	// R7): the declaration is checked against the record and never trusted, and
-	// a repository whose record says something this call does not declare is
-	// refused rather than served the cascade (G16).
-	//
-	// The record is read through the scope's OWN reader and never through its
-	// state (C1's rule 2): `fugaro update` writes it in the database of the
-	// repository's own project, so an installation answers it out of its own
-	// database and a workspace out of the MEMBER's, while the state the cascade
-	// keeps its marks and leases in is the workspace's own — and a record read
-	// out of the wrong database is an absent one, which narrowToRepoAuth reads
-	// as "the cascade, unchanged" and would serve a member's run the whole of
-	// the workspace's pool.
-	rec, found, err := sc.RepoAuth().RepoAuth(ctx, id.Slug)
-	if err != nil {
-		return nil, creds.StrategyFailover, "", nil, err
-	}
-	var record *creds.RepoAuth
-	if found {
-		record = &rec
-	}
-	out, dropped, err := narrowToRepoAuth(out, cands, record, id.Slug, id.AuthMode, id.AuthAccount)
-	if err != nil {
-		// The refusal names what this walk considered and why each was left
-		// out, and it is filled here because only this caller holds both halves
-		// of that list: the admission's own skips and the ones the record's
-		// narrowing answered with its error (narrowToRepoAuth). A walk whose
-		// refusal is about the call or about a document carries no list at all,
-		// and the field stays empty for it.
-		var refusal *poolRefusal
-		if errors.As(err, &refusal) && refusal.class == ErrorNoCandidateCredentials {
-			refusal.tried = boundedTried(skipped, dropped)
-		}
-		return nil, creds.StrategyFailover, "", nil, err
-	}
+	// Two things are settled here, and neither is a question about a repository's
+	// configuration: they are about WHICH repository's credentials these are
+	// (R2, D3008). Every named entry of C1's family carries the repository it was
+	// entered for, and a call is served only its own; and a repository the bundle
+	// holds an Anthropic key of its OWN for is served that one rather than the
+	// project's, because the two are both tier B and only this place can tell
+	// them apart.
+	out, own := ownRepositorysEntries(out, id.Slug)
+	out, preferred := ownKeyBeforeTheProjects(out, id.Slug)
+	skipped = append(skipped, own...)
+	skipped = append(skipped, preferred...)
 	// R7's candidate goes in FRONT, and it goes in here rather than through any
 	// narrowing above: what entitles a call to a person's own token is the slip
 	// its owner was granted, and neither the project's crafts, the tier's
