@@ -101,7 +101,9 @@
     "paths": [
      "internal/credsvc/storagetoken.go",
      "internal/credsvc/storagetoken_test.go",
-     "internal/credsvc/wire.go"
+     "internal/credsvc/wire.go",
+     "deploy/terraform/gcp/modules/installation/credentials.tf",
+     ".claude/rules/credentials-service.md"
     ]
    }
   },
@@ -251,7 +253,6 @@
      "internal/cli/update_job_model_migrate_test.go",
      "internal/cli/image_catalog.go",
      "internal/projectpolicy/policy.go",
-     "repo_images",
      "schemas/project-layer.schema.json"
     ]
    }
@@ -660,6 +661,43 @@
     ]
    },
    "kind": "contract_change"
+  },
+  {
+   "id": "J5c",
+   "title": "no per-repository job is planned (F14, F30)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/repo.go",
+     "deploy/terraform/gcp/modules/repo/workflows.tf",
+     "deploy/terraform/gcp/modules/repo/secrets.tf",
+     "internal/infra/repo_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d",
+   "title": "the old name functions and the project module go (F1, F11, F30)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/backend/gcp/names.go",
+     "internal/cli/accounts_add.go",
+     "internal/cli/accounts_add_converge.go",
+     "internal/cli/accounts_rm.go",
+     "internal/cli/updatewarn.go",
+     "internal/infra/projectjobs.go",
+     "deploy/terraform/gcp/modules/project/**"
+    ]
+   }
   }
  ],
  "edges": [
@@ -922,6 +960,26 @@
    "task": "R-JOBNAME-default",
    "needs": "C-JOBNAME",
    "reason": "amends a file C-JOBNAME creates"
+  },
+  {
+   "task": "J5c",
+   "needs": "JX7",
+   "reason": "one file: repo.go"
+  },
+  {
+   "task": "J5d",
+   "needs": "JX9",
+   "reason": "one file: names.go"
+  },
+  {
+   "task": "J5d",
+   "needs": "J5c",
+   "reason": "behaviour: nothing plans with the old names"
+  },
+  {
+   "task": "J6b",
+   "needs": "J5d",
+   "reason": "behaviour: the notes describe it"
   }
  ],
  "decoupling": [

@@ -1,7 +1,7 @@
 # Implementation plan: a job is a profile and an image
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is
-implemented and no task is approved**: each needs the owner's explicit go. Shaped by D3600–D3611
+implemented and no task is approved**: each needs the owner's explicit go. Shaped by D3600–D3614
 (D3604 and D3606 amended after review).
 
 ## Conventions every part follows
@@ -26,7 +26,8 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 | Constraint | Pinned by |
 | --- | --- |
 | A run reaches no other repository's bucket prefix, git token, workflow secret or brief — from N+1; in release N old shared accounts keep D4's write on `runs/` and `locks/` (D3611) | RS2a, RS2b, RS3, RS4, RS6, I-RS, Check 981 |
-| A run's identity is admitted only on the job the policy maps its repository and workflow to, so a repository's runs trust only the writers of that entry's Dockerfiles (D3610) | RS1, RS7, Check 981 |
+| A launcher names the job the policy maps the run's repository and workflow to, and the service refuses a ticket whose named job is not that mapping; which job actually runs it is the launcher's word (D3612), so a repository's runs trust the writers of its mapped entry's Dockerfiles and the people who may launch for it | RS1, RS7 |
+| On an entry that bakes several repositories, a run can read the others' baked source; SECURITY.md says so | J6a |
 | No repository-controlled process (agent, verify commands, `mise`, setup) obtains the job's token or the run's ticket | RS5, Check 981 |
 | The one shared account holds no secret grant and no bucket grant | J2a, `TestSharedAccountHasNoGrants` |
 | Old jobs and their accounts are untouched in release N, so runs in flight keep their grants | J2b (a new module), J4 |
@@ -34,7 +35,7 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 | A teammate's release N−1 CLI still launches during release N | J4 (D3602) |
 | A release N−1 or N reader validates every profile the policy holds | P1 (F8, F22) |
 | Every job name carries a catalog entry, including the default | C-JOBNAME (F13) |
-| An installation that skips the switch keeps its per-repository images | IM1, IM3–IM6 gated to N+1 after J5 |
+| An installation that skips the switch keeps its per-repository images and today's launches | IM7 writes a key only profile-job launches read; IM1, IM3–IM6 gated to N+1 after J5a |
 
 ## Slices
 
@@ -71,7 +72,7 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 - Reviewer tier: opus, independent review (`fugaro review --pr N`) before its consumers launch.
 
 #### RS1: the ticket admits by claims (F4)
-- Acceptance: `ticketAccountAdmitted` admits **only the profile-job account** (C-RS's derived address) for a repository the issuer's access check allows, and only when the ticket's `job` is the (profile, entry) the policy maps that repository and workflow to (D3610); today's shared and per-repository accounts admit exactly as before, so nothing widens in release N.
+- Acceptance: `ticketAccountAdmitted` admits **only the profile-job account** (C-RS's derived address) for a repository the issuer's access check allows, and only when the ticket's `job` (the launcher's word, D3612) is the (profile, entry) the policy maps that repository and workflow to; today's shared and per-repository accounts admit exactly as before, so nothing widens in release N.
 - Files: `internal/credsvc/identity_ticket.go`, `internal/credsvc/identity_scope.go`, `internal/credsvc/identity_ticket_test.go`.
 - Interfaces: produces the claims and the profile-job account's derived address C-RS describes; J2a creates the account at that address.
 - Tests: `TestTicketAdmitsProfileJobAccountByClaims`, `TestTicketRefusesJobNotMapped`, `TestOldAccountsUnchanged`.
@@ -105,7 +106,7 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 
 #### RS3: the storage token route (D3601, F18, F20)
 - Acceptance: the service answers a run identity with a downscoped token over its repository's `runs/`, `locks/`, `tokens/` and a new cache root old jobs hold no grant on, by RS0's mechanism. A fake-backed test pins the requested boundary; Check 981 proves GCS enforces it.
-- Files: `internal/credsvc/storagetoken.go` (new), `internal/credsvc/storagetoken_test.go` (new), `internal/credsvc/wire.go`.
+- Files: `internal/credsvc/storagetoken.go` (new), `internal/credsvc/storagetoken_test.go` (new), `internal/credsvc/wire.go`, `deploy/terraform/gcp/modules/installation/credentials.tf` (object access on the runs bucket, D3613), `.claude/rules/credentials-service.md` (names that grant; owner-reviewed).
 - Interfaces: produces the storage answer C-RS describes.
 - Tests: `TestStorageTokenBoundary`.
 - Command: `go test ./internal/credsvc/ -run TestStorageTokenBoundary -count=1`
@@ -126,7 +127,7 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 - Reviewer tier: opus, independent review.
 
 #### RS5: repository-controlled code loses the job's token (F3, F15, F19)
-- Acceptance: enforced by the runner at run time, not by the entry's image where RS0 allows (D3610: an entry's Dockerfile is repository-written): the agent, the verify commands, `mise` and any setup step run where they cannot reach the metadata server or read the runner's environment, by RS0's mechanism; the runner still can. A hermetic test pins the configuration; Check 981 proves the isolation.
+- Acceptance: enforced by the runner at run time where RS0 allows; it holds against repository code run in a job, not against the entry's own Dockerfile writers, whom the entry's runs trust (F25): the agent, the verify commands, `mise` and any setup step run where they cannot reach the metadata server or read the runner's environment, by RS0's mechanism; the runner still can. A hermetic test pins the configuration; Check 981 proves the isolation.
 - Files: `internal/agent/env.go`, `internal/runner/gateway.go`, `internal/agent/env_always_test.go`, `images/base/Dockerfile` (only if RS0 finds the runner cannot enforce it alone).
 - Interfaces: none.
 - Tests: `TestChildProcessesIsolatedFromMetadata`, `TestChildEnvHasNoTicket`.
@@ -186,7 +187,7 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 - Tests: `TestUpdateRemovesRetiredProfileKeys`, `TestReleaseNReaderAfterRemoval`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateRemovesRetiredProfileKeys|TestReleaseNReaderAfterRemoval' -count=1`
 - Red step: `TestUpdateRemovesRetiredProfileKeys` fails: the keys are written.
-- Depends on: J5 (behaviour: removal is release N+1's, once no release N−1 reader remains).
+- Depends on: J5a (behaviour: removal is release N+1's, once no release N−1 reader remains).
 - Gate: not launched before release N is cut.
 - Commit: `job-model P2: the retired profile keys leave the policy`
 - Reviewer tier: standard.
@@ -206,8 +207,8 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Depends on: none. Commit: `job-model IM2: a baked run on a profile job finds its checkout`. Reviewer tier: standard.
 
 #### IM7: update maps workflows to catalog entries (D3606 amended, D3608, D3609)
-- Acceptance: for each workflow with `image:`, `dockerfile:` or `checkout: shared`, `fugaro update` adds or reuses a catalog entry folded by content and named after the Dockerfile path or workflow, never the repository, and records the workflow's entry in the published project layer's `repo_images`; a migrated entry **keeps tracking the repository's Dockerfile and context** (D3610), and the build of each new entry is started so J4 finds it built; it also offers the `fugaro.yaml` cleanup diff (`image_name`, `baked` for `shared`, `resources:` and `rebuild:` dropped with the values named). Nothing has to be applied for runs to work; it asks nothing.
-- Files: `internal/cli/update_job_model_migrate.go` (new), `internal/cli/update_job_model_migrate_test.go` (new), `internal/cli/image_catalog.go`, `internal/projectpolicy/policy.go` (a per-workflow map under a new key if `repo_images` cannot hold one, U4), `schemas/project-layer.schema.json`.
+- Acceptance: for each workflow with `image:`, `dockerfile:` or `checkout: shared`, `fugaro update` adds or reuses a catalog entry folded by content and named after the Dockerfile path or workflow, never the repository, and records the workflow's entry under a new per-workflow key of the published project layer that only profile-job launches read (so release N's launches keep their images; `repo_images` is per repository and today's selector reads it, F29); a migrated entry **keeps tracking the repository's Dockerfile and context** (D3610); a folded entry tracks the first repository in canonical order on its default branch, and the others mapped to it trust that repository's writers (D3614); the build of each new entry is started so J4 finds it built; it also offers the `fugaro.yaml` cleanup diff (`image_name`, `baked` for `shared`, `resources:` and `rebuild:` dropped with the values named). Nothing has to be applied for runs to work; it asks nothing.
+- Files: `internal/cli/update_job_model_migrate.go` (new), `internal/cli/update_job_model_migrate_test.go` (new), `internal/cli/image_catalog.go`, `internal/projectpolicy/policy.go` (the new per-workflow key), `schemas/project-layer.schema.json`.
 - Tests: `TestUpdateMapsWorkflowImages`, `TestIdenticalSourcesFold`, `TestEntryNeverNamedAfterRepo`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateMapsWorkflowImages|TestIdenticalSourcesFold|TestEntryNeverNamedAfterRepo' -count=1`
 - Red step: `TestUpdateMapsWorkflowImages` fails before the file exists.
@@ -220,7 +221,7 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Files: `internal/config/config.go`, `internal/config/validate.go`, `internal/config/config_test.go`, `schemas/fugaro.schema.json`.
 - Tests: `TestRetiredWorkflowKeysWarn`. Command: `go test ./internal/config/ -run TestRetiredWorkflowKeysWarn -count=1`
 - Red step: fails: the keys still drive the job.
-- Depends on: J5 (behaviour: the keys stop mattering once per-repository jobs are gone). Gate: N+1.
+- Depends on: J5a (behaviour: the keys stop mattering once per-repository jobs are gone). Gate: N+1.
 - Commit: `job-model IM1: the retired workflow keys are ignored`. Reviewer tier: opus, independent review.
 
 #### IM3: the deploy path loses the derived image (R4)
@@ -228,7 +229,7 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Files: `internal/infra/spec.go`, `deploy/terraform/gcp/modules/repo/build.tf`, `deploy/terraform/gcp/modules/repo/check.tf`, `deploy/terraform/gcp/modules/repo/registry.tf`, `internal/infra/spec_test.go`.
 - Tests: `TestNoDerivedImagePlanned`. Command: `go test ./internal/infra/ -run TestNoDerivedImagePlanned -count=1`
 - Red step: fails: a registry is planned.
-- Depends on: J5 (behaviour: an installation still on per-repository jobs keeps their images). Gate: N+1.
+- Depends on: J5a (behaviour: an installation still on per-repository jobs keeps their images); JX7 (one file: `spec.go`). Gate: N+1.
 - Commit: `job-model IM3: no derived image is planned`. Reviewer tier: opus, independent review.
 
 #### IM4: readiness asks the catalog (R5)
@@ -328,6 +329,20 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Red step: fails: a retired account is still admitted.
 - Depends on: J5a (behaviour). Commit: `job-model J5b: the service forgets retired accounts`. Reviewer tier: opus, independent review.
 
+#### J5c: no per-repository job is planned (F14, F30)
+- Acceptance: `RepoSpec` plans no workflow job, job account or secret mount per repository; `modules/repo` keeps nothing a profile job needs; an installation at release N converges.
+- Files: `internal/infra/repo.go`, `deploy/terraform/gcp/modules/repo/workflows.tf`, `deploy/terraform/gcp/modules/repo/secrets.tf`, `internal/infra/repo_test.go`.
+- Tests: `TestNoPerRepoJobPlanned`. Command: `go test ./internal/infra/ -run TestNoPerRepoJobPlanned -count=1`
+- Red step: fails: a workflow job is planned.
+- Depends on: JX7 (one file: `repo.go`). Commit: `job-model J5c: no per-repository job is planned`. Reviewer tier: opus, independent review.
+
+#### J5d: the old name functions and the project module go (F1, F11, F30)
+- Acceptance: `JobName`, `ServiceAccountID` and `ProjectJobName`'s triple are deleted with their last callers; `modules/project` and `internal/infra/projectjobs.go` are deleted.
+- Files: `internal/backend/gcp/names.go`, `internal/cli/accounts_add.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_rm.go`, `internal/cli/updatewarn.go`, `internal/infra/projectjobs.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted).
+- Tests: `TestNoOldJobNames`. Command: `go build ./... && go test ./internal/backend/gcp/ -run TestNoOldJobNames -count=1`
+- Red step: fails: the functions exist.
+- Depends on: JX9 (one file: `names.go`), J5c (behaviour: nothing plans with them). Commit: `job-model J5d: the old job names go`. Reviewer tier: opus, independent review.
+
 #### JX6: no caller derives a job per account (model-credentials-routing X6, handed over)
 - Acceptance: as X6: no command or doctor report derives a job, an account or a secret per named account; `doctor` reports a still-deployed per-account job as one `update` retires.
 - Files: `internal/cli/run.go`, `internal/cli/cloud.go`, `internal/cli/doctor.go`, `internal/cli/doctor_brokering.go`, `internal/cli/launch_budget.go`, `internal/cli/project_job.go`, `internal/cli/image_refresh_steps.go`, `internal/cli/init.go`.
@@ -350,7 +365,7 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Depends on: JX7, J5b (behaviour: nothing plans or admits with it). Commit: `job-model JX9: WorkflowVariant goes`. Reviewer tier: opus, independent review.
 
 #### J6a: release N's security text and notes
-- Acceptance: SECURITY.md states the run identity and the mapped entry as the boundary, and D3611's release-N exposure; the website page is regenerated with `go run ./internal/clidoc`; release N's notes say "run `fugaro update`" and what it prints.
+- Acceptance: SECURITY.md states the run identity as the boundary, that the launcher chooses the job (D3612), that a run trusts its entry's Dockerfile writers (F25), that baked repositories on one entry can read each other's source, D3611's release-N exposure, and that a run's timeout is its own `timeouts.total` with no per-profile ceiling (F24); the website page is regenerated with `go run ./internal/clidoc`; release N's notes say "run `fugaro update`" and what it prints.
 - Files: `SECURITY.md`, `website/content/security.md` (regenerated), `docs/bucket-iam/spec.md`, `docs/releases/` (release N's notes), `website/data/release-summaries.yaml`.
 - Tests: Docs and website security tests. Command: `go run ./internal/clidoc && go test ./internal/cli/ -run 'Docs' -count=1`
 - Red step: `docs_website_security_test.go` fails until regenerated.
@@ -361,12 +376,12 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Files: `SECURITY.md`, `website/content/security.md` (regenerated), `docs/releases/` (release N+1's notes), `website/data/release-summaries.yaml`.
 - Tests: as J6a. Command: `go run ./internal/clidoc && go test ./internal/cli/ -run 'Docs' -count=1`
 - Red step: the D4 sentence test fails until updated.
-- Depends on: JX9, P2, IM6 (behaviour: the notes describe them). Commit: `job-model J6b: release N+1 notes`. Reviewer tier: opus.
+- Depends on: JX9, J5d, P2, IM6 (behaviour: the notes describe them); J6a (one file: `SECURITY.md`). Commit: `job-model J6b: release N+1 notes`. Reviewer tier: opus.
 
 #### CK: the owner's check scripts
 - Acceptance: `scripts/check-980.sh` and `scripts/check-981.sh` run each check with one command and print PASS or FAIL per step; `docs/gcp-live-checklist.md` has rows 980 and 981.
 - Files: `scripts/check-980.sh` (new), `scripts/check-981.sh` (new), `docs/gcp-live-checklist.md`.
-- Tests: `bash -n` and `shellcheck` on both; Docs tests. Command: `shellcheck scripts/check-980.sh scripts/check-981.sh && go test ./internal/cli/ -run Docs -count=1`
+- Tests: `bash -n` and `shellcheck` on both; Docs tests. Command: `bash -n scripts/check-980.sh && bash -n scripts/check-981.sh && shellcheck scripts/check-980.sh scripts/check-981.sh && go test ./internal/cli/ -run Docs -count=1`
 - Red step: none (scripts); the Docs census fails until the checklist rows exist.
 - Depends on: I-RS (behaviour: the probes name its routes). Commit: `job-model CK: Checks 980 and 981 as scripts`. Reviewer tier: standard.
 
@@ -384,13 +399,13 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 | 5 | J2c, I-JOBNAME |
 | 6 | J4 |
 | 7 | J6a |
-| N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, IM3; then IM4, IM5; then IM6; then J6b |
+| N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, J5c, IM3; then J5d, IM4, IM5; then IM6; then J6b |
 
 ### Edges broken and kept
 
 - Broken by **C-RS**: RS2a ← RS1, RS2b ← RS1, RS6 ← RS1 and RS7 ← RS1 (each needs the claim shape, not the admission), RS4 ← RS3 (the runner needs the storage answer's shape, not the route); **I-RS** joins them.
 - Broken by **C-JOBNAME**: J1 ← J2b and J3 ← J2b (runner and launcher need the name function, not the deployed jobs); **I-JOBNAME** joins them.
-- Kept: RS3, RS5 ← RS0 (the mechanism is the spike's result); IM7 ← P1 (one file: the schema); J3 ← IM7 (the launcher reads the mapping IM7 records); J1, J2a ← I-RS (no grants are safe only once the service serves per run); J2b ← J2a, P1; J2c ← J2b (goldens are its output); CK ← I-RS; J4 ← I-JOBNAME, J2c, IM7, RS5, IM2; J5a, J6a ← J4; J5b, JX6, P2, IM1, IM3 ← J5a; JX7 ← JX6; JX9 ← JX7, J5b; IM4, IM5 ← IM3; IM6 ← IM5; J6b ← JX9, P2, IM6. Release N+1's order also keeps one writer per file at each step (`spec.go`: JX7 then IM3; `claude_accounts.go`: JX9 only).
+- Kept: RS3, RS5 ← RS0 (the mechanism is the spike's result); IM7 ← P1 (one file: the schema); J3 ← IM7 (the launcher reads the mapping IM7 records); J1, J2a ← I-RS (no grants are safe only once the service serves per run); J2b ← J2a, P1; J2c ← J2b (goldens are its output); CK ← I-RS; J4 ← I-JOBNAME, J2c, IM7, RS5, IM2; J5a, J6a ← J4; J5b, JX6, P2, IM1, IM3 ← J5a; JX7 ← JX6; JX9 ← JX7, J5b; J5c ← JX7 (one file: `repo.go`); J5d ← JX9 (one file: `names.go`), J5c; IM4, IM5 ← IM3; IM6 ← IM5; J6b ← JX9, J5d, P2, IM6, J6a. Release N+1's order also keeps one writer per file at each step (`spec.go`: JX7 then IM3; `repo.go`: JX7 then J5c; `names.go`: JX9 then J5d).
 
 ### Gain
 
@@ -408,7 +423,8 @@ Seven edges broken by two contracts; the critical path's weight goes from 20 to 
 | `internal/runner/projectjob.go` | J1 (3), I-JOBNAME (5), JX9 (N+1 step 4) |
 | `internal/runner/runner.go` | RS4 (1), J1 (3) |
 | `internal/cli/project_job.go` | J3 (2), I-JOBNAME (5), JX6 (N+1 step 2) |
-| `internal/backend/gcp/names.go` | J2b (4), JX9 (N+1 step 4) |
+| `internal/backend/gcp/names.go` | J2b (4), JX9 (N+1 step 4), J5d (N+1 step 5) |
+| `internal/infra/repo.go` | JX7 (N+1 step 3), J5c (N+1 step 4) |
 | `internal/config/config.go` | P1 (0), IM1 (N+1 step 2) |
 | `internal/projectpolicy/policy.go` | IM7 (1), P2 (N+1 step 2) |
 | `schemas/project-layer.schema.json` | P1 (0), IM7 (1) |
@@ -422,16 +438,16 @@ Seven edges broken by two contracts; the critical path's weight goes from 20 to 
 
 ## The graph read
 
-`fugaro plan graph --plan docs/job-model/implementation-plan.md` reads it with no refusal: 7 edges broken, 29 kept, 6 tasks added (two contracts, two integrations, two anticipated changes), 14 levels counting release N+1's steps. Critical path: C-RS → RS2a → I-RS → J2a → J2b → I-JOBNAME → J4 → J5a → JX6 → JX7 → IM3 → IM5 → IM6 → J6b; bottleneck C-RS. RS0 is owner-run beside the path: RS3 and RS5 wait on its result.
+`fugaro plan graph --plan docs/job-model/implementation-plan.md` reads it with no refusal: 7 edges broken, 33 kept, 6 tasks added (two contracts, two integrations, two anticipated changes), 14 levels counting release N+1's steps. Critical path: C-RS → RS2a → I-RS → J2a → J2b → I-JOBNAME → J4 → J5a → JX6 → JX7 → IM3 → IM5 → IM6 → J6b; bottleneck C-RS. RS0 is owner-run beside the path: RS3 and RS5 wait on its result.
 
 ## Checks the plan takes
 
 - **Check 980** (owner-run, `scripts/check-980.sh`, after release N and again after N+1, installation `fugaro`): `fugaro update` from the previous release converges; a run launched before the update finishes; new runs land on `fugaro-p-<profile>-<entry>`.
-- **Check 981** (owner-run, `scripts/check-981.sh`, sandbox installation): a run cannot read another repository's prefixes, mint a token or read a secret for another repository, and no repository-controlled process reaches the job's token or the ticket, including from an entry whose Dockerfile tries to undo the isolation; a ticket presented on a job the policy does not map is refused.
+- **Check 981** (owner-run, `scripts/check-981.sh`, sandbox installation): a run cannot read another repository's prefixes, mint a token or read a secret for another repository, and no repository-controlled process reaches the job's token or the ticket; a ticket whose named job is not the policy's mapping is refused at issue.
 
 ## After-deploy steps
 
-None beyond `fugaro update`; J6 writes `### For operators` for both releases.
+None beyond `fugaro update`; J6a and J6b write `### For operators` for their releases.
 
 ## Hand-over
 
@@ -449,4 +465,7 @@ repo-image-removal.
 - Deleting a job with an execution running (F21: `JobInFlight` stays).
 - Refusing the retired `fugaro.yaml` keys (F9 amended: they are ignored with a warning).
 - Snapshotting a repository's Dockerfile into an owner-owned entry (D3610 declined).
+- One service account per catalog entry, so the service could check the running job (D3612 declined).
+- Folding identical sources only within one repository (D3614 declined).
+- A per-profile timeout ceiling (F24: the timeout is the run's, owner's ruling).
 - Closing release N's old-account exposure with a new runs root (D3611 declined).

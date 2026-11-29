@@ -1241,13 +1241,13 @@ The keys plan's KS13 waits on that plan's I1; A1 re-points it at this plan's I1.
 ### X10: release 2: the notes
 
 - Module: `migration`.
-- Acceptance: Release 2's notes say what is rejected and removed; `### For operators` is "run `fugaro update`" and what it prints, including the per-account jobs it retires; the website's summary line is added.
+- Acceptance: Release 2's notes say what is rejected and removed; `### For operators` is "run `fugaro update`" and what it prints, the website's summary line is added (the per-account jobs retire in job-model's JX6, JX7 and JX9, not here).
 - Files: `docs/releases/` (release 2's notes file), `website/data/release-summaries.yaml`.
-- Interfaces: Consumes the tree after X1 to X9.
+- Interfaces: Consumes the tree after X1 to X8 (X6, X7 and X9 handed to job-model).
 - Tests: The Docs tests; the website's check.
 - Command: `go test ./internal/cli/ -run 'Docs' -count=1` and `cd website && npm run check`
 - Red step: None: a documents task.
-- Depends on: X2 (kept: it describes what X2 rejects); X3 (kept: and what X3 empties); X4 (kept: and X4); X5 (kept: and X5); X8 (kept: and X8); X9 (kept: and X9); DOC3 (kept: one file, `release-summaries.yaml`).
+- Depends on: X2 (kept: it describes what X2 rejects); X3 (kept: and what X3 empties); X4 (kept: and X4); X5 (kept: and X5); X8 (kept: and X8); DOC3 (kept: one file, `release-summaries.yaml`).
 - Commit: `model-credentials-routing X10: release 2: the notes`
 - Reviewer tier: standard.
 
@@ -1273,13 +1273,13 @@ plan, a release cut, an owner's check) can hold a task past its level; each is o
 | 13 | I1 |
 | 14 | GV4, I2, X5 |
 | 15 | DOC1, X1 |
-| 16 | DOC2, X2, X4, X6, X8 |
-| 17 | DOC3, X3, X7 |
-| 18 | DOC4, X9 |
+| 16 | DOC2, X2, X4, X8 |
+| 17 | DOC3, X3 |
+| 18 | DOC4 |
 | 19 | X10 |
 
 **The critical path** as `fugaro plan graph` reports it, 19 tasks:
-A1, C1, RT1, RT3, RT5, PL2, CS12, CS15, PL5, PL9, MG4, MG6, I1, I2, X1, X6, X7, X9, X10. What
+A1, C1, RT1, RT3, RT5, PL2, CS12, CS15, PL5, PL9, MG4, MG6, I1, I2, X1, X6, X7, X9, X10 (before 2026-11-29; X6, X7 and X9 have since moved to docs/job-model, so release 2's path ends X1 → X10). What
 is sequential and why: the contract waits on the document that withdraws the earlier contract;
 the checks call the resolver's real answer; `routing set` refuses by the checks; then eight
 tasks in a row each add a command or a flag, or change help text, and so each regenerate the one

@@ -1,7 +1,7 @@
 # Reconciliation: a job is a profile and an image
 
 Checked against `origin/main` at `3dcf336fe`, 2026-11-29. **Where this file and [spec.md](spec.md)
-disagree, this file wins.** Decisions D3600–D3611; checks 980–981 are reserved for this folder.
+disagree, this file wins.** Decisions D3600–D3614; checks 980–981 are reserved for this folder.
 
 ## Modules (D3600)
 
@@ -61,7 +61,10 @@ disagree, this file wins.** Decisions D3600–D3611; checks 980–981 are reserv
 - **F23 (Gap).** The no-secret-grant account needs the App key served by the service (`ServiceHeldSecretNames` in `internal/config/providers.go`, #907, owner-gated) and the profile mounts gone (KS16): D3604's gate is amended to name both.
 
 - **F24 (Gap).** Dropping `timeout_class` drops the owner's per-profile ceiling; a workflow's `timeouts.total` can then reach Cloud Run's 168h. This follows the owner's ruling that the timeout is the run's; the budget cap still bounds spend.
-- **F25 (Gap).** An entry's image controls every process in its jobs, and a migrated entry keeps tracking a repository's Dockerfile (D3610). Isolation inside the image cannot hold against the Dockerfile's writers, so the boundary sits on the mapping: the service admits a run's identity only on the job the policy maps its repository and workflow to (RS1), and a repository's runs trust exactly the writers of that entry's Dockerfiles.
+- **F25 (Gap, amended after review).** An entry's image controls every process in its jobs, the runner included, and a migrated entry keeps tracking a repository's Dockerfile (D3610), so a repository's runs trust the writers of their entry's Dockerfiles. With one account for every job the service cannot see which job calls (the claim proves the account, not the execution: `ticketAccountAdmitted`), so the job a run lands on is the launcher's word (D3612); RS1 refuses a ticket whose named job is not the policy's mapping, which stops an honest launcher's mistake, not a dishonest one. Confirmed by the owner 2026-11-29, then amended by D3612.
+- **F28 (Gap).** Downscoping needs a source credential holding the bucket rights; the credentials account holds none (`deploy/terraform/gcp/modules/installation/credentials.tf`) and `.claude/rules/credentials-service.md` limits its grants (D3613).
+- **F29 (Gap).** Today's selector reads `repo_images` (`catalog.JobImage`, `internal/catalog/select.go`), so recording migrated entries there would move release N's launches before the switch; IM7 records under a new per-workflow key only profile-job launches read (settles U4).
+- **F30 (Gap).** No task removed the per-repository job planning (`RepoSpec`, `modules/repo/workflows.tf`, `secrets.tf`) or the old name functions and `modules/project` (J5c, J5d).
 - **F26 (Gap).** Nothing carries `workflow`, `purpose` or `job` from the launcher to the service and back (`TicketRequest`, `internal/cli/launch_identity.go`, `internal/budget/token`, `internal/runner/identity_claim.go`), and nothing refuses `purpose: code` to a read-only launcher (RS7).
 - **F27 (Rule).** In release N the old shared accounts keep D4's write on every repository's `runs/` and `locks/` (`docs/bucket-iam/spec.md`), so a hostile run on an old job could rewrite a new run's records until N+1 (D3611).
 
@@ -81,6 +84,9 @@ disagree, this file wins.** Decisions D3600–D3611; checks 980–981 are reserv
 | D3609 | A workflow's own `resources:`? | Dropped; the workflow runs on the project's default profile unless it names one. Not the recommendation (which was to map to a profile by size). |
 | D3610 | Migrated entries: snapshot or track the repository's Dockerfile? | Keep tracking it: the Dockerfile may reach other files of the repository. Not the recommendation. Consequence (F25): the boundary is the policy's mapping, enforced by RS1; listed in O4 for the owner to confirm. |
 | D3611 | Accept release N's old-account write on `runs/` and `locks/`? | Accepted for one release, documented in SECURITY.md and the notes (J6a). As recommended. |
+| D3612 | One account for all jobs means the service cannot check the running job; close it? | Trust the launcher: the job a run lands on is the launcher's choice; SECURITY.md says so. Not the recommendation (one account per entry). |
+| D3613 | Give the credentials account object access on the runs bucket for downscoping, amending its rule? | Yes, in RS3. As recommended. |
+| D3614 | Fold identical Dockerfiles across repositories? | Yes: the folded entry tracks the first repository's file and the others trust its writers. Not the recommendation (fold within one repository). |
 
 Earlier rulings of the same day (in [spec.md](spec.md)): a profile is cpu and memory; a job is
 (profile, catalog entry); one service account with no secret grant (owner-approved); a review is a
@@ -92,7 +98,6 @@ run; the timeout is the run's; the job naming of X6/X7/X9 moves here.
 
 ## Open items
 
-- **O4.** Confirm F25: with tracked Dockerfiles the boundary is the policy's mapping, and the service refuses a ticket naming any other job.
 
 - **O1.** The live checks: Check 980 (an installation at the previous release converges, runs in flight finish, on installation `fugaro`) and Check 981 (a run cannot read another repository's prefixes or secrets or mint a token for another repository, and no repository-controlled process reaches the job's token). Owner-run.
 
