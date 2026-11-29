@@ -14,8 +14,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/repofiles"
 )
 
-// openRepoJobFiles is how this step opens a repository to read its
-// default-branch fugaro.yaml: the project's own provider settings, the way
+// openRepoJobFiles is how this step opens a repository in a coding agent's
+// session under the managed gate: the project's own provider settings, the way
 // every other read of a repository's files opens one (repofiles). It is a
 // variable for the reason openSurveyProvider and openFollowUpsProvider are:
 // the tests hand it a provider that answers without a network.
@@ -29,15 +29,24 @@ var openRepoJobFiles = OpenProvider
 // that repository's checkout (`fugaro update --repo .`), which is what the
 // HARD RULE ("update is the whole upgrade") forbids.
 //
-// So this step: every repository this machine's config lists is read at its
-// default branch through the git provider (repofiles, no checkout and no
-// working tree), what its workflows' jobs should run is resolved by the same
-// resolver a deploy uses (infra.Repo over the same Inputs the --repo engine
-// assembles for it), and a job whose deployed image is not that one is moved
-// through the Cloud Run Admin API — the call `fugaro image refresh` already
-// moves a clone workflow's job with. No Terraform runs here: the repository
-// roots stay the --repo engine's, and this step is what makes a deployed job
-// agree with the images the project's map now names.
+// So this step: every enrolled repository is read at its default branch through
+// the git provider (repofiles, no checkout and no working tree), what its
+// workflows' jobs should run is resolved by the same resolver a deploy uses
+// (infra.Repo over the same Inputs the --repo engine assembles for it), and a
+// job whose deployed image is not that one is moved through the Cloud Run Admin
+// API -- the call `fugaro image refresh` already moves a clone workflow's job
+// with. No Terraform runs here: the repository roots stay the --repo engine's,
+// and this step is what makes a deployed job agree with the images the
+// project's map now names.
+//
+// The list is the project's enrolled list and not this machine's config
+// (spec §Requirement 2, D3476): every repository the project admits is checked,
+// and each read is the installation's credentials service's own mint
+// (enrolledProvider), so no App key and no token of the operator's is used.
+// There is one exception, and it is the session: in a coding agent's session
+// under the managed gate that mint is refused (D3352) and the enrolled read
+// answers nothing, so the step keeps this machine's own config and its own
+// provider rather than stopping (F38).
 //
 // It is a best-effort step of the converge's tail, beside backfillRunSummary and
 // reindexRunIndex, and it never fails an update (the HARD RULE): a repository
@@ -64,7 +73,7 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 		return
 	}
 	lc := e.lc
-	if lc == nil || len(lc.Repos) == 0 || e.r.res.Outputs == nil {
+	if lc == nil || e.r.res.Outputs == nil {
 		return
 	}
 	// Then the session, the rule the steps beside it keep: what this step does
@@ -72,23 +81,12 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 	// help promises it "changes nothing outside this machine". The gate's
 	// exception is D1016's — where the marks say the project is managed, the
 	// session IS the run that converges the installation.
-	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
+	gated := agentMarker(os.Getenv, r.stdinTerminal()) != ""
+	if gated && !r.gateUnderway() {
 		return
 	}
-	_, open, err := openRepoJobFiles(os.Environ(), func(msg string) { r.warn(msg) })
-	switch {
-	case err != nil:
-		r.warn("no repository job was checked: " + oneLineCLI(err.Error()))
-		return
-	case open == nil:
-		return
-	}
-	listed := make([]repofiles.Listed, 0, len(lc.Repos))
-	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
-		listed = append(listed, repofiles.Listed{Repo: name, Provider: lc.Repos[name].Provider})
-	}
-	repos, _, err := repofiles.Read(ctx, repofiles.Input{Repos: listed}, open)
-	if err != nil {
+	repos := e.jobRepos(ctx, gated)
+	if len(repos) == 0 {
 		return
 	}
 	node, found, readErr := repoPolicyRead(ctx, lc)
@@ -100,7 +98,7 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 	}
 	unread := 0
 	for _, repo := range repos {
-		if repo.Unread != "" || len(repo.YAML) == 0 {
+		if !repo.Read() {
 			unread++
 			continue
 		}
@@ -118,14 +116,74 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 	}
 }
 
+// jobRepos is the repositories this step moves jobs for.
+//
+// Outside a coding agent's session they are the project's enrolled list
+// (e.repos, C1's reader): the same list every other stage of the update reads,
+// memoized with them, so a repository this machine's config does not list --
+// one the published allow-list admits -- has its jobs checked too, and each
+// repository is opened with the installation's credentials service's read mint
+// rather than a credential of this machine's (enrolledProvider, D3343).
+//
+// Under the managed gate in a coding agent's session the mint is refused
+// (D3352), so the step keeps this machine's own config and the provider its
+// environment holds, which is what it moved jobs with before the enrolled list
+// existed: a gated update still moves them (F38).
+func (e *initEngine) jobRepos(ctx context.Context, gated bool) []repoView {
+	if gated {
+		return e.checkoutJobRepos(ctx)
+	}
+	views, _ := e.repos(ctx)
+	return views
+}
+
+// checkoutJobRepos is this machine's own repositories, opened the way this step
+// always opened them (openRepoJobFiles): it is the gated session's list alone
+// (jobRepos), and it answers a view per repository so the two paths share the
+// loop below.
+func (e *initEngine) checkoutJobRepos(ctx context.Context) []repoView {
+	lc := e.lc
+	if len(lc.Repos) == 0 {
+		return nil
+	}
+	_, open, err := openRepoJobFiles(os.Environ(), func(msg string) { e.r.warn(msg) })
+	switch {
+	case err != nil:
+		e.r.warn("no repository job was checked: " + oneLineCLI(err.Error()))
+		return nil
+	case open == nil:
+		return nil
+	}
+	listed := make([]repofiles.Listed, 0, len(lc.Repos))
+	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
+		listed = append(listed, repofiles.Listed{Repo: name, Provider: lc.Repos[name].Provider})
+	}
+	repos, _, err := repofiles.Read(ctx, repofiles.Input{Repos: listed}, open)
+	if err != nil {
+		return nil
+	}
+	out := make([]repoView, 0, len(repos))
+	for _, repo := range repos {
+		v := repoView{Repo: repo.Repo, Provider: repo.Provider, YAML: repo.YAML}
+		switch {
+		case repo.Unread != "":
+			v.Unread = unreadReason(repo.Unread)
+		case len(repo.YAML) == 0:
+			v.Unread = unreadReason("no fugaro.yaml on the default branch")
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 // moveRepoJobImages moves every job of one repository whose deployed image is
 // not the image its workflow resolves to. It answers how many it moved, and an
 // error only for the repository as a whole — its file, its spec, one call to
 // the API — never for a workflow: a workflow whose job is not there is a
 // repository nobody deployed, which is not an error here.
-func (e *initEngine) moveRepoJobImages(ctx context.Context, c *infra.Clients, policy *projectpolicy.Policy, repo repofiles.Repo) (int, error) {
+func (e *initEngine) moveRepoJobImages(ctx context.Context, c *infra.Clients, policy *projectpolicy.Policy, repo repoView) (int, error) {
 	lc := e.lc
-	provider := lc.Repos[repo.Repo].Provider
+	provider := repo.Provider
 	cfg, problems := parseCheckoutFugaroYAML(ctx, repo.YAML, selectedProjectConfig(ctx))
 	if cfg == nil {
 		why := "its fugaro.yaml is not valid"
@@ -188,3 +246,11 @@ func imageTail(ref string) string {
 	}
 	return ref
 }
+
+// unreadReason is the reason a view that could not be read carries, as
+// repoView promises it: one printable line, bounded. The reason is
+// repository-controlled text (a parse's own sentence about the file it read),
+// and a stage may print it without newRepoLine -- in a notice, or in doctor's
+// row -- so it goes through newRepoLine's own two passes here. U2's reader
+// makes the same text safe inline (enrolledView).
+func unreadReason(s string) string { return pluginwire.Printable(oneLine(s)) }
