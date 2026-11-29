@@ -569,6 +569,13 @@ func TestRepositoryMintKeepsTheRunSet(t *testing.T) {
 // The half that matters is what does NOT happen: the narrow set is not an
 // identity's to earn by presenting a shape, which is what "chosen from the
 // class" means where a caller can write the claims.
+//
+// The class is what decides HERE because this fixture's launcher writes no
+// claim set at all (the stub answers the zero one), so this run is served under
+// the purpose its account's class carries (identityScope). Under a claim set of
+// its own the purpose decides, and a run that names `review` is served the
+// read-only set wherever it runs — the shape still earns nothing on its own:
+// TestReviewClaimGetsReadOnly is the other half.
 func TestRepositoryMintKeepsTheRunSetForAReviewShapedIdentity(t *testing.T) {
 	s, gh := mintSvc(t, nil)
 	run := s.runToken(func(c map[string]any) { c["fpr"] = []any{7} })
