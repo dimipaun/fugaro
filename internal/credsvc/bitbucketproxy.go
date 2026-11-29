@@ -15,12 +15,15 @@ package credsvc
 //
 //   - It shares the admission every other run route has and adds nothing to it.
 //     RequestFromHTTP reads the two identity headers, Authenticator.Verify
-//     proves them, and the pairing (server.go) fixes the canonical repository
-//     from the CALLING JOB ACCOUNT — which is what makes "the run's own
-//     repository" a fact the caller cannot name (G3, review finding N1). The
-//     operator's stop switches are read next, so a stopped service proxies
-//     nothing (G8): the kill switches stop this exactly as they stop a model
-//     call.
+//     proves them, and the repository the call is served for is fixed before the
+//     rules see it: for a run, the repository its own claim set names (C-RS's
+//     `repo`, RS2b), resolved through this deployment's table — and the pairing
+//     (server.go) where the identity carries no claims, which is every job of
+//     the release behind. A build's is the pairing its grant recorded. Either
+//     way it is a fact the CALLER cannot name, which is what makes "the run's
+//     own repository" one (G3, review finding N1). The operator's stop switches
+//     are read next, so a stopped service proxies nothing (G8): the kill
+//     switches stop this exactly as they stop a model call.
 //   - What is per CALLER comes from the scope (C1, WS16) and not from this
 //     route's configuration: the policy the rules decide against, the token
 //     store a request is served with, the coverage of the repository it is
@@ -41,10 +44,11 @@ package credsvc
 //     nothing through the token set it is minted elsewhere (D1065).
 //   - The upstream URL is REBUILT from what the classification decided on
 //     (G13): the host, the workspace and the repository from the canonical
-//     repository the pairing produced, the action from the call's name, and the
-//     query from the classified query. Not one byte of the caller's path or
-//     query string is copied upstream, so a spelling the rules read one way and
-//     bitbucket.org reads another cannot move a ref nobody checked.
+//     repository the run's claims or its pairing answered, the action from the
+//     call's name, and the query from the classified query. Not one byte of the
+//     caller's path or query string is copied upstream, so a spelling the rules
+//     read one way and bitbucket.org reads another cannot move a ref nobody
+//     checked.
 //   - The caller's credentials are dropped and the token this request is
 //     served with is attached (G5): the Authorization header the caller
 //     presented is its job's Google ID token and never leaves this process, and
@@ -741,6 +745,37 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 		// answer for it, and Decide still holds the request to it and to the
 		// published block below (G3, G9): a build widens nothing here.
 		canonical = req.Repo
+	} else {
+		// A RUN's call is scoped by the run's own claim set (RS2b, D3601, F5):
+		// the repository C-RS's `repo` claim names, read through the run-scope
+		// source every side of that contract is written against and resolved
+		// through this deployment's own table, and never the calling job
+		// account's pairing. The pairing is what a job of the release behind
+		// has — its launcher minted no claims — so a caller whose identity
+		// carries none keeps it, which is the same repository this makes of a
+		// claim set and is why nothing about today's jobs changes.
+		//
+		// The source is C-RS's stub until I-RS wires the real one, and what the
+		// stub answers is the zero scope: nothing is served by these claims
+		// while they do not travel, and no reading of a half-written one
+		// switches this route half way. A claim set THIS deployment cannot
+		// resolve is refused and never fallen back to the pairing: the run's
+		// identity names a repository no route of this deployment serves, and
+		// the class is the rules' own for a repository the run does not reach.
+		if claims := runScopeSource.RunScope(id); claims.Validate() == nil {
+			claimed, ok := claimedRepository(sc, claims)
+			if !ok {
+				s.refuseProxy(ctx, w, id, purpose, credential, gitproxy.ReasonOtherRepository)
+				return
+			}
+			canonical = claimed
+			// The repository this route's own lines name is the run's own, and
+			// the claims have just answered it: a line written under the
+			// pairing's name while the call was served for the claims'
+			// repository would report a repository this service never touched
+			// (C1.13).
+			id.Slug = claims.Repo
+		}
 	}
 
 	// A push's update request, read in front of the pack and bounded (B1.3):
