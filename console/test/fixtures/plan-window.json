@@ -1,0 +1,41 @@
+{
+  "plans": [
+    {
+      "plan": "console-fixes-late-nov",
+      "nodes": [
+        { "id": "C-WINDOW", "state": "running", "title": "The window contract" },
+        { "id": "GW2a", "state": "ready", "title": "The window computed" },
+        { "id": "GW1b", "state": "running", "title": "plan status reads per plan" },
+        { "id": "GW2b", "state": "blocked", "title": "plan status --window and --expand" },
+        { "id": "GW3", "state": "blocked", "title": "The graph draws the window" },
+        { "id": "RW", "state": "blocked", "title": "The window's allow-list rows" },
+        { "id": "I-WINDOW", "state": "not-started", "title": "The window wired in" }
+      ],
+      "edges": [
+        { "from": "GW2b", "to": "GW2a" },
+        { "from": "GW2b", "to": "GW1b" },
+        { "from": "GW3", "to": "C-WINDOW" },
+        { "from": "RW", "to": "C-WINDOW" },
+        { "from": "I-WINDOW", "to": "C-WINDOW" },
+        { "from": "I-WINDOW", "to": "GW2b" },
+        { "from": "I-WINDOW", "to": "GW3" },
+        { "from": "I-WINDOW", "to": "RW" }
+      ],
+      "done_count": 7,
+      "more": [
+        { "after": "GW2b", "count": 4 },
+        { "after": "I-WINDOW", "count": 2 }
+      ]
+    },
+    {
+      "plan": "plans/2026-10-01-example-graph",
+      "nodes": [],
+      "edges": [],
+      "done_count": 12,
+      "more": []
+    }
+  ],
+  "warnings": [
+    "docs/secrets-brokering/implementation-plan.md could not be read: its tasks are not listed"
+  ]
+}
