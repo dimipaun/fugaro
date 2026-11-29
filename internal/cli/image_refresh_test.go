@@ -594,7 +594,7 @@ func TestRefreshStopsSayWhatFinished(t *testing.T) {
 				if got := strings.Join(*ran, ","); got != st.ran {
 					t.Errorf("ran %s, want %s: a step after the stop ran, or one before it did not", got, st.ran)
 				}
-				if strings.Contains(out, "is done") || strings.Contains(out, "next: run fugaro update --anchor") {
+				if strings.Contains(out, "is done") || strings.Contains(out, "next: run fugaro project repos add") {
 					t.Errorf("a stopped run ended like a finished one:\n%s", out)
 				}
 				// The plan is the review screen, printed whole before any step
@@ -820,7 +820,7 @@ func TestRefreshConfirmationsNeedTheOwnerAndNoFlag(t *testing.T) {
 	})
 }
 
-// D10: the end note names fugaro update --anchor only when the checkout
+// D10: the end note names fugaro project repos add only when the checkout
 // lacks gcp_project:, and fugaro.yaml is never written either way (item 7:
 // no Terraform, no live cloud, through the whole command).
 func TestRefreshEndsWithTheAnchorNote(t *testing.T) {
@@ -842,7 +842,7 @@ func TestRefreshEndsWithTheAnchorNote(t *testing.T) {
 			t.Fatalf("ran %v\n%s", *ran, out)
 		}
 		reported(t, out, "base", "check job", "builds")
-		if got := strings.Contains(out, "next: run fugaro update --anchor in this checkout"); got != tc.note {
+		if got := strings.Contains(out, "next: run fugaro project repos add in this checkout"); got != tc.note {
 			t.Errorf("anchor note %v, want %v:\n%s", got, tc.note, out)
 		}
 		r.check(t, tc.yaml) // fugaro.yaml is never written; no terraform, no Artifact Registry call

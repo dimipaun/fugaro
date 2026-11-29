@@ -523,7 +523,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if co != nil {
 		if needsAnchorHint(ctx, co, lc) {
 			o.Checks = append(o.Checks, doctorCheck{ID: "gcp-project-line", Severity: "info", Problem: anchorHintText,
-				Fix: "fugaro update --anchor writes the gcp_project line into fugaro.yaml after checking the job images"})
+				Fix: "fugaro project repos add writes the gcp_project line into fugaro.yaml after checking the job images"})
 		}
 		fyCheck, fy, rf = fugaroYAMLCheck(ctx, co.Root, lc)
 	}
