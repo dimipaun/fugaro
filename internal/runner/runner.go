@@ -329,8 +329,12 @@ type run struct {
 	// stage's environment, its pins and its managed settings all read it, and
 	// they have to read one answer.
 	mixedStages map[string]string
-	secrets     []string
-	budget      Budget
+	// unfencedOnce carries the one warning a run whose agent stage cannot be
+	// isolated prints (fence.go, warnAgentUnfenced): the stage runs every
+	// round, and the reason is a fact of the run.
+	unfencedOnce sync.Once
+	secrets      []string
+	budget       Budget
 	// stampHooks and runnerHooks are the two hook directories bootstrap wrote
 	// for this run's commits (writeStampHooks): the agent's stages commit
 	// under stampHooks, chained to the repository's own hooks, and the
@@ -3965,6 +3969,13 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// configuration from. It is fetched below, with every other base the
 		// run diffs against, once the review heads are resolved.
 	}
+	// Before anything the repository's own content can reach: a run whose
+	// kernel will not give it a fence ends here, named, rather than running
+	// every process that executes repository-controlled code unfenced
+	// (fence.go, probeFence).
+	if err := r.probeFence(ctx); err != nil {
+		return err
+	}
 	// A job that runs without a derived image installs the repository's
 	// mise tools itself (provision.go, design generic-tool.md §2, G4): the
 	// image installed none for it. It runs here, once the provider is
@@ -6407,6 +6418,15 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		stopCheckpoints()
 		r.setStageCkptStop(nil)
 	}()
+	// Fenced here rather than where the request was built: every stage of
+	// every kind reaches the agent through this call, and what runs under
+	// the fence is the session whose tools execute repository code
+	// (fence.go, agentFence).
+	if f := r.agentFence(name); f != nil {
+		req.Fence = f
+	} else {
+		r.warnAgentUnfenced(name)
+	}
 	res, err := r.d.Agent.Run(stageCtx, req)
 	// What ended the stage is what was already true when the agent returned:
 	// the stage's own deadline is the one that fired, and not the run's own

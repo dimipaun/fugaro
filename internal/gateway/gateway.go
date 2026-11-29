@@ -41,12 +41,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"log/slog"
 	"math"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -255,6 +258,14 @@ type Options struct {
 	// halt the run (enforce) or never does (observe). nil is M9a's static
 	// Cap, unchanged.
 	Lease Lease
+	// Socket, when set, is a unix socket path the gateway also listens on:
+	// the way in for an agent that runs in a fence of its own, which has a
+	// loopback of its own and cannot reach the one below (RS0's A3,
+	// internal/fence). It is a second listener, never a replacement — the
+	// loopback address stays what URL answers, and Claude Code still reads
+	// the request's URL and Host from it. "" listens on the loopback alone,
+	// which is the whole of the way in for a run that is not isolated.
+	Socket string
 	// EndStageWait bounds how long EndStage waits for a stage's calls in
 	// flight; 0 is 30 s. Tests shorten it.
 	EndStageWait time.Duration
@@ -549,6 +560,11 @@ type Server struct {
 	client *http.Client
 	srv    *http.Server
 	ln     net.Listener
+	// uln is the unix listener Options.Socket asked for, nil without one:
+	// its file is removed at Close, so a path a later run reuses is never a
+	// socket of this one's.
+	uln    net.Listener
+	socket string
 
 	base       context.Context // ends every upstream request when cancelled
 	cancelBase context.CancelFunc
@@ -747,12 +763,39 @@ func Start(ctx context.Context, o Options) (*Server, error) {
 		ErrorLog:          log.New(io.Discard, "", 0), // a client's broken connection isn't the run's news
 	}
 	go func() { _ = s.srv.Serve(ln) }()
+	if o.Socket != "" {
+		// A file an earlier run left at this path would make Listen fail
+		// rather than bind: the path is this run's own (the runner names it
+		// under the run's state directory), so what is there is a leftover.
+		if err := os.Remove(o.Socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			_ = s.srv.Close()
+			return nil, fmt.Errorf("gateway: unix socket: %w", err)
+		}
+		uln, err := lc.Listen(ctx, "unix", o.Socket)
+		if err != nil {
+			_ = s.srv.Close()
+			return nil, fmt.Errorf("gateway: unix socket: %w", err)
+		}
+		// Owner-only, whatever the umask: the socket carries the run's model
+		// calls, and the run's own processes are the only ones meant to reach
+		// it (they are all the same user).
+		if err := os.Chmod(o.Socket, 0o600); err != nil {
+			uln.Close()
+			_ = s.srv.Close()
+			return nil, fmt.Errorf("gateway: unix socket: %w", err)
+		}
+		s.uln, s.socket = uln, o.Socket
+		go func() { _ = s.srv.Serve(uln) }()
+	}
 	return s, nil
 }
 
 func (o Options) validate() error {
 	if o.Prices == nil {
 		return errors.New("gateway: no price table")
+	}
+	if o.Socket != "" && !filepath.IsAbs(o.Socket) {
+		return fmt.Errorf("gateway: unix socket %q is not an absolute path", o.Socket)
 	}
 	switch o.Mode {
 	case Observe:
@@ -946,6 +989,11 @@ func upstreamClient(c *http.Client) *http.Client {
 
 // URL is the gateway's base URL, "http://127.0.0.1:<port>".
 func (s *Server) URL() string { return s.url }
+
+// Socket is the unix socket the gateway also listens on, "" when Options
+// asked for none. It is what a fenced agent is pointed at: the loopback URL
+// above is on the runner's side of the namespace.
+func (s *Server) Socket() string { return s.socket }
 
 // Token is the run's gateway token (64 hex characters): the x-api-key an
 // anthropic-upstream client must send.
@@ -1148,6 +1196,12 @@ func (s *Server) Close(ctx context.Context) error {
 			}
 		}
 		defer s.gstop()
+		if s.socket != "" {
+			// After Shutdown, which closed the listener: what is left is the
+			// file, and a run that ends with it on disk leaves a path its
+			// next execution has to clear.
+			_ = os.Remove(s.socket)
+		}
 		if err := s.releaseUnused(ctx); err != nil && s.closeErr == nil {
 			s.closeErr = err
 		}

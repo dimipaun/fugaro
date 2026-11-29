@@ -125,6 +125,9 @@ func (r *run) checkpointStage(ctx context.Context) {
 	// The stage's own clock starts at its call, as every other stage's does
 	// (stageOnce): the row below is a stage's timing and not this stage's setup.
 	started := r.d.Now()
+	if f := r.agentFence(name); f != nil {
+		req.Fence = f
+	}
 	res, err := r.d.Agent.Run(stageCtx, req)
 	violations, _ := r.endGatewayStage(name)
 	// The stage's spend is the run's like any other stage's, and the ledger is

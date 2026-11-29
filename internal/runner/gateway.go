@@ -279,6 +279,9 @@ const (
 	// maxTokenBytes): a token longer than it, or one that is not a single
 	// clean value, is refused here rather than sent to be refused there.
 	maxIDTokenBytes = 8 << 10
+	// gatewaySocketName is the gateway's unix socket under the run's state
+	// directory: the path a fenced agent connects to (startGateway).
+	gatewaySocketName = "gateway.sock"
 )
 
 // metadataClient is the client the metadata request is made with: a bound on
@@ -514,6 +517,14 @@ func (r *run) gatewayStageLimit() gateway.StageLimit {
 func (r *run) startGateway(ctx context.Context) error {
 	s := r.spend
 	o := gateway.Options{Prices: s.Prices, Cap: s.Cap, Log: r.d.Log, EndStageWait: r.d.GatewayStageWait}
+	// A fenced agent cannot reach the loopback listener, so a run that
+	// fences its processes is also listened on over a socket under the run's
+	// own state directory — the way in RS0 measured (A3.gateway-socket,
+	// D3601). A run that is not isolated keeps the loopback path alone
+	// (fence.go, childFence).
+	if !r.d.Local {
+		o.Socket = filepath.Join(r.d.StateDir, gatewaySocketName)
+	}
 	// The run's own governance, resolved a stage before this: the stage
 	// budgets, the review ratio and the fan-out stop the gateway enforces per
 	// stage (T7.2). It is nil in a build that carries no limits.
@@ -580,7 +591,7 @@ func (r *run) startGateway(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	r.gw = gw
-	r.gwAgent = &agent.Gateway{BaseURL: gw.URL(), Token: gw.Token()}
+	r.gwAgent = &agent.Gateway{BaseURL: gw.URL(), Token: gw.Token(), Socket: gw.Socket()}
 	r.modelBy = map[string]pricing.Micros{}
 	r.routeBy = map[string]pricing.Micros{}
 	r.stageExtra = r.endGatewayStage

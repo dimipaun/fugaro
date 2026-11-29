@@ -262,7 +262,7 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 			}
 			fixed = fixed || out.Changed
 		}
-		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: gateVerifyKind(s.Command), Env: r.env})
+		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: gateVerifyKind(s.Command), Fence: r.childFence(), Env: r.env})
 		if err != nil {
 			return gateResult{}, err
 		}
@@ -346,7 +346,7 @@ func (r *run) runAutofix(ctx context.Context) (autofixOutcome, error) {
 	fctx, cancel := context.WithTimeout(ctx, r.wf.Timeouts.Verify.Duration)
 	defer cancel()
 	code, err := procgroup.Run(fctx, procgroup.Cmd{
-		Name: "sh", Args: []string{"-c", r.wf.Commands.Fix}, Dir: r.d.WorkDir, Env: r.env,
+		Name: "sh", Args: []string{"-c", r.wf.Commands.Fix}, Fence: r.childFence(), Dir: r.d.WorkDir, Env: r.env,
 	})
 	timedOut := errors.Is(err, context.DeadlineExceeded)
 	if err != nil && !timedOut {
@@ -473,7 +473,7 @@ func (r *run) endHalted(ctx context.Context, h *runstore.Halt) {
 // run ends a draft the same way a failed `fugaro verify` during implement
 // would. what names the work being verified, for the log alone.
 func (r *run) verifyOnce(ctx context.Context, kind verify.Kind, what string) {
-	if _, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Env: r.env}); err != nil {
+	if _, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Fence: r.childFence(), Env: r.env}); err != nil {
 		r.d.Log.Warn("verifying "+what+" failed", "err", r.redact(err.Error()))
 	}
 }
