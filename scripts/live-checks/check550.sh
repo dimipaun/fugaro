@@ -21,11 +21,17 @@
 #     unreleased until 0.25.0, so a build without it stops here with the release
 #     named rather than measuring a repoint it cannot make;
 #   * the premise, from `fugaro accounts ls --json` read in the sandbox
-#     checkout: the block declares an alias, the alias's target is one of the
-#     repository's admitted accounts, and a SECOND admitted account exists to
-#     repoint onto. `fugaro settings get stages.review.claude_account` and
-#     `fugaro settings get default_claude_account` are read beside it, because a
-#     repoint only moves a stage's account where a choice key names the alias;
+#     checkout: the alias to move, its target among the repository's admitted
+#     accounts, and a SECOND admitted account to repoint onto. `fugaro settings
+#     get stages.review.claude_account --json` and `fugaro settings get
+#     default_claude_account --json` are read beside it, because a repoint only
+#     moves a stage's account where a choice key names the alias (spec §4);
+#   * **the state this check needs, it makes itself.** The owner runs this at
+#     their own terminal, so a block that declares no alias is not a finding:
+#     the check declares one of its own (chk550-<the stamp of this run>,
+#     standing for the first account of claude_accounts that covers the
+#     repository) and sets `stages.review.claude_account` at it. An alias the
+#     block already declares is used as it is and is never removed;
 #   * run 1, launched with `fugaro run --json` from the sandbox checkout;
 #   * the repoint itself, made WHILE run 1 is in a stage and before it ends:
 #     `fugaro accounts alias set <alias> <target> --yes`, the one command
@@ -35,12 +41,15 @@
 #     alias points at now. This is the claim;
 #   * run 2, launched after the repoint, followed to its own record: its review
 #     stage's account IS the new target, so the repoint moved new launches;
-#   * the alias moved back, so the sandbox ends the run as it began it.
+#   * everything this check changed, put back — the alias, the choice key and
+#     the file that holds them — whatever the exit, from the trap as well as
+#     from the last step, so the sandbox ends the run as it began it.
 #
-# It creates nothing of its own choosing: two sandbox runs, which are billable,
-# and the pull requests they open. Every other call is a read, plus the two
-# converges the repoint and the restore run (each publishes the node and applies
-# the job set — that is what D2096 means by one command).
+# It creates nothing of its own choosing that outlives it: two sandbox runs,
+# which are billable, and the pull requests they open. Every other call is a
+# read, plus the converges the repoint, the declare and the restore run (each
+# publishes the node and applies the job set — that is what D2096 means by one
+# command) and one local config write, put back from a backup.
 #
 # Usage:      bash scripts/live-checks/check550.sh --yes
 #             bash scripts/live-checks/check550.sh --sandbox <a sandbox repository checkout> --yes
@@ -54,42 +63,62 @@
 #             it), gcloud (authenticated as YOU) and fugaro (the installed
 #             release: the whole point is the build you have).
 # Where:      your own machine and the **sandbox project** and the **sandbox
-#             repository** only. A project or region naming belong is refused by
-#             name, and so is a coding agent's session: every command this check
-#             runs is one you could type yourself.
-# Creates:    two sandbox runs and the pull requests they open, and two
-#             converges (the repoint and the restore). On disk: one scratch
-#             directory, removed at the end, holding the commands' output.
+#             repository** only — the sandbox repository is
+#             edgeappinc/fugarosandbox, on the installation whose project
+#             `fugaro doctor --json` names (fugaro-dev). A project or region
+#             naming belong is refused by name, and so is a coding agent's
+#             session: every command this check runs is one you could type
+#             yourself.
+# Defaults:   every value has one: the checkout you are standing in
+#             (CHECK550_SANDBOX), the repository that checkout's own origin
+#             names (CHECK550_REPO pins it), the block's first alias — or, when
+#             the block declares none, the chk550-<stamp> this check declares —
+#             the first admitted account the alias does not already stand for
+#             (CHECK550_TARGET), the task in this file's own text
+#             (CHECK550_TASK), and the choice key the record grades `review`
+#             through, stages.review.claude_account. A value that cannot be
+#             defaulted is refused in one line naming the export to set.
+# Creates:    two sandbox runs and the pull requests they open; the converges
+#             the repoint and the restore apply; and, when the block declares no
+#             alias, one it declares itself and one choice key it sets — all put
+#             back at the end, from the trap as well as the last step. On disk:
+#             one scratch directory, removed at the end.
 # Costs:      TWO sandbox runs and what their tasks cost, on the sandbox's own
-#             budget, plus whatever the two converges apply. `--yes` is
-#             required. Give the runs a task that takes minutes rather than
-#             seconds: the repoint has to land while run 1 is still in a stage,
-#             and CHECK550_TASK is where you say so.
+#             budget, plus whatever the converges apply. `--yes` is required.
+#             Give the runs a task that takes minutes rather than seconds: the
+#             repoint has to land while run 1 is still in a stage, and
+#             CHECK550_TASK is where you say so.
 # Runs:       by YOU. No agent runs any step of it, and its own test
 #             (check550_test.sh) drives it against fake tools only.
-# Cleanup:    the scratch directory, removed from the exit trap even on a failed
-#             assertion or a Ctrl-C, and the alias, moved back by the restore
-#             step. The two runs' pull requests and their branches are NOT
-#             closed by this script: the restore row names them. A run that
-#             stopped before the restore leaves the alias on the new target, and
-#             the restore row names the one command that moves it back.
+# Cleanup:    everything it changed, put back: the alias it declared is removed
+#             again, the alias it moved stands where it stood, and the config
+#             file it wrote is copied back from its backup — from the last step
+#             and from the trap, whatever the exit. An alias the block already
+#             declared is used as it is and is never removed. The scratch
+#             directory goes too, and is kept — with the backup in it — when the
+#             restore did not put everything back. The two runs' pull requests
+#             and their branches are NOT closed by this script: the restore row
+#             names them.
 # Output:     progress on stderr, ONE block on stdout headed CHECK 550 RESULT,
 #             then CHECK 550 RESULT END (exit N). Exit 0: every criterion held.
 #             1: a criterion did not hold, or a guard stopped the run — among
-#             them a build older than the release the work ships in. 2: the
-#             check could not measure — a tool is missing, the checkout is not
-#             one, a `--json` document could not be read, or a run did not end.
-#             A key the run never reached reads `FAIL — not reached`.
+#             them a build without the release the work ships in, and a run that
+#             ended before the repoint landed. 2: the check could not measure —
+#             a tool is missing, the checkout is not one, a `--json` document
+#             could not be read, a value cannot be defaulted, or a run did not
+#             end. A row the check could not measure reads INFO, and so does a
+#             row the run never reached.
 #
 # A NOTE ON WHAT IS NEVER PRINTED: no credential value reaches this script's
 # stdout, its stderr, the block or the scratch directory. The rows carry account
 # NAMES, stage names, statuses and dollars — never a token and never a secret.
 #
 # Knobs (all CHECK550_*): DRY_RUN, KEEP_SCRATCH, SANDBOX, YES, ALIAS (the alias
-# to move; the block's first by default), TARGET (the account to repoint onto;
-# the first admitted account that is not the alias's current target by default),
-# REPO (the sandbox repository as owner/name, when the checkout's own origin is
-# not it), TASK and RECIPE (what both runs are launched
+# to move: the block's first, or the name this check declares when the block
+# declares none; chk550-<stamp> by default), TARGET (the account to repoint
+# onto; the first admitted account that is not the alias's current target by
+# default), REPO (the sandbox repository as owner/name, when the checkout's own
+# origin is not it), TASK and RECIPE (what both runs are launched
 # with), RELEASE (0.25.0: the release this work ships in), REGION (us-east5),
 # RUN_TIMEOUT_SECONDS (3600), IMPLEMENT_WAIT_SECONDS (900), POLL_SECONDS (15),
 # CLI_TIMEOUT_SECONDS (180), LAUNCH_TIMEOUT_SECONDS (600),
@@ -126,11 +155,12 @@ fact() { # fact KEY PASS|FAIL|INFO "detail"
 }
 
 # unmeasured: a row the check could NOT measure, for a reason that is not a
-# finding about the release. The row reads FAIL in the block — it is not a pass
-# — and the check ends as one that could not measure (exit 2).
+# finding about the release. The row reads INFO in the block — it is not a pass,
+# and it is not a finding either — and the check ends as one that could not
+# measure (exit 2).
 UNMEASURED_KEYS=""
 unmeasured() { # unmeasured KEY "detail"
-  fact "$1" FAIL "$2"
+  fact "$1" INFO "$2"
   UNMEASURED_KEYS="${UNMEASURED_KEYS:+$UNMEASURED_KEYS }$1"
 }
 
@@ -178,6 +208,26 @@ REPOINT_LANDED=no
 # back. REPOINT_LANDED is the stricter fact (the installation really reads the
 # new target) and the one the second launch is gated on.
 ALIAS_MOVED=no
+# ALIAS_DECLARED is set the moment the check's own `accounts alias set` exits 0,
+# before its result is read back: an alias this check declared is removed again
+# whatever happens next, and one the block already declared is never touched.
+ALIAS_DECLARED=no
+# The choice key the check may write: KEY_ADDED is set the moment the file holds
+# the write (before it is read back, because the write did happen), KEY_FILE is
+# the file the write path named, KEY_WAS is what the key read before it, and
+# KEY_NAMED is the key that names the alias — the block's own, or the one this
+# check set. restore_all reads them.
+KEY=""
+KEY_ADDED=no
+KEY_FILE=""
+KEY_WAS=""
+KEY_NAMED=""
+# The restore runs from the last step and from the exit trap, and says what it
+# put back exactly once: RESTORE_DONE makes it idempotent, RESTORE_DID is what
+# it put back and RESTORE_FAILED is what it could not.
+RESTORE_DONE=no
+RESTORE_DID=""
+RESTORE_FAILED=""
 LAUNCH_ARGS=()
 RUN2_ID=""
 RUN2_REF=""
@@ -259,6 +309,20 @@ elif what == "accounts":
     for name, target in sorted((doc.get("aliases") or {}).items()):
         print("alias\t%s\t%s" % (flat(name), flat(target)))
     print("alias_count=%d" % len(doc.get("aliases") or {}))
+elif what == "keydry":
+    print("key=%s" % flat(doc.get("key")))
+    print("layer=%s" % flat(doc.get("layer")))
+    print("path=%s" % flat(doc.get("path")))
+    print("changed=%s" % yes(doc.get("changed")))
+    print("old=%s" % flat(doc.get("old")))
+    print("new=%s" % flat(doc.get("new")))
+    print("refusal=%s" % flat(doc.get("refusal")))
+elif what == "settings":
+    rows = doc.get("settings") or []
+    row = rows[0] if rows else {}
+    print("key=%s" % flat(row.get("key")))
+    print("wins=%s" % flat(row.get("wins")))
+    print("state=%s" % flat(row.get("state")))
 elif what == "launch":
     print("run_id=%s" % flat(doc.get("run_id")))
     print("repo=%s" % flat(doc.get("repo")))
@@ -312,6 +376,29 @@ read_json() { # read_json QUERY FILE DEST [ARG]
 
 field() { # field FILE KEY — the value of one `key=value` line, "" when absent
   sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
+}
+
+# read_accounts KEY: the block, read from the checkout into $SCRATCH/KEY.txt.
+# 0 when it was read, 1 when the command did not answer, 2 when what it printed
+# is not a document: the three are different rows, and a caller that collapsed
+# them would report a hung command as an unreadable one.
+read_accounts() { # read_accounts KEY
+  run_bounded "$CLI_TIMEOUT" "$1" "$SANDBOX" "$FUGARO_BIN" accounts ls --json
+  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then return 1; fi
+  read_json accounts "$SCRATCH/$1.out" "$SCRATCH/$1.txt" || return 2
+  return 0
+}
+
+# read_setting KEY DEST: one settings key's winning value, read with `--json`
+# into $SCRATCH/DEST.txt. `wins` is the value every layer leaves standing — the
+# read a repoint is judged by — and it is read from the document rather than
+# from the table the command prints for a person, which a re-wrapped line would
+# turn into a row about the wrong key.
+read_setting() { # read_setting KEY DEST
+  run_bounded "$CLI_TIMEOUT" "$2" "$SANDBOX" "$FUGARO_BIN" settings get "$1" --json
+  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then return 1; fi
+  read_json settings "$SCRATCH/$2.out" "$SCRATCH/$2.txt" || return 2
+  return 0
 }
 
 # alias_target FILE NAME — the account an alias stands for, out of the block
@@ -516,7 +603,7 @@ step_release() {
 # it. `--yes` is the owner's answer to it; a dry run prints the same sentence
 # and asks for nothing.
 step_bound() {
-  fact bound PASS "TWO sandbox runs and what their tasks cost, on the sandbox's own budget, plus the two converges the repoint and the restore apply (the policy node and the job set, each). Every other call this check makes is a read (doctor, accounts ls, settings get, the runs list, the record). --yes is required to launch anything"
+  fact bound PASS "TWO sandbox runs and what their tasks cost, on the sandbox's own budget, plus the converges the repoint and the restore apply (the policy node and the job set, each) — and, when the block declares no alias, the converge that declares it and the one that removes it again. Every other call this check makes is a read (doctor, accounts ls, settings get, the runs list, the record), beside one local config write it backs up and puts back. --yes is required to launch anything"
 }
 
 # ---------------------------------------------------------------- the steps
@@ -525,10 +612,10 @@ step_bound() {
 # rather than one it guessed, and the runs and their records are that project's.
 step_sandbox() {
   if [ ! -d "$SANDBOX" ]; then
-    die "--sandbox is not a directory: $SANDBOX (run this from the sandbox repository's checkout, or pass its path)"
+    die "--sandbox is not a directory: $SANDBOX. Run this from the sandbox repository's checkout (edgeappinc/fugarosandbox, the sandbox of fugaro-dev), or export CHECK550_SANDBOX=<that checkout>"
   fi
   if [ ! -f "$SANDBOX/fugaro.yaml" ]; then
-    die "--sandbox carries no fugaro.yaml: $SANDBOX is not a Fugaro repository's checkout, and the runs this check launches are launched from one"
+    die "--sandbox carries no fugaro.yaml: $SANDBOX is not a Fugaro repository's checkout, and the runs this check launches are launched from one. Point it at the sandbox repository's checkout (edgeappinc/fugarosandbox) or export CHECK550_SANDBOX=<that checkout>"
   fi
   say "reading the installation: fugaro doctor --json, in ${SANDBOX}"
   run_bounded "$DOCTOR_TIMEOUT" doctor "$SANDBOX" "$FUGARO_BIN" doctor --json
@@ -554,25 +641,34 @@ step_sandbox() {
 # step_premise: the state the two runs are a reading of. `accounts ls --json` is
 # the read that names the alias and its target — the block is local and this
 # machine's, so nothing else can say what the alias stands for — and the two
-# `settings get` reads are what say a choice key names it: a repoint only moves
-# a stage's account where the key that chooses that stage's account holds the
-# alias (spec §4), and a run whose keys name the account directly would be a
+# `settings get --json` reads are what say a choice key names it: a repoint only
+# moves a stage's account where the key that chooses that stage's account holds
+# the alias (spec §4), and a run whose keys name the account directly would be a
 # reading of nothing.
+#
+# A block that declares no alias is not a finding, and neither is a key that
+# names the account rather than the alias: the check declares and sets what the
+# two runs need (declare_alias, choose_key) and puts both back at the end. A
+# check that needs hand-made state before it can run is a check that cannot
+# succeed the first time.
 step_premise() {
   if [ -z "$PROJECT" ]; then
     unmeasured premise "there is no project to read the alias in: the row above says why"
     return 0
   fi
   say "reading the accounts: fugaro accounts ls --json"
-  run_bounded "$CLI_TIMEOUT" accounts "$SANDBOX" "$FUGARO_BIN" accounts ls --json
-  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+  local rc=0
+  read_accounts accounts || rc=$?
+  case "$rc" in
+  1)
     unmeasured premise "fugaro accounts ls --json did not answer (exit ${BOUNDED_STATUS}): the alias and its target are what the repoint below moves, and neither could be read. Its output is in $SCRATCH/accounts.out and $SCRATCH/accounts.err"
     return 0
-  fi
-  if ! read_json accounts "$SCRATCH/accounts.out" "$SCRATCH/accounts.txt"; then
+    ;;
+  2)
     unmeasured premise "fugaro accounts ls --json printed a document this check could not read: what it printed is in $SCRATCH/accounts.out"
     return 0
-  fi
+    ;;
+  esac
   if [ -n "$REPO" ] && [ "$(field "$SCRATCH/accounts.txt" repo)" != "$REPO" ]; then
     fact premise FAIL "fugaro accounts ls --json read the accounts of $(field "$SCRATCH/accounts.txt" repo) and CHECK550_REPO names ${REPO}: the alias, its target and the accounts this check may repoint onto would all be another repository's, so the two runs below would be a reading of a state this check did not name. Drop the knob — the check reads the repository from the checkout's own origin — or set it to the key that command printed"
     return 0
@@ -581,17 +677,20 @@ step_premise() {
     unmeasured premise "fugaro accounts ls --json answered with complete=false (note: $(field "$SCRATCH/accounts.txt" repo)): the list may be short the repository's real accounts, so this check cannot say which account the alias may be repointed onto. Its output is in $SCRATCH/accounts.out"
     return 0
   fi
+  # The alias to move: the block's own when it declares one — an alias that is
+  # already there is used as it is and is never removed — and one this check
+  # declares when the block declares none.
   if [ "$(field "$SCRATCH/accounts.txt" alias_count)" = 0 ]; then
-    fact premise FAIL "the block at this installation declares no alias at all: Check 550 moves one, and there is nothing here to move. Declare one at your own terminal — fugaro accounts alias set <name> <account>, which needs an account of claude_accounts and a choice key naming the alias — and run this check again"
-    return 0
-  fi
-  if [ -z "$ALIAS" ]; then
-    ALIAS=$(alias_names "$SCRATCH/accounts.txt" | cut -d, -f1)
-  fi
-  CURRENT=$(alias_target "$SCRATCH/accounts.txt" "$ALIAS")
-  if [ -z "$CURRENT" ]; then
-    fact premise FAIL "the block declares no alias named '${ALIAS}' (it declares: $(alias_names "$SCRATCH/accounts.txt")): the alias to move is the block's first by default, and CHECK550_ALIAS names another. Read the names with 'fugaro accounts ls'"
-    return 0
+    declare_alias || return 0
+  else
+    if [ -z "$ALIAS" ]; then
+      ALIAS=$(alias_names "$SCRATCH/accounts.txt" | cut -d, -f1)
+    fi
+    CURRENT=$(alias_target "$SCRATCH/accounts.txt" "$ALIAS")
+    if [ -z "$CURRENT" ]; then
+      fact premise FAIL "the block declares no alias named '${ALIAS}' (it declares: $(alias_names "$SCRATCH/accounts.txt")): the alias to move is the block's first by default, and CHECK550_ALIAS names another. Read the names with 'fugaro accounts ls'"
+      return 0
+    fi
   fi
   if ! has_account "$SCRATCH/accounts.txt" "$CURRENT"; then
     fact premise FAIL "the alias ${ALIAS} stands for '${CURRENT}', which is not one of the accounts this repository may choose among (it may choose: $(field "$SCRATCH/accounts.txt" names)): an alias whose target is not admitted is a configuration this check will not repoint, because the run it launches would be refused before any stage. Give the account an allow_data_to for this repository (fugaro accounts add), or point the alias at one that has it"
@@ -612,23 +711,137 @@ step_premise() {
     fact premise FAIL "the account to repoint onto ('${TARGET}') is not one this repository may choose among (it may choose: $(field "$SCRATCH/accounts.txt" names)): the second run would be refused before any stage, so the repoint's own half of this check could not be read. Give that account an allow_data_to for this repository (fugaro accounts add), or name another with CHECK550_TARGET=<account>"
     return 0
   fi
-  # The choice keys: a repoint only moves a stage's account where the key that
+  # The choice key: a repoint only moves a stage's account where the key that
   # chooses it holds the alias.
-  local stage_value default_value named=""
-  run_bounded "$CLI_TIMEOUT" stages "$SANDBOX" "$FUGARO_BIN" settings get stages.review.claude_account
-  stage_value=$(cat "$SCRATCH/stages.out" 2>/dev/null || true)
-  run_bounded "$CLI_TIMEOUT" default "$SANDBOX" "$FUGARO_BIN" settings get default_claude_account
-  default_value=$(cat "$SCRATCH/default.out" 2>/dev/null || true)
-  case "$stage_value" in *"$ALIAS"*) named="stages.review.claude_account" ;; esac
-  if [ -z "$named" ]; then
-    case "$default_value" in *"$ALIAS"*) named="default_claude_account" ;; esac
+  choose_key || return 0
+  PREMISE_OK=yes
+  local how
+  if [ "$ALIAS_DECLARED" = yes ]; then
+    how="the block declared no alias, so this check declared ${ALIAS} standing for ${CURRENT} and set ${KEY_NAMED} at it — both are put back at the end"
+  elif [ "$KEY_ADDED" = yes ]; then
+    how="${ALIAS} stands for ${CURRENT}, and no choice key named it, so this check set ${KEY_NAMED} at it — put back at the end, from the backup of the file it was written to"
+  else
+    how="${ALIAS} stands for ${CURRENT} and ${KEY_NAMED} names it"
   fi
-  if [ -z "$named" ]; then
-    fact premise FAIL "no choice key names the alias ${ALIAS}: stages.review.claude_account and default_claude_account are read here and neither holds it, so a repoint of this alias would move no stage's account and both runs would be served by whatever the keys name directly. Point one of them at the alias at your own terminal (fugaro settings set stages.review.claude_account ${ALIAS} --layer local) and run this check again"
+  fact premise PASS "${how}, and this repository may also choose ${TARGET}: the check repoints ${ALIAS} onto ${TARGET} while run 1 is in a stage, and run 1's review stage must still be served by ${CURRENT}"
+}
+
+# declare_alias: the alias this check declares when the block declares none. The
+# owner runs this at their own terminal and `accounts alias set` is refused only
+# in a coding agent's session (D2097), so the declaring is the check's to do: the
+# name is chk550-<the stamp of this run> and the account it stands for is the
+# first account of claude_accounts that covers this repository. The command
+# converges as D2096 says, which is why it carries the repoint's own bound.
+declare_alias() {
+  ALIAS=${ALIAS:-chk550-$(date -u +%y%m%d%H%M%S)}
+  local subject
+  subject=$(account_names "$SCRATCH/accounts.txt" | grep -vx -- default | head -n 1 || true)
+  if [ -z "$subject" ]; then
+    fact premise FAIL "the block at this installation declares no alias, and this repository may choose no account of claude_accounts but 'default' (it may choose: $(field "$SCRATCH/accounts.txt" names)): the alias this check declares for itself needs an account of claude_accounts to stand for, and a second one to be repointed onto. Add one with an allow_data_to for this repository (fugaro accounts add) and run this check again"
+    return 1
+  fi
+  say "the block declares no alias: declaring ${ALIAS} standing for ${subject} (fugaro accounts alias set)"
+  run_bounded "$REPOINT_TIMEOUT" declare "$SANDBOX" "$FUGARO_BIN" accounts alias set "$ALIAS" "$subject" --yes
+  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+    unmeasured premise "fugaro accounts alias set ${ALIAS} ${subject} --yes did not answer (exit ${BOUNDED_STATUS}): the block declares no alias, so this check declares one of its own, and this is the command that does it. What it printed is in $SCRATCH/declare.out and $SCRATCH/declare.err — nothing was declared and nothing is left behind"
+    return 1
+  fi
+  # Set before the read-back: the command exited 0, so the alias is this check's
+  # to remove whatever the read-back says.
+  ALIAS_DECLARED=yes
+  local rc=0
+  read_accounts after-declare || rc=$?
+  if [ "$rc" != 0 ]; then
+    unmeasured premise "the alias ${ALIAS} this check declared could not be read back (exit ${BOUNDED_STATUS}): the rows below are read against the alias the installation holds, and this check cannot name it. What fugaro printed is in $SCRATCH/after-declare.out and $SCRATCH/after-declare.err"
+    return 1
+  fi
+  CURRENT=$(alias_target "$SCRATCH/after-declare.txt" "$ALIAS")
+  if [ "$CURRENT" != "$subject" ]; then
+    unmeasured premise "'fugaro accounts alias set ${ALIAS} ${subject} --yes' exited 0 and the block reads ${ALIAS} -> ${CURRENT:-nothing}: the command reported a declaration the installation does not hold, and nothing below would be a reading of it. What fugaro printed is in $SCRATCH/declare.out"
+    return 1
+  fi
+  return 0
+}
+
+# choose_key: the choice key that makes the repoint move a stage's account. A key
+# that already names the alias is used as it is; when neither of the two keys a
+# repoint reads names it, this check sets stages.review.claude_account at the
+# local layer — the key the record's own `review` row is graded through — with
+# the file it writes copied aside first, so the write is put back from the
+# backup whatever the exit (restore_all).
+choose_key() {
+  local stage_value default_value rc=0
+  read_setting stages.review.claude_account key-stage || rc=$?
+  if [ "$rc" != 0 ]; then
+    unmeasured premise "fugaro settings get stages.review.claude_account --json did not answer (exit ${BOUNDED_STATUS}): a repoint moves a stage's account only where a choice key names the alias, and this check cannot say whether one does. Its output is in $SCRATCH/key-stage.out and $SCRATCH/key-stage.err"
+    return 1
+  fi
+  stage_value=$(field "$SCRATCH/key-stage.txt" wins)
+  rc=0
+  read_setting default_claude_account key-default || rc=$?
+  if [ "$rc" != 0 ]; then
+    unmeasured premise "fugaro settings get default_claude_account --json did not answer (exit ${BOUNDED_STATUS}): the second of the two keys a repoint reads could not be read, so this check cannot say which key names the alias ${ALIAS}. Its output is in $SCRATCH/key-default.out and $SCRATCH/key-default.err"
+    return 1
+  fi
+  default_value=$(field "$SCRATCH/key-default.txt" wins)
+  if [ "$stage_value" = "$ALIAS" ]; then
+    KEY_NAMED=stages.review.claude_account
+  elif [ "$default_value" = "$ALIAS" ]; then
+    KEY_NAMED=default_claude_account
+  fi
+  if [ -n "$KEY_NAMED" ]; then
     return 0
   fi
-  PREMISE_OK=yes
-  fact premise PASS "${ALIAS} stands for ${CURRENT} and ${named} names it, and this repository may also choose ${TARGET}: the check repoints ${ALIAS} onto ${TARGET} while run 1 is in a stage, and run 1's review stage must still be served by ${CURRENT}"
+  KEY=stages.review.claude_account
+  KEY_WAS=$stage_value
+  say "no choice key names ${ALIAS}: setting ${KEY} at the local layer (fugaro settings set ${KEY} ${ALIAS} --layer local)"
+  run_bounded "$CLI_TIMEOUT" key-dry "$SANDBOX" "$FUGARO_BIN" settings set "$KEY" "$ALIAS" --layer local --dry-run --json
+  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+    unmeasured premise "fugaro settings set ${KEY} ${ALIAS} --layer local --dry-run --json did not answer (exit ${BOUNDED_STATUS}): the key is what tells a repoint which account this stage spends, and without it the two runs below would measure nothing. Its output is in $SCRATCH/key-dry.out and $SCRATCH/key-dry.err"
+    return 1
+  fi
+  if ! read_json keydry "$SCRATCH/key-dry.out" "$SCRATCH/key-dry.txt"; then
+    unmeasured premise "the dry run of fugaro settings set printed a document this check could not read, so it cannot say which file the key would be written to and will not write it: what it printed is in $SCRATCH/key-dry.out"
+    return 1
+  fi
+  KEY_FILE=$(field "$SCRATCH/key-dry.txt" path)
+  if [ -z "$KEY_FILE" ]; then
+    unmeasured premise "the dry run of fugaro settings set named no file to write: this check backs that file up before it writes the key and puts it back afterwards, and it writes no file it cannot put back. What it printed is in $SCRATCH/key-dry.out"
+    return 1
+  fi
+  if [ "$(field "$SCRATCH/key-dry.txt" changed)" = false ]; then
+    # The read above said no key names the alias and the write path says the file
+    # already holds it: the key is set and nothing is written or owed back.
+    KEY_NAMED=$KEY
+    return 0
+  fi
+  if [ ! -f "$KEY_FILE" ]; then
+    unmeasured premise "fugaro settings set names ${KEY_FILE} as the file it writes and there is no such file: this check copies that file aside before it writes and puts it back afterwards, and it writes no file it cannot put back. What it printed is in $SCRATCH/key-dry.out"
+    return 1
+  fi
+  if ! cp -p "$KEY_FILE" "$SCRATCH/own-key.bak"; then
+    unmeasured premise "this check could not copy ${KEY_FILE} to $SCRATCH/own-key.bak: it writes no key it cannot put back, and the file is where the whole block lives. Check that the check can write in $(dirname "$KEY_FILE")"
+    return 1
+  fi
+  run_bounded "$REPOINT_TIMEOUT" key-set "$SANDBOX" "$FUGARO_BIN" settings set "$KEY" "$ALIAS" --layer local
+  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+    unmeasured premise "fugaro settings set ${KEY} ${ALIAS} --layer local did not answer (exit ${BOUNDED_STATUS}): the key is what tells a repoint which account this stage spends, and without it the two runs below would measure nothing. What it printed is in $SCRATCH/key-set.out and $SCRATCH/key-set.err — ${KEY_FILE} is put back from the backup either way"
+    return 1
+  fi
+  # Set before the read-back: the command exited 0, so the file holds the write.
+  KEY_ADDED=yes
+  rc=0
+  read_setting "$KEY" key-back || rc=$?
+  if [ "$rc" != 0 ]; then
+    unmeasured premise "the key ${KEY} could not be read back after it was set (exit ${BOUNDED_STATUS}): this check writes the key and grades the run against it, and it will not grade against a value it cannot read. Its output is in $SCRATCH/key-back.out and $SCRATCH/key-back.err — ${KEY_FILE} is put back from the backup either way"
+    return 1
+  fi
+  if [ "$(field "$SCRATCH/key-back.txt" wins)" != "$ALIAS" ]; then
+    unmeasured premise "fugaro settings set exited 0 and 'fugaro settings get ${KEY} --json' reads '$(field "$SCRATCH/key-back.txt" wins)': the key this check set is not the key the installation holds, so a repoint below would move no stage's account. What fugaro printed is in $SCRATCH/key-set.out — ${KEY_FILE} is put back from the backup either way"
+    return 1
+  fi
+  KEY_NAMED=$KEY
+  return 0
 }
 
 # step_run: run 1, launched before the repoint. `--json` is what names the run
@@ -825,7 +1038,7 @@ step_kept() {
   split=$(field "$SCRATCH/record.txt" accounts_split)
   served=$(stage_account "$SCRATCH/record.txt" review)
   if [ -z "$served" ]; then
-    fact kept-account FAIL "run ${RUN_ID}'s record carries no stage_accounts entry for 'review' (it carries: ${split:-nothing}): the run was launched on a repository whose stages.review.claude_account or default_claude_account names the alias ${ALIAS}, so a mixed run's review stage is served by that account and the record says which — a record without the entry cannot be read as the launch's account surviving the repoint. Its stages are $(stage_names "$SCRATCH/record.txt"), and the record is in $SCRATCH/record.out"
+    fact kept-account FAIL "run ${RUN_ID}'s record carries no stage_accounts entry for 'review' (it carries: ${split:-nothing}): the run was launched on a repository whose ${KEY_NAMED} names the alias ${ALIAS}, so a mixed run's review stage is served by that account and the record says which — a record without the entry cannot be read as the launch's account surviving the repoint. Its stages are $(stage_names "$SCRATCH/record.txt"), and the record is in $SCRATCH/record.out"
     return 0
   fi
   if [ "$served" != "$CURRENT" ]; then
@@ -931,57 +1144,120 @@ step_new_target() {
   fact new-target PASS "run ${RUN2_ID}'s review stage was served by ${TARGET} — the account the alias stood for when it was launched, after the repoint from ${CURRENT} — read from the record's own stage_accounts (${split}). The repoint moved new launches"
 }
 
-# step_restore: the alias moved back, so the sandbox ends the run as it began
-# it. It is a step and not a note: a check that left the owner's installation on
-# a target the check chose is a check that changed something of theirs.
-step_restore() {
-  if [ "$ALIAS_MOVED" != yes ] || [ -z "$CURRENT" ]; then
+# restore_all: everything this check changed, put back — the alias it declared,
+# the alias it moved, and the config file it wrote the choice key into. It is
+# idempotent and it runs from the last step AND from the exit trap: a check that
+# changed the owner's installation and stopped before its own restore step — a
+# guard, a Ctrl-C, a signal — has to put it back whatever the exit was.
+#
+# The order is load-bearing: the config file goes back first, because
+# `accounts alias rm` refuses while a choice key still names the alias. Each part
+# is attempted whatever the one before it did, so a key that cannot be put back
+# does not leave the alias standing as well.
+restore_all() {
+  [ "$RESTORE_DONE" = no ] || return 0
+  RESTORE_DONE=yes
+  local part
+  if [ "$KEY_ADDED" = yes ]; then
+    if ! cp -p "$SCRATCH/own-key.bak" "$KEY_FILE"; then
+      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the backup of ${KEY_FILE} could not be copied back from $SCRATCH/own-key.bak"
+    elif read_setting "$KEY" key-restored; then
+      part=$(field "$SCRATCH/key-restored.txt" wins)
+      if [ "$part" = "$KEY_WAS" ]; then
+        RESTORE_DID="${RESTORE_DID:+$RESTORE_DID; }the choice key ${KEY} is back to '${KEY_WAS:-unset}' in ${KEY_FILE}, copied back from the backup this check took before writing it"
+      else
+        RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }${KEY_FILE} reads '${part:-nothing}' for ${KEY} after it was copied back, and it should read '${KEY_WAS:-unset}'"
+      fi
+    else
+      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }${KEY_FILE} was copied back from the backup and 'fugaro settings get ${KEY} --json' could not read it back (exit ${BOUNDED_STATUS}): read that file yourself, and $SCRATCH/own-key.bak is the copy this check took before it wrote the key"
+    fi
+  fi
+  if [ "$ALIAS_DECLARED" = yes ]; then
+    say "removing the alias this check declared: ${ALIAS}"
+    run_bounded "$REPOINT_TIMEOUT" undeclare "$SANDBOX" "$FUGARO_BIN" accounts alias rm "$ALIAS" --yes
+    local back="" rc=0
+    if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+      rc=1
+    else
+      read_accounts restored || rc=1
+    fi
+    if [ "$rc" = 0 ]; then back=$(alias_target "$SCRATCH/restored.txt" "$ALIAS"); fi
+    if [ "$rc" = 0 ] && [ -z "$back" ]; then
+      RESTORE_DID="${RESTORE_DID:+$RESTORE_DID; }the alias ${ALIAS} this check declared is removed again (fugaro accounts alias rm)"
+    elif [ "$rc" = 0 ]; then
+      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the alias ${ALIAS} this check declared still reads ${back} after 'fugaro accounts alias rm ${ALIAS} --yes': run that one command yourself at your own terminal. What fugaro printed is in $SCRATCH/undeclare.out and $SCRATCH/undeclare.err"
+    else
+      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the alias ${ALIAS} this check declared could not be read back after 'fugaro accounts alias rm ${ALIAS} --yes' (exit ${BOUNDED_STATUS}): read 'fugaro accounts ls' yourself at your own terminal, and run 'fugaro accounts alias rm ${ALIAS} --yes' if it is still declared. What fugaro printed is in $SCRATCH/undeclare.out and $SCRATCH/undeclare.err"
+    fi
+  elif [ "$ALIAS_MOVED" = yes ] && [ -n "$CURRENT" ]; then
+    say "putting the alias back: ${ALIAS} -> ${CURRENT}"
+    run_bounded "$REPOINT_TIMEOUT" restore "$SANDBOX" "$FUGARO_BIN" accounts alias set "$ALIAS" "$CURRENT" --yes
+    local back="" rc=0
+    if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+      rc=1
+    else
+      read_accounts restored || rc=1
+    fi
+    if [ "$rc" = 0 ]; then back=$(alias_target "$SCRATCH/restored.txt" "$ALIAS"); fi
+    if [ "$rc" = 0 ] && [ "$back" = "$CURRENT" ]; then
+      RESTORE_DID="${RESTORE_DID:+$RESTORE_DID; }the alias ${ALIAS} stands for ${CURRENT} again, read back from fugaro accounts ls --json"
+    else
+      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the alias ${ALIAS} reads ${back:-nothing} after the move back was asked for and exited ${BOUNDED_STATUS}: run 'fugaro accounts alias set ${ALIAS} ${CURRENT} --yes' yourself at your own terminal. What fugaro printed is in $SCRATCH/restore.out and $SCRATCH/restore.err"
+    fi
+  fi
+  local runs="The two runs ${RUN_ID:-none} and ${RUN2_ID:-none} are real sandbox runs and each opened a pull request: close those and delete their branches yourself once you have read them."
+  if [ -n "$RESTORE_FAILED" ]; then
+    RESTORE_VERDICT=FAIL
+    RESTORE_NOTE="the installation is not where it was: ${RESTORE_FAILED}. ${runs}"
+  elif [ -n "$RESTORE_DID" ]; then
     RESTORE_VERDICT=PASS
-    RESTORE_NOTE="nothing was moved: this run never repointed ${ALIAS:-the alias} (the rows above say why), so there is nothing to put back and the installation is where it was. The scratch directory held the commands' output"
-    return 0
+    RESTORE_NOTE="put back: ${RESTORE_DID}. ${runs}"
+  else
+    RESTORE_VERDICT=PASS
+    RESTORE_NOTE="nothing was put back, because this run changed nothing of the installation's (the rows above say why). ${runs}"
   fi
-  say "putting the alias back: ${ALIAS} -> ${CURRENT}"
-  run_bounded "$REPOINT_TIMEOUT" restore "$SANDBOX" "$FUGARO_BIN" accounts alias set "$ALIAS" "$CURRENT" --yes
-  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    RESTORE_VERDICT=FAIL
-    RESTORE_NOTE="the alias ${ALIAS} is left standing for ${TARGET}: 'fugaro accounts alias set ${ALIAS} ${CURRENT} --yes' exited ${BOUNDED_STATUS} ($([ "$BOUNDED_TIMED_OUT" = yes ] && echo "ended at ${REPOINT_TIMEOUT}s" || echo "it refused")). Run that one command yourself at your own terminal — it is the whole of it — and read $SCRATCH/restore.out and $SCRATCH/restore.err for what it printed"
-    fact restore FAIL "$RESTORE_NOTE"
-    return 0
-  fi
-  run_bounded "$CLI_TIMEOUT" restored "$SANDBOX" "$FUGARO_BIN" accounts ls --json
-  local back=""
-  if [ "$BOUNDED_STATUS" = 0 ] && read_json accounts "$SCRATCH/restored.out" "$SCRATCH/restored.txt"; then
-    back=$(alias_target "$SCRATCH/restored.txt" "$ALIAS")
-  fi
-  if [ "$back" != "$CURRENT" ]; then
-    RESTORE_VERDICT=FAIL
-    RESTORE_NOTE="the alias ${ALIAS} reads ${back:-nothing} after the move back was asked for and exited 0: run 'fugaro accounts alias set ${ALIAS} ${CURRENT} --yes' yourself at your own terminal. The two runs ${RUN_ID:-none} and ${RUN2_ID:-none} are real sandbox runs and each opened a pull request: close those and delete their branches yourself once you have read them"
-    fact restore FAIL "$RESTORE_NOTE"
-    return 0
-  fi
-  RESTORE_VERDICT=PASS
-  RESTORE_NOTE="the alias ${ALIAS} stands for ${CURRENT} again, read back from fugaro accounts ls --json, so this installation ends the run as it began it. The two runs ${RUN_ID:-none} and ${RUN2_ID:-none} are real sandbox runs and each opened a pull request: close those and delete their branches yourself once you have read them. The scratch directory held the commands' output"
+}
+
+# step_restore: the last step of a run that got this far, so the block says what
+# was put back even when the restore is the trap's doing rather than this step's.
+step_restore() {
+  say "putting back what this check changed"
+  restore_all
+  fact restore "$RESTORE_VERDICT" "$RESTORE_NOTE"
 }
 
 cleanup() {
   FACTS_CAPTURED=$(cat "$FACTS_FILE" 2>/dev/null || true)
+  # The restore runs here as well as in the last step: a run that stopped at a
+  # guard, at the `--yes` gate or on a signal never reached that step, and
+  # everything this check changed has to be put back whatever the exit was.
+  restore_all
+  # A restore that did not put everything back keeps the scratch directory: the
+  # backup of the config file is in it, and that backup is the way back.
+  if [ -n "$RESTORE_FAILED" ] && [ -z "$KEEP_SCRATCH" ]; then
+    KEEP_SCRATCH=1
+    say "the restore did not put everything back, so the scratch directory is kept: $SCRATCH holds the backup of ${KEY_FILE:-the config file} and the commands' output"
+  fi
   remove_scratch
 }
 
 finish() {
   local status=$?
   trap - EXIT
-  # INT, TERM and HUP are NOT reset here: cleanup is about to read facts and
-  # remove a directory, and a second Ctrl-C during it would kill this shell half
-  # done.
+  # INT, TERM and HUP are NOT reset here: cleanup is about to read facts, put
+  # the installation back and remove a directory, and a second Ctrl-C during it
+  # would kill this shell half done.
   CLEANUP_RUNNING=yes
   cleanup
   local facts=$FACTS_CAPTURED
-  if [ -z "$facts" ]; then facts="aborted|FAIL|the run stopped before it recorded anything"; fi
+  # Nothing was recorded at all: the run stopped before its first fact — a
+  # missing tool, a block that could not be read — which is a row that could not
+  # be measured, not a finding.
+  if [ -z "$facts" ]; then facts="aborted|INFO|the run stopped before it recorded anything"; fi
   # The fallback row is only read when step_restore never ran: print_block takes
   # the FIRST line for a key, and a run that reached the step has already
-  # recorded one.
-  facts="${facts}"$'\n'"restore|${RESTORE_VERDICT:-FAIL}|${RESTORE_NOTE:-the restore step did not run, so the alias ${ALIAS:-?} may be left standing for ${TARGET:-?}: put it back with 'fugaro accounts alias set ${ALIAS:-?} <the account it stood for>' at your own terminal}"
+  # recorded one. A restore that ran in the trap has set both members by now.
+  facts="${facts}"$'\n'"restore|${RESTORE_VERDICT:-FAIL}|${RESTORE_NOTE:-the restore step did not run and the restore in the exit trap recorded nothing, so ${ALIAS:-the alias} may be left standing for ${TARGET:-?}: read it with 'fugaro accounts ls' and put it back with 'fugaro accounts alias set ${ALIAS:-?} <the account it stood for>' at your own terminal}"
   if [ -z "$SCRATCH" ]; then
     facts="${facts}"$'\n'"scratch-removed|PASS|nothing was created: the run stopped before it made a scratch directory"
   else
@@ -995,7 +1271,7 @@ finish() {
   done <<<"$facts"
   if [ "$failed" = yes ] && [ "$status" = 0 ]; then status=1; fi
   if [ -n "$UNMEASURED_KEYS" ] && [ "$status" = 0 ]; then
-    say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the FAIL row(s) above, settle it, and run the check again"
+    say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the INFO row(s) above, settle it, and run the check again"
     status=2
   fi
   print_block "$facts" "$status"
@@ -1008,30 +1284,33 @@ plan() {
   say "  [offline] fugaro version and fugaro accounts alias --help — the release ${RELEASE} gate: the build must carry the alias command"
   say "  [network, read] fugaro doctor --json in ${SANDBOX} — the project this checkout belongs to"
   say "  [read] fugaro accounts ls --json — the alias, the account it stands for, and the accounts this repository may choose among"
-  say "  [read] fugaro settings get stages.review.claude_account and fugaro settings get default_claude_account — whether a choice key names the alias"
+  say "  [read] fugaro settings get stages.review.claude_account --json and fugaro settings get default_claude_account --json — whether a choice key names the alias"
+  say "  [network, WRITES] when the block declares no alias: fugaro accounts alias set chk550-<stamp> <the first account of claude_accounts this repository may choose> --yes — the alias this check declares for itself, and the converge behind it. An alias the block already declares is used as it is and never removed"
+  say "  [local, WRITES] when no choice key names the alias: fugaro settings set stages.review.claude_account <the alias> --layer local — the key that makes a repoint move the review stage's account, written over a backup of the file it lands in"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX} --json \"${TASK}\" — run 1, launched BEFORE the repoint"
   say "  [read] fugaro runs ls --repo <the repository> --json --limit 1 until run 1 is in a stage"
-  say "  [network, BILLABLE, WRITES] fugaro accounts alias set ${ALIAS:-<the first alias the block declares>} ${TARGET:-<another admitted account>} --yes — the repoint, under run 1, and the converge behind it (the policy node and the job set)"
+  say "  [network, BILLABLE, WRITES] fugaro accounts alias set ${ALIAS:-<the alias to move>} ${TARGET:-<another admitted account>} --yes — the repoint, under run 1, and the converge behind it (the policy node and the job set)"
   say "  [read] gcloud storage cat gs://fugaro-runs-<the project>/runs/<the repository's slug>/<run 1>/result.json — its stage_accounts must name the launch's account for review"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX} --json \"${TASK}\" — run 2, launched AFTER the repoint, followed to its own record, whose review stage must name the new target"
-  say "  [network, WRITES] fugaro accounts alias set ${ALIAS:-<the alias>} <the account it stood for> --yes — the move back, so the sandbox ends the run as it began it"
-  say "  [nothing else] no config key is written by this check, and the scratch directory is removed at the end"
-  fact bound PASS "planned: TWO sandbox runs and what their tasks cost, plus the two converges. --dry-run runs nothing, and a real run requires --yes"
+  say "  [network, local, WRITES] everything this check changed, put back: the alias moved (or removed, when this check declared it), the choice key, and the config file from the backup taken before it was written"
+  say "  [nothing else] no other config key is written by this check, and the scratch directory is removed at the end (kept, with the backup in it, when the restore did not put everything back)"
+  fact bound PASS "planned: TWO sandbox runs and what their tasks cost, plus the converges the repoint and the restore apply — and, when the block declares no alias, the one that declares it and the one that removes it again. --dry-run runs nothing, and a real run requires --yes"
   for key in release sandbox premise run-launched repointed terminal result-json \
     kept-account relaunched relaunch-record new-target; do
     fact "$key" INFO "planned: a real run measures this row; --dry-run did not"
   done
-  fact dry-run PASS "the plan was printed and nothing was run: no doctor, no accounts read, no run, no repoint and no move back"
-  # A dry run moved nothing, so the fallback row finish appends reads PASS rather
-  # than the FAIL a run that stopped before its restore deserves.
+  fact dry-run PASS "the plan was printed and nothing was run: no doctor, no accounts read, no alias declared, no key written, no run, no repoint and nothing put back"
+  # A dry run changed nothing, so the fallback row finish appends reads PASS
+  # rather than the FAIL a run that stopped before its restore deserves.
   RESTORE_VERDICT=PASS
-  RESTORE_NOTE="nothing was moved: --dry-run read the release and the bound and stopped there, so the alias is wherever it was and no run was launched"
+  RESTORE_NOTE="nothing was put back, because --dry-run read the release and the bound and stopped there: the alias is wherever it was, no key was written and no run was launched"
 }
 
 # The block's shape does not depend on how far the run got: the keys below are
 # printed in this order whatever happened, one that was never reached reads
-# `FAIL — not reached`, and any other recorded key follows in the order the run
-# recorded it. That is what makes the block safe to diff between two runs.
+# `INFO — not reached` (it was not measured, and it is not a finding either),
+# and any other recorded key follows in the order the run recorded it. That is
+# what makes the block safe to diff between two runs.
 BLOCK_KEYS=(fugaro-version release xtrace agent-session belong bound sandbox
   premise run-launched repointed terminal result-json kept-account relaunched
   relaunch-record new-target restore scratch-removed)
@@ -1048,7 +1327,7 @@ print_block() { # print_block FACTS STATUS — always on the owner's own stdout
         "$(printf '%s' "$line" | cut -d'|' -f2)" \
         "$(printf '%s' "$line" | cut -d'|' -f3-)" >&3
     else
-      printf 'FACT %s: FAIL — not reached (the run stopped before this step)\n' "$key" >&3
+      printf 'FACT %s: INFO — not reached (the run stopped before this step)\n' "$key" >&3
     fi
     printed="$printed$key"$'\n'
   done
@@ -1183,7 +1462,7 @@ main() {
     return 0
   fi
   if [ -z "$YES" ]; then
-    die "Check 550 launches TWO sandbox runs and spends what their tasks cost, and it repoints an alias of this installation, so it asks for --yes. Nothing has been launched and nothing has been moved. Type: bash scripts/live-checks/check550.sh --sandbox ${SANDBOX} --yes (or read the plan first with --dry-run)"
+    die "Check 550 launches TWO sandbox runs and spends what their tasks cost, and it repoints an alias of this installation — declaring one when the block declares none, and setting the choice key it needs — so it asks for --yes. Nothing has been launched, nothing has been moved, no alias was declared and no key was written. Type: bash scripts/live-checks/check550.sh --sandbox ${SANDBOX} --yes (or read the plan first with --dry-run)"
   fi
   step_sandbox
   step_premise

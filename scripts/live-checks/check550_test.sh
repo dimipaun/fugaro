@@ -6,18 +6,29 @@
 #
 # The fakes are a small model of one installation: the fake `fugaro` answers the
 # calls the check makes (version, `accounts alias --help`, `accounts ls --json`,
-# the two `settings get` reads, `doctor --json`, the two launches, the runs list
-# and `accounts alias set`), the fake `gcloud` serves the two runs' records, and
-# the alias the installation holds is a file the fake reads and writes, so the
-# repoint and the move back are readings of state rather than of a script's own
-# echo. The cases that matter are the ones where that model is bent: a build
-# older than the release, a block with no alias, an alias whose target is not
-# admitted, no second account to repoint onto, a choice key that names the
-# account rather than the alias, a run that ended before the repoint landed, a
-# repoint that refuses, a repoint that exits 0 and writes nothing, a record whose
-# review stage was served by the NEW account (the claim failing), a record whose
-# review stage was served by the OLD account after the repoint (the repoint not
-# reaching new launches), and a move back that does not land.
+# `accounts alias set`, `accounts alias rm`, the two `settings get --json` reads,
+# `settings set --layer local` with and without `--dry-run --json`, `doctor
+# --json`, the two launches and the runs list), the fake `gcloud` serves the two
+# runs' records, and the state the installation holds is three files the fakes
+# read and write: the alias block, the local project file the choice keys live
+# in, and the counter of launches. So a repoint, a declare, a removal, a key
+# write and every restore are readings of state rather than of a script's own
+# echo — and `accounts alias rm` refuses while the project file still names the
+# alias, which is what pins the check's restore ORDER: the file has to go back
+# before the alias can be removed.
+#
+# The cases that matter are the ones where that model is bent: a build older than
+# the release, a block that declares no alias (the check declares one and removes
+# it again), a block that declares one (used as it is, never removed), an alias
+# whose target is not admitted, no second account to repoint onto, a choice key
+# that names the account rather than the alias (the check sets it and puts it
+# back), a run that ended before the repoint landed, a repoint that refuses, a
+# repoint that exits 0 and writes nothing, a record whose review stage was served
+# by the NEW account (the claim failing), a record whose review stage was served
+# by the OLD account after the repoint (the repoint not reaching new launches), a
+# move back that does not land, an abort between the write and the last step (the
+# trap puts the alias and the key back), and an abort whose restore cannot remove
+# the alias it declared.
 #
 # Every command is bounded (see `bounded` below): a check that hangs fails here
 # with the case's own name rather than hanging the suite that runs this file.
@@ -155,13 +166,56 @@ write_fake_fugaro() { # write_fake_fugaro DIR [DEST]: DEST is where the fake is
 # A stand-in for `fugaro`, for scripts/live-checks/check550.sh's test only. The
 # `--json` reads come from files the case wrote, `accounts alias --help` prints
 # the usage line the real command prints (the check's offline feature probe),
-# `accounts alias set` moves the alias in the case's own state directory, and
-# every call is logged with the directory it was made in.
+# `accounts alias set` and `accounts alias rm` move, declare and drop aliases in
+# the case's own state directory, `settings set --layer local` writes the project
+# file the choice keys live in (`--dry-run --json` says what it would write and
+# writes nothing), and every call is logged with the directory it was made in.
 set -euo pipefail
 printf 'fugaro %s (in %s)\n' "$*" "$PWD" >>"$FAKE_LOG_DIR/fugaro.calls"
 mode=${FAKE_MODE:-default}
-[ -f "$FAKE_STATE/alias" ] || printf '%s' "${FAKE_ALIAS_START:-team-a}" >"$FAKE_STATE/alias"
+aliases_file=$FAKE_STATE/aliases
+settings_file=$FAKE_STATE/settings
+[ -f "$aliases_file" ] || : >"$aliases_file"
+[ -f "$settings_file" ] || : >"$settings_file"
 [ -f "$FAKE_STATE/launches" ] || printf '0' >"$FAKE_STATE/launches"
+
+# setting_value KEY: what the project file holds for one key, "" when it names
+# none. `accounts alias rm` reads it too: an alias a key still names is refused,
+# as the real command refuses it, which is what pins the check's restore order.
+setting_value() {
+  awk -F= -v k="$1" '$1 == k { print substr($0, length(k) + 2); exit }' "$settings_file"
+}
+
+named_by() { # named_by NAME: the key whose value is NAME, "" when none is
+  awk -F= -v v="$1" '$2 == v { print $1; exit }' "$settings_file"
+}
+
+set_setting() { # set_setting KEY VALUE
+  { grep -v "^$1=" "$settings_file" 2>/dev/null || true; printf '%s=%s\n' "$1" "$2"; } >"$FAKE_STATE/settings.new"
+  mv "$FAKE_STATE/settings.new" "$settings_file"
+}
+
+# aliases_json: the block as `accounts ls --json` prints it, out of the case's
+# own state — so what the check reads back after a declare or a repoint is what
+# the command really wrote.
+aliases_json() {
+  local out="" sep="" name target
+  while IFS='=' read -r name target; do
+    [ -n "$name" ] || continue
+    out="$out$sep\"$name\":\"$target\""
+    sep=","
+  done <"$aliases_file"
+  printf '{%s}' "$out"
+}
+
+declares() { # declares NAME: 0 when the block already names it
+  grep -q "^$1=" "$aliases_file" 2>/dev/null
+}
+
+set_alias() { # set_alias NAME ACCOUNT
+  { grep -v "^$1=" "$aliases_file" 2>/dev/null || true; printf '%s=%s\n' "$1" "$2"; } >"$FAKE_STATE/aliases.new"
+  mv "$FAKE_STATE/aliases.new" "$aliases_file"
+}
 
 case "${1:-}" in
 version)
@@ -182,29 +236,64 @@ accounts)
       esac
       ;;
     set)
+      name=${4:-}
+      account=${5:-}
+      # A name the block already declares is a MOVE; a name it does not is the
+      # DECLARE the check makes for itself when the block declares nothing. The
+      # modes below bend the move — the step this check is about — and leave the
+      # declare alone, so a case can bend one without bending the other.
+      if declares "$name"; then
+        case "$mode" in
+        repoint-fails)
+          printf 'fugaro: the alias was refused\n' >&2
+          exit 1
+          ;;
+        repoint-hangs)
+          # Only the repoint hangs, and only once: the move back at the end of
+          # the check is a second call to the same command, and a fake that hung
+          # on both would decide the restore row as well.
+          if [ ! -f "$FAKE_STATE/hung" ]; then
+            : >"$FAKE_STATE/hung"
+            sleep 300
+          fi
+          set_alias "$name" "$account"
+          ;;
+        repoint-lies)
+          : # exits 0 and writes nothing: the command reported a move it did not make
+          ;;
+        *)
+          set_alias "$name" "$account"
+          ;;
+        esac
+      else
+        case "$mode" in
+        declare-fails)
+          printf 'fugaro: the alias was refused\n' >&2
+          exit 1
+          ;;
+        *)
+          set_alias "$name" "$account"
+          ;;
+        esac
+      fi
+      printf 'aliases: %s -> %s\n' "$name" "$account"
+      ;;
+    rm)
+      name=${4:-}
+      key=$(named_by "$name")
+      if [ -n "$key" ]; then
+        printf 'fugaro: claude_account_aliases.%s is named by %s; point %s at the account it should choose instead, and remove the alias once nothing names it; nothing was written\n' "$name" "$key" "$key" >&2
+        exit 1
+      fi
       case "$mode" in
-      repoint-fails)
-        printf 'fugaro: the alias was refused\n' >&2
+      remove-fails)
+        printf 'fugaro: the removal was refused\n' >&2
         exit 1
         ;;
-      repoint-hangs)
-        # Only the repoint hangs: the move back at the end of the check is a
-        # second call to the same command, and a fake that hung on both would
-        # decide the restore row as well.
-        if [ ! -f "$FAKE_STATE/hung" ]; then
-          : >"$FAKE_STATE/hung"
-          sleep 300
-        fi
-        printf '%s' "${5:-}" >"$FAKE_STATE/alias"
-        ;;
-      repoint-lies)
-        : # exits 0 and writes nothing: the command reported a move it did not make
-        ;;
-      *)
-        printf '%s' "${5:-}" >"$FAKE_STATE/alias"
-        ;;
       esac
-      printf 'aliases: %s -> %s\n' "${4:-}" "${5:-}"
+      grep -v "^$name=" "$aliases_file" >"$FAKE_STATE/aliases.new" 2>/dev/null || true
+      mv "$FAKE_STATE/aliases.new" "$aliases_file"
+      printf 'aliases: %s removed\n' "$name"
       ;;
     *)
       printf 'fugaro: unexpected alias subcommand %s\n' "${3:-}" >&2
@@ -218,7 +307,7 @@ accounts)
       printf 'accounts: this is not a document\n'
       ;;
     *)
-      sed -e "s/@ALIAS@/$(cat "$FAKE_STATE/alias")/" \
+      sed -e "s/@ALIASES@/$(aliases_json)/" \
         -e "s/@COMPLETE@/$([ "$mode" = accounts-incomplete ] && printf false || printf true)/" \
         "$FAKE_JSON_DIR/accounts.json"
       ;;
@@ -231,11 +320,55 @@ accounts)
   esac
   ;;
 settings)
-  case "${2:-}${3:-}" in
-  getstages.review.claude_account) cat "$FAKE_JSON_DIR/settings-stages.txt" ;;
-  getdefault_claude_account) cat "$FAKE_JSON_DIR/settings-default.txt" ;;
+  case "${2:-}" in
+  get)
+    key=${3:-}
+    value=$(setting_value "$key")
+    [ -n "$value" ] || value="none: the run's own chain decides"
+    case "$mode" in
+    settings-unreadable)
+      printf 'settings: this is not a document\n'
+      ;;
+    *)
+      printf '{"version":1,"settings":[{"key":"%s","scope":"project","value":"%s","wins":"%s","default":{"value":""},"state":"set","levels":[{"layer":"local","value":"%s"}]}]}\n' \
+        "$key" "$value" "$value" "$value"
+      ;;
+    esac
+    ;;
+  set)
+    key=${3:-}
+    value=${4:-}
+    old=$(setting_value "$key")
+    changed=true
+    if [ "$old" = "$value" ]; then changed=false; fi
+    # `--dry-run --json` is the read the check takes before it writes: the file it
+    # would land in, and whether the write would change anything. It writes
+    # nothing — the check copies that file aside first, and a dry run that wrote
+    # would make the copy the wrong file's.
+    if [ "${5:-}" = "--layer" ] && [ "${6:-}" = "local" ] && [ "${7:-}" = "--dry-run" ]; then
+      case "$mode" in
+      key-dry-unreadable)
+        printf 'settings set: this is not a document\n'
+        ;;
+      *)
+        printf '{"version":1,"key":"%s","layer":"local","path":"%s","changed":%s,"old":"%s","new":"%s"}\n' \
+          "$key" "$settings_file" "$changed" "$old" "$value"
+        ;;
+      esac
+    else
+      case "$mode" in
+      key-write-fails)
+        printf 'fugaro: the write was refused\n' >&2
+        exit 1
+        ;;
+      esac
+      set_setting "$key" "$value"
+      printf '%s\n--- %s\n+++ %s\nwrote %s (backup at %s.bak-1)\n' \
+        "$settings_file" "$settings_file" "$settings_file" "$settings_file" "$settings_file"
+    fi
+    ;;
   *)
-    printf 'fugaro: unexpected settings read %s %s\n' "${2:-}" "${3:-}" >&2
+    printf 'fugaro: unexpected settings subcommand %s\n' "${2:-}" >&2
     exit 1
     ;;
   esac
@@ -310,8 +443,8 @@ write_docs() { # dir
   local dir=$1 json=$1/json
   mkdir -p "$json"
   write_doctor "$dir"
-  write_accounts "$dir" "$alias_name" "$team_a"
-  write_settings "$dir" "$alias_name"
+  write_accounts "$dir"
+  write_settings "$dir"
   cat >"$json/record-1.json" <<JSON
 {"version":1,"run_id":"$run_id","repo":"acme/sandbox","workflow":"agent","status":"succeeded","outcome":"ready","oauth_account":"$team_a","stages":[{"name":"implement","model":"claude-opus-4-1"},{"name":"review","model":"claude-opus-4-1"}],"stage_accounts":{"implement":"$team_a","review":"$team_a"},"cost":{"model_usd":0.52}}
 JSON
@@ -329,26 +462,43 @@ write_doctor() { # write_doctor DIR
 JSON
 }
 
-# write_accounts DIR ALIAS TARGET: the block, as `accounts ls --json` prints it.
-# The alias's target is the `@ALIAS@` the fake substitutes the installation's
-# own state into, so a repoint really changes what the check reads back.
-write_accounts() { # write_accounts DIR ALIAS TARGET
+# write_accounts DIR [ACCOUNTS]: the block, as `accounts ls --json` prints it.
+# The aliases are the `@ALIASES@` the fake substitutes the installation's own
+# state into, so a declare, a repoint and a removal really change what the check
+# reads back; ACCOUNTS overrides the accounts the repository may choose among.
+write_accounts() { # write_accounts DIR [ACCOUNTS]
+  local accounts=${2:-}
+  # Built rather than written into the heredoc: a `[...]` default inside
+  # `${2:-...}` loses its quotes, and the document is JSON.
+  if [ -z "$accounts" ]; then
+    accounts=$(printf '["default","%s","%s"]' "$team_a" "$team_b")
+  fi
   cat >"$1/json/accounts.json" <<JSON
-{"version":1,"repo":"acme/sandbox","accounts":["default","$team_a","$team_b"],"complete":@COMPLETE@,"aliases":{"$2":"@ALIAS@"}}
+{"version":1,"repo":"acme/sandbox","accounts":${accounts},"complete":@COMPLETE@,"aliases":@ALIASES@}
 JSON
 }
 
-# write_settings DIR ALIAS: what the two `settings get` reads print. The real
-# command prints the key, the value and the layer; only the value matters here.
-write_settings() { # write_settings DIR ALIAS
-  cat >"$1/json/settings-stages.txt" <<TXT
-stages.review.claude_account = $2
-layer: local
-TXT
-  cat >"$1/json/settings-default.txt" <<TXT
-default_claude_account = default
-layer: local
-TXT
+# seed_alias DIR NAME TARGET / unseed_aliases DIR: the block's own state, which
+# the fake reads and writes. A case whose installation declares no alias at all
+# is `unseed_aliases`; everything else starts on the one alias the check moves.
+seed_alias() { # seed_alias DIR NAME TARGET
+  printf '%s=%s\n' "$2" "$3" >"$1/state/aliases"
+}
+
+unseed_aliases() { # unseed_aliases DIR
+  : >"$1/state/aliases"
+}
+
+# write_settings DIR [STAGE] [DEFAULT]: the local project file the choice keys
+# live in, as `settings get` reads it and as `settings set`, and the check's own
+# backup of it, writes it. The value `none` leaves a key out, which is a key this
+# installation does not set; by default the stage key names the aliases' account
+# and the global key names none, which is the case this check is about.
+write_settings() { # write_settings DIR [STAGE] [DEFAULT]
+  local stage=${2:-$alias_name} def=${3:-none} out=""
+  if [ "$stage" != none ]; then out="stages.review.claude_account=$stage"$'\n'; fi
+  if [ "$def" != none ]; then out="$out""default_claude_account=$def"$'\n'; fi
+  printf '%s' "$out" >"$1/state/settings"
 }
 
 # A repository checkout: the check refuses a path that is not one, and every
@@ -369,10 +519,12 @@ prepare() { # dir
 }
 
 # reset_state DIR: the installation back to the state the check starts on — the
-# alias on its first account, no launch made and no poll counted — so a case
-# that runs the check twice reads the same fixture both times.
+# one alias on its first account, the choice key naming it, no launch made and no
+# poll counted — so a case that runs the check twice reads the same fixture both
+# times.
 reset_state() { # reset_state DIR
-  printf '%s' "$team_a" >"$1/state/alias"
+  seed_alias "$1" "$alias_name" "$team_a"
+  write_settings "$1"
   printf '0' >"$1/state/launches"
   rm -f "$1/state/polls."* "$1/state/moved" "$1/state/hung"
 }
@@ -453,6 +605,31 @@ assert_no_repoint() { # dir what
   expect_absent "$(cat "$1/logs/fugaro.calls")" "accounts alias set" "$2: the alias is not moved"
 }
 
+# assert_alias DIR NAME TARGET WHAT: the alias the fakes' own state holds, which
+# is what a declare and a restore are read against.
+assert_alias() { # assert_alias DIR NAME TARGET WHAT
+  [ "$(grep "^$2=" "$1/state/aliases" 2>/dev/null)" = "$2=$3" ] ||
+    fail "$4: the block reads $(grep "^$2=" "$1/state/aliases" 2>/dev/null || printf 'no alias %s' "$2")"
+}
+
+assert_no_alias() { # assert_no_alias DIR NAME WHAT
+  if grep -q "^$2=" "$1/state/aliases" 2>/dev/null; then
+    fail "$3: the block still declares $2"
+  fi
+}
+
+# assert_setting DIR KEY VALUE WHAT: VALUE of `-` is a key the file does not hold.
+assert_setting() { # assert_setting DIR KEY VALUE WHAT
+  if [ "$3" = - ]; then
+    if grep -q "^$2=" "$1/state/settings" 2>/dev/null; then
+      fail "$4: the file reads $(cat "$1/state/settings")"
+    fi
+    return 0
+  fi
+  [ "$(grep "^$2=" "$1/state/settings" 2>/dev/null)" = "$2=$3" ] ||
+    fail "$4: the file reads $(cat "$1/state/settings" 2>/dev/null || printf 'nothing')"
+}
+
 # --------------------------------------------------------------- the test cases
 test_help() {
   local dir=$work/help
@@ -518,6 +695,7 @@ test_happy_path() {
   expect_contains "$out" "FACT new-target: PASS" "happy path: the repoint moved new launches"
   expect_contains "$out" "review stage was served by ${team_b}" "happy path: the new target"
   expect_contains "$out" "FACT restore: PASS" "happy path: the move back"
+  expect_contains "$out" "the alias ${alias_name} stands for ${team_a} again, read back from fugaro accounts ls --json" "happy path: what the restore put back"
   expect_contains "$out" "CHECK 550 RESULT END (exit 0)" "happy path: the end line"
   # Every command ran in the checkout it belongs to, the alias was moved twice
   # (onto the new account and back), and the records were read at the run's own
@@ -530,10 +708,12 @@ test_happy_path() {
   expect_contains "$calls" "runs ls --repo acme/sandbox --json --limit 1" "happy path: the runs are followed by their own slug"
   expect_contains "$calls" "accounts alias set $alias_name $team_b --yes (in $dir/sandbox)" "happy path: the repoint is one command, through the checkout"
   expect_contains "$calls" "accounts alias set $alias_name $team_a --yes (in $dir/sandbox)" "happy path: the move back is the same command"
+  # A key that already names the alias is used as it is: the check writes none.
+  expect_absent "$calls" "settings set" "happy path: a key that names the alias is not written"
   expect_contains "$(cat "$dir/logs/gcloud.calls")" "gs://fugaro-runs-${project}/runs/${slug}/${run_id}/result.json" "happy path: the first record is read at its own key"
   expect_contains "$(cat "$dir/logs/gcloud.calls")" "gs://fugaro-runs-${project}/runs/${slug}/${run2_id}/result.json" "happy path: the second record is read at its own key"
   expect_absent "$(cat "$dir/logs/gcloud.calls")" "runs/acme/sandbox/" "happy path: the key is the one-segment slug, not the owner/name the launch names"
-  [ "$(cat "$dir/state/alias")" = "$team_a" ] || fail "happy path: the alias was not put back (it reads $(cat "$dir/state/alias"))"
+  assert_alias "$dir" "$alias_name" "$team_a" "happy path: the alias was not put back"
   assert_scratch_removed "$dir" "happy path"
 }
 
@@ -592,7 +772,7 @@ test_yes_is_required() {
   run_check "$dir" CHECK550_YES=
   expect_status "$status" 2 "no --yes"
   expect_contains "$err" "asks for --yes" "no --yes: the refusal"
-  expect_contains "$err" "Nothing has been launched and nothing has been moved" "no --yes: what it did not do"
+  expect_contains "$err" "no alias was declared and no key was written" "no --yes: what it did not do"
   assert_no_run "$dir" "no --yes"
   assert_no_repoint "$dir" "no --yes"
   assert_scratch_removed "$dir" "no --yes"
@@ -629,16 +809,47 @@ test_a_dev_build_is_decided_by_the_feature_probe() {
   expect_contains "$out" "FACT release: PASS" "a dev build: the gate passes on the probe"
 }
 
-test_a_block_with_no_alias_is_a_finding() {
+test_a_block_with_no_alias_declares_one_and_removes_it() {
   local dir=$work/noalias
   prepare "$dir"
-  printf '{"version":1,"repo":"acme/sandbox","accounts":["default","%s","%s"],"complete":true,"aliases":{}}\n' "$team_a" "$team_b" >"$dir/json/accounts.json"
+  # A block that declares no alias at all and no choice key: the state the owner
+  # hit on 2026-11-29, which the check has to make for itself rather than refuse.
+  unseed_aliases "$dir"
+  write_settings "$dir" none none
   run_check "$dir"
-  expect_status "$status" 1 "a block with no alias"
-  expect_contains "$out" "FACT premise: FAIL" "a block with no alias: the premise"
-  expect_contains "$out" "declares no alias at all" "a block with no alias: why"
-  assert_no_run "$dir" "a block with no alias"
-  assert_no_repoint "$dir" "a block with no alias"
+  expect_status "$status" 0 "a block with no alias"
+  expect_contains "$out" "FACT premise: PASS" "a block with no alias: the premise"
+  expect_contains "$out" "the block declared no alias, so this check declared chk550-" "a block with no alias: the check declares one"
+  expect_contains "$out" "standing for ${team_a}" "a block with no alias: the account it stands for"
+  expect_contains "$out" "set stages.review.claude_account at it" "a block with no alias: the key the repoint needs"
+  # Both halves of the claim are read off the runs it made with its own alias.
+  expect_contains "$out" "FACT kept-account: PASS" "a block with no alias: the launch's account held"
+  expect_contains "$out" "FACT new-target: PASS" "a block with no alias: the repoint moved new launches"
+  expect_contains "$out" "CHECK 550 RESULT END (exit 0)" "a block with no alias: the end line"
+  local calls
+  calls=$(cat "$dir/logs/fugaro.calls")
+  expect_contains "$calls" "accounts alias set chk550-" "a block with no alias: the check declares the alias itself"
+  expect_contains "$calls" "settings set stages.review.claude_account chk550-" "a block with no alias: the key it makes for itself"
+  expect_contains "$calls" "accounts alias rm chk550-" "a block with no alias: the alias it declared is removed again"
+  expect_contains "$out" "put back: the choice key stages.review.claude_account is back to" "a block with no alias: the key is put back"
+  expect_contains "$out" "the alias chk550-" "a block with no alias: the removal is named"
+  expect_contains "$out" "this check declared is removed again" "a block with no alias: what the restore did"
+  [ -z "$(grep '^chk550-' "$dir/state/aliases" 2>/dev/null)" ] || fail "a block with no alias: the alias it declared is still there"
+  assert_setting "$dir" stages.review.claude_account - "a block with no alias: the key it set is still there"
+  assert_scratch_removed "$dir" "a block with no alias"
+}
+
+test_a_block_with_no_alias_whose_declare_is_refused_is_not_measured() {
+  local dir=$work/declarefails
+  prepare "$dir"
+  unseed_aliases "$dir"
+  write_settings "$dir" none none
+  run_check "$dir" FAKE_MODE=declare-fails
+  expect_status "$status" 2 "a declare that is refused"
+  expect_contains "$out" "FACT premise: INFO" "a declare that is refused: the row"
+  expect_contains "$out" "did not answer (exit 1)" "a declare that is refused: why"
+  assert_no_run "$dir" "a declare that is refused"
+  assert_setting "$dir" stages.review.claude_account - "a declare that is refused: no key was written"
 }
 
 test_an_alias_the_block_does_not_declare_is_a_finding() {
@@ -654,7 +865,8 @@ test_an_alias_the_block_does_not_declare_is_a_finding() {
 test_an_alias_whose_target_is_not_admitted_is_a_finding() {
   local dir=$work/notadmitted
   prepare "$dir"
-  printf '{"version":1,"repo":"acme/sandbox","accounts":["default","%s"],"complete":true,"aliases":{"%s":"team-z"}}\n' "$team_a" "$alias_name" >"$dir/json/accounts.json"
+  seed_alias "$dir" "$alias_name" team-z
+  write_accounts "$dir" "[\"default\",\"$team_a\"]"
   run_check "$dir"
   expect_status "$status" 1 "an alias whose target is not admitted"
   expect_contains "$out" "FACT premise: FAIL" "an alias whose target is not admitted: the premise"
@@ -668,7 +880,8 @@ test_no_second_account_to_repoint_onto_is_a_finding() {
   # `default` is always a candidate, so the only way this repository has no
   # second account to repoint onto is for the alias to stand for `default`
   # already and for no named account to be admitted beside it.
-  printf '{"version":1,"repo":"acme/sandbox","accounts":["default"],"complete":true,"aliases":{"%s":"default"}}\n' "$alias_name" >"$dir/json/accounts.json"
+  seed_alias "$dir" "$alias_name" default
+  write_accounts "$dir" '["default"]'
   run_check "$dir"
   expect_status "$status" 1 "no second account"
   expect_contains "$out" "FACT premise: FAIL" "no second account: the premise"
@@ -701,7 +914,7 @@ test_a_block_that_could_not_be_read_completely_is_not_measured() {
   prepare "$dir"
   run_check "$dir" FAKE_MODE=accounts-incomplete
   expect_status "$status" 2 "a block that is not complete"
-  expect_contains "$out" "FACT premise: FAIL" "a block that is not complete: the row"
+  expect_contains "$out" "FACT premise: INFO" "a block that is not complete: the row"
   expect_contains "$out" "complete=false" "a block that is not complete: why"
   assert_no_run "$dir" "a block that is not complete"
 }
@@ -711,20 +924,31 @@ test_a_block_that_is_not_a_document_is_not_measured() {
   prepare "$dir"
   run_check "$dir" FAKE_MODE=accounts-unreadable
   expect_status "$status" 2 "a block that is not a document"
-  expect_contains "$out" "FACT premise: FAIL" "a block that is not a document: the row"
+  expect_contains "$out" "FACT premise: INFO" "a block that is not a document: the row"
   expect_contains "$out" "could not read" "a block that is not a document: why"
   assert_no_run "$dir" "a block that is not a document"
 }
 
-test_a_choice_key_that_names_the_account_is_a_finding() {
+test_a_choice_key_that_names_the_account_is_set_and_put_back() {
   local dir=$work/nokey
   prepare "$dir"
+  # The alias is `fast` and the key names the account: a repoint would move no
+  # stage's account, so the check sets the key itself — over a backup of the file
+  # — and puts it back from that backup at the end.
   write_settings "$dir" "$team_a"
   run_check "$dir"
-  expect_status "$status" 1 "a choice key that names the account"
-  expect_contains "$out" "FACT premise: FAIL" "a choice key that names the account: the premise"
-  expect_contains "$out" "no choice key names the alias" "a choice key that names the account: why"
-  assert_no_run "$dir" "a choice key that names the account"
+  expect_status "$status" 0 "a choice key that names the account"
+  expect_contains "$out" "FACT premise: PASS" "a choice key that names the account: the premise"
+  expect_contains "$out" "no choice key named it, so this check set stages.review.claude_account at it" "a choice key that names the account: the key the check set"
+  expect_contains "$out" "FACT kept-account: PASS" "a choice key that names the account: the launch's account held"
+  expect_contains "$out" "FACT new-target: PASS" "a choice key that names the account: the repoint moved new launches"
+  local calls
+  calls=$(cat "$dir/logs/fugaro.calls")
+  expect_contains "$calls" "settings set stages.review.claude_account ${alias_name} --layer local (in $dir/sandbox)" "a choice key that names the account: the write"
+  expect_contains "$out" "put back: the choice key stages.review.claude_account is back to '${team_a}' in $dir/state/settings" "a choice key that names the account: what the restore put back"
+  assert_setting "$dir" stages.review.claude_account "$team_a" "a choice key that names the account: the key was not put back"
+  assert_alias "$dir" "$alias_name" "$team_a" "a choice key that names the account: the alias was not put back"
+  assert_scratch_removed "$dir" "a choice key that names the account"
 }
 
 test_a_repository_the_check_was_not_asked_about_is_a_finding() {
@@ -762,14 +986,15 @@ test_a_run_that_never_reaches_a_stage_is_not_measured() {
   prepare "$dir"
   run_check "$dir" FAKE_MODE=run-never-stages
   expect_status "$status" 2 "a run that never reaches a stage"
-  expect_contains "$out" "FACT repointed: FAIL" "a run that never reaches a stage: the row"
+  expect_contains "$out" "FACT repointed: INFO" "a run that never reaches a stage: the row"
   expect_contains "$out" "was still in no stage after" "a run that never reaches a stage: why"
   # And no second run: a launch after a repoint that never landed would resolve
   # the same account as the first, and would spend the sandbox's money saying so.
-  expect_contains "$out" "FACT relaunched: FAIL — nothing was launched" "a run that never reaches a stage: no second launch"
+  expect_contains "$out" "FACT relaunched: INFO — nothing was launched" "a run that never reaches a stage: no second launch"
   expect_contains "$(cat "$dir/logs/fugaro.calls")" "run --repo" "a run that never reaches a stage: the first run was launched"
   [ "$(grep -c 'run --repo' "$dir/logs/fugaro.calls")" = "1" ] || fail "a run that never reaches a stage: a second run was launched"
   assert_no_repoint "$dir" "a run that never reaches a stage"
+  assert_alias "$dir" "$alias_name" "$team_a" "a run that never reaches a stage: the alias was not put back"
 }
 
 test_a_run_that_ended_before_the_repoint_is_a_finding() {
@@ -805,7 +1030,7 @@ test_a_repoint_that_never_answers_is_not_measured() {
   prepare "$dir"
   run_check "$dir" FAKE_MODE=repoint-hangs CHECK550_REPOINT_TIMEOUT_SECONDS=2
   expect_status "$status" 2 "a repoint that hangs"
-  expect_contains "$out" "FACT repointed: FAIL" "a repoint that hangs: the row"
+  expect_contains "$out" "FACT repointed: INFO" "a repoint that hangs: the row"
   expect_contains "$out" "did not finish inside 2s" "a repoint that hangs: why"
 }
 
@@ -815,12 +1040,12 @@ test_a_run_that_never_ends_is_not_measured() {
   run_check "$dir" FAKE_MODE=run-never-ends
   expect_status "$status" 2 "a run that never ends"
   expect_contains "$out" "FACT repointed: PASS" "a run that never ends: the repoint still landed"
-  expect_contains "$out" "FACT terminal: FAIL" "a run that never ends: the row"
+  expect_contains "$out" "FACT terminal: INFO" "a run that never ends: the row"
   expect_contains "$out" "had not ended after" "a run that never ends: why"
   # The alias is still put back: a run that outlives the check is not a reason
   # to leave the owner's installation on a target the check chose.
   expect_contains "$out" "FACT restore: PASS" "a run that never ends: the move back"
-  [ "$(cat "$dir/state/alias")" = "$team_a" ] || fail "a run that never ends: the alias was not put back"
+  assert_alias "$dir" "$alias_name" "$team_a" "a run that never ends: the alias was not put back"
 }
 
 test_a_record_that_cannot_be_read_is_a_finding() {
@@ -897,7 +1122,7 @@ test_a_second_run_that_never_ends_is_not_measured() {
   run_check "$dir" FAKE_MODE=run2-never-ends
   expect_status "$status" 2 "a second run that never ends"
   expect_contains "$out" "FACT kept-account: PASS" "a second run that never ends: the claim held"
-  expect_contains "$out" "FACT relaunch-record: FAIL" "a second run that never ends: the row"
+  expect_contains "$out" "FACT relaunch-record: INFO" "a second run that never ends: the row"
   expect_contains "$out" "${run2_id} had not ended after" "a second run that never ends: why"
 }
 
@@ -924,7 +1149,7 @@ test_a_move_back_that_does_not_land_is_a_finding() {
 printf 'fugaro %s (in %s)\n' "$*" "$PWD" >>"$FAKE_LOG_DIR/fugaro.calls"
 if [ "${1:-} ${2:-} ${3:-}" = "accounts alias set" ]; then
   if [ -f "$FAKE_STATE/moved" ]; then exit 0; fi
-  printf '%s' "${5:-}" >"$FAKE_STATE/alias"
+  printf '%s=%s\n' "${4:-}" "${5:-}" >"$FAKE_STATE/aliases"
   : >"$FAKE_STATE/moved"
   exit 0
 fi
@@ -946,6 +1171,65 @@ test_a_kept_scratch_directory_is_reported() {
   expect_contains "$out" "FACT scratch-removed: FAIL" "a kept scratch directory: the row"
   expect_contains "$err" "CHECK550_KEEP_SCRATCH is set" "a kept scratch directory: why"
   [ -d "$scratch" ] || fail "a kept scratch directory: it was removed anyway"
+  rm -rf "$scratch"
+}
+
+# A copy of the check with `stop` where its first run should be launched: the run
+# that stopped before its own restore step — a guard, a Ctrl-C, a signal — and
+# has to put the installation back from the exit trap instead.
+abort_after_the_premise() { # abort_after_the_premise DIR
+  mkdir -p "$2/copy"
+  sed 's/^  step_run$/  stop "the test injected this: a run that stops right after the premise"/' \
+    "$script" >"$2/copy/check550.sh"
+  grep -q 'the test injected this' "$2/copy/check550.sh" || {
+    fail "$1: the injection did not land (the pattern no longer matches)"
+    return 1
+  }
+  return 0
+}
+
+test_a_run_that_stops_after_the_premise_puts_everything_back() {
+  local dir=$work/abort
+  prepare "$dir"
+  # The strongest shape of it: a block that declares no alias and a file that
+  # holds no key, so the abort happens with both an alias this check declared and
+  # a key it wrote still outstanding when the trap runs.
+  unseed_aliases "$dir"
+  write_settings "$dir" none none
+  abort_after_the_premise "an aborted run" "$dir" || return 0
+  run_copy "$dir" "$dir/copy/check550.sh"
+  expect_status "$status" 1 "an aborted run"
+  expect_contains "$out" "FACT aborted: FAIL" "an aborted run: the row the guard recorded"
+  expect_contains "$out" "the test injected this" "an aborted run: why it stopped"
+  # Nothing below the abort was measured, and a row nobody reached is INFO.
+  expect_contains "$out" "FACT run-launched: INFO — not reached" "an aborted run: the rows after it"
+  expect_contains "$out" "FACT new-target: INFO — not reached" "an aborted run: every row after it"
+  expect_contains "$out" "FACT restore: PASS" "an aborted run: the trap's restore"
+  expect_contains "$out" "put back: the choice key stages.review.claude_account is back to" "an aborted run: the key the trap put back"
+  expect_contains "$out" "this check declared is removed again" "an aborted run: the alias the trap removed"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "run --repo" "an aborted run: no run was launched"
+  [ -z "$(grep '^chk550-' "$dir/state/aliases" 2>/dev/null)" ] || fail "an aborted run: the alias it declared is still there"
+  assert_setting "$dir" stages.review.claude_account - "an aborted run: the key it had written is still there"
+  assert_scratch_removed "$dir" "an aborted run"
+}
+
+test_an_abort_whose_removal_is_refused_keeps_the_backup() {
+  local dir=$work/abortrm
+  prepare "$dir"
+  unseed_aliases "$dir"
+  write_settings "$dir" none none
+  abort_after_the_premise "an aborted run whose removal is refused" "$dir" || return 0
+  run_copy "$dir" "$dir/copy/check550.sh" FAKE_MODE=remove-fails
+  expect_status "$status" 1 "an aborted run whose removal is refused"
+  expect_contains "$out" "FACT restore: FAIL" "an aborted run whose removal is refused: the row"
+  expect_contains "$out" "fugaro accounts alias rm chk550-" "an aborted run whose removal is refused: the command to run"
+  expect_contains "$err" "the restore did not put everything back, so the scratch directory is kept" "an aborted run whose removal is refused: the backup is kept"
+  # The key went back all the same: one part of a restore failing does not leave
+  # the other standing.
+  assert_setting "$dir" stages.review.claude_account - "an aborted run whose removal is refused: the key"
+  [ -n "$(grep '^chk550-' "$dir/state/aliases" 2>/dev/null)" ] || fail "an aborted run whose removal is refused: the alias is gone and the note is about nothing"
+  [ -n "$scratch" ] && [ -d "$scratch" ] || fail "an aborted run whose removal is refused: the scratch directory and its backup were removed"
+  [ -f "$scratch/own-key.bak" ] || fail "an aborted run whose removal is refused: the backup is not in the kept scratch directory"
   rm -rf "$scratch"
 }
 
@@ -1011,7 +1295,8 @@ t test_yes_is_required
 t test_a_build_older_than_the_release_is_refused
 t test_a_build_without_the_command_is_refused
 t test_a_dev_build_is_decided_by_the_feature_probe
-t test_a_block_with_no_alias_is_a_finding
+t test_a_block_with_no_alias_declares_one_and_removes_it
+t test_a_block_with_no_alias_whose_declare_is_refused_is_not_measured
 t test_an_alias_the_block_does_not_declare_is_a_finding
 t test_an_alias_whose_target_is_not_admitted_is_a_finding
 t test_no_second_account_to_repoint_onto_is_a_finding
@@ -1019,7 +1304,7 @@ t test_an_account_to_repoint_onto_that_is_not_admitted_is_a_finding
 t test_a_target_the_alias_already_stands_for_is_a_finding
 t test_a_block_that_could_not_be_read_completely_is_not_measured
 t test_a_block_that_is_not_a_document_is_not_measured
-t test_a_choice_key_that_names_the_account_is_a_finding
+t test_a_choice_key_that_names_the_account_is_set_and_put_back
 t test_a_repository_the_check_was_not_asked_about_is_a_finding
 t test_a_launch_that_fails_is_a_finding
 t test_a_launch_that_names_no_run_is_a_finding
@@ -1040,6 +1325,8 @@ t test_a_second_run_that_never_ends_is_not_measured
 t test_a_repoint_that_did_not_reach_new_launches_is_a_finding
 t test_a_move_back_that_does_not_land_is_a_finding
 t test_a_kept_scratch_directory_is_reported
+t test_a_run_that_stops_after_the_premise_puts_everything_back
+t test_an_abort_whose_removal_is_refused_keeps_the_backup
 t test_an_unknown_argument_is_refused
 t test_the_kept_account_row_is_load_bearing
 
