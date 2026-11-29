@@ -1,161 +1,155 @@
 #!/usr/bin/env bash
-# Check 196 — a repository's image build and its daily image check, served by the
-# credentials service, and the flip that takes the build account's accessor away.
+# Check 196 — a repository's image build and its daily image check through the
+# credentials service, GitHub and Bitbucket, read in ONE pass on the installation
+# as it is now.
 #
-# It settles S4's reading (plan B4.7, its "What it measures"; the
-# reconciliation's **D2076** (a) and **D2077** (a), **R5**, **R6**, **G18**,
-# **G19**, **G20**, **F28**, **F29** and **U9**; the build route is B4.3, the
-# grant is B4.4 and the fetch is B4.5). An offline reading settles nothing:
-# whether the image the owner's repositories really bake is submitted and
-# finishes, under which account, with which credential, what the daily check
-# runs as, and whether the service's GUEST list admits one caller and not
-# another, are answers of a live installation. So this check reads what real
-# builds did: the request each build carried, the job the daily check runs as
-# (`gcloud run jobs`), the account that may invoke the service
-# (`gcloud run services get-iam-policy`) and the service's OWN lines
-# (`credsvc: audit`, purpose `build`) — and it never calls the service itself.
+# It settles S4's reading (plan B4.7, its "What it measures"; the reconciliation's
+# **D2076** (a) and **D2077** (a), **R5**, **R6**, **G18**, **G19**, **G20**,
+# **F28**, **F29** and **U9**; the build route is B4.3, the grant is B4.4 and the
+# fetch is B4.5). An offline reading settles nothing: whether the image the
+# owner's repositories really bake is submitted and finishes, under which account,
+# with which credential, what the daily check runs as, and whether the service's
+# own IAM policy admits one caller and not another, are answers of a live
+# installation. So this check reads what real builds and jobs did: the request
+# each build carried, the job the daily check runs as (`gcloud run jobs`), the
+# account that may invoke the service (`gcloud run services get-iam-policy`) and
+# the service's OWN lines (`credsvc: audit`, purpose `build`) — and it never calls
+# the service itself.
 #
-# WHAT THE INSTALLATION BUILDS NOW (changed 2026-11-24). A repository's own
-# derived image is disabled (D1900): `fugaro image build --workflow` and
-# `fugaro image refresh` print a notice and build nothing, and what the owner's
-# repositories build is the CATALOG ENTRY their repository-to-image map names:
-# `repo_images`, keyed `provider/owner/name`, so the same `owner/name` at two
-# providers is two repositories (F35) — or, on an installation the release that
-# writes it has not reached, the bare-name `image_map` it still carries. That
-# build is not a repository's build at all. `fugaro image build <entry>` (and
-# the same step inside `fugaro apply`, apply.CatalogBuild) submits it as
-# gcp.CatalogBuildSpec: it runs as the PROJECT'S BUILD IDENTITY
-# (fugaro-build-identity@<project>.iam.gserviceaccount.com, B6/D2301) and never
-# as the repository's own `fugaro-b-…` build account; its request names the
-# entry in `_IMAGE` (`<region>-docker.pkg.dev/<project>/<shared-registry>/catalog-<entry>`)
-# and the checkout it bakes in `_REPO_URL` (the entry's SOURCE repository, which
-# is the served repository only where the entry is sourced from it), and carries
-# NO `_SLUG`, no `_WORKFLOW` and no `_SECRET_ENVS`.
-# AND IT CARRIES NO SECRET AT ALL (IS8, D3330): the request names no
-# `availableSecrets` and no step names a `secretEnv`, and it names the
-# installation's credentials service in `_CREDENTIALS_SERVICE_URL` instead —
-# which its submission REFUSES to leave empty (internal/cli/image_build_catalog.go)
-# — because its credential step asks that service's entry route for the git
+# THERE IS NO SECOND MODE. B4.9's flip and IS8 (D3330) have landed, so the shape
+# this check reads is the installation's own: one pass, and no step that asks the
+# owner to re-apply a root or time a run between two passes.
+#
+# WHAT THE INSTALLATION BUILDS. A repository's own derived image is disabled
+# (D1900): what the owner's repositories build is the CATALOG ENTRY their
+# repository-to-image map names — `repo_images`, keyed `provider/owner/name`, so
+# the same `owner/name` at two providers is two repositories (F35) — or, on an
+# installation the release that writes it has not reached, the bare-name
+# `image_map` it still carries. `fugaro image build <entry>` (and the same step
+# inside `fugaro apply`) submits it as gcp.CatalogBuildSpec: it runs as the
+# PROJECT'S BUILD IDENTITY
+# (fugaro-build-identity@<project>.iam.gserviceaccount.com, B6/D2301) and never as
+# the repository's own `fugaro-b-…` build account; its request names the entry in
+# `_IMAGE` (the shared registry's `catalog-<entry>`) and the checkout it bakes in
+# `_REPO_URL` (the entry's SOURCE repository, which is the served repository only
+# where the entry is sourced from it), and carries NO `_SLUG`, no `_WORKFLOW` and
+# no `_SECRET_ENVS`. It carries NO SECRET AT ALL (IS8, D3330): the request names
+# no `availableSecrets` and no step names a `secretEnv`, and it names the
+# installation's credentials service in `_CREDENTIALS_SERVICE_URL` instead — which
+# its submission REFUSES to leave empty (internal/cli/image_build_catalog.go) —
+# because its credential step asks that service's entry route for the git
 # credential of the entry it is building, as the project's build identity, which
-# is the caller that route admits (credsvc.BuildTokenPath). A build with no
-# mount and NO address is the shape that holds no credential at all and is the
-# FAIL; a build that still carries a mount is one from before IS8, which the
-# build identity no longer holds an accessor for, and is a FAIL too. This check
-# reads what a build really carries and says so, rather than requiring a shape
-# no build of this installation has.
-# A FAIL in the switch mode stops S4 and returns to the owner as a decision
-# (B4.8 is the gate, B4.10 the flip's).
+# is the caller that route admits (credsvc.BuildTokenPath). A build with no mount
+# and NO address holds no credential at all and is the FAIL, and so is one that
+# still carries a mount: the build identity holds no accessor for it.
+#
+# THE DAILY CHECK, post-flip (B4.9). Its job mounts NO Secret Manager container
+# and is handed FUGARO_CREDENTIALS_SERVICE_URL instead — internal/infra/spec.go's
+# checkMountServed writes the two in the same breath — still running as the
+# repository's build account. A job that still mounts the repository's git
+# credential is one the flip has not reached and is a FAIL, and so is a job with
+# neither a mount nor an address. A repository the installation deploys no
+# `fugarochk-` job for reads INFO: a repository-level image check is disabled with
+# the repository-level images (D1900, internal/infra's IS2), and a job an earlier
+# release made, which `fugaro update` keeps, is read as before.
+#
+# A FAIL IS THE INSTALLATION BEING WRONG; a row this check could NOT measure — no
+# build of a repository in the window, a log read that failed, a job or an
+# execution that could not be read — reads INFO and never FAIL, and the run ends
+# as one that could not measure (exit 2). A FAIL stops S4 and returns to the owner
+# as a decision (B4.8 is the gate, B4.10 the flip's).
 #
 # Usage:      bash scripts/live-checks/check196.sh
-#             bash scripts/live-checks/check196.sh --dry-run      (prints the
-#             plan and calls NOTHING: no gcloud, no fugaro)
-#             bash scripts/live-checks/check196.sh --after-flip   (Check 196's
-#             second half: the check job's accessor and availableSecrets gone, a
-#             build that still succeeds)
+#             bash scripts/live-checks/check196.sh --dry-run      (prints the plan
+#             and calls NOTHING: no gcloud, no fugaro)
 #             bash scripts/live-checks/check196.sh --preflight
 #             --preflight makes the check's own READS and evaluates every
-#             precondition before anything is written or launched (the inputs,
-#             the installation's project and version, the image_map, the
-#             region's builds, the jobs, the service, its IAM policy, the
-#             executions and the log read), prints every blocker at once with
-#             the command that clears it, writes nothing and launches nothing,
-#             and exits non-zero when anything blocks.
+#             precondition before anything is written or launched (the inputs, the
+#             installation's project and version, the image map, the region's
+#             builds, the jobs, the service, its IAM policy, the executions and
+#             the log read), prints every blocker at once with the command that
+#             clears it, writes nothing and launches nothing, and exits non-zero
+#             when anything blocks.
+#
+# Knobs, all read with a default so an unset shell runs it as written:
+# CHECK196_REPO (the GitHub sandbox repository under test, as
+# <owner>/<repository>; default dimipaun/fugarosandbox), CHECK196_BITBUCKET (the
+# Bitbucket sandbox repository the same installation serves; default
+# edgeappinc/fugarosandbox), CHECK196_BUILDS (how many of the installation
+# region's recent builds to read; default 50), CHECK196_LOG_AGE,
+# CHECK196_LOG_LIMIT, CHECK196_LOG_WAIT_SECONDS, CHECK196_LOG_POLL_SECONDS,
+# CHECK196_DRY_RUN, CHECK196_PREFLIGHT, CHECK196_KEEP_SCRATCH. Neither
+# CHECK196_REPO nor CHECK196_BITBUCKET may be empty (the run stops with the line
+# to export) and neither may name `belong`. None of them can point this check at
+# another project or another region: those two are constants in this file.
+#
 # Needs:      bash, mktemp, python3, gcloud (authenticated as you: list the
 #             REGION's own builds and read each repository's own catalog builds
 #             out of them, read the credentials service itself and ONE of its
-#             executions, read Cloud Run jobs, read the service's own IAM
-#             policy, and read the service's own lines out of Cloud Logging) and
-#             fugaro (doctor, version, and `project policy show --json`, which
-#             is where the project's published repository-to-image map
-#             (`repo_images`) is read, and its legacy `image_map` where that is
-#             what it still carries). The project config under
-#             $XDG_CONFIG_HOME/fugaro/projects is read as a file when it states
-#             a map of its own. Nothing is installed and
-#             nothing is fetched.
+#             executions, read Cloud Run jobs, read the service's own IAM policy,
+#             and read the service's own lines out of Cloud Logging) and fugaro
+#             (doctor, version, and `project policy show --json`, which is where
+#             the project's published repository-to-image map (`repo_images`) is
+#             read, and its legacy `image_map` where that is what it still
+#             carries). This machine's project config under
+#             $XDG_CONFIG_HOME/fugaro/projects is read as a file when it states a
+#             map of its own. Nothing is installed and nothing is fetched.
 # Where:      installation `fugaro` ONLY — project fugaro-dev, region us-east5.
-#             Both are HARD-CODED in this file and never read from `gcloud
-#             config get-value project`, and `fugaro doctor --project fugaro
-#             --all` must print its `project: … (GCP fugaro-dev,` line: a check
-#             that read the project from the environment could be pointed at
-#             another installation by a stray config, and this one must never
-#             be. Never belong.
+#             Both are HARD-CODED in this file and never read from `gcloud config
+#             get-value project`, and `fugaro doctor --project fugaro --all` must
+#             print its `project: … (GCP fugaro-dev,` line: a check that read the
+#             project from the environment could be pointed at another
+#             installation by a stray config, and this one must never be. Never
+#             belong.
 # Creates:    nothing in the installation, the project or any repository. This
-#             check WRITES nothing and DELETES nothing: it reads Cloud Build's
-#             own records, Cloud Run's jobs and the service's own lines, and the
-#             other repository's builds. The builds it reads are the catalog
-#             entry's own, which `fugaro image build <entry>` (or `fugaro
-#             apply`) submitted, and they are the project's own log rather than
-#             this check's.
+#             check WRITES nothing and DELETES nothing: it reads Cloud Build's own
+#             records, Cloud Run's jobs and the service's own lines, and the other
+#             repository's builds. The builds it reads are the catalog entry's
+#             own, which `fugaro image build <entry>` (or `fugaro apply`)
+#             submitted, and they are the project's own log rather than this
+#             check's.
 # Costs:      wall clock, not money: minutes at the terminal. No build is
 #             submitted by the check itself.
 # Runs:       by YOU. No agent runs any step of it, and no agent has: what it
-#             measures is a live installation. Its own test (check196_test.sh)
-#             drives it against fake tools only.
+#             measures is a live installation, and a coding agent's session is
+#             refused. Its own test (check196_test.sh) drives it against fake
+#             tools only.
 # Cleanup:    the scratch directory, and nothing else — this check creates no
 #             cloud resource. It runs from the exit trap too, so a Ctrl-C leaves
 #             nothing of the check's behind.
-# Output:     progress on stderr, ONE block on stdout headed CHECK 196 RESULT,
-#             then ... RESULT END (exit N) — to copy back to the coordinator, and
+# Output:     progress on stderr, ONE block on stdout headed CHECK 196 RESULT, then
+#             ... RESULT END (exit N) — to copy back to the coordinator, and
 #             nothing else. Exit 0: every criterion that was measured held. 1: a
-#             measured criterion did not hold, or a guard stopped the check
-#             before it could run. 2: a row could not be measured for a reason
-#             that is this check's own setup rather than the installation (the
-#             block says which, by name). In the block, a key the run never
-#             reached reads `FAIL — not reached`, which is a row that was NOT
-#             measured.
+#             measured criterion did not hold, or a guard stopped the check before
+#             it could run. 2: a row could not be measured for a reason that is
+#             this check's own setup rather than the installation (the block says
+#             which, by name, and that row reads INFO). In the block a key the run
+#             never reached reads `INFO — not reached`.
 #
 # A NOTE ON WHAT IS NEVER PRINTED: no token, no key, no credential value and no
-# authorization header. The build's `availableSecrets` entries this check reads
-# are Secret Manager CONTAINER IDs (a name, never a value, G18), the audit line
-# names the CREDENTIAL and never its value, and the check holds no credential of
-# its own beyond the gcloud access token it mints to read the project's own
-# records.
+# authorization header. The `availableSecrets` entries this check reads are
+# Secret Manager CONTAINER IDs (a name, never a value, G18), the audit line names
+# the CREDENTIAL and never its value, and the check holds no credential of its own
+# beyond the gcloud access token it mints to read the project's own records.
 #
-# Knobs, all read with a default so an unset shell runs it as written:
-# CHECK196_REPO (REQUIRED: the GitHub sandbox repository under test, as
-# <owner>/<repository>); CHECK196_BITBUCKET (REQUIRED: the Bitbucket sandbox
-# repository, which the same installation serves); CHECK196_BUILDS (how many of
-# the project's recent builds to read; default 50), CHECK196_LOG_AGE,
-# CHECK196_LOG_LIMIT, CHECK196_LOG_WAIT_SECONDS, CHECK196_LOG_POLL_SECONDS,
-# CHECK196_DRY_RUN, CHECK196_PREFLIGHT, CHECK196_KEEP_SCRATCH. None of them can
-# point this check at
-# another project or another region: those two are constants in this file.
-#
-# WHICH BUILDS ARE A REPOSITORY'S (changed 2026-11-25). The entry is the one the
-# project's EFFECTIVE repository-to-image map names for the repository: the
-# `repo_images` member the release writes — keyed `provider/owner/name`, and the
-# lookup is under the repository's OWN provider, because two providers' same
-# `owner/name` are two repositories (F35/R2) — or, only where neither this
-# machine's project config nor the published policy node states a `repo_images`
-# member at all, the bare-name `image_map` an installation the release has not
-# reached still carries. Both halves are read the same way the legacy map alone
-# was (R2): this machine's project config when it states the member, the
-# published policy node's otherwise, read with `fugaro project policy show
-# --json`, the one read of the node this check makes. The repository's builds
-# are the newest ones whose `_IMAGE` names `catalog-<that entry>`. The build's own `_REPO_URL` is the
-# ENTRY's source repository — the Dockerfile's repository, which one shared
-# entry serves to every repository mapped to it — so matching a repository's
-# builds by it missed every repository that is not the entry's source. A
-# repository the map does not mention keeps the `_REPO_URL` match.
+# WHICH BUILDS ARE A REPOSITORY'S. The entry is the one the project's EFFECTIVE
+# repository-to-image map names for the repository: the `repo_images` member the
+# release writes — keyed `provider/owner/name`, and the lookup is under the
+# repository's OWN provider, because two providers' same `owner/name` are two
+# repositories (F35/R2) — or, only where neither this machine's project config nor
+# the published policy node states a `repo_images` member at all, the bare-name
+# `image_map` an installation the release has not reached still carries. Both
+# halves are read with `fugaro project policy show --json`, the one read of the
+# node this check makes. The repository's builds are the newest whose `_IMAGE`
+# names `catalog-<that entry>`. The build's own `_REPO_URL` is the ENTRY's source
+# repository — the Dockerfile's repository, which one shared entry serves to every
+# repository mapped to it — so matching a repository's builds by it missed every
+# repository that is not the entry's source; a repository the map does not mention
+# keeps the `_REPO_URL` match.
 # The listing itself is the installation's REGION: `gcloud builds list
 # --region=${L}` (a catalog build is a REGIONAL build, and the global listing
-# holds none of them). With no region to pass there is no listing: the row
-# stops rather than reading the global one, because a global listing is a
-# reading of another region's builds and would report every catalog build as
-# missing.
-# The daily CHECK job is a repository's own and is unchanged by any of this: a
-# repository-level image check is disabled with the repository-level images
-# (D1900, internal/infra's IS2), so a repository the installation deploys no
-# `fugarochk-` job for is read INFO rather than as a row that could not be
-# measured — and a job an earlier release made, which `fugaro update` keeps, is
-# read exactly as before.
-#
-# -E (errtrace) as well as -e: without it a command that fails inside a command
-# substitution ends the shell with a bare exit 1 and NO error trap — the block
-# would print later rows as `FAIL — not reached` and the owner would get no line
-# saying where the run broke. With it, every such failure reaches on_error and
-# ends as one that could not measure (exit 2), which is what its own contract
-# says of that.
+# holds none of them). With no region to pass there is no listing: the row stops
+# rather than reading the global one.
 set -Eeuo pipefail
 
 # No xtrace, whatever the shell it was started from had: the block this check
@@ -196,13 +190,13 @@ fact() { # fact KEY PASS|FAIL|INFO "detail"
 
 # unmeasured: a row the check could NOT measure, for a reason that is the
 # check's own setup or the installation's configuration rather than a break. The
-# row still reads FAIL in the block — it is not a pass and must not be read as
-# one — but it does not by itself make the verdict "a criterion did not hold":
-# the check ends as one that could not measure (exit 2), which is what its own
-# contract says of a row that needed a state it did not find.
+# row reads INFO — never FAIL, which is the installation being wrong — and it
+# does not by itself make the verdict "a criterion did not hold": the check ends
+# as one that could not measure (exit 2), which is what its own contract says of
+# a row that needed a state it did not find.
 UNMEASURED_KEYS=""
 unmeasured() { # unmeasured KEY "detail"
-  fact "$1" FAIL "$2"
+  fact "$1" INFO "$2"
   UNMEASURED_KEYS="${UNMEASURED_KEYS:+$UNMEASURED_KEYS }$1"
 }
 
@@ -350,18 +344,13 @@ finish() {
   else
     facts="${facts}"$'\n'"scratch-removed|$([ "$SCRATCH_REMOVED" = yes ] && echo PASS || echo FAIL)|the scratch directory $([ "$SCRATCH_REMOVED" = yes ] && echo "is gone" || echo "is still there, at $SCRATCH")"
   fi
-  # A row that reads FAIL is one of two things, and the verdict says which: a
-  # criterion that did not hold (exit 1), or a row this check could not measure
-  # — every unmeasured row is recorded FAIL as well, so that it is never read as
-  # a pass, and its own contract names exit 2 ("could not measure"). Telling
-  # them apart by the keys UNMEASURED_KEYS names is the only way to reach the
-  # second: a block with any other FAILed row in it is the first, and it wins.
+  # A row that reads FAIL is "the installation is wrong" (exit 1), and a row this
+  # check could not measure reads INFO instead and is named in UNMEASURED_KEYS,
+  # which its own contract reads as exit 2 ("could not measure"). A FAIL wins: a
+  # block with one is the first, whatever else it holds.
   local key hard=no
   for key in $(printf '%s\n' "$facts" | sed -n 's/^\([^|]*\)|FAIL|.*/\1/p'); do
-    case " ${UNMEASURED_KEYS} " in
-    *" $key "*) ;;
-    *) hard=yes ;;
-    esac
+    hard=yes
   done
   if [ "$hard" = yes ]; then
     if [ "$status" = 0 ]; then status=1; fi
@@ -461,7 +450,7 @@ job     argv: `gcloud run jobs list --format=json`'s file, a repository
         and the service's own lines are written under: its name, the account its
         containers run as, whether it carries FUGARO_CREDENTIALS_SERVICE_URL at
         all, and each Secret Manager container its env is fed from
-        (`mount=<ENV>|<id>`), which is the mount the flip takes away. `found=no`
+        (`mount=<ENV>|<id>`), which is the mount the flip took away. `found=no`
         when this installation deploys no such job for the repository.
 svc     argv: `gcloud run services describe fugaro-credentials --format=json`'s
         file. Prints the service's own name and the URL Cloud Run serves it on
@@ -729,7 +718,7 @@ def containers_of_build(b):
 
 def secret_envs_of_build(b):
     """The env names any build step carries from a Secret Manager container
-    (`secretEnv`), which is the second half of what the flip takes away."""
+    (`secretEnv`), which is the second half of what the flip took away."""
     out = []
     for st in b.get("steps") or []:
         if isinstance(st, dict):
@@ -984,9 +973,28 @@ PY
 guard_xtrace() {
   if [ "$XTRACE_AT_START" = yes ]; then
     say "this shell was started with tracing on (-x, or xtrace in SHELLOPTS/BASHOPTS), which would print every command this check runs into the log you would then paste"
+    fact xtrace FAIL "this shell was started with tracing on (-x, or xtrace in SHELLOPTS/BASHOPTS), so a trace of this run can carry the access token or a command's environment"
     stop "this shell is tracing (bash -x). Run it without -x: bash scripts/live-checks/check196.sh -- the check prints its own RESULT block, so a trace is not needed to report a failure"
   fi
   fact xtrace PASS "this shell is not tracing, so no trace of this run can carry the access token or a command's environment"
+}
+
+# guard_agent_session: this check is the owner's, and the reads it makes are of a
+# live installation. The loop is the five markers that say an agent, and not a
+# person, is driving this shell (agentenv.AgentMarkers). CLAUDE_CODE_SSE_PORT is
+# not one of them — it says this shell sits in an editor's terminal — and is
+# dropped from this script's environment instead.
+guard_agent_session() {
+  local marker="" name
+  for name in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT AI_AGENT; do
+    if [ -n "${!name:-}" ]; then marker="$name"; break; fi
+  done
+  if [ -n "$marker" ]; then
+    fact agent-session FAIL "$marker is set, so this is a coding agent's session: Check 196 reads a live installation's own records and is yours to run at your own terminal, on the sandbox installation"
+    stop "$marker is set, so this is a coding agent's session: Check 196 is yours to run at your own terminal, on the sandbox installation. No agent runs any step of it"
+  fi
+  unset CLAUDE_CODE_SSE_PORT
+  fact agent-session PASS "no coding agent's marker is set (CLAUDECODE and the like): this is your own session, which is the one this check is written for"
 }
 
 guard_project() {
@@ -1027,11 +1035,11 @@ guard_one_repo() { # guard_one_repo REPO KNOB
 }
 
 guard_inputs() {
-  [ -n "$REPO" ] || stop "CHECK196_REPO must name the GitHub sandbox repository under test, as <workspace>/<repository>"
-  [ -n "$BB_REPO" ] || stop "CHECK196_BITBUCKET must name the Bitbucket sandbox repository this installation serves: the check reads one repository of each provider, and G20's boundary — a build of one repository is served its own provider's credential and never the other's — needs both"
+  [ -n "$REPO" ] || stop "CHECK196_REPO is empty, and it names the GitHub sandbox repository under test: export CHECK196_REPO=<owner>/<repository>"
+  [ -n "$BB_REPO" ] || stop "CHECK196_BITBUCKET is empty, and it names the Bitbucket sandbox repository this installation serves: export CHECK196_BITBUCKET=<owner>/<repository>"
   guard_one_repo "$REPO" CHECK196_REPO
   guard_one_repo "$BB_REPO" CHECK196_BITBUCKET
-  [ "$REPO" != "$BB_REPO" ] || stop "CHECK196_REPO and CHECK196_BITBUCKET name the same repository ($REPO): the two halves are a GitHub repository and a Bitbucket one, and one repository cannot be both"
+  [ "$REPO" != "$BB_REPO" ] || stop "CHECK196_REPO and CHECK196_BITBUCKET name the same repository ($REPO): the check reads one repository of each provider, and one repository cannot be both"
   fact inputs PASS "GitHub ${REPO}, Bitbucket ${BB_REPO} (sandbox repositories of the fugaro-dev installation; never belong)"
 }
 
@@ -1421,22 +1429,6 @@ is_build_identity() {
   return 1
 }
 
-# git_env_name PROVIDER — the variable the daily check job's OWN mount of the
-# repository's git credential lands in. A repository the service does not yet
-# serve for its BUILDS keeps that mount: the job runs as the build account, and
-# the accessor the mount needs is that account's, so the mount leaves only with
-# the flip (check.tf's check_mount_served, B4.9). The variable is the platform's
-# reserved name for the provider's git secret (config.ReservedSecrets), and
-# whether it is among the job's Secret Manager mounts is what says the job still
-# holds the credential itself.
-git_env_name() { # git_env_name PROVIDER
-  case "$1" in
-  github) printf '%s\n' FUGARO_GITHUB_APP_PRIVATE_KEY ;;
-  bitbucket) printf '%s\n' FUGARO_BITBUCKET_TOKEN ;;
-  *) return 1 ;;
-  esac
-}
-
 # audit_read SLUG — the service's own `credsvc: audit` and `credsvc: refused`
 # lines for ONE repository, retried while Cloud Logging catches up. Ingestion
 # lags the call by seconds, and a reading taken immediately is an empty answer
@@ -1646,7 +1638,7 @@ step_served() {
     # identity and NO repository, because one token covers the entry's
     # repositories and a line naming one of them would say the mint was for that
     # one. So no line under a repository's slug is this installation's own shape,
-    # and a FAIL here would end the switch mode on a working installation. What
+    # and a FAIL here would end the check on a working installation. What
     # the row settles is that the service wrote this repository no build line and
     # refused nothing of it.
     fact "$key" INFO "the newest build of ${repo} is a catalog entry's, and the service wrote no 'credsvc: audit' line of purpose build for ${repo} (slug ${slug}${src_note}) — which is what this installation's shape predicts: a catalog build asks the service's ENTRY route, whose lines name the project's build identity and no repository (one token covers the entry's repositories, IS8/D3330), so its call cannot appear under a repository's slug. Read a repository's own lines with 'gcloud logging read \"resource.labels.service_name=${SVC} jsonPayload.repository=${slug}\" --project=${P}', and the entry route's with the same minus the repository and jsonPayload.purpose=\\\"build_token\\\""
@@ -1680,14 +1672,13 @@ step_check_repo() { # step_check_repo LABEL REPO PROVIDER
   step_check "$1" "$2" "$3"
 }
 
-# step_check LABEL REPO PROVIDER — the daily image check in the switch mode,
-# which is the shape the installation plans before the flip: the repository's
-# own check job runs as a repository build account and still mounts the
-# repository's git credential, and it carries NO service address — the address
-# arrives with the mount's removal, because a job that mounted nothing and named
-# no service would hold no credential at all (internal/infra/spec.go's
-# checkMountServed, which both this environment and the job's own mount read).
-# Its newest execution succeeded.
+# step_check LABEL REPO PROVIDER — the daily image check as the installation is
+# now, after the flip (B4.9): the repository's own check job still runs as the
+# repository's build account, mounts NO Secret Manager container and is handed
+# FUGARO_CREDENTIALS_SERVICE_URL instead — internal/infra/spec.go's
+# checkMountServed writes the two in the same breath, because with the build
+# account's accessor gone a job that mounted nothing and named no service would
+# hold no credential at all. Its newest execution succeeded.
 step_check() { # step_check LABEL REPO PROVIDER
   local label=$1 repo=$2 provider=$3 slug ans
   ans=$(job_read "$repo" "$label")
@@ -1703,29 +1694,22 @@ step_check() { # step_check LABEL REPO PROVIDER
     return 0
   fi
   slug=$(field_of slug "$ans")
-  local name sa url mounts m gitenv
+  local name sa url mounts m
   name=$(field_of name "$ans")
   sa=$(field_of account "$ans")
   url=$(field_of url "$ans")
   mounts=$(field_of mounts "$ans")
-  gitenv=$(git_env_name "$provider")
   # Each count is held to being a number on its own: a `case` over "$url:$mounts"
   # would read the separator as a non-digit and call every answer unmeasured.
   case "$mounts" in "" | *[!0-9]*) m=unreadable ;; *) m=$mounts ;; esac
   case "$url:$m" in
-  present:0)
-    # The post-flip job read in the switch mode: the mount is gone and the
-    # address is there. Not a failure — the mode that reads this shape is
-    # --after-flip, exactly as mounts-LABEL reads a post-flip BUILD.
-    fact "check-$label" INFO "the daily check job ${name} of ${repo} carries FUGARO_CREDENTIALS_SERVICE_URL and mounts no Secret Manager container: the S4 flip (B4.9) has already landed for it, so this mode is reading a post-flip installation. The --after-flip mode is the one to run"
+  present:0) ;;
+  present:unreadable)
+    unmeasured "check-$label" "how many Secret Manager containers the check job ${name} of ${repo} mounts could not be read, so whether the mount is really gone could not be told"
     return 0
     ;;
   present:*)
-    if [ "$m" = unreadable ]; then
-      unmeasured "check-$label" "how many Secret Manager containers the check job ${name} mounts could not be read, so its shape — a post-flip job, or a mount beside an address — could not be told"
-    else
-      fact "check-$label" FAIL "the daily check job ${name} of ${repo} carries FUGARO_CREDENTIALS_SERVICE_URL AND mounts ${m} Secret Manager container(s): the address is written only where the mount has been taken away (internal/infra/spec.go's checkMountServed, B4.9), so this job's shape is one the installation never plans. Re-apply the root ('fugaro update --repo')"
-    fi
+    fact "check-$label" FAIL "the daily check job ${name} of ${repo} carries FUGARO_CREDENTIALS_SERVICE_URL AND mounts ${m} Secret Manager container(s): the address is written only where the mount has been taken away (internal/infra/spec.go's checkMountServed, B4.9), so this job's shape is one the installation never plans. Re-apply the root ('fugaro update --repo')"
     return 0
     ;;
   absent:0)
@@ -1733,40 +1717,38 @@ step_check() { # step_check LABEL REPO PROVIDER
     return 0
     ;;
   absent:unreadable)
-    unmeasured "check-$label" "how many Secret Manager containers the check job ${name} mounts could not be read, so whether it holds a credential of its own at all is unmeasured"
+    unmeasured "check-$label" "how many Secret Manager containers the check job ${name} of ${repo} mounts could not be read, so whether it holds a credential of its own at all is unmeasured"
+    return 0
+    ;;
+  absent:*)
+    fact "check-$label" FAIL "the daily check job ${name} of ${repo} still mounts ${m} Secret Manager container(s) and carries no FUGARO_CREDENTIALS_SERVICE_URL: the check job's mount went with the credential moving to the service (B4.9, check.tf), so this is a job an earlier root left. Re-apply the root ('fugaro update --repo')"
     return 0
     ;;
   esac
-  # absent:N (N > 0): the shape this mode reads. The job must run as a
-  # repository's build account of THIS installation — the mount's accessor is
-  # that account's — and the repository's own git credential must be among what
-  # it mounts. The account is read off the JOB and held to the `fugaro-b-`
-  # prefix, never to the account a build ran as: a repository's newest build is
-  # now its CATALOG entry's and runs as the project's build identity
-  # (fugaro-build-identity@…, D2301), which is not the account the daily check
-  # job runs as.
+  # present:0 — the post-flip shape, and the only one this installation plans.
+  # The job must still run as a repository's build account of THIS installation:
+  # the account is read off the JOB and held to the `fugaro-b-` prefix, never to
+  # the account a build ran as (a repository's newest build is its CATALOG
+  # entry's and runs as the project's build identity, fugaro-build-identity@…,
+  # D2301, which is not the account the daily check job runs as).
   if ! is_build_account "$sa"; then
-    fact "check-$label" FAIL "the daily check job ${name} of ${repo} runs as ${sa:-nobody this reading can name}, not as a repository's build account of ${P} (${BUILD_ACCOUNT_PREFIX}…@${P}.iam.gserviceaccount.com): the mount the check reads its git credential from is one that account's accessor alone opens"
+    fact "check-$label" FAIL "the daily check job ${name} of ${repo} runs as ${sa:-nobody this reading can name}, not as a repository's build account of ${P} (${BUILD_ACCOUNT_PREFIX}…@${P}.iam.gserviceaccount.com): the daily check of a repository is that repository's own job. Re-apply the root ('fugaro update --repo')"
     return 0
   fi
-  if ! printf '%s\n' "$ans" | grep -q "^mount=${gitenv}|"; then
-    fact "check-$label" FAIL "the daily check job ${name} of ${repo} mounts ${m} Secret Manager container(s) and none of them is the repository's git credential (${gitenv}): the credential the check clones with is not the one its own job mounts. Re-apply the root ('fugaro update --repo')"
-    return 0
-  fi
-  # The newest execution: the daily check succeeded with the credential its own
-  # job mounts, before the flip takes the mount away.
+  # The newest execution: the daily check ran with the credential it now fetches
+  # from the service's address rather than mounting.
   local ex
   if ex=$(gcloud run jobs executions list --project="${P:?}" --region="${L:?}" --job="$name" --limit=1 --format=json 2>"$SCRATCH/exec-$label.err"); then
     ex=$(printf '%s' "$ex" | reader exec /dev/stdin)
     local est
     est=$(field_of state "$ex")
     if [ "$est" = True ] || [ "$est" = true ]; then
-      fact "check-$label" PASS "the daily check job ${name} of ${repo} (slug ${slug}) runs as the repository's build account ${sa}, mounts the repository's git credential (${gitenv}) and carries no FUGARO_CREDENTIALS_SERVICE_URL — the pre-flip shape, and the one the flip replaces with the service's address — and its newest execution ended completed: the image check still succeeds with the mount, so the flip is the only thing left to read"
+      fact "check-$label" PASS "the daily check job ${name} of ${repo} (slug ${slug}) runs as the repository's build account ${sa}, mounts no Secret Manager container and carries FUGARO_CREDENTIALS_SERVICE_URL — the shape the flip (B4.9) leaves, the credential fetched from the service instead of mounted — and its newest execution ended completed: the image check succeeds with the service as its credential path"
     else
-      fact "check-$label" FAIL "the daily check job ${name} of ${repo} runs as ${sa} and mounts the repository's git credential, but its newest execution's Completed condition reads ${est:-nothing}: the image check did not succeed. Read it with 'gcloud run jobs executions list --job=${name} --region=${L} --project=${P}'"
+      fact "check-$label" FAIL "the daily check job ${name} of ${repo} runs as ${sa} with the service's address and no mount, but its newest execution's Completed condition reads ${est:-nothing}: the image check did not succeed. Read it with 'gcloud run jobs executions list --job=${name} --region=${L} --project=${P}'"
     fi
   else
-    unmeasured "check-$label" "the check job ${name} of ${repo} mounts the repository's git credential (${gitenv}) and runs as ${sa}, but its executions could not be read: $(last_lines "$SCRATCH/exec-$label.err")"
+    unmeasured "check-$label" "the check job ${name} of ${repo} carries the service's address and mounts nothing, but its executions could not be read: $(last_lines "$SCRATCH/exec-$label.err")"
   fi
 }
 
@@ -1815,120 +1797,6 @@ step_boundary() {
   fi
 }
 
-# ------------------------------------------------------------ the flip's steps
-# step_flip_repo LABEL REPO PROVIDER — the flip: the accessor and the mounts are
-# gone from the repository's own JOB, and a build still bakes. For a repository
-# whose image is a CATALOG ENTRY the build half of the flip does not apply, and
-# this mode reads that too rather than failing an installation that is right:
-# B4.9's class list takes the mounts off a repository's own build, and a catalog
-# build is not one — it names no secret and asks the credentials service's entry
-# route for its credential, which is the shape IS8 (D3330) gave every catalog
-# build, before and after the flip. What the flip really changes for such a
-# repository is its daily check job, which is the noaccessor-LABEL row below.
-step_flip_repo() { # step_flip_repo LABEL REPO PROVIDER
-  local label=$1 repo=$2 provider=$3 ans
-  ans=$(build_read "$repo" "$provider" "$label")
-  if [ "$(field_of found "$ans")" != yes ]; then
-    unmeasured "noavailable-$label" "no CATALOG-ENTRY build of ${repo} is among the ${L} region's last ${BUILDS} builds, so what the flip left on this repository's build could not be read. $(no_build_remedy "$repo" "$provider")"
-    unmeasured "build-flip-$label" "no catalog-entry build of ${repo} was read"
-    unmeasured "served-$label-flip" "no catalog-entry build of ${repo} was read"
-    unmeasured "noaccessor-$label" "no catalog-entry build of ${repo} was read"
-    return 0
-  fi
-  local id status account entry src_repo match slug url containers envcount
-  id=$(field_of id "$ans")
-  status=$(field_of status "$ans")
-  account=$(field_of account "$ans")
-  entry=$(field_of entry "$ans")
-  src_repo=$(field_of source "$ans")
-  match=$(field_of match "$ans")
-  url=$(field_of url "$ans")
-  url_value=$(field_of url_value "$ans")
-  containers=$(field_of containers "$ans")
-  envcount=$(field_of secretenv "$ans")
-  slug=$(repo_slug "$(field_of slug "$ans")" "$(field_of record_slug "$ans")")
-
-  # noavailable-LABEL: what the flip left on this repository's BUILD. A catalog
-  # build carries no secret at all since IS8 (D3330) and takes its credential
-  # from the service's entry route, which the flip does not reach either — the
-  # flip's class list is a repository's OWN build, and this build is not one. So
-  # 0 containers and 0 secretEnv entries beside the service's address is the
-  # shape, before and after: a mount is a build from before IS8, whose secret the
-  # build identity no longer has an accessor for, and no address beside no mount
-  # is a build with no credential of any kind. Each count is held to being a
-  # number on its own: a `case` over "$a:$b" would read the separator as a
-  # non-digit and call every answer unmeasured.
-  case "$containers" in "" | *[!0-9]*) containers=unreadable ;; esac
-  case "$envcount" in "" | *[!0-9]*) envcount=unreadable ;; esac
-  case "$containers:$envcount" in
-  *unreadable*) unmeasured "noavailable-$label" "the reader did not answer how many containers and secretEnv entries the build carries: $(last_lines "$SCRATCH/builds-$label.err")" ;;
-  0:0)
-    if [ "$url" != present ]; then
-      fact "noavailable-$label" FAIL "the newest catalog build of ${repo} (${id}) carries no availableSecrets and no secretEnv entry and names no credentials service either: a build with neither a secret nor an address has no credential at all and could only fail. A catalog entry's build takes its credential from the service's entry route, whose address its request always names (IS8, D3330) — submit the entry again with 'fugaro image build ${entry}' (or 'fugaro apply')"
-    else
-      fact "noavailable-$label" PASS "the newest build of ${repo} (${id}) carries 0 availableSecrets and 0 secretEnv entries and names the credentials service: the request asks Cloud Build for no secret — the mount went with the build identity's accessor on it (IS8, D3330) — and the credential step fetches the entry's git credential from the service instead, which is the shape of every catalog build and not something the flip reaches"
-    fi
-    ;;
-  *)
-    fact "noavailable-$label" FAIL "the newest build of ${repo} (${id}, entry ${entry}) still carries ${containers} availableSecrets entries and ${envcount} secretEnv entries beside the address ${url_value:-none}: a catalog entry's request names no secret at all since IS8 (D3330) — the mount went with the build identity's accessor on it — so this is a build from before that change or one nobody of this installation submitted. Check the class list (config.BuildServedSecretClasses) and submit the entry again with 'fugaro image build ${entry}' (or 'fugaro apply')"
-    ;;
-  esac
-
-  # build-flip-LABEL: a build after the flip still succeeds and still runs as
-  # the account a catalog build runs as.
-  if [ "$status" = SUCCESS ] && is_build_identity "$account"; then
-    fact "build-flip-$label" PASS "the newest build of ${repo} is the CATALOG ENTRY ${entry}'s image (${id}, found by $(map_phrase "$repo" "$provider" "$entry" "$match")): it ended SUCCESS and ran as ${account}, the installation's build identity, taking its git credential from the service's entry route — so the image this repository runs still bakes, and nothing the flip took was a path this build used"
-  else
-    fact "build-flip-$label" FAIL "the newest catalog build of ${repo} (${id}, entry ${entry:-unknown}) did not read as a success of a catalog build: status ${status}, account ${account:-none}, service ${url}. A catalog entry's build runs as the installation's build identity (${BUILD_IDENTITY_ID}@${P}.iam.gserviceaccount.com), which is the caller the service's entry route admits, so a build that could not finish is that call, the entry's definition or the entry's source repository (${src_repo:-unknown}) having broken"
-  fi
-
-  # served-flip-LABEL: the service's own lines for that build. The slug is the
-  # build's own record step's (repo_slug), which belongs to the entry's SOURCE
-  # repository, so the row names that repository beside the slug where the two
-  # differ.
-  if [ -z "$slug" ] || [ "$slug" = "-" ]; then
-    unmeasured "served-$label-flip" "the repository's slug could not be read — the build carries neither a _SLUG substitution (no catalog build has one) nor the record step every catalog request carries, whose KEY is written under the repository's own slug (builds/<slug>/catalog/<entry>/image.json) — so the service's own lines for it cannot be looked up"
-  else
-    step_served "served-$label-flip" "$repo" "$slug" "$account" "$provider" "$src_repo"
-  fi
-
-  # noaccessor-LABEL: the daily check job mounts nothing AND is handed the
-  # service's address, which are the flip's other half (B4.9 drops the check
-  # job's secret_key_ref mounts, and internal/infra/spec.go writes the address in
-  # the same breath). The two go together: with the build account's accessor gone
-  # a job that mounted nothing and named no service would hold no credential at
-  # all, so both are read here.
-  local jans
-  if jans=$(job_read "$repo" "$label"); then
-    if [ "$(field_of found "$jans")" != yes ]; then
-      # Absent, and the flip had nothing to reach: a repository-level image
-      # check is disabled with the repository-level images (D1900, IS2), so a
-      # repository that has no `fugarochk-` job is one the installation emits
-      # none for, and there is no mount of its to read away. The same INFO the
-      # switch mode's check-* row reads, for the same reason.
-      fact "noaccessor-$label" INFO "this installation deploys no daily check job of ${repo} (a job named ${CHECK_JOB_PREFIX}…), so there is no mount of this repository's for the flip to have taken away — the shape D1900 (internal/infra's IS2) gives a repository that has none, since a repository-level image check is disabled with the repository-level images. Nothing here is measured: if this repository should have one — it had one before and it is gone, since IS2 retires nothing — re-apply the root with 'fugaro update --repo'"
-    else
-      local jm ju jname
-      jname=$(field_of name "$jans")
-      jm=$(field_of mounts "$jans")
-      ju=$(field_of url "$jans")
-      case "$jm" in
-      "" | *[!0-9]*) unmeasured "noaccessor-$label" "how many secret mounts the check job ${jname} of ${repo} carries could not be read" ;;
-      0)
-        if [ "$ju" != present ]; then
-          fact "noaccessor-$label" FAIL "the daily check job ${jname} of ${repo} mounts no Secret Manager container but carries no FUGARO_CREDENTIALS_SERVICE_URL either: with the build account's accessor gone (B4.9) the job holds no credential at all, so its check can only fail. The mount and the address go together — re-apply the root ('fugaro update --repo')"
-        else
-          fact "noaccessor-$label" PASS "the daily check job ${jname} of ${repo} (slug ${slug}) carries 0 Secret Manager mounts and names the credentials service (${ju}): with the build account's accessor gone (B4.9) the check's own clone and the catalog entries it re-bakes read their credentials from the service — for a repository whose image is a catalog entry this is the flip's whole effect, since the entry's own build is not reached by it"
-        fi
-        ;;
-      *) fact "noaccessor-$label" FAIL "the daily check job ${jname} of ${repo} still mounts ${jm} Secret Manager container(s): the flip has not dropped the check job's secret_key_ref mounts (B4.9, check.tf), so the build account still needs an accessor on them. Re-apply the root" ;;
-      esac
-    fi
-  else
-    unmeasured "noaccessor-$label" "the installation's Cloud Run jobs could not be read: $(last_lines "$SCRATCH/job-$label.err")"
-  fi
-}
-
 # print_plan: what a real run would read, in order, and what its Restore would
 # delete. Printed by --dry-run, which runs NOTHING: no gcloud and no fugaro is
 # called, so this mode is safe on a machine with no credentials at all.
@@ -1941,11 +1809,7 @@ print_plan() {
   say "  [network] gcloud logging read 'resource.labels.service_name=${SVC} jsonPayload.purpose=build' --project=${P}  (the service's OWN credsvc: audit lines for each repository, retried while Cloud Logging catches up)"
   say "  [network] gcloud run jobs executions list --job=<the check job> --project=${P} --region=${L} --format=json  (the daily check's newest execution)"
   say "  [network] gcloud run services get-iam-policy ${SVC} --project=${P} --region=${L} --format=json  (who may invoke the service: B4.4's grant to the build accounts, and no public member)"
-  if [ "$MODE" = flip ]; then
-    say "and, for each repository, it would read its NEWEST catalog-entry build (that it still ended SUCCESS and still ran as the installation's build identity, and that it carries no secret at all and names the credentials service — the shape IS8/D3330 gave every catalog build, which the flip does not reach), its check job (that it now mounts NOTHING and names the service's address instead — which is the flip's whole effect on such a repository) and the service's own lines for it."
-  else
-    say "and, for each repository, it would read its newest CATALOG-ENTRY build (status, the entry and image its _IMAGE names, the account it ran as — the installation's build identity, never a repository build account — and that it carries no availableSecrets and names the credentials service, which is where its credential step fetches the entry's git credential from since IS8/D3330), the service's own lines for it, and its daily check job (found by its own clone URL and fugaro_repo label: that it runs as a repository build account, mounts the repository's git credential and carries NO service address — the pre-flip shape) with that job's newest execution."
-  fi
+  say "and, for each repository, it would read its newest CATALOG-ENTRY build (status, the entry and image its _IMAGE names, the account it ran as — the installation's build identity, never a repository build account — and that it carries no availableSecrets and names the credentials service, which is where its credential step fetches the entry's git credential from since IS8/D3330), the service's own lines for it, and its daily check job (found by its own clone URL and fugaro_repo label: that it runs as a repository build account, mounts NO Secret Manager container and carries FUGARO_CREDENTIALS_SERVICE_URL — the shape the flip, B4.9, leaves) with that job's newest execution."
   say "This check creates nothing, submits no build and deletes nothing: its Restore removes the scratch directory and nothing else. The builds it reads are the catalog entries' own, which 'fugaro image build <entry>' (or 'fugaro apply') submitted; 'fugaro image refresh' is refused (D1900) and builds nothing."
 }
 
@@ -1960,6 +1824,7 @@ main() {
     preflight_report
   fi
 
+  guard_agent_session
   guard_inputs
 
   if [ -n "$DRY_RUN" ]; then
@@ -1973,36 +1838,27 @@ main() {
   read_builds
   read_jobs
 
-  if [ "$MODE" = flip ]; then
-    step_flip_repo github "$REPO" github
-    step_flip_repo bitbucket "$BB_REPO" bitbucket
-  else
-    step_service
-    step_repo github "$REPO" github
-    step_repo bitbucket "$BB_REPO" bitbucket
-    step_check_repo github "$REPO" github
-    step_check_repo bitbucket "$BB_REPO" bitbucket
-    step_boundary
-  fi
+  step_service
+  step_repo github "$REPO" github
+  step_repo bitbucket "$BB_REPO" bitbucket
+  step_check_repo github "$REPO" github
+  step_check_repo bitbucket "$BB_REPO" bitbucket
+  step_boundary
 }
 
 # The block's shape does not depend on how far the run got: the keys below are
 # printed in this order whatever happened, one that was never reached reads
-# FAIL — not reached, and any other recorded key follows, in the order the run
-# recorded it. That is what makes the block safe to diff between two runs.
-BLOCK_KEYS_SWITCH=(fugaro-version project-region xtrace inputs service
+# INFO — not reached (it is a row nobody measured, never a FAIL), and any other
+# recorded key follows, in the order the run recorded it. That is what makes the
+# block safe to diff between two runs.
+BLOCK_KEYS=(fugaro-version project-region xtrace agent-session inputs service
   build-github mounts-github served-github check-github
   build-bitbucket mounts-bitbucket served-bitbucket check-bitbucket
   boundary restore scratch-removed)
-BLOCK_KEYS_FLIP=(fugaro-version project-region xtrace inputs
-  noavailable-github noaccessor-github build-flip-github served-github-flip
-  noavailable-bitbucket noaccessor-bitbucket build-flip-bitbucket served-bitbucket-flip
-  restore scratch-removed)
 
 print_block() { # print_block FACTS STATUS — always on the owner's own stdout
   local facts=$1 status=$2
-  local keys=("${BLOCK_KEYS_SWITCH[@]}")
-  if [ "$MODE" = flip ]; then keys=("${BLOCK_KEYS_FLIP[@]}"); fi
+  local keys=("${BLOCK_KEYS[@]}")
   local key printed=""
   printf '\nCHECK 196 RESULT\n' >&3
   for key in "${keys[@]}"; do
@@ -2013,7 +1869,7 @@ print_block() { # print_block FACTS STATUS — always on the owner's own stdout
         "$(printf '%s' "$line" | cut -d'|' -f2)" \
         "$(printf '%s' "$line" | cut -d'|' -f3-)" >&3
     else
-      printf 'FACT %s: FAIL — not reached (the run stopped before this step)\n' "$key" >&3
+      printf 'FACT %s: INFO — not reached (the run stopped before this step)\n' "$key" >&3
     fi
     printed="$printed$key"$'\n'
   done
@@ -2037,21 +1893,19 @@ on_signal() {
   exit 130
 }
 
-MODE=switch
 PREFLIGHT_CLI=""
 while [ $# -gt 0 ]; do
   case "$1" in
   --dry-run) DRY_RUN=1 ;;
-  --after-flip) MODE=flip ;;
   --preflight) PREFLIGHT_CLI=1 ;;
   "") ;;
-  *) die "usage: $PROG [--dry-run|--after-flip|--preflight]" ;;
+  *) die "usage: $PROG [--dry-run|--preflight]" ;;
   esac
   shift
 done
 
-REPO=${CHECK196_REPO:-}
-BB_REPO=${CHECK196_BITBUCKET:-}
+REPO=${CHECK196_REPO-dimipaun/fugarosandbox}
+BB_REPO=${CHECK196_BITBUCKET-edgeappinc/fugarosandbox}
 BUILDS=${CHECK196_BUILDS:-50}
 LOG_AGE=${CHECK196_LOG_AGE:-90m}
 LOG_LIMIT=${CHECK196_LOG_LIMIT:-200}
