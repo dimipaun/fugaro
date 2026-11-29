@@ -37,7 +37,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gateway"
@@ -568,37 +567,31 @@ func TestARunWithNoWorkspaceSlipIsUnchanged(t *testing.T) {
 }
 
 // TestTheWorkspaceUpstreamCarriesNoMembersSlip: a call to the workspace's
-// service carries no slip a member's own service granted, and no auth-mode or
-// account header (R18, R4). The member's slip is the member's own grant: the
-// workspace's scope refuses a call that presents one, and the declaration of an
-// auth mode and account is a statement about a repository the workspace already
-// decides for itself.
+// service carries no slip a member's own service granted (R18, R4). The
+// member's slip is the member's own grant: the workspace's scope refuses a call
+// that presents one.
 //
 // The slip it DOES carry is the workspace's own, under C1's two names, which is
 // TestEachSlipGoesToItsOwnService's subject: what this test holds is that the
-// member's pair never appears beside it. The run here holds a member's slip,
-// declares its own auth and is given the workspace's slip; the agent sends a
-// slip of its own as well: only the workspace's pair reaches the workspace.
+// member's pair never appears beside it. The run here holds a member's slip and
+// is given the workspace's slip; the agent sends a slip of its own as well: only
+// the workspace's pair reaches the workspace.
 func TestTheWorkspaceUpstreamCarriesNoMembersSlip(t *testing.T) {
 	member, memberClaim := "slip-"+mirrorName(t), "claim-"+mirrorName(t)
 	wsSlip, wsClaim := "ws-slip-"+mirrorName(t), "ws-claim-"+mirrorName(t)
 	edit := func(up *gateway.Upstream) {
 		up.Service.SlipID, up.Service.SlipClaim = member, memberClaim
-		up.AuthMode, up.Account = "oauth", config.DefaultClaudeAccount
 	}
 	route := func(address string) creds.Route {
 		return creds.Route{Version: creds.RouteVersion, Address: address, Model: creds.HolderWorkspace}
 	}
-	// What the agent writes on the call it makes: a slip of its own — under
-	// both pairs of names, since it can spell either — and a declaration of its
-	// own, which must not arrive as the runner's statement about this run.
+	// What the agent writes on the call it makes: a slip of its own, under both
+	// pairs of names, since it can spell either.
 	agent := http.Header{}
 	agent.Set(gateway.HeaderSlip, "slip-the-agent-invented")
 	agent.Set(gateway.HeaderSlipClaim, "claim-the-agent-invented")
 	agent.Set(gateway.WorkspaceSlipHeader, "ws-slip-the-agent-invented")
 	agent.Set(gateway.WorkspaceSlipClaimHeader, "ws-claim-the-agent-invented")
-	agent.Set(gateway.HeaderAuthMode, "api-key")
-	agent.Set(gateway.HeaderAuthAccount, "an-account-the-agent-named")
 
 	r := newWSRun(t, wsOpts{
 		route:         route,
@@ -611,7 +604,7 @@ func TestTheWorkspaceUpstreamCarriesNoMembersSlip(t *testing.T) {
 	if len(seen) != 1 {
 		t.Fatalf("the workspace's service received %d calls, want one", len(seen))
 	}
-	wsAbsent(t, seen[0], gateway.HeaderSlip, gateway.HeaderSlipClaim, gateway.HeaderAuthMode, gateway.HeaderAuthAccount,
+	wsAbsent(t, seen[0], gateway.HeaderSlip, gateway.HeaderSlipClaim,
 		gateway.HeaderTier, gateway.HeaderCredential, gateway.HeaderSwitch, gateway.HeaderProbe)
 	// The pair that does travel is the workspace's own, and it is the run's
 	// claim rather than either value the agent wrote beside it.
@@ -625,7 +618,7 @@ func TestTheWorkspaceUpstreamCarriesNoMembersSlip(t *testing.T) {
 	// The contrast, so that "the member's slip does not travel" is about the
 	// workspace and not about a run that dropped its slip everywhere: the same
 	// run's own service, reached for a kind the record leaves the project's, is
-	// told the slip the run holds and the auth it declared (DS1.5, D2070 (a)).
+	// told the slip the run holds (DS1.5, D2070 (a)).
 	own := newWSRun(t, wsOpts{route: func(address string) creds.Route {
 		return creds.Route{Version: creds.RouteVersion, Address: address, Bitbucket: creds.HolderWorkspace}
 	}, projectEdit: edit, workspaceEdit: func(w *gateway.Workspace) { w.SlipID, w.SlipClaim = wsSlip, wsClaim }})
@@ -636,9 +629,6 @@ func TestTheWorkspaceUpstreamCarriesNoMembersSlip(t *testing.T) {
 	}
 	if got := seen[0].Header.Get(gateway.HeaderSlip); got != member {
 		t.Errorf("the member's own service was sent %s = %q, want the slip the run holds (%q)", gateway.HeaderSlip, got, member)
-	}
-	if got := seen[0].Header.Get(gateway.HeaderAuthMode); got != "oauth" {
-		t.Errorf("the member's own service was sent %s = %q, want the declaration the run resolved", gateway.HeaderAuthMode, got)
 	}
 }
 

@@ -26,7 +26,7 @@
 // and on this package rather than on a .validate expression. That the rules
 // deny every run token is pinned separately (C0.6, C1.3); what this package
 // owes is that no *other* Fugaro identity writes here, which is why the state
-// is reached through Store and not through a raw client.
+// is reached through CascadeState and not through a raw client.
 //
 // # What is stored
 //
@@ -376,13 +376,11 @@ type DB interface {
 // keeps another writer's change (UpdateMark), and no write leaves the state
 // holding two facts that disagree (SetPlacement).
 //
-// It is a type of its own, and Store embeds it, because a selection never reads
-// a repository's auth record: that record is a repository's OWN configuration
-// and not the state a call is served out of (D2070 (a)), and a two-deployment
-// world has two databases — so what a selection may reach has to be the six
-// methods it really uses and no more (Selector.Store). A caller that handed a
-// selection a wider store would be handing it a database it must not read the
-// record out of.
+// It is the whole of what a credentials service's store answers: what a
+// selection may reach has to be the six methods it really uses and no more
+// (Selector.Store), and nothing here decides a call's reach from a document
+// about the repository — a call's credentials are the tier's own order and the
+// repository's own named entries, and no per-repository auth narrows them.
 type CascadeState interface {
 	// Marks reads every credential's mark in one call: the subtree is one short
 	// node per credential and a selection needs the marks of all its candidates
@@ -417,41 +415,12 @@ type CascadeState interface {
 	RoundRobin(ctx context.Context) (int64, error)
 }
 
-// Store is the state store a credentials service is built with: the cascade's
-// shared state (CascadeState) plus the per-repository auth record, which is a
-// read of a repository's OWN configuration and not of the state a call is served out
-// of. The service hands one store to everything that needs either — the record
-// feeds the last step of the ADMISSION a selection is made from (D2070 (a),
-// G16), so it is the selection's own call chain that reads it — while what a
-// SELECTION itself is given is the narrower CascadeState above (Selector.Store).
-//
-// A deployment whose two halves read two databases needs that split: the record
-// lives in the repository's own project's database, and a workspace's state
-// store is its own, so a caller able to reach RepoAuth through the state a
-// selection holds would answer it out of the wrong one.
-type Store interface {
-	CascadeState
-	// RepoAuth reads one repository's auth record — what its own fugaro.yaml
-	// says its runs go out on (creds/repoauth/<slug>, B2.1). It is a read of
-	// the record and not of the selection's state; it is here, beside the state
-	// the service hands a selection, because the narrowing it feeds is the last
-	// step of the ADMISSION a selection is made from: the service decides a
-	// non-cascade repository's reach from this record rather than from what the
-	// caller declares (D2070 (a), G16), and a selection's caller holds this one
-	// handle.
-	//
-	// found=false is a repository no update has recorded, which the caller
-	// reads as "nothing is narrowed" (an installation this release has not
-	// written). An unreadable record is an error and never an empty answer.
-	RepoAuth(ctx context.Context, slug string) (RepoAuth, bool, error)
-}
-
 // TokenStatusStore is a Bitbucket token's shared state as the proxy, the
 // add-time check and the operator's listing read and write it: the store the
 // contract's StatusStore names, over the subtree that keeps a token's status
 // apart from the cascade's marks (TokenStatus).
 //
-// It is an interface of its own and not two methods on Store, deliberately.
+// It is an interface of its own and not two methods on CascadeState, deliberately.
 // CascadeState is a selection's state — the marks, the leases, a run's placement
 // and the tie-breaker — and a store handed to a selection must not be able to write
 // a Bitbucket token's status, nor a proxy that only ever touches tokens be able
@@ -469,7 +438,7 @@ type TokenStatusStore interface {
 	UpdateTokenStatus(ctx context.Context, name string, f func(prev TokenStatus, found bool) (TokenStatus, error)) (TokenStatus, error)
 }
 
-// RTDBStore is the Store the service uses: the shared state read and written as
+// RTDBStore is the CascadeState the service uses: the shared state read and
 // the service's own account.
 type RTDBStore struct {
 	// DB is the database; *rtdb.Client is one.
@@ -479,7 +448,7 @@ type RTDBStore struct {
 	Attempts int
 }
 
-// Marks implements Store. A node that is not an object, or an object carrying a
+// Marks implements CascadeState. A node that is not an object, or an object carrying a
 // member this release does not model, fails the decode and is an error rather
 // than an empty set: a selection that cannot read the marks must fail closed,
 // never read "no marks" as "everything is available".
@@ -563,7 +532,7 @@ func readNameTree[T any](ctx context.Context, db DB, path, subject, node string)
 	return out, nil
 }
 
-// UpdateMark implements Store.
+// UpdateMark implements CascadeState.
 func (s *RTDBStore) UpdateMark(ctx context.Context, name string, f func(prev Mark, found bool) (Mark, error)) (Mark, error) {
 	m, err := cas(ctx, s.db(), PathMark(name), s.attempts(), f)
 	if err != nil {
@@ -589,7 +558,7 @@ func (s *RTDBStore) UpdateTokenStatus(ctx context.Context, name string, f func(p
 	return st, nil
 }
 
-// Leases implements Store. The lease nodes are keyed by slug and run id, and
+// Leases implements CascadeState. The lease nodes are keyed by slug and run id, and
 // the reader fills both back into the value, so a caller gets the whole lease
 // and not just its half. It is LeasesUnpruned plus the sweep the rest of this
 // comment is about; a caller that must not write takes that read instead.
@@ -769,7 +738,7 @@ func (s *RTDBStore) sweepLeases(ctx context.Context, now time.Time, lapsed []Lea
 	}
 }
 
-// SetPlacement implements Store: a run's current credential and its lease are
+// SetPlacement implements CascadeState: a run's current credential and its lease are
 // one placement, written as one atomic Patch.
 //
 // Writing them as two conditional writes — which is what this used to do — was
@@ -796,7 +765,7 @@ func (s *RTDBStore) SetPlacement(ctx context.Context, run Run, name string, l Le
 	return nil
 }
 
-// Current implements Store.
+// Current implements CascadeState.
 func (s *RTDBStore) Current(ctx context.Context, run Run) (string, bool, error) {
 	var name string
 	_, found, err := s.db().GetETag(ctx, PathCurrent(run), &name)
@@ -806,7 +775,7 @@ func (s *RTDBStore) Current(ctx context.Context, run Run) (string, bool, error) 
 	return name, found, nil
 }
 
-// RoundRobin implements Store.
+// RoundRobin implements CascadeState.
 func (s *RTDBStore) RoundRobin(ctx context.Context) (int64, error) {
 	var used int64
 	_, err := cas(ctx, s.db(), pathRoundRobin, s.attempts(), func(cur int64, _ bool) (int64, error) {

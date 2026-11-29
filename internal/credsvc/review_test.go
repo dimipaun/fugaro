@@ -715,9 +715,10 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 	})
 	t.Run("a coding caller is judged by its own profile", func(t *testing.T) {
 		// The same policy and the same repository, and a shared project job's
-		// coding caller of that profile: its admission is the profile's own
-		// axis (admittedAccounts' ClassShared narrowing), and the project's
-		// default account does not stand for an account a profile never named.
+		// coding caller of that profile: a profile that lists no account does
+		// not narrow (admittedAccounts' ClassShared rule), so the caller is
+		// admitted what the repository's own admission names, and the
+		// project's default account stands for nothing here.
 		s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
 			s.policy.shared = decodeTestPolicy(t, defaultAccountPolicyDoc(block, testAccount))
 			s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
@@ -728,8 +729,8 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 		if err != nil {
 			t.Fatalf("reading the admissions: %v", err)
 		}
-		if len(admitted) != 0 {
-			t.Errorf("the coding caller is admitted %v, want nothing: its profile names no account, and a profile's list admits only what it names", admitted)
+		if len(admitted) != 1 || !admitted[testAccount] {
+			t.Errorf("the coding caller is admitted %v, want only %s: its profile lists no account, so it does not narrow what the repository admits", admitted, testAccount)
 		}
 	})
 }

@@ -605,11 +605,13 @@ func TestReviewCallerIsNeverOfferedAProviderKey(t *testing.T) {
 // credentials are already offered under are unchanged (an account name, the
 // Anthropic-key sentinel), the provider key is reported not admitted to both, and
 // the one spelling it IS offered to — config.ProviderKeyAccount — is offered it
-// by name AND tier and then refused end to end, with the sentence that names
-// Check 50 and with nothing leaving the service. That refusal is the whole of
-// what this half of AK6b buys: the bundle can hold the key and the service can
-// forward with it, and no Claude model is routed to a third party until that
-// check has run.
+// by name AND tier. A call for a model a provider runs is then refused end to
+// end, with the sentence that names Check 50 and with nothing leaving the
+// service — the bundle can hold the key and the service can forward with it, and
+// no Claude model is routed to a third party until that check has run. A Claude
+// call of the same job is offered the repository's admitted Claude accounts and
+// never the provider key (offeringsForReview): this fixture's repository admits
+// the provider key alone, so its Claude call is offered nothing.
 func TestProviderKeyEntryIsNotOfferedToAnyOtherCaller(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{providerBundleDoc(t, testProviderBase, providerAuthBearer)}
@@ -693,24 +695,24 @@ func TestProviderKeyEntryIsNotOfferedToAnyOtherCaller(t *testing.T) {
 		t.Fatalf("a review caller paired with %q was offered %v, want exactly the provider key at tier C", config.ProviderKeyAccount, offered)
 	}
 
-	// And the one pairing that is offered it is refused before a byte leaves the
-	// service: the offer is the pairing's, and the SELECTION is the selector's,
-	// which serves a tier-C credential to every model but a Claude one (D3000)
-	// — and a selection told no model is the refusing one.
+	// And the one pairing that is offered it is offered it for a call its own
+	// model needs it for, and refused before a byte leaves the service: the
+	// offer is the pairing's, and the SELECTION is the selector's, which serves
+	// a tier-C credential to every model but a Claude one (D3000) — and a
+	// selection told no model is the refusing one. A Claude call of the same job
+	// is offered the repository's admitted Claude accounts instead
+	// (offeringsForReview), and this fixture's repository admits the provider key
+	// alone, so a Claude call of it has nothing at all.
 	r := providerReviewSvc(t)
 	resp, body = r.callTokens(t, callBody("review-provider-key"), r.reviewRunToken(), r.reviewJobToken(), r.job)
 	if resp.StatusCode != StatusUnavailable {
-		t.Fatalf("a review caller paired with the provider key was answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		t.Fatalf("a Claude call of the provider-key pairing was answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
 	}
-	e := refusal(t, resp.StatusCode, body)
-	if e.Error != ErrorStateUnavailable || !strings.Contains(e.Message, "Check 50") {
-		t.Errorf("the refusal is %+v, want %q naming Check 50: the tier-C route is reserved until that check has run", e, ErrorStateUnavailable)
-	}
-	if strings.Contains(string(body), fakeCred(t, "provider-key")) {
-		t.Error("the refusal carries the provider key's value")
+	if e := refusal(t, resp.StatusCode, body); e.Error != ErrorNoCandidateCredentials {
+		t.Errorf("the refusal is %+v, want %q: the repository's node admits no Claude account, so a Claude call is offered none", e, ErrorNoCandidateCredentials)
 	}
 	if n := r.up.Count(); n != 0 {
-		t.Fatalf("the upstream saw %d requests, want none: a refused offer reaches no provider", n)
+		t.Fatalf("the upstream saw %d requests, want none: the call had nothing to be served by", n)
 	}
 }
 
@@ -762,18 +764,19 @@ func providerNameAccountReviewSvc(t *testing.T) *svc {
 // of offeredToReview's provider arm: the name is not the credential. The arm
 // matches the name AND the tier, and a bundle may hold an account named
 // "provider-key" — the sentinel carries a doubled dash, so a single one is a
-// legal account name — so a rule that matched the name alone would serve a
-// caller paired with config.ProviderKeyAccount from that account's tier-A OAuth
-// token, under the credential name "provider-key". That is the substitution the
-// rule exists to prevent, and the account is admitted to the fixture's
-// repository on both policy levels so that the wrong answer is a served call
-// rather than only an offer.
+// legal account name — so a rule that matched the name alone would offer a
+// caller paired with config.ProviderKeyAccount that account's tier-A OAuth
+// token. That is the substitution the rule exists to prevent, and the account is
+// admitted to the fixture's repository on both policy levels so that the wrong
+// answer is a served call rather than only an offer.
 //
 // The document holds the account and no provider entry, which is the state an
 // installation is in before its bundle carries the entry (and any installation
-// that never adds one): the pairing has nothing to be served by, so the call is
-// refused before a byte leaves the service.
-func TestProviderKeyPairingIsRefusedWhenOnlyAnAccountGoesByName(t *testing.T) {
+// that never adds one): the pairing's own credential is not there, so a call
+// that needs it — a model a provider runs — has nothing, while a Claude call of
+// the same job is served the account the repository's node admits and never a
+// tier-C credential. The name is not the credential in either direction.
+func TestProviderKeyPairingIsNotServedByAnAccountThatGoesByName(t *testing.T) {
 	s := providerNameAccountReviewSvc(t)
 
 	b, err := s.server.cfg.Bundles.Load(context.Background())
@@ -803,18 +806,23 @@ func TestProviderKeyPairingIsRefusedWhenOnlyAnAccountGoesByName(t *testing.T) {
 			config.ProviderKeySecret, got, ReasonNotAdmitted, wireTier(creds.TierA))
 	}
 
+	// A Claude call of the same job IS served, and it is served the admitted
+	// OAuth account the name collides with — at tier A, which is the point: the
+	// credential that answers a Claude call is an account the repository's node
+	// admits (offeringsForReview), and the tier-C provider key the pairing names
+	// is never the one, whatever the account that goes by its name.
 	resp, body := s.callTokens(t, callBody("review-provider-name-only"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-	if resp.StatusCode != StatusUnavailable {
-		t.Fatalf("a review caller paired with %q was answered %d, want %d: %s", config.ProviderKeyAccount, resp.StatusCode, StatusUnavailable, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a Claude call of the pairing was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
 	}
-	if e := refusal(t, resp.StatusCode, body); e.Error != ErrorNoCandidateCredentials {
-		t.Errorf("the refusal is %+v, want %q: nothing was offered this pairing, and that is the class that says the state was read and the list was empty", e, ErrorNoCandidateCredentials)
+	if got := resp.Header.Get(HeaderCredential); got != config.ProviderKeySecret {
+		t.Errorf("%s = %q, want %q: the admitted account of that name is the one a Claude call is served by", HeaderCredential, got, config.ProviderKeySecret)
 	}
-	if got := resp.Header.Get(HeaderCredential); got != "" {
-		t.Errorf("%s = %q, want none: no credential answered this call", HeaderCredential, got)
+	if got := resp.Header.Get(HeaderTier); got != TierA {
+		t.Errorf("%s = %q, want %q: the account's OAuth token serves a Claude call, never the provider key's tier", HeaderTier, got, TierA)
 	}
-	if n := s.up.Count(); n != 0 {
-		t.Fatalf("the upstream saw %d requests, want none: the pairing has nothing to be served by", n)
+	if n := s.up.Count(); n != 1 {
+		t.Fatalf("the upstream saw %d requests, want 1", n)
 	}
 }
 

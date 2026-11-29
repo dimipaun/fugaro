@@ -98,6 +98,7 @@ const (
 	pairRefusedTwoPairings         = "pairing_name_not_unique"
 	pairRefusedKeychainDelete      = "keychain_delete_failed"
 	pairRefusedCloudKeyDelete      = "cloud_key_delete_failed"
+	pairRefusedMACRetire           = "mac_key_retire_failed"
 	// The invitation's own refusals (P2). They are separate codes from the
 	// pairing's because a console switches on them and the fix differs: an
 	// invitation names a role for somebody else, so "the roster grants them
@@ -218,6 +219,16 @@ type pairDeviceRow struct {
 	At    string `json:"at"`
 }
 
+// pairEmptyList is a list a document carries: a nil slice marshals as null, and
+// the schema requires an array, so an empty answer is an empty array and never
+// a null a console has to read as one.
+func pairEmptyList(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
+}
+
 // pairRevokeDocument is §4.5's document for `pair revoke` (§4.3): the device
 // that was revoked, the keychain item this laptop held for it and what was
 // deleted, in the order it was deleted (M4's order, which is the command).
@@ -230,8 +241,15 @@ type pairRevokeDocument struct {
 	Device       pairDevice `json:"device"`
 	KeychainItem string     `json:"keychain_item"`
 	Wrote        []string   `json:"wrote"`
-	Refused      []string   `json:"refused"`
-	Warnings     []string   `json:"warnings"`
+	// retired is the retirement sweep's own half (J5c): the MAC keys of the
+	// pairings no device node names any more that this act took away with the
+	// one it revoked. It is a list of paths like wrote's and never a key, and it
+	// is a field of its own rather than more entries in wrote because wrote is
+	// the revoked device's footprint, in M4's order — the sweep is about other
+	// pairings, and a reader telling the two apart is what a console needs.
+	Retired  []string `json:"retired"`
+	Refused  []string `json:"refused"`
+	Warnings []string `json:"warnings"`
 }
 
 type pairPairing struct {

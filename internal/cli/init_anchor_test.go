@@ -3,8 +3,8 @@ package cli
 // The shared rig the preview, image-refresh and anchor-check tests read a
 // checkout through: a fake terraform on PATH, a checkout of acme/app as the
 // working directory, a fake runs bucket for build records and a file:// bucket
-// the shared config would be published to. `fugaro update --anchor` itself is
-// gone (U9b, R14) — the gcp_project line is `fugaro project repos add`'s — so
+// the shared config would be published to. The anchor flag itself is gone
+// (U9b, R14) — the gcp_project line is `fugaro project repos add`'s — so
 // what is left here is the rig and the check-text tests, and the flag tests
 // themselves live in project_enroll_anchor_test.go.
 
@@ -117,7 +117,7 @@ func TestDoctorNotesTheAnchor(t *testing.T) {
 		t.Chdir(dir)
 		o := doctorJSON(t)
 		ch, ok := doctorCheckByID(o.Checks, "gcp-project-line")
-		if ok != c.want || (ok && (ch.Severity != "info" || ch.Problem != anchorHintText)) {
+		if ok != c.want || (ok && (ch.Severity != "info" || ch.Problem != anchorHintText("acme/app"))) {
 			t.Errorf("%q listed %v: check %+v (%v)", c.yaml, c.listed, ch, ok)
 		}
 	}

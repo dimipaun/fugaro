@@ -22,8 +22,9 @@ import (
 )
 
 // update_repos_read.go is U2 of docs/update-from-anywhere: C1's enrolled list,
-// read. It is what I1 points enrolledReposImpl at and what the stub stands in
-// for until then.
+// read. I1 points enrolledReposImpl at it, so every stage and every step of
+// `fugaro update` -- and doctor's two per-repository checks -- reads the
+// project's repositories through the one reader (R16).
 //
 // The list is the project's and not a directory's (spec §The enrolled list):
 // this machine's config's repositories and the concrete names the published
@@ -38,6 +39,12 @@ import (
 // (D3352). The repositories are read at their default branches through
 // internal/repofiles, which is L8's reader with U1's extra paths, branch and
 // head.
+
+// enrolledReposImpl is the read enrolledRepos makes, one implementation for the
+// whole command. It is a variable rather than a call so that a test can stand a
+// list in for it (C1's tests are about the contract around the reader -- the
+// order, the line and the hint -- and not about git or a code host).
+var enrolledReposImpl = readEnrolledRepos
 
 // The extra paths every stage reads beside fugaro.yaml (R1): the plugin pin's
 // .claude/settings.json, and the backlog folder until the fold retires

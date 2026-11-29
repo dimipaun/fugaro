@@ -22,7 +22,7 @@ What it builds: [`spec.md`](spec.md) as amended by [`reconciliation.md`](reconci
 
 - **No node can be filled from outside** (D2735, D2720): an issue is a reference with a bounded title, and the ingest stops with headroom below the backlog node's caps. Pinned by B4's `TestIssueFloodNeverPassesTheCap` and `TestFloodLeavesRoomForBacklogAdd`, and X0's `TestMainNodeUnaffectedByFullBacklog`.
 - **A hostile run cannot widen its own graph's reach** (D2709): a discovered dependency only ever adds an edge in front of an item not yet launched, never a cycle, never past `MaxDependsOn`. Pinned by E3's `TestFoldNeverRemovesOrUnblocks` and `TestFoldRefusesCycle`.
-- **Approval stays person-only and scoped** (D2706, D2717, D2721, D2738): `plan_approve` is accepted only from the person class and only for the items and digests it carries. Pinned by G2's `TestPlanApproveRefusedFromSessionAndDaemon` and `TestPlanApproveIgnoresItemsTaggedLater`.
+- **Approval stays scoped, and a session gives it** (D2706, D2717, D2721, D2738): `plan_approve` is accepted only for the items and digests it carries, from a person or a session acting for one (D1225 as amended 2026-11-29; the daemon and the decision agent still may not). Pinned by G2's `TestPlanApproveLandsForAPersonOrTheirSession` and `TestPlanApproveIgnoresItemsTaggedLater`.
 - **Double handling is a no-op** (D2726): pinned by E4.
 - **Remote reads stay inside their budget** (D2742): the merge read and the issue sync keep a 60 s cadence per repository whatever wakes the tick, and the merge read `get`s only what the open list misses. Pinned by G3's `TestMergeReadKeepsItsCadence` and B4's `TestSyncKeepsItsCadence`.
 - **Caps hold across nodes** (D2743): pinned by X4's `TestCapsCountedAcrossNodes`.

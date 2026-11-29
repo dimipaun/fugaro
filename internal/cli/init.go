@@ -2053,6 +2053,22 @@ func (r *initRun) accountWriter() io.Writer {
 // at first, which is what the person is confirming (D3438) — and the addresses
 // go with the stream, which no state puts on a screen any more.
 func (r *initRun) planBlock(plan *tf.Plan) {
+	if r.gateStandsIn() {
+		// Nobody confirms this plan, so there is no review to ask for: "⚠ Review
+		// these first" is a heading for a person about to answer, and under the
+		// gate the answer is already the marks' (the owner's feedback of
+		// 2026-11-28). The screen gets what the plan holds — one line — and the
+		// log the whole of it, the review lines included (D3438).
+		if plan == nil {
+			fmt.Fprint(r.w, tf.Brief(plan))
+			return
+		}
+		fmt.Fprintf(r.w, "Plan: %s.\n", tf.Counts(plan))
+		if r.rep != nil && r.repLog != nil {
+			fmt.Fprint(r.rep.Log(), tf.Brief(plan)+tf.Summary(plan))
+		}
+		return
+	}
 	if r.rep == nil || r.repLog == nil {
 		fmt.Fprint(r.w, tf.Brief(plan))
 		return
@@ -2816,6 +2832,18 @@ func (r *initRun) warn(msg string) {
 	fmt.Fprintln(r.w, r.qs.Warning(msg))
 }
 
+// detailOnly is warn's other half: a fact the run found and can do nothing about.
+// It is in the result's warnings, which is what --json carries, and in the
+// run's log, and it is deliberately not printed at the terminal: the operator
+// reads that screen for what is left for them to do, and a line asking for
+// work nobody needs is worse than no line at all (docs/no-prompt-policy). What
+// keeps such a fact out of a person's output is this method, so a caller that
+// passes one here has to have nothing for them to do.
+func (r *initRun) detailOnly(msg string) {
+	r.res.Warnings = append(r.res.Warnings, msg)
+	fmt.Fprintln(r.progress(), msg)
+}
+
 // withheld is a write this run did not make: one line, what happened and what
 // is left for the operator, on the screen and in the result's warnings (the
 // field a reader outside this binary consumes), and the reason whole in the
@@ -3031,7 +3059,11 @@ func (r *initRun) ask(what string) (bool, error) {
 //
 // The banner is printed only where something follows it that answers for the
 // step: a question, a flag, or a person whose presence is the answer. An arm
-// that asks nothing at all prints the step's note under willDo instead.
+// that asks nothing at all prints the step's note under willDo instead
+// (refreshManaged.asksNothing) — and it is only the refresh's own document-free
+// steps that reach one: a step carrying a document the gate did not admit keeps
+// its banner, which is what says it is outside what the run announced
+// (TestUpdateManagedRetirementDoesNotCarryALooseningIn).
 func (r *initRun) askBanner(what string) (bool, error) {
 	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
 		return false, &initflow.AgentError{Marker: m}
@@ -3089,8 +3121,19 @@ func (r *initRun) askBanner(what string) (bool, error) {
 // The banner goes to the command's own output, where the typed confirmation's
 // went before it, and to the run's writer only through it: a --json run prints
 // its document on stdout, and the refusal below is the error cobra reports.
-func confirmStageWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Conditions, yes bool, what string) error {
+//
+// managed is whether the gate stands in for this write (initRun.gateStandsIn).
+// Where it does, the write is no question and no warning: the step's own record
+// is one plain line, and neither the banner nor the sentence saying nothing is
+// typed is printed (the owner's feedback of 2026-11-28 — a finished step read as
+// a question).
+func confirmStageWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Conditions, managed, yes bool, what string) error {
 	out := cmd.OutOrStdout()
+	if managed && initflow.PersonAtTheTerminal(c) {
+		fmt.Fprintf(out, "note: %s\n", what)
+		fmt.Fprintf(out, "  %s\n", initflow.OwnerProceeded())
+		return nil
+	}
 	fmt.Fprintf(out, "⚠ CONFIRM (project %s): %s\n", safetext.Field(lc.Name), what)
 	switch {
 	case c.Ask:
@@ -3175,6 +3218,12 @@ const neverConfirmsBuild = "no terminal, --json, a pipe and a coding agent never
 // was asked and the caller leaves the step for the user. What answers for it is
 // confirmNow: the person at the terminal, who types nothing, and the y/N --ask
 // puts back.
+//
+// The banner stays for every step this reaches, whatever the gate's verdict
+// was: a money or permanent step is the owner's own, and the step that reads it
+// is one the run's one confirmation did not cover
+// (TestManagedBillableFirstBuildKeepsTheOwnersTerminal, and askClass's own
+// ruling of 2026-10-20).
 func (r *initRun) askClass(what string, ownAnswer bool) (confirmed, reachable bool, err error) {
 	fmt.Fprintf(r.w, "⚠ CONFIRM (project %s, GCP project %s): %s\n", r.projectName, r.gcpProject, what)
 	switch r.stepConfirmation(ownAnswer) {
@@ -5907,12 +5956,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// workflow secrets is read from is the one THIS plan mounts, and `ready`
 	// is the decision MountSecretID reads back (update_workflowsecrets.go).
 	r.writeWorkflowSecrets(ctx, lc, ready, cfg)
-	// The repository auth record is written from the same spec, and for the
-	// same reason, one step later (D2070 (a), R7): it is what narrows this
-	// repository's calls at the service to the auth and the accounts its own
-	// configuration names, and `cfg` is the document a run of this repository
-	// checks out rather than this working tree (update_repoauth.go).
-	r.writeRepoAuth(ctx, lc, ready, cfg)
 	versions, err := infra.SecretVersions(ctx, c, ready)
 	if err != nil {
 		return r.retireLeftover(spec, initErr(err))
@@ -6678,6 +6721,12 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 		for _, n := range im.Notes {
 			r.warn(n)
 		}
+		// A detail is the same run's knowledge with nothing for the operator
+		// to do about it -- a grant the plan neither makes nor withdraws -- so
+		// it goes to the log and to --json and never onto their screen.
+		for _, d := range im.Details {
+			r.detailOnly(d)
+		}
 	}
 	ready, missing, err := infra.Readiness(ctx, c, spec, ex, r.o.planOnly, r.o.doorName())
 	if err != nil {
@@ -6807,30 +6856,25 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 		if gated {
 			r.res.Changes = &counts
 		} else {
-			// The flag's list and the flips' own accessor deletes, one
-			// allowance per flip: the drop is fugaro's decision, and the
-			// ordinary path — the one a project that is not managed takes —
-			// may not owe the user a flag or a second command for it (the
-			// proxied token's is infra.ProxiedTokenAccessorAllowDelete, the
-			// model credentials' is infra.ModelAccessorAllowDelete, the
-			// fetched class's is infra.VaultAccessorAllowDelete, the S4
-			// flip's are infra.BuildAccessorAllowDelete; CLAUDE.md's HARD
-			// RULE, and the switch in init_retire.go's retireManaged is the
-			// managed path's own). The fifth is the same rule for a removal
-			// that is NO flip's and no retirement's — a grant this update
-			// re-points, whose container or service moved under it
-			// (infra.RepointedGrantAllowDelete). It is the one such removal a
-			// plain run could not be told to make: the retirement's list is
-			// bounded to the addresses this spec no longer produces, so
-			// --retire can never name one, and a managed project's refusal
-			// names no flag at all — which is what left the owner's run of
-			// 2026-11-27 holding a command its own guard refused. Every other
-			// change in this plan is judged exactly as it was.
-			allowed := append(slices.Clone(r.o.allowDelete), infra.ProxiedTokenAccessorAllowDelete(plan, spec)...)
-			allowed = append(allowed, infra.ModelAccessorAllowDelete(plan, spec)...)
-			allowed = append(allowed, infra.VaultAccessorAllowDelete(plan, spec)...)
-			allowed = append(allowed, infra.BuildAccessorAllowDelete(plan, spec)...)
-			allowed = append(allowed, infra.RepointedGrantAllowDelete(plan)...)
+			// The flag's list and the update's own removals, in one call
+			// (infra.OwnRemovalsAllowDelete): the credential flips'
+			// accessor deletes — the proxied token's, the model
+			// credentials', the fetched class's and the S4 build flip's,
+			// one rule over the spec — and the grants this update
+			// re-points, whose container or service moved under them
+			// (that half is infra.RepointedGrantAllowDelete). Both are fugaro's own
+			// decision, and the ordinary path — the one a project that is
+			// not managed takes — may not owe the user a flag or a second
+			// command for either (CLAUDE.md's HARD RULE; the switch in
+			// init_retire.go's retireManaged is the managed path's own).
+			// A re-point is the one such removal a plain run could not be
+			// told to make: the retirement's list is bounded to the
+			// addresses this spec no longer produces, so --retire can
+			// never name one, and a managed project's refusal names no
+			// flag at all — which is what left the owner's run of
+			// 2026-11-27 holding a command its own guard refused. Every
+			// other change in this plan is judged exactly as it was.
+			allowed := append(slices.Clone(r.o.allowDelete), infra.OwnRemovalsAllowDelete(plan, spec)...)
 			if err := r.guard(ctx, c, plan, allowed); err != nil {
 				return plan, err
 			}
@@ -7345,7 +7389,6 @@ func (r *initRun) enrolSharedRepo(ctx context.Context, lc *localcfg.Config, spec
 		r.warn(p.Path + ": " + p.Message)
 	}
 	r.writeWorkflowSecrets(ctx, lc, spec, cfg)
-	r.writeRepoAuth(ctx, lc, spec, cfg)
 	r.enrolmentNote = fmt.Sprintf("enrolled %s with no repository-level Terraform: it runs on the project's shared jobs, so this run planned and applied nothing of its own (D2312)", oneLineCLI(spec.Name))
 	if r.o.planOnly {
 		r.enrolmentNote = fmt.Sprintf("enrols %s with no repository-level Terraform: it runs on the project's shared jobs (D2312)", oneLineCLI(spec.Name))

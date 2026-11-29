@@ -101,7 +101,7 @@ func modelFlipRig(t *testing.T, auth, credential, mode string, served bool, addr
 // serves it, with no `--allow-delete` and no second command. The drop is
 // fugaro's own decision — the flip list carries the auth, the node's mode
 // admits the repository and the bundle holds the credential — so the operator
-// may not be asked to allow it (infra.ModelAccessorAllowDelete, which
+// may not be asked to allow it (infra.OwnRemovalsAllowDelete, which
 // planRepo's guard is given beside the flag's own list).
 //
 // It is run for both auths the flip carries, because the two rows reach the
@@ -116,11 +116,13 @@ func TestUpdateConvergesTheModelFlipOnAProjectThatIsNotManaged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			addr := modelAccessorAddr(tc.credential)
 			r := modelFlipRig(t, tc.auth, tc.credential, config.BudgetEnforce, true, addr)
+			before := logNames(t, "update")
 			out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
 			if err != nil {
 				t.Fatalf("one plain fugaro update --repo did not converge B2.7's flip for %s, so the one command is not the whole upgrade for it: %v\nstdout:\n%s\nstderr:\n%s", name, err, out, errOut)
 			}
-			text := out + errOut
+			// The summary's addresses are the log's (printRetirements).
+			text := out + errOut + logsAdded(t, before, "update")
 			if !strings.Contains(text, addr) {
 				t.Fatalf("the run does not name %s anywhere, so the state this test scripted was not the state it read and nothing below is about the flip\n%s", addr, text)
 			}

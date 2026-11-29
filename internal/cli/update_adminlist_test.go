@@ -7,8 +7,11 @@ package cli
 // last update derived, and the run after the change replaces it.
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -46,10 +49,10 @@ func TestUpdateRewritesListAfterRoleChange(t *testing.T) {
 	)
 	// What the previous update derived, before these changes: the person it has
 	// since demoted, and one it no longer holds at all.
-	setAdminList(t, r, []roleaccess.Admin{{Email: "gone@example.com"}, {Email: "demoted@example.com"}})
+	setAdminList(t, rigBucket(t, r), []roleaccess.Admin{{Email: "gone@example.com"}, {Email: "demoted@example.com"}})
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-	assertAdminList(t, r, []string{"deputy@example.com", "owner@example.com"}, "after the update that follows the role change")
+	assertAdminList(t, rigBucket(t, r), []string{"deputy@example.com", "owner@example.com"}, "after the update that follows the role change")
 
 	// And it says so: the list is a derivation of the roster, so a person who
 	// grants a role has to be told that the intake still holds the old answer
@@ -76,12 +79,12 @@ func TestUpdateRewritesListAfterRoleChange(t *testing.T) {
 // holds a list derived from a roster that had one.
 func TestUpdateRevokesWhenTheRosterIsGone(t *testing.T) {
 	r := newConvergeRig(t, v7Node())
-	setAdminList(t, r, []roleaccess.Admin{{Email: "gone@example.com"}})
+	setAdminList(t, rigBucket(t, r), []roleaccess.Admin{{Email: "gone@example.com"}})
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 	// The object is rewritten, not deleted: an absent list and a list that
 	// holds nobody are different documents, and the intake reads the second.
-	assertAdminList(t, r, nil, "after the update that follows the roster's removal")
+	assertAdminList(t, rigBucket(t, r), nil, "after the update that follows the roster's removal")
 	if !strings.Contains(out, "admin list: 0 project admin(s)") {
 		t.Errorf("the run does not say the list now holds no project admin:\n%s", out)
 	}
@@ -170,6 +173,116 @@ func adminListStepEngine(t *testing.T, mutate func(*localcfg.Config)) (e *initEn
 	return &initEngine{r: &initRun{o: &initOptions{door: updateDoor.name}, w: buf}, lc: lc, c: &infra.Clients{}}, buf, &written, db
 }
 
+// TestAdminListUnchangedNotWritten: the run whose roster derives the list the
+// object already holds leaves the object exactly as it is (D3464, F5). A
+// repeat update is the run every upgrade ends with, and the object it reads is
+// the one the run before it derived from the same roster: rewriting it is a
+// write with nothing behind it, and one the intake cannot tell from a write
+// that carried a change.
+//
+// The fixture is the step run twice over one bucket, which is what makes the
+// claim about the object rather than about the code: the first run publishes
+// the list (there is nothing there yet), and what the second run must leave is
+// the very file the first one wrote — not the same bytes in a new one, which is
+// what a rewrite looks like on a file:// bucket (a new file renamed into
+// place), and what the object went through on every update before this step
+// asked what it held.
+func TestAdminListUnchangedNotWritten(t *testing.T) {
+	dir := t.TempDir()
+	mutate := func(lc *localcfg.Config) { lc.Bucket = "file://" + dir }
+	first, _, _, _ := adminListStepEngine(t, mutate)
+	first.writeAdminList(context.Background())
+
+	path := filepath.Join(dir, filepath.FromSlash(roleaccess.PathAdminList))
+	published, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("the first run did not publish %s: %v", roleaccess.PathAdminList, err)
+	}
+
+	e, buf, _, _ := adminListStepEngine(t, mutate)
+	e.writeAdminList(context.Background())
+
+	left, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("the second run removed %s: %v", roleaccess.PathAdminList, err)
+	}
+	if !noopSameFile(published, left) {
+		t.Errorf("the second run rewrote %s, a roster that has not moved: the list is the object the intake reads, and a write with nothing behind it is one no reader can tell from a change\n%s",
+			roleaccess.PathAdminList, buf)
+	}
+	if strings.Contains(buf.String(), "the admin list was not written") {
+		t.Errorf("the second run reported a failure over an object it had nothing to write:\n%s", buf)
+	}
+}
+
+// TestAdminListChangedWritten: a roster that has moved is a list the object
+// does not hold, and that run replaces it — the whole of it, not a merge. The
+// fixture is the lag the step exists for: the object holds the list an earlier
+// update derived from a roster that has since changed.
+//
+// It is the other half of the test above and the reason the step may not read
+// "what is there" as "what is right": skipping a write when nothing changed is
+// only safe while a list that DID change still lands, and a step that skipped
+// on any object at all would leave the intake admitting whoever the stale list
+// names (TestUpdateRevokesWhenTheRosterIsGone is the same fact at the door).
+func TestAdminListChangedWritten(t *testing.T) {
+	dir := t.TempDir()
+	url := "file://" + dir
+	mutate := func(lc *localcfg.Config) { lc.Bucket = url }
+	setAdminList(t, url, []roleaccess.Admin{{Email: "gone@example.com"}})
+	before, err := os.Stat(filepath.Join(dir, filepath.FromSlash(roleaccess.PathAdminList)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	e, buf, _, _ := adminListStepEngine(t, mutate)
+	e.writeAdminList(context.Background())
+
+	after, err := os.Stat(filepath.Join(dir, filepath.FromSlash(roleaccess.PathAdminList)))
+	if err != nil {
+		t.Fatalf("the run left no %s: %v", roleaccess.PathAdminList, err)
+	}
+	if noopSameFile(before, after) {
+		t.Errorf("the run left the list an earlier update derived from another roster in place, so the intake goes on admitting the person it names")
+	}
+	assertAdminList(t, url, []string{"owner@example.com"}, "after the run whose roster moved")
+	if !strings.Contains(buf.String(), "admin list: 1 project admin(s)") {
+		t.Errorf("the run does not say what it published:\n%s", buf)
+	}
+}
+
+// TestAdminListReadFailureWrites: a read the step could not take is not an
+// answer that the object is right, so the run writes. The one state this is
+// about is a fail-closed one: the step skips on an object that already holds
+// the list it derived, and an object it cannot read is not that object —
+// reading it as "leave it alone" is how a run that was meant to publish a
+// revocation would leave the intake admitting the people it revoked.
+//
+// The fixture is an object past the size the intake would ever parse
+// (roleaccess.MaxAdminListBytes, blobx.ErrTooLarge): hand-written, or written
+// by something that is not this step. Every other failure a read can hit — a
+// bucket that refuses it — takes the same branch, and that branch is "write".
+func TestAdminListReadFailureWrites(t *testing.T) {
+	dir := t.TempDir()
+	// The object a read cannot take, in the shape the step's own reader
+	// refuses: past the size the intake would parse.
+	path := filepath.Join(dir, filepath.FromSlash(roleaccess.PathAdminList))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), roleaccess.MaxAdminListBytes+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	e, buf, _, _ := adminListStepEngine(t, func(lc *localcfg.Config) { lc.Bucket = "file://" + dir })
+	e.writeAdminList(context.Background())
+
+	assertAdminList(t, "file://"+dir, []string{"owner@example.com"}, "after the run that could not read the object")
+	if strings.Contains(buf.String(), "the admin list was not written") {
+		t.Errorf("the run did not publish the list it derived:\n%s", buf)
+	}
+}
+
 // TestSetupWritesNoAdminList: the step is `fugaro update`'s. `fugaro setup`
 // converges the same installation through the same hook (init_stages.go's
 // outcome), so the door guard is what keeps it out of the list — and what this
@@ -186,7 +299,7 @@ func TestSetupWritesNoAdminList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fugaro setup failed over an installation that exists (%v)\n%s", err, out)
 	}
-	b := adminListBucket(t, r)
+	b := adminListBucket(t, rigBucket(t, r))
 	if _, _, err := b.ReadMaxStrict(context.Background(), roleaccess.PathAdminList, roleaccess.MaxAdminListBytes); !errors.Is(err, blobx.ErrNotExist) {
 		t.Errorf("%s exists after fugaro setup (%v): the roster's admins are the upgrade's to publish, and a project the setup door just created has no roster to derive them from",
 			roleaccess.PathAdminList, err)
@@ -229,7 +342,7 @@ func TestUpdateInACodingAgentsSessionWritesNoAdminList(t *testing.T) {
 	if err == nil {
 		t.Errorf("the run reported success in a coding agent's session, over an installation it applied nothing to:\n%s", out)
 	}
-	b := adminListBucket(t, r)
+	b := adminListBucket(t, rigBucket(t, r))
 	if _, _, err := b.ReadMaxStrict(context.Background(), roleaccess.PathAdminList, roleaccess.MaxAdminListBytes); !errors.Is(err, blobx.ErrNotExist) {
 		t.Errorf("%s exists after an update in a coding agent's session (%v): the object is the intake's authorization list, and a session that applies nothing is not the run that publishes it",
 			roleaccess.PathAdminList, err)
@@ -363,27 +476,34 @@ func rosterGrant(address, role, scope string) map[string]any {
 	return map[string]any{"user": "user:" + address, "role": role, "scope": scope}
 }
 
-// adminListBucket opens the runs bucket the rig's config names. The list is a
-// bucket object, so a test reads and writes it through the same opener the
-// update does, from the same local config.
-func adminListBucket(t *testing.T, r *convergeRig) *blobx.Bucket {
+// adminListBucket opens a runs bucket. The list is a bucket object, so a test
+// reads and writes it through the same opener the update does — the rig's own
+// bucket (projectConfigOf(t, r).BucketURL()), or one a step's own test points
+// the step at.
+func adminListBucket(t *testing.T, url string) *blobx.Bucket {
 	t.Helper()
-	b, err := blobx.Open(context.Background(), projectConfigOf(t, r).BucketURL())
+	b, err := blobx.Open(context.Background(), url)
 	if err != nil {
-		t.Fatalf("opening the runs bucket %s: %v", projectConfigOf(t, r).BucketURL(), err)
+		t.Fatalf("opening the runs bucket %s: %v", url, err)
 	}
 	t.Cleanup(func() { _ = b.Close() })
 	return b
 }
 
+// rigBucket is the URL of the runs bucket the rig's config names.
+func rigBucket(t *testing.T, r *convergeRig) string {
+	t.Helper()
+	return projectConfigOf(t, r).BucketURL()
+}
+
 // setAdminList writes the object as a previous update would have left it.
-func setAdminList(t *testing.T, r *convergeRig, list []roleaccess.Admin) {
+func setAdminList(t *testing.T, url string, list []roleaccess.Admin) {
 	t.Helper()
 	raw, err := roleaccess.EncodeAdminList(list)
 	if err != nil {
 		t.Fatalf("encoding the fixture list: %v", err)
 	}
-	b := adminListBucket(t, r)
+	b := adminListBucket(t, url)
 	if err := b.Put(context.Background(), roleaccess.PathAdminList, raw, "application/json"); err != nil {
 		t.Fatalf("writing the fixture %s: %v", roleaccess.PathAdminList, err)
 	}
@@ -391,9 +511,9 @@ func setAdminList(t *testing.T, r *convergeRig, list []roleaccess.Admin) {
 
 // assertAdminList reads the object back and compares the addresses it holds
 // with want, sorted, which is the whole of what the intake decides on.
-func assertAdminList(t *testing.T, r *convergeRig, want []string, when string) {
+func assertAdminList(t *testing.T, url string, want []string, when string) {
 	t.Helper()
-	b := adminListBucket(t, r)
+	b := adminListBucket(t, url)
 	raw, _, err := b.ReadMaxStrict(context.Background(), roleaccess.PathAdminList, roleaccess.MaxAdminListBytes)
 	if err != nil {
 		t.Fatalf("%s there is no %s in the runs bucket (%v): the intake is left with no list, so it admits nobody to the shared prefix",

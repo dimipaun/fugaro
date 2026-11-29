@@ -57,9 +57,9 @@ func buildFlipRig(t *testing.T, addr string) *initRig {
 // account up its accessor on a secret the build no longer mounts, with no
 // `--allow-delete` and no second command. The drop is fugaro's own decision —
 // the class list is filled and this repository is one the switch serves — so
-// the operator may not be asked to allow it (infra.BuildAccessorAllowDelete,
-// which planRepo's guard is given beside the flag's own list and the two other
-// flips').
+// the operator may not be asked to allow it (infra.OwnRemovalsAllowDelete,
+// which planRepo's guard is given beside the flag's own list, the one rule that
+// carries all four flips).
 //
 // The second row is the allowance's own negative control, and it is why the
 // first one is not vacuous: the same world, with the plan deleting an accessor
@@ -71,11 +71,13 @@ func buildFlipRig(t *testing.T, addr string) *initRig {
 func TestUpdateConvergesTheBuildFlipOnAProjectThatIsNotManaged(t *testing.T) {
 	t.Run("the flip's own delete is applied", func(t *testing.T) {
 		r := buildFlipRig(t, buildAccessorAddr)
+		before := logNames(t, "update")
 		out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
 		if err != nil {
 			t.Fatalf("one plain fugaro update --repo did not converge B4.9's flip on a project that is not managed, so the one command is not the whole upgrade for it: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
 		}
-		text := out + errOut
+		// The summary's addresses are the log's (printRetirements).
+		text := out + errOut + logsAdded(t, before, "update")
 		if !strings.Contains(text, buildAccessorAddr) {
 			t.Fatalf("the run does not name %s anywhere, so the state this test scripted was not the state it read and nothing below is about the flip\n%s", buildAccessorAddr, text)
 		}

@@ -54,6 +54,32 @@ import (
 // every grant type the retirement rules already call derived, so the next
 // grant a release re-points is admitted by the rule rather than by an edit.
 
+// OwnRemovalsAllowDelete is the guard's allow-list for a repository root's
+// ordinary plan — the removals this program's own update decides, one call for
+// the caller rather than one per kind: the accessors the credential flips give
+// up (accessorAllowDelete, retire.go) and the grants this update re-points
+// (RepointedGrantAllowDelete below). Both halves are derived resources the
+// retirement rules already call retirable, both are read off the plan's own
+// changes rather than off a command line, and neither is the flag's to narrow
+// — the ordinary path a project that is not managed takes may not owe the
+// owner `--retire`'s two typed confirmations or `--allow-delete` for a removal
+// fugaro itself decided (CLAUDE.md's HARD RULE).
+//
+// It is not the retirement's own list (init_retire.go's retireAllowDelete):
+// that one is bounded to the retirement set and reads RepointedGrantAllowDelete
+// alone, because a retirement plan's flip deletes are already in that set and
+// must stay the flag's to narrow. This helper is the ordinary plan's, where
+// nothing else admits them.
+func OwnRemovalsAllowDelete(p *tf.Plan, spec RepoSpec) []string {
+	if p == nil {
+		return nil
+	}
+	out := accessorAllowDelete(p, spec)
+	out = append(out, RepointedGrantAllowDelete(p)...)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // RepointedGrantAllowDelete is the guard's allow-list for p when one of this
 // program's own updates re-points a grant it wrote: each replace of a grant
 // address — ["delete","create"] or ["create","delete"], and nothing else —

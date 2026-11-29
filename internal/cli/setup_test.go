@@ -230,7 +230,7 @@ func TestNoDoorsHelpOffersAFlagItRefuses(t *testing.T) {
 //
 // `--yes` is where this went wrong: one sentence interpolated the door for its
 // first half ("fugaro setup applies nothing, --yes included") and hardcoded
-// "update" for the second ("except update --anchor"), so setup's own help
+// "update" for the second ("except the anchor flag"), so setup's own help
 // contradicted setup's Long two paragraphs above it, on the same screen. That
 // sentence named the wrong door, and both are gone now — the sentence with the
 // prompt (T11, docs/no-prompt-policy) and the flag itself with the anchor's move

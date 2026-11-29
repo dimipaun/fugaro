@@ -166,51 +166,38 @@ func providerSvcWith(t *testing.T, doc string) (*svc, string) {
 	return s, familyName(t, s.slug, "openrouter")
 }
 
-// TestAnOAuthRepositoryIsOfferedItsProviderCredential is F32: a named provider
-// credential is offered the call under EVERY auth this service serves, and not
-// only under `api-key`. A provider's key is a third party's and neither a
-// subscription nor the project's own Anthropic key, so the auth a repository's
-// Claude calls go out on does not decide whether its provider models can be
-// served (D3007) — a repository on oauth that was offered no provider
-// credential at all is exactly the case the plan's red step is about.
+// TestARepositoryIsOfferedItsProviderCredential is F32: a named provider
+// credential is offered the call whatever the repository's Claude calls go out
+// on. A provider's key is a third party's and neither a subscription nor the
+// project's own Anthropic key, so nothing decides whether its provider models
+// can be served except the policy that names them (D3007) — a repository whose
+// calls were served an account and were offered no provider credential at all
+// is exactly the case the plan's red step is about.
 //
-// The four cases are the four states the narrowing serves a list under: an
-// oauth record, an api-key record, a cascade record and no record (which is the
-// cascade too, and what an installation this release has not written still
-// is). The account beside the oauth record is the one its own node admits.
-func TestAnOAuthRepositoryIsOfferedItsProviderCredential(t *testing.T) {
+// The two cases are the pool the provider's entry joins: the repository's own
+// bundle, and a project that publishes a crafts block, which narrows the pool
+// to the names the crafts go out on and so to none of C1's family — the named
+// entries join the list after that narrowing or not at all.
+func TestARepositoryIsOfferedItsProviderCredential(t *testing.T) {
 	for _, tc := range []struct {
-		what     string
-		auth     string
-		accounts []string
-		mode     string
-		account  string
-		// kept is the credential the auth's own arm serves beside the provider
-		// key, which is what tells "offered beside the cascade's own" apart from
+		what string
+		// kept is the credential the call is served beside the provider key,
+		// which is what tells "offered beside the list's own" apart from
 		// "offered instead of it".
 		kept []string
-		// crafts is the same call in a project that publishes a crafts block,
-		// which narrows the pool to the names the crafts go out on and so to
-		// none of C1's family: the named entries join the list after that
-		// narrowing or not at all (the offering's own rule).
+		// crafts is the same call in a project that publishes a crafts block
+		// (the offering's own rule).
 		crafts bool
 	}{
-		{"an oauth repository", "oauth", []string{testAccount}, "oauth", testAccount, []string{testAccount}, false},
-		{"an api-key repository", "api-key", nil, "api-key", "", []string{config.AnthropicSecret}, false},
-		{"a cascade repository", config.AuthCascade, nil, "", "", []string{config.DefaultClaudeAccount}, false},
-		{"a repository no update has recorded", "", nil, "", "", []string{config.DefaultClaudeAccount}, false},
-		{"a crafts project's api-key repository", "api-key", nil, "api-key", "", []string{config.AnthropicSecret}, true},
-		{"a crafts project's cascade repository", config.AuthCascade, nil, "", "", []string{config.AnthropicSecret}, true},
+		{"a repository's own bundle", []string{config.DefaultClaudeAccount, config.AnthropicSecret}, false},
+		{"a crafts project's bundle", []string{config.AnthropicSecret}, true},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
 			s, want := providerSvc(t)
 			if tc.crafts {
 				s, want = providerSvcWith(t, testPolicyDocProvidersCraft("openrouter", "deepseek"))
 			}
-			if tc.auth != "" {
-				s.authRecord(t, tc.auth, tc.accounts...)
-			}
-			cands, skipped, err := s.candidatesFor(t, tc.mode, tc.account)
+			cands, skipped, err := s.candidatesFor(t)
 			if err != nil {
 				t.Fatalf("candidates: %v; want the call admitted: the provider key is neither a subscription nor the project's own key, and no auth this service serves takes it away (F32, D3007)", err)
 			}
@@ -256,58 +243,46 @@ func TestAnOAuthRepositoryIsOfferedItsProviderCredential(t *testing.T) {
 //   - this repository's own entry is offered and the project's is not: a
 //     repository the copy wrote an entry for is served THAT one, and the
 //     project's key is what a repository the copy wrote none for keeps.
-//   - another repository's entry is not offered, under the cascade record as
-//     well as under `api-key`: the cascade serves the whole list, so a guard
-//     that only fired for a narrowing record would leave the entry served to
-//     every repository the service does not narrow.
+//   - another repository's entry is not offered: the service serves the whole
+//     list, so a guard that only fired where something narrowed it would leave
+//     the entry served to every repository.
 //
 // Both are REPORTED as not admitted rather than dropped in silence, because the
 // run's halt message reads the list it was served from and what was left out of
 // it (keepCandidates).
 func TestARepositoryIsNeverServedAnotherRepositorysAnthropicKey(t *testing.T) {
-	for _, tc := range []struct{ what, auth, mode string }{
-		{"an api-key repository", "api-key", "api-key"},
-		{"a cascade repository", config.AuthCascade, ""},
-		{"a repository no update has recorded", "", ""},
-	} {
-		t.Run(tc.what, func(t *testing.T) {
-			s := newSvc(t)
-			mine := familyName(t, s.slug, config.AnthropicKeyAccount)
-			theirs := familyName(t, testSlug(t, testOtherRepoPath), config.AnthropicKeyAccount)
-			if tc.auth != "" {
-				s.authRecord(t, tc.auth)
-			}
-			pool := poolOfferingWithout{
-				{Name: testAccount, Tier: creds.TierA},
-				{Name: config.AnthropicSecret, Tier: creds.TierB},
-				{Name: theirs, Tier: creds.TierB},
-				{Name: mine, Tier: creds.TierB},
-			}
-			cands, skipped, err := s.candidatesFromPool(t, pool, s.identity(tc.mode, ""))
-			if err != nil {
-				t.Fatalf("candidates: %v", err)
-			}
-			if _, ok := lookupCredential(cands, mine); !ok {
-				t.Fatalf("the call is offered %v, and this repository's own entry %q is not among them: a repository with an Anthropic entry of its own is served that one (D3008)", credentialNames(cands), mine)
-			}
-			if _, ok := lookupCredential(cands, theirs); ok {
-				t.Errorf("the call is offered %q, another repository's Anthropic key: a call is served only its own repository's entries, and the family's name carries the repository it was entered for (R2, F42)", theirs)
-			}
-			if _, ok := lookupCredential(cands, config.AnthropicSecret); ok {
-				t.Errorf("the call is offered %q beside this repository's own entry %q: one repository, one entry for its Anthropic key, and the repository's own is the one its runs are served (D3008)", config.AnthropicSecret, mine)
-			}
-			reported := reportedNotAdmitted(t, skipped)
-			for _, name := range []string{theirs, config.AnthropicSecret} {
-				got, ok := reported[name]
-				if !ok {
-					t.Errorf("the credential %q is neither offered nor reported as not admitted: the run's halt message reads both lists", name)
-					continue
-				}
-				if got.Reason != ReasonNotAdmitted {
-					t.Errorf("the credential %q is reported as %q, want %q", name, got.Reason, ReasonNotAdmitted)
-				}
-			}
-		})
+	s := newSvc(t)
+	mine := familyName(t, s.slug, config.AnthropicKeyAccount)
+	theirs := familyName(t, testSlug(t, testOtherRepoPath), config.AnthropicKeyAccount)
+	pool := poolOfferingWithout{
+		{Name: testAccount, Tier: creds.TierA},
+		{Name: config.AnthropicSecret, Tier: creds.TierB},
+		{Name: theirs, Tier: creds.TierB},
+		{Name: mine, Tier: creds.TierB},
+	}
+	cands, skipped, err := s.candidatesFromPool(t, pool, s.identity())
+	if err != nil {
+		t.Fatalf("candidates: %v", err)
+	}
+	if _, ok := lookupCredential(cands, mine); !ok {
+		t.Fatalf("the call is offered %v, and this repository's own entry %q is not among them: a repository with an Anthropic entry of its own is served that one (D3008)", credentialNames(cands), mine)
+	}
+	if _, ok := lookupCredential(cands, theirs); ok {
+		t.Errorf("the call is offered %q, another repository's Anthropic key: a call is served only its own repository's entries, and the family's name carries the repository it was entered for (R2, F42)", theirs)
+	}
+	if _, ok := lookupCredential(cands, config.AnthropicSecret); ok {
+		t.Errorf("the call is offered %q beside this repository's own entry %q: one repository, one entry for its Anthropic key, and the repository's own is the one its runs are served (D3008)", config.AnthropicSecret, mine)
+	}
+	reported := reportedNotAdmitted(t, skipped)
+	for _, name := range []string{theirs, config.AnthropicSecret} {
+		got, ok := reported[name]
+		if !ok {
+			t.Errorf("the credential %q is neither offered nor reported as not admitted: the run's halt message reads both lists", name)
+			continue
+		}
+		if got.Reason != ReasonNotAdmitted {
+			t.Errorf("the credential %q is reported as %q, want %q", name, got.Reason, ReasonNotAdmitted)
+		}
 	}
 }
 
@@ -330,14 +305,14 @@ func TestARepositoryWithItsOwnAnthropicEntryIsServedThatOne(t *testing.T) {
 	t.Run("an entry of its own", func(t *testing.T) {
 		s := newSvc(t)
 		withProviderKeys(t, providerKey(s.slug, config.AnthropicKeyAccount))
-		s.authRecord(t, "api-key")
 		own := familyName(t, s.slug, config.AnthropicKeyAccount)
-		cands, skipped, err := s.candidatesFor(t, "api-key", "")
+		cands, skipped, err := s.candidatesFor(t)
 		if err != nil {
 			t.Fatalf("candidates: %v", err)
 		}
-		if len(cands) != 1 || cands[0].Name != own || cands[0].Tier != creds.TierB {
-			t.Fatalf("an api-key repository with an entry of its own is offered %v; want exactly %q at tier B, the entry the accessor holds for the repository the service verified", credentialNames(cands), own)
+		got, ok := lookupCredential(cands, own)
+		if !ok || got.Tier != creds.TierB {
+			t.Fatalf("a repository with an entry of its own is offered %v; want %q among them at tier B, the entry the accessor holds for the repository the service verified", credentialNames(cands), own)
 		}
 		if got, ok := reportedNotAdmitted(t, skipped)[config.AnthropicSecret]; !ok || got.Reason != ReasonNotAdmitted {
 			t.Errorf("the project's key is not reported as left out (%+v): the list and what was left out of it are the two things the halt message reads", got)
@@ -356,10 +331,9 @@ func TestARepositoryWithItsOwnAnthropicEntryIsServedThatOne(t *testing.T) {
 			s.policy.shared = decodeTestPolicy(t, testPolicyDocProvidersCraft("openrouter"))
 		})
 		withProviderKeys(t, providerKey(s.slug, config.AnthropicKeyAccount), providerKey(s.slug, "openrouter"))
-		s.authRecord(t, "api-key")
 		own := familyName(t, s.slug, config.AnthropicKeyAccount)
 		provider := familyName(t, s.slug, "openrouter")
-		cands, skipped, err := s.candidatesFor(t, "api-key", "")
+		cands, skipped, err := s.candidatesFor(t)
 		if err != nil {
 			t.Fatalf("candidates: %v", err)
 		}
@@ -381,13 +355,12 @@ func TestARepositoryWithItsOwnAnthropicEntryIsServedThatOne(t *testing.T) {
 	// installation today: the project's key, unchanged.
 	t.Run("no entry of its own", func(t *testing.T) {
 		s := newSvc(t)
-		s.authRecord(t, "api-key")
-		cands, _, err := s.candidatesFor(t, "api-key", "")
+		cands, _, err := s.candidatesFor(t)
 		if err != nil {
 			t.Fatalf("candidates: %v", err)
 		}
-		if len(cands) != 1 || cands[0].Name != config.AnthropicSecret {
-			t.Fatalf("an api-key repository with no entry of its own is offered %v; want exactly the project's key %q, which is what it is served today", credentialNames(cands), config.AnthropicSecret)
+		if _, ok := lookupCredential(cands, config.AnthropicSecret); !ok {
+			t.Fatalf("a repository with no entry of its own is offered %v; want the project's key %q among them, which is what it is served today", credentialNames(cands), config.AnthropicSecret)
 		}
 	})
 }
@@ -409,12 +382,12 @@ func (s *svc) candidatesFromPool(t *testing.T, pool poolOfferingWithout, id Iden
 }
 
 // identity is the caller the service verified for the fixture's repository: the
-// slug the run resolves to, the class a model call is of, and the auth the call
-// declared. It is written here rather than read off the scope because the walk
-// takes it as an argument (candidates), and a test that wants another
-// repository's entry in the list has to say which repository the call IS.
-func (s *svc) identity(mode, account string) Identity {
-	return Identity{Slug: s.slug, JobClass: ClassRepository, AuthMode: mode, AuthAccount: account}
+// slug the run resolves to and the class a model call is of. It is written here
+// rather than read off the scope because the walk takes it as an argument
+// (candidates), and a test that wants another repository's entry in the list has
+// to say which repository the call IS.
+func (s *svc) identity() Identity {
+	return Identity{Slug: s.slug, JobClass: ClassRepository}
 }
 
 // TestTheOfferingsProviderCredentialIsNotWhatAProbeRunsOn is where the two

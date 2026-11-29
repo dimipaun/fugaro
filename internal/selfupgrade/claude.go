@@ -21,9 +21,9 @@ const claudeBaseURL = "https://downloads.claude.ai/claude-code-releases/"
 // httptest server.
 var claudeBase = claudeBaseURL
 
-// claudeName is the one file the install holds, at the name the base image
+// ClaudeName is the one file the install holds, at the name the base image
 // gives it (images/base/Dockerfile).
-const claudeName = "claude"
+const ClaudeName = "claude"
 
 // maxClaudeBytes caps the download: the native build is roughly a hundred MB,
 // so a larger body is a broken or hostile response rather than something to
@@ -111,7 +111,7 @@ func installClaude(body []byte) (string, error) {
 	if err != nil {
 		return "", errClaudeInstall
 	}
-	exe, err := writeBinary(bytes.NewReader(body), filepath.Join(dir, claudeName))
+	exe, err := writeBinary(bytes.NewReader(body), filepath.Join(dir, ClaudeName))
 	if err != nil {
 		os.RemoveAll(dir)
 		return "", errClaudeInstall
@@ -141,4 +141,19 @@ func PointClaudeAtForTest(base string) (restore func()) {
 	old := claudeBase
 	claudeBase = base
 	return func() { claudeBase = old }
+}
+
+// PointClaudePinAtForTest puts sum in place of the pinned sha256 for this
+// machine, for the duration of a test, and returns the function that restores
+// it: no test can produce bytes that hash to the shipped pin, so the digest of
+// what a fake host serves stands in for it. A machine the pin names no build
+// for is left alone, and there is nothing to point.
+func PointClaudePinAtForTest(sum string) (restore func()) {
+	pin, ok := claudePins[runtime.GOARCH]
+	if !ok {
+		return func() {}
+	}
+	old := claudePins
+	claudePins = map[string]claudePin{runtime.GOARCH: {pin.arch, sum}}
+	return func() { claudePins = old }
 }
