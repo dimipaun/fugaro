@@ -1,7 +1,9 @@
 package backend
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -483,5 +485,60 @@ func TestExecutionBilled(t *testing.T) {
 		if s.Terminal() != terminal {
 			t.Errorf("%s.Terminal() = %v", s, !terminal)
 		}
+	}
+}
+
+// timeoutStub answers the one method ActiveSince reads; every other method of
+// the seam is the embedded nil interface, which a call would panic on, so a
+// test that reaches one says so loudly rather than reading a zero value.
+type timeoutStub struct {
+	Backend
+	longest time.Duration
+	err     error
+}
+
+func (s timeoutStub) LongestTaskTimeout(context.Context) (time.Duration, error) {
+	return s.longest, s.err
+}
+
+// TestActiveSinceHonoursLongestTaskTimeout: the bound follows the longest a
+// run may be live, which is the jobs' own task timeout when it is the longer
+// of the two -- a workflow configured for 48 h keeps a run minted 30 h ago
+// inside the bound, where a flat 24 h cap would drop it.
+//
+// Mutation caught: bounding the listing by MaxRunTime alone, the flat day the
+// amendment to D3540 replaced.
+func TestActiveSinceHonoursLongestTaskTimeout(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	got := ActiveSince(context.Background(), timeoutStub{longest: 48 * time.Hour}, CloudRun, now, nil)
+	if want := now.Add(-48*time.Hour - cloudRunMintSkew - time.Hour); !got.Equal(want) {
+		t.Fatalf("ActiveSince = %s, want %s", got, want)
+	}
+	if !got.Before(now.Add(-30 * time.Hour)) {
+		t.Fatalf("ActiveSince = %s drops a run minted 30 h ago, which a 48 h task timeout keeps live", got)
+	}
+}
+
+// TestActiveSinceFallsBackToMaxRunTime: a failed timeout read is bounded by
+// the run cap, never left unbounded, and says so through warn.
+//
+// Mutation caught: returning a zero time (an unbounded listing) when the read
+// fails, or failing the whole listing for a timeout the bound does not need.
+func TestActiveSinceFallsBackToMaxRunTime(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	var warned []string
+	got := ActiveSince(context.Background(), timeoutStub{err: errors.New("boom")}, CloudRun, now,
+		func(msg string, args ...any) { warned = append(warned, fmt.Sprintf(msg, args...)) })
+	if want := now.Add(-MaxRunTime - cloudRunMintSkew - time.Hour); !got.Equal(want) {
+		t.Fatalf("ActiveSince = %s, want the run cap's %s", got, want)
+	}
+	if len(warned) != 1 {
+		t.Fatalf("warnings = %q, want one line saying the read failed", warned)
+	}
+	// The Batch bound is the widest a caller with no name takes: the queue
+	// wait a Batch job sits through before it runs is longer than Cloud Run's
+	// launch skew.
+	if batch := ActiveSince(context.Background(), timeoutStub{}, CloudBatch, now, nil); !batch.Before(got) {
+		t.Fatalf("the Batch bound %s is not wider than Cloud Run's %s", batch, got)
 	}
 }

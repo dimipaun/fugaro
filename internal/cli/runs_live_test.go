@@ -314,3 +314,52 @@ func TestLiveStateWithPRFold(t *testing.T) {
 		}
 	}
 }
+
+// TestLiveSetListsWithinRunLifetime: the two live states list no further back
+// than the longest a run may be live (backend.ActiveSince, D3540), so a
+// repository whose bucket still holds a month of terminal executions costs the
+// same as one that holds a day's -- even when --since 0 asks for all of them.
+//
+// The fake pages a hundred executions at a time and honours no Since (Cloud
+// Run's list API has no such filter, F25), so the executions listings the
+// client made are what shows the bound: the client stops at the first
+// execution older than it. A month-old terminal execution, listed without a
+// bound, is paged to.
+//
+// Mutation caught: dropping the bound (a zero Since), which pages through the
+// whole month.
+func TestLiveSetListsWithinRunLifetime(t *testing.T) {
+	defer func(old func() time.Time) { lsNow = old }(lsNow)
+	at := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	lsNow = func() time.Time { return at }
+	f := newCloudFixture(t)
+	job := gcp.JobName(appSlug, "web")
+	// A month of terminal executions the live set has no business reading,
+	// started before the run that is going so the fake's newest-first order
+	// still puts the live one on the first page.
+	old := at.Add(-30 * 24 * time.Hour)
+	for i := 0; i < 250; i++ {
+		exec := f.run.Start(job)
+		f.run.SetCreated(exec, old)
+		f.run.SetState(exec, backend.StateSucceeded)
+	}
+	id := recentRunID(t, time.Hour, "bbbb")
+	exec := seedLiveRun(t, f, id, &runstore.Record{Version: 1, RunID: id, Repo: "acme/app", Workflow: "web",
+		Status: runstore.StatusRunning, Stage: "implement"}, nil)
+	f.run.SetState(exec, backend.StateRunning)
+	f.run.SetCreated(exec, at.Add(-time.Hour))
+
+	got, _ := lsJSON(t, "--state", "running", "--since", "0")
+	if len(got.Runs) != 1 || got.Runs[0].RunID != id {
+		t.Fatalf("--state running --since 0 = %v, want the one run going %s", runIDs(got.Runs), id)
+	}
+	var lists int
+	for _, r := range f.run.Requests() {
+		if r.Method == "GET" && strings.HasSuffix(r.Path, "/executions") {
+			lists++
+		}
+	}
+	if lists != 1 {
+		t.Errorf("%d executions listings, want 1: the listing is bounded by the run lifetime and stops at the first execution older than it, never paging a month of terminal ones", lists)
+	}
+}
