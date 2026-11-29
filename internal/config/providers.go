@@ -1279,55 +1279,6 @@ func checkProviderURL(s string) error {
 	return fmt.Errorf("%q must be https (http only on a loopback address, for tests)", s)
 }
 
-// CheckProviderAuth is the auth rule for models routed to a provider: the
-// coder, the reviewer, the background model and — when it is set — the vision
-// model that a provider claims need agent.auth api-key. oauth is a subscription
-// credential that cannot leave Anthropic, and vertex is Claude on Vertex;
-// neither can carry a provider key, so a provider-claimed model is refused
-// under either of them. The owner's ruling of 2026-11-04 (task B0) permits
-// exactly one mix of
-// credentials and leaves this function's answer unchanged: an api-key run
-// may declare one stage-scoped Claude OAuth account for its review and
-// adversarial stages, beside the provider key its coder runs on
-// (docs/mixed-credentials/spec.md §11). That account is not a provider's
-// key and it sits under the value this function admits before it reads
-// anything, so every refusal below still stands for the auth values it names.
-//
-// cascade is refused a provider pin for oauth's reason, from the other side: a
-// cascade run's calls are carried by whatever credential the cascade chose, and
-// its tier A is a shared subscription OAuth token (docs/credentials-service, D133)
-// — such a token is never sent to another provider. Config time cannot know
-// which credential a run will be on (tier A is chosen from the repository's
-// admitted accounts, which live in the published policy and not in this file),
-// so a pin a provider serves is refused outright rather than assumed to land on
-// tier B: the run that names a provider model is an api-key run.
-func CheckProviderAuth(a Agent, providers map[string]ModelProvider) []Problem {
-	var ps []Problem
-	if a.Auth == "api-key" {
-		return nil
-	}
-	for _, r := range []struct{ path, model string }{
-		{"agent.models.coder", a.ModelFor(RoleCoder)},
-		{"agent.models.reviewer", a.ModelFor(RoleReviewer)},
-		{"agent.models.background", a.Models.Background},
-		{"agent.models.vision", a.VisionModel()},
-	} {
-		name, _, ok := ProviderFor(providers, r.model)
-		if !ok {
-			continue
-		}
-		why := "vertex serves Claude only and a run does not mix credentials"
-		switch a.Auth {
-		case "oauth":
-			why = "an oauth token is a Claude subscription credential and is never sent to another provider"
-		case AuthCascade:
-			why = "a cascade run's tier A is a shared subscription OAuth token, and such a token is never sent to another provider"
-		}
-		ps = append(ps, Problem{Path: r.path, Message: fmt.Sprintf("%s is served by provider %s, which needs agent.auth: api-key (agent.auth is %s: %s)", CodeSpan(r.model), name, a.Auth, why)})
-	}
-	return ps
-}
-
 // CheckProviderGateway refuses a provider model unless the budget gateway is
 // enforcing. The gateway holds the key and routes the call, so without it the
 // call would go to Anthropic; and observe never refuses a call, while a
@@ -1335,6 +1286,12 @@ func CheckProviderAuth(a Agent, providers map[string]ModelProvider) []Problem {
 // pins would stop), so the owner's default is enforce. bg is the run's
 // effective background model. One problem per pin that names a provider model,
 // the vision slot's included when it is set.
+//
+// The credential is not read here, and no rule of this package refuses a
+// provider-served pin for one (the owner's ruling of 2026-11-28; the check that
+// did, CheckProviderAuth, is gone — credentials belong to models' CM16, D3007).
+// A repository's own agent.auth names the credential its other calls go out on;
+// which credential carries a provider's call is the project's routing's to say.
 //
 // mode is the run's effective budget mode, and the answer is the vocabulary's
 // (AB2, R3): an unset mode is observe, not the off it was read as, so a run

@@ -49,7 +49,7 @@ type rtdbIssuanceStore struct {
 //
 // It takes creds.DB rather than *rtdb.Client because the compare-and-set is
 // those three calls and nothing else, which is what lets a test drive this
-// store against a fake that speaks the interface (creds.Store's own reason for
+// store against a fake that speaks the interface (creds.CascadeState's own reason for
 // the seam); *rtdb.Client is the implementation every deployment hands in.
 func NewIssuanceStore(db creds.DB) IssuanceStore { return rtdbIssuanceStore{db: db} }
 

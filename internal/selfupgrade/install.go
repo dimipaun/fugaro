@@ -121,13 +121,13 @@ func extractFugaro(r io.Reader, dir string) (string, error) {
 		}
 		switch h.Typeflag {
 		case tar.TypeReg:
-			if path.Clean(h.Name) != binaryName {
+			if path.Clean(h.Name) != BinaryName {
 				continue
 			}
 			if exe != "" {
 				return "", errArchive
 			}
-			if exe, err = writeBinary(tr, filepath.Join(dir, binaryName)); err != nil {
+			if exe, err = writeBinary(tr, filepath.Join(dir, BinaryName)); err != nil {
 				return "", errArchive
 			}
 		case tar.TypeDir:

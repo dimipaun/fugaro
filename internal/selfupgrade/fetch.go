@@ -31,11 +31,12 @@ const releaseBaseURL = "https://github.com/" + updatecheck.Repo + "/releases/dow
 // at an httptest server.
 var releaseBase = releaseBaseURL
 
-// binaryName is the one file an archive is read for. The archive is the
+// BinaryName is the one file an archive is read for. The archive is the
 // mixed-licence `fugaro_` build and never the pure-MIT `fugaro-core_` one:
 // the runner carries the ee code a job needs, and goreleaser names both
-// archives after the binary inside them (`.goreleaser.yaml`).
-const binaryName = "fugaro"
+// archives after the binary inside them (`.goreleaser.yaml`). It is also the
+// file Check compares an install against (selfupgrade.go).
+const BinaryName = "fugaro"
 
 // maxArchiveBytes caps a release archive: a fugaro tarball is tens of MB,
 // and a larger body is a broken or hostile response rather than something

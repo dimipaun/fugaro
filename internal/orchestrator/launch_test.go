@@ -308,10 +308,11 @@ func TestSpawnNeverLeavesTheApprovedItem(t *testing.T) {
 	}
 }
 
-// TestUnapprovedItemIsNeverLaunched is the other half: nothing but a person's
-// standing approval over the spec as it is now makes an item launchable, and
-// the approval is the only road in — no class of actor but a person can give
-// one.
+// TestUnapprovedItemIsNeverLaunched is the other half: nothing but a standing
+// approval over the spec as it is now makes an item launchable, and the
+// approval is the only road in — the fence is the digest the approval carries,
+// not the class of the actor that gave it, so a session approves as readily as
+// a person (D1225 as amended 2026-11-29).
 func TestUnapprovedItemIsNeverLaunched(t *testing.T) {
 	now := o6Now()
 	queued := workItemOf("wi-1")
@@ -321,17 +322,17 @@ func TestUnapprovedItemIsNeverLaunched(t *testing.T) {
 		t.Fatalf("a queued item nobody approved planned %+v", got)
 	}
 
-	// A session may read the item and compute its digest, and that is not an
-	// approval: the launcher's whole fence is that the approval is a person's.
-	forged, err := orchestrator.Apply(s, orchestrator.Patch{
+	// A session approves, and a digest that is not the item's is what is
+	// refused: an approval binds the spec it names, so nothing but the spec as
+	// it stands opens the road in.
+	if _, err := orchestrator.Apply(s, orchestrator.Patch{
 		BaseRev: s.Rev,
 		Ops: []orchestrator.Op{{Op: orchestrator.OpWorkItemApprove, Approve: &orchestrator.ApproveOp{
 			ID:         "wi-1",
-			SpecDigest: orchestrator.SpecDigest(queued),
+			SpecDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000",
 		}}},
-	}, orchestrator.Actor{Class: orchestrator.Session, Name: "session-a", Now: now})
-	if err == nil {
-		t.Fatalf("a session approved a work item: %+v", forged.WorkItems[0])
+	}, orchestrator.Actor{Class: orchestrator.Session, Name: "session-a", Now: now}); !errors.Is(err, orchestrator.ErrDigestMismatch) {
+		t.Fatalf("an approval of a digest the item does not have was accepted: %v", err)
 	}
 
 	approved := o6Approve(t, s, "wi-1", now)

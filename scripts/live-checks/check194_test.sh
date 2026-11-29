@@ -8,19 +8,23 @@
 #
 # The fakes are a small project of their own: two sandbox repositories, each
 # with a Cloud Run job, one `creds/workflowsecrets` record per repository that
-# the fake `curl` serves out of the installation's Realtime Database, two
-# Secret Manager containers of the installation's own that the record and the
-# jobs both name, throwaway runs that are launched, listed and answered by the
-# service's own `credsvc: audit` and `credsvc: refused` lines, and one secret's
-# IAM policy — which is where every row of the check comes from.
+# the fake `curl` serves out of the installation's Realtime Database, the two
+# Secret Manager containers of the installation's own that the record names, and
+# throwaway runs that are launched, listed and answered by the service's own
+# `credsvc: audit` and `credsvc: refused` lines — which is where every row of the
+# check comes from.
 #
-# The two containers are PROJECT containers, and that is not a detail of the
-# fixture: under D2313 a repository-level secret is accepted and ignored, so the
-# container a workflow secret's value is fetched from is always the
-# installation's project-wide copy (`fugaro-project-<installation>-<logical>-
-# <16 hex>`, gcp.ProjectSecretID) and never the repository's own
-# (internal/cli/update_workflowsecrets.go's workflowSecretMountID). A fixture
-# built out of repository containers would test the shape the ruling took away.
+# The fixture is the installation AFTER the flip, because the flip is what the
+# check now reads: no job template hands a run a workflow secret, the value
+# comes out of the container the record names through the credentials service,
+# and the service's own line for the run is the evidence. The two containers are
+# PROJECT containers, and that is not a detail of the fixture: under D2313 a
+# repository-level secret is accepted and ignored, so the container a workflow
+# secret's value is fetched from is always the installation's project-wide copy
+# (`fugaro-project-<installation>-<logical>-<16 hex>`, gcp.ProjectSecretID) and
+# never the repository's own (internal/cli/update_workflowsecrets.go's
+# workflowSecretMountID). A fixture built out of repository containers would
+# test the shape the ruling took away.
 #
 # Usage: bash scripts/live-checks/check194_test.sh
 set -euo pipefail
@@ -56,19 +60,15 @@ expect_status() { # status want what
   [ "$1" = "$2" ] || fail "$3: expected exit $2, got $1"
 }
 
-# The two sandbox repositories every case runs against: the one under test —
-# whose record names both containers — and the second one, which the
-# per-repository workflow_secrets entry does not list and the workspace one does.
-REPOS_DEFAULT="acme/sandbox-one,acme/sandbox-two"
+# The two sandbox repositories of the installation, which are also the check's
+# own defaults: the one under test, whose record names both containers, and the
+# second one, which the per-repository workflow_secrets entry does not list and
+# the workspace one does. A case can name others through CHECK194_REPO and
+# CHECK194_OTHER_REPO, and the run that names none is the one the owner runs.
+REPOS_DEFAULT="edgeappinc/fugarosandbox,dimipaun/fugarosandbox"
 # The variables of the workflow under test: one per shape of the operator's
 # allow-list (check194-steps.md).
 ENVS_DEFAULT="DEPLOY_TOKEN,PROJECT_TOKEN"
-# The moment `fugaro update --repo` last reached the repositories' jobs, and the
-# moment the run that was in flight across it started: an in-flight run is one
-# that started BEFORE the update, which is the order the check's own arithmetic
-# reads.
-REAPPLY="2026-11-17T09:00:00.000000Z"
-INFLIGHT_STARTED="2026-11-17T08:30:00Z"
 
 # --------------------------------------------------------------------- fakes
 write_fake_fugaro() { # dir
@@ -121,10 +121,9 @@ def record_run(repo, rid):
 def execution_path(repo, rid):
     """The execution a run's own row names: the resource path
     `projects/<project>/locations/<region>/jobs/<job>/executions/<name>`, which
-    is what names the job the run ran on — and therefore, by the job's own
-    template, the account its containers ran as. A row whose record carries none
-    is the state FAKE_ROW_NO_EXECUTION writes, and the row the check must say
-    unmeasured about."""
+    is what names the job the run ran on and the spec it was created with. A row
+    whose record carries none is the state FAKE_ROW_NO_EXECUTION writes, and the
+    one the check must say it could not read the run's own spec off."""
     return "projects/fugaro-dev/locations/us-east5/jobs/%s-0123456789abcdef/executions/%s" % (
         repo.lower().replace("/", "-"), rid)
 
@@ -150,7 +149,7 @@ elif args[:1] == ["run"]:
     rid = flag("--run-id")
     task = flag("--task-file")
     if repo not in repos:
-        sys.stderr.write("fugaro: the repository %s is not one of the two sandbox repositories this test names\n" % repo)
+        sys.stderr.write("fugaro: the repository %s is not one of the sandbox repositories this test names\n" % repo)
         sys.exit(1)
     if not rid or not task or not os.path.exists(task):
         sys.stderr.write("fugaro: a launch needs --run-id and a task file that exists\n")
@@ -169,30 +168,16 @@ elif args[:1] == ["runs"]:
     if mode == "listing-fails":
         sys.stderr.write("fugaro: the listing could not be read (test)\n")
         sys.exit(1)
-    rows = []
-    inflight = os.environ.get("FAKE_INFLIGHT", "")
-    if inflight and repo == os.environ.get("FAKE_INFLIGHT_REPO", repos[0] if repos else ""):
-        rows.append(inflight)
-    for r, rid in runs_state():
-        if r != repo or rid == inflight:
-            continue
-        rows.append(rid)
     out = []
-    for rid in rows:
-        started = os.environ.get("FAKE_ROW_STARTED", "2026-11-17T08:30:00Z")
-        if rid == inflight:
-            started = os.environ.get("FAKE_INFLIGHT_STARTED", started)
-        row = {"run_id": rid, "repo": repo, "status": os.environ.get("FAKE_ROW_STATUS", "succeeded"),
+    for r, rid in runs_state():
+        if r != repo:
+            continue
+        row = {"run_id": rid, "repo": repo,
+               "status": os.environ.get("FAKE_ROW_STATUS", "succeeded"),
                "terminal": True, "outcome": "ready", "pushed": True, "pr": 7,
-               "started_at": started}
+               "started_at": "2026-11-17T08:30:00Z"}
         if not os.environ.get("FAKE_ROW_NO_EXECUTION"):
             row["execution"] = execution_path(repo, rid)
-        if os.environ.get("FAKE_ROW_INFLIGHT"):
-            row["terminal"] = False
-            row["status"] = "running"
-            row["outcome"] = ""
-            row["pushed"] = False
-            row["pr"] = 0
         if row["status"] != "succeeded":
             row["reason"] = "the run failed (test)"
             row["pr"] = 0
@@ -215,11 +200,11 @@ write_fake_gcloud() { # dir
 """A stand-in for `gcloud`, for scripts/live-checks/check194.sh's test only: no
 socket is opened and nothing is created.
 
-It answers four reads: the installation's job list (jobs and their containers),
-the spec of one execution of a job, the access token the installation's
-Realtime Database record is read with, one secret's own IAM policy, and Cloud
-Logging — whose lines for a run are the service's own `credsvc: audit` and
-`credsvc: refused` lines, built here from the mode the case names.
+It answers three reads: the installation's job list (the jobs and what their
+containers hold), the spec of one execution of a job, the access token the
+installation's Realtime Database record is read with, and Cloud Logging — whose
+lines for a run are the service's own `credsvc: audit` and `credsvc: refused`
+lines, built here from the mode the case names.
 """
 import hashlib, json, os, re, sys
 
@@ -227,8 +212,6 @@ LOG = os.environ["FAKE_LOG_DIR"]
 mode = os.environ.get("FAKE_GCLOUD_MODE", "ok")
 repos = [r for r in os.environ.get("FAKE_REPOS", "").split(",") if r]
 envs_of_interest = [e for e in os.environ.get("FAKE_ENVS", "").split(",") if e]
-flipped = os.environ.get("FAKE_FLIPPED", "")
-inflight = os.environ.get("FAKE_INFLIGHT", "")
 
 with open(os.path.join(LOG, "gcloud.calls"), "a") as fh:
     fh.write("gcloud " + " ".join(sys.argv[1:]) + "\n")
@@ -236,15 +219,13 @@ with open(os.path.join(LOG, "gcloud.calls"), "a") as fh:
 args = sys.argv[1:]
 positionals = [a for a in args if not a.startswith("-")]
 # Like the real CLI, a subcommand or a flag that does not exist is an error: a
-# misspelled one therefore cannot hide in any call this check makes. `run jobs
-# describe` is deliberately NOT here: the check reads the account a run's
-# containers run as off the job list, and a call it never makes is one this
-# fake must refuse rather than answer.
+# misspelled one therefore cannot hide in any call this check makes, and a call
+# the check no longer makes (`secrets get-iam-policy`, which the check does not
+# read) is refused here rather than answered.
 ALLOWED = {
     ("auth", "print-access-token"): (),
     ("run", "jobs", "list"): ("--project", "--region", "--format"),
     ("run", "jobs", "executions", "describe"): ("--project", "--region", "--format"),
-    ("secrets", "get-iam-policy"): ("--project", "--format"),
     ("logging", "read"): ("--project", "--freshness", "--limit", "--format"),
 }
 sub = None
@@ -290,17 +271,9 @@ def project_secret_id(logical):
     return "fugaro-project-fugaro-%s-%s" % (logical, h)
 
 
-def repo_secret_id(slug, logical):
-    """gcp.SecretID: the repository's OWN container, which the record may never
-    name under D2313 — the shape the wrong-container case is built out of."""
-    readable = re.sub(r"-[0-9a-f]{16}$", "", slug.lower())
-    h = hashlib.sha256(("%s\x00%s" % (slug, logical)).encode()).hexdigest()[:16]
-    return "fugaro-%s-%s-%s" % (readable, logical, h)
-
-
 def account(repo):
     """The account a repository's job runs as. Nothing about it is a value: it
-    is the member an accessor binding is compared with."""
+    is a name an audit line carries."""
     return "fugaro-%s@fugaro-dev.iam.gserviceaccount.com" % job_name(repo)
 
 
@@ -310,38 +283,29 @@ def mount(name, secret):
 
 
 def job_envs(repo):
-    """A job's own environment: its remote, and the mounts the flip takes away.
+    """A job's own environment, AFTER the flip: its remote and nothing else.
 
     NO `FUGARO_CREDENTIALS_SERVICE_URL` here, and that is the fixture matching
     the installation rather than a gap in it: the address is a LAUNCH-time entry
     — internal/cli's credentialsServiceLaunchEnv hands it to the backend and the
     backend puts it in the execution's container overrides — so a job template
-    never carries it (its `url` in `gcloud run jobs list` is `absent`), and an
-    execution does. The execution below carries it for that reason."""
+    never carries it, and an execution does (below)."""
     out = [{"name": "FUGARO_REMOTE", "value": "https://bitbucket.org/%s.git" % repo}]
     one, two = envs_of_interest[0], envs_of_interest[1]
-    still = mode == "still-mounts"
-    if mode == "flipped-off":
-        still = False
-    elif flipped and not still:
-        return out
-    if repo == (repos[1] if len(repos) > 1 else ""):
-        out.append(mount(two, project_secret_id("pool-token")))
+    second = repos[1] if len(repos) > 1 else ""
+    if repo == second:
         if mode == "other-mounts":
-            # The second repository's job fed the FIRST one's per-repository
-            # secret: the boundary this check exists to catch.
-            out.append(mount(one, project_secret_id("deploy-token")))
+            # The second repository's job carrying the FIRST one's per-repository
+            # variable: the boundary this check exists to catch.
+            out.append({"name": one, "value": "a-plain-and-not-a-container"})
         return out
-    out.append(mount(one, project_secret_id("deploy-token")))
-    if mode == "plain-value":
-        out[-1] = {"name": one, "value": "a-plain-and-not-a-container"}
+    if mode == "still-mounts":
+        # The flip has not reached this repository's jobs: the template still
+        # hands a run both variables out of the installation's containers.
+        out.append(mount(one, project_secret_id("deploy-token")))
         out.append(mount(two, project_secret_id("pool-token")))
-        return out
-    if mode == "wrong-mount":
-        out[-1] = mount(one, project_secret_id("another-logical-name"))
-        out.append(mount(two, project_secret_id("pool-token")))
-        return out
-    out.append(mount(two, project_secret_id("pool-token")))
+    elif mode == "plain-value":
+        out.append({"name": one, "value": "a-plain-and-not-a-container"})
     return out
 
 
@@ -349,7 +313,7 @@ def job_doc(repo):
     name = job_name(repo)
     labels = {} if mode == "no-repo-label" else {"fugaro_repo": name}
     return {"apiVersion": "run.googleapis.com/v1", "kind": "Job",
-            "metadata": {"name": name, "labels": labels, "updateTime": os.environ.get("FAKE_REAPPLY", "")},
+            "metadata": {"name": name, "labels": labels, "updateTime": "2026-11-17T09:00:00.000000Z"},
             "spec": {"template": {"spec": {"template": {"spec": {
                 "containers": [{"name": "workflow", "env": job_envs(repo)}],
                 "serviceAccountName": account(repo)}}}}}}
@@ -359,44 +323,25 @@ def execution_doc(repo, name):
     """One execution of a repository's job, as `gcloud run jobs executions
     describe` answers it: `kind: Execution` with its containers at
     spec.template.spec.containers — and NO serviceAccountName, which is what a
-    real execution carries too (the account sits above the revision spec), and
-    the reason the check reads it off the job list.
+    real execution carries too (the account sits above the revision spec).
 
-    Its containers are the template's of the moment it was CREATED: an execution
-    created before the re-apply keeps the mounts the flip takes away (U9), which
-    is why the run in flight across it still holds both containers while the job
-    template that run was launched by now holds none."""
+    Its containers are the template's of the moment it was CREATED, and after the
+    flip that is the remote and the service's address and nothing else: a
+    workflow secret the execution held would mean the value the run read came out
+    of its own job and not from the service, which is the one reading the served
+    row must never take."""
     envs = [{"name": "FUGARO_REMOTE", "value": "https://bitbucket.org/%s.git" % repo},
             {"name": "FUGARO_CREDENTIALS_SERVICE_URL",
              "value": "https://fugaro-credentials-fake-ue.a.run.app"}]
     one, two = envs_of_interest[0], envs_of_interest[1]
-    keep = True
-    if mode == "execution-no-mount":
-        keep = False
-    elif flipped and name != inflight:
-        keep = False
-    if keep:
+    if mode in ("still-mounts", "execution-still-mounts"):
         envs.append(mount(one, project_secret_id("deploy-token")))
         envs.append(mount(two, project_secret_id("pool-token")))
     return {"apiVersion": "run.googleapis.com/v1", "kind": "Execution",
             "metadata": {"name": name, "labels": {"run.googleapis.com/job": job_name(repo)},
-                         "updateTime": os.environ.get("FAKE_REAPPLY", "")},
+                         "updateTime": "2026-11-17T09:00:00.000000Z"},
             "spec": {"template": {"spec": {
                 "containers": [{"name": "workflow", "env": envs}]}}}}
-
-
-def iam_doc(secret):
-    """One container's own IAM policy: a member that can read a version is an
-    accessor, and nothing here is a value."""
-    bindings = [{"role": "roles/secretmanager.secretVersionManager",
-                 "members": ["serviceAccount:fugaro-credentials@fugaro-dev.iam.gserviceaccount.com"]}]
-    if mode == "accessor-present":
-        bindings.append({"role": "roles/secretmanager.secretAccessor",
-                         "members": ["serviceAccount:%s" % account(repos[0] if repos else "")]})
-    if mode == "accessor-other":
-        bindings.append({"role": "roles/secretmanager.secretAccessor",
-                         "members": ["serviceAccount:someone-else@fugaro-dev.iam.gserviceaccount.com"]})
-    return {"bindings": bindings, "etag": "fake"}
 
 
 if sub == ("auth", "print-access-token"):
@@ -414,20 +359,7 @@ elif sub == ("run", "jobs", "executions", "describe"):
         sys.stderr.write("ERROR: (gcloud) run.jobs.executions.get was refused: the caller does not have permission to read the execution\n")
         sys.exit(1)
     want = positionals[4] if len(positionals) > 4 else ""
-    repo = os.environ.get("FAKE_INFLIGHT_REPO", repos[0] if repos else "")
-    if want != inflight:
-        for r in repos:
-            if want.endswith("-0197"):
-                repo = r
-                break
-        else:
-            repo = os.environ.get("FAKE_INFLIGHT_REPO", repos[0] if repos else "")
-    print(json.dumps(execution_doc(repo, want)))
-elif sub == ("secrets", "get-iam-policy"):
-    if mode == "iam-fails":
-        sys.stderr.write("ERROR: (gcloud) secrets.getIamPolicy was refused: the caller does not have permission\n")
-        sys.exit(1)
-    print(json.dumps(iam_doc(positionals[2] if len(positionals) > 2 else "")))
+    print(json.dumps(execution_doc(repos[0] if repos else "", want)))
 elif sub == ("logging", "read"):
     if mode == "log-fails":
         # A log read that does not answer at all: no line of any run's is in the
@@ -438,18 +370,16 @@ elif sub == ("logging", "read"):
     filt = positionals[2] if len(positionals) > 2 else ""
     m = re.search(r'jsonPayload\.run="([^"]*)"', filt)
     rid = m.group(1) if m else ""
-    repo = os.environ.get("FAKE_INFLIGHT_REPO", repos[0] if repos else "")
+    repo = repos[0] if repos else ""
 
-    def line(credential, purpose, status="ok", tier="", message="credsvc: audit"):
-        p = {"message": message, "run": rid,
+    def line(credential, purpose, status="ok", tier=""):
+        # The audit line's own shape (internal/credsvc/audit.go: the slog message
+        # is `credsvc: audit` and every field is a name, empty ones included).
+        p = {"msg": "credsvc: audit", "run": rid,
              "repository": repo.replace("/", "-"), "job": job_name(repo),
              "caller": account(repo), "status": status,
-             "credential": credential, "purpose": purpose}
-        if tier:
-            p["tier"] = tier
-        if message == "credsvc: refused":
-            p = {"message": message, "run": rid, "status": status,
-                 "message_text": "the service refused this call (test)"}
+             "credential": credential, "purpose": purpose, "tier": tier,
+             "slip": "", "owner": ""}
         return {"jsonPayload": p}
 
     lines = []
@@ -457,18 +387,22 @@ elif sub == ("logging", "read"):
         if mode == "refused-only":
             # A refusal and NO act: the read answered, and the run was served
             # nothing — which is a FAIL for the served row and not a failed read.
-            lines.append({"jsonPayload": {"message": "credsvc: refused", "run": rid,
-                                          "status": "403",
+            lines.append({"jsonPayload": {"msg": "credsvc: refused", "run": rid,
+                                          "repository": repo.replace("/", "-"),
+                                          "status": 403, "read": "",
+                                          "error_class": "",
                                           "message": "the service refused this call (test)"}})
         else:
             # The run's own git and model traffic, which the row must NOT count:
             # only the workflow-secret purpose names a container the record names.
             lines.append(line("bitbucket-token", "git"))
             lines.append(line("anthropic-api-key", "forward", tier="B"))
-            if flipped and rid != inflight:
-                lines.append(line(project_secret_id("deploy-token"), "workflow-secret"))
-                if mode != "one-workflow-line":
-                    lines.append(line(project_secret_id("pool-token"), "workflow-secret"))
+            second = project_secret_id("pool-token")
+            if mode == "serves-other-container":
+                second = project_secret_id("some-other-logical-name")
+            lines.append(line(project_secret_id("deploy-token"), "workflow-secret"))
+            if mode != "one-workflow-line":
+                lines.append(line(second, "workflow-secret"))
     print(json.dumps(lines))
 GCLOUD_EOF
   chmod +x "$1/bin/gcloud"
@@ -585,7 +519,7 @@ def body_for(slug):
         return {"version": 1, "workflows": {"default": rows}}
     if mode == "repo-container":
         # The repository's OWN container: the shape D2313 took away, and a
-        # record naming it promises a value no mount carries.
+        # record naming it promises a value no run can fetch.
         return {"version": 1, "workflows": {"default": [
             {"env": one, "id": repo_secret_id(slug, "deploy-token")},
             {"env": two, "id": project_secret_id("pool-token")}]}}
@@ -635,6 +569,12 @@ scratch=""
 # else is one of the check's own command-line flags. Every case reads back
 # `status`, `out` (the owner's RESULT block, which the check writes to fd 3),
 # `err` (what it said while it ran) and `scratch`.
+#
+# The five markers a coding agent's session sets are removed from the
+# environment first, so the suite itself can run inside one: the check REFUSES
+# an agent's session, which is a row of its own (agent-session) and a case
+# below, and every other case must reach the rows it is about. A case that wants
+# that refusal names the marker with CHECK194_TEST_AGENT.
 run_it() {
   local dir=$1 sh=$2
   shift 2
@@ -644,10 +584,11 @@ run_it() {
   : >"$dir/logs/curl.calls"
   # CHECK194_TEST_XTRACE starts the shell the way an owner might by habit: with
   # tracing on, which is the one leak this check's own redaction cannot catch.
-  local -a envs=() cli=() runner=(bash) a
+  local -a envs=() cli=() runner=(bash) agent=() a
   for a in "$@"; do
     case "$a" in
-    CHECK194_TEST_XTRACE=*) runner=(bash -x) ;;
+    CHECK194_TEST_XTRACE=*) runner=(bash -x); continue ;;
+    CHECK194_TEST_AGENT=*) agent=("${a#*=}=1"); continue ;;
     esac
     case "$a" in
     *=*) envs+=("$a") ;;
@@ -655,16 +596,14 @@ run_it() {
     esac
   done
   status=0
-  env \
+  env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE \
+    -u CURSOR_AGENT -u AI_AGENT \
     PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
     FAKE_LOG_DIR="$dir/logs" FAKE_GCLOUD_STATE="$dir/state" \
     FAKE_REPOS="$REPOS_DEFAULT" FAKE_ENVS="$ENVS_DEFAULT" \
-    FAKE_REAPPLY="$REAPPLY" FAKE_INFLIGHT_STARTED="$INFLIGHT_STARTED" \
-    CHECK194_REPO="${REPOS_DEFAULT%%,*}" \
-    CHECK194_OTHER_REPO="${REPOS_DEFAULT##*,}" \
     CHECK194_RUN_SECONDS=0 CHECK194_POLL_SECONDS=0 CHECK194_LOG_WAIT_SECONDS=0 \
     CHECK194_LOG_POLL_SECONDS=0 \
-    ${envs[@]+"${envs[@]}"} \
+    ${envs[@]+"${envs[@]}"} ${agent[@]+"${agent[@]}"} \
     "${runner[@]}" "$sh" ${cli[@]+"${cli[@]}"} >"$dir/out" 2>"$dir/err" || status=$?
   out=$(cat "$dir/out")
   err=$(cat "$dir/err")
@@ -692,8 +631,9 @@ prepare() { # dir
   write_fake_gcloud "$1"
   write_fake_curl "$1"
   # The installation's own local config, which is where the check reads the
-  # Realtime Database's URL from (budget.rtdb_url) — the same file an owner's
-  # machine holds for installation fugaro.
+  # Realtime Database's URL and the installation's own project name from
+  # (budget.rtdb_url and name) — the same file an owner's machine holds for
+  # installation fugaro.
   cat >"$1/home/.config/fugaro/projects/fugaro.yaml" <<'CONFIG_EOF'
 name: fugaro
 gcp_project: fugaro-dev
@@ -705,10 +645,55 @@ CONFIG_EOF
 }
 
 # --------------------------------------------------------------- the tests
+# The happy path, and the one the owner runs: NO arguments at all. Every value
+# the check needs has a default — the two sandbox repositories of this
+# installation, the two variables of the workflow under test, and the local
+# config's own budget.rtdb_url — so this case IS the no-argument run, and it
+# asserts the defaults by name.
+test_the_happy_path_with_no_arguments() {
+  local dir=$work/happy
+  prepare "$dir"
+  run194 "$dir"
+  expect_status "$status" 0 "happy path: the verdict"
+  expect_contains "$out" "FACT record: PASS" "happy path: the record"
+  expect_contains "$out" "carries no key this release does not model" "happy path: the closed shape"
+  expect_contains "$out" "fugaro-project-fugaro-deploy-token-" "happy path: the project container"
+  expect_contains "$out" "FACT no-mounts: PASS" "happy path: no job hands a run a variable"
+  expect_contains "$out" "FACT served: PASS" "happy path: the service's own lines"
+  expect_contains "$out" "under purpose workflow-secret" "happy path: the purpose it counts"
+  expect_contains "$out" "FACT other: PASS" "happy path: the second repository"
+  expect_contains "$out" "is refused edgeappinc/fugarosandbox's per-repository workflow secret" "happy path: what the second repository is refused"
+  expect_absent "$out" "FAIL" "happy path: no row FAILed"
+  expect_contains "$out" "CHECK 194 RESULT END (exit 0)" "happy path: the end line"
+
+  local calls launches curls slugs
+  calls=$(cat "$dir/logs/fugaro.calls")
+  launches=$(printf '%s\n' "$calls" | grep -c '^fugaro run --repo' || true)
+  expect_status "$launches" 1 "happy path: one throwaway run and no more"
+  expect_contains "$calls" "--repo edgeappinc/fugarosandbox" "happy path: the default repository under test"
+  expect_contains "$calls" "--run-id " "happy path: the run id"
+  expect_contains "$calls" "-0197" "happy path: the run's own suffix"
+  expect_contains "$calls" "--project fugaro" "happy path: the installation"
+  expect_absent "$calls" "--total-timeout" "happy path: no total timeout is ever passed"
+  expect_absent "$calls" "--repo dimipaun/fugarosandbox" "happy path: the second repository is read and never launched"
+  curls=$(cat "$dir/logs/curl.calls")
+  expect_absent "$curls" "-X " "happy path: nothing was written to the database"
+  expect_contains "$curls" "creds/workflowsecrets/edgeappinc-fugarosandbox-0123456789abcdef.json" "happy path: the record at its slug"
+  expect_contains "$curls" "creds/workflowsecrets/dimipaun-fugarosandbox-0123456789abcdef.json" "happy path: the second record at its slug"
+  expect_absent "$curls" "creds/workflowsecrets/edgeappinc-fugarosandbox.json" "happy path: never at a name-shaped path"
+  slugs=$(cat "$dir/logs/gcloud.calls")
+  expect_contains "$slugs" "logging read" "happy path: the service's lines for the run were read"
+  expect_contains "$slugs" "jsonPayload.run=" "happy path: the lines are read for the run by id"
+  expect_contains "$slugs" "executions describe" "happy path: the spec the run ran on was read"
+  expect_absent "$slugs" "secrets get-iam-policy" "happy path: a container's policy is never read (D2074 is not this check's row)"
+  expect_absent "$slugs" "run jobs describe" "happy path: the job list is read once and no second call is made"
+  if [ -d "$scratch" ]; then fail "happy path: the scratch directory survived"; fi
+}
+
 # --dry-run is the mode the checklist has the owner try FIRST, on a machine that
 # may have no credentials at all: it must print the plan and call NOTHING. Not
-# even the installation's project is read, which is why both logs are empty too
-# — the two guards that read the cloud are not reached.
+# even the installation's project is read, which is why all three logs are empty
+# — the guards that read the cloud are not reached.
 test_dry_run() {
   local dir=$work/dry
   prepare "$dir"
@@ -719,41 +704,16 @@ test_dry_run() {
   # The plan is progress and goes to stderr; the block on stdout carries its own
   # row and nothing of the plan.
   expect_contains "$err" "gcloud run jobs list" "dry run: the plan names the job list"
-  # The plan must name what a run would cost, and it must NOT be the plan of the
-  # flip when the flip was not asked for.
-  expect_contains "$err" "fugaro run --repo acme/sandbox-one" "dry run: the throwaway run"
-  expect_contains "$err" "as a plain value" "dry run: the switch mode's own mounts row"
-  expect_absent "$err" "the mount goes with the flip" "dry run: the flip's rows are not the switch mode's plan"
-  expect_absent "$err" "gcloud logging read" "dry run: the service's lines are not read before the flip"
+  expect_contains "$err" "fugaro run --repo edgeappinc/fugarosandbox" "dry run: the throwaway run"
+  expect_contains "$err" "creds/workflowsecrets/<slug>.json" "dry run: the record it would read"
+  expect_contains "$err" "gcloud logging read" "dry run: the service's own lines"
+  expect_contains "$err" "the mount goes with the class the service serves" "dry run: what the flip takes"
+  expect_contains "$err" "never on a job template" "dry run: the address is not read off a job"
   expect_absent "$out" "fugaro run --repo" "dry run: the plan itself is not the block"
   if [ -s "$dir/logs/gcloud.calls" ]; then fail "dry run: gcloud was called"; fi
   if [ -s "$dir/logs/fugaro.calls" ]; then fail "dry run: fugaro was called"; fi
   if [ -s "$dir/logs/curl.calls" ]; then fail "dry run: curl was called"; fi
   if [ -d "$scratch" ]; then fail "dry run: the scratch directory survived"; fi
-}
-
-# --after-flip's plan is a DIFFERENT plan: the rows it reads are the mounts that
-# are gone, the account's accessors, the service's own lines and the run that was
-# in flight — none of which the switch mode reads at all.
-test_dry_run_flip() {
-  local dir=$work/dryflip
-  prepare "$dir"
-  # The run in flight is required in this mode too, and the guard that asks for
-  # it is about the inputs rather than the cloud: a dry run without it stops
-  # before it prints a plan, which is the mode's own contract (§test_the_inputs_guard).
-  run194 "$dir" --dry-run --after-flip CHECK194_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 0 "dry run flip: the verdict"
-  expect_contains "$out" "MODE: flip" "dry run flip: the mode"
-  expect_contains "$err" "gcloud secrets get-iam-policy" "dry run flip: the accessor read"
-  expect_contains "$err" "gcloud logging read" "dry run flip: the service's own lines"
-  expect_contains "$err" "the mount goes with the flip" "dry run flip: what the flip takes"
-  expect_contains "$err" "never on a job template" "dry run flip: the address is not read off a job"
-  expect_contains "$err" "for CHECK194_INFLIGHT" "dry run flip: the run in flight"
-  expect_contains "$err" "started before the job's own updateTime" "dry run flip: U9's arithmetic"
-  expect_contains "$err" "-0198" "dry run flip: the flip's own run suffix"
-  if [ -s "$dir/logs/gcloud.calls" ]; then fail "dry run flip: gcloud was called"; fi
-  if [ -s "$dir/logs/fugaro.calls" ]; then fail "dry run flip: fugaro was called"; fi
-  if [ -s "$dir/logs/curl.calls" ]; then fail "dry run flip: curl was called"; fi
 }
 
 # The project guard reads the `project:` LINE and not doctor's exit status:
@@ -776,6 +736,9 @@ test_project_guard() {
   expect_contains "$out" "FACT aborted: FAIL" "other installation: the guard stopped it"
   expect_contains "$out" "this is not the fugaro-dev installation" "other installation: the reason"
   expect_contains "$out" "never belong" "other installation: the rule"
+  # A row the run never reached is INFO and never FAIL: a FAIL in this block
+  # says the installation is wrong, and nothing was measured about the record.
+  expect_contains "$out" "FACT record: INFO — not reached" "other installation: an unreached row is INFO"
 }
 
 test_xtrace_is_refused() {
@@ -788,37 +751,72 @@ test_xtrace_is_refused() {
   if [ -s "$dir/logs/fugaro.calls" ]; then fail "xtrace: a tool was called after the refusal"; fi
 }
 
-# The inputs guard: both repositories are REQUIRED and neither may be the
-# owner's own workspace, the two variables must be two, and the flip's run id is
-# required with --after-flip. None of them is read from the cloud, so either
-# spilling this is a mistake in how the owner launched the check.
+# A coding agent's session is refused, before anything is read: this check
+# launches real runs on the sandbox repositories and is the owner's.
+test_an_agent_session_is_refused() {
+  local dir=$work/agent
+  prepare "$dir"
+  run194 "$dir" CHECK194_TEST_AGENT=CLAUDECODE
+  expect_status "$status" 1 "agent session: the verdict"
+  expect_contains "$out" "FACT agent-session: FAIL" "agent session: the row"
+  expect_contains "$out" "CLAUDECODE is set" "agent session: the marker by name"
+  expect_contains "$out" "yours to run at your own terminal" "agent session: the rule"
+  if [ -s "$dir/logs/gcloud.calls" ]; then fail "agent session: gcloud was called after the refusal"; fi
+  if [ -s "$dir/logs/fugaro.calls" ]; then fail "agent session: fugaro was called after the refusal"; fi
+}
+
+# The inputs guard: neither repository may be the owner's own workspace, the two
+# variables must be two, and a misspelling is refused. None of them is read from
+# the cloud, so either spilling this is a mistake in how the owner launched it.
 test_the_inputs_guard() {
   local dir=$work/inputs
   prepare "$dir"
-  run194 "$dir" CHECK194_REPO=
-  expect_status "$status" 1 "no repository: the verdict"
-  expect_contains "$out" "CHECK194_REPO must name the sandbox repository" "no repository: the reason"
-
-  run194 "$dir" CHECK194_OTHER_REPO=
-  expect_contains "$out" "CHECK194_OTHER_REPO must name a second sandbox repository" "no second repository: the reason"
-
-  run194 "$dir" CHECK194_OTHER_REPO=acme/sandbox-one
-  expect_contains "$out" "are the same repository" "one repository twice: the reason"
 
   run194 "$dir" CHECK194_REPO=belong/sandbox-one
   expect_contains "$out" "never belong" "the owner's workspace: the reason"
+
+  run194 "$dir" CHECK194_OTHER_REPO=belong/sandbox-two
+  expect_contains "$out" "never belong" "the owner's workspace, second repository: the reason"
+
+  run194 "$dir" CHECK194_OTHER_REPO=edgeappinc/fugarosandbox
+  expect_contains "$out" "are the same repository" "one repository twice: the reason"
+
+  run194 "$dir" CHECK194_REPO=not-a-repository
+  expect_contains "$out" "must be <workspace>/<repository>" "a repository with no workspace: the reason"
 
   run194 "$dir" CHECK194_ENV_TWO=DEPLOY_TOKEN
   expect_contains "$out" "are the same variable" "one variable twice: the reason"
 
   run194 "$dir" CHECK194_ENV_ONE=deploy-token
   expect_contains "$out" "must be an upper-case environment variable name" "a lower-case variable: the reason"
+}
 
-  # --after-flip without a run id is the one case the flip cannot do without:
-  # a run this check picked itself could be one that ended hours before the
-  # re-apply, which is not the run U9 is about.
-  run194 "$dir" --after-flip
-  expect_contains "$out" "CHECK194_INFLIGHT must name the run" "the flip without a run: the reason"
+# A value this check cannot default is refused with the one line that says what
+# to export, and it is the ONLY refusal of its kind: the Realtime Database URL
+# and the installation's own project name are this machine's, and no argument
+# the check could invent would be right.
+test_a_config_that_does_not_name_the_installation_is_refused() {
+  local dir=$work/noconfig
+  prepare "$dir"
+  run194 "$dir" CHECK194_CONFIG="$dir/absent.yaml"
+  expect_status "$status" 1 "no config: the verdict"
+  expect_contains "$out" "no budget.rtdb_url in" "no config: the value it lacks"
+  expect_contains "$out" "export CHECK194_CONFIG=" "no config: the line to type"
+  if [ -s "$dir/logs/curl.calls" ]; then fail "no config: a record was read anyway"; fi
+
+  # A config that holds the URL and no name: the value the project containers a
+  # record names are derived from, and one this check cannot guess — the Fugaro
+  # project is `fugaro` and the GCP project is `fugaro-dev`, and a pattern
+  # spelled out of the wrong one refuses every container an installation writes.
+  cat >"$dir/home/.config/fugaro/projects/fugaro.yaml" <<'CONFIG_EOF'
+gcp_project: fugaro-dev
+budget:
+  rtdb_url: https://fugaro-dev-fake.firebaseio.com
+CONFIG_EOF
+  run194 "$dir"
+  expect_status "$status" 1 "no name: the verdict"
+  expect_contains "$out" "no name in" "no name: the value it lacks"
+  expect_contains "$out" "not the GCP project" "no name: the distinction"
 }
 
 test_a_development_build_is_a_failure() {
@@ -832,15 +830,19 @@ test_a_development_build_is_a_failure() {
 
 # A repository whose own jobs could not be read at all: the record is keyed by
 # the slug those jobs carry, so no record is read — and every row that needed it
-# says so rather than reading mounts off a list nobody wrote.
-test_a_job_list_that_could_not_be_read_leaves_the_record_unmeasured() {
+# says it could not be measured rather than reading mounts off a list nobody
+# wrote.
+test_a_job_list_that_could_not_be_read_leaves_the_rows_unmeasured() {
   local dir=$work/nojobs
   prepare "$dir"
   run194 "$dir" FAKE_GCLOUD_MODE=jobs-list-fails
   expect_status "$status" 2 "no job list: the verdict"
-  expect_contains "$out" "FACT record: FAIL" "no job list: the record row"
+  expect_contains "$out" "FACT record: INFO" "no job list: the record row could not be measured"
   expect_contains "$out" "gcloud run jobs list exited non-zero" "no job list: the reason"
-  expect_contains "$out" "FACT mounts: FAIL" "no job list: the mounts row was not measured either"
+  expect_contains "$out" "FACT no-mounts: INFO" "no job list: the no-mounts row was not measured either"
+  expect_contains "$out" "FACT served: INFO" "no job list: the served row was not measured"
+  expect_absent "$out" "FAIL" "no job list: nothing FAILed — an unmeasured row is INFO"
+  expect_contains "$out" "CHECK 194 RESULT END (exit 2)" "no job list: the end line"
   if [ -s "$dir/logs/curl.calls" ]; then fail "no job list: a record was read anyway"; fi
 }
 
@@ -849,18 +851,20 @@ test_a_job_without_the_repo_label_leaves_the_record_unmeasured() {
   prepare "$dir"
   run194 "$dir" FAKE_GCLOUD_MODE=no-repo-label
   expect_status "$status" 2 "no label: the verdict"
-  expect_contains "$out" "FACT record: FAIL" "no label: the record row"
+  expect_contains "$out" "FACT record: INFO" "no label: the record row"
   expect_contains "$out" "carries its 'fugaro_repo' label" "no label: the reason"
   expect_contains "$out" "fugaro update --repo" "no label: the fix"
 }
 
 # The record is READ and never written, and it is read at the key `fugaro update
 # --repo` wrote it under — the repository's own SLUG, which is the `fugaro_repo`
-# label of its jobs — never at a path spelled out of the repository's name.
-test_the_record_is_read_at_the_slug() {
+# label of its jobs — never at a path spelled out of the repository's name. (The
+# happy path asserts the slugs it reads; this one asserts what it never spells.)
+test_the_record_is_never_read_at_a_name_shaped_path() {
   local dir=$work/slug
   prepare "$dir"
-  run194 "$dir"
+  run194 "$dir" FAKE_REPOS=acme/sandbox-one,acme/sandbox-two \
+    CHECK194_REPO=acme/sandbox-one CHECK194_OTHER_REPO=acme/sandbox-two
   local curls
   curls=$(cat "$dir/logs/curl.calls")
   expect_contains "$curls" "creds/workflowsecrets/acme-sandbox-one-0123456789abcdef.json" "the record: the repository under test, at its slug"
@@ -874,7 +878,7 @@ test_a_record_that_is_not_there_is_unmeasured() {
   prepare "$dir"
   run194 "$dir" FAKE_CURL_MODE=record-missing
   expect_status "$status" 2 "no record: the verdict"
-  expect_contains "$out" "FACT record: FAIL" "no record: the row"
+  expect_contains "$out" "FACT record: INFO" "no record: the row"
   expect_contains "$out" "the record is not there (HTTP 404)" "no record: the reason"
   expect_contains "$out" "fugaro update --repo" "no record: the fix"
   # Nothing is launched off a record nobody read: every run costs the sandbox
@@ -882,7 +886,7 @@ test_a_record_that_is_not_there_is_unmeasured() {
   local calls
   calls=$(cat "$dir/logs/fugaro.calls")
   expect_absent "$calls" "fugaro run " "no record: no run was launched"
-  expect_contains "$out" "FACT verify: FAIL" "no record: the verify row was not measured"
+  expect_contains "$out" "FACT served: INFO" "no record: the served row was not measured"
 }
 
 test_a_record_that_could_not_be_read_names_the_status_and_the_path() {
@@ -891,7 +895,7 @@ test_a_record_that_could_not_be_read_names_the_status_and_the_path() {
   run194 "$dir" FAKE_CURL_MODE=record-unreadable
   expect_status "$status" 2 "unreadable record: the verdict"
   expect_contains "$out" "the record could not be read (HTTP 500)" "unreadable record: the status"
-  expect_contains "$out" "creds/workflowsecrets/acme-sandbox-one-0123456789abcdef.json" "unreadable record: the path"
+  expect_contains "$out" "creds/workflowsecrets/edgeappinc-fugarosandbox-0123456789abcdef.json" "unreadable record: the path"
 }
 
 # The record's shape is CLOSED and that is the reading of G18: every member of
@@ -917,7 +921,7 @@ test_a_record_with_a_key_this_release_does_not_model_is_a_failure() {
 # D2313 read off the wire: a repository-level secret is accepted and ignored, so
 # the record may only ever name the installation's PROJECT container and never
 # the repository's own — a record naming the repository's own promises a value
-# no job mounts.
+# no run can fetch.
 test_a_record_naming_a_repository_container_is_a_failure() {
   local dir=$work/repocont
   prepare "$dir"
@@ -948,34 +952,6 @@ test_a_record_naming_one_container_for_both_variables_is_a_failure() {
   expect_contains "$out" "which is not two secrets" "same container: the rule"
 }
 
-test_the_happy_path() {
-  local dir=$work/happy
-  prepare "$dir"
-  run194 "$dir"
-  expect_status "$status" 0 "happy path: the verdict"
-  expect_contains "$out" "FACT record: PASS" "happy path: the record"
-  expect_contains "$out" "carries no key this release does not model" "happy path: the closed shape"
-  expect_contains "$out" "FACT mounts: PASS" "happy path: the mounts"
-  expect_contains "$out" "FACT verify: PASS" "happy path: the run's own verify"
-  expect_contains "$out" "FACT other: PASS" "happy path: the second repository"
-  expect_contains "$out" "is refused acme/sandbox-one's per-repository workflow secret" "happy path: what the second repository is refused"
-  expect_contains "$out" "CHECK 194 RESULT END (exit 0)" "happy path: the end line"
-
-  local calls launches curls
-  calls=$(cat "$dir/logs/fugaro.calls")
-  launches=$(printf '%s\n' "$calls" | grep -c '^fugaro run --repo' || true)
-  expect_status "$launches" 1 "happy path: one throwaway run and no more"
-  expect_contains "$calls" "--repo acme/sandbox-one" "happy path: the repository under test"
-  expect_contains "$calls" "--run-id " "happy path: the run id"
-  expect_contains "$calls" "-0197" "happy path: the switch mode's own suffix"
-  expect_contains "$calls" "--project fugaro" "happy path: the installation"
-  expect_absent "$calls" "--total-timeout" "happy path: no total timeout is ever passed"
-  expect_absent "$calls" "--repo acme/sandbox-two" "happy path: the second repository is read and never launched"
-  curls=$(cat "$dir/logs/curl.calls")
-  expect_absent "$curls" "-X " "happy path: nothing was written to the database"
-  if [ -d "$scratch" ]; then fail "happy path: the scratch directory survived"; fi
-}
-
 # CHECK194_KEEP_SCRATCH is the knob the steps file tells the owner to set to read
 # what the check wrote before it goes. A directory kept because it was asked for
 # is not one the check failed to remove, so the row reads PASS and the verdict
@@ -991,44 +967,29 @@ test_the_happy_path_with_the_scratch_directory_kept() {
   [ -n "$scratch" ] && [ -d "$scratch" ] || fail "kept scratch: the directory was removed anyway"
 }
 
-# F33 and D1267: the fetch reads the container the mount reads, so a job fed
-# from another container than the record names is a run whose fetched value
-# would not be the value it holds.
-test_a_mount_from_another_container_is_a_failure() {
-  local dir=$work/wrongmount
+# A job that still hands a run either variable has not been reached by the flip,
+# and the value the run read came out of its own job: the row the whole check
+# rests on.
+test_a_job_that_still_hands_out_a_variable_is_a_failure() {
+  local dir=$work/stillmounts
   prepare "$dir"
-  run194 "$dir" FAKE_GCLOUD_MODE=wrong-mount
-  expect_status "$status" 1 "wrong mount: the verdict"
-  expect_contains "$out" "FACT mounts: FAIL" "wrong mount: the row"
-  expect_contains "$out" "and the record names" "wrong mount: the two containers"
-  local mounts
-  mounts=$(cat "$dir/logs/gcloud.calls")
-  expect_contains "$mounts" "executions describe" "wrong mount: the execution the run ran on is read"
-  expect_contains "$out" "CHECK 194 RESULT END (exit 1)" "wrong mount: the end line"
+  run194 "$dir" FAKE_GCLOUD_MODE=still-mounts
+  expect_status "$status" 1 "still mounted: the verdict"
+  expect_contains "$out" "FACT no-mounts: FAIL" "still mounted: the row"
+  expect_contains "$out" "still hand a run a variable the flip takes away" "still mounted: the reason"
+  expect_contains "$out" "fugaro update --repo" "still mounted: the fix"
 }
 
-# A value the job carries as plain text is one a fetch could never be seen to
-# replace: the mount is what the plan wrote, and a plain one is a plan that wrote
-# the secret into the job.
+# A value a job carries as plain text is one a mount would never be seen to
+# replace: the flip takes the variable out of the job, and a plain one is a job
+# that still holds a workflow secret in the only other shape it could.
 test_a_plain_value_on_a_job_is_a_failure() {
   local dir=$work/plain
   prepare "$dir"
   run194 "$dir" FAKE_GCLOUD_MODE=plain-value
   expect_status "$status" 1 "plain value: the verdict"
-  expect_contains "$out" "FACT mounts: FAIL" "plain value: the row"
-  expect_contains "$out" "as a PLAIN value and not out of a container" "plain value: the reason"
-}
-
-# A read that does not answer is not an execution with no mount: the mounts row
-# must say it could not measure rather than reading an empty file as a spec.
-test_an_execution_that_could_not_be_read_leaves_the_mounts_row_unmeasured() {
-  local dir=$work/noexec
-  prepare "$dir"
-  run194 "$dir" FAKE_GCLOUD_MODE=executions-describe-fails
-  expect_status "$status" 2 "no execution: the verdict"
-  expect_contains "$out" "FACT mounts: FAIL" "no execution: the mounts row"
-  expect_contains "$out" "executions describe" "no execution: the call that failed"
-  expect_contains "$out" "FACT verify: PASS" "no execution: the run's own verify is still read"
+  expect_contains "$out" "FACT no-mounts: FAIL" "plain value: the row"
+  expect_contains "$out" "present=DEPLOY_TOKEN|" "plain value: what the job carries"
 }
 
 test_a_run_that_did_not_finish_is_a_failure() {
@@ -1036,34 +997,117 @@ test_a_run_that_did_not_finish_is_a_failure() {
   prepare "$dir"
   run194 "$dir" FAKE_ROW_STATUS=failed
   expect_status "$status" 1 "failed run: the verdict"
-  expect_contains "$out" "FACT verify: FAIL" "failed run: the verify row"
+  expect_contains "$out" "FACT served: FAIL" "failed run: the served row"
   expect_contains "$out" "ended 'failed' and opened no pull request" "failed run: the reason"
-  expect_contains "$out" "a value that did not reach it" "failed run: what it means"
+  expect_contains "$out" "a fetch that did not happen" "failed run: what it means"
 }
 
-test_a_launch_that_failed_leaves_the_rows_unmeasured() {
+test_a_launch_that_failed_leaves_the_served_row_unmeasured() {
   local dir=$work/nolaunch
   prepare "$dir"
   run194 "$dir" FAKE_FUGARO_MODE=launch-fails
   expect_status "$status" 2 "no launch: the verdict"
-  expect_contains "$out" "FACT verify: FAIL" "no launch: the verify row"
+  expect_contains "$out" "FACT served: INFO" "no launch: the served row"
   expect_contains "$out" "exited" "no launch: the launch's own failure"
-  expect_contains "$out" "FACT mounts: FAIL" "no launch: the mounts row"
+  expect_contains "$out" "FACT no-mounts: PASS" "no launch: the rows that need no run are still read"
 }
 
-test_a_run_that_names_no_execution_leaves_the_mounts_row_unmeasured() {
+# A run whose row names no execution leaves the spec that run ran on unreadable.
+# That is NOT the fetch being unmeasurable: the service's own lines for the run
+# are the row's evidence, and the spec is read beside them when it is there.
+test_a_run_that_names_no_execution_still_reads_the_fetch() {
   local dir=$work/noexecution
   prepare "$dir"
   run194 "$dir" FAKE_ROW_NO_EXECUTION=1
-  expect_status "$status" 2 "no execution in the row: the verdict"
-  expect_contains "$out" "FACT mounts: FAIL" "no execution in the row: the mounts row"
+  expect_status "$status" 0 "no execution in the row: the verdict"
+  expect_contains "$out" "FACT served: PASS" "no execution in the row: the served row"
   expect_contains "$out" "names no execution" "no execution in the row: the reason"
 }
 
-# The plan's "another repository's job is refused them", read where it can be
-# before the flip: the second repository's own record must name neither the
-# variable the per-repository entry admits only to the repository under test,
-# nor a container of it.
+# A read that does not answer is not an execution with no mount: the spec the
+# run ran on is not in the file it writes, and the served row says so rather
+# than reading an empty document as a spec with nothing in it.
+test_an_execution_that_could_not_be_read_is_said_beside_the_fetch() {
+  local dir=$work/noexec
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=executions-describe-fails
+  expect_status "$status" 0 "no execution: the verdict"
+  expect_contains "$out" "FACT served: PASS" "no execution: the served row still reads the service's lines"
+  expect_contains "$out" "executions describe" "no execution: the call that failed"
+}
+
+# The run finished, the service's lines name both containers — and the execution
+# it ran on still holds them. The values it read came out of its own job, so this
+# row would be reading a mount as a fetch.
+test_an_execution_that_still_hands_out_a_variable_is_a_failure() {
+  local dir=$work/execmounts
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=execution-still-mounts
+  expect_status "$status" 1 "the execution still mounts: the verdict"
+  expect_contains "$out" "FACT served: FAIL" "the execution still mounts: the row"
+  expect_contains "$out" "still carries DEPLOY_TOKEN PROJECT_TOKEN" "the execution still mounts: what it holds"
+  expect_contains "$out" "reading a mount as a fetch" "the execution still mounts: the rule"
+  expect_contains "$out" "FACT no-mounts: PASS" "the execution still mounts: the job templates themselves are clean"
+}
+
+# The served row is the service's OWN lines: a run with no workflow-secret line
+# of its own, or one naming only one of the record's containers, is a value the
+# run did not fetch from the other.
+test_a_container_the_record_names_is_not_served_is_a_failure() {
+  local dir=$work/oneworkflowline
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=one-workflow-line
+  expect_status "$status" 1 "one line: the verdict"
+  expect_contains "$out" "FACT served: FAIL" "one line: the row"
+  expect_contains "$out" "do NOT name every container" "one line: the reason"
+}
+
+# A container served that the record does NOT name is a different container read
+# under the same variable (F33: the fetch reads the container the mount read),
+# and the row must miss the one the record names all the same.
+test_a_container_the_record_does_not_name_is_a_failure() {
+  local dir=$work/othercontainer
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=serves-other-container
+  expect_status "$status" 1 "another container: the verdict"
+  expect_contains "$out" "FACT served: FAIL" "another container: the row"
+  expect_contains "$out" "do NOT name every container" "another container: the reason"
+}
+
+test_the_run_was_served_nothing() {
+  local dir=$work/noaudit
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=no-audit
+  expect_status "$status" 1 "no lines: the verdict"
+  expect_contains "$out" "FACT served: FAIL" "no lines: the row"
+  expect_contains "$out" "do NOT name every container" "no lines: the reason"
+}
+
+test_the_service_only_refused() {
+  local dir=$work/refused
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=refused-only
+  expect_status "$status" 1 "refused only: the verdict"
+  expect_contains "$out" "FACT served: FAIL" "refused only: the row"
+}
+
+# A log read that does not answer is NOT the service having written no line: a
+# row that took a failed read for silence would pass the check on nothing.
+test_a_log_read_that_failed_leaves_the_served_row_unmeasured() {
+  local dir=$work/logfail
+  prepare "$dir"
+  run194 "$dir" FAKE_GCLOUD_MODE=log-fails
+  expect_status "$status" 2 "log read failed: the verdict"
+  expect_contains "$out" "FACT served: INFO" "log read failed: the row"
+  expect_contains "$out" "could not be read" "log read failed: the reason"
+  expect_contains "$out" "NOT the service having written no line" "log read failed: the distinction"
+  expect_contains "$out" "FACT no-mounts: PASS" "log read failed: the rows that need no line are still read"
+}
+
+# The plan's "another repository's job is refused them", read where it can be:
+# the second repository's own record must name neither the variable the
+# per-repository entry admits only to the repository under test, nor a container
+# of it.
 test_another_repository_whose_record_names_the_per_repository_secret_is_a_failure() {
   local dir=$work/otherrecord
   prepare "$dir"
@@ -1113,7 +1157,6 @@ test_a_missing_tool_stops_before_anything_is_called() {
   status=0
   env PATH="$bin" HOME="$dir/home" TMPDIR="$dir/tmp" \
     FAKE_LOG_DIR="$dir/logs" FAKE_GCLOUD_STATE="$dir/state" \
-    CHECK194_REPO=acme/sandbox-one CHECK194_OTHER_REPO=acme/sandbox-two \
     bash "$script" >"$dir/out" 2>"$dir/err" || status=$?
   out=$(cat "$dir/out")
   err=$(cat "$dir/err")
@@ -1121,198 +1164,6 @@ test_a_missing_tool_stops_before_anything_is_called() {
   expect_contains "$err" "needs 'python3' on PATH" "no python3: the reason"
   if [ -s "$dir/logs/gcloud.calls" ]; then fail "no python3: gcloud was called"; fi
   if [ -s "$dir/logs/fugaro.calls" ]; then fail "no python3: fugaro was called"; fi
-}
-
-# ------------------------------------------------------------ the flip, after
-# --after-flip's happy path: the mounts, the service's own lines for the run it
-# launches, the account's accessors, and the run that was in flight across the
-# re-apply.
-test_after_flip_happy_path() {
-  local dir=$work/flip
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 0 "flip: the verdict"
-  expect_contains "$out" "MODE: flip" "flip: the mode in the block"
-  expect_contains "$out" "FACT no-mounts: PASS" "flip: the mounts are gone"
-  expect_contains "$out" "the mount goes with it" "flip: what the flip takes"
-  expect_contains "$out" "never on a job template" "flip: the address is not read off a job"
-  expect_contains "$out" "FACT served: PASS" "flip: the service's own lines"
-  expect_contains "$out" "under purpose workflow-secret" "flip: the purpose"
-  expect_contains "$out" "FACT no-accessors: PASS" "flip: the accessor row"
-  expect_contains "$out" "FACT inflight-run: PASS" "flip: the run in flight"
-  expect_contains "$out" "FACT inflight-mount: PASS" "flip: the spec it kept"
-  expect_contains "$out" "kept the spec it was created with" "flip: U9's reading"
-  expect_contains "$out" "CHECK 194 RESULT END (exit 0)" "flip: the end line"
-
-  local calls curls gcloud
-  calls=$(cat "$dir/logs/fugaro.calls")
-  expect_contains "$calls" "-0198" "flip: the flip mode's own suffix"
-  curls=$(cat "$dir/logs/curl.calls")
-  expect_absent "$curls" "-X " "flip: nothing was written to the database"
-  gcloud=$(cat "$dir/logs/gcloud.calls")
-  expect_contains "$gcloud" "secrets get-iam-policy fugaro-project-fugaro-deploy-token-" "flip: the container's own policy was read"
-  expect_contains "$gcloud" "logging read" "flip: the service's lines for the run were read"
-  expect_contains "$gcloud" "jsonPayload.run=" "flip: the lines are read for the run by id"
-  expect_absent "$gcloud" "run jobs describe" "flip: the account is read off the job list and not by a second call"
-}
-
-# A job that still hands a run either variable after the flip has not been
-# reached by it. (The address the run reaches the service at is NOT this row's
-# reading and the fixture does not put one on a job: it is a launch-time entry
-# the execution carries, and a row that demanded it on the jobs would fail a
-# correct installation.)
-test_after_flip_refuses_a_job_that_still_hands_out_a_variable() {
-  local dir=$work/flipstill
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_GCLOUD_MODE=still-mounts CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 1 "still mounted: the verdict"
-  expect_contains "$out" "FACT no-mounts: FAIL" "still mounted: the row"
-  expect_contains "$out" "still hand a run a variable the flip should have taken" "still mounted: the reason"
-  expect_contains "$out" "B3.8" "still mounted: the release the flip belongs to"
-}
-
-# The served row is the service's OWN lines: a run with no workflow-secret line
-# of its own, or one naming only one of the record's containers, is a value the
-# run did not fetch from the other.
-test_after_flip_fails_when_a_container_the_record_names_is_not_served() {
-  local dir=$work/flipone
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 FAKE_GCLOUD_MODE=one-workflow-line CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 1 "one line: the verdict"
-  expect_contains "$out" "FACT served: FAIL" "one line: the row"
-  expect_contains "$out" "do NOT name every container" "one line: the reason"
-}
-
-test_after_flip_fails_when_the_run_was_served_nothing() {
-  local dir=$work/flipnoaudit
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 FAKE_GCLOUD_MODE=no-audit CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 1 "no lines: the verdict"
-  expect_contains "$out" "FACT served: FAIL" "no lines: the row"
-  expect_contains "$out" "do NOT name every container" "no lines: the reason"
-}
-
-test_after_flip_fails_when_the_service_only_refused() {
-  local dir=$work/fliprefused
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 FAKE_GCLOUD_MODE=refused-only CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 1 "refused only: the verdict"
-  expect_contains "$out" "FACT served: FAIL" "refused only: the row"
-}
-
-# A log read that does not answer is NOT the service having written no line: a
-# row that took a failed read for silence would pass the check on nothing.
-test_a_log_read_that_failed_leaves_the_served_row_unmeasured() {
-  local dir=$work/fliplogfail
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 FAKE_GCLOUD_MODE=log-fails CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 2 "log read failed: the verdict"
-  expect_contains "$out" "FACT served: FAIL" "log read failed: the row"
-  expect_contains "$out" "could not be read" "log read failed: the reason"
-  expect_contains "$out" "NOT the service having written no line" "log read failed: the distinction"
-  expect_contains "$out" "FACT no-accessors: PASS" "log read failed: the accessor row is still read"
-}
-
-# D2074: after the flip the account the run's job runs as holds NO accessor on a
-# workflow secret's container — the grants are the credentials service's.
-test_after_flip_fails_when_the_job_account_still_holds_an_accessor() {
-  local dir=$work/flipaccessor
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 FAKE_GCLOUD_MODE=accessor-present CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 1 "accessor: the verdict"
-  expect_contains "$out" "FACT no-accessors: FAIL" "accessor: the row"
-  expect_contains "$out" "can still read a container" "accessor: the reason"
-  expect_contains "$out" "secretAccessor" "accessor: the binding"
-  expect_contains "$out" "FACT served: PASS" "accessor: the served row is read first and holds"
-}
-
-# An accessor held by SOMEONE ELSE is not the row's reading: the plan's question
-# is the job's own account, and the credentials service's own grant on the
-# container is exactly what D2074 puts there.
-test_after_flip_passes_when_another_member_holds_the_accessor() {
-  local dir=$work/flipother
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 FAKE_GCLOUD_MODE=accessor-other CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 0 "another accessor: the verdict"
-  expect_contains "$out" "FACT no-accessors: PASS" "another accessor: the row"
-  expect_contains "$err" "roles/secretmanager.secretVersionManager" "another accessor: the other roles are said out loud"
-}
-
-test_a_policy_that_could_not_be_read_leaves_the_accessor_row_unmeasured() {
-  local dir=$work/flipiamfail
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 FAKE_GCLOUD_MODE=iam-fails CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 2 "iam read failed: the verdict"
-  expect_contains "$out" "FACT no-accessors: FAIL" "iam read failed: the row"
-  expect_contains "$out" "get-iam-policy" "iam read failed: the call that failed"
-  expect_contains "$out" "is not a container nobody can read" "iam read failed: the distinction"
-}
-
-# U9: an execution created before the re-apply keeps the container spec it was
-# created with, and the run still finishes.
-test_an_inflight_run_that_kept_a_spec_with_no_mount_is_a_failure() {
-  local dir=$work/flipinflightnomount
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 FAKE_GCLOUD_MODE=execution-no-mount CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 1 "the spec it kept: the verdict"
-  expect_contains "$out" "FACT inflight-mount: FAIL" "the spec it kept: the row"
-  expect_contains "$out" "does not hold what the flip takes away" "the spec it kept: the reason"
-  expect_contains "$out" "keeps the container spec it was created with (U9)" "the spec it kept: the rule"
-}
-
-# The template still handing a variable out is the no-mounts row's own FAIL, and
-# the U9 row cannot read a retention off it: the execution's mount is not the
-# mount the flip took away. The verdict is the hard FAIL's (exit 1) and the
-# inflight row is the unmeasured one.
-test_an_inflight_run_whose_repository_still_mounts_leaves_the_row_unmeasured() {
-  local dir=$work/flipinflightstill
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_GCLOUD_MODE=still-mounts CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight
-  expect_status "$status" 1 "the template still mounts: the verdict"
-  expect_contains "$out" "FACT inflight-mount: FAIL" "the template still mounts: the row"
-  expect_contains "$out" "the flip has not reached that repository's jobs" "the template still mounts: the reason"
-  expect_contains "$out" "FACT no-mounts: FAIL" "the template still mounts: the no-mounts row"
-}
-
-test_an_inflight_run_that_started_after_the_reapply_is_not_the_u9_case() {
-  local dir=$work/flipafter
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight \
-    FAKE_INFLIGHT_STARTED=2026-11-17T10:00:00Z
-  expect_status "$status" 1 "started after: the verdict"
-  expect_contains "$out" "FACT inflight-run: FAIL" "started after: the row"
-  expect_contains "$out" "not before" "started after: the reason"
-  expect_contains "$out" "Name the run that was already going" "started after: the fix"
-}
-
-test_a_run_in_flight_that_had_not_finished_is_a_failure() {
-  local dir=$work/fliprunning
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 CHECK194_INFLIGHT=acme-sandbox-one-inflight FAKE_INFLIGHT=acme-sandbox-one-inflight \
-    FAKE_ROW_INFLIGHT=1
-  expect_status "$status" 1 "still running: the verdict"
-  expect_contains "$out" "FACT inflight-run: FAIL" "still running: the row"
-  expect_contains "$out" "had not reached a final status" "still running: the reason"
-}
-
-test_a_named_run_that_is_not_in_the_listing_leaves_the_row_unmeasured() {
-  local dir=$work/flipnolisting
-  prepare "$dir"
-  run194 "$dir" --after-flip FAKE_FLIPPED=1 CHECK194_INFLIGHT=acme-sandbox-one-absent
-  expect_status "$status" 2 "not listed: the verdict"
-  expect_contains "$out" "FACT inflight-run: FAIL" "not listed: the row"
-  expect_contains "$out" "is not in acme/sandbox-one's listing" "not listed: the reason"
-}
-
-# The flip's own guard: --after-flip's run in flight is REQUIRED, and a check
-# that picked one itself could pick one that ended hours before the re-apply.
-test_the_flip_without_a_run_id_stops() {
-  local dir=$work/flipnorun
-  prepare "$dir"
-  run194 "$dir" --after-flip
-  expect_status "$status" 1 "no inflight run: the verdict"
-  expect_contains "$out" "CHECK194_INFLIGHT must name the run" "no inflight run: the reason"
-  if [ -s "$dir/logs/gcloud.calls" ]; then fail "no inflight run: gcloud was called after the refusal"; fi
 }
 
 # ------------------------------------------------------------------- the shard
@@ -1331,49 +1182,41 @@ t() {
   "$1"
 }
 
+t test_the_happy_path_with_no_arguments
 t test_dry_run
-t test_dry_run_flip
 t test_the_project_guard_reads_the_line_not_doctors_status
 t test_project_guard
 t test_xtrace_is_refused
+t test_an_agent_session_is_refused
 t test_the_inputs_guard
+t test_a_config_that_does_not_name_the_installation_is_refused
 t test_a_development_build_is_a_failure
-t test_a_job_list_that_could_not_be_read_leaves_the_record_unmeasured
+t test_a_job_list_that_could_not_be_read_leaves_the_rows_unmeasured
 t test_a_job_without_the_repo_label_leaves_the_record_unmeasured
-t test_the_record_is_read_at_the_slug
+t test_the_record_is_never_read_at_a_name_shaped_path
 t test_a_record_that_is_not_there_is_unmeasured
 t test_a_record_that_could_not_be_read_names_the_status_and_the_path
 t test_a_record_with_a_key_this_release_does_not_model_is_a_failure
 t test_a_record_naming_a_repository_container_is_a_failure
 t test_a_record_naming_no_container_for_one_variable_is_a_failure
 t test_a_record_naming_one_container_for_both_variables_is_a_failure
-t test_the_happy_path
 t test_the_happy_path_with_the_scratch_directory_kept
-t test_a_mount_from_another_container_is_a_failure
+t test_a_job_that_still_hands_out_a_variable_is_a_failure
 t test_a_plain_value_on_a_job_is_a_failure
-t test_an_execution_that_could_not_be_read_leaves_the_mounts_row_unmeasured
 t test_a_run_that_did_not_finish_is_a_failure
-t test_a_launch_that_failed_leaves_the_rows_unmeasured
-t test_a_run_that_names_no_execution_leaves_the_mounts_row_unmeasured
+t test_a_launch_that_failed_leaves_the_served_row_unmeasured
+t test_a_run_that_names_no_execution_still_reads_the_fetch
+t test_an_execution_that_could_not_be_read_is_said_beside_the_fetch
+t test_an_execution_that_still_hands_out_a_variable_is_a_failure
+t test_a_container_the_record_names_is_not_served_is_a_failure
+t test_a_container_the_record_does_not_name_is_a_failure
+t test_the_run_was_served_nothing
+t test_the_service_only_refused
+t test_a_log_read_that_failed_leaves_the_served_row_unmeasured
 t test_another_repository_whose_record_names_the_per_repository_secret_is_a_failure
 t test_another_repository_whose_job_carries_the_per_repository_secret_is_a_failure
 t test_never_belong
 t test_a_missing_tool_stops_before_anything_is_called
-t test_after_flip_happy_path
-t test_after_flip_refuses_a_job_that_still_hands_out_a_variable
-t test_after_flip_fails_when_a_container_the_record_names_is_not_served
-t test_after_flip_fails_when_the_run_was_served_nothing
-t test_after_flip_fails_when_the_service_only_refused
-t test_a_log_read_that_failed_leaves_the_served_row_unmeasured
-t test_after_flip_fails_when_the_job_account_still_holds_an_accessor
-t test_after_flip_passes_when_another_member_holds_the_accessor
-t test_a_policy_that_could_not_be_read_leaves_the_accessor_row_unmeasured
-t test_an_inflight_run_that_kept_a_spec_with_no_mount_is_a_failure
-t test_an_inflight_run_whose_repository_still_mounts_leaves_the_row_unmeasured
-t test_an_inflight_run_that_started_after_the_reapply_is_not_the_u9_case
-t test_a_run_in_flight_that_had_not_finished_is_a_failure
-t test_a_named_run_that_is_not_in_the_listing_leaves_the_row_unmeasured
-t test_the_flip_without_a_run_id_stops
 
 if [ "$failures" -ne 0 ]; then
   echo "check194_test.sh: $failures failure(s)" >&2

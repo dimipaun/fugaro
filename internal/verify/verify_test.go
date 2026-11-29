@@ -212,21 +212,235 @@ func TestRerunCommandQuotes(t *testing.T) {
 	}
 }
 
-// rerunWith replaces the fixture's rerun command with script, a shell script
-// stored outside the checkout so the tree stays clean.
-func rerunWith(t *testing.T, f fixture, script string) {
+// scriptFile stores body as a shell script outside the checkout, so running it
+// leaves the tree clean, and returns the command that runs it.
+func scriptFile(t *testing.T, name, body string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "rerun.sh")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	return "sh " + path
+}
+
+// rerunWith replaces the fixture's rerun command with script.
+func rerunWith(t *testing.T, f fixture, script string) {
+	t.Helper()
 	s, err := LoadSettings(f.stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.RerunFailed = &config.RerunFailed{Command: "sh " + path, Each: "{id}"}
+	s.RerunFailed = &config.RerunFailed{Command: scriptFile(t, "rerun.sh", script), Each: "{id}"}
 	if err := WriteSettings(f.stateDir, s); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// testWith replaces the fixture's commands.test with script.
+func testWith(t *testing.T, f fixture, script string) {
+	t.Helper()
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Test = scriptFile(t, "test.sh", script)
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// selection makes the fixture's commands.test record the two variables the
+// engine hands it, in a file outside the checkout, and returns that file.
+func selection(t *testing.T, f fixture) string {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "selection")
+	testWith(t, f, "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	return out
+}
+
+// readSelection is what the command saw: base and scope, either of which may
+// be empty.
+func readSelection(t *testing.T, out string) (base, scope string) {
+	t.Helper()
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, scope, ok := strings.Cut(strings.TrimSpace(string(data)), "|")
+	if !ok {
+		t.Fatalf("the command recorded %q, want base|scope", data)
+	}
+	return base, scope
+}
+
+// commit makes a commit so HEAD moves past the record measured before it.
+func commit(t *testing.T, f fixture, name string) {
+	t.Helper()
+	testutil.WriteFiles(t, f.repoDir, map[string]string{name: "x\n"})
+	testutil.Git(t, f.repoDir, "add", "-A")
+	testutil.Git(t, f.repoDir, "commit", "--quiet", "-m", name)
+}
+
+// TestVerifyPassesTheLastPassingHeadAsBase: an in-between test verify is told
+// to measure the change from the head of the last passing test record on a
+// commit this HEAD contains, and that its scope is `since`.
+func TestVerifyPassesTheLastPassingHeadAsBase(t *testing.T) {
+	f := setup(t)
+	run(t, f, KindTest, false)
+	passing := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	commit(t, f, "change.txt")
+
+	out := selection(t, f)
+	rec := run(t, f, KindTest, false)
+	base, scope := readSelection(t, out)
+	if base != passing || scope != string(ScopeSince) {
+		t.Fatalf("the command saw base=%q scope=%q, want %q and %q", base, scope, passing, ScopeSince)
+	}
+	if rec.Scope != ScopeSince {
+		t.Fatalf("record scope = %q, want %q", rec.Scope, ScopeSince)
+	}
+}
+
+// TestVerifyBaseIsTheLastPassingRecordNotTheLastOne: a failing test record
+// newer than the passing one is no place to measure from, so the search walks
+// past it to the commit that did pass.
+func TestVerifyBaseIsTheLastPassingRecordNotTheLastOne(t *testing.T) {
+	f := setup(t)
+	run(t, f, KindTest, false)
+	passing := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	commit(t, f, "change.txt")
+	f.fails(t, "beta")
+	if rec := run(t, f, KindTest, false); rec.Passed {
+		t.Fatal("the fixture test passed although beta was set to fail")
+	}
+	commit(t, f, "later.txt")
+
+	out := selection(t, f)
+	run(t, f, KindTest, false)
+	if base, _ := readSelection(t, out); base != passing {
+		t.Fatalf("the command saw base=%q, want the passing record's head %q", base, passing)
+	}
+}
+
+// TestVerifyWithoutAPriorRecordSetsNoBase: with nothing that passed to measure
+// from, the base is empty — which is what a command reads as "measure from the
+// base branch" — and the scope still says the verify was an in-between one.
+func TestVerifyWithoutAPriorRecordSetsNoBase(t *testing.T) {
+	f := setup(t)
+	out := selection(t, f)
+	rec := run(t, f, KindTest, false)
+	base, scope := readSelection(t, out)
+	if base != "" || scope != string(ScopeSince) {
+		t.Fatalf("the command saw base=%q scope=%q, want no base and %q", base, scope, ScopeSince)
+	}
+	if rec.Scope != ScopeSince {
+		t.Fatalf("record scope = %q, want %q", rec.Scope, ScopeSince)
+	}
+}
+
+// TestVerifyBaseSkipsARecordOffTheBranch: a passing record an amend left
+// behind measures a tree this HEAD no longer contains, so it is skipped and
+// the command is handed no base at all.
+func TestVerifyBaseSkipsARecordOffTheBranch(t *testing.T) {
+	f := setup(t)
+	commit(t, f, "change.txt")
+	run(t, f, KindTest, false)
+	// A message the amend changes is what makes it a different commit: the
+	// same tree and message within one second would hash to the record's own
+	// head and prove nothing.
+	testutil.Git(t, f.repoDir, "commit", "--quiet", "--amend", "-m", "amended")
+
+	out := selection(t, f)
+	run(t, f, KindTest, false)
+	if base, scope := readSelection(t, out); base != "" || scope != string(ScopeSince) {
+		t.Fatalf("the command saw base=%q scope=%q, want the off-branch record skipped", base, scope)
+	}
+}
+
+// TestVerifyFinalSetsScopeRun: the run's final verify measures the whole
+// change against the base branch, so it is told so and carries no in-between
+// base even where one exists.
+func TestVerifyFinalSetsScopeRun(t *testing.T) {
+	f := setup(t)
+	run(t, f, KindTest, false)
+	commit(t, f, "change.txt")
+
+	out := selection(t, f)
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindTest, Final: true, Stdout: io.Discard, Stderr: io.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, scope := readSelection(t, out)
+	if base != "" || scope != string(ScopeRun) {
+		t.Fatalf("the command saw base=%q scope=%q, want no base and %q", base, scope, ScopeRun)
+	}
+	if rec.Scope != ScopeRun || !rec.Passed {
+		t.Fatalf("record = %+v, want a passing record of scope %q", rec, ScopeRun)
+	}
+}
+
+// TestVerifyFinalOnlyAppliesToATestRun: only a test measures a selection, so
+// --final is refused for build and lint, and for a rerun, which runs the
+// previous run's failures and no selection of its own.
+func TestVerifyFinalOnlyAppliesToATestRun(t *testing.T) {
+	f := setup(t)
+	for _, c := range []struct {
+		kind  Kind
+		rerun bool
+		want  string
+	}{
+		{KindBuild, false, "--final only applies to test"},
+		{KindLint, false, "--final only applies to test"},
+		{KindTest, true, "--final does not apply to --rerun-failed"},
+	} {
+		_, err := Run(context.Background(), Options{
+			StateDir: f.stateDir, Kind: c.kind, Rerun: c.rerun, Final: true, Stdout: io.Discard, Stderr: io.Discard,
+		})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("--final with %s rerun=%v: err = %v, want %q", c.kind, c.rerun, err, c.want)
+		}
+	}
+}
+
+// TestVerifyRerunMakesNoSelectionOfItsOwn: a rerun runs the failures of the
+// previous test run rather than a selection of its own, so it is handed
+// neither variable and its record carries no scope — the shape every test
+// record had before scopes existed.
+func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	run(t, f, KindTest, false)
+	out := filepath.Join(t.TempDir(), "selection")
+	rerunWith(t, f, "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	rec := run(t, f, KindTest, true)
+	if !rec.Rerun {
+		t.Fatalf("record = %+v, want a rerun", rec)
+	}
+	if base, scope := readSelection(t, out); base != "" || scope != "" {
+		t.Fatalf("the rerun command saw base=%q scope=%q, want neither", base, scope)
+	}
+	if rec.Scope != "" {
+		t.Fatalf("rerun record scope = %q, want none", rec.Scope)
+	}
+}
+
+// TestVerifySelectionSurvivesAnInheritedOne: a verify an outer verify started
+// must hand its command its own base and scope, never the ones the outer one
+// left in the environment.
+func TestVerifySelectionSurvivesAnInheritedOne(t *testing.T) {
+	f := setup(t)
+	out := selection(t, f)
+	_, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindTest, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), EnvBase+"=0123456789012345678901234567890123456789", EnvScope+"="+string(ScopeRun)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, scope := readSelection(t, out); base != "" || scope != string(ScopeSince) {
+		t.Fatalf("the command saw base=%q scope=%q, want this verify's own answer", base, scope)
 	}
 }
 

@@ -502,7 +502,7 @@ func (p *refreshPlan) print(w io.Writer) {
 		fmt.Fprintf(w, "     %s: %s\n", wf, p.why[wf])
 	}
 	if p.root != "" {
-		fmt.Fprintln(w, "  5. then, if this checkout's fugaro.yaml lacks gcp_project: the fugaro update --anchor command to run next (fugaro image refresh never writes fugaro.yaml)")
+		fmt.Fprintln(w, "  5. then, if this checkout's fugaro.yaml lacks gcp_project: the fugaro project repos add <owner/name> command to run next (fugaro image refresh never writes fugaro.yaml)")
 	}
 }
 
@@ -543,7 +543,7 @@ func newImageRefreshCmd() *cobra.Command {
 			"the cap has no room for is refused with the command that raises it — an\n" +
 			"installation with no budget backend (budget.rtdb_url unset) has no lease to\n" +
 			"take, and its builds are submitted uncounted);\n" +
-			"(5) names fugaro update --anchor when fugaro.yaml lacks gcp_project.\n\n" +
+			"(5) names fugaro project repos add <owner/name> when fugaro.yaml lacks gcp_project.\n\n" +
 			"A base_images entry that is neither this release's pin nor a release image\n" +
 			"an earlier fugaro copied (a development or hand-pushed image) stops it\n" +
 			"before anything changes, whoever is there: remove the entry from the local\n" +
@@ -702,8 +702,12 @@ var newRefreshSteps = func(r *initRun, e *initEngine, p *refreshPlan) refreshSte
 // refreshAnchorNote is step 5 (D10): the next command when the checkout
 // lacks gcp_project; refresh never writes it.
 func refreshAnchorNote(ctx context.Context, w io.Writer, root, here string, lc *localcfg.Config) {
-	if co, err := checkoutProject(ctx, root); err == nil && needsAnchorHint(ctx, co, lc) {
-		fmt.Fprintf(w, "next: run fugaro update --anchor in %s to add the gcp_project line to fugaro.yaml (it checks the images first; fugaro image refresh never writes fugaro.yaml)\n", here)
+	co, err := checkoutProject(ctx, root)
+	if err != nil {
+		return
+	}
+	if repo, ok := needsAnchorHint(ctx, co, lc); ok {
+		fmt.Fprintf(w, "next: run fugaro project repos add %s in %s to add the gcp_project line to fugaro.yaml (it checks the images first; fugaro image refresh never writes fugaro.yaml)\n", repo, here)
 	}
 }
 

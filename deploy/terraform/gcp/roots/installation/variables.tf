@@ -187,7 +187,7 @@ variable "catalog_check" {
     scheduler_job    = string
     scheduler_region = string
     schedule         = optional(string, "17 4 * * *")
-    paused           = optional(bool, true)
+    paused           = optional(bool, false)
     firebase_project = optional(string)
     env              = map(string)
     definitions_condition = object({

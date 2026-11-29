@@ -338,7 +338,7 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 // (nil when the line is already there) and the note that says why none is
 // offered: this installation's runs bucket is not the conventional name
 // (customBucketNote), or the file's shape leaves the line to a person
-// (byHandError) — the two answers `update --anchor` prints as notes too.
+// (byHandError) — the two answers `fugaro project repos add` prints as notes too.
 //
 // Both halves of the step call it: the read, so the plan prints the line before
 // the question, and the write, for the file as it is when the question has been

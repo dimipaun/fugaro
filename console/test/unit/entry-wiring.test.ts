@@ -176,7 +176,6 @@ import {
 import {
   COORDINATOR_ATTRIBUTE,
   COORDINATOR_BUSY,
-  COORDINATOR_FLOOR_AND_WORD,
   COORDINATOR_FLOOR_WORD,
   COORDINATOR_HEALTH_CLASS,
   COORDINATOR_NODE_CLASS,
@@ -257,17 +256,13 @@ import {
 
 /**
  * floor is the version floor the Coordinator's map cases set, and the mock below
- * is the one thing they cannot reach without it.
- * `ORCHESTRATOR_MAP_CLI_FLOOR` is `null` on this tree -- `orchestrator map
- * --json` is registered from `ee/` and no release carries it -- so
- * `orchestratorMapSupported` answers false for every version and the Coordinator
- * tab draws its own sentence and spawns nothing (the case below that clicks the
- * tab on the real constant pins exactly that state). The branch **above** the
- * floor is therefore unreachable through the constant, which is what
- * `orchestratorMapSupported`'s own `floor` argument exists for: this mock
- * changes its default and nothing else, so every other case in this file reads
- * the real constant, which is `null`, and nothing here behaves differently. The
- * cases that set it are `the Coordinator's map read, above its version floor`.
+ * is how they change it. `ORCHESTRATOR_MAP_CLI_FLOOR` is `0.29.0` on this tree
+ * (the release that registers `orchestrator map --json`, D3538), so the mock's
+ * default is that constant and a case that sets nothing reads the real console:
+ * a CLI at or above the floor is asked for the map. The cases that name a floor
+ * of their own are the ones at the bottom of this file (`the Coordinator's map
+ * read, above its version floor`); with `floor` unset the mock is a pass-through
+ * and nothing here behaves differently.
  */
 const floor = vi.hoisted(() => ({ value: null as string | null, merges: null as string | null }))
 
@@ -275,8 +270,10 @@ vi.mock('../../src/shared/version', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/shared/version')>()
   return {
     ...real,
-    orchestratorMapSupported: (version: string, at: string | null = floor.value) =>
-      real.orchestratorMapSupported(version, at),
+    orchestratorMapSupported: (
+      version: string,
+      at: string | null = floor.value ?? real.ORCHESTRATOR_MAP_CLI_FLOOR,
+    ) => real.orchestratorMapSupported(version, at),
     // IR4's own floor, mocked the same way and for the same reason:
     // `PLAN_STATUS_NO_MERGES_CLI_FLOOR` is `null` on this tree -- nothing carries
     // `plan status --no-merges` yet -- so `planStatusNoMergesSupported` answers
@@ -4274,6 +4271,9 @@ describe('the placeholder a tab switch draws', () => {
       planStatus: () => ({ ok: false, reason: GRAPH_REFUSAL }),
       showBudget: () => budget.reply(),
       runReport: () => report.reply(),
+      // The Coordinator's one read, answered so the tab draws the map rather
+      // than the sentence a below-floor CLI gets (D3538).
+      orchestratorMap: () => ({ ok: true, data: { document: COORDINATOR_MAP } }),
       // The run list is **held and never released**: no tab of this case may
       // read it, so a screen that did would answer its own refusal below rather
       // than the sentence this case is about.
@@ -4325,24 +4325,21 @@ describe('the placeholder a tab switch draws', () => {
     )
 
     // ---- Coordinator -----------------------------------------------------
-    // The Coordinator draws a frame of its own in the click's frame (CG7b,
-    // D3210): the title and the source line are up at once, and under them the
-    // console's own sentence naming the release the map's read needs. **That
-    // sentence is the whole of what this case can assert**: the floor is `null`
-    // until a CLI release carries `orchestrator map`, so `orchestratorMapSupported`
-    // answers false for every version this console knows, the tab spawns nothing
-    // at all, and no read of the map is ever made -- which is also why the run
-    // list this case holds is never asked for here.
+    // **The tab loads on this console's CLI** (D3538): `ORCHESTRATOR_MAP_CLI_FLOOR`
+    // is `0.29.0` and the installation this case boots reports `1.2.3`, so
+    // `orchestratorMapSupported` admits the read and the tab draws its own frame
+    // and then the map, rather than the sentence a below-floor CLI gets. What
+    // matters here is that the Graph's refusal is not on it and that the tab drew
+    // the map's own boxes.
     buttonFor(document, 'coordinator').click()
     await flush()
     expect(operationOf(document), 'the Graph’s refusal outlived its tab').toBe(null)
     expect(holdsText(panelOf(document), GRAPH_REFUSAL)).toBe(false)
     expect(textIn(panelOf(document), COORDINATOR_TITLE_CLASS)).toBe(COORDINATOR_TITLE)
     expect(textIn(panelOf(document), COORDINATOR_SOURCE_CLASS)).toBe(COORDINATOR_SOURCE_LINE)
-    expect(holdsText(panelOf(document), COORDINATOR_FLOOR_WORD)).toBe(true)
-    expect(holdsText(panelOf(document), COORDINATOR_FLOOR_AND_WORD)).toBe(true)
-    // A tab that draws its own frame is not waiting on anything, so it draws no
-    // mark and no placeholder: the floor is an answer, not a read in flight.
+    expect(holdsText(panelOf(document), COORDINATOR_FLOOR_WORD)).toBe(false)
+    expect(classed(panelOf(document), COORDINATOR_NODE_CLASS)).toHaveLength(2)
+    // A map that landed leaves nothing to wait for: no mark and no placeholder.
     expect(busyLabels(document)).toEqual([])
     expect(readingOf(document)).toBe(null)
     // ...and it stays that way: a line armed for a read nobody made cannot
@@ -4505,22 +4502,19 @@ describe('the skeleton a tab draws while its data is on its way', () => {
 
   /** ownShape is the one section of a tab that draws **its own frame** in the
    * click's frame rather than the panel's placeholder: Projects (`budget show`)
-   * and the Coordinator (the stored view), which have something true to draw
+   * and the Coordinator (the map read), which have something true to draw
    * before their read answers -- the command the panel is reading and, for the
-   * Coordinator, the console's sentence about the view's age -- so a placeholder
+   * Coordinator, the console's own source line -- so a placeholder
    * standing in for the whole screen would be a shape over a header the console
    * already knows. The other three wait as a panel, and their sections are
    * `SKELETON_SHAPES[tab]`.
    *
-   * **The Coordinator draws no skeleton at all** (CG7b, D3210): its one read is
-   * the map, and that read sits behind a version floor no released CLI has
-   * passed yet (`orchestratorMapSupported`), so the tab draws its own frame with
-   * the sentence naming the release the read needs and spawns nothing. There is
-   * no read in flight for a shape to stand in for, and the empty list below is
-   * the assertion that none was drawn. */
+   * **The Coordinator opens a read like Projects** (D3538): `ORCHESTRATOR_MAP_CLI_FLOOR`
+   * is `0.29.0`, so the tab draws its frame, wears `COORDINATOR_BUSY` and stands
+   * `COORDINATOR_SHAPE` in for the map on its way. */
   const ownShape = (tab: string): readonly SkeletonShape[] | null => {
     if (tab === 'projects') return [PROJECTS_SHAPE, PROJECTS_MODELS_SHAPE]
-    if (tab === 'coordinator') return []
+    if (tab === 'coordinator') return [COORDINATOR_SHAPE]
     return null
   }
 
@@ -4545,17 +4539,12 @@ describe('the skeleton a tab draws while its data is on its way', () => {
         expect(readingOf(document), `the ${tab} placeholder lost its sentence`).toContain(
           `Reading ${READING_WORDS[tab]}…`,
         )
-      } else if (own.length === 0) {
-        // The Coordinator: a frame of its own, drawn in the click's frame, with
-        // nothing behind it to wait for -- so no mark and no shape.
-        expect(
-          busyLabels(document),
-          `the ${tab} tab drew a mark over a read it never made`,
-        ).toEqual([])
-        expect(classed(panelOf(document), tab)[0], `the ${tab} tab drew no screen of its own`).toBeDefined()
-        expect(holdsText(panelOf(document), COORDINATOR_FLOOR_WORD)).toBe(true)
       } else {
-        expect(busyLabels(document), `the ${tab} tab drew no mark of its own`).toContain(PROJECTS_BUSY)
+        // A tab that draws its own frame draws its own mark over it: Projects
+        // waits on `budget show`, the Coordinator on the map.
+        expect(busyLabels(document), `the ${tab} tab drew no mark of its own`).toContain(
+          tab === 'projects' ? PROJECTS_BUSY : COORDINATOR_BUSY,
+        )
         const root = classed(panelOf(document), tab)[0]
         expect(root, `the ${tab} tab drew no screen of its own`).toBeDefined()
         expect(
@@ -5730,10 +5719,8 @@ describe('a read that lands after the operator left its tab', () => {
   it('never draws the map over the tab the operator moved to', async () => {
     // The Coordinator's own late answer (CG7b). The tab is one section over one
     // read, and the read is the slow one -- a database round trip -- so the
-    // operator is most likely to be inside it when they move on. The floor is
-    // set so the read is made at all (see the mock at the top of this file):
-    // with the real constant the tab spawns nothing and this case would prove
-    // nothing.
+    // operator is most likely to be inside it when they move on. The CLI this
+    // case boots is above the floor (D3538), so the read is made at all.
     //
     // **What fails here is the pair of guards**, `coordinatorRead.settle(token)`
     // and `stale(mine)` in `loadCoordinatorMap`, with the drawing's own
@@ -8575,17 +8562,15 @@ describe('the Graph canvas read before its merge state', () => {
 })
 
 // ---------------------------------------------------------------------------
-// The Coordinator's map read, above its version floor (CG7b, D3210).
+// The Coordinator's map read, above its version floor (CG7b, D3210; D3538).
 //
 // The tab is one section over one read -- `orchestrator map --json` -- and that
-// read sits behind a version floor: the command is registered from `ee/` and no
-// release carries it, so `ORCHESTRATOR_MAP_CLI_FLOOR` is `null` on this tree and
-// the tab draws the sentence naming the CLI it needs and spawns nothing (the
-// case above that clicks the tab on the real constant pins that state). The
-// branch **above** the floor -- the mark and the skeleton in the click's own
-// frame, and the refusal with its Retry -- is therefore unreachable through the
-// real constant, so these cases set it (see the mock at the top of this file)
-// and drive the wiring.
+// read sits behind a version floor: the command is registered from `ee/`, and
+// `ORCHESTRATOR_MAP_CLI_FLOOR` is the release whose registration makes it a
+// command. These cases boot a CLI above the floor (the mock at the top of this
+// file names the floor, so they are about a release rather than the console's
+// own constant) and drive the wiring: the mark and the skeleton in the click's
+// own frame, the map that replaces them, and the refused read with its Retry.
 // ---------------------------------------------------------------------------
 
 describe('the Coordinator’s map read, above its version floor', () => {

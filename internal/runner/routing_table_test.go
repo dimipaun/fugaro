@@ -162,16 +162,6 @@ func TestEveryStageGoesThroughTheChain(t *testing.T) {
 			if up.Kind != gateway.KindService || up.Service == nil {
 				t.Fatalf("the upstream of a %s run the service serves is %+v, want the credentials service", auth, up)
 			}
-			wantMode := auth
-			if auth == config.AuthCascade {
-				// A cascade run declares nothing: the record the service holds
-				// its calls to is that repository's own already (C1.15).
-				wantMode = ""
-			}
-			if up.AuthMode != wantMode {
-				t.Errorf("the run declares the auth %q, want %q", up.AuthMode, wantMode)
-			}
-
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if err := r.startGateway(ctx); err != nil {
@@ -329,7 +319,7 @@ func TestAnUnmigratedRepositoryRunsAsItsFileSays(t *testing.T) {
 				if up.Kind != tc.upstream {
 					t.Errorf("the upstream kind of an unmigrated %s run is %q, want %q", tc.auth, up.Kind, tc.upstream)
 				}
-				if up.Service != nil || up.AuthMode != "" || up.Account != "" {
+				if up.Service != nil {
 					t.Errorf("an unmigrated %s run reaches the credentials service: %+v", tc.auth, up)
 				}
 			}

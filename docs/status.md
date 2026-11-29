@@ -30,7 +30,7 @@ Merged since the last read (32 commits on `main` after #4250): image-map-by-prov
 | --- | --- | --- |
 | account-aliases | not counted | owner Check 550 |
 | accounts-add | not counted | owner checks LC1 to LC4 |
-| always-a-budget | 19/19 | owner-run Checks 790 and 791 (their script fixes merged, #4218) |
+| always-a-budget | 19/19 | owner-run Check 790 (Check 791 passed 2026-11-29; its script fixes merged, #4218) |
 | api-key-review | not counted | owner Check 330 (AK8) |
 | bitbucket-credentials | not counted | owner Check 149; Check 148's read half, once the coordinator job is deployed (`fugaro update --firebase-project <id> --coordinator`); T3.3's trust paths |
 | bitbucket-token-types | not counted | owner Checks 590 and 591 |
@@ -52,7 +52,6 @@ Merged since the last read (32 commits on `main` after #4250): image-map-by-prov
 | forge-authorship-images | 23/23 | `checkout: shared` stays refused; owner-run A5 (Check 230, text only, not run); owner Checks 232, 234 and 235 text only, not run; B2 closed by the owner 2026-11-21 as superseded by the orchestrator's E8, not counted in the 23; the plan's State lines date from 2026-11-10; the image-setup overlap is C6 and C8's C8c — [reconciliation-image-setup.md](forge-authorship-images/reconciliation-image-setup.md) |
 | go-to-market | 11/12 | owner G2.5 (the inputs, the preview deploy and Checks 160 and 161) and owner Check 162 |
 | image-env | not counted | owner Check 291 |
-| image-map-by-provider | 19/19 | owner-run Check 940 after the build; all tasks approved 2026-11-25 (docs/image-map-by-provider) |
 | image-setup-skill | not counted | owner Checks 500 and 501 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | licence-key-v2 | 22/24 | owner-run K0.1 (counsel and the privacy text: the packet is drafted for the owner to send), K0.2 (the production signing keys, the same step as subscriptions S3.8 and portal P0.4; the services half of P0.4 is not applied) and K5.2 (the Paddle account); owner Checks 560–564 |
@@ -106,7 +105,7 @@ Merged since the last read (32 commits on `main` after #4250): image-map-by-prov
 | ground-rules | 20/51 | all 51 tasks approved 2026-11-27 (docs/ground-rules), launching by plan edges: wave 1's 19 pull requests are all merged (CO2, DG5, VS0, UO1, VS3a, CO3, CO1, UO3, CO2b, CF1, AG5a, VS1, CV1, CO5, AG5b, AG4a, AG4b, CO4 and UO7), and CV2 merged since (#4260); the other 31 not started or waiting on edges; the plan's status line still says no task is approved |
 | keys-through-service | 10/17 | all approved 2026-11-20; the Claude-through-a-provider refusal ships in release A (KS20 merged, and its doctor follow-up #4172); Check 50 flips it, owner-run; 7 more not started or waiting on edges (KS11, KS13 to KS16, KS18 and I1); KS6, KS9 and KS10 withdrawn from the plan (2026-11-20, replaced by model-credentials-routing), not counted in the 17; D3000–D3015 answered 2026-11-19 and 2026-11-20 (D3005 and D3013 not the recommendation, D3007 and D3009 the owner's own; D3009 removes budget mode off under its own spec, not written yet); two releases; KS14 and KS15 wait on that spec's plan, KS16 on secrets-brokering B5.7; owner-run Checks 50, 780 and 781 |
 | mobile-identity-pairing | about 32/45 | M3 merged (#4184); the rest of the app half (M2, K3, J1, J5c, X3), P8, Z2 and Z3 (unblocked by Z0's result), I1, I2, D1 and UP1 not started or waiting on edges (the count is about: the plan's task ids matched 26 of 41 by title on 2026-11-26 and the earlier 30 of 45 was not re-read, and M1 and M3 merged since); owner-run M0 and Checks 730 to 737 (scripts on main) |
-| model-credentials-routing | about 65/86 | PL5, PL6, MG2, PR13, CS15 and PR2 (as PR2a, #4152, and PR2b, #4176) merged since the last read (PL2: the owner ruled 2026-11-26 that `accounts add` writes a lone account, D3198); PL9, PR3, PL10, MG4, MG6 and PR10 merged too; I1 waits on edges; the rest not started or waiting on edges; all tasks approved 2026-11-21, launching by plan edges (docs/model-credentials-routing); the Check 880 task is deferred by the owner (2026-11-26); supersedes credentials-belong-to-models and carries every not-merged task of it; the count is about because PL2b merged outside the plan's list (#3984) |
+| model-credentials-routing | about 65/83 | PL5, PL6, MG2, PR13, CS15 and PR2 (as PR2a, #4152, and PR2b, #4176) merged since the last read (PL2: the owner ruled 2026-11-26 that `accounts add` writes a lone account, D3198); PL9, PR3, PL10, MG4, MG6 and PR10 merged too; I1 waits on edges; the rest not started or waiting on edges; all tasks approved 2026-11-21, launching by plan edges (docs/model-credentials-routing); the Check 880 task is deferred by the owner (2026-11-26); supersedes credentials-belong-to-models and carries every not-merged task of it; the count is about because PL2b merged outside the plan's list (#3984); X6, X7 and X9 handed to job-model whole (D3604), out of release 2 |
 | update-from-anywhere | 16/21 | U9c, U9d, U12, I1 and K1 wait on edges; U11 is cancelled (D3420, not counted in the 21); spec, reconciliation and plan merged (#3852); D3340–D3352 answered 2026-11-23 (docs/update-from-anywhere) |
 
 ## To do or parked
@@ -114,7 +113,7 @@ Merged since the last read (32 commits on `main` after #4250): image-map-by-prov
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| repo-image-removal | parked by the owner: 2/11 merged; R2 to R10 deferred by the image setup skill (D1900), not scheduled in any release, not cancelled; no run or pull request open |
+| job-model | plan only (docs/job-model): 0/38, no task approved; RS0 and Checks 980–981 owner-run; the switch waits on launcher-does-not-mint, secrets-brokering's switch, #907, KS16 and model-credentials-routing release 2 (D3604); it also carries repo-image-removal's R2 to R9 and model-credentials-routing's X6, X7 and X9 |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
@@ -149,6 +148,7 @@ Merged since the last read (32 commits on `main` after #4250): image-map-by-prov
 | generic-tool | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | headroom-compression | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | how-to | not a spec |
+| image-map-by-provider | none (Check 940 passed 2026-11-29; all tasks approved 2026-11-25) |
 | image-refresh | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | in-job-review | historical; delivered through cloud-senior-review, review-levels and api-key-review |
 | issues-resolved-on-update | none |
@@ -176,6 +176,7 @@ Merged since the last read (32 commits on `main` after #4250): image-map-by-prov
 | recipes | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | registry-remote-repository | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | repo-coupling-audit | none of the plan (7/7 merged); D3237's rulings on B1 to B19, D3238's lift waves (amended) and D3239's rescope of L5 recorded 2026-11-23; the lift specs L1, L5 and L8 (wave 1) are next, none written, nothing of the lift implemented |
+| repo-image-removal | R0 and R1 merged; R2 to R10 moved to job-model (D3605), which counts them |
 | retire-image-mirror | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | rigor-command | none (R2 to R5 closed 2026-11-10 as duplicates of settings-commands and config-management, which win) |
 | roles | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |

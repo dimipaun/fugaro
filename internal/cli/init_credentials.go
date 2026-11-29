@@ -10,14 +10,12 @@ import (
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mirror"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/task"
 	"gopkg.in/yaml.v3"
@@ -531,9 +529,9 @@ func (r *initRun) credentialsBundleReady(ctx context.Context, lc *localcfg.Confi
 //     still mount the key it was told to stop using.
 //   - `oauth` goes out on EVERY account its runs may be launched on, which is
 //     infra.WorkflowAccounts' answer for this repository — the accounts its
-//     allow-list admits, which is exactly the list the record this same run
-//     writes names (repoAuthRecord). All of them and not the one its
-//     fugaro.yaml happens to name: a launch may name another allow-listed
+//     allow-list admits, which is exactly the list this same run's own
+//     readiness check reads (credentialsBundleServes). All of them and not the
+//     one its fugaro.yaml happens to name: a launch may name another allow-listed
 //     account with `--token` (D2070 (a), the account being per workflow and
 //     per run), and the service refuses a run that declares an account the
 //     bundle holds no credential under — with no fallback to the token the
@@ -722,8 +720,8 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 // made with, and a record judged on a working tree the runs never see is the
 // same disagreement one edit away. accounts is infra.WorkflowAccounts' answer
 // for this repository — the accounts its jobs go out on, which is the same
-// list the record this run goes on to write names (repoAuthRecord), so the
-// bundle has to hold every one of them and not the one the document happens to
+// list credentialsBundleServes reads, so the bundle has to hold every one of
+// them and not the one the document happens to
 // name: a launch may declare any of them (`--token`, D2070 (a)). mode is the
 // node's own budget mode as B1.8b reads it, and nothing here reads it: the
 // switch stopped taking a mode (AB15, D3009) — a repository whose runs have a
@@ -933,24 +931,17 @@ func credentialsServiceProbe(lc *localcfg.Config, outs infra.InstallationOutputs
 // while both readers judge those two conditions again, live, on the run that
 // reads the record (localcfg.Repo.CredentialsServiceReady).
 //
-// The reading is the SHARP one wherever this installation records what the
-// repository's runs go out on (recordedRepoAuth, creds.ReadRepoAuth): the weak
-// question — "the bundle holds a model credential" — is right only for the
-// cascade, which settles on any of them, and the grant in the state does not
-// say which auth the apply that made it was for. The switch admits `api-key`
-// and `oauth` as well (infra.CredentialsServiceServes), and config.
-// ServiceServedAuths has served those two since 0.26.0, so an installation
-// whose repository is on one of them and whose bundle holds no credential for
-// it is a repository this door would otherwise record ON: its jobs' model
-// mounts are dropped, its launches are handed the service's address, and every
-// model call of it is refused while the bundle cannot serve the one credential
-// the repository's own record names (the owner's installation of 2026-11-24).
-// Recorded off, the fail-safe direction holds: the next `fugaro update` in that
-// repository's own checkout puts its jobs' mounts back and stops handing them
-// the address, which is the one command CLAUDE.md's HARD RULE promises. The
-// weak question stays for the entries this door cannot judge — no database, no
-// record, a read that failed — exactly as it was before the record was read
-// here at all.
+// The reading is the WEAK one — "the bundle holds a model credential" — and it
+// is the right one here: a Claude call is served an account where the bundle
+// holds one and the key otherwise (R4, R7), whichever way that repository's own
+// configuration was written, so one model credential of any kind is the whole
+// of what the service needs to serve a run of it. This door has no repository
+// document to ask a sharper question with, and it reads none: the install
+// backfill only ever judges roots an apply already made with the switch on. A
+// bundle holding no model credential at all is recorded off, which is the
+// fail-safe direction — the next `fugaro update` in that repository's own
+// checkout puts its jobs' mounts back and stops handing them the address, which
+// is the one command CLAUDE.md's HARD RULE promises.
 //
 // Nothing is written where the bundle was not read (credentialsBundleReady's
 // second answer): in a coding agent's session or in a run's own process, and on
@@ -1057,21 +1048,9 @@ func (r *initRun) backfillCredentialsServiceReady(ctx context.Context, c *infra.
 	// each fact only where the same record's switch is on (infra's repoCtx) —
 	// and the next `fugaro update --repo` in that repository writes both again
 	// from its own reading.
-	// The database the sharp question is read from, opened once for the entries
-	// below: an installation with no budget backend has none, and every entry
-	// then keeps the weak answer, which is what this door wrote before the
-	// record was read here.
-	var db *rtdb.Client
-	if len(switched) > 0 {
-		db = repoAuthDB(ctx, lc)
-	}
 	for _, key := range switched {
 		entry := lc.Repos[key]
-		ready := weak
-		if auth, accounts, ok := recordedRepoAuth(ctx, db, entry, key); ok {
-			ready, _ = r.credentialsBundleServes(ctx, probe, auth, accounts, entry.Provider)
-		}
-		entry.CredentialsServiceReady = localcfg.RecordSwitch(ready)
+		entry.CredentialsServiceReady = localcfg.RecordSwitch(weak)
 		lc.Repos[key] = entry
 	}
 	for _, key := range heldOff {
@@ -1083,46 +1062,6 @@ func (r *initRun) backfillCredentialsServiceReady(ctx context.Context, c *infra.
 		entry.CredentialsServiceReady = localcfg.RecordSwitch(false)
 		lc.Repos[key] = entry
 	}
-}
-
-// repoAuthDB is this installation's budget database, or nil where its config
-// names none or the client cannot be opened: the record the sharp question is
-// judged from lives there (recordedRepoAuth), and a door that cannot read it
-// keeps the weak answer rather than failing the upgrade over a diagnosis.
-func repoAuthDB(ctx context.Context, lc *localcfg.Config) *rtdb.Client {
-	if lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
-		return nil
-	}
-	db, err := newBudgetClient(ctx, lc.Budget.RTDBURL, lc.Endpoints.NoAuth)
-	if err != nil {
-		return nil
-	}
-	return db
-}
-
-// recordedRepoAuth is what this installation records as one repository's own
-// auth and the accounts its runs may go out on (creds.ReadRepoAuth): the record
-// the repository door writes from the checkout's fugaro.yaml and the credentials
-// service narrows every call of that repository by, so it is the one answer to
-// "which auth" a door that has no checkout can reach.
-//
-// The second answer is false wherever there is nothing to read — no database, a
-// repository this config cannot name a slug for, a node the reader refuses — and
-// the caller then asks the weak question, which is the answer it had before this
-// reading existed.
-func recordedRepoAuth(ctx context.Context, db *rtdb.Client, entry localcfg.Repo, repo string) (string, []string, bool) {
-	if db == nil {
-		return "", nil, false
-	}
-	slug, err := task.Slug(entry.Provider, repo)
-	if err != nil {
-		return "", nil, false
-	}
-	rec, found, err := creds.ReadRepoAuth(ctx, db, slug)
-	if err != nil || !found {
-		return "", nil, false
-	}
-	return rec.Auth, rec.Accounts, true
 }
 
 // appliedRepoCredentialsService reports whether the repository root has been

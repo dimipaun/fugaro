@@ -1065,11 +1065,17 @@ func TestValidateProviderModels(t *testing.T) {
 	if ExitCode(err) != ExitUserError || !strings.Contains(out, "allow_data_to") || !strings.Contains(out, "acme/other") {
 		t.Fatalf("exit %d: %s", ExitCode(err), out)
 	}
-	// oauth cannot carry a provider key.
+	// A credential with no gateway is under no mode, whatever the file's own
+	// says: the run's answer is observe (checkProviderModels), so the pin is
+	// refused with the mode sentence and never for the credential (the owner's
+	// ruling of 2026-11-28). The file's mode is enforce, and the sentence names
+	// the mode a gateway would need — validate says what the run says.
 	path = budgetProject(t, budget, strings.Replace(coder, "api-key", "oauth", 1))
 	inCheckoutOf(t, "acme/sandbox")
-	if out, _, err = execute(t, "validate", path); ExitCode(err) != ExitUserError || !strings.Contains(out, "agent.auth: api-key") {
-		t.Fatalf("exit %d: %s", ExitCode(err), out)
+	if out, _, err = execute(t, "validate", path); ExitCode(err) != ExitUserError || !strings.Contains(out, "budget.mode enforce") {
+		t.Fatalf("oauth: exit %d: %s", ExitCode(err), out)
+	} else if strings.Contains(out, "agent.auth") {
+		t.Fatalf("a provider-served pin under oauth was refused for the credential: %s", out)
 	}
 	// A project config that still says the word that was a mode carries no mode
 	// at all — localcfg reads a mode it cannot use as unset, so the update can
@@ -2198,9 +2204,9 @@ func TestValidateSaysARoutedPinHaltsUnderAnObservingBudget(t *testing.T) {
 }
 
 // TestValidateRefusesARoutedPinTheRunCannotPrice pins the false OK the review
-// found on the routed-pin block. The block asked two of the run's checks of the
-// pins the switch produced — config.CheckProviderAuth and
-// config.CheckProviderGateway — and left out config.CheckProviderPolicy, whose
+// found on the routed-pin block. The block asked one of the run's checks of the
+// pins the switch produced — config.CheckProviderGateway — and left out
+// config.CheckProviderPolicy, whose
 // price rule is the one the pin then trips: applyRouting rewrites the pin to the
 // route's own ID, the embedded catalog prices the canonical ID only, and nothing
 // but the owner's model_prices prices "anthropic/claude-sonnet-5.5"
@@ -2264,11 +2270,11 @@ func TestValidateRefusesARoutedPinTheRunCannotPrice(t *testing.T) {
 // pins the switch produced, which the run judges with its own checks once
 // applyRouting has rewritten them. The expectation is computed from those checks
 // — config.CheckRouting over runner.ProvidersFor's table for the switch,
-// then config.CheckProviderPolicy, config.CheckProviderAuth,
-// config.CheckProviderGateway and (with the gateway on) config.CheckPins over
-// the agent routedAgent produces — rather than written down, so a cell that
-// drifts is a failure whichever side moved. validate asked two of the five, and
-// a route ID with no price is exactly what the missing one caught.
+// then config.CheckProviderPolicy, config.CheckProviderGateway and (with the
+// gateway on) config.CheckPins over the agent routedAgent produces — rather
+// than written down, so a cell that drifts is a failure whichever side moved.
+// validate asks the same rules over the same agent, and a route ID with no
+// price is exactly what a missing one caught.
 //
 // The axes are the route's price (the owner's model_prices row, or none) and the
 // via, which is the difference between a halt and a note: via: auto's reach
@@ -2321,7 +2327,6 @@ func TestValidateAgreesWithTheRunAboutTheRoutedPins(t *testing.T) {
 				if !halts {
 					a, paths := routedAgent(agent, sw, routes)
 					ps := config.CheckProviderPolicy(a, nil, "acme/sandbox", routes, prices)
-					ps = append(ps, config.CheckProviderAuth(a, routes)...)
 					ps = append(ps, config.CheckProviderGateway(a, config.EffectiveBackground(a, routes), routes, mode)...)
 					if gateway {
 						ps = append(ps, config.CheckPins(a, prices)...)
@@ -2625,6 +2630,96 @@ func TestValidateJSONNotesTheAnthropicKey(t *testing.T) {
 	}
 }
 
+// TestValidateAcceptsAProviderModelWhateverTheAuth (the owner's ruling of
+// 2026-11-28; credentials-belong-to-models' CM16, which D3007 retires
+// agent.auth as a repository's setting and replaces the check with "a model is
+// judged by what reaches it"): a model is served by the provider the project's
+// routing names, and a repository's own agent.auth does not decide whether it
+// may pin one. The check that refused a provider-served pin under any auth but
+// api-key is gone, so the file the live run of 2026-11-28 died on —
+// `auth: cascade` and a provider-served coder, refused at bootstrap with "is
+// served by provider openrouter, which needs agent.auth: api-key" — validates.
+//
+// The table over the other credentials is the same claim one cell at a time:
+// what comes back is never the credential's refusal. Two cells are refused, and
+// by another rule: an oauth run carries no gateway, so the answer it resolves is
+// observe whatever the file's own mode says and the mode rule refuses its
+// provider-served pin (internal/runner's checkProviderModels substitutes the
+// same answer), and a file that writes no auth resolves vertex, whose budget
+// rule refuses an enforcing repository before anything about a pin is read. The
+// controls are the refusals that still stand, so a cell that passes is the
+// credential rule's removal and not a half that never ran: a pin no provider
+// serves is still refused by the claim rule, and an api-key run under observe by
+// the mode rule, which is the rule that owns a provider's calls.
+func TestValidateAcceptsAProviderModelWhateverTheAuth(t *testing.T) {
+	// The shape the live run died on, with the policy switch published: a
+	// cascade workflow pinning a provider-served coder.
+	f := newLaunchBudget(t, "enforce")
+	f.appendConfig(t, validateProviderBlock)
+	publishPolicy(t, f, cascadePolicyAllowList("enforce"))
+	out, errOut, err := execute(t, "validate", pinnedFile(t, cascadeProviderCLI))
+	if err != nil || !strings.Contains(out, "is valid") {
+		t.Fatalf("a cascade workflow pinning a provider-served coder: err %v\nout:\n%s\nstderr:\n%s", err, out, errOut)
+	}
+
+	const budget = "budget: { mode: enforce, per_run_usd: 2 }\n" + validateProviderBlock
+	const agent = "  model: claude-sonnet-5-5\n  models: { coder: deepseek/deepseek-v4-flash }"
+	for _, tc := range []struct{ name, agent, other string }{
+		// No gateway, so no mode binds the pin: the answer is observe.
+		{"oauth", "  auth: oauth\n" + agent, "budget.mode enforce"},
+		{"api-key", "  auth: api-key\n" + agent, ""},
+		// No auth resolves vertex, whose budget rule refuses an enforcing
+		// repository (VertexBudgetRefusal) whatever its pins are.
+		{"no auth", agent, "Vertex budgets are not supported yet"},
+		{"vertex", "  auth: vertex\n" + agent, "Vertex budgets are not supported yet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := budgetProject(t, budget, tc.agent)
+			inCheckoutOf(t, "acme/sandbox")
+			out, errOut, err := execute(t, "validate", path)
+			if got := out + errOut; strings.Contains(got, "needs agent.auth: api-key") {
+				t.Errorf("a provider-served coder under %s was refused by the credential:\n%s", tc.name, got)
+			}
+			if tc.other == "" {
+				if err != nil || !strings.Contains(out, "is valid") {
+					t.Fatalf("a provider-served coder under %s: err %v\nout:\n%s\nstderr:\n%s", tc.name, err, out, errOut)
+				}
+				return
+			}
+			if ExitCode(err) != ExitUserError || !strings.Contains(out, tc.other) {
+				t.Fatalf("under %s: exit %d, want another rule's refusal (%q), out:\n%s", tc.name, ExitCode(err), tc.other, out)
+			}
+		})
+	}
+
+	path := budgetProject(t, budget, "  auth: oauth\n  model: claude-sonnet-5-5\n  models: { coder: anthropic/claude-sonnet-5.5 }")
+	inCheckoutOf(t, "acme/sandbox")
+	out, _, err = execute(t, "validate", path)
+	if ExitCode(err) != ExitUserError || !strings.Contains(out, "no provider serves it") {
+		t.Fatalf("the control (a pin no provider serves): exit %d, out %q", ExitCode(err), out)
+	}
+	path = budgetProject(t, "budget: { mode: observe }\n"+validateProviderBlock, "  auth: api-key\n"+agent)
+	inCheckoutOf(t, "acme/sandbox")
+	out, _, err = execute(t, "validate", path)
+	if ExitCode(err) != ExitUserError || !strings.Contains(out, "which needs budget.mode enforce") {
+		t.Fatalf("the control (a provider-served pin under observe): exit %d, out %q", ExitCode(err), out)
+	}
+}
+
+// cascadeProviderCLI is cascadeCLI with the pin the live run of 2026-11-28
+// carried: a coder a provider claims, under the cascade. What the cascade is
+// for stays the operator's answer (O2) and lives in the project policy.
+const cascadeProviderCLI = `version: 1
+project: aurora
+git: { provider: github }
+agent:
+  auth: cascade
+  model: claude-sonnet-5-5
+  models: { background: claude-haiku-4-5, coder: deepseek/deepseek-v4-flash }
+workflows:
+  app: { commands: { build: sh build.sh, test: sh test.sh } }
+`
+
 // TestValidateJudgesProvidersOnlyWithAMatchingLocalConfig pins what the two
 // surfaces actually do (P5), because "an unclaimed anthropic/<id> is refused
 // at both" is true of the runner and **conditional** in the CLI. The runner's
@@ -2715,26 +2810,30 @@ func TestValidateJudgesProvidersOnlyWithAMatchingLocalConfig(t *testing.T) {
 	}
 	// One config carrying both halves' subjects: an alias pin, which the
 	// pins half refuses, and a coder the fixture provider serves, which the
-	// provider half refuses under oauth. Under api-key the alias is named
-	// (the provider half passes, its auth rule being api-key's own) and
-	// under oauth it is not -- the pins half never looked -- while the
-	// refusal at agent.models.coder is CheckProviderAuth's wording, which no
-	// other rule writes. Skipping the provider half for oauth too would fail
-	// both assertions below.
+	// provider half judges by the mode the run resolves. Under api-key the
+	// alias is named and the provider half says nothing (the file's enforce is
+	// the mode the gateway carries); under oauth the run has no gateway, so the
+	// answer is observe and the provider half refuses the coder with the mode
+	// rule's wording -- never with a credential's (the owner's ruling of
+	// 2026-11-28) -- while the pins half never looked, so the alias is not
+	// named.
 	const both = "  auth: api-key\n  model: sonnet\n  models: { coder: deepseek/deepseek-v4-flash }"
 	path = budgetProject(t, budget, both)
 	inCheckoutOf(t, "acme/sandbox")
 	if out, _, err = execute(t, "validate", path); ExitCode(err) != ExitUserError || !strings.Contains(out, "sonnet is an alias") {
 		t.Fatalf("api-key alias pin: exit %d, out %q", ExitCode(err), out)
 	}
+	if strings.Contains(out, "agent.models.coder") {
+		t.Errorf("the provider half judged a provider-served coder under api-key: %q", out)
+	}
 	path = budgetProject(t, budget, strings.Replace(both, "api-key", "oauth", 1))
 	inCheckoutOf(t, "acme/sandbox")
 	out, _, err = execute(t, "validate", path)
-	if ExitCode(err) != ExitUserError || !strings.Contains(out, "agent.models.coder") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(out, "which needs budget.mode enforce") {
 		t.Fatalf("oauth, a provider-served coder: exit %d, out %q", ExitCode(err), out)
 	}
-	if !strings.Contains(out, "an oauth token is a Claude subscription credential") {
-		t.Errorf("the refusal under oauth is not CheckProviderAuth's: %q", out)
+	if strings.Contains(out, "agent.auth") {
+		t.Errorf("the refusal under oauth names the credential: %q", out)
 	}
 	if strings.Contains(out, "sonnet is an alias") {
 		t.Errorf("the pins half judged the alias under oauth: %q", out)
@@ -2784,15 +2883,19 @@ func TestValidateSeesTheCheckoutLayer(t *testing.T) {
 	}
 }
 
-// A layer-claimed pin is judged by the credential and mode rules exactly as
-// any other provider model is (P10): the claim decides who may route the ID,
-// and nothing else. validate judges the pins against the merged map the run
-// will use, so a claimed pin under oauth is refused here with the auth rule's
-// own wording, and one under observe with the mode rule's.
-// Mutations that make this fail, one at a time: validate.go passing
-// lc.Providers to config.CheckProviderAuth (or CheckProviderGateway, or
-// CheckProviderPolicy) instead of the merged map.
-func TestValidateRefusesAClaimedPinTheAuthAndModeRulesRefuse(t *testing.T) {
+// A layer-claimed pin is judged by the mode rule exactly as any other
+// provider model is (P10): the claim decides who may route the ID, and nothing
+// else. validate judges the pins against the merged map the run will use, so a
+// claimed pin under observe is refused here with the mode rule's wording, and
+// one under enforce passes. The credential is not one of the rules: a model is
+// served by the provider the project's routing names (the owner's ruling of
+// 2026-11-28) — and an oauth run has no gateway, so the answer it resolves is
+// observe whatever its file says, which is the same answer
+// internal/runner's checkProviderModels gives it.
+// Mutation that makes this fail: validate.go passing lc.Providers to
+// config.CheckProviderGateway (or CheckProviderPolicy) instead of the merged
+// map.
+func TestValidateRefusesAClaimedPinTheModeRuleRefuses(t *testing.T) {
 	const id = "anthropic/claude-sonnet-5.5"
 	// claimedCheckout is the fixture of TestValidateSeesTheCheckoutLayer with
 	// the credential and the budget mode a case chooses.
@@ -2814,17 +2917,20 @@ func TestValidateRefusesAClaimedPinTheAuthAndModeRulesRefuse(t *testing.T) {
 			t.Fatalf("a claimed pin under api-key and enforce was refused: %v\n%s%s", err, out, errOut)
 		}
 	})
-	t.Run("oauth", func(t *testing.T) {
+	t.Run("oauth: no gateway, so the mode rule answers", func(t *testing.T) {
 		claimedCheckout(t, "oauth", "budget: { mode: enforce, per_run_usd: 2 }\n")
 		out, errOut, err := execute(t, "validate")
 		if ExitCode(err) != ExitUserError {
 			t.Fatalf("a claimed pin under oauth: exit %d\n%s%s", ExitCode(err), out, errOut)
 		}
-		if !strings.Contains(out, "an oauth token is a Claude subscription credential") {
-			t.Errorf("the refusal is not config.CheckProviderAuth's:\n%s", out)
+		if !strings.Contains(out, "is served by a provider, which needs budget.mode enforce") {
+			t.Errorf("the refusal is not config.CheckProviderGateway's:\n%s", out)
 		}
-		if !strings.Contains(out, "agent.models.reviewer") || !strings.Contains(out, "served by provider openrouter") {
-			t.Errorf("the refusal does not name the pin and the route:\n%s", out)
+		if !strings.Contains(out, "agent.models.reviewer") {
+			t.Errorf("the refusal does not name the pin:\n%s", out)
+		}
+		if strings.Contains(out, "agent.auth") {
+			t.Errorf("the refusal names the credential:\n%s", out)
 		}
 	})
 	t.Run("observe", func(t *testing.T) {

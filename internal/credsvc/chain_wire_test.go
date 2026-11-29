@@ -75,8 +75,6 @@ func TestChainWireNames(t *testing.T) {
 		{"the person identity's header", HeaderPersonIdentity},
 		{"the slip's header", HeaderSlip},
 		{"the claim secret's header", HeaderSlipClaim},
-		{"the auth mode's header", HeaderAuthMode},
-		{"the auth account's header", HeaderAuthAccount},
 		{"the build's header", HeaderBuild},
 		{"the tier's header", HeaderTier},
 		{"the credential's header", HeaderCredential},
