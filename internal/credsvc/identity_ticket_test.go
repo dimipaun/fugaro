@@ -751,3 +751,296 @@ func TestTicketAdmitsTheInstallationsOtherJobAccounts(t *testing.T) {
 		f.issued(t, rec, body)
 	})
 }
+
+// ---------------------------------------------------------------------------
+// The profile job's account (RS1, F4)
+// ---------------------------------------------------------------------------
+
+const (
+	// testProfileEntry is the catalog entry the fixture's repository is mapped
+	// to, testProfileDefault the entry the catalog marks default — what a
+	// workflow that names no entry runs — and testProfileOther an entry the
+	// catalog holds that this repository is neither mapped to nor defaulted on.
+	// The three are distinct so that each name below says which half of the
+	// mapping it is about: the map's member, the catalog's default, or neither.
+	testProfileEntry   = "node"
+	testProfileDefault = "go"
+	testProfileOther   = "rust"
+)
+
+// rs1ProfileDoc is one profile at one provider and one repository, in the shape
+// the published node spells a profile: the provider decides which repositories
+// it may serve (projectpolicy.Admits reads it first) and the list is what it is
+// bound to.
+func rs1ProfileDoc(provider, repo string) string {
+	return `{"provider": "` + provider + `", "cpu": 2, "memory": "8Gi", "timeout_class": "6h", "allow_repos": ["` + repo + `"]}`
+}
+
+// rs1Policy is an installation's published node with everything F4's arm reads:
+// two profiles that admit the fixture's repository (so the arm is judged over
+// more than one of them), one at the other provider that does not, a catalog
+// whose default entry is marked, and the fixture's repository mapped to a
+// second entry of that catalog.
+//
+// The third entry is in the catalog and in neither half of the mapping, which
+// is the account TestTicketRefusesJobNotMapped is about: a profile job's
+// address is only admitted for a job the policy really gives this repository.
+func rs1Policy(t *testing.T) func(*svc, *Config) {
+	t.Helper()
+	return func(s *svc, _ *Config) {
+		s.policy.shared = decodeTestPolicy(t, `{
+			"version": 9,
+			"budget": `+testBudgetDoc+`,
+			"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"],
+			"accounts": {
+				"default": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]}
+			},
+			"credentials": {"fallback": "auto"},
+			"profiles": {
+				"standard": `+rs1ProfileDoc("github", testRepo)+`,
+				"strict": `+rs1ProfileDoc("github", testRepo)+`,
+				"elsewhere": `+rs1ProfileDoc("bitbucket", "bitbucket/"+testRepoPath)+`
+			},
+			"image_catalog": {"entries": [
+				{"name": "`+testProfileDefault+`", "default": true, "source": {"kind": "dockerfile", "repo": "`+testRepoPath+`", "path": "Dockerfile"}},
+				{"name": "`+testProfileEntry+`", "source": {"kind": "dockerfile", "repo": "`+testRepoPath+`", "path": "web/Dockerfile"}},
+				{"name": "`+testProfileOther+`", "source": {"kind": "dockerfile", "repo": "`+testRepoPath+`", "path": "cli/Dockerfile"}}
+			]},
+			"repo_images": {"`+testRepo+`": "`+testProfileEntry+`"}
+		}`)
+	}
+}
+
+// profileAccount is the address a profile job's runs call as, at the fixture's
+// own project: the derivation's one spelling (internal/backend/gcp's, called
+// with the catalog entry where the provider segment goes) and the domain every
+// account of this installation is spelled at.
+func profileAccount(profile, entry string) string {
+	return serviceAccountEmail(ProfileServiceAccountID(profile, entry), testFirebase)
+}
+
+// profileRun is the fixture's run id with a fresh suffix. A run is one record
+// owned by one caller (R5, R6), so a test that issues several tickets needs
+// several runs — and this keeps the launch day, and so every other check about
+// the ask, exactly where the fixture put it.
+func profileRun(f *tickets, n int) string {
+	return f.run[:len(f.run)-4] + strconv.Itoa(1000+n)
+}
+
+// TestTicketAdmitsProfileJobAccountByClaims is F4 and the red step: a launch
+// whose account is a profile job's — the account J2a creates at the address
+// C-RS derives — is issued its ticket, for each (profile, entry) pair the
+// published policy gives this repository.
+//
+// The pairs are the ones that make the mapping's two halves speakable: the
+// entry the repository is MAPPED to, and the catalog's DEFAULT entry, which is
+// what a workflow that names none runs (spec item 3). Both are jobs J2b deploys
+// for this repository, and neither was admitted by any arm of this route before
+// RS1 — the three arms above read the installation's tables, and a profile job
+// has no row there.
+//
+// The account is the JOB (F13): one service account is dedicated to one job, so
+// the address an ask names is the job its launcher chose, and what this route
+// owes that choice is the policy's own answer about the repository — never a
+// name parsed back out of the address, which the derivation hashes.
+func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
+	f := newTickets(t, rs1Policy(t))
+
+	pairs := []profileJob{
+		{Profile: "standard", Entry: testProfileEntry},
+		{Profile: "standard", Entry: testProfileDefault},
+		{Profile: "strict", Entry: testProfileEntry},
+	}
+	for i, pj := range pairs {
+		run := profileRun(f, i)
+		ask := f.goodAsk()
+		ask.Run = run
+		ask.Branch = "fugaro/" + run
+		ask.Account = profileAccount(pj.Profile, pj.Entry)
+		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+		f.issued(t, rec, body)
+		if got := f.record(t, f.slug, run).ExpectedAccount; got != ask.Account {
+			t.Errorf("the record of the run on %s/%s expects account %q, want the ask's own %q: the claim is what it fences", pj.Profile, pj.Entry, got, ask.Account)
+		}
+	}
+	// An issue is not audited (a StatusOK line requires a credential, and this
+	// route issues none), whatever account the ticket is bound to.
+	f.noLines(t)
+
+	// The derivation itself, pinned where a change to it would be a service
+	// that admits an address its deployer never creates: a profile job's name
+	// is fugaro-p-<profile>-<entry> (F13, the entry in the segment the provider
+	// occupies today), truncated and hashed as every name of this installation
+	// is — which is why the pair below is a short one, so the entry's own
+	// characters are still there to be read, and why the fixture's longer one
+	// is asked only for the stem every name of the family carries.
+	for _, tc := range []struct{ profile, entry string }{{"ok", "go"}, {"ok", "web"}} {
+		if got, want := ProfileServiceAccountID(tc.profile, tc.entry), "fugaro-p-"+tc.profile+"-"+tc.entry+"-"; !strings.HasPrefix(got, want) {
+			t.Errorf("the profile job's account ID is %q, want the readable part %q (F13: fugaro-p-<profile>-<entry>)", got, want)
+		}
+	}
+	if got := ProfileServiceAccountID("standard", testProfileEntry); !strings.HasPrefix(got, "fugaro-p-standard-") {
+		t.Errorf("the profile job's account ID is %q, want it to start with the readable stem fugaro-p-<profile>", got)
+	}
+	if ProfileJobName("standard", testProfileEntry) == ProfileJobName("standard", testProfileDefault) {
+		t.Errorf("the jobs of two catalog entries are one name: the entry is part of the name, and a repository's entries are different jobs")
+	}
+	if ProfileJobName("standard", testProfileEntry) == ProfileJobName("strict", testProfileEntry) {
+		t.Errorf("the jobs of two profiles are one name: the profile is part of the name, and a profile's CPU and memory are its own")
+	}
+
+	// The repository's own access check is the one before this arm, and the arm
+	// adds no second verdict: a caller the launch scope refuses is refused
+	// without the account ever being judged.
+	t.Run("a caller the launch scope refuses", func(t *testing.T) {
+		f := newTickets(t, rs1Policy(t))
+		f.scope.refuse = errors.New("the caller holds no launch scope on this repository")
+		ask := f.goodAsk()
+		ask.Account = profileAccount("standard", testProfileEntry)
+		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+		f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
+		f.nothingWritten(t)
+	})
+}
+
+// TestTicketRefusesJobNotMapped is F4's other half, and the reason the arm is
+// built by COMPUTING the policy's pairs rather than by recognising a job name:
+// an address that is a profile job's, of a job the policy does not give this
+// repository, is refused like any other foreign account.
+//
+// Each subtest is one way a pair can be the wrong one for the ask: the entry is
+// the catalog's and not this repository's, the profile is at another provider,
+// the repository is the installation's other one, the project is not this
+// installation's, or the node could not be read at all — which is the service's
+// own failure and never a verdict about the caller (D143, pairShared's own
+// reading of an unreadable node).
+func TestTicketRefusesJobNotMapped(t *testing.T) {
+	t.Run("an entry the repository is not mapped to", func(t *testing.T) {
+		// The entry is in the catalog, so a service that recognised "this is a
+		// profile job's address" instead of asking which jobs the repository
+		// runs would serve it.
+		f := newTickets(t, rs1Policy(t))
+		ask := f.goodAsk()
+		ask.Account = profileAccount("standard", testProfileOther)
+		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+		e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+		if !strings.Contains(e.Message, "account") {
+			t.Errorf("the refusal does not name the account: %s", e.Message)
+		}
+		f.nothingWritten(t)
+	})
+
+	t.Run("a profile at another provider", func(t *testing.T) {
+		f := newTickets(t, rs1Policy(t))
+		ask := f.goodAsk()
+		ask.Account = profileAccount("elsewhere", testProfileEntry)
+		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+		f.nothingWritten(t)
+	})
+
+	t.Run("a repository no profile of the policy admits", func(t *testing.T) {
+		// The pair is one the profile jobs of THIS policy exist at, and the ask
+		// is for the installation's other repository: the account proves the
+		// job and not the repository (F11), so it is the policy's own answer
+		// about the repository one level down that has to refuse it.
+		f := newTickets(t, rs1Policy(t))
+		ask := f.goodAsk()
+		ask.Slug = testSlug(t, testOtherRepoPath)
+		ask.Account = profileAccount("standard", testProfileEntry)
+		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+		f.nothingWritten(t)
+	})
+
+	t.Run("a profile job at another project", func(t *testing.T) {
+		f := newTickets(t, rs1Policy(t))
+		ask := f.goodAsk()
+		ask.Account = serviceAccountEmail(ProfileServiceAccountID("standard", testProfileEntry), "another-project")
+		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+		f.nothingWritten(t)
+	})
+
+	t.Run("an installation whose rows name two projects", func(t *testing.T) {
+		// A deployment that hands in accounts at two projects cannot place an
+		// address at either, so the arm admits none: the local part alone is
+		// not the job, because the same job's name at a foreign project is
+		// another installation's account.
+		f := newTickets(t, rs1Policy(t), func(_ *svc, cfg *Config) {
+			cfg.JobAccounts = append(cfg.JobAccounts, JobAccount{
+				Email: "fugaro-job@another-project.iam.gserviceaccount.com",
+				Slug:  testSlug(t, testOtherRepoPath),
+				Repo:  testOtherRepo,
+			})
+		})
+		ask := f.goodAsk()
+		ask.Account = profileAccount("standard", testProfileEntry)
+		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+		f.nothingWritten(t)
+	})
+
+	t.Run("a policy the service cannot read", func(t *testing.T) {
+		f := newTickets(t, rs1Policy(t), func(s *svc, _ *Config) {
+			s.policy.sharedErr = errors.New("the database refused the read")
+		})
+		ask := f.goodAsk()
+		ask.Account = profileAccount("standard", testProfileEntry)
+		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+		f.refused(t, rec, body, testLauncherAccount, StatusUnavailable, ErrorStateUnavailable, ErrorStateUnavailable)
+		if logs := f.logs.String(); !strings.Contains(logs, "published policy could not be read") {
+			t.Errorf("the service's own line does not name the failed read: %s", logs)
+		}
+		f.nothingWritten(t)
+	})
+}
+
+// TestOldAccountsUnchanged is release N's rule, and the reason the three older
+// arms are decided before the policy is read: every account the installation
+// admitted before RS1 is admitted exactly as it was, whatever the published node
+// says — a node that maps this repository to a profile job, a node that maps
+// nothing, and a node that cannot be read at all.
+//
+// It is not a restatement of TestTicketAdmitsTheInstallationsOtherJobAccounts,
+// which is the older classes' own test: what is under test here is that F4's arm
+// takes nothing away from them and adds no condition they have to satisfy. The
+// unreadable node is the sharpest of the three, and it is why the arm returns a
+// fault rather than folding the read into "not admitted": an installation whose
+// node is briefly unreadable loses no launch that works today, and the accounts
+// that need the node are told the service could not answer rather than that
+// they are wrong.
+func TestOldAccountsUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*svc, *Config)
+	}{
+		{"a policy that maps the repository", rs1Policy(t)},
+		{"a policy that maps nothing", func(s *svc, _ *Config) {
+			s.policy.shared = decodeTestPolicy(t, testPolicyDoc())
+		}},
+		{"a policy the service cannot read", func(s *svc, _ *Config) {
+			s.policy.sharedErr = errors.New("the database refused the read")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTickets(t, tc.mutate, func(_ *svc, cfg *Config) {
+				cfg.SharedAccounts = []SharedJobAccount{sharedRow()}
+				cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
+			})
+			for i, account := range []string{testJobSA, testSiblingSA, testSharedSA, testReviewSA} {
+				run := profileRun(f, i)
+				ask := f.goodAsk()
+				ask.Run = run
+				ask.Branch = "fugaro/" + run
+				ask.Account = account
+				rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+				f.issued(t, rec, body)
+				if got := f.record(t, f.slug, run).ExpectedAccount; got != account {
+					t.Errorf("the account %q is not the record's own: the record expects %q", account, got)
+				}
+			}
+			f.noLines(t)
+		})
+	}
+}

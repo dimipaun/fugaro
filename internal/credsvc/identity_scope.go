@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -399,6 +402,175 @@ func scopeRefusal(address, verb, repo string, needs accesslib.Role, held accessl
 	}
 	return fmt.Errorf("%w: %s holds %s, and %s %s needs the role %s in it. The roles are the installation's records (%s), read from the verified identity that asked and never from anything the ask carries, and an admin of the project grants one with 'fugaro user grant %s --role %s --scope %s'",
 		ErrNoLaunchScope, safetext.Field(address), holds, verb, repo, needs, accesslib.PathNode, safetext.Field(address), needs, repo)
+}
+
+// # The profile job's address (RS1, F4, F13)
+//
+// A job is a profile and a catalog entry, and one service account is dedicated
+// to one job (spec items 2 and 5, D3601): the account a launcher's ask names is
+// therefore the job it chose to run on, and the two halves of reading that
+// choice are here — the address that job's account is at, and the (profile,
+// entry) pairs the published policy gives one repository.
+//
+// Both halves are COMPUTED and never parsed. A job name is sanitized, truncated
+// and hashed (internal/backend/gcp's derive: there is no ParseProjectJobName),
+// so what a reader can do with an address is spell the addresses the policy
+// implies and compare — the same rule projectStem states for the per-account
+// jobs, and the reason the pair of an ask is never read back out of its text.
+
+// ProfileJobName is the job (profile, entry) runs on (F13, C-JOBNAME): the name
+// fugaro-p-<profile>-<entry>, truncated and hashed exactly as the per-account
+// project job's name is, with the catalog entry in the segment the provider
+// occupies today.
+//
+// It is the name RS7 puts in the run's claims (C-RS's `job`) and the name the
+// account below is derived from, and it is spelled here by CALLING that
+// derivation — gcp.ProjectJobName with the entry where the provider goes and no
+// account — rather than by a second copy of the rule: a service that admitted
+// the address of a job name its deployer does not create would refuse every
+// honest launch of it, which is the one failure this whole file exists to keep
+// out. C-JOBNAME ships the same call as gcp.ProfileJobName and I-JOBNAME is the
+// task with the test that holds the launcher, the runner and the deployer to
+// one spelling.
+func ProfileJobName(profile, entry string) string {
+	return gcp.ProjectJobName(profile, entry, "")
+}
+
+// ProfileServiceAccountID is that job's dedicated account ID, built within the
+// same 30 characters as every other service account ID.
+func ProfileServiceAccountID(profile, entry string) string {
+	return gcp.ProjectServiceAccountID(profile, entry, "")
+}
+
+// ProfileJobAccount is that account's address at an installation's project: the
+// address the policy's mapping implies, which J2a creates and which an ask's
+// account is compared against. It is the derived address C-RS documents.
+//
+// It is exported the way the two other classes' spellings are
+// (SharedJobAccountFor, ReviewServiceAccountID), so a test can hold it to the
+// accounts a deployment really creates rather than to a second copy of the
+// rule.
+func ProfileJobAccount(profile, entry, gcpProject string) string {
+	return serviceAccountEmail(ProfileServiceAccountID(profile, entry), gcpProject)
+}
+
+// profileJob is one (profile, entry) pair: a profile job, and the account its
+// runs call as.
+type profileJob struct {
+	Profile string
+	Entry   string
+}
+
+// profileJobsFor is the profile jobs the published policy gives one repository:
+// the jobs a launch of that repository may land on, and so the accounts one ask
+// for it may name (F4).
+//
+// The profiles are the ones the policy ADMITS the repository on, which is
+// pairShared's own gate — projectpolicy.Admits, the provider and the project's
+// allow_repos and the profile's list as ONE verdict — and not the profile's own
+// list read alone, which "would admit every repository the project denies while
+// the profile's own list is the wider of the two" (ProfileAllowRepos' words).
+// The reading is live from the node the service already serves calls from, for
+// pairShared's reason: a repository the project never enrolled is not one any
+// profile job of this installation runs.
+//
+// It answers EVERY such pair and not the one a workflow names, and that is the
+// limit of what a ticket carries today: the profile axis of a launch is the
+// workflow's `profile:` (or the default), the workflow is not on the ask, and
+// RS7 is the task that puts the workflow and the purpose on it. Until then the
+// launcher's word picks which of the policy's jobs for this repository it
+// launches — which is exactly the freedom D3612 gives it ("which job actually
+// runs it is the launcher's word") — and what the service owes that word is the
+// policy's answer to "is this one of the jobs this repository runs", which is
+// this set.
+//
+// It answers nothing for a policy that is nil, defines no profile, admits no
+// repository or gives the repository no entry at all: no profile job's account
+// is admitted for it, which is the fail-closed answer and the state of an
+// installation that has published no catalog.
+func profileJobsFor(p *projectpolicy.Policy, canonical string) []profileJob {
+	if p == nil {
+		return nil
+	}
+	entries := repoEntriesFor(p, canonical)
+	if len(entries) == 0 {
+		return nil
+	}
+	var out []profileJob
+	for _, name := range p.ProfileNames() {
+		admitted, err := p.Admits(name, canonical)
+		if err != nil || !admitted {
+			// A profile the policy does not admit the repository on is not one
+			// of its jobs. The error is Admits' own (a profile the node does
+			// not define), and ProfileNames cannot produce one: this function
+			// answers a set of pairs, and the node's readability is the
+			// route's own question, asked where the policy is read.
+			continue
+		}
+		for _, entry := range entries {
+			out = append(out, profileJob{Profile: name, Entry: entry})
+		}
+	}
+	return out
+}
+
+// repoEntriesFor is the catalog entries the policy gives one repository: the
+// entry of its member of the repository-to-image map, and the catalog's default
+// entry, which is what a workflow that names none runs (spec item 3, F13).
+//
+// Both are the repository's and not one narrowed to a workflow, because which
+// entries a repository's workflows name is not on the ticket: a workflow pins
+// one with image_name: (beating the map), and the rest run the map's entry or,
+// with no mapping, the project's default. So the map's member is the entry this
+// repository's unpinned workflows run, and the default is the entry its
+// unmapped ones run — and both are jobs J2b deploys for the repository. The
+// narrowing to the workflow's own entry is RS7's and IM7's (the per-workflow
+// mapping), made on claims the ticket carries.
+//
+// The map is read through EffectiveRepoImages, the one function every reader of
+// it is answered by (R2), so this cannot disagree with catalog.ImageRequest
+// about which member a node's mapping lives in. Its keys are canonical names
+// WITH the provider and the legacy image_map's are bare repository paths, which
+// is the one difference between the two lookups below; the map is a per-member
+// answer, so a member missing for this repository falls through to the default
+// exactly as mappedEntry's own miss does.
+//
+// What is deliberately NOT here is the repository's own image: a workflow that
+// writes image: or dockerfile: runs an image of its own, and an installation
+// that publishes no catalog at all keeps every job where it is (O4 b, D1900).
+// No profile job is deployed for such a workflow, so no account of one is
+// admitted — fail-closed, and the reading F29 states: today's per-repository
+// selector is what those launches read.
+func repoEntriesFor(p *projectpolicy.Policy, canonical string) []string {
+	if p == nil {
+		return nil
+	}
+	var out []string
+	add := func(name string) {
+		if name == "" || slices.Contains(out, name) {
+			return
+		}
+		out = append(out, name)
+	}
+	images, canonicalKeys := p.EffectiveRepoImages()
+	key := canonical
+	if !canonicalKeys {
+		// The legacy member keys a repository by its bare path and never by
+		// the provider-qualified one (ImageMap's own spelling, and
+		// catalog.ImageRequest's mappedEntry reads it the same way).
+		_, key, _ = strings.Cut(canonical, "/")
+	}
+	add(images[key])
+	if p.ImageCatalog != nil {
+		if e, ok := config.CatalogDefaultEntry(*p.ImageCatalog); ok {
+			add(e.Name)
+		}
+	}
+	// A stable order, so two reads of one node answer one list: this is what
+	// the route iterates, and a set whose order followed a Go map would make a
+	// refusal depend on the iteration order.
+	slices.Sort(out)
+	return out
 }
 
 // The values and the interface are one contract: a check whose refusal the

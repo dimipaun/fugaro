@@ -259,7 +259,20 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted, err.Error())
 		return
 	}
-	if !s.ticketAccountAdmitted(req.Slug, canonical, req.Account) {
+	admitted, err := s.ticketAccountAdmitted(ctx, sc, req.Slug, canonical, req.Account)
+	if err != nil {
+		// The published policy could not be read, so F4's arm could not be
+		// judged. It is this service's own failure and never a caller who is
+		// not admitted (the reading pairShared gives an unreadable node, D143):
+		// every account the installation admitted before this release was
+		// decided by the arms inside the check, which run before this read — so
+		// no launch that works today is refused by this branch.
+		s.log.Error("credsvc: the project's published policy could not be read for a ticket's account", "repository", req.Slug, "error", err)
+		s.refuseTicket(ctx, w, caller, StatusUnavailable, ErrorStateUnavailable, ErrorStateUnavailable,
+			"the project's published policy could not be read, so the account this ask names could not be judged")
+		return
+	}
+	if !admitted {
 		// R4, F12. The account is what the claim proves (F11: the job and not
 		// the execution), so a ticket bound to another account would be one no
 		// run could claim — or one another job could.
@@ -517,40 +530,161 @@ func installationProject(s *Server) (string, bool) {
 // repository's launch runs as (R4, F12): the repository's own job account, one
 // of a shared project job's — whose account spans the profile's repositories, so
 // a ticket for it is bound to the profile and not to the repository, which is
-// what F12 states — or one of the installation's review jobs, whose accounts
-// name no repository at all (review.go).
+// what F12 states — one of the installation's review jobs, whose accounts name
+// no repository at all (review.go), or the profile-job account of a (profile,
+// entry) the published policy gives this repository (F4, spec item 2).
 //
 // The account is the JOB and not the execution (F11): what a claim proves is
 // which job called, so a ticket bound to another account would be one no run
 // could claim — or, worse, one another job could.
+//
+// The three older arms are the installation's own tables and are decided BEFORE
+// the policy is read, which is what makes release N's guarantee a property of
+// the code rather than of the node: an account that is admitted today is
+// admitted by the arm that admitted it yesterday — including when the node
+// cannot be read at all, which is the one state F4's arm answers with a fault
+// and these arms never reach.
+//
+// The error is the policy read's own, and it is answered as a fault and not
+// folded into "not admitted": a node nobody could read is not a node that maps
+// nothing (pairShared's own rule, D143), and a refusal of the caller would tell
+// an operator their launcher is wrong when the service could not tell.
 //
 // Addresses are compared folded, the rule this package compares every address by
 // (foldEmail, the launcher class's own fold): an operator writes an address the
 // way their console spells it and a Google ID token carries it the way the
 // account's owner registered it, and a comparison of the two spellings byte for
 // byte would admit nobody whose case differs (R10).
-func (s *Server) ticketAccountAdmitted(slug, canonical, account string) bool {
+func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, slug, canonical, account string) (bool, error) {
 	folded := foldedAddress(account)
 	if folded == "" {
 		// An account this service cannot fold names nobody: no roster of the
 		// installation can hold it, so it admits nothing rather than matching a
 		// row by accident.
-		return false
+		return false, nil
 	}
 	if ja, ok := s.jobs[folded]; ok && ja.Slug == slug {
-		return true
+		return true, nil
 	}
 	for _, row := range s.cfg.SharedAccounts {
 		if foldedAddress(row.Email) == folded && slices.Contains(row.Repos, canonical) {
-			return true
+			return true, nil
 		}
 	}
 	for _, row := range s.cfg.ReviewAccounts {
 		if foldedAddress(row.Email) == folded {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return s.profileJobAccountAdmitted(ctx, sc, canonical, folded)
+}
+
+// profileJobAccountAdmitted is F4's arm: the account is the profile-job account
+// of a (profile, entry) pair the published policy gives this repository (spec
+// item 2, F13, D3612).
+//
+// There is no job NAME on an ask to check and there does not need to be one:
+// one service account is dedicated to one job, so the address the ask names IS
+// the launcher's choice of job — an ask carries nothing else that could name
+// one, and D3612 makes that choice the launcher's word ("which job actually
+// runs it is the launcher's word"). What the service owes that word is the
+// policy's answer to "is this one of the jobs this repository runs", and that
+// is profileJobsFor: the address's local part must be the account ID of one of
+// those pairs. It is computed and compared and never parsed — a job name is
+// sanitized, truncated and hashed and names nothing back (gcp's derive).
+//
+// The domain is checked beside the local part because an account ID is not an
+// address: the profile job's account is created in THIS installation's project
+// (J2a), which is the project the deployment's own account rows are spelled in,
+// so the same local part at a foreign project is a job of another installation.
+//
+// The node is read through the scope, as a run's outcome is (ticketRunEnded):
+// a deployment's scope is what answers the policy of the caller's own
+// installation, and a workspace member's is the member's own published node.
+func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canonical, folded string) (bool, error) {
+	local, domain, ok := strings.Cut(folded, "@")
+	if !ok || local == "" || domain == "" {
+		// Not an address, so no job of this installation is called by it. It is
+		// the ask's own shape and not a fault of the service's.
+		return false, nil
+	}
+	if domain != s.installationAccountDomain() {
+		// An installation whose own rows do not agree on one project answers
+		// "": nothing is placed at a project this service cannot name, which is
+		// the fail-closed answer for the one arm that is new.
+		return false, nil
+	}
+	reader := sc.Policy()
+	if reader == nil {
+		// A deployment whose scope answers no policy reader has no mapping to
+		// read, which is the "the project maps nothing" state and not a fault.
+		return false, nil
+	}
+	p, found, err := reader.Shared(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		// No policy published: no profiles and no catalog, and a profile job's
+		// row is derived from exactly those two (J2b deploys what this node
+		// implies), so no launch of this release reaches one.
+		return false, nil
+	}
+	for _, pj := range profileJobsFor(p, canonical) {
+		if local == ProfileServiceAccountID(pj.Profile, pj.Entry) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// installationAccountDomain is the domain every service account address of this
+// installation is spelled in — its GCP project, which is the only place the
+// installation's name enters an account's address (SharedJobAccountsFor) — and
+// "" when the rows the service was configured with do not agree on one.
+//
+// It is read from the addresses this service serves its calls with: the
+// per-repository jobs, the shared jobs and the review jobs. It is deliberately
+// NOT read from AuthConfig.Project, which is the FUGARO project (fp) and not
+// the GCP project an address lives in — a deployment whose fp is "aurora" holds
+// its accounts at "aurora-dev" (the fixture's own two, and the Firebase project
+// a real installation may name separately from the one its jobs live in).
+//
+// Rows that disagree, and a configuration with no row at all, answer "": an
+// installation with no one project has no project to hold an ask's account to,
+// and a row that is not an address is skipped because it names nobody (the fold
+// refuses it below, exactly as the caller comparison above does).
+func (s *Server) installationAccountDomain() string {
+	domain := ""
+	for _, email := range s.installationAccountEmails() {
+		_, d, ok := strings.Cut(foldedAddress(email), "@")
+		if !ok || d == "" {
+			continue
+		}
+		if domain != "" && domain != d {
+			return ""
+		}
+		domain = d
+	}
+	return domain
+}
+
+// installationAccountEmails is every account address this deployment configured
+// for the installation's jobs: the three job classes the service holds rows for
+// (Config's own, which are the rows a call is served and a repository is paired
+// by).
+func (s *Server) installationAccountEmails() []string {
+	out := make([]string, 0, len(s.cfg.JobAccounts)+len(s.cfg.SharedAccounts)+len(s.cfg.ReviewAccounts))
+	for _, ja := range s.cfg.JobAccounts {
+		out = append(out, ja.Email)
+	}
+	for _, row := range s.cfg.SharedAccounts {
+		out = append(out, row.Email)
+	}
+	for _, row := range s.cfg.ReviewAccounts {
+		out = append(out, row.Email)
+	}
+	return out
 }
 
 // signableClaims holds a claim set to the rules the signer will apply to it. The
