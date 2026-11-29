@@ -108,9 +108,11 @@ func TestChangeSetRunRecordsVerdict(t *testing.T) {
 	// A member that did not ship records the empty verdict over whatever stood
 	// there: the set must never settle a pull request on a word no run still
 	// stands by. Its commit goes with the empty word — the commit it pushed,
-	// which nothing verified, so the set's step cannot settle on it either.
+	// which the run's own last verify failed on (TV2, docs/in-run-targeted-verify),
+	// so the set's step cannot settle on it either.
 	h = newHarness(t, "", memberSpec(changeSetFor(runID)))
-	rec, err = h.run(t, commitOnly("feature"), review("ship", 0))
+	h.fails(t, "beta")
+	rec, err = h.run(t, implement("feature"), review("ship", 0))
 	if err != nil {
 		t.Fatal(err)
 	}

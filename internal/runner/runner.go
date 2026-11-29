@@ -1045,6 +1045,25 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	// final writes — must not have another goroutine publishing the record
 	// beside it.
 	stopMessages()
+	// The run's last verify, and the whole run's selection (TV2,
+	// docs/in-run-targeted-verify): the stages' verifies measured the change
+	// since the last passing one, and the outcome rule asks for a whole-run
+	// verify on the commit that ships (latestRunVerifiedTest, outcome.go). It
+	// runs here, before finalize and on the run's own budget, because
+	// finalize's context is the reserve alone and a repository's test command
+	// is longer than that; the deadline below is timeouts.verify, or the
+	// reserve's own moment when that comes first. A report run makes its own
+	// last verify, on the step's commit finalize puts the branch back to
+	// (verifyOnce, digest.go); a run that halted, opens no pull request or has
+	// only the reserve left has no outcome left to decide, and spends nothing
+	// on it.
+	_, reportRun := r.deterministicStepOf()
+	if !reportRun && !r.skipPR && r.haltValue() == nil && !r.budget.Exhausted() {
+		deadline, _ := r.budget.StepDeadline(r.wf.Timeouts.Verify.Duration)
+		vctx, cancelVerify := context.WithDeadline(runCtx, deadline)
+		r.finalVerify(vctx)
+		cancelVerify()
+	}
 	// The stop's own last call, before anything that cannot make one: a
 	// governance halt asks the stopping agent for the three fields of its
 	// checkpoint report, from a fresh session, and the answers go into the
@@ -4624,7 +4643,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// usual, on top of whatever the gate found (nothing, here).
 		case g.Fixed:
 			r.rec.Gate = "fixed"
-			r.verifyOnce(ctx, verify.KindTest, "the check gate's autofix commit")
+			r.verifyOnce(ctx, verify.KindTest, "the check gate's autofix commit", false)
 			// A follow-up still runs implement with its own instructions,
 			// on top of the autofix commit the gate already made; only a
 			// first run (nothing else asked of it) skips straight to review.

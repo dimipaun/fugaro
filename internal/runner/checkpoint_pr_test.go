@@ -14,7 +14,10 @@ import (
 )
 
 // TestCommitThenStageEndPushedAtTheBoundary: a commit made just before the
-// stage ends is pushed at the boundary, at once, even inside the minute.
+// stage ends is pushed at the boundary, at once, even inside the minute. No
+// stage of this run verified anything: the run's own last verify is what the
+// pull request's readiness reads (TV2, docs/in-run-targeted-verify), and it
+// passes on the commit the run ships.
 func TestCommitThenStageEndPushedAtTheBoundary(t *testing.T) {
 	g := newCkptRig(t, prCfg(t, 2, ", early_draft: false"))
 	pushes := countPushes(t, g.harness)
@@ -34,7 +37,7 @@ func TestCommitThenStageEndPushedAtTheBoundary(t *testing.T) {
 	if atReview != last || n != 2 {
 		t.Fatalf("at the review stage: pushed %s after %d pushes, want %s after 2", atReview, n, last)
 	}
-	if rec.Outcome != runstore.OutcomeDraft || rec.PushedHead != rec.HeadSHA {
+	if rec.Outcome != runstore.OutcomeReady || rec.PushedHead != rec.HeadSHA {
 		t.Fatalf("rec = %+v", rec)
 	}
 }

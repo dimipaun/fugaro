@@ -10,6 +10,7 @@
 | Verify | Head | Result | Tests | Duration |
 |---|---|---|---|---|
 | test | `<sha>` | passed (exit 0) | 3 tests | <dur> |
+| test | `<sha>` | passed (exit 0) | 3 tests | <dur> |
 
 **Verify time:** 0s, <pct>% of the run's 0s wall clock
 

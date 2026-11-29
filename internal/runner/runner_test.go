@@ -509,6 +509,15 @@ func (h *harness) fails(t *testing.T, names string) {
 	}
 }
 
+// clearFails stops the fixture's tests failing, for a stage, or a run, that
+// must verify clean after one that did not.
+func (h *harness) clearFails(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(h.failsFile, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func envValue(env []string, key string) string {
 	for _, kv := range env {
 		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
