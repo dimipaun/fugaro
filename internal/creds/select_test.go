@@ -18,7 +18,7 @@ import (
 // clock a test machine happens to have. It is a Tuesday midday UTC.
 var now = time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 
-// fakeStore is a Store in memory: the same four nodes, the same whole-subtree
+// fakeStore is a CascadeState in memory: the same nodes, the same whole-subtree
 // reads, none of the network. It is deliberately not a second implementation of
 // the state — the state's rules live in Marks/Usable/Free and are exercised
 // through it — and the ETag path is proved separately, against a fake DB
@@ -36,9 +36,6 @@ type fakeStore struct {
 	// what a selection does when the decision it made cannot be recorded.
 	placeErr error
 
-	// repoAuth is the repository auth records the fake holds, by slug.
-	repoAuth map[string]RepoAuth
-
 	// fail makes one read method answer an error, keyed by the method's name
 	// ("Marks", "Leases", "Current", "RoundRobin"): the state a store cannot
 	// read is the case Select's fail-closed contract is about, and a fake that
@@ -52,10 +49,9 @@ type fakeStore struct {
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		marks:    map[string]Mark{},
-		leases:   map[string]Lease{},
-		current:  map[string]string{},
-		repoAuth: map[string]RepoAuth{},
+		marks:   map[string]Mark{},
+		leases:  map[string]Lease{},
+		current: map[string]string{},
 	}
 }
 
@@ -191,20 +187,6 @@ func (f *fakeStore) Current(_ context.Context, r Run) (string, bool, error) {
 	return n, ok, nil
 }
 
-// RepoAuth answers the repository auth record the fake holds. No test of this
-// package's selection sets one: the record narrows a call in the service
-// (internal/credsvc), and here it is the interface's fourth read, answered as
-// the absent record a repository no update has written has.
-func (f *fakeStore) RepoAuth(_ context.Context, slug string) (RepoAuth, bool, error) {
-	if err := f.failed("RepoAuth"); err != nil {
-		return RepoAuth{}, false, err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	rec, ok := f.repoAuth[slug]
-	return rec, ok, nil
-}
-
 // setRoundRobin seeds the tie-breaking counter, so a test can state the value a
 // hand-edit or a wrapped counter left behind.
 func (f *fakeStore) setRoundRobin(n int64) {
@@ -228,7 +210,7 @@ func (f *fakeStore) RoundRobin(context.Context) (int64, error) {
 }
 
 // selector is a Selector over a fake store with the test's clock.
-func selector(st Store, set Settings) *Selector {
+func selector(st CascadeState, set Settings) *Selector {
 	return &Selector{Store: st, Settings: set, Now: func() time.Time { return now }}
 }
 
@@ -1817,7 +1799,7 @@ func TestMayServeAnswersWithoutPlacingTheRun(t *testing.T) {
 	}
 }
 
-// failStore is a Store that refuses one chosen call, so the selection's
+// failStore is a CascadeState that refuses one chosen call, so the selection's
 // fail-closed guards can be exercised: a call is never sent on a decision the
 // service could not read, or on one it could not record. Review finding N2 —
 // every guard on a store error was unreachable from the tests.

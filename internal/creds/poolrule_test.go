@@ -30,7 +30,7 @@ import (
 
 // picker is a PoolRule over a fake store with the test's clock, as selector is
 // a Selector over one.
-func picker(st Store, set Settings) PoolRule {
+func picker(st CascadeState, set Settings) PoolRule {
 	return PoolRule{Store: st, Settings: set, Now: func() time.Time { return now }}
 }
 

@@ -5880,12 +5880,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// workflow secrets is read from is the one THIS plan mounts, and `ready`
 	// is the decision MountSecretID reads back (update_workflowsecrets.go).
 	r.writeWorkflowSecrets(ctx, lc, ready, cfg)
-	// The repository auth record is written from the same spec, and for the
-	// same reason, one step later (D2070 (a), R7): it is what narrows this
-	// repository's calls at the service to the auth and the accounts its own
-	// configuration names, and `cfg` is the document a run of this repository
-	// checks out rather than this working tree (update_repoauth.go).
-	r.writeRepoAuth(ctx, lc, ready, cfg)
 	versions, err := infra.SecretVersions(ctx, c, ready)
 	if err != nil {
 		return r.retireLeftover(spec, initErr(err))
@@ -7309,7 +7303,6 @@ func (r *initRun) enrolSharedRepo(ctx context.Context, lc *localcfg.Config, spec
 		r.warn(p.Path + ": " + p.Message)
 	}
 	r.writeWorkflowSecrets(ctx, lc, spec, cfg)
-	r.writeRepoAuth(ctx, lc, spec, cfg)
 	r.enrolmentNote = fmt.Sprintf("enrolled %s with no repository-level Terraform: it runs on the project's shared jobs, so this run planned and applied nothing of its own (D2312)", oneLineCLI(spec.Name))
 	if r.o.planOnly {
 		r.enrolmentNote = fmt.Sprintf("enrols %s with no repository-level Terraform: it runs on the project's shared jobs (D2312)", oneLineCLI(spec.Name))
