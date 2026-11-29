@@ -150,10 +150,7 @@ func validateRoutes(u Upstream, routes []Route) error {
 		// R6/D1634 keep that repository's provider keys on the runner path
 		// and mounted, so the calls a route claims go to the provider's own
 		// endpoint with the job's key and every other call goes to the
-		// service. A declaration of oauth is no such run — a provider pin
-		// under oauth is refused before a gateway is built
-		// (config.CheckProviderAuth) — and an upstream that declares nothing
-		// is a cascade's.
+		// service. An upstream that declares nothing is a cascade's.
 		//
 		// A served route (Served, KS5) is the other half of that, and it is
 		// R12's fact rather than the auth's: the service holds this

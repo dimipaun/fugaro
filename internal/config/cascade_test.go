@@ -199,41 +199,23 @@ defaults:
 	}
 }
 
-// TestCheckProviderAuthCascadeNeverSendsOAuthToAProvider: the cascade's tier
-// A is a shared subscription OAuth token, and such a token is never sent to
-// another provider — the same rule that refuses `agent.auth: oauth` with a
-// provider route. A cascade run's provider route carries the cascade's own
-// credential (the gateway attaches what the cascade chose), and config time
-// cannot know which credential that will be, so the pin a provider serves is
-// refused outright: the fix is `agent.auth: api-key` for the run that names
-// one. A cascade file whose pins no provider claims is untouched.
-//
-// Mutation (run, restored): drop the `case AuthCascade` arm of the switch in
-// providers.go — the pin is still refused, but for vertex's reason
-// ("vertex serves Claude only"), and the assertions on "OAuth" and on the
-// cascade's own sentence fail. The arm is the refusal; the fallthrough is the
-// reason it must not be reached with.
-func TestCheckProviderAuthCascadeNeverSendsOAuthToAProvider(t *testing.T) {
+// TestCascadeProviderPinIsNotJudgedByTheAuth (the owner's ruling of
+// 2026-11-28): a model is served by the provider the project's routing names,
+// and a repository's own auth does not decide whether it may pin one. A
+// cascade run's provider route carries the credential the cascade chose — the
+// gateway attaches it — so a provider-served pin is admitted here like any
+// other, and the routing table's chain is what decides whether the call may go
+// out. The check that refused it under a non-api-key auth is gone.
+func TestCascadeProviderPinIsNotJudgedByTheAuth(t *testing.T) {
 	providers := map[string]ModelProvider{"openrouter": okProvider()}
-	ps := CheckProviderAuth(Agent{Auth: AuthCascade, Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash"}}, providers)
-	if len(ps) != 1 || ps[0].Path != "agent.models.coder" {
-		t.Fatalf("a cascade pin a provider serves was not refused once: %s", problemsText(ps))
-	}
-	got := problemsText(ps)
-	for _, want := range []string{"deepseek/deepseek-v4-flash", "openrouter", "agent.auth: api-key", AuthCascade, "OAuth"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the refusal does not name %q: %s", want, got)
+	pins := ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: "claude-opus-5-5", Background: "claude-haiku-4-5"}
+	for _, auth := range []string{"", AuthCascade, "vertex", "oauth"} {
+		a := Agent{Auth: auth, Models: pins}
+		if got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", providers, providerPrices(t))); got != "" {
+			t.Errorf("auth %q: a provider-served pin was refused: %s", auth, got)
 		}
-	}
-	// The neighbouring auths keep their own refusals, and the cascade adds
-	// one rather than replacing them.
-	if got := problemsText(CheckProviderAuth(Agent{Auth: AuthCascade}, providers)); got != "" {
-		t.Errorf("a cascade agent with no provider pin was refused: %s", got)
-	}
-	if got := problemsText(CheckProviderAuth(Agent{Auth: "oauth", Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash"}}, providers)); !strings.Contains(got, "oauth") {
-		t.Errorf("the oauth refusal changed: %s", got)
-	}
-	if got := problemsText(CheckProviderAuth(Agent{Auth: AuthCascade, Models: ModelRoles{Coder: "claude-sonnet-5-5"}}, providers)); got != "" {
-		t.Errorf("a Claude pin was refused for a cascade run: %s", got)
+		if got := problemsText(CheckProviderGateway(a, "", providers, "enforce")); got != "" {
+			t.Errorf("auth %q: a provider-served pin was refused under enforce: %s", auth, got)
+		}
 	}
 }

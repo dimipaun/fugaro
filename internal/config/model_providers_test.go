@@ -112,56 +112,26 @@ func TestProviderFor(t *testing.T) {
 	}
 }
 
-func TestOAuthWithProviderModelRefused(t *testing.T) {
+// TestAProviderModelIsNotJudgedByTheAuth (the owner's ruling of 2026-11-28;
+// credentials-belong-to-models' CM16, withdrawn 2026-11-22 by D3170 and carried
+// by model-credentials-routing's RT3, whose red step this is): a model is served
+// by the provider the project's routing names, and no per-repository key decides
+// whether it may be pinned. A repository that writes `agent.auth: cascade` — or
+// writes no auth at all — and pins a model its project's providers serve is not
+// refused: the run that reaches the provider is the run the routing table's
+// chain admits, and the credential is the service's to attach. The check that
+// refused it is gone.
+func TestAProviderModelIsNotJudgedByTheAuth(t *testing.T) {
 	ps := map[string]ModelProvider{"openrouter": okProvider()}
-	a := Agent{Auth: "oauth", Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: "claude-opus-5-5", Background: "claude-haiku-4-5"}}
-	got := problemsText(CheckProviderAuth(a, ps))
-	if !strings.Contains(got, "agent.models.coder") || !strings.Contains(got, "oauth") || !strings.Contains(got, "api-key") || strings.Contains(got, "reviewer") {
-		t.Errorf("problems = %q", got)
-	}
-}
-
-func TestVertexWithProviderModelRefused(t *testing.T) {
-	ps := map[string]ModelProvider{"openrouter": okProvider()}
-	a := Agent{Auth: "vertex", Model: "deepseek/deepseek-v4-flash"}
-	got := problemsText(CheckProviderAuth(a, ps))
-	if !strings.Contains(got, "vertex") || !strings.Contains(got, "agent.models.coder") {
-		t.Errorf("problems = %q", got)
-	}
-}
-
-func TestAPIKeyWithProviderModelAllowed(t *testing.T) {
-	ps := map[string]ModelProvider{"openrouter": okProvider()}
-	a := Agent{Auth: "api-key", Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: "claude-opus-5-5"}}
-	if got := CheckProviderAuth(a, ps); len(got) != 0 {
-		t.Errorf("problems = %v", got)
-	}
-	if got := CheckProviderAuth(Agent{Auth: "oauth", Model: "claude-sonnet-5-5"}, ps); len(got) != 0 {
-		t.Errorf("an all-Claude oauth run refused: %v", got)
-	}
-}
-
-// TestProviderAuthJudgesTheVisionPin (V1, D2003, D2007): the credential rule
-// reaches the fourth slot. A vision model served by a provider is refused on a
-// vertex or oauth run exactly as a role's is — the run that points a stage at a
-// provider model is an api-key run — and an empty slot is refused by nothing,
-// because a run that writes no vision model sends nothing to a provider.
-func TestProviderAuthJudgesTheVisionPin(t *testing.T) {
-	ps := map[string]ModelProvider{"openrouter": okProvider()}
-	a := Agent{Auth: "oauth", Models: ModelRoles{Coder: "claude-opus-5-5", Reviewer: "claude-sonnet-5-5", Background: "claude-haiku-4-5"}}
-	if got := CheckProviderAuth(a, ps); len(got) != 0 {
-		t.Fatalf("an all-Claude oauth run with no vision model is refused: %v", got)
-	}
-	a.Models.Vision = "deepseek/deepseek-v4.1-flash"
-	got := problemsText(CheckProviderAuth(a, ps))
-	if !strings.Contains(got, "agent.models.vision") || !strings.Contains(got, "oauth") || !strings.Contains(got, "api-key") {
-		t.Errorf("problems = %q, want the vision slot refused for the credential", got)
-	}
-	if strings.Contains(got, "agent.models.coder") {
-		t.Errorf("problems = %q, and the three Claude roles are not refused", got)
-	}
-	if got := CheckProviderAuth(Agent{Auth: "api-key", Models: a.Models}, ps); len(got) != 0 {
-		t.Errorf("an api-key run with a provider vision model is refused: %v", got)
+	for _, auth := range []string{"", "vertex", "oauth", AuthCascade, "api-key"} {
+		a := Agent{Auth: auth, Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: "claude-opus-5-5", Background: "claude-haiku-4-5"}}
+		if got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", ps, providerPrices(t))); got != "" {
+			t.Errorf("auth %q: a provider-served pin was refused by the policy: %s", auth, got)
+		}
+		a.Models.Vision = "deepseek/deepseek-v4.1-flash"
+		if got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", ps, providerPrices(t))); got != "" {
+			t.Errorf("auth %q: a provider-served vision pin was refused by the policy: %s", auth, got)
+		}
 	}
 }
 
@@ -524,14 +494,6 @@ func TestClaimedClaudeRouteKeepsEveryOtherRefusal(t *testing.T) {
 			want:  "allow_data_to",
 		},
 		{
-			// An oauth token is a Claude subscription credential; it cannot
-			// carry a provider key however Claude the pin looks.
-			name:  "oauth",
-			got:   problemsText(CheckProviderAuth(Agent{Auth: "oauth", Models: claiming.Models}, ps)),
-			paths: []string{"agent.models.coder", "agent.models.reviewer"},
-			want:  "oauth",
-		},
-		{
 			// observe never refuses a call and a provider's calls are real
 			// dollars, so the mode must be enforce whatever is pinned.
 			name:  "observe",
@@ -550,14 +512,12 @@ func TestClaimedClaudeRouteKeepsEveryOtherRefusal(t *testing.T) {
 		}
 	}
 
-	// All three conditions holding is the only shape that passes: the claim
-	// buys the pin a route and the repository is inside allow_data_to, the
-	// credential is api-key and the budget enforces.
+	// The conditions holding is the only shape that passes: the claim
+	// buys the pin a route and the repository is inside allow_data_to, and
+	// the budget enforces. The credential is not one of them: a claimed
+	// provider route is not judged by the auth any more.
 	if got := CheckProviderPolicy(claiming, nil, repo, ps, prices); len(got) != 0 {
 		t.Errorf("a claimed Claude route inside allow_data_to was refused: %s", problemsText(got))
-	}
-	if got := CheckProviderAuth(claiming, ps); len(got) != 0 {
-		t.Errorf("a claimed Claude route under api-key was refused: %s", problemsText(got))
 	}
 	if got := CheckProviderGateway(claiming, "", ps, "enforce"); len(got) != 0 {
 		t.Errorf("a claimed Claude route under enforce was refused: %s", problemsText(got))

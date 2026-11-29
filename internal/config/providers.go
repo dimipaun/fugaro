@@ -1287,6 +1287,12 @@ func checkProviderURL(s string) error {
 // effective background model. One problem per pin that names a provider model,
 // the vision slot's included when it is set.
 //
+// The credential is not read here, and no rule of this package refuses a
+// provider-served pin for one (the owner's ruling of 2026-11-28; the check that
+// did, CheckProviderAuth, is gone — credentials belong to models' CM16, D3007).
+// A repository's own agent.auth names the credential its other calls go out on;
+// which credential carries a provider's call is the project's routing's to say.
+//
 // mode is the run's effective budget mode, and the answer is the vocabulary's
 // (AB2, R3): an unset mode is observe, not the off it was read as, so a run
 // that writes no mode is refused with the sentence that names the mode it

@@ -310,19 +310,21 @@ func TestLayerClaimLeavesADirectCoderStageAlone(t *testing.T) {
 	}
 }
 
-// A claimed pin is a model a provider serves, and the credential rule is
-// asked of it exactly as of any other provider model: an oauth token is a
-// Claude subscription credential and never goes to another provider.
-// Mutation that makes this fail: checkProviderModels calling
-// config.CheckProviderAuth with r.d.Providers instead of r.modelProviders()
+// A claimed pin is a model a provider serves, and the credential is not what
+// refuses it (the owner's ruling of 2026-11-28): an oauth run carries no
+// gateway at all, so the answer it resolves is observe whatever the file's mode
+// says, and the mode rule refuses the pin there (checkProviderModels' own
+// substitution). Mutation that makes this fail: checkProviderModels calling
+// config.CheckProviderGateway with r.d.Providers instead of r.modelProviders()
 // (the claimed model is not in the job's own table, so the refusal is never
 // written and the run starts).
 func TestLayerClaimedPinUnderOauthIsRefused(t *testing.T) {
 	cfg := strings.Replace(claimCfgMixed(t), "auth: api-key", "auth: oauth", 1)
 	g := layerClaimGW(t, cfg, layerWithClaim("  openrouter: [\""+claimedClaude+"\"]\n"), nil)
 	g.deps.Env = append(filterEnv(g.deps.Env, "ANTHROPIC_API_KEY"), "CLAUDE_CODE_OAUTH_TOKEN=oauth-token-abcdef")
-	refusedBeforeAnyCall(t, g, "agent.models.reviewer", "served by provider openrouter",
-		"an oauth token is a Claude subscription credential")
+	// The refusal names the model, not the path: checkProviderModels reports
+	// CheckProviderGateway's message alone (ps[0].Message).
+	refusedBeforeAnyCall(t, g, claimedClaude, "is served by a provider, which needs budget.mode enforce")
 }
 
 // The mode rule is asked of a claimed pin too: observe never refuses a call

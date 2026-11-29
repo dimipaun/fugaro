@@ -281,11 +281,10 @@ func TestAdmitReadsAnEmptyModeAsObserve(t *testing.T) {
 }
 
 // TestAdmitNeedsAPIKeyForProvider is D556's "the job already mounting the
-// route's key", asked at launch. The runner refuses a provider-claimed coder
-// pin under vertex, oauth or cascade (config.CheckProviderAuth): a Claude
-// subscription token is never sent to another provider, vertex serves Claude
-// only, and a cascade run's calls are carried by whatever credential the
-// cascade chose. A challenger there would be halted at bootstrap, so it is
+// route's key", asked at launch, where the project publishes no routing table
+// (needsProviderKey): only an api-key run may send a call to another provider,
+// so a provider-served pin under vertex, oauth or cascade refuses every
+// challenger. A challenger there would be halted at bootstrap, so it is
 // refused here, and it is asked before the mode for the runner's own reason:
 // which credential the run holds comes before which mode it runs in.
 func TestAdmitNeedsAPIKeyForProvider(t *testing.T) {
