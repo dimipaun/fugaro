@@ -145,8 +145,8 @@ run "bucket_is_marked" {
   assert {
     condition = anytrue([for r in google_storage_bucket.runs.lifecycle_rule :
       one(r.action).type == "Delete" && one(r.condition).days_since_noncurrent_time == 7 &&
-    one(r.condition).matches_prefix == tolist(["runs/", "cache/", "locks/", "tokens/", "issues/", "reports/"])])
-    error_message = "a noncurrent version under any prefix the rules above empty — runs/, cache/, locks/, tokens/, issues/ or reports/ — must be purged after 7 days, or the versioned bucket grows for ever; fugaro/ and builds/ must have no such rule, since the audit record and a build record are never purged"
+    one(r.condition).matches_prefix == tolist(["runs/", "cache/", "cache2/", "locks/", "tokens/", "issues/", "reports/"])])
+    error_message = "a noncurrent version under any prefix the rules above empty — runs/, cache/, cache2/, locks/, tokens/, issues/ or reports/ — must be purged after 7 days, or the versioned bucket grows for ever; fugaro/ and builds/ must have no such rule, since the audit record and a build record are never purged"
   }
   assert {
     condition = anytrue([for r in google_storage_bucket.runs.lifecycle_rule :
@@ -155,13 +155,13 @@ run "bucket_is_marked" {
   }
   assert {
     condition = anytrue([for r in google_storage_bucket.runs.lifecycle_rule :
-    one(r.action).type == "Delete" && one(r.condition).days_since_custom_time == 30 && one(r.condition).matches_prefix == tolist(["cache/"])])
-    error_message = "cache/ must be deleted 30 days after its custom time"
+    one(r.action).type == "Delete" && one(r.condition).days_since_custom_time == 30 && one(r.condition).matches_prefix == tolist(["cache/", "cache2/"])])
+    error_message = "both cache roots must be deleted 30 days after their custom time: cache2/ is the run-scope plan's (D3601) and RS4 writes it, so a rule naming only cache/ would leave the new root growing for ever"
   }
   assert {
     condition = anytrue([for r in google_storage_bucket.runs.lifecycle_rule :
-    one(r.action).type == "Delete" && one(r.condition).age == 180 && one(r.condition).matches_prefix == tolist(["cache/"])])
-    error_message = "cache/ must be deleted 180 days after creation"
+    one(r.action).type == "Delete" && one(r.condition).age == 180 && one(r.condition).matches_prefix == tolist(["cache/", "cache2/"])])
+    error_message = "both cache roots must be deleted 180 days after creation, for the same reason the custom-time rule covers them"
   }
   assert {
     condition = alltrue([for r in google_storage_bucket.runs.lifecycle_rule :
@@ -2719,7 +2719,12 @@ run "credentials_service_on" {
   # prefixes the storage answer promises); cache/ is absent because it is the
   # old cache root every job's own grants already cover. It names no
   # repository: the account serves every repository, and the per-repository
-  # cut is the boundary token's own.
+  # cut is the boundary token's own. Each root is named TWICE — the object name
+  # and the list prefix — because a LIST names no object and GCS matches
+  # storage.googleapis.com/objectListPrefix instead: with the object-name half
+  # alone the account could read a run's objects and never LIST them, and the
+  # run's boundary token, the intersection of this grant with the route's own
+  # condition, would inherit exactly that.
   assert {
     condition = (length(google_storage_bucket_iam_member.credentials_runs) == 1 &&
       google_storage_bucket_iam_member.credentials_runs[0].bucket == "fugaro-runs-proj-1234" &&
@@ -2727,8 +2732,8 @@ run "credentials_service_on" {
       google_storage_bucket_iam_member.credentials_runs[0].member == google_service_account.credentials[0].member &&
       length(google_storage_bucket_iam_member.credentials_runs[0].condition) == 1 &&
       google_storage_bucket_iam_member.credentials_runs[0].condition[0].expression ==
-    "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/locks/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/cache2/\")")
-    error_message = "the service's account holds one objectAdmin grant on the installation's runs bucket, conditioned to exactly the four run roots (runs/, locks/, tokens/, cache2/) and no repository: the per-run narrowing is the boundary token's, and the condition is what keeps the account off the bucket's root"
+    "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('runs/') || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/locks/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('locks/') || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('tokens/') || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/cache2/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('cache2/')")
+    error_message = "the service's account holds one objectAdmin grant on the installation's runs bucket, conditioned to exactly the four run roots (runs/, locks/, tokens/, cache2/) and no repository, each named as an object name AND as the list prefix a LIST carries: the per-run narrowing is the boundary token's, the condition is what keeps the account off the bucket's root, and an object-name half without the list half is a run that reads its objects and lists nothing"
   }
   # The database role (ledger #903). The service reads the run's outcome, the
   # stop switches, the policy and its own creds/ state out of the installation's

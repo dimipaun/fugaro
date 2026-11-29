@@ -1893,13 +1893,22 @@ func (c Cover) credentialsRunsBucketGrant(rc ResourceChange) string {
 // internal/credsvc's storagePrefixRoots names, and the prefixes the storage
 // answer promises. cache/ is deliberately absent: it is the old cache root
 // every job's own grants already cover.
+//
+// Each root is named twice, and the second clause is not decoration: a LIST
+// carries no object name, so GCS matches `storage.googleapis.com/objectListPrefix`
+// instead, and an object-name clause alone would leave the subject able to read
+// a run's objects and unable to LIST them. A boundary token reaches only what
+// its subject reaches, so that half missing here is a run whose reads succeed
+// and whose listings are empty — the storage route's own condition carries both
+// halves for the same reason (internal/credsvc's storageBoundaryRule).
 func CredentialsRunsCondition(bucket string) string {
 	out := ""
 	for _, prefix := range []string{"runs", "locks", "tokens", "cache2"} {
 		if out != "" {
 			out += " || "
 		}
-		out += `resource.name.startsWith("projects/_/buckets/` + bucket + `/objects/` + prefix + `/")`
+		out += `resource.name.startsWith("projects/_/buckets/` + bucket + `/objects/` + prefix + `/")` +
+			` || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('` + prefix + `/')`
 	}
 	return out
 }

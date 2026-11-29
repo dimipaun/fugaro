@@ -68,7 +68,18 @@ locals {
   # here: it is the old cache root every job's own grants already cover, so a
   # run needs no downscoped token for it, and the storage answer's promise is
   # exactly these four prefixes (credsvc.StorageTokenResponse.Prefixes).
-  credentials_runs_condition = "resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/locks/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/cache2/\")"
+  #
+  # Each root is named TWICE, and the second half is the whole reason this
+  # grant is worth reading: `resource.name` is the OBJECT an operation names,
+  # and a LIST names none — GCS carries the prefix being listed in
+  # `storage.googleapis.com/objectListPrefix` instead. So an object-name clause
+  # alone is an account that can read and write a run's objects and cannot LIST
+  # them, and since a boundary token reaches only what its subject reaches, the
+  # run's token would inherit exactly that: reads work and every listing comes
+  # back empty. Both halves are this file's, spelled as RS0's spike spells them
+  # (scripts/spike-run-scope.sh), and the trailing slash is what keeps a
+  # listing of `runs/` off `runs-acme/`.
+  credentials_runs_condition = "resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/runs/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('runs/') || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/locks/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('locks/') || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/tokens/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('tokens/') || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/cache2/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('cache2/')"
 
   # The release the image pin names, or "" when the reference carries no
   # released version. The digest says nothing about which process is inside it,

@@ -6145,12 +6145,17 @@ func TestCredentialsServiceResourcesAreCounted(t *testing.T) {
 	}
 }
 
-// credentialsRunsConditionSegments reads the local credentials_runs_condition
-// (credentials.tf) as the object-path segments its startsWith clauses name:
-// what follows objects/ in each. It is the module's own text, so what it reads
-// is the string Terraform is handed — and the local's escape of a literal
-// quote (\" ) is stripped the way HCL would, since this test reads source.
-var credentialsRunsConditionSegments = regexp.MustCompile(`startsWith\(\\?"projects/_/buckets/\$\{var\.runs_bucket\}/objects/([^/\\"]*)/\\?"\)`)
+// credentialsRunsConditionPairs reads the local credentials_runs_condition
+// (credentials.tf) as its root clauses, one match per root: the object-path
+// segment the object-name clause names (what follows objects/), and the prefix
+// the LIST clause beside it names. One regex rather than two, because the two
+// halves have to be read TOGETHER: a list clause that names another root, or a
+// root that has no list clause, is a grant that reads and cannot LIST.
+//
+// It is the module's own text, so what it reads is the string Terraform is
+// handed — and the local's escape of a literal quote (\" ) is stripped the way
+// HCL would, since this test reads source.
+var credentialsRunsConditionPairs = regexp.MustCompile(`startsWith\(\\?"projects/_/buckets/\$\{var\.runs_bucket\}/objects/([^/\\"]*)/\\?"\)\s*\|\|\s*api\.getAttribute\('storage\.googleapis\.com/objectListPrefix', ''\)\.startsWith\('([^']*)/'\)`)
 
 // TestCredentialsServiceRunsGrantIsTheFourRoots pins the condition of the one
 // grant the credentials service's account holds on the runs bucket (RS3,
@@ -6170,6 +6175,14 @@ var credentialsRunsConditionSegments = regexp.MustCompile(`startsWith\(\\?"proje
 // cannot keep: the per-repository cut is the token's, and a narrower IAM
 // condition would leave every minted token short of what the route promises.
 //
+// Every root is named twice, and both halves are pinned: the object name, which
+// is what a read or a write carries, and the list prefix, which is what a LIST
+// carries INSTEAD (`storage.googleapis.com/objectListPrefix`), since a listing
+// names no object. The object-name half alone is a subject that reads and
+// cannot LIST — and the run's boundary token is the intersection of this grant
+// with the route's own condition, so a listing of a run's records would come
+// back empty while its individual reads worked.
+//
 // The grant must also reference the local and not spell the condition inline,
 // which is what makes this one assertion the whole of it: a second literal
 // elsewhere is a condition this test does not read.
@@ -6185,14 +6198,20 @@ func TestCredentialsServiceRunsGrantIsTheFourRoots(t *testing.T) {
 	if m == nil {
 		t.Fatalf("%s no longer declares the local credentials_runs_condition as a quoted expression: that local is the whole condition of the run-roots grant, and this test reads it", path)
 	}
-	got := credentialsRunsConditionSegments.FindAllStringSubmatch(m[1], -1)
+	got := credentialsRunsConditionPairs.FindAllStringSubmatch(m[1], -1)
 	if len(got) != 4 {
-		t.Fatalf("%s: the condition has %d startsWith clauses, want one per run root (runs/, locks/, tokens/, cache2/):\n%s", path, len(got), m[1])
+		t.Fatalf("%s: the condition names %d run roots, want four (runs/, locks/, tokens/, cache2/), each TWICE — once as the object an operation names and once as the prefix a LIST carries (api.getAttribute('storage.googleapis.com/objectListPrefix', …)). A root with only the object-name half is a subject that reads its objects and cannot LIST them, and a boundary token reaches no further than its subject:\n%s", path, len(got), m[1])
+	}
+	if n := strings.Count(m[1], "startsWith("); n != 8 {
+		t.Errorf("%s: the condition carries %d startsWith clauses, want eight — the four roots, each as an object name and as a list prefix. A clause that is neither is reach this grant does not need:\n%s", path, n, m[1])
 	}
 	segments := make([]string, 0, len(got))
 	for _, s := range got {
 		if s[1] == "" {
 			t.Errorf("%s: a clause names objects// (the identical empty segment), which is the bucket's root: %s", path, s[0])
+		}
+		if s[1] != s[2] {
+			t.Errorf("%s: the root named %q in its object clause is named %q in the list clause beside it: the two halves of a root have to be the same root, or a LIST of one root is granted over another's objects (%s)", path, s[1], s[2], s[0])
 		}
 		segments = append(segments, s[1])
 	}
