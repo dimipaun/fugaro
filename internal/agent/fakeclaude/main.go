@@ -101,6 +101,13 @@ type invocation struct {
 }
 
 func main() {
+	// The runner probes the image's claude with --version before a cloud run
+	// (D3466); answering it is not a scripted call, and a version above any pin
+	// keeps the run from fetching an upgrade.
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("999.0.0 (Claude Code)")
+		return
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		fail("%v", err)

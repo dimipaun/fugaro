@@ -123,7 +123,7 @@ func vaultFlipRig(t *testing.T, addr string) *initRig {
 // account up its accessor on a workflow secret, with no `--allow-delete` and no
 // second command. The drop is fugaro's own decision — the class list is filled
 // and this repository is one the switch serves — so the operator may not be
-// asked to allow it (infra.VaultAccessorAllowDelete, which planRepo's guard is
+// asked to allow it (infra.OwnRemovalsAllowDelete, which planRepo's guard is
 // given beside the flag's own list).
 //
 // The second row is the allowance's own negative control, and it is why the

@@ -1182,6 +1182,8 @@ The keys plan's KS13 waits on that plan's I1; A1 re-points it at this plan's I1.
 
 ### X6: release 2: no caller derives a job per account
 
+- Handed over whole (2026-11-29, docs/job-model D3604): this task is job-model's (JX6, JX7, JX9 there) and leaves release 2.
+
 - Module: `migration`.
 - Acceptance: No command or doctor report derives a job, an account or a secret per named account: the callers of `WorkflowVariant` in the CLI are removed with their tests and goldens; `fugaro doctor` reports a per-account job that is still deployed as one `fugaro update` will retire.
 - Files: `internal/cli/run.go`, `internal/cli/cloud.go`, `internal/cli/doctor.go`, `internal/cli/doctor_brokering.go`, `internal/cli/launch_budget.go`, `internal/cli/project_job.go`, `internal/cli/image_refresh_steps.go`, `internal/cli/init.go`.
@@ -1194,6 +1196,8 @@ The keys plan's KS13 waits on that plan's I1; A1 re-points it at this plan's I1.
 - Reviewer tier: opus, with a mandatory independent review (`fugaro review --pr N`).
 
 ### X7: release 2: the infra plans no job per account
+
+- Handed over whole (2026-11-29, docs/job-model D3604): this task is job-model's (JX6, JX7, JX9 there) and leaves release 2.
 
 - Module: `migration`.
 - Acceptance: What plans a job, a service account or a secret per named account is removed from the infra spec; `fugaro update` retires the orphaned per-account jobs and says so in its named in-flight line (a retirement deletes an orphaned job with the executions on it), asking nothing; an installation at release 1 converges.
@@ -1221,6 +1225,8 @@ The keys plan's KS13 waits on that plan's I1; A1 re-points it at this plan's I1.
 
 ### X9: release 2: `WorkflowVariant` goes
 
+- Handed over whole (2026-11-29, docs/job-model D3604): this task is job-model's (JX6, JX7, JX9 there) and leaves release 2.
+
 - Module: `migration`.
 - Acceptance: `WorkflowVariant` and the names it derives are removed from both backends, the account config, the sweeper and the project job; `fugaro update` retires the orphaned per-account jobs and says so in its named in-flight line (a retirement deletes an orphaned job with the executions on it), asking nothing; an installation at release 1 converges.
 - Files: `internal/backend/gcp/names.go`, `internal/backend/batch/names.go`, `internal/config/claude_accounts.go`, `internal/budget/sweep.go`, `internal/runner/projectjob.go`, `internal/backend/gcp/names_variant_test.go` (new).
@@ -1235,13 +1241,13 @@ The keys plan's KS13 waits on that plan's I1; A1 re-points it at this plan's I1.
 ### X10: release 2: the notes
 
 - Module: `migration`.
-- Acceptance: Release 2's notes say what is rejected and removed; `### For operators` is "run `fugaro update`" and what it prints, including the per-account jobs it retires; the website's summary line is added.
+- Acceptance: Release 2's notes say what is rejected and removed; `### For operators` is "run `fugaro update`" and what it prints, the website's summary line is added (the per-account jobs retire in job-model's JX6, JX7 and JX9, not here).
 - Files: `docs/releases/` (release 2's notes file), `website/data/release-summaries.yaml`.
-- Interfaces: Consumes the tree after X1 to X9.
+- Interfaces: Consumes the tree after X1 to X8 (X6, X7 and X9 handed to job-model).
 - Tests: The Docs tests; the website's check.
 - Command: `go test ./internal/cli/ -run 'Docs' -count=1` and `cd website && npm run check`
 - Red step: None: a documents task.
-- Depends on: X2 (kept: it describes what X2 rejects); X3 (kept: and what X3 empties); X4 (kept: and X4); X5 (kept: and X5); X8 (kept: and X8); X9 (kept: and X9); DOC3 (kept: one file, `release-summaries.yaml`).
+- Depends on: X2 (kept: it describes what X2 rejects); X3 (kept: and what X3 empties); X4 (kept: and X4); X5 (kept: and X5); X8 (kept: and X8); DOC3 (kept: one file, `release-summaries.yaml`).
 - Commit: `model-credentials-routing X10: release 2: the notes`
 - Reviewer tier: standard.
 
@@ -1267,13 +1273,13 @@ plan, a release cut, an owner's check) can hold a task past its level; each is o
 | 13 | I1 |
 | 14 | GV4, I2, X5 |
 | 15 | DOC1, X1 |
-| 16 | DOC2, X2, X4, X6, X8 |
-| 17 | DOC3, X3, X7 |
-| 18 | DOC4, X9 |
+| 16 | DOC2, X2, X4, X8 |
+| 17 | DOC3, X3 |
+| 18 | DOC4 |
 | 19 | X10 |
 
 **The critical path** as `fugaro plan graph` reports it, 19 tasks:
-A1, C1, RT1, RT3, RT5, PL2, CS12, CS15, PL5, PL9, MG4, MG6, I1, I2, X1, X6, X7, X9, X10. What
+A1, C1, RT1, RT3, RT5, PL2, CS12, CS15, PL5, PL9, MG4, MG6, I1, I2, X1, X6, X7, X9, X10 (before 2026-11-29; X6, X7 and X9 have since moved to docs/job-model, so release 2's path ends X1 → X10). What
 is sequential and why: the contract waits on the document that withdraws the earlier contract;
 the checks call the resolver's real answer; `routing set` refuses by the checks; then eight
 tasks in a row each add a command or a flag, or change help text, and so each regenerate the one

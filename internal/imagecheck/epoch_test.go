@@ -27,13 +27,16 @@ var baseEpochTrees = []string{"base", "derived", "common"}
 // recorded here, which is what keeps BaseEpoch a fact about the trees rather
 // than a number somebody remembers to bump.
 var baseEpochHashes = map[int]string{
-	1: "485459be1c7f19265dea414ed6b7fc242a92bc2ef9b70aa818ee148e564123c3",
+	1: "2fc409f2a496d1910a95006f9efb8e2018084e5812a62fe3d12361531236db71",
 }
 
 // baseEpochHash hashes the three trees as one value: every file's path under
-// its tree, then its bytes, with the lines naming FUGARO_VERSION left out —
-// a release moves that line and nothing else in them, and the epoch is about
-// what the images are built FROM rather than which fugaro they carry.
+// its tree, then its bytes, with the lines naming FUGARO_VERSION or
+// CLAUDE_CODE_ left out — a Fugaro release moves the first and a Claude Code
+// bump the second, and neither rebuilds an image (D3445, D3466): the runner
+// installs the release's own Fugaro and Claude Code at job start. What a line
+// leaves out is only its own reference: a non-Claude pin still moves the ARG
+// line that defines it, which is hashed.
 func baseEpochHash(t *testing.T) string {
 	t.Helper()
 	h := sha256.New()
@@ -64,7 +67,7 @@ func baseEpochHash(t *testing.T) string {
 			}
 			fmt.Fprintf(h, "%s/%s\n", tree, rel)
 			for _, line := range strings.Split(string(data), "\n") {
-				if strings.Contains(line, "FUGARO_VERSION") {
+				if strings.Contains(line, "FUGARO_VERSION") || strings.Contains(line, "CLAUDE_CODE_") {
 					continue
 				}
 				fmt.Fprintf(h, "%s\n", line)

@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +28,119 @@ func stubEnrolledRepos(t *testing.T, impl func(context.Context, enrolledIn) ([]r
 	old := enrolledReposImpl
 	t.Cleanup(func() { enrolledReposImpl = old })
 	enrolledReposImpl = impl
+}
+
+// stubCheckoutRepos stands the working directory's own checkout in for the
+// enrolled list, which is the reader R21 kept every existing test green with
+// until I1 replaced it with U2's: the converge family's repositories are local
+// checkouts with no code host behind them, and what those tests assert about a
+// repository is what its own checkout holds.
+//
+// It is the deleted stub's body, kept here because a test fixture may read a
+// directory where no stage of `fugaro update` may: the stages read the list.
+// A test that is about the reader itself (update_repos_read_test.go) stands its
+// own opener in, and I1's end-to-end tests build newConvergeRigRaw and read for
+// real.
+func stubCheckoutRepos(t *testing.T) {
+	t.Helper()
+	stubEnrolledRepos(t, checkoutView)
+}
+
+// checkoutView is one repository read out of the working directory: the
+// checkout the run was started in as a single view, read the way the stages
+// read it before the enrolled list existed, or none outside a checkout.
+func checkoutView(ctx context.Context, in enrolledIn) ([]repoView, []string) {
+	root, err := gitRead(ctx, ".", "rev-parse", "--show-toplevel")
+	if err != nil || root == "" {
+		return nil, nil
+	}
+	oi, ok := readOrigin(ctx, root)
+	if !ok {
+		return nil, nil
+	}
+	v := repoView{Repo: oi.Repo, Provider: repoProviderOf(in.LC, oi.Repo)}
+	db := defaultBranchParse(ctx, root)
+	// The two shapes are whole ones (update_repos.go): a view that can be
+	// read gets all of the read shape and a view that cannot gets the reason
+	// alone, so a stage never holds half a repository.
+	switch {
+	case db.ref == "":
+		v.Unread = "no origin/HEAD, origin/main or origin/master here, so its default branch could not be read"
+	case !db.read:
+		v.Unread = "no fugaro.yaml on the default branch"
+	case db.cfg == nil:
+		v.Unread = "its fugaro.yaml is not valid: " + firstProblemText(db.problems)
+	default:
+		v.Branch = strings.TrimPrefix(db.ref, "origin/")
+		v.Head = headOfDefaultBranch(ctx, root, db.ref)
+		v.YAML = db.data
+		v.Cfg = db.cfg
+		v.Files = checkoutFiles(root, in.ExtraPaths)
+	}
+	if v.Unread != "" {
+		v.Unread = unreadReason(v.Unread)
+	}
+	return []repoView{v}, nil
+}
+
+// checkoutFiles is the extra paths a caller asked for, read out of the
+// checkout this stand-in knows: a path ending in "/" is a folder and is walked,
+// anything else is one file, and each file is keyed by its path in the
+// repository -- which is what repoView.Files holds and what repofiles answers
+// (U1). A path the checkout does not hold answers no files, which is the
+// ordinary case for the paths `fugaro update` asks for (a checkout that keeps
+// no backlog) and never a repository nobody could read.
+func checkoutFiles(root string, paths []string) map[string][]byte {
+	var out map[string][]byte
+	for _, p := range paths {
+		at := filepath.Join(root, filepath.FromSlash(p))
+		if !strings.HasSuffix(p, "/") {
+			if data, err := config.ReadRegular(at, config.MaxCheckoutFile); err == nil {
+				if out == nil {
+					out = map[string][]byte{}
+				}
+				out[p] = data
+			}
+			continue
+		}
+		_ = filepath.WalkDir(at, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return nil
+			}
+			data, err := config.ReadRegular(path, config.MaxCheckoutFile)
+			if err != nil {
+				return nil
+			}
+			if out == nil {
+				out = map[string][]byte{}
+			}
+			out[filepath.ToSlash(rel)] = data
+			return nil
+		})
+	}
+	return out
+}
+
+// unreadReason is the reason a view that could not be read carries, as
+// repoView promises it: one printable line, bounded. The reason is
+// repository-controlled text (a parse's own sentence about the file it read),
+// and a stage may print it without newRepoLine -- in a notice, or in doctor's
+// row -- so it goes through newRepoLine's own two passes here. U2's reader
+// makes the same text safe inline (enrolledView).
+func unreadReason(s string) string { return pluginwire.Printable(oneLine(s)) }
+
+// headOfDefaultBranch is the commit a checkout's remote-tracking default
+// branch points at, as last fetched, or "" when git cannot resolve it.
+func headOfDefaultBranch(ctx context.Context, root, ref string) string {
+	sha, err := gitRead(ctx, root, "rev-parse", "--verify", "--quiet", "refs/remotes/"+ref)
+	if err != nil {
+		return ""
+	}
+	return sha
 }
 
 // reposOf is the views' repositories, in the order they came.

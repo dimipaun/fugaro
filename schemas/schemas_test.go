@@ -1077,6 +1077,13 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 			N: 1, Kind: verify.KindTest, Rerun: true, HeadSHA: "abcdef1234567", CleanTree: true, ExitCode: 1,
 			TimedOut: true, Tests: 3, Failures: 1, Skipped: 1, Failed: []string{"pkg.A"}, Flaky: []string{"pkg.B"},
 			Warning: "w", StartedAt: at, DurationS: 1.5,
+		}, {
+			// The selection an in-between verify measured from (D3501):
+			// every test verify that is not a rerun carries a scope, so a
+			// schema that did not name it would reject the runner's own
+			// records.
+			N: 2, Kind: verify.KindTest, Scope: verify.ScopeSince, HeadSHA: "abcdef1234567", CleanTree: true,
+			Passed: true, Tests: 3, StartedAt: at, DurationS: 1.5,
 		}},
 		CostUSD: 4.12, Cost: &cost,
 		// The chain members ride along for the same reason the artifact ones

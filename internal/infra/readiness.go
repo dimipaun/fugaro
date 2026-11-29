@@ -154,7 +154,7 @@ func dropMount(ws WorkflowSpec, logical string) {
 // the container is left exactly where it is — which is also what the guard
 // reads to admit the accessor this drop takes away: a name still declared and
 // no longer mounted is this drop's or dropVaultMounts', and retire.go's
-// ModelAccessorAllowDelete tells the two apart by VaultSecretNames (B2.7). So
+// OwnRemovalsAllowDelete tells the two apart by VaultSecretNames (B2.7). So
 // a drop added later that keeps a container has to record its names the way
 // dropVaultMounts does, or the run owes the operator a flag for a delete
 // fugaro itself decided.

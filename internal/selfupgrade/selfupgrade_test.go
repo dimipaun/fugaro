@@ -399,7 +399,7 @@ func TestInstallDirTampered(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := Check(dir, sum); err != nil {
+			if err := Check(dir, sum, BinaryName); err != nil {
 				t.Fatalf("the fresh install was refused: %v", err)
 			}
 			// The job's user owns the directory and could undo its mode,
@@ -410,7 +410,7 @@ func TestInstallDirTampered(t *testing.T) {
 			if err := c.tamper(dir, exe); err != nil {
 				t.Fatal(err)
 			}
-			err = Check(dir, sum)
+			err = Check(dir, sum, BinaryName)
 			if err == nil {
 				t.Fatalf("%s left the install passing its own check", c.name)
 			}
@@ -426,7 +426,7 @@ func TestInstallDirTampered(t *testing.T) {
 // refused for it.
 func TestCheckWithoutAnInstall(t *testing.T) {
 	for _, c := range [][2]string{{"", ""}, {t.TempDir(), ""}, {"", "abc"}} {
-		if err := Check(c[0], c[1]); err != nil {
+		if err := Check(c[0], c[1], BinaryName); err != nil {
 			t.Fatalf("Check(%q, %q) = %v, want nil", c[0], c[1], err)
 		}
 	}
