@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/catalog"
@@ -27,9 +28,10 @@ import (
 // entries are built in two different repositories of the installation:
 // `server` in acme/app, the checkout this run is in, and `worker` in
 // acme/sandbox, which no checkout here is. Which of the two the run rebuilds
-// is what each test varies, and nothing is submitted to a Cloud Build: the
-// submission is image_build_catalog_test.go's, and what these tests drive is
-// the stage's decision.
+// is what each test varies — by the base-image epoch its record states, the
+// one input the stage reads (D3468) — and nothing is submitted to a Cloud
+// Build: the submission is image_build_catalog_test.go's, and what these tests
+// drive is the stage's decision.
 
 // catalogStaleYAML is the catalog of an installation whose entries are built
 // in two of its repositories. The two are the rig's own: acme/app, the
@@ -44,14 +46,19 @@ const catalogStaleYAML = `image_catalog:
 `
 
 // catalogStaleRig is the converge rig in that state, with each entry's build
-// record saying it was built FROM the base image the test passes: the release
-// behind's (stale), this release's (current), or anything else.
+// record stating the base-image epoch the test passes: imagecheck.BaseEpoch
+// (current), an older one (stale), or none at all (stale too, which is the one
+// eager rebuild a record written before the field existed takes, D3445).
+//
+// Every record names this release's base image, whatever epoch it states:
+// what `update` reads is the epoch alone, so an older base image alone fires
+// nothing here (D3468).
 //
 // The rebuilds are recorded rather than submitted — a hermetic test has no
 // Cloud Build account, and the decision is what this file is about — and the
 // returned value is the entries the run rebuilt, in order, with the options
 // each rebuild was handed.
-func catalogStaleRig(t *testing.T, serverBase, workerBase string) (*convergeRig, *[]string, *[]imageBuildOptions) {
+func catalogStaleRig(t *testing.T, serverEpoch, workerEpoch int) (*convergeRig, *[]string, *[]imageBuildOptions) {
 	t.Helper()
 	useSelf(t)
 	r := newConvergeRig(t, currentNode())
@@ -72,8 +79,8 @@ func catalogStaleRig(t *testing.T, serverBase, workerBase string) (*convergeRig,
 		"images/server.Dockerfile": "FROM example.invalid/base\nRUN true\n",
 		"images/worker.Dockerfile": "FROM example.invalid/base\nRUN true\n",
 	}})
-	putCatalogRecord(t, mustSlug("github", "acme/app"), "server", serverBase)
-	putCatalogRecord(t, mustSlug("bitbucket", "acme/sandbox"), "worker", workerBase)
+	putCatalogRecord(t, mustSlug("github", "acme/app"), "server", serverEpoch)
+	putCatalogRecord(t, mustSlug("bitbucket", "acme/sandbox"), "worker", workerEpoch)
 	var built []string
 	var opts []imageBuildOptions
 	prev := catalogRebuild
@@ -86,9 +93,21 @@ func catalogStaleRig(t *testing.T, serverBase, workerBase string) (*convergeRig,
 	return r, &built, &opts
 }
 
-// putCatalogRecord stores one entry's build record, built FROM base, in the
-// bucket this rig's records are read through.
-func putCatalogRecord(t *testing.T, slug, entry, base string) {
+// olderEpoch is a base-image epoch behind this release's: what the record of a
+// build made from an earlier epoch's base image files states.
+const olderEpoch = imagecheck.BaseEpoch - 1
+
+// putCatalogRecord stores one entry's build record, built just now under the
+// base-image epoch the test passes, in the bucket this rig's records are read
+// through.
+func putCatalogRecord(t *testing.T, slug, entry string, epoch int) {
+	t.Helper()
+	putCatalogRecordBuiltAt(t, slug, entry, epoch, time.Now())
+}
+
+// putCatalogRecordBuiltAt is that record with its own built_at: a test about
+// how old a record is calibrates the date it carries and nothing else.
+func putCatalogRecordBuiltAt(t *testing.T, slug, entry string, epoch int, builtAt time.Time) {
 	t.Helper()
 	key, err := gcp.CatalogRecordKey(slug, entry)
 	if err != nil {
@@ -96,8 +115,10 @@ func putCatalogRecord(t *testing.T, slug, entry, base string) {
 	}
 	rec, err := json.Marshal(imagecheck.CatalogRecordState{
 		Version: imagecheck.CatalogRecordVersion, Entry: entry,
-		DefinitionSHA256: strings.Repeat("b", 64),
-		BaseRef:          base, BaseDigest: "sha256:" + strings.Repeat("c", 64),
+		DefinitionSHA256: strings.Repeat("b", 64), Epoch: epoch,
+		BaseRef:    pinnedRef(config.BaseKind, convergeRelease),
+		BaseDigest: "sha256:" + strings.Repeat("c", 64),
+		BuiltAt:    builtAt,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -106,26 +127,26 @@ func putCatalogRecord(t *testing.T, slug, entry, base string) {
 }
 
 // TestUpdateRebuildsTheStaleCatalogImageOfThisCheckout: an installation whose
-// catalog entry of the checkout the run is in was last built FROM the release
-// behind's base image reaches this release with `fugaro update` alone — the
-// run rebuilds it, says so, and leaves nothing for the user.
+// catalog entry of the checkout the run is in was last built under an older
+// base-image epoch reaches this release's epoch with `fugaro update` alone —
+// the run rebuilds it, says so, and leaves nothing for the user.
 //
 // This is the owner's failure: before the images stage read the catalog's
 // records, this run printed "No changes" over an entry whose image the
 // launcher refuses, because the entry's build is a nightly job's and nothing
 // in this run built one.
 func TestUpdateRebuildsTheStaleCatalogImageOfThisCheckout(t *testing.T) {
-	_, built, _ := catalogStaleRig(t, pinnedRef(config.BaseKind, convergePrev), pinnedRef(config.BaseKind, convergeRelease))
+	_, built, _ := catalogStaleRig(t, olderEpoch, imagecheck.BaseEpoch)
 
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
-		t.Fatalf("a catalog entry on the previous release's base image does not reach this release with `fugaro update` alone (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+		t.Fatalf("a catalog entry behind this release's base epoch does not reach it with `fugaro update` alone (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
 	}
 	if got := strings.Join(*built, ","); got != "server" {
-		t.Errorf("the run rebuilt %q, want the stale entry of this checkout alone: `worker` is on this release's base", got)
+		t.Errorf("the run rebuilt %q, want the stale entry of this checkout alone: `worker` is under this release's base epoch", got)
 	}
-	if want := "rebuilt 1 catalog image(s) FROM this release's base image: server"; !strings.Contains(out, want) {
+	if want := "rebuilt 1 catalog image(s) under this release's base epoch: server"; !strings.Contains(out, want) {
 		t.Errorf("the run does not say it rebuilt the entry:\n%s\nwant %q in it", out, want)
 	}
 	if strings.Contains(out, "not covered") {
@@ -141,7 +162,7 @@ func TestUpdateRebuildsTheStaleCatalogImageOfThisCheckout(t *testing.T) {
 // done: it prints the entry, the checkout and the exact command, and it ends
 // not finished (exit 1).
 func TestUpdateNamesTheStaleCatalogImageOfAnotherCheckout(t *testing.T) {
-	_, built, _ := catalogStaleRig(t, pinnedRef(config.BaseKind, convergeRelease), pinnedRef(config.BaseKind, convergePrev))
+	_, built, _ := catalogStaleRig(t, imagecheck.BaseEpoch, olderEpoch)
 
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update")
@@ -167,7 +188,7 @@ func TestUpdateNamesTheStaleCatalogImageOfAnotherCheckout(t *testing.T) {
 		// could, so its own line is a success line and not one — the catalog
 		// half sets this itself (catalogLeftFor), and the loop takes no reason
 		// from an applying stage's detail.
-		"    not covered: 1 catalog image(s) are on a base older than this release's and this run did not rebuild them",
+		"    not covered: 1 catalog image(s) are not built under this release's base epoch and this run did not rebuild them",
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("the run does not name %q, so the entry is passed over in silence:\n%s", want, all)
@@ -178,28 +199,28 @@ func TestUpdateNamesTheStaleCatalogImageOfAnotherCheckout(t *testing.T) {
 	// marker, the stage's name and its detail is what the converge prints, so
 	// this can only match the images stage's.
 	if strings.Contains(all, "images: No changes") {
-		t.Errorf("the images stage reported nothing to do while a catalog image of this installation is on an older base:\n%s", all)
+		t.Errorf("the images stage reported nothing to do while a catalog image of this installation is behind this release's base epoch:\n%s", all)
 	}
 }
 
 // TestUpdateSaysNothingAboutACatalogOnThisReleaseBase: the other half of the
-// rule — an installation whose entries were both built FROM this release's
-// base image is not touched at all. A run that rebuilt or named one of them
-// would be one rebuilding images that are current, which is a billable build
-// the user did not ask for.
+// rule — an installation whose entries were both built at this release's
+// base image, under this release's base-image epoch, is not touched at all. A
+// run that rebuilt or named one of them would be one rebuilding images that
+// are current, which is a billable build the user did not ask for.
 func TestUpdateSaysNothingAboutACatalogOnThisReleaseBase(t *testing.T) {
-	_, built, _ := catalogStaleRig(t, pinnedRef(config.BaseKind, convergeRelease), pinnedRef(config.BaseKind, convergeRelease))
+	_, built, _ := catalogStaleRig(t, imagecheck.BaseEpoch, imagecheck.BaseEpoch)
 
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
-		t.Fatalf("a catalog on this release's base image is not an update's business, and this run failed over it (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+		t.Fatalf("a catalog under this release's base epoch is not an update's business, and this run failed over it (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
 	}
 	if len(*built) != 0 {
-		t.Errorf("the run rebuilt %q, want nothing: both entries are on this release's base image", *built)
+		t.Errorf("the run rebuilt %q, want nothing: both entries are under this release's base epoch", *built)
 	}
 	all := out + errOut
-	for _, unwanted := range []string{"catalog image(s) FROM this release's base image", "not covered"} {
+	for _, unwanted := range []string{"rebuilt 1 catalog image(s)", "not covered"} {
 		if strings.Contains(all, unwanted) {
 			t.Errorf("the run says %q about a catalog that is current:\n%s", unwanted, all)
 		}
@@ -222,7 +243,7 @@ func TestUpdateSaysNothingAboutACatalogOnThisReleaseBase(t *testing.T) {
 // there (`fugaro image build` never gets there either: runImageBuild refuses
 // --json for a Cloud Build before this machinery is reached).
 func TestUpdateJSONDoesNotReachTheCatalogRebuild(t *testing.T) {
-	_, built, opts := catalogStaleRig(t, pinnedRef(config.BaseKind, convergePrev), pinnedRef(config.BaseKind, convergeRelease))
+	_, built, opts := catalogStaleRig(t, olderEpoch, imagecheck.BaseEpoch)
 
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update", "--json")
@@ -243,7 +264,7 @@ func TestUpdateJSONDoesNotReachTheCatalogRebuild(t *testing.T) {
 // then fugaro update again", a command that fails the same way and says nothing
 // about what to change.
 func TestUpdateSaysWhyACatalogRebuildDidNotFinish(t *testing.T) {
-	_, _, _ = catalogStaleRig(t, pinnedRef(config.BaseKind, convergePrev), pinnedRef(config.BaseKind, convergeRelease))
+	_, _, _ = catalogStaleRig(t, olderEpoch, imagecheck.BaseEpoch)
 	catalogRebuild = func(_ *cobra.Command, entry string, _ imageBuildOptions) error {
 		return errors.New("the catalog entry " + entry + ": line 31 of its Dockerfile asks for a secret")
 	}
@@ -276,7 +297,7 @@ func TestUpdateSaysWhyACatalogRebuildDidNotFinish(t *testing.T) {
 // command may well work where this run's did not.
 func TestUpdateOffersNoCommandThatWouldRefuse(t *testing.T) {
 	const refusal = "the catalog entry server: line 31 of its Dockerfile asks for a secret; a catalog entry carries no secret of its own — the clone step supplies the checkout — so remove it (read from acme/app at legacy)"
-	_, _, _ = catalogStaleRig(t, pinnedRef(config.BaseKind, convergePrev), pinnedRef(config.BaseKind, convergeRelease))
+	_, _, _ = catalogStaleRig(t, olderEpoch, imagecheck.BaseEpoch)
 	catalogRebuild = func(_ *cobra.Command, entry string, _ imageBuildOptions) error {
 		if entry != "server" {
 			t.Fatalf("the run rebuilt %q, want the stale entry of this checkout alone", entry)

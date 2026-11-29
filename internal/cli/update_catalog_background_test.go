@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget/rules"
-	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/spf13/cobra"
 )
 
@@ -31,7 +31,7 @@ func waitForLaterStep(r *convergeRig) bool {
 // runs while the build is in flight, and the run waits for the build before it
 // ends, saying the same thing it said when the stage rebuilt in line.
 func TestUpdateRunsItsOtherStepsWhileACatalogImageBuilds(t *testing.T) {
-	r, built, _ := catalogStaleRig(t, pinnedRef(config.BaseKind, convergePrev), pinnedRef(config.BaseKind, convergeRelease))
+	r, built, _ := catalogStaleRig(t, olderEpoch, imagecheck.BaseEpoch)
 	sawLater := false
 	prev := catalogRebuild
 	catalogRebuild = func(cmd *cobra.Command, entry string, o imageBuildOptions) error {
@@ -51,7 +51,7 @@ func TestUpdateRunsItsOtherStepsWhileACatalogImageBuilds(t *testing.T) {
 	if got := strings.Join(*built, ","); got != "server" {
 		t.Errorf("the run rebuilt %q, want the stale entry of this checkout alone", got)
 	}
-	if want := "rebuilt 1 catalog image(s) FROM this release's base image: server"; !strings.Contains(out, want) {
+	if want := "rebuilt 1 catalog image(s) under this release's base epoch: server"; !strings.Contains(out, want) {
 		t.Errorf("the run does not say what the rebuild came to:\n%s\nwant %q", out, want)
 	}
 	if strings.Contains(out, "not covered") {
@@ -64,7 +64,7 @@ func TestUpdateRunsItsOtherStepsWhileACatalogImageBuilds(t *testing.T) {
 // the run deployed in the meantime stay, the failure is named with its reason
 // and the command, and the run ends not finished.
 func TestUpdateKeepsItsOtherStepsWhenACatalogBuildFails(t *testing.T) {
-	r, _, _ := catalogStaleRig(t, pinnedRef(config.BaseKind, convergePrev), pinnedRef(config.BaseKind, convergeRelease))
+	r, _, _ := catalogStaleRig(t, olderEpoch, imagecheck.BaseEpoch)
 	catalogRebuild = func(_ *cobra.Command, entry string, _ imageBuildOptions) error {
 		waitForLaterStep(r)
 		return errors.New("Cloud Build ended FAILURE for " + entry)

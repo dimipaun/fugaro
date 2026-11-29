@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -25,7 +26,7 @@ import (
 // just pinned the new base says "No changes".
 //
 // So the stage reads the catalog's build records too. Every entry whose last
-// build was built FROM a release base image older than this release's is
+// build ran under a base-image epoch older than this release's is
 // rebuilt here, in process, by the machinery `fugaro image build <entry>`
 // runs (runImageBuildCatalogOrDerived) — bounded the way that command's builds
 // are, by the banner, the lease and the managed gate, never by a confirmation
@@ -48,16 +49,19 @@ import (
 // rebuild IS the command, its first stage the resolve and the validation, so
 // what the step prints is what the person would have watched happen.
 //
-// The rule is offline and record-only: it reads the base reference the
-// entry's own record carries and compares its release with this binary's,
-// exactly as the anchor check reads a workflow's record (baseRefReleaseRE,
-// imagePredates). An entry with no record has never been built — a build that
-// has not happened is not a stale image — and a base this tool did not write
-// (a custom image, a development tag) matches no release and is left alone.
+// The rule is offline and record-only: it reads the base-image epoch the
+// entry's own record carries and compares it with imagecheck.BaseEpoch, the
+// epoch of the base image files this release ships (D3446). A release alone
+// moves no epoch and so fires nothing here, and age fires nothing either: an
+// entry stale only by age is the nightly catalog check's to rebuild (D3468),
+// and this run neither submits one nor waits on one. An entry with no record
+// has never been built — a build that has not happened is not a stale image
+// — and a record that states no epoch at all is stale, which is the one eager
+// rebuild an installation crossing the epoch's release takes (D3445).
 
-// catalogStaleEntry is one catalog entry whose recorded build was built FROM
-// a base older than this release's, with the repository that build belongs
-// to.
+// catalogStaleEntry is one catalog entry whose recorded build ran under an
+// older base-image epoch — or states none — with the repository that build
+// belongs to.
 type catalogStaleEntry struct {
 	entry config.Entry
 	repo  infra.CatalogCheckRepoSpec
@@ -95,9 +99,10 @@ func (s catalogStaleSet) any() bool { return len(s.entries) > 0 }
 func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
 	lc := s.e.lc
 	if lc == nil || releaseVersion() == "" || s.only != nil {
-		// A development build has no release base for a build to be older
-		// than, and a refresh (s.only) is about base kinds alone: its answer
-		// about the project's catalog images is the refresh's own steps.
+		// A development build is not a release's update — that door pins no
+		// base and copies no release image (Check says so) — and a refresh
+		// (s.only) is about base kinds alone: its answer about the project's
+		// catalog images is the refresh's own steps.
 		return catalogStaleSet{}
 	}
 	cat := lc.ImageCatalogEffective(nil)
@@ -134,7 +139,7 @@ func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
 			case err != nil:
 				set.unread = oneLine(err.Error())
 				continue
-			case rec == nil || !catalogBaseStale(rec.BaseRef):
+			case rec == nil || !catalogRecordStale(rec):
 				continue
 			}
 			set.entries = append(set.entries, catalogStaleEntry{entry: e, repo: rs})
@@ -159,14 +164,19 @@ func (s *imagesStage) buildable(ctx context.Context, se catalogStaleEntry) bool 
 	return false
 }
 
-// catalogBaseStale reports whether ref — the base an entry's build record
-// says it was built FROM — is a release base image older than this binary's.
-// A base this tool did not write (a custom image, a development tag) matches
-// no release and is left alone: the rule the anchor check reads a record's
-// base by, so the two never disagree about which images are behind.
-func catalogBaseStale(ref string) bool {
-	m := baseRefReleaseRE.FindStringSubmatch(ref)
-	return m != nil && imagePredates(m[2], releaseVersion())
+// catalogRecordStale reports whether an entry's build record says its image is
+// behind this release: the build ran under an older base-image epoch, or states
+// none at all — a record written before the field existed, which is stale too
+// (D3445) and is the one eager rebuild such an installation takes.
+//
+// The epoch is the whole of the rule, and the two things left out are left out
+// on purpose. Age is the nightly catalog check's trigger (D3468): an entry
+// whose only stale input is the date it was built is rebuilt there, and this
+// stage neither submits one nor waits on one. The runner floor joins the epoch
+// here when it exists (D3467, VI5): a launch onto an entry below it is refused
+// until `update` rebuilds it.
+func catalogRecordStale(rec *imagecheck.CatalogRecordState) bool {
+	return rec.Epoch != imagecheck.BaseEpoch
 }
 
 // catalogRebuild is the submission of one catalog entry's rebuild, a var
@@ -212,13 +222,13 @@ func (s *imagesStage) catalogPlanDetail(ctx context.Context, set catalogStaleSet
 	}
 	var parts []string
 	if len(mine) > 0 {
-		parts = append(parts, fmt.Sprintf("rebuilds %d catalog image(s) FROM this release's base image with Cloud Build (%s)", len(mine), strings.Join(catalogEntryNames(mine), ", ")))
+		parts = append(parts, fmt.Sprintf("rebuilds %d catalog image(s) not built under this release's base epoch, with Cloud Build (%s)", len(mine), strings.Join(catalogEntryNames(mine), ", ")))
 	}
 	if len(others) > 0 {
-		parts = append(parts, fmt.Sprintf("%d catalog image(s) are on a base older than this release's and are built from another checkout: this run names each one and the command that rebuilds it", len(others)))
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) are not built under this release's base epoch and are built from another checkout: this run names each one and the command that rebuilds it", len(others)))
 	}
 	if set.unread != "" {
-		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
+		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are under this release's base epoch")
 	}
 	return strings.Join(parts, "; ")
 }
@@ -298,9 +308,9 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	}
 	if s.background && len(mine) > 0 {
 		s.builds = startCatalogBuilds(ctx, s, mine, missed)
-		parts = append(parts, fmt.Sprintf("%d catalog image(s) rebuilding FROM this release's base image (%s), joined when the run's other steps are done", len(mine), strings.Join(catalogEntryNames(mine), ", ")))
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) rebuilding under this release's base epoch (%s), joined when the run's other steps are done", len(mine), strings.Join(catalogEntryNames(mine), ", ")))
 		if set.unread != "" {
-			parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
+			parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are under this release's base epoch")
 		}
 		return initflow.Outcome{Changed: true, Detail: strings.Join(parts, "; ")}
 	}
@@ -322,7 +332,7 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	}
 	parts = append(parts, reportCatalogBuilds(w, built, missed)...)
 	if set.unread != "" {
-		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
+		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are under this release's base epoch")
 	}
 	detail := strings.Join(parts, "; ")
 	if detail == "" {
@@ -338,8 +348,8 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 func reportCatalogBuilds(w io.Writer, built []string, missed []catalogLeft) []string {
 	var parts []string
 	if len(built) > 0 {
-		fmt.Fprintf(w, "  rebuilt %d catalog image(s) FROM this release's base image: %s\n", len(built), strings.Join(built, ", "))
-		parts = append(parts, fmt.Sprintf("%d catalog image(s) rebuilt FROM this release's base image (%s)", len(built), strings.Join(built, ", ")))
+		fmt.Fprintf(w, "  rebuilt %d catalog image(s) under this release's base epoch: %s\n", len(built), strings.Join(built, ", "))
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) rebuilt under this release's base epoch (%s)", len(built), strings.Join(built, ", ")))
 	}
 	if len(missed) > 0 {
 		for _, m := range missed {
@@ -353,7 +363,7 @@ func reportCatalogBuilds(w io.Writer, built []string, missed []catalogLeft) []st
 			fmt.Fprintf(w, "  %s: NOT rebuilt: %s; run %s in %s's checkout\n",
 				pluginwire.Printable(m.entry.entry.Name), m.why, catalogBuildCommand(m.entry.entry.Name), pluginwire.Printable(m.entry.repo.Repo))
 		}
-		fmt.Fprintf(w, "  not covered: %d catalog image(s) of this installation are on a base older than this release's and this run did not rebuild them — the lines above name each one and what rebuilding it takes\n", len(missed))
+		fmt.Fprintf(w, "  not covered: %d catalog image(s) of this installation are not built under this release's base epoch and this run did not rebuild them — the lines above name each one and what rebuilding it takes\n", len(missed))
 		parts = append(parts, catalogNotCovered(len(missed)))
 	}
 	return parts
@@ -437,8 +447,8 @@ func (b *catalogBuilds) join(w io.Writer, errw io.Writer) (parts []string, left 
 // The step's reason is set here and not left to the loop: this stage applied
 // what it could before it left this, so its own line is a success line and not
 // a reason (loop.applied reads none from it), and what the reader is owed is
-// the fact the stage's own line carries — the images are on an older base and
-// this run did not rebuild them.
+// the fact the stage's own line carries — the images are not built at this
+// release's base epoch and this run did not rebuild them.
 func catalogLeftFor(missed []catalogLeft) *initflow.Left {
 	if len(missed) == 0 {
 		return nil
@@ -450,7 +460,7 @@ func catalogLeftFor(missed []catalogLeft) *initflow.Left {
 			cmds = append(cmds, catalogBuildCommand(m.entry.entry.Name))
 		}
 	}
-	text := fmt.Sprintf("this run did not rebuild %d catalog image(s) that are on a base older than this release's: %s. ", len(missed), strings.Join(names, ", "))
+	text := fmt.Sprintf("this run did not rebuild %d catalog image(s) that are not built under this release's base epoch: %s. ", len(missed), strings.Join(names, ", "))
 	if len(cmds) == 0 {
 		// Nothing below to run: every entry left is one whose own definition
 		// is refused, and each refusal says what about it has to change.
@@ -468,12 +478,12 @@ func catalogLeftFor(missed []catalogLeft) *initflow.Left {
 }
 
 // catalogNotCovered is the fact the stage's own line and the step it leaves
-// both carry: the images are on a base older than this release's and this run
-// did not rebuild them. It is one sentence in two places — the stage's line,
+// both carry: the images are not built under this release's base epoch and this
+// run did not rebuild them. It is one sentence in two places — the stage's line,
 // where it follows what it did rebuild, and the step's reason, where it stands
 // alone — so the two can never disagree about what was left behind.
 func catalogNotCovered(n int) string {
-	return fmt.Sprintf("not covered: %d catalog image(s) are on a base older than this release's and this run did not rebuild them", n)
+	return fmt.Sprintf("not covered: %d catalog image(s) are not built under this release's base epoch and this run did not rebuild them", n)
 }
 
 // catalogRebuildWhy is why one of this checkout's entries was not rebuilt, in
