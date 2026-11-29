@@ -957,6 +957,17 @@ func TestBudgetPreviewStageBoundBinds(t *testing.T) {
 	}
 }
 
+// budgetProviderRoute is the provider block the provider-priced preview cases
+// publish: one route on the fixture's own repository.
+const budgetProviderRoute = "providers:\n" +
+	"  openrouter:\n" +
+	"    kind: anthropic-compat\n" +
+	"    base_url: https://openrouter.ai/api/v1\n" +
+	"    auth: bearer\n" +
+	"    secret: openrouter-api-key\n" +
+	"    models: [\"deepseek/*\"]\n" +
+	"    allow_data_to: [\"acme/app\"]\n"
+
 // TestBudgetPreviewProviderCoderCarriesNoStageCap: a run whose coder is a
 // provider's model has no per-stage figure at all — `--max-budget-usd` is
 // Claude Code's own accounting and it prices a non-Anthropic model about 25
@@ -965,14 +976,7 @@ func TestBudgetPreviewStageBoundBinds(t *testing.T) {
 // is the per-run cap, and the preview counts that alone.
 func TestBudgetPreviewProviderCoderCarriesNoStageCap(t *testing.T) {
 	f := newBudgetFixture(t, "")
-	f.appendConfig(t, "providers:\n"+
-		"  openrouter:\n"+
-		"    kind: anthropic-compat\n"+
-		"    base_url: https://openrouter.ai/api/v1\n"+
-		"    auth: bearer\n"+
-		"    secret: openrouter-api-key\n"+
-		"    models: [\"deepseek/*\"]\n"+
-		"    allow_data_to: [\"acme/app\"]\n")
+	f.appendConfig(t, budgetProviderRoute)
 	f.NoPerRunCap(t)
 	f.SetCaps(100, 50, 100, 50)
 	f.SetSpentToday(0)
@@ -990,7 +994,7 @@ func TestBudgetPreviewProviderCoderCarriesNoStageCap(t *testing.T) {
 	if strings.Contains(out, "11 stages × $0.50 (agent.max_budget_usd)") {
 		t.Errorf("the preview names a stage bound a run is not bounded by:\n%s", out)
 	}
-	if !strings.Contains(errOut, "the coder's model is served by a provider") {
+	if !strings.Contains(errOut, "a stage's model is served by a provider") {
 		t.Errorf("the preview does not say why the stage bound is uncounted:\n%s", errOut)
 	}
 	// The figure itself stays on the wire as the file's own: the console reads
@@ -1012,6 +1016,35 @@ func TestBudgetPreviewProviderCoderCarriesNoStageCap(t *testing.T) {
 	}
 	if !slices.ContainsFunc(doc.Notes, func(n string) bool { return strings.Contains(n, "served by a provider") }) {
 		t.Errorf("notes = %q: a --json reader is not told why the stage bound is uncounted", doc.Notes)
+	}
+}
+
+// TestBudgetPreviewProviderReviewerCarriesNoStageCap: the question is the one
+// the runner asks of each stage (gatewayPricesStage): the model that stage runs
+// on. So a provider on the reviewer's model counts even where the coder is
+// Claude's — a repository whose review stages are the provider's has a stage
+// bound that is not a bound on a run of it either, and the preview says so
+// rather than quoting stages × the file's figure as a worst case.
+func TestBudgetPreviewProviderReviewerCarriesNoStageCap(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	f.appendConfig(t, budgetProviderRoute)
+	f.NoPerRunCap(t)
+	f.SetCaps(100, 50, 100, 50)
+	f.SetSpentToday(0)
+	f.Checkout(t, "  max_budget_usd: 0.5\n  first_line_rounds: 1\n  review_rounds: 2\n"+
+		"  models: { coder: claude-sonnet-5, reviewer: deepseek/deepseek-v4.1-flash }\n")
+	out, errOut, err := execute(t, "budget", "preview", "--recipe", "standard", "--runs", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "rough worst case: $150.00") {
+		t.Errorf("the ceiling is not the per-run cap alone:\n%s", out)
+	}
+	if strings.Contains(out, "11 stages × $0.50 (agent.max_budget_usd)") {
+		t.Errorf("the preview names a stage bound a run of it is not bounded by:\n%s", out)
+	}
+	if !strings.Contains(errOut, "a stage's model is served by a provider") {
+		t.Errorf("the preview does not say why the stage bound is uncounted:\n%s", errOut)
 	}
 }
 

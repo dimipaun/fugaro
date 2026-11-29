@@ -459,20 +459,30 @@ func (r *run) stageFlagUSD(stage string, o stageOpts) float64 {
 // and no test run (the live failure of 2026-11-28). Such a stage carries no
 // figure at all, and the gateway's cap is the one that binds it.
 //
-// It is the same question stagePins and reviewEffort ask (stageServedByProvider:
-// the stage's model or its background model is on a route the run may use, or
-// the project's provider key serves the whole review class), plus the two facts
-// that make the gateway the one doing the pricing: the gateway is on for this
-// stage's credential (r.gatewayOn, r.stageDirect) and the run enforces, which
-// is what makes it refuse a call past the cap. Without the refusal the figure
-// would be the stage's only bound and has to stay — and enforce is already
-// required for a provider-served model to be admitted at all
-// (config.CheckProviderGateway).
+// It asks about the stage's own model and no other (r.stageModel): that is the
+// model the stage's calls are made on (agent.Request.Model), so it is the one
+// Claude Code prices them as. A Claude stage of a run whose coder a provider
+// serves therefore keeps its figure, which is accurate for the model that stage
+// runs; the background pin beside it is a fact about the run's routing
+// (stagePins) and not this question. The one case where a stage's own model ID
+// is not what its calls run on is a review the project's provider key serves
+// (providerServedReview), whose every call is the provider's whatever the ID
+// says: those are the provider's dollars too.
+//
+// The two facts that make the gateway the one doing the pricing are asked
+// beside it: the gateway is on for this stage's credential (r.gatewayOn,
+// r.stageDirect) and the run enforces, which is what makes it refuse a call
+// past the cap. Without the refusal the figure would be the stage's only bound
+// and has to stay — and enforce is already required for a provider-served model
+// to be admitted at all (config.CheckProviderGateway).
 func (r *run) gatewayPricesStage(stage string) bool {
 	if !r.gatewayOn() || r.spend.Mode != policy.ModeEnforce || r.stageDirect(stage) {
 		return false
 	}
-	return r.stageServedByProvider(r.stageModel(stage), r.backgroundModel())
+	if _, _, routed := config.ProviderFor(r.modelProviders(), r.stageModel(stage)); routed {
+		return true
+	}
+	return r.providerServedReview()
 }
 
 // stageDeadline is the deadline an attempt runs under: the run's own bound and

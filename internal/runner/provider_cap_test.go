@@ -44,6 +44,33 @@ func TestAProviderStageCarriesNoClaudeCodeCap(t *testing.T) {
 		}
 	})
 
+	// The mixed run, with no stage-scoped account: the coder is the provider's
+	// and the background resolves to it (config.EffectiveBackground, no
+	// models.background pin), so the run is a provider's on the coder's side and
+	// Claude's on the reviewer's. The reviewer's own model is what its calls run
+	// on, so the figure stays accurate there and the stage keeps it.
+	t.Run("a Claude reviewer of a mixed run keeps the figure", func(t *testing.T) {
+		cfg := strings.Replace(providerPinned(t), ", background: "+haiku, "", 1)
+		if cfg == providerPinned(t) {
+			t.Fatal("the fixture pins no background model")
+		}
+		g := providerRun(t, cfg, "enforce", "50", nil, "acme/app")
+		var coder, reviewer float64
+		rec, err := g.run(t,
+			capSeen(&coder, implement("feature")),
+			capSeen(&reviewer, review("ship", 0)),
+		)
+		if err != nil || rec.Status != runstore.StatusSucceeded {
+			t.Fatalf("rec = %+v, err = %v", rec, err)
+		}
+		if coder != 0 {
+			t.Errorf("the provider coder stage ran with --max-budget-usd %v, want no figure", coder)
+		}
+		if reviewer != 25 {
+			t.Errorf("the Claude review stage of a mixed run ran with --max-budget-usd %v, want the configured 25: its own calls are Anthropic's, whatever the run's background pin says", reviewer)
+		}
+	})
+
 	t.Run("a Claude coder keeps the figure", func(t *testing.T) {
 		g := newGW(t, gwConfig(t, ""), "enforce", "50")
 		var coder, reviewer float64

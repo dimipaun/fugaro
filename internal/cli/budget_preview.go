@@ -33,13 +33,14 @@ import (
 //
 //	N × min(per-run cap, stages_max(recipe) × agent.max_budget_usd)
 //
-// except that a run whose coder a provider serves carries no per-stage figure
-// at all (ProviderPriced), so its per-run cap is the whole ceiling. It also
-// prints, when the repository has recorded enough runs, what one run of the
-// recipe typically costs, from the real-dollar cost each stage of those runs
-// recorded (a run whose model_usd was a subscription's rather than a bill is
-// left out: every call went out on a subscription source, or a cascade run the
-// plan served in full).
+// except that a stage whose own model a provider serves carries no per-stage
+// figure at all (ProviderPriced) — the gateway's cap is what bounds it, and the
+// stage term is then no bound on the run at all. It also prints, when the
+// repository has recorded enough runs, what one run of the recipe typically
+// costs, from the real-dollar cost each stage of those runs recorded (a run
+// whose model_usd was a subscription's rather than a bill is left out: every
+// call went out on a subscription source, or a cascade run the plan served in
+// full).
 //
 // Nothing here is written and no run is started: the caps and today's
 // counters are read as budget show reads them, the recipe is resolved as
@@ -78,10 +79,11 @@ func newBudgetPreviewCmd() *cobra.Command {
 		Long: "Estimate what N runs of a recipe may cost at most, and how that compares\n" +
 			"with today's remaining daily caps. It is a ceiling, not a forecast: a run\n" +
 			"is bounded by the smaller of budget.per_run_usd and the recipe's most\n" +
-			"stages times the repository's agent.max_budget_usd -- except a run whose\n" +
-			"coder a provider serves, whose stages carry no per-stage figure at all\n" +
-			"(Claude Code prices a non-Anthropic model about twenty-five times too\n" +
-			"high), so only budget.per_run_usd bounds it.\n\n" +
+			"stages times the repository's agent.max_budget_usd -- except a stage\n" +
+			"whose own model a provider serves, which carries no per-stage figure\n" +
+			"at all (Claude Code prices a non-Anthropic model about twenty-five times\n" +
+			"too high), so the stage term is no bound on a run of it and only\n" +
+			"budget.per_run_usd bounds the figure.\n\n" +
 			"--mode asks for a rigor mode for the figures, as fugaro run --mode asks\n" +
 			"for one for a run, and takes the same vocabulary. It may raise the mode\n" +
 			"the repository resolves (its rigor: block, the project layer) and never\n" +
@@ -489,13 +491,15 @@ type previewDoc struct {
 	// PerStageCapUSD is agent.max_budget_usd; null when no checkout here
 	// named one.
 	PerStageCapUSD *float64 `json:"per_stage_cap_usd"`
-	// ProviderPriced is true when a provider the owner has serves this
-	// repository's coder, or the background model its run resolves: such a
-	// run's stages carry no --max-budget-usd at all, because the figure is
-	// Claude Code's own cost estimate and it prices a non-Anthropic model
-	// about twenty-five times too high (internal/runner's stageFlagUSD, the
-	// live failure of 2026-11-28). agent.max_budget_usd is then no bound on a
-	// run of it, so the per-run cap is the whole of the ceiling.
+	// ProviderPriced is true when a provider the owner has serves the model a
+	// stage of a run of this recipe runs on: such a stage carries no
+	// --max-budget-usd at all, because the figure is Claude Code's own cost
+	// estimate and it prices a non-Anthropic model about twenty-five times too
+	// high (internal/runner's stageFlagUSD, the live failure of 2026-11-28).
+	// One such stage is enough for the recipe's stage term to stop being a
+	// bound: a stage without a figure is bounded only by the per-run cap, which
+	// bounds the run, so agent.max_budget_usd bounds nothing here and the
+	// per-run cap is the whole of the ceiling.
 	//
 	// It is not on the wire: per_stage_cap_usd keeps meaning the config's own
 	// figure, which is still what the file says, and a console that read a
@@ -639,12 +643,12 @@ func runBudgetPreview(cmd *cobra.Command, o *budgetPreviewOptions) error {
 	} else {
 		doc.Notes = append(doc.Notes, fmt.Sprintf("no checkout of %s here: agent.max_budget_usd is unknown and the recipe's rounds are mode %s's defaults (agent.first_line_rounds %d, agent.review_rounds %d)", repo, knobs.mode, knobs.first, knobs.rounds))
 	}
-	// The stages of a run on a provider's model carry no figure at all
-	// (stageFlagUSD), so that run's stage term is not a bound and the ceiling
-	// below leaves it out.
-	if previewProviderPriced(cfg, runner.ProvidersFor(lc.Providers, repo)) {
+	// A stage a provider's model runs on carries no figure at all
+	// (stageFlagUSD), so the recipe's stage term is not a bound on a run of it
+	// and the ceiling below leaves it out.
+	if previewProviderPriced(cfg, rr.Recipe, runner.ProvidersFor(lc.Providers, repo), knobs, level3) {
 		doc.ProviderPriced = true
-		doc.Notes = append(doc.Notes, "the coder's model is served by a provider: its stages carry no per-stage cap (Claude Code prices a non-Anthropic model far too high)")
+		doc.Notes = append(doc.Notes, "a stage's model is served by a provider: it carries no per-stage cap (Claude Code prices a non-Anthropic model far too high)")
 	}
 
 	// Today's caps and counters, read as budget show reads them.
@@ -1067,7 +1071,7 @@ func printPreview(cmd *cobra.Command, d *previewDoc) {
 		oneLine(d.Recipe), d.Source, d.Stages, d.RigorMode, d.Knobs.FirstLineRounds, d.Knobs.ReviewRounds)
 	if !d.Bounded {
 		if d.ProviderPriced {
-			fmt.Fprintln(w, "rough worst case: unbounded: set budget.per_run_usd (a run on a provider's model carries no per-stage figure)")
+			fmt.Fprintln(w, "rough worst case: unbounded: set budget.per_run_usd (a stage on a provider's model carries no per-stage figure)")
 		} else {
 			fmt.Fprintln(w, "rough worst case: unbounded: set budget.per_run_usd (or agent.max_budget_usd in the repository's fugaro.yaml)")
 		}
@@ -1133,32 +1137,74 @@ func printComputeCeiling(w io.Writer, c previewCompute) {
 	fmt.Fprintln(w, "  bounded by timeouts.total, not by any budget cap; compute is never capped")
 }
 
-// previewProviderPriced reports whether a provider serves this checkout's
-// coder, or the background model its run resolves (config.EffectiveBackground):
-// the two models, in the order the runner's own stageOnProviderRoute asks about
-// them. A run of such a repository has every stage launched with no
-// --max-budget-usd, so agent.max_budget_usd bounds none of it.
+// previewProviderPriced reports whether a provider serves the model a stage of
+// this run runs on, which is the runner's own question, asked per stage and
+// about that stage's own model (gatewayPricesStage, stageOnProviderRoute): the
+// model its calls are made on, and so the one Claude Code prices them as.
+//
+// The stages are the kinds a run of this recipe records (previewTypicalCounts)
+// and the models the ones each kind runs here (previewKindModels), so a
+// repository whose reviewer is the provider's and whose coder is Claude's is
+// asked about both and not only about the coder. One such stage is enough: it
+// carries no figure, and the recipe's stage term is then no bound on a run of
+// it (stageUSD).
 //
 // providers is the set a run of this repository gets (runner.ProvidersFor,
 // filtered by allow_data_to) and not the owner's whole block: those are the
 // ones its gateway would route a call to. A nil cfg is no checkout here, and
 // then the preview reads no pins at all.
-func previewProviderPriced(cfg *config.Config, providers map[string]config.ModelProvider) bool {
-	if cfg == nil {
+func previewProviderPriced(cfg *config.Config, rp *recipe.Recipe, providers map[string]config.ModelProvider, knobs previewKnobs, level3 int) bool {
+	a := previewPinnedAgent(cfg, rp)
+	if a == nil || rp == nil {
 		return false
 	}
-	for _, m := range []string{cfg.Agent.ModelFor(config.RoleCoder), config.EffectiveBackground(cfg.Agent, providers)} {
-		if _, _, ok := config.ProviderFor(providers, m); ok {
-			return true
+	for kind, n := range previewTypicalCounts(rp, knobs.first, knobs.rounds, level3) {
+		if n == 0 {
+			continue
+		}
+		for _, m := range previewKindModels(a, kind, level3) {
+			if _, _, ok := config.ProviderFor(providers, m); ok {
+				return true
+			}
 		}
 	}
 	return false
 }
 
+// previewKindModels is the model each stage of kind runs here, as the runner
+// resolves it (r.stageModel): the review level's own model where a layer named
+// one for the level the kind's stages run in, the kind's role slot otherwise.
+// previewPinnedAgent has the recipe's roles mapping applied, as a run applies
+// it.
+//
+// The senior round and the adversarial step are one kind in the counts
+// (previewTypicalCounts) and two models whenever a layer pinned one of them, so
+// a review kind answers with level 3's slot only where the run reaches it.
+func previewKindModels(a *config.Agent, kind string, level3 int) []string {
+	role := previewPinnedModel(a, kind)
+	at := func(l *config.LevelSetting) string {
+		if l != nil && l.Model != "" {
+			return l.Model
+		}
+		return role
+	}
+	switch kind {
+	case "review_first":
+		return []string{at(a.Levels.L1)}
+	case "review":
+		models := []string{at(a.Levels.L2)}
+		if level3 > 0 {
+			models = append(models, at(a.Levels.L3))
+		}
+		return models
+	}
+	return []string{role}
+}
+
 // stageUSD is what the recipe's stage bound costs at the checkout's
 // per-stage cap: nil when no checkout named one (agent.max_budget_usd), and
-// nil for a run whose stages carry no figure at all (ProviderPriced), whose
-// only bound is its per-run cap.
+// nil when a stage of the run carries no figure at all (ProviderPriced), whose
+// only bound is the run's per-run cap.
 func (d *previewDoc) stageUSD() *float64 {
 	if d.PerStageCapUSD == nil || d.ProviderPriced {
 		return nil

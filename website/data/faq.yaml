@@ -78,10 +78,10 @@ questions:
   - id: cost-and-caps
     question: What does a run cost, and what stops it?
     answer: >-
-      By default every stage of a run on Claude's own models passes Claude Code a dollar limit
-      (agent.max_budget_usd, 25); a run on a provider's model carries none, so the gateway's cap
-      is what stops it. Kill switches stop running runs within seconds. The caps-and-costs page
-      carries the figures.
+      By default a stage on Claude's own models passes Claude Code a dollar limit
+      (agent.max_budget_usd, 25); a stage on a model a provider serves carries none,
+      so the gateway's cap is what stops it. Kill switches stop running runs within
+      seconds. The caps-and-costs page carries the figures.
     source: README.md
     more_label: Caps and costs
     more_href: /caps-and-costs/
