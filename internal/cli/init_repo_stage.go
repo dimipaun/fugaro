@@ -41,12 +41,6 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 			if err := e.environment(); err != nil {
 				return err
 			}
-			// UO2 (D3421): the project's default profiles are held to the
-			// enrolment before anything reads them, so that the repository
-			// this stage covers — the checkout's own, or every one the
-			// project enrols — is admitted whatever list the profile was
-			// written with.
-			e.r.admitEnrolledProfiles(e.lc)
 			s.resolve(ctx)
 			if s.tg != nil {
 				return e.r.repoEngine(ctx, ".", e.bin, true)

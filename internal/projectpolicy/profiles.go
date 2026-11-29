@@ -48,31 +48,56 @@ func IsDefaultProfileName(name, provider string) bool {
 // the profile's own allow_repos is cleared.
 //
 // A default profile's list is derived when it is written — the writer's is
-// cli.defaultProfile, filled from the repositories this machine's config
-// listed that day — and reading it as a gate keeps a repository enrolled
-// since on a per-repository job for ever, which is the state `fugaro update`
-// is not allowed to leave a project in. With the list cleared, Admits falls
-// back to the project's own allow_repos, which is the enrolment of record
-// (publishAllowRepos keeps it, and `fugaro project repos add` publishes it):
-// one list decides which repositories the project's shared jobs serve.
+// the repositories this machine's config listed that day — and reading it as a
+// gate keeps a repository enrolled since on a per-repository job for ever,
+// which is the state `fugaro update` is not allowed to leave a project in.
+// With the list cleared, Admits falls back to the project's own allow_repos,
+// which is the enrolment of record (publishAllowRepos keeps it, and `fugaro
+// project repos add` publishes it): one list decides which repositories the
+// project's shared jobs serve.
 //
 // It is deliberately not a change to Admits. Admits is the gate a run of a
 // shared job is held to (internal/runner's admissionCheck and internal/credsvc's
 // pairShared on the serving side), and a profile an operator wrote with a
 // narrower list — its own name, or a default it narrowed on purpose — must
 // keep refusing what it excludes; M6's mark reads the same verdict.
+//
+// It is applied to the node both publish doors build
+// (cli.policyNodeForPublish), and read over the published node where a run
+// decides the same question before that node is written (cli.enrolledPolicy):
+// one function, so a repository's admission cannot differ between the publish
+// that grants it and the retirement that follows it.
 func DefaultProfileEnrolment(profiles map[string]Profile) map[string]Profile {
 	if len(profiles) == 0 {
 		return profiles
 	}
 	out := make(map[string]Profile, len(profiles))
 	for name, pr := range profiles {
-		if len(pr.AllowRepos) > 0 && IsDefaultProfileName(name, pr.Provider) {
+		if DerivedProfileAllowRepos(name, pr) {
 			pr.AllowRepos = nil
 		}
 		out[name] = pr
 	}
 	return out
+}
+
+// DerivedProfileAllowRepos reports whether this profile's own allow_repos is
+// the derived list DefaultProfileEnrolment clears: a default profile name,
+// holding a list, whose list no rule of the node requires.
+//
+// Two rules do require one, and the fall-back to the project's list is what
+// each exists to prevent — so their profiles keep their lists, here and
+// everywhere else: a profile naming claude_accounts writes the repositories it
+// serves exactly, and every account it names must cover them (D3,
+// validProfileAccounts); and a profile mounting the Bitbucket credential
+// writes them exactly, and the token's own block must cover them
+// (validBitbucketProfile). Clearing either would leave a node whose profile
+// admits a repository its credential does not reach.
+func DerivedProfileAllowRepos(name string, pr Profile) bool {
+	if len(pr.AllowRepos) == 0 || !IsDefaultProfileName(name, pr.Provider) {
+		return false
+	}
+	return len(pr.ClaudeAccounts) == 0 && !slices.Contains(pr.Secrets, config.BitbucketSecret)
 }
 
 // ProfileToAdd is the default profile a project that serves nothing to a

@@ -1833,6 +1833,10 @@ func (r *initRun) noteUnservedRepo(policy *projectpolicy.Policy, repo, provider 
 		r.warn(fmt.Sprintf("note: %s runs on no shared profile: this machine's config records no provider for it, so add repos.%s.provider to the project's settings and update again", oneLineCLI(repo), repo))
 		return
 	}
-	name := projectpolicy.ProfileToAdd(policy.Profiles, provider)
+	var profiles map[string]projectpolicy.Profile
+	if policy != nil {
+		profiles = policy.Profiles
+	}
+	name := projectpolicy.ProfileToAdd(profiles, provider)
 	r.warn(fmt.Sprintf("note: %s runs on no shared profile: add profiles.%s (its resources and image) to the project's settings and update again", oneLineCLI(repo), name))
 }
