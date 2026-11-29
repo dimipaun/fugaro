@@ -848,10 +848,14 @@ func admittedReviewCredential(c creds.Credential, admitted map[string]bool) bool
 // (projectpolicy.ProjectJobAccounts over the profile's job profile, spelled the
 // way the accounts block spells the default). A shared job exists so that one
 // job serves a profile's repositories, and what it may be served is what that
-// profile is for — the account axis and nothing wider. The other two classes
-// are unchanged: a repository caller's list is the bundle narrowed by the
-// repository's own admission, and a review caller's is decided before this
-// function is ever reached (reviewCandidates).
+// profile is for — the account axis and nothing wider. A profile that lists NO
+// account narrows nothing: it is the profile every installation has (the
+// no-account job of the axis, config.JobProfile.ClaudeAccounts' own reading of
+// an empty list), and reading its empty list as an empty admission is what took
+// every account away from every run of it (the 2026-11-28 outage). The other
+// two classes are unchanged: a repository caller's list is the bundle narrowed
+// by the repository's own admission, and a review caller's is decided before
+// this function is ever reached (offeringsForReview).
 //
 // The profile is the identity's own — id.Profile, which only a shared caller
 // carries and which the verifier read from this service's own row — and never
