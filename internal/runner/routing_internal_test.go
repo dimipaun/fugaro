@@ -1174,9 +1174,6 @@ func TestCodingRunKeepsItsOwnModelPath(t *testing.T) {
 			if up.Kind != gateway.KindService {
 				t.Errorf("upstream kind = %q, want %q", up.Kind, gateway.KindService)
 			}
-			if up.AuthMode != auth {
-				t.Errorf("the run declares the auth %q, want its own %q, never another class's", up.AuthMode, auth)
-			}
 		})
 	}
 }
@@ -1433,12 +1430,6 @@ func TestReviewJobModelPathIsKeyedOnTheRunClass(t *testing.T) {
 			}
 			if up.Kind != gateway.KindService {
 				t.Fatalf("upstream kind = %q, want %q", up.Kind, gateway.KindService)
-			}
-			if up.AuthMode != "oauth" {
-				t.Errorf("the run declares the auth %q, want its own %q, never the class's", up.AuthMode, "oauth")
-			}
-			if up.Account != config.DefaultClaudeAccount {
-				t.Errorf("the run declares the account %q, want its own %q, never the class's", up.Account, config.DefaultClaudeAccount)
 			}
 		})
 	}

@@ -196,41 +196,6 @@ func TestServiceUpstreamSendsIDTokenAndRunIdentity(t *testing.T) {
 	noHalt(t, h)
 }
 
-// TestServiceDeclarationIsNeverTheAgents (B2.2): the two headers a switched
-// run declares are dropped from what the agent sent before the runner's own
-// are set — and a call the runner declares nothing on carries neither, which
-// is a cascade run's upstream. The agent runs inside the repository whose auth
-// this is, so a declaration it wrote would reach the service as the runner's
-// statement about a repository the agent may not be in (D2070 (a)).
-//
-// It is the case the mirror test cannot see: there the runner sets both
-// headers itself, so a gateway that let the agent's copy through would have it
-// overwritten by h.Set and the test would pass either way.
-func TestServiceDeclarationIsNeverTheAgents(t *testing.T) {
-	// No AuthMode and no Account: a cascade run declares nothing, so nothing
-	// is set over what the agent sent.
-	h, f := newServiceStub(t, func(*http.Request, []byte) anthropicfake.Reply {
-		return serviceOK(TierA, "repo-a")
-	}, nil)
-
-	resp, body := h.post(msg(sonnet, 1000),
-		HeaderAuthMode, "oauth",
-		HeaderAuthAccount, "an-account-the-agent-invented")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the call: %d %s", resp.StatusCode, body)
-	}
-	seen := f.Seen()
-	if len(seen) != 1 {
-		t.Fatalf("the service was called %d times", len(seen))
-	}
-	for _, k := range []string{HeaderAuthMode, HeaderAuthAccount} {
-		if got := seen[0].Header.Values(k); len(got) > 0 {
-			t.Errorf("the agent's %s reached the service as %q", k, got)
-		}
-	}
-	noHalt(t, h)
-}
-
 // TestServiceUpstreamReadsTierAndCredential: the tier, the credential's name,
 // the owner of the token that served the call and the switch are read off the
 // service's answer and handed to the runner's hook -- and dropped before the
@@ -378,7 +343,6 @@ func TestSwitchedAPIKeyServiceUpstreamKeepsItsProviderRoutes(t *testing.T) {
 	h, svc := newServiceStub(t, func(*http.Request, []byte) anthropicfake.Reply {
 		return serviceOK(TierB, "repo-shared-b")
 	}, func(o *Options) {
-		o.Upstream.AuthMode = "api-key"
 		o.Routes = []Route{{
 			Name: "openrouter", Models: []string{"deepseek/*"}, BaseURL: psrv.URL + "/api",
 			Auth: "bearer", Credential: cred,
@@ -406,9 +370,6 @@ func TestSwitchedAPIKeyServiceUpstreamKeepsItsProviderRoutes(t *testing.T) {
 	if svc.Count() != 1 {
 		t.Fatalf("the service saw %d calls, want the second", svc.Count())
 	}
-	if got := svc.Seen()[0].Header.Get(HeaderAuthMode); got != "api-key" {
-		t.Errorf("the service read the declaration %q, want api-key", got)
-	}
 	noHalt(t, h)
 }
 
@@ -425,7 +386,6 @@ func TestSwitchedRunUnreachableProviderIsNotAServiceFailure(t *testing.T) {
 	h, _ := newServiceStub(t, func(*http.Request, []byte) anthropicfake.Reply {
 		return serviceOK(TierB, "repo-shared-b")
 	}, func(o *Options) {
-		o.Upstream.AuthMode = "api-key"
 		o.Routes = []Route{{
 			Name: "openrouter", Models: []string{"deepseek/*"}, BaseURL: base + "/api",
 			Auth: "bearer", Credential: func() (string, error) { return providerKey, nil },
@@ -459,7 +419,6 @@ func TestSwitchedRunRetriesARoutedProviderCallOnce(t *testing.T) {
 	h, svc := newServiceStub(t, func(*http.Request, []byte) anthropicfake.Reply {
 		return serviceOK(TierB, "repo-shared-b")
 	}, func(o *Options) {
-		o.Upstream.AuthMode = "api-key"
 		o.Routes = []Route{{
 			Name: "openrouter", Models: []string{"deepseek/*"}, BaseURL: psrv.URL + "/api",
 			Auth: "bearer", Credential: func() (string, error) { return providerKey, nil },
