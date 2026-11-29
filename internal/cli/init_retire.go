@@ -1301,9 +1301,10 @@ func collapseSpace(s string) string { return strings.Join(strings.Fields(s), " "
 // retire, and it is the same route the two protected addresses get (review
 // round 2, I-B; below). "Take the lifecycle.prevent_destroy block out of the
 // module" used to be named here and is not advice a reader can follow: the
-// repo root's only two declarations of the block are the secret container and
-// the registry (modules/repo/secrets.tf:22, registry.tf:59) -- the block IS
-// fugaro's promise that it never deletes a secret or a secret version -- and
+// repo root's one remaining declaration of the block is the secret container
+// (modules/repo/secrets.tf:22) -- the block IS fugaro's promise that it never
+// deletes a secret or a secret version, and the registry's own left every
+// registry of the tree in ground-rules DG3 (D3430) -- and
 // the modules are embedded in the binary, so PrepareWorkdir rewrites the
 // workdir on the next run and an edit to it would be gone before the rerun.
 // Where the address cannot be read out of Terraform's text at all, the
@@ -1335,9 +1336,10 @@ func retireAborted(rets []infra.Retirement, addr, workdir string) error {
 // with what its state removal leaves behind: the repository's secret
 // container (one container holds every version, so deleting it deletes the
 // secret and its value) and its Artifact Registry repository (every image in
-// it). Both are the types whose module declaration carries the
+// it). The container is the type whose module declaration carries the
 // lifecycle.prevent_destroy that aborts the plan above
-// (deploy/terraform/gcp/modules/repo/secrets.tf, registry.tf).
+// (deploy/terraform/gcp/modules/repo/secrets.tf); the registry's carried one
+// until ground-rules DG3 took it off every registry of the tree (D3430).
 //
 // The match is on the type with its trailing dot, so
 // `google_secret_manager_secret.this` is one and

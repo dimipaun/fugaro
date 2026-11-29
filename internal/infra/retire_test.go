@@ -808,9 +808,11 @@ func TestRetirementsIsASortedSetDifference(t *testing.T) {
 	}
 }
 
-// The registry is the second prevent_destroy resource in the repository
-// module (registry.tf:59), so a retirement of it is protected the same way a
-// container is: state-removed, never destroyed. The address is fixed
+// A retirement of the registry is protected the way a container is:
+// state-removed, never destroyed. The module carried a
+// lifecycle.prevent_destroy for it until ground-rules DG3 took it off every
+// registry of the tree (D3430); what protects it now is this package's own
+// promise (KeptRegistry). The address is fixed
 // (`google_artifact_registry_repository.images`), so no config change in the
 // inventory retires it while the root still manages it -- the rule is
 // asserted where it lives rather than through a spec that cannot reach it.
