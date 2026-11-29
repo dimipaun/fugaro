@@ -146,8 +146,17 @@ func TestSecretsAllowAllReposRecordOnly(t *testing.T) {
 	// leaves alone: the switch and the list are two members of one entry. So
 	// this leg writes a pattern first, which the local block keeps, and reads
 	// the two back.
-	if _, _, err := execute(t, "secrets", "allow", "deploy-token", "acme/web"); err != nil {
+	out, errOut, err = execute(t, "secrets", "allow", "deploy-token", "acme/web")
+	if err != nil {
 		t.Fatalf("secrets allow deploy-token acme/web: %v", err)
+	}
+	// The line reports the reach the record is left with, and this write left the
+	// switch on: a line naming the list alone would tell the operator a reach the
+	// record does not hold — the two repositories here and no other, where the
+	// service admits every repository of the project. It is the same rule the
+	// switch write follows on its own side of the entry.
+	if !strings.Contains(out+errOut, "every repository enrolled in the project") {
+		t.Errorf("the line the list write ends on does not name the switch the write left on:\n%s%s", out, errOut)
 	}
 	before = readFileString(t, path)
 

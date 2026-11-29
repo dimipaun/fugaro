@@ -179,20 +179,28 @@ func secretsPolicyRecordDB(cmd *cobra.Command, lc *localcfg.Config) (*rtdb.Clien
 // The name's all_repos member is the record's own and is left as it stands: a
 // list write narrows or widens the patterns and never touches the switch, which
 // only --all-repos moves (secretsPolicyWriteAllRepos).
+//
+// The line it ends on is read back out of the record the write left, as
+// secretsPolicyWriteAllRepos' own is: a name whose switch is on admits every
+// repository of the project, and a line built from the list alone would report
+// the repositories it names as the whole of the reach — narrower than the
+// record, on the command that writes it.
 func secretsPolicyWriteRecord(cmd *cobra.Command, lc *localcfg.Config, name string, repos []string) error {
 	db, err := secretsPolicyRecordDB(cmd, lc)
 	if err != nil {
 		return err
 	}
+	var after creds.ProjectSecretRule
 	err = creds.WriteProjectSecrets(cmd.Context(), db, func(cur creds.ProjectSecrets, _ bool) (creds.ProjectSecrets, error) {
 		rule, _ := cur.Rule(name)
 		rule.Repos = slices.Clone(repos)
+		after = rule
 		return cur.WithRule(name, rule), nil
 	})
 	if err != nil {
 		return dbErr(lc, err, true)
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), secretsPolicyRecordLine(name, repos, false))
+	fmt.Fprintln(cmd.OutOrStdout(), secretsPolicyRecordLine(name, after.Repos, after.AllRepos))
 	return nil
 }
 
