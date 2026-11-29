@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -152,9 +153,18 @@ const repoFilesYAML = "version: 1\nproject: " + initProjectName + "\n" +
 // entries and a map naming the one the test says: mapped is the entry
 // acme/sandbox's web workflow resolves to, which is what the step must move
 // the job onto.
+//
+// It also publishes the credentials service, because that is the step's read
+// path: the enrolled list is read through the service's mint (D3343), and a
+// project that publishes no service has none at all, so the step leaves
+// (jobRepos) and no test here would exercise anything.
 func installRepoJobImages(t *testing.T, r *initRig, mapped string) {
 	t.Helper()
-	r.appendConfig(t, `image_catalog:
+	// The credentials service goes first: a test that names a second mapped
+	// repository appends its line after this block, and the map has to be the
+	// last key of it for that line to land inside the map.
+	r.appendConfig(t, "credentials_service: { url: "+jobImagesCredentialsServiceURL+" }\n"+
+		`image_catalog:
   entries:
     - name: sandbox-web
       tags: [web]
@@ -165,6 +175,11 @@ func installRepoJobImages(t *testing.T, r *initRig, mapped string) {
 image_map:
   acme/sandbox: `+mapped+"\n")
 }
+
+// jobImagesCredentialsServiceURL stands in for the installation's credentials
+// service address. It is what the step's enrolled read is minted by, and no
+// test reaches a host with it: the mint is the opener a test stubs.
+const jobImagesCredentialsServiceURL = "https://fugaro-credentials-abc123-ue.a.run.app"
 
 // repoJobImagesEngine is the engine the step runs in: the update door's, with
 // the installation's outputs the converge has read by the time the step runs,
@@ -185,6 +200,11 @@ func repoJobImagesEngine(t *testing.T, r *initRig, o ...*initOptions) *initEngin
 
 // useRepoFilesProvider hands the step a git provider that answers without a
 // network: one repository, whose default branch holds yaml.
+//
+// Both reads the step can make are answered with that repository — the enrolled
+// list through the credentials service's mint (enrolledReadOpener), and this
+// machine's own provider (openRepoJobFiles) — so a test pins one repository
+// whichever path the session takes, and the step never reaches a host.
 func useRepoFilesProvider(t *testing.T, repo, yaml string) {
 	t.Helper()
 	p := &fake.Provider{Repo: repo, State: fake.State{Files: map[string]string{"fugaro.yaml": yaml}}}
@@ -193,6 +213,37 @@ func useRepoFilesProvider(t *testing.T, repo, yaml string) {
 		return "", gitprov.Static(p), nil
 	}
 	t.Cleanup(func() { openRepoJobFiles = old })
+	useEnrolledJobProviders(t, nil, map[string]string{repo: yaml})
+}
+
+// useEnrolledJobProviders answers the enrolled read with the repositories a
+// test means the step to see: every admit in admits, and every entry of yamls,
+// each read through the credentials service's mint (enrolledReadOpener) rather
+// than this machine's provider. A repository the test did not name is not
+// opened at all, so a step that read one it should not have fails here.
+func useEnrolledJobProviders(t *testing.T, admits []string, yamls map[string]string) {
+	t.Helper()
+	oldAdmits, oldOpen := enrolledAdmits, enrolledReadOpener
+	enrolledAdmits = func(context.Context, enrolledIn) []string { return admits }
+	enrolledReadOpener = func(*cloudEnv) gitprov.Opener {
+		return func(_ context.Context, _, repo string) (gitprov.Provider, []string, error) {
+			yaml, ok := yamls[repo]
+			if !ok {
+				return nil, nil, fmt.Errorf("this test pins no provider for %s", repo)
+			}
+			return held(repo, nil, yaml), nil, nil
+		}
+	}
+	t.Cleanup(func() { enrolledAdmits, enrolledReadOpener = oldAdmits, oldOpen })
+}
+
+// deployRepoJobImage deploys repository's web job on image, owned by the labels
+// the step resolves for it: the state the owner's installation was in when the
+// map named one entry and the job ran another.
+func deployRepoJobImage(t *testing.T, r *initRig, repo, image string) {
+	t.Helper()
+	slug, label := checkJobOwner(t, "bitbucket", repo)
+	r.run.SetJob(gcp.JobName(slug, "web"), map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "web"}, image)
 }
 
 // The same case as TestUpdateMovesARepositoryJobToTheMappedEntry, driven the
@@ -209,6 +260,15 @@ func TestAPlainUpdateMovesARepositoryJobToTheMappedEntry(t *testing.T) {
 	isolateGateCredentials(t)
 	r.stateBucket()
 	installRepoJobImages(t, r, "sandbox-web-gh")
+	// The installation's own record carries the credentials service, which is
+	// what an installation `fugaro update` has converged holds: the run writes
+	// the local config's block FROM these outputs (init.go's writeConfig), so a
+	// rig that answers none converges a config with no service -- and, this
+	// step's read being the service's mint (D3343), no read path for the job.
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+	})}
+	r.save(t)
 	slug, label := checkJobOwner(t, "bitbucket", "acme/sandbox")
 	r.run.SetJob(gcp.JobName(slug, "web"), map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "web"}, oldEntryImage)
 	useRepoFilesProvider(t, "acme/sandbox", repoFilesYAML)
@@ -223,5 +283,140 @@ func TestAPlainUpdateMovesARepositoryJobToTheMappedEntry(t *testing.T) {
 	}
 	if !strings.Contains(out, "acme/sandbox web: job image catalog-sandbox-web:latest -> catalog-sandbox-web-gh:latest") {
 		t.Errorf("the update does not say which job moved and onto what:\n%s", out)
+	}
+}
+
+// PU1's first claim: the list this step iterates is the project's enrolled
+// list and not this machine's config, so a repository the local config does
+// not name -- one the published allow-list admits -- has its job checked and
+// moved too (F8, spec §Requirement 2).
+//
+// Mutation (keep iterating lc.Repos): the admitted repository's job is never
+// looked at, and the run leaves it on the entry the map no longer gives it.
+func TestJobMovesCoverEnrolledRepos(t *testing.T) {
+	r := newInitRig(t)
+	installRepoJobImages(t, r, "sandbox-web-gh")
+	// A second repository the project admits and this machine's config does not
+	// list: the map names it the same entry.
+	r.appendConfig(t, "  acme/other: sandbox-web-gh\n")
+	e := repoJobImagesEngine(t, r)
+	deployRepoJobImage(t, r, "acme/sandbox", oldEntryImage)
+	deployRepoJobImage(t, r, "acme/other", oldEntryImage)
+	useEnrolledJobProviders(t, []string{"bitbucket/acme/other"}, map[string]string{
+		"acme/sandbox": repoFilesYAML,
+		"acme/other":   repoFilesYAML,
+	})
+
+	e.reconcileRepoJobs(t.Context())
+
+	if n := len(r.run.Patches()); n != 2 {
+		t.Fatalf("%d patches, want both repositories' jobs moved: the list is the project's, not this machine's config\n%s", n, e.r.w.(*syncBuf).String())
+	}
+	for _, repo := range []string{"acme/sandbox", "acme/other"} {
+		want := repo + " web: job image catalog-sandbox-web:latest -> catalog-sandbox-web-gh:latest"
+		if got := e.r.w.(*syncBuf).String(); !strings.Contains(got, want) {
+			t.Errorf("the run does not say %q:\n%s", want, got)
+		}
+	}
+}
+
+// And the credential every one of those reads is made with: the installation's
+// credentials service's mint and never the environment's provider, so no App
+// key and no token of the operator's reaches a repository nobody could read
+// without one (D3343, R1).
+//
+// Mutation (keep openRepoJobFiles = OpenProvider): the step opens the
+// repositories with whatever credential the machine's environment holds.
+func TestJobMovesReadThroughService(t *testing.T) {
+	r := newInitRig(t)
+	installRepoJobImages(t, r, "sandbox-web-gh")
+	e := repoJobImagesEngine(t, r)
+	deployRepoJobImage(t, r, "acme/sandbox", oldEntryImage)
+
+	minted := 0
+	oldAdmits, oldOpen := enrolledAdmits, enrolledReadOpener
+	enrolledAdmits = func(context.Context, enrolledIn) []string { return nil }
+	enrolledReadOpener = func(*cloudEnv) gitprov.Opener {
+		return func(_ context.Context, _, repo string) (gitprov.Provider, []string, error) {
+			minted++
+			return held(repo, nil, repoFilesYAML), nil, nil
+		}
+	}
+	t.Cleanup(func() { enrolledAdmits, enrolledReadOpener = oldAdmits, oldOpen })
+
+	checkout := false
+	oldFiles := openRepoJobFiles
+	openRepoJobFiles = func([]string, func(string)) (string, gitprov.Opener, error) {
+		checkout = true
+		return "", nil, nil
+	}
+	t.Cleanup(func() { openRepoJobFiles = oldFiles })
+
+	e.reconcileRepoJobs(t.Context())
+
+	if checkout {
+		t.Error("the step opened a repository with the environment's provider: every enrolled read is the credentials service's mint (D3343)")
+	}
+	if minted == 0 {
+		t.Error("the step read no repository through the credentials service's mint")
+	}
+	if n := len(r.run.Patches()); n != 1 {
+		t.Fatalf("%d patches, want the job moved\n%s", n, e.r.w.(*syncBuf).String())
+	}
+}
+
+// The guard this step has always had, unchanged: a coding agent's session
+// outside the managed gate reads nothing and moves nothing, because what this
+// step does is a cloud write and such a session "changes nothing outside this
+// machine".
+//
+// Mutation (drop the guard): an agent's session reads the project's
+// repositories and moves its jobs.
+func TestJobMovesAgentGuardUnchanged(t *testing.T) {
+	r := newInitRig(t)
+	installRepoJobImages(t, r, "sandbox-web-gh")
+	e := repoJobImagesEngine(t, r)
+	deployRepoJobImage(t, r, "acme/sandbox", oldEntryImage)
+	t.Setenv("CLAUDECODE", "1") // a coding agent's session, and no gate
+
+	reads := 0
+	stubEnrolledRead(t, nil, func(*cloudEnv) gitprov.Opener {
+		reads++
+		return func(context.Context, string, string) (gitprov.Provider, []string, error) {
+			return nil, nil, fmt.Errorf("the step read a repository in a coding agent's session")
+		}
+	})
+
+	e.reconcileRepoJobs(t.Context())
+
+	if n := len(r.run.Patches()); n != 0 {
+		t.Errorf("%d patches, want none: a coding agent's session writes nothing outside this machine", n)
+	}
+	if reads != 0 {
+		t.Errorf("the step read the project's repositories in a coding agent's session: %d reads", reads)
+	}
+}
+
+// And the exception, which is why the guard alone is not the whole rule: in a
+// coding agent's session UNDER the managed gate the service's read mint is
+// refused (D3352) and the enrolled read answers nothing, so the step keeps this
+// machine's own config and the provider its environment holds, and the job
+// moves (F38).
+//
+// Mutation (take the enrolled path in a gated session too): every repository
+// reads as unread, and a gated update moves no job at all.
+func TestGatedJobMovesStillRun(t *testing.T) {
+	r := newInitRig(t)
+	installRepoJobImages(t, r, "sandbox-web-gh")
+	e := repoJobImagesEngine(t, r)
+	deployRepoJobImage(t, r, "acme/sandbox", oldEntryImage)
+	t.Setenv("CLAUDECODE", "1")
+	e.r.gate = &initGate{managed: true}
+	useRepoFilesProvider(t, "acme/sandbox", repoFilesYAML)
+
+	e.reconcileRepoJobs(t.Context())
+
+	if n := len(r.run.Patches()); n != 1 {
+		t.Fatalf("%d patches, want the job moved: a gated job move does not stop\n%s", n, e.r.w.(*syncBuf).String())
 	}
 }
