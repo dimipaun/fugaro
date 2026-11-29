@@ -11,6 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/followup"
+	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/runmsg"
 )
 
@@ -435,6 +436,45 @@ func (r *run) stageBudget(o stageOpts) float64 {
 	return *o.BudgetUSD
 }
 
+// stageFlagUSD is the figure a stage's call is launched with: stageBudget,
+// and zero for a stage the gateway prices itself, which is the flag's absence
+// (internal/agent). Zero is not "no cap": what bounds such a stage is the
+// gateway's own cap, which refuses the call that would pass it.
+func (r *run) stageFlagUSD(stage string, o stageOpts) float64 {
+	if r.gatewayPricesStage(stage) {
+		return 0
+	}
+	return r.stageBudget(o)
+}
+
+// gatewayPricesStage reports whether the gateway prices this stage's calls from
+// a provider's own price table rather than from Anthropic's, which Claude Code
+// also uses to compute --max-budget-usd.
+//
+// The flag is the agent's own accounting and Claude Code computes it from
+// Anthropic's price list, where a non-Anthropic model is priced at Sonnet-like
+// rates — some twenty-five times the gateway's DeepSeek price. On a stage the
+// gateway routes to a provider that figure therefore measures nothing: it stops
+// the stage at a fraction of the dollars it was really given, with no commits
+// and no test run (the live failure of 2026-11-28). Such a stage carries no
+// figure at all, and the gateway's cap is the one that binds it.
+//
+// It is the same question stagePins and reviewEffort ask (stageServedByProvider:
+// the stage's model or its background model is on a route the run may use, or
+// the project's provider key serves the whole review class), plus the two facts
+// that make the gateway the one doing the pricing: the gateway is on for this
+// stage's credential (r.gatewayOn, r.stageDirect) and the run enforces, which
+// is what makes it refuse a call past the cap. Without the refusal the figure
+// would be the stage's only bound and has to stay — and enforce is already
+// required for a provider-served model to be admitted at all
+// (config.CheckProviderGateway).
+func (r *run) gatewayPricesStage(stage string) bool {
+	if !r.gatewayOn() || r.spend.Mode != policy.ModeEnforce || r.stageDirect(stage) {
+		return false
+	}
+	return r.stageServedByProvider(r.stageModel(stage), r.backgroundModel())
+}
+
 // stageDeadline is the deadline an attempt runs under: the run's own bound and
 // the finalize reserve (Budget.StageContext), or, on an attempt that resumes a
 // stage a message stopped, the deadline that stage's first attempt computed. A
@@ -478,8 +518,14 @@ func (r *run) yieldStopped(name string, res agent.Result, req *agent.Request, op
 	// is left in the queue — the run's last read records it as one no coder
 	// stage was left to carry, rather than as delivered into a turn that
 	// never ran.
+	//
+	// A stage the gateway prices carries no figure at all (stageFlagUSD), so
+	// this floor is not asked of it: it has no remainder to state, and the
+	// gateway's cap — which refuses the call that would pass it — bounds every
+	// segment of it. Asking the floor there would end the stage on a figure
+	// that never reached Claude Code.
 	remaining := r.stageRemaining(ys)
-	if remaining < yieldBudgetFloor {
+	if remaining < yieldBudgetFloor && !r.gatewayPricesStage(name) {
 		r.d.Log.Info("the coder stage's budget is spent; a message cannot resume it", "stage", name,
 			"remaining", remaining)
 		return *req, true
