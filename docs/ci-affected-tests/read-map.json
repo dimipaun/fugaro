@@ -11677,6 +11677,7 @@
         "internal/gitproxy/rules.go",
         "internal/headroomproc/**",
         "internal/identitywire/**",
+        "internal/identitywire/runscope.go",
         "internal/image/**",
         "internal/imagebake/**",
         "internal/imagecheck/**",
