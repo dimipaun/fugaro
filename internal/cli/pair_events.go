@@ -219,6 +219,16 @@ type pairDeviceRow struct {
 	At    string `json:"at"`
 }
 
+// pairEmptyList is a list a document carries: a nil slice marshals as null, and
+// the schema requires an array, so an empty answer is an empty array and never
+// a null a console has to read as one.
+func pairEmptyList(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
+}
+
 // pairRevokeDocument is §4.5's document for `pair revoke` (§4.3): the device
 // that was revoked, the keychain item this laptop held for it and what was
 // deleted, in the order it was deleted (M4's order, which is the command).

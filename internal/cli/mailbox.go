@@ -764,7 +764,7 @@ func mailboxKeyring(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, n
 			// check one with, so a MAC-signed reply would be one it cannot read.
 			reply, heartbeat, err := consumerSigners()
 			if err != nil {
-				return nil, userErr("the consumer's own signing key could not be reached for pairing %s (%v); it is the installation's key in Cloud KMS (projects/%s/locations/%s/keyRings/%s), the account running this command signs with it, and a phone paired the new way verifies these replies against it", uid, err, lc.GCPProject, lc.Region, mailbox.ConsumerKeyRingName)
+				return nil, userErr("the consumer's signing key in Cloud KMS (projects/%s/locations/%s/keyRings/%s) could not be reached for pairing %s: %v", lc.GCPProject, lc.Region, mailbox.ConsumerKeyRingName, uid, err)
 			}
 			pairing.signer, pairing.heartbeat = reply, heartbeat
 		case pairing.gate == nil:

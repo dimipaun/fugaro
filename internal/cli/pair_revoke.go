@@ -200,7 +200,7 @@ func runPairRevoke(cmd *cobra.Command, o *pairRevokeOptions) error {
 	}
 	if len(ret.Failed) > 0 {
 		return pairRefuseIn(ev, o.asJSON, pairRefusedMACRetire,
-			fmt.Errorf("the device node %s is deleted and the phone is off the allowlist, but the MAC keys of the pairings no device node names any more could not all be retired: %s", fp.Node, strings.Join(ret.Failed, "; ")))
+			fmt.Errorf("the device node %s is deleted and the phone is off the allowlist, but some MAC keys of orphaned pairings could not be retired: %s", fp.Node, strings.Join(ret.Failed, "; ")))
 	}
 
 	// The pairing session's own node is the third thing §4.3 names, and it is
@@ -220,9 +220,9 @@ func runPairRevoke(cmd *cobra.Command, o *pairRevokeOptions) error {
 			Device:       pairDevice{UID: device.UID, Name: device.Name, Email: device.Email, Role: device.Role},
 			KeychainItem: fp.Item,
 			Wrote:        fp.Wrote,
-			Retired:      ret.Wrote,
+			Retired:      pairEmptyList(ret.Wrote),
 			Refused:      []string{},
-			Warnings:     ret.Warnings,
+			Warnings:     pairEmptyList(ret.Warnings),
 		}})
 	}
 	out := cmd.OutOrStdout()
