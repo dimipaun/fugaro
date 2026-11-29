@@ -437,6 +437,49 @@ type BuildCredentialsResponse struct {
 	Secrets []BuildSecretValue `json:"secrets"`
 }
 
+// StorageTokenPath is the path a RUN asks this service for the token that opens
+// its own repository's slice of the runs bucket on (RS3, D3601, F18, F20).
+//
+// It is the run-scope contract's storage answer (C-RS), which is why it lives
+// here beside the answer type and not beside the route: RS4's runner spells
+// this contract too — it reads the answer through internal/gateway's service
+// client — and a contract two packages spell is written down once, in this
+// file.
+//
+// A run never holds the credentials account's own token, and it never holds a
+// grant on the bucket: what it is answered is a Credential Access Boundary
+// token minted for it out of that account's token, reaching the four prefixes
+// of its own repository and nothing else (storagetoken.go). The repository is
+// never the call's to name: it is the run identity's own, which the pairing
+// resolved, so the request carries no body at all.
+const StorageTokenPath = "/v1/storage/token"
+
+// StorageTokenResponse is the storage answer: the token, the instant it stops
+// working and the prefixes it reaches.
+//
+// The token is a credential and this answer is the only place it appears: it is
+// written no-store (writeReadAnswer), no header of the answer carries it, and
+// neither the audit line nor any refusal of this route can hold it (G18).
+// Nothing here is the account's own token: what a run is answered is the
+// downscoped one, and the token it was cut from stays in the service.
+//
+// ExpiresAt is the boundary token's own expiry — the second the security token
+// service answered, not a lifetime this service chose — because the run
+// REFRESHES before it (RS4): a run reads its token again on the way and must
+// know when the one it holds stops being accepted.
+//
+// Prefixes are the object prefixes the token reaches, spelled the way the
+// bucket's own keys are (`runs/<slug>/`): they are what a run's client lists
+// and reads under, and they are here so the reach is the answer's own word
+// rather than something a run derives from its slug and could derive wrongly.
+// A prefix is a prefix and not a grant: what the token may actually do is the
+// boundary the security token service was asked for (storagetoken.go).
+type StorageTokenResponse struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Prefixes  []string  `json:"prefixes"`
+}
+
 // The response headers.
 const (
 	// HeaderTier is the credential tier that answered: TierA, TierB or

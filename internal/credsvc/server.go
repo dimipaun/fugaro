@@ -22,6 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -201,6 +203,17 @@ func routeAct(path string) (purpose, credential string) {
 		// route leaves its account's key. A refusal answered before the record
 		// was read has no container to name and so carries none.
 		return PurposeWorkflowSecret, ""
+	case StorageTokenPath:
+		// A run's own line names the BUCKET the service cut the account's
+		// token down to — the endpoint's own name for what it issues from, the
+		// way a mint's line names the App key. The name is not in the path: it
+		// is the deployment's (Config.RunsBucket, which the container carries),
+		// so the rule names neither and is read here as an empty credential:
+		// every refusal answered above the handler — the binding, the stop
+		// switches — has no bucket in hand, and an empty credential on a
+		// refused line is admissible (checked). The handler fills the bucket in
+		// on every line it writes, the build route's own shape (build.go).
+		return PurposeStorageToken, ""
 	case SignPath:
 		// The sign route's credential is the account's review-signing key
 		// (verdict.go), and THAT NAME IS NOT IN THE PATH: it is the caller's
@@ -294,7 +307,7 @@ func servedRoute(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, WorkflowSecretsPath, BuildTokenPath, BuildCredentialsPath, runstore.PausePath, PauseCancelPath:
+	case MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, BuildCredentialsPath, runstore.PausePath, PauseCancelPath:
 		return true
 	// The six identity routes (C1, R2): a run's identity is issued here, with
 	// every one of them answered ahead of the shared parse below. The
@@ -704,6 +717,27 @@ type Config struct {
 	// *repoFiles, built by NewRepoFiles, is the implementation a deployment
 	// wires (internal/cli/credentials_serve.go).
 	RepoFiles RepoFileReader
+	// RunsBucket is the installation's runs bucket — the bucket the storage
+	// token route downscopes over (RS3, D3601) — as the module sets it on this
+	// container (FUGARO_RUNS_BUCKET, credentials.tf).
+	//
+	// It may be empty, and empty is a deployment whose module does not name one:
+	// the storage route then refuses with a service fault rather than minting a
+	// boundary over no resource at all. It is not required at construction, for
+	// the class-specific names' own reason (internal/cli/credentials_serve.go):
+	// an installation whose module has not moved yet must still start.
+	RunsBucket string
+	// StorageRoot answers the token source the storage route mints its boundary
+	// token FROM: the credentials account's own token, which stays in this
+	// service. Nil is the deployment's own answer (Server.storageRoot):
+	// google.DefaultTokenSource, the metadata server of the container the
+	// service runs in. It is a seam and not a value — a hermetic test wires its
+	// own, exactly as the bundle's source and the code host's reader are wired.
+	//
+	// It is a function because it is asked on EVERY call: a token source
+	// captured once at startup would mint from a subject the metadata server
+	// rotated away.
+	StorageRoot func(context.Context) (oauth2.TokenSource, error)
 	// AuditLog is where the service's audited acts are written (C1.13): every
 	// line this service writes, the mint's (C2.1) and the probe's (C1.12)
 	// included. There is one writer and one handler — Server.audit is the ONLY
@@ -1293,7 +1327,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// "no admin endpoint" is kept by there being nothing to reach rather
 		// than by a check inside a handler.
 		s.refuse(w, http.StatusNotFound, "not_found",
-			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+SignPath+", "+VerifyPath+", "+BitbucketReadPath+", "+GitHubReadPath+", "+MergeMintPath+", "+LabelPath+", "+IssuePath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+WorkflowSecretsPath+", "+BuildTokenPath+", "+BuildCredentialsPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+" and "+identitywire.JobPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
+			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+SignPath+", "+VerifyPath+", "+BitbucketReadPath+", "+GitHubReadPath+", "+MergeMintPath+", "+LabelPath+", "+IssuePath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+BuildCredentialsPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+" and "+identitywire.JobPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
 		return
 	}
 	// The scope this call is served under (R1, C1), asked once and before any
@@ -1753,6 +1787,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// container that record names, and nothing a caller sends can reach
 		// either beyond the variable's name.
 		s.workflowSecrets(ctx, w, r, id, s.jobRow(id, canonical))
+		return
+	}
+	if r.URL.Path == StorageTokenPath {
+		// The storage token route (RS3, D3601, F18). Everything above it is its
+		// admission and nothing below it is: the two identities have been
+		// verified, the pairing has fixed the repository this run belongs to —
+		// which is the ONE fact the boundary is built from — and the operator's
+		// stop switches have been read, so a stopped service mints no storage
+		// token. It reads no policy, no bundle and no cascade and no record: a
+		// storage token is not a model credential, the account's own token
+		// comes from the metadata server rather than the bundle, and the
+		// prefixes are derived from the slug of the identity the pairing
+		// verified, which is the spelling the bucket's own keys are built from.
+		s.storageToken(ctx, w, id)
 		return
 	}
 	if r.URL.Path == SignPath {
