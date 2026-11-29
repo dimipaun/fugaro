@@ -1,12 +1,14 @@
 package cli
 
-// fugaro orchestrator patch, approving an issue item (G4, D2741): the person
-// sees the issue before they approve it.
+// fugaro orchestrator patch, approving an issue item (G4, D2741): the approver
+// reads the issue before the approval lands.
 //
 // An item the daemon's issue ingest wrote holds the issue's id and a hash of its
 // body, and never the body (D2720), so the only place the body can reach the
-// person is here — the read is their own gh, read-only, and the approval lands
-// only when what the issue says now hashes to what the item pins. The tests
+// approver is here — the read is their own gh, read-only, and the approval lands
+// only when what the issue says now hashes to what the item pins. Nothing about
+// the read needs a terminal, and a session approves an issue item as readily as
+// a person does (the owner's ruling of 2026-11-29, amending D1225). The tests
 // drive the real command tree, and the fake `gh` records its argv, so "the call
 // was a read" is a claim about the process that ran and not about a log line.
 
@@ -98,11 +100,12 @@ func noApproveGH(t *testing.T) {
 }
 
 // TestApproveIssueItemShowsBodyAsData is G4's own test for D2741: approving an
-// item with a GitHub external reads the issue through the person's own gh,
+// item with a GitHub external reads the issue through the caller's own gh,
 // prints its title and body fenced as data with the body's SHA-256, and lands
-// the approval only when that hash is the item's. The person reads the body
-// before they are asked to type, and a run with no terminal reads nothing at
-// all — the existing refusal stands, and it stands before any process runs.
+// the approval only when that hash is the item's. The approver reads the body as
+// the approval lands, and a run with no terminal reads it all the same: the
+// session that sends the patch is the approver, and nothing here asks it to
+// type.
 func TestApproveIssueItemShowsBodyAsData(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	asPerson(t)
@@ -114,25 +117,9 @@ func TestApproveIssueItemShowsBodyAsData(t *testing.T) {
 	calls := testutil.FakeCommand(t, "gh", issueGHReply(t, "the flaky test", body))
 	path := patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "backlog", "issue-1")))
 
-	// No terminal: the refusal the fence already gives, and gh never runs.
+	// No terminal and no typed line: the session lands the approval, and the
+	// issue is on the screen it prints.
 	out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
-	if err == nil {
-		t.Fatalf("a run with no terminal approved an issue item:\n%s", out)
-	}
-	if !strings.Contains(err.Error(), "real terminal") {
-		t.Errorf("the refusal does not say what it needs, and the fence's own refusal is what stands: %v", err)
-	}
-	if got := issueGHCalls(t, calls); got != nil {
-		t.Errorf("a run with no terminal read the issue: %v", got)
-	}
-	if w, _ := storedBacklogState(t, f).Item("issue-1"); w.Approved != nil {
-		t.Fatal("a run with no terminal approved the item")
-	}
-
-	// A real terminal and the project's name: the issue is on the screen, fenced
-	// as data, with the hash the item pins, and the approval lands as the person.
-	typed(t)
-	out, _, err = runOrchestrator(t, orchestratorTestID+"\n", "orchestrator", "patch", "-f", path)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -143,19 +130,15 @@ func TestApproveIssueItemShowsBodyAsData(t *testing.T) {
 		"the test passes on my machine",
 		"the CI runner fails it every third run",
 		"body (sha256 " + sum + ")",
-		"[person-only] approving the items of backlog",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("the confirmation does not show %q:\n%s", want, out)
+			t.Errorf("the approval does not show %q:\n%s", want, out)
 		}
 	}
-	// The body is read before the person is asked to type: what the typed line
-	// confirms has to be on the screen first.
-	fenced, asked := strings.Index(out, issueFenceClose), strings.Index(out, "⚠ CONFIRM")
-	if fenced < 0 || asked < 0 || fenced > asked {
-		t.Errorf("the issue is not on the screen before the confirmation is asked for:\n%s", out)
+	if strings.Contains(out, "[person-only]") || strings.Contains(out, "CONFIRM") {
+		t.Errorf("the approval asks for a confirmation a session no longer gives:\n%s", out)
 	}
-	// The one process this spawned is the read, and it is the person's own gh
+	// The one process this spawned is the read, and it is the caller's own gh
 	// asking one question about one repository.
 	got := issueGHCalls(t, calls)
 	if len(got) != 1 || got[0] != "issue view 12 --repo github.com/acme/repo --json title,body" {
@@ -163,12 +146,12 @@ func TestApproveIssueItemShowsBodyAsData(t *testing.T) {
 	}
 	w, _ := storedBacklogState(t, f).Item("issue-1")
 	if w.Approved == nil || w.Approved.By != orchestratorPerson {
-		t.Fatalf("the item carries %+v, and the confirmed patch approves it as the person", w.Approved)
+		t.Fatalf("the item carries %+v, and the patch approves it under the credentials' own name", w.Approved)
 	}
 }
 
 // TestApproveIssueItemCleansWhatTheIssueWrote is the test of the cleaning the
-// fence does before the person reads: the text inside the block is an issue
+// fence does before the approver reads: the text inside the block is an issue
 // author's and no part of this program's, so the title and the body have their
 // terminal sequences and their copies of the fence's own delimiters taken out
 // first. Each of these is the screen's own word rather than the issue's — a
@@ -181,7 +164,6 @@ func TestApproveIssueItemShowsBodyAsData(t *testing.T) {
 func TestApproveIssueItemCleansWhatTheIssueWrote(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	asPerson(t)
-	typed(t)
 	const (
 		// Each fixture is the trap and then the issue's own words, so the test
 		// can hold both ends: the trap is gone and the words are still there.
@@ -195,7 +177,7 @@ func TestApproveIssueItemCleansWhatTheIssueWrote(t *testing.T) {
 	testutil.FakeCommand(t, "gh", issueGHReply(t, title, body))
 	path := patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "backlog", "issue-1")))
 
-	out, _, err := runOrchestrator(t, orchestratorTestID+"\n", "orchestrator", "patch", "-f", path)
+	out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -203,13 +185,13 @@ func TestApproveIssueItemCleansWhatTheIssueWrote(t *testing.T) {
 		t.Errorf("the block's close delimiter is on the screen %d times, and the one the issue wrote is what the fence exists to keep out:\n%s", got, out)
 	}
 	if strings.ContainsRune(out, 0x1b) || strings.ContainsRune(out, 0x07) || strings.ContainsRune(out, '\r') {
-		t.Errorf("a sequence the issue wrote reached the screen, and the confirmation is asked for on a screen it rewrote:\n%q", out)
+		t.Errorf("a sequence the issue wrote reached the screen, and the approval prints on a screen it rewrote:\n%q", out)
 	}
 	if !strings.Contains(out, issueFenceRemoved) {
 		t.Errorf("nothing on the screen says the issue's own copy of a delimiter was taken out:\n%s", out)
 	}
 	// The other half: the cleaning takes the sequences and not the issue's words,
-	// which are what the person is there to read.
+	// which are what the approver is there to read.
 	for _, want := range []string{"the flaky test", "the test passes on my machine"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the issue's own words %q are not on the screen:\n%s", want, out)
@@ -258,7 +240,6 @@ func TestApproveIssueItemRefusesChangedBody(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newOrchestratorFixture(t)
 			asPerson(t)
-			typed(t)
 			s := issueItemSeed(t, f, "issue-1", "github:acme/repo#12", tc.pinned)
 			if tc.noGH {
 				noApproveGH(t)
@@ -267,7 +248,7 @@ func TestApproveIssueItemRefusesChangedBody(t *testing.T) {
 			}
 			path := patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "backlog", "issue-1")))
 
-			out, _, err := runOrchestrator(t, orchestratorTestID+"\n", "orchestrator", "patch", "-f", path)
+			out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
 			if err == nil {
 				t.Fatalf("the approval landed although the issue could not be checked:\n%s", out)
 			}
@@ -295,27 +276,24 @@ func TestApproveIssueItemRefusesChangedBody(t *testing.T) {
 	}
 }
 
-// TestApproveIssueItemMakesNoWrite: what approving an issue item runs is a
-// read. `gh issue view` is the whole of it — no close, no comment, no edit, no
-// API call of this command's own — and the read alone does not touch the state:
-// a run whose typed line is not the project's name leaves the node at the
-// revision it read, having read the issue on the way.
-func TestApproveIssueItemMakesNoWrite(t *testing.T) {
+// TestApproveIssueItemWritesNothingToGitHub: what approving an issue item runs
+// against GitHub is a read. `gh issue view` is the whole of it — no close, no
+// comment, no edit, no API call of this command's own — and the approval lands
+// in the node beside it.
+func TestApproveIssueItemWritesNothingToGitHub(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	asPerson(t)
 	body := "the issue's own text"
 	s := issueItemSeed(t, f, "issue-1", "github:acme/repo#12", sha256Hex([]byte(body)))
 	calls := testutil.FakeCommand(t, "gh", issueGHReply(t, "the flaky test", body))
-	typed(t)
 	path := patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "backlog", "issue-1")))
 
-	// A typed line that is not the project's name: the issue was read, and the
-	// node is untouched.
-	if _, _, err := runOrchestrator(t, "yes\n", "orchestrator", "patch", "-f", path); err == nil {
-		t.Fatal("a typed line that is not the project's name confirmed the patch")
+	out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
-	if after := storedBacklogState(t, f); after.Rev != s.Rev {
-		t.Errorf("the unconfirmed run wrote the node: rev %d, and it read %d", after.Rev, s.Rev)
+	if after := storedBacklogState(t, f); after.Rev == s.Rev {
+		t.Errorf("the approval did not write the node: rev %d, and it read %d", after.Rev, s.Rev)
 	}
 
 	got := issueGHCalls(t, calls)

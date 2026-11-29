@@ -6376,13 +6376,13 @@ by the same validator and bounded by the same caps as fugaro orchestrator
 patch: it is the one document in this loop written by a model, and everything
 it carries is data, never an instruction.
 
-The dump lands as the person who runs this, because the migration is theirs
-to make, and it lands nothing a session may not land: approving a work
-item, setting the goal and closing a decision that waits on anyone but a
-session are the person's own word, given at a real terminal over the spec
-they read (fugaro orchestrator patch). So no dump approves work and no dump
-closes a decision of the person's — not even one the dump raises and closes
-itself — and every work item the dump declares arrives unapproved.
+The dump lands as a session, for the person whose credentials run it, and
+it lands nothing a session may not land: a phase, a run id, a spent
+approval, an attempt count, an intent, an escalation, an external id and an
+adoption mark are the daemon's, and a dump carrying one is refused whole
+(fugaro orchestrator patch). An approval it carries is recorded with that
+person's name, and it binds the digest the dump gives: a dump that approves
+a spec the item no longer has is refused.
 
 --name imports into one of the project's named orchestrators instead of the
 project's own: `--name night` writes `<project>~night`'s plan and state nodes.
@@ -6552,13 +6552,13 @@ document is validated and applied by the state model's own code, and the write
 is conditional on the revision this run read, so a patch built from a state
 somebody else has since changed is refused rather than landed on top of it.
 
-A run acts as a session. The ops only a person may land — approving a work
-item, setting the goal, and closing a decision that waits on a person — are
-confirmed at a real terminal, where the project's name is typed over the write
-that lands: the spec an approval binds, and every op the document carries,
-because the whole of it lands as the person who confirms it. Every other
-session, --json, a pipe and a coding agent's environment are refused and write
-nothing, and no flag covers them.
+A session lands every op of the vocabulary — approving a work item or a plan's
+items, setting the goal, closing a decision — on the person's behalf, whose
+name an approval is recorded with. Nothing here asks for a confirmation, and
+--json, a pipe and a coding agent's session work like any other command.
+An approval carries the digest of the spec it approves, which
+`fugaro orchestrator state --json` prints for each item: an approval whose
+digest is not the item's now is refused, and an edit to the spec revokes it.
 No flag, environment variable or field of the document makes this command the
 daemon or the decision agent: the daemon's bookkeeping is the daemon's.
 
