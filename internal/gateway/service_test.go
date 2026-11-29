@@ -255,19 +255,18 @@ func TestServiceUpstreamReadsTierAndCredential(t *testing.T) {
 }
 
 // TestServiceNeverSentToProviderRoute is D143's other half, on
-// TestOAuthNeverSentToProviderRoute's shape: a route the job holds the key for
-// is a provider's own endpoint, reached with that key, which a cascade run does
-// not have. A cascade's service upstream therefore takes no such route -- not
-// at start-up, and not from a Route built in code past validation either. (Two
-// service upstreams do take routes: a switched api-key run's, which is the one
-// with a key of its own, and the case
-// TestSwitchedAPIKeyServiceUpstreamKeepsItsProviderRoutes pins; and any
-// upstream beside a SERVED route, whose key is the credentials service's and
-// whose calls the service's provider route answers -- KS5,
-// route_service_test.go.)
+// TestOAuthNeverSentToProviderRoute's shape: a route beside the service
+// upstream must be reachable by a key, and a service call presents the
+// credentials service's identity instead of the route's own. The service
+// upstream therefore takes no route with NO key of its own -- not at start-up,
+// and not from a Route built in code past validation either. What it does take
+// is a route that carries a credential source (a run whose provider keys sit on
+// the runner path, R6/D1634, the case
+// TestSwitchedAPIKeyServiceUpstreamKeepsItsProviderRoutes pins) and a SERVED
+// route (a key of the credentials service's, whose calls the service's provider
+// route answers -- KS5, route_service_test.go).
 func TestServiceNeverSentToProviderRoute(t *testing.T) {
 	_, psrv := anthropicfake.New(t, anthropicfake.MessageOK(dsModel, smallUsage))
-	cred := func() (string, error) { return "provider-key-" + t.Name(), nil }
 	svc := func() *Service {
 		return &Service{
 			IDToken:    func(context.Context) (string, error) { return serviceIDToken(t), nil },
@@ -276,13 +275,13 @@ func TestServiceNeverSentToProviderRoute(t *testing.T) {
 		}
 	}
 
-	// 1. A service upstream takes no route the job holds a key for, whatever
-	//    it points at.
+	// 1. A service upstream takes no route with no key of its own, whatever it
+	//    points at.
 	for _, base := range []string{psrv.URL + "/api", psrv.URL, "https://api.anthropic.com"} {
 		gw, err := Start(context.Background(), Options{
 			Upstream: Upstream{Kind: KindService, BaseURL: "https://creds.example", Service: svc()},
 			Routes: []Route{{
-				Name: "openrouter", Models: []string{"deepseek/*"}, BaseURL: base, Auth: "bearer", Credential: cred,
+				Name: "openrouter", Models: []string{"deepseek/*"}, BaseURL: base, Auth: "bearer",
 			}},
 			Prices: dsPrices(), Mode: Observe,
 		})
@@ -299,21 +298,29 @@ func TestServiceNeverSentToProviderRoute(t *testing.T) {
 	// 2. The refusal is in validateRoutes' kind switch, where a later edit
 	//    could quietly drop it -- and no routes at all stays legal, so the
 	//    guard is about the combination and not about the kind.
-	r := Route{Name: "openrouter", Models: []string{"deepseek/*"}, BaseURL: psrv.URL + "/api", Auth: "bearer", Credential: cred}
+	r := Route{Name: "openrouter", Models: []string{"deepseek/*"}, BaseURL: psrv.URL + "/api", Auth: "bearer"}
 	err := validateRoutes(Upstream{Kind: KindService, BaseURL: "https://creds.example"}, []Route{r})
 	if err == nil {
-		t.Error("validateRoutes passed a route to a service upstream")
+		t.Error("validateRoutes passed a keyless route to a service upstream")
 	} else if !strings.Contains(err.Error(), "never reached through the credentials service") {
 		t.Errorf("validateRoutes' refusal does not name the invariant: %v", err)
 	}
 	if err := validateRoutes(Upstream{Kind: KindService, BaseURL: "https://creds.example"}, nil); err != nil {
 		t.Errorf("validateRoutes refused a service upstream with no routes: %v", err)
 	}
+	// And the route it DOES take: one whose key sits on the runner path
+	// (R6/D1634), admitted here so the run's gateway starts at all.
+	k := Route{Name: "openrouter", Models: []string{"deepseek/*"}, BaseURL: psrv.URL + "/api", Auth: "bearer",
+		Credential: func() (string, error) { return "provider-key-" + t.Name(), nil }}
+	if err := validateRoutes(Upstream{Kind: KindService, BaseURL: "https://creds.example"}, []Route{k}); err != nil {
+		t.Errorf("validateRoutes refused a route carrying its own key beside a service upstream: %v", err)
+	}
 
 	// 3. The upstream's own path refuses such a route even if one were
 	//    handed to it: the check is where the job's identity is attached,
 	//    not only at start-up.
-	pr := &Route{Name: "openrouter", BaseURL: psrv.URL + "/api", Auth: "bearer", Credential: cred}
+	pr := &Route{Name: "openrouter", BaseURL: psrv.URL + "/api", Auth: "bearer",
+		Credential: func() (string, error) { return "provider-key-" + t.Name(), nil }}
 	s := &Server{o: Options{Upstream: Upstream{Kind: KindService, BaseURL: "https://creds.example", Service: svc()}}}
 	h, err := s.serviceUpstream(context.Background(), route{provider: pr, upstream: psrv.URL + "/api/v1/messages", path: "/v1/messages"}, http.Header{})
 	if err == nil {

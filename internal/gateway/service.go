@@ -726,20 +726,21 @@ const maxServiceAnswerBytes = 128 << 10
 var serviceCallClient = serviceUpstreamClient(upstreamClient(nil))
 
 // errServiceOnRoute is the refusal a service call gives a route the job holds
-// the key for, from validateRoutes and from serviceUpstream. There is no cycle
-// to break here (such a route's key is the job's own credential, which a
-// cascade run does not have): it is refused by name so a misconfiguration says
-// what it is, and in both places so a Route built in code past validation
-// cannot reach a provider through a service run either. The one service
-// upstream that does hold provider keys is a switched api-key run's, whose
-// routes validateRoutes admits (B2.2, R6/D1634) — and whose routed calls the
-// upstream path still sends to the provider's own address.
+// the key for, from validateRoutes and from serviceUpstream. Such a route's key
+// is the job's own credential, and a service call presents the service's
+// identity instead: it is refused by name so a misconfiguration says what it
+// is, and in both places so a Route built in code past validation cannot reach
+// a provider through a service run either.
 //
 // It is about the UNSERVED route, and that is what its sentence says (KS5): a
 // served route (Served) carries no key of the job's, and its call goes to the
 // service's provider route by design (R1, R12) — validateRoutes admits it
-// beside the service upstream and upstreamRequest builds its call there.
-var errServiceOnRoute = errors.New("a provider route the job holds a key for is never reached through the credentials service: such a route is a provider's own endpoint and is called with the job's own key, which a cascade run does not have (D143)")
+// beside the service upstream and upstreamRequest builds its call there. A
+// route that carries a credential source is a run whose provider keys sit on
+// the runner path (R6/D1634): validateRoutes admits it, and the upstream path
+// still sends its calls to the provider's own address, so the refusal here is
+// only ever met by a call routed to the service on such a route.
+var errServiceOnRoute = errors.New("a provider route the job holds a key for is never reached through the credentials service: such a route is a provider's own endpoint and is called with the job's own key, while a service call presents the credentials service's identity (D143)")
 
 // errServiceUnidentified is every way a service call fails before it is sent
 // for want of an identity: the run's own token, or the job's Google ID token,
