@@ -1732,7 +1732,7 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 		r.warn(fmt.Sprintf("no repository's own root is retired here: the project's policy could not be read (%v); the next update retires them once that read answers", err))
 		return nil
 	}
-	policy := enrolledPolicy(repoPolicyInput(lc, p, found, err))
+	policy := repoPolicyInput(lc, p, found, err)
 	var served []servedRepo
 	for _, v := range canonicalViews(views) {
 		if !v.Read() {

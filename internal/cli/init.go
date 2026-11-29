@@ -5468,22 +5468,6 @@ func billableBuildLeft(embedded bool, door string) initflow.Left {
 	return promptLeft(initflow.Repository, "run the command below: it asks you nothing and builds the images (the first build is billable)", door, "--repo")
 }
 
-// enrolledPolicy is the published node as this update reads it, held to the
-// enrolment (projectpolicy.DefaultProfileEnrolment, which states the rule and
-// is what the publish applies too): the mark a repository is enrolled by —
-// infra.RepoSpec's Shared, M6 — and the retirement that follows it are read
-// against the enrolment this run has, not against the profiles an earlier run
-// wrote. The node itself is republished by the policy stage, which is what a
-// launch after this update reads; this is the read that has to agree with it
-// inside one run.
-func enrolledPolicy(p *projectpolicy.Policy) *projectpolicy.Policy {
-	if p == nil {
-		return nil
-	}
-	p.Profiles = projectpolicy.DefaultProfileEnrolment(p.Profiles)
-	return p
-}
-
 // repoEngine is update --repo's engine for the checkout at dir. The converge's
 // repository stage runs it too (embedded): then the result is the converge's
 // to print, and bin is the terraform its environment check already found.
@@ -5773,7 +5757,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// what this run applies and what --forget has to take away, and --forget
 	// reads no spec at all.
 	p, found, err := repoPolicyRead(ctx, lc)
-	in.Policy = enrolledPolicy(repoPolicyInput(lc, p, found, err))
+	in.Policy = repoPolicyInput(lc, p, found, err)
 	if o.forget {
 		if infra.SharedRepo(in.Policy, cfg.Git.Provider, repo) {
 			// M7, D2312 as amended: a repository a deployed profile admits has

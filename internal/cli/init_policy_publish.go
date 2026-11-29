@@ -812,14 +812,6 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// UO2 (D3421): every repository the project enrols runs on the project's
-	// shared jobs, so the project's default profile of each provider is held to
-	// the enrolment and not to the list it was written with
-	// (projectpolicy.DefaultProfileEnrolment states the rule, and a profile a
-	// node rule requires a list from keeps its own). It is applied here, where
-	// both doors build the node, so that the update and the explicit publish
-	// cannot write two different admissions from one config.
-	pol.Profiles = projectpolicy.DefaultProfileEnrolment(pol.Profiles)
 	// The routing table is the one member the builder above does not assemble:
 	// it is built here, from the installation's own `model_routing:` block and
 	// the pools this publish has just written into craft_pools, and it is

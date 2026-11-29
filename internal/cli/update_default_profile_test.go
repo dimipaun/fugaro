@@ -48,15 +48,6 @@ func installationProjectJobs(t *testing.T, r *convergeRig) map[string]any {
 	return jobs
 }
 
-// advertisedProfile is the profile the published node carries for one the local
-// config holds under the default name: the same shape, with UO2's admission
-// (D3421) applied and nothing else.
-func advertisedProfile(pr config.JobProfile) config.JobProfile {
-	return projectpolicy.DefaultProfileEnrolment(map[string]projectpolicy.Profile{
-		projectpolicy.DefaultProfileName: {JobProfile: pr},
-	})[projectpolicy.DefaultProfileName].JobProfile
-}
-
 // TestUpdateDeploysTheDefaultProfilesJobInTheSameUpdate is S5's red step: no
 // step wrote a default profile, so an installation that publishes no profile
 // kept every repository on its per-repository job. The write is to the local
@@ -77,21 +68,16 @@ func TestUpdateDeploysTheDefaultProfilesJobInTheSameUpdate(t *testing.T) {
 		t.Errorf("the local config carries %+v under %s, want the profile the job above was deployed from",
 			lc.Profiles[projectpolicy.DefaultProfileName], projectpolicy.DefaultProfileName)
 	}
-	// The node's profile is the config's, field for field, with UO2's admission
-	// (D3421) applied: every repository the project enrols runs on the project's
-	// shared jobs, so the node publishes the default profile with no list of its
-	// own and Admits falls back to the project's allow_repos — the enrolment of
-	// record, and one the repository a run is holding was admitted through. The
-	// rest of the shape is still the config's to the letter: a run reads the
-	// profile's cpu, memory, timeout class, secrets and accounts out of the
-	// policy, so a node that names the profile and states something else is a
-	// node whose job the run would not be launched onto — the name alone says
-	// the profile exists, not what it is.
+	// The node's profile is the config's, field for field: a run reads the
+	// profile's own shape out of the policy (cpu, memory, the timeout class and
+	// the admissions), so a node that names the profile and states something
+	// else is a node whose job the run would not be launched onto — the name
+	// alone says the profile exists, not what it is.
 	node, ok := convergeNode(t, r).Profiles[projectpolicy.DefaultProfileName]
 	if !ok {
 		t.Errorf("the policy this update published defines no %s profile, so the job it deployed and the node a run reads disagree:\n%s",
 			projectpolicy.DefaultProfileName, out)
-	} else if written := advertisedProfile(updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]); node.Provider != written.Provider ||
+	} else if written := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; node.Provider != written.Provider ||
 		node.CPU != written.CPU || node.Memory != written.Memory || node.TimeoutClass != written.TimeoutClass ||
 		!slices.Equal(node.AllowRepos, written.AllowRepos) || !slices.Equal(node.Secrets, written.Secrets) ||
 		!slices.Equal(node.ClaudeAccounts, written.ClaudeAccounts) {

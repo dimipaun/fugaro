@@ -74,7 +74,8 @@ func TestProfileForRefusesANamedProfileThatIsNotDefined(t *testing.T) {
 // nothing.
 func TestProfileAllowReposFallsBackToTheProjectList(t *testing.T) {
 	p, err := decodeProfiles(t, `{
-		"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["github/acme/*"]},
+		"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"},
+		"backends":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["github/acme/*"]},
 		"quiet":{"provider":"github","cpu":1,"memory":"1Gi","timeout_class":"1h"}
 	}`)
 	if err != nil {
@@ -82,13 +83,16 @@ func TestProfileAllowReposFallsBackToTheProjectList(t *testing.T) {
 	}
 	p.AllowRepos = []string{"github/acme/app"}
 
-	// A profile with its own list uses it, and only it.
-	own, err := p.ProfileAllowRepos("standard")
+	// A profile with its own list uses it, and only it. The name is not the
+	// default one: UO2 (D3421) makes a default profile's written list a record
+	// of the enrolment, and only an operator-named profile keeps a gate of its
+	// own (the case below).
+	own, err := p.ProfileAllowRepos("backends")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(own) != 1 || own[0] != "github/acme/*" {
-		t.Errorf("ProfileAllowRepos(standard) = %v, want the profile's own list", own)
+		t.Errorf("ProfileAllowRepos(backends) = %v, want the profile's own list", own)
 	}
 	// A profile without one falls back to the project's — and the project's is
 	// exactly one repository, so anything wider is a loosening.
@@ -101,6 +105,19 @@ func TestProfileAllowReposFallsBackToTheProjectList(t *testing.T) {
 	}
 	if AdmitRepo(fallback, "github/other/app") {
 		t.Error("the fallback admits a repository the project's list does not")
+	}
+	// A default profile's written list is not a gate (UO2, D3421): it records
+	// the enrolment of the project it was published with, and the project's
+	// own allow_repos is the list of record, so a repository enrolled after
+	// the node was published is admitted all the same.
+	p.Profiles["standard"] = Profile{Provider: "github", CPU: 2, Memory: "4Gi", TimeoutClass: "6h",
+		AllowRepos: []string{"github/acme/old"}}
+	p.AllowRepos = []string{"github/acme/app"}
+	if ok, err := p.Admits("standard", "github/acme/app"); err != nil || !ok {
+		t.Errorf("Admits(standard, github/acme/app) = %v, %v; want true from the project's list", ok, err)
+	}
+	if list, err := p.ProfileAllowRepos("standard"); err != nil || len(list) != 1 || list[0] != "github/acme/app" {
+		t.Errorf("ProfileAllowRepos(standard) = %v, %v; want the project's allow_repos", list, err)
 	}
 	// An empty project list admits nothing: the fallback is not "everything".
 	p.AllowRepos = nil
