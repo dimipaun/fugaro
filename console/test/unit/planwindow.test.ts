@@ -189,7 +189,7 @@ describe('the window document', () => {
 
   it('reads every edge and every cut point against the nodes the plan draws', () => {
     for (const plan of admitted(RAW).plans) {
-      const drawn = new Set(plan.nodes.map((node) => node.id))
+      const drawn = plan.nodes.map((node) => node.id)
       for (const edge of plan.edges) {
         expect(drawn, `an edge end of ${plan.plan} is not drawn`).toContain(edge.from)
         expect(drawn, `an edge end of ${plan.plan} is not drawn`).toContain(edge.to)
