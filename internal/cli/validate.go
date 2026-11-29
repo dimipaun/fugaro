@@ -493,7 +493,6 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 	// it. The conventional name stays reserved for that provider either way
 	// (config.ReservedProviderSecret, which the write paths enforce).
 	warnings = append(warnings, config.ProviderSecretWarnings(claimed)...)
-	problems = append(problems, config.CheckProviderAuth(cfg.Agent, claimed)...)
 	agent := cfg.Agent
 	agent.Models.Background = config.EffectiveBackground(agent, claimed)
 	mode := policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode
