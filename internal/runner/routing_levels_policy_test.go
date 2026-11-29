@@ -46,6 +46,19 @@ func TestLevelModelAllowDataToRefused(t *testing.T) {
 	})
 }
 
+// TestLevelModelProviderAuthRefused: a level's model a provider serves needs
+// agent.auth: api-key exactly as a pin does. An oauth token is a Claude
+// subscription credential and is never sent to another provider, whichever
+// stage would have sent it.
+func TestLevelModelProviderAuthRefused(t *testing.T) {
+	cfg := strings.Replace(levelPinned(t, "l3", deepseek), "auth: api-key", "auth: oauth", 1)
+	if cfg == levelPinned(t, "l3", deepseek) {
+		t.Fatal("the fixture has no auth line")
+	}
+	g := providerGW(t, cfg, "acme/app")
+	refusedBeforeAnyCall(t, g, "agent.levels.l3.model", deepseek, "never sent to another provider", "agent.auth: api-key")
+}
+
 // TestLevelModelProviderGatewayRefused: observe never refuses a call and a
 // provider's calls are real dollars, so a level's provider model needs
 // budget.mode enforce like any other routed model. The pins here are Claude's
