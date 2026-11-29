@@ -68,16 +68,21 @@ type WorkdirBusyError struct {
 }
 
 // who is the holder as the refusal and the liveness line name it: the command
-// that holds the lock, and its pid when the lock file named one.
+// that holds the lock, or "another fugaro update" when the lock file named
+// none. pid is its process, as the same sentences print it, or empty when the
+// file named none.
 func (e *WorkdirBusyError) who() string {
-	who := "another fugaro update"
 	if e.Holder != "" {
-		who = "another " + e.Holder
+		return "another " + e.Holder
 	}
+	return "another fugaro update"
+}
+
+func (e *WorkdirBusyError) pid() string {
 	if e.PID > 0 {
-		return fmt.Sprintf("%s (pid %d)", who, e.PID)
+		return fmt.Sprintf(" (pid %d)", e.PID)
 	}
-	return who
+	return ""
 }
 
 // Error is the refusal's one line. It names the command that is running and
@@ -88,9 +93,9 @@ func (e *WorkdirBusyError) who() string {
 // "it is not finishing".
 func (e *WorkdirBusyError) Error() string {
 	if e.Waited > 0 {
-		return fmt.Sprintf("waited %s for %s on project %s to finish; rerun when it does", e.Waited.Round(time.Second), e.who(), e.Project)
+		return fmt.Sprintf("waited %s for %s on project %s%s to finish; rerun when it does", e.Waited.Round(time.Second), e.who(), e.Project, e.pid())
 	}
-	return fmt.Sprintf("%s is running on this machine for project %s, wait for it to finish, then rerun", e.who(), e.Project)
+	return fmt.Sprintf("%s is running on this machine for project %s%s, wait for it to finish, then rerun", e.who(), e.Project, e.pid())
 }
 
 // errWorkdirLockHeld is what a platform's non-blocking lock reports when the
@@ -337,7 +342,7 @@ func waitForRoot(ctx context.Context, busy *WorkdirBusyError, start time.Time, w
 // waitForRootLine is the liveness line: who holds the lock, for which
 // project, and how long this run has been waiting (D3436).
 func waitForRootLine(busy *WorkdirBusyError, waited time.Duration) string {
-	return fmt.Sprintf("still waiting for %s on project %s (%s)", busy.who(), busy.Project, waited.Round(time.Second))
+	return fmt.Sprintf("still waiting for %s%s on project %s (%s)", busy.who(), busy.pid(), busy.Project, waited.Round(time.Second))
 }
 
 // readWorkdirLockHolder is what the holder's lock file says: its name and its
