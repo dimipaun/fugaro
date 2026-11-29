@@ -330,7 +330,25 @@ func chainWorldUp(t *testing.T, f *projectFixture, roots map[string]string) *cha
 // loader, the same stores, and the one client every outbound call goes through.
 func (w *chainWorld) answers() {
 	t := w.t
-	cfg := credsvc.Config{
+	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
+		Project:          "aurora",
+		FirebaseProject:  "proj-1234",
+		Audience:         w.svc.address(),
+		JobAccounts:      []string{chainAppAccount, chainOtherAccount},
+		Keys:             w.google.runs,
+		JobKeys:          w.google.jobs,
+		Outcomes:         credsvc.RTDBOutcomes{DB: w.db},
+		LauncherAccounts: []string{chainLauncher},
+		Now:              func() time.Time { return w.now },
+	})
+	if err != nil {
+		t.Fatalf("the fixture's credentials service's front door could not be built: %v", err)
+	}
+	// The stores are written into the configuration the service is built from
+	// rather than into a value this file keeps (internal/creds's boundary scan):
+	// this test opens the run's own facts, never a slip.
+	srv, err := credsvc.NewServer(credsvc.Config{
+		Auth:            auth,
 		AuditLog:        slog.NewTextHandler(io.Discard, nil),
 		Bundles:         &credsvc.BundleLoader{Source: e2eBundle{chainBundleDoc(t)}},
 		Policy:          credsvc.RTDBPolicy{DB: w.db},
@@ -351,23 +369,7 @@ func (w *chainWorld) answers() {
 			chainSlug(t, chainProviderA, chainAppRepo):   chainCanonical(t, chainProviderA, chainAppRepo),
 			chainSlug(t, chainProviderB, chainOtherRepo): chainCanonical(t, chainProviderB, chainOtherRepo),
 		},
-	}
-	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
-		Project:          "aurora",
-		FirebaseProject:  "proj-1234",
-		Audience:         w.svc.address(),
-		JobAccounts:      []string{chainAppAccount, chainOtherAccount},
-		Keys:             w.google.runs,
-		JobKeys:          w.google.jobs,
-		Outcomes:         credsvc.RTDBOutcomes{DB: w.db},
-		LauncherAccounts: []string{chainLauncher},
-		Now:              func() time.Time { return w.now },
 	})
-	if err != nil {
-		t.Fatalf("the fixture's credentials service's front door could not be built: %v", err)
-	}
-	cfg.Auth = auth
-	srv, err := credsvc.NewServer(cfg)
 	if err != nil {
 		t.Fatalf("the fixture's credentials service could not be built: %v", err)
 	}
