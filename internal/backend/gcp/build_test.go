@@ -684,12 +684,19 @@ func TestWaitReadsStepOutputDigest(t *testing.T) {
 	}
 }
 
-// TestTemplateSalt: the salt covers the embedded cloudbuild.yaml and the
-// fugaro version.
+// TestTemplateSalt: the salt is the digest of the embedded cloudbuild.yaml and
+// nothing else, so a Fugaro release that changes no build step leaves every
+// catalog record matching and fires no rebuild (D3468). The v2: prefix tells it
+// from the one a release before wrote, which covers the version too — that one
+// still moves with it, which is what lets the check recompute it.
 func TestTemplateSalt(t *testing.T) {
-	a, b := TemplateSalt("1.2.3"), TemplateSalt("1.2.4")
-	if len(a) != 64 || a == b || a != TemplateSalt("1.2.3") {
-		t.Fatalf("TemplateSalt = %q, %q", a, b)
+	a := TemplateSalt("1.2.3")
+	if a != TemplateSalt("1.2.4") || !strings.HasPrefix(a, TemplateSaltV2Prefix) || !templateSaltRE.MatchString(a) {
+		t.Fatalf("TemplateSalt = %q, %q", a, TemplateSalt("1.2.4"))
+	}
+	v1 := TemplateSaltV1("1.2.3")
+	if v1 == TemplateSaltV1("1.2.4") || len(v1) != 64 || !templateSaltRE.MatchString(v1) || strings.HasPrefix(v1, TemplateSaltV2Prefix) {
+		t.Fatalf("TemplateSaltV1 = %q, %q", v1, TemplateSaltV1("1.2.4"))
 	}
 }
 

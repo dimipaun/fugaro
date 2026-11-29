@@ -288,12 +288,11 @@ type CatalogBuildSpec struct {
 	ContextCommit string
 	ContextSHA256 string
 	// TemplateSalt is TemplateSalt of the binary submitting the build: the
-	// digest of the embedded cloudbuild.yaml and the fugaro version, which is
-	// how this build builds rather than what the entry holds. The record
-	// carries it, so the nightly check sees an engine-side change to the
-	// build and rebuilds the entry, the way a workflow check does (F33,
-	// D1402). "" is a submitter that states none, and the record writes it as
-	// it was given it.
+	// digest of the embedded cloudbuild.yaml, which is how this build builds
+	// rather than what the entry holds. The record carries it, so the nightly
+	// check sees an engine-side change to the build and rebuilds the entry,
+	// the way a workflow check does (F33, D1402). "" is a submitter that
+	// states none, and the record writes it as it was given it.
 	TemplateSalt string
 	// Epoch is the base-image epoch the submitting binary builds under
 	// (imagecheck.BaseEpoch), which the record carries: an entry whose record
@@ -1171,8 +1170,8 @@ func (s CatalogBuildSpec) check(project string) error {
 	// written into that same unescaped printf: a submitter states a salt this
 	// package computed or states none, and anything else is refused rather
 	// than written.
-	if s.TemplateSalt != "" && !sha256HexRE.MatchString(s.TemplateSalt) {
-		return fmt.Errorf("the template salt %q is not 64 hex digits", s.TemplateSalt)
+	if s.TemplateSalt != "" && !templateSaltRE.MatchString(s.TemplateSalt) {
+		return fmt.Errorf("the template salt %q is not a hex digest", s.TemplateSalt)
 	}
 	if err := s.checkSmokeSpec(); err != nil {
 		return err
@@ -1266,8 +1265,8 @@ func (s CatalogBuildSpec) checkPrebuilt(project string) error {
 	}
 	// The smoke-only run writes the same record through the same unescaped
 	// printf, so its salt is constrained here as a build's is.
-	if s.TemplateSalt != "" && !sha256HexRE.MatchString(s.TemplateSalt) {
-		return fmt.Errorf("the template salt %q is not 64 hex digits", s.TemplateSalt)
+	if s.TemplateSalt != "" && !templateSaltRE.MatchString(s.TemplateSalt) {
+		return fmt.Errorf("the template salt %q is not a hex digest", s.TemplateSalt)
 	}
 	if s.Base != "" || s.Image != "" || s.Context != "" || s.Definition != (CatalogDefinition{}) {
 		return fmt.Errorf("the entry's run smokes the prebuilt image %s and builds nothing, yet the request names a build's inputs: base %q, image %q, context %q, definition %+v", s.Prebuilt, s.Base, s.Image, s.Context, s.Definition)

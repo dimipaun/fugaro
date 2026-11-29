@@ -204,21 +204,35 @@ type catalogCheckTarget struct {
 	builder    *gcp.Builder
 	registry   *imagecheck.Registry
 	// base is the installation's base image, and baseDigest its digest now
-	// ("" when it could not be read: then every entry's base trigger is
-	// skipped, the way a workflow's is).
+	// ("" when it could not be read, which the entry's build inputs record).
 	base, baseDigest string
 	warn             func(string)
 }
 
-// readBaseDigest reads the base image's digest, leaving it out (with a
-// warning) when it cannot be read: the base trigger is skipped for every entry.
+// readBaseDigest reads the base image's digest, which the entry's build inputs
+// carry; the base trigger reads no digest (the epoch is what fires it, D3446).
 func (t *catalogCheckTarget) readBaseDigest(ctx context.Context) {
 	d, err := t.registry.Digest(ctx, t.base)
 	if err != nil {
-		t.warn(fmt.Sprintf("could not read the base image's digest (%s); every entry's base trigger is skipped", oneLine(err.Error())))
+		t.warn(fmt.Sprintf("could not read the base image's digest (%s)", oneLine(err.Error())))
 		return
 	}
 	t.baseDigest = d
+}
+
+// catalogRecordRelease is the release the record's own base image names, "" for
+// a base that names none of ours: the binary that wrote a record's unprefixed
+// template salt covered its own release with it, so this is what the check
+// recomputes that salt from (D3468).
+func catalogRecordRelease(rec *imagecheck.CatalogRecordState) string {
+	if rec == nil {
+		return ""
+	}
+	m := baseRefReleaseRE.FindStringSubmatch(rec.BaseRef)
+	if m == nil {
+		return ""
+	}
+	return m[2]
 }
 
 // catalogEvaluation is one entry's decision and what it was made from.
@@ -445,12 +459,18 @@ func (t *catalogCheckTarget) evaluate(ctx context.Context, e config.Entry, r cat
 	ev.inputs = imagecheck.CatalogInputs{
 		Entry: e.Name, Record: ev.rec, LastCheck: ev.prev, LastBuildStatus: ev.lastStatus,
 		DefinitionSHA256: ev.definitionSHA256, ContextSHA256: ev.contextSHA256,
-		// The template this job's own binary would build with: a release that
-		// changes the build reaches the entries the release behind built, which
-		// is the blind spot the workflow check closes with the same salt (F33,
-		// D1402).
+		// The template this job's own binary would build with: a change to how
+		// the engine builds reaches the entries built by the release behind,
+		// which is the blind spot the check closes with the same salt (F33,
+		// D1402). The release is not in the salt any more (D3468), and the one
+		// read off the record's own base is what its unprefixed salt is
+		// recomputed from.
 		TemplateSalt: gcp.TemplateSalt(Version),
-		BaseRef:      t.base, BaseDigest: t.baseDigest,
+		// The release the record's own base names: its unprefixed salt covers
+		// it, so it is what the check recomputes that salt from (D3468).
+		RecordRelease: catalogRecordRelease(ev.rec),
+		Epoch:         imagecheck.BaseEpoch,
+		BaseRef:       t.base, BaseDigest: t.baseDigest,
 		// The lockfiles trigger is the one trigger this job cannot evaluate: it
 		// is decided from the baked repository's tree, and this job has no
 		// checkout of it and no git credential to read one with. An entry whose
