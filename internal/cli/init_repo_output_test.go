@@ -331,7 +331,7 @@ func TestUpdateRepoRepointedGrantsAreTheUpdatesOwnDecision(t *testing.T) {
 			t.Errorf("the run carries the refusal %q it must not reach:\n%s", never, text)
 		}
 	}
-	if !strings.Contains(text, retireNextCommand) {
-		t.Errorf("the terminal no longer carries the retirement summary's own next command:\n%s", text)
+	if !strings.Contains(text, "This change retires") {
+		t.Errorf("the terminal no longer carries the retirement summary line:\n%s", text)
 	}
 }
