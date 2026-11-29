@@ -1182,6 +1182,8 @@ The keys plan's KS13 waits on that plan's I1; A1 re-points it at this plan's I1.
 
 ### X6: release 2: no caller derives a job per account
 
+- Handed over (2026-11-29, docs/job-model D3604): the shared-job and per-repository-job halves of this task are job-model's; the Batch half stays here.
+
 - Module: `migration`.
 - Acceptance: No command or doctor report derives a job, an account or a secret per named account: the callers of `WorkflowVariant` in the CLI are removed with their tests and goldens; `fugaro doctor` reports a per-account job that is still deployed as one `fugaro update` will retire.
 - Files: `internal/cli/run.go`, `internal/cli/cloud.go`, `internal/cli/doctor.go`, `internal/cli/doctor_brokering.go`, `internal/cli/launch_budget.go`, `internal/cli/project_job.go`, `internal/cli/image_refresh_steps.go`, `internal/cli/init.go`.
@@ -1194,6 +1196,8 @@ The keys plan's KS13 waits on that plan's I1; A1 re-points it at this plan's I1.
 - Reviewer tier: opus, with a mandatory independent review (`fugaro review --pr N`).
 
 ### X7: release 2: the infra plans no job per account
+
+- Handed over (2026-11-29, docs/job-model D3604): the shared-job and per-repository-job halves of this task are job-model's; the Batch half stays here.
 
 - Module: `migration`.
 - Acceptance: What plans a job, a service account or a secret per named account is removed from the infra spec; `fugaro update` retires the orphaned per-account jobs and says so in its named in-flight line (a retirement deletes an orphaned job with the executions on it), asking nothing; an installation at release 1 converges.
@@ -1220,6 +1224,8 @@ The keys plan's KS13 waits on that plan's I1; A1 re-points it at this plan's I1.
 - Reviewer tier: opus, with a mandatory independent review (`fugaro review --pr N`).
 
 ### X9: release 2: `WorkflowVariant` goes
+
+- Handed over (2026-11-29, docs/job-model D3604): the shared-job and per-repository-job halves of this task are job-model's; the Batch half stays here.
 
 - Module: `migration`.
 - Acceptance: `WorkflowVariant` and the names it derives are removed from both backends, the account config, the sweeper and the project job; `fugaro update` retires the orphaned per-account jobs and says so in its named in-flight line (a retirement deletes an orphaned job with the executions on it), asking nothing; an installation at release 1 converges.
