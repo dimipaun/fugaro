@@ -3053,7 +3053,7 @@ func (rs RepoSpec) DropsBitbucketToken() bool {
 //
 // It is buildServes(config.BuildSecretClassBuild) for a caller that has to
 // decide from the finished spec rather than while building it — the guard's own
-// allowance for the flip's accessor deletes (BuildAccessorAllowDelete) — and it
+// allowance for the flip's accessor deletes (OwnRemovalsAllowDelete) — and it
 // is stated from the tfvars' side of the same switch: the block is absent for
 // every repository the address does not reach (repoCredentialsService) and its
 // presence is the address — the fact beside it, credentials_service_serves,
