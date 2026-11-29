@@ -52,6 +52,16 @@ U3 answered YES; #3649 is closed) — nothing of the plan is left").
 - **The six files the task names** — `internal/credsvc/labelroute.go`, `audit.go`, `server.go`,
   `callerclass_test.go`, `audit_answer_test.go`, `slip_test.go` — are the ones `fb6c72a1`
   touched, and T9 is the plan's only writer of `server.go`, `audit.go` and the census pins.
+- **The step that fails is over its own bound, not wrong.** This change reaches 14 packages
+  (`go run ./scripts/ci-affected --base origin/main`), `./internal/cli` among them, so the
+  step still starts both halves of it. `fugaro verify test` reports one failure,
+  `internal/cli.TestWriterConformanceTheOwnerWritesTheKey`, and that is the test in flight
+  when the half hits its own `-timeout 20m` at 1200 s — a goroutine dump, not an assertion.
+  Run alone on an idle container with the bound raised (`go test ./internal/cli/ -run
+  '^Test[^U]' -count=1 -timeout 35m`) the same half is **green in 1210.6 s**: 10.6 s past the
+  bound, and no test of it fails. The bound is the whole of the failure, it is the
+  repository's own, and it is the owner's to move — `docs/test-time/measurement.md` is where
+  that decision lives.
 
 ## Which statements this makes stale
 
@@ -80,11 +90,12 @@ rather than rewritten.
 - **No Go file, no test and no golden.** The change is this note and two status lines, so the
   security review the task's tier calls for has nothing to review in it; the code it records
   is T9's and T3's, reviewed when they landed.
-- **No `fugaro verify test` on this tree.** It cannot go green in this container: the
-  `internal/cli` half of the step (`go test -run '^Test[^U]'`, this repository's own
-  `-timeout 20m`) is cut off mid-package at 1200 s, and on a cold build cache the cgroup's OOM
-  killer takes its compile. `docs/test-time/measurement.md` records the same shape for a run of
-  2026-11-20, where the half blew a 15-minute cap with one test file still to go. The step's
-  size is the owner's decision and no change here touches it.
+- **No `fugaro verify test` on this tree that goes green.** It fails in this container, and not
+  on anything T9's acceptance names: `internal/cli`'s `^Test[^U]` half is cut off by this
+  repository's own `-timeout 20m` at 1200 s, and on a cold build cache the cgroup's OOM killer
+  takes its compile first. The half is green the moment the bound is raised — see the two
+  bullets above. `fugaro verify test --rerun-failed` is not available either (this repository
+  configures no `commands.rerun_failed`), and a rerun would not change a deterministic cap.
+  The step's size is the owner's decision and no change here touches it.
 - **No live cloud action, no network, no credentials.** Every command cited above is a hermetic
   package test, and Check 640 — the live proof — was run by the owner, not here.
