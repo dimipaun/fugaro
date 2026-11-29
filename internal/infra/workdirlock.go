@@ -1,21 +1,30 @@
 package infra
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
-// WorkdirLockFile is the lock file one converge holds while it works in a
-// project's terraform workdirs: a file in the directory they all live under
-// (<state>/fugaro/terraform/<project> — the parent of InstallationWorkdir,
-// and of FirebaseWorkdir, ManagedWorkdir and RepoWorkdir with them).
+// WorkdirLockFile is the name of the lock file a converge holds while it works
+// in a project's terraform workdirs. It is used twice, at two scopes:
 //
-// It is one file for one project and not one per workdir because a single
+//   - once for the whole project, in the directory they all live under
+//     (<state>/fugaro/terraform/<project> — the parent of InstallationWorkdir,
+//     and of FirebaseWorkdir, ManagedWorkdir and RepoWorkdir with them), which
+//     is what LockWorkdirs takes and what a binary a release behind takes too;
+//   - and once inside each named root's own directory (RootLockPath, over
+//     RootLockDir), which is what LockRoots takes so two runs can hold two
+//     different roots at once.
+//
+// The project-wide file is one file and not one per workdir because a single
 // run uses several of them and rewrites them all: the installation's, the
 // outputs workdir read from it, and the checkout's repository workdir. What
 // two runs of fugaro update destroy is each other's TREE — PrepareWorkdir
@@ -23,13 +32,25 @@ import (
 // taken before the first of them is prepared and held to the end of the run.
 const WorkdirLockFile = "workdir.lock"
 
-// WorkdirLockPath is the lock file of project's terraform workdirs.
+// WorkdirLockPath is the project-wide lock file of project's terraform
+// workdirs: the one LockWorkdirs takes exclusively, and the one LockRoots
+// takes in shared mode so a binary a release behind is still fenced.
 func WorkdirLockPath(getenv func(string) string, project string) (string, error) {
 	dir, err := InstallationWorkdir(getenv, project)
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(filepath.Dir(dir), WorkdirLockFile), nil
+}
+
+// RootLockPath is the lock file of one named root of project: beside the tree
+// that root's run rebuilds, which is what makes two roots lock apart.
+func RootLockPath(getenv func(string) string, project, root string) (string, error) {
+	dir, err := RootLockDir(getenv, project, root)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, WorkdirLockFile), nil
 }
 
 // WorkdirBusyError is another run's lock: what the holder's own lock file
@@ -40,22 +61,36 @@ type WorkdirBusyError struct {
 	Project string
 	Holder  string
 	PID     int
+	// Waited is how long LockRoots waited for the holder before giving up.
+	// Zero is the refusal at once — LockWorkdirs, and every caller that is
+	// not a queue to join — and it is what tells the two sentences apart.
+	Waited time.Duration
+}
+
+// who is the holder as the refusal and the liveness line name it: the command
+// that holds the lock, and its pid when the lock file named one.
+func (e *WorkdirBusyError) who() string {
+	who := "another fugaro update"
+	if e.Holder != "" {
+		who = "another " + e.Holder
+	}
+	if e.PID > 0 {
+		return fmt.Sprintf("%s (pid %d)", who, e.PID)
+	}
+	return who
 }
 
 // Error is the refusal's one line. It names the command that is running and
 // the project, because on a machine where somebody starts a second update
 // that is the whole answer: what to wait for, and that waiting — not a
-// deletion of the lock file — is what fixes it.
+// deletion of the lock file — is what fixes it. A run that waited first says
+// how long it waited, which is the difference between "wait for it" and
+// "it is not finishing".
 func (e *WorkdirBusyError) Error() string {
-	who := "another fugaro update"
-	if e.Holder != "" {
-		who = "another " + e.Holder
+	if e.Waited > 0 {
+		return fmt.Sprintf("waited %s for %s on project %s to finish; rerun when it does", e.Waited.Round(time.Second), e.who(), e.Project)
 	}
-	pid := ""
-	if e.PID > 0 {
-		pid = fmt.Sprintf(" (pid %d)", e.PID)
-	}
-	return fmt.Sprintf("%s is running on this machine for project %s%s, wait for it to finish, then rerun", who, e.Project, pid)
+	return fmt.Sprintf("%s is running on this machine for project %s, wait for it to finish, then rerun", e.who(), e.Project)
 }
 
 // errWorkdirLockHeld is what a platform's non-blocking lock reports when the
@@ -63,11 +98,11 @@ func (e *WorkdirBusyError) Error() string {
 // *WorkdirBusyError it is turned into.
 var errWorkdirLockHeld = errors.New("the workdir lock is held by another process")
 
-// WorkdirLock is a held lock over one project's terraform workdirs. It is
-// released by Release, and by the kernel when the process ends however it
-// ends — a crash, a SIGKILL, a closed terminal — because the lock is the
-// kernel's own on the open file, not a record in the file that a later run
-// would have to judge stale.
+// WorkdirLock is a held lock over one lock file — the project's, or one
+// root's. It is released by Release, and by the kernel when the process ends
+// however it ends — a crash, a SIGKILL, a closed terminal — because the lock
+// is the kernel's own on the open file, not a record in the file that a later
+// run would have to judge stale.
 type WorkdirLock struct {
 	f    *os.File
 	path string
@@ -76,6 +111,11 @@ type WorkdirLock struct {
 // LockWorkdirs takes project's workdir lock for holder, or reports the run
 // that holds it as *WorkdirBusyError. It never waits: a second converge is
 // not a queue to join, it is a run that would delete the first one's tree.
+//
+// It is the whole project's lock, taken exclusively, and it is what a binary
+// a release behind takes. LockRoots takes the same file in shared mode and
+// one lock per root beside it (D3465), so the two fence each other and two
+// LockRoots runs can hold different roots at once.
 //
 // holder is written into the lock file, and is what a refused run prints; it
 // is the command line as the user typed it, such as "fugaro update".
@@ -91,7 +131,7 @@ func LockWorkdirs(getenv func(string) string, project, holder string) (*WorkdirL
 	if err != nil {
 		return nil, fmt.Errorf("the workdir lock %s: %w", path, err)
 	}
-	if err := lockWorkdirFile(f); err != nil {
+	if err := lockWorkdirFile(f, false); err != nil {
 		defer f.Close()
 		if errors.Is(err, errWorkdirLockHeld) {
 			held, pid := readWorkdirLockHolder(f)
@@ -100,16 +140,204 @@ func LockWorkdirs(getenv func(string) string, project, holder string) (*WorkdirL
 		return nil, fmt.Errorf("the workdir lock %s: %w", path, err)
 	}
 	// What the refusal reads: the lock itself is the kernel's, and this line
-	// is a courtesy for the person who is about to be told to wait. A write
-	// that fails leaves the lock held and the file saying nothing, which is
-	// why it is not the run's failure — the alternative is a converge that
-	// refuses to run because it could not say who it was.
+	// is a courtesy for the person who is about to be told to wait.
+	writeWorkdirLockHolder(f, holder)
+	return &WorkdirLock{f: f, path: path}, nil
+}
+
+// writeWorkdirLockHolder writes what a later refusal reads out of the file:
+// the holder's name and its pid, one line. A write that fails leaves the lock
+// held and the file saying nothing, which is why it is not the run's failure —
+// the alternative is a converge that refuses to run because it could not say
+// who it was.
+func writeWorkdirLockHolder(f *os.File, holder string) {
 	body := holder + " " + strconv.Itoa(os.Getpid()) + "\n"
 	_, _ = f.Seek(0, io.SeekStart)
 	if _, err := f.WriteString(body); err == nil {
 		_ = f.Truncate(int64(len(body)))
 	}
+}
+
+// RootWaitFunc is called while LockRoots waits for a lock another process
+// holds: once a minute, with the line to show, so a run that is waiting is
+// visibly alive rather than a run that hung (D3436). It may be nil, and it is
+// called with the lock not yet taken.
+type RootWaitFunc func(line string)
+
+// rootWaitInterval is how often a waiting run says so, and rootWaitCap is how
+// long it waits before refusing. Both are variables rather than constants for
+// the same reason internal/report's spinInterval is one: a test can put the
+// wait out of its own way.
+var (
+	rootWaitInterval = time.Minute
+	rootWaitCap      = 30 * time.Minute
+)
+
+// RootsLock is the set of workdir locks LockRoots holds: project's own lock
+// file in shared mode, and one file per named root. It is released by
+// Release, and by the kernel when the process ends however it ends.
+type RootsLock struct {
+	locks []*WorkdirLock
+}
+
+// Release gives every lock back, in the reverse of the order they were taken,
+// and reports the first failure after trying all of them. It is safe to call
+// on a lock that was never taken (nil), so a run can defer it beside the call
+// that takes it.
+func (l *RootsLock) Release() error {
+	if l == nil {
+		return nil
+	}
+	var errs []error
+	for i := len(l.locks) - 1; i >= 0; i-- {
+		if err := l.locks[i].Release(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	l.locks = nil
+	return errors.Join(errs...)
+}
+
+// LockRoots takes the workdir locks of the named roots of project for holder,
+// in sorted order, and holds them until Release. Unlike LockWorkdirs it
+// WAITS: a second update is a queue to join here, not a run to refuse,
+// because two runs that hold different roots do not touch each other's trees
+// (D3465).
+//
+// It waits while another process holds one — the context ending, or
+// rootWaitCap passing, ends the wait — and says so through waiting once a
+// minute (D3436). A wait that ends with the cap is the *WorkdirBusyError of
+// the lock that was held, with Waited set, which names the holder's pid.
+//
+// Two roots lock apart: the lock of each is RootLockPath(root), beside the
+// tree that root's run rebuilds. The project's own lock file is taken first
+// and in SHARED mode, so a binary a release behind — which takes it
+// exclusively (LockWorkdirs) — is refused by this run and this run waits for
+// it, and neither can rebuild the other's workdir.
+//
+// Every lock is taken in the one sorted order, and a run that cannot have a
+// later one keeps the earlier ones while it waits: two runs that want
+// overlapping sets therefore queue behind each other instead of each holding
+// one of the pair the other waits for (F37).
+func LockRoots(ctx context.Context, getenv func(string) string, project string, roots []string, holder string, waiting RootWaitFunc) (*RootsLock, error) {
+	paths, err := rootLockPaths(getenv, project, roots)
+	if err != nil {
+		return nil, err
+	}
+	projectPath, err := WorkdirLockPath(getenv, project)
+	if err != nil {
+		return nil, err
+	}
+	start := time.Now()
+	held := &RootsLock{}
+	projectLock, err := takeRootLock(ctx, projectPath, project, holder, true, start, waiting)
+	if err != nil {
+		return nil, err
+	}
+	held.locks = append(held.locks, projectLock)
+	for _, path := range paths {
+		l, err := takeRootLock(ctx, path, project, holder, false, start, waiting)
+		if err != nil {
+			_ = held.Release()
+			return nil, err
+		}
+		held.locks = append(held.locks, l)
+	}
+	return held, nil
+}
+
+// rootLockPaths is the lock file of each named root, sorted and with
+// duplicates dropped. The sort is the whole of the deadlock rule: every run
+// takes the same order, so no two runs can each hold one of a pair the other
+// waits for.
+func rootLockPaths(getenv func(string) string, project string, roots []string) ([]string, error) {
+	if len(roots) == 0 {
+		return nil, errors.New("no Terraform root to lock")
+	}
+	seen := make(map[string]bool, len(roots))
+	paths := make([]string, 0, len(roots))
+	for _, root := range roots {
+		if seen[root] {
+			continue
+		}
+		seen[root] = true
+		path, err := RootLockPath(getenv, project, root)
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
+// takeRootLock takes one lock file for holder, waiting while another process
+// holds it. start is when the run reached its door, so the cap covers the
+// whole wait rather than each file's.
+func takeRootLock(ctx context.Context, path, project, holder string, shared bool, start time.Time, waiting RootWaitFunc) (*WorkdirLock, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("the workdir lock directory: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("the workdir lock %s: %w", path, err)
+	}
+	if err := waitForRootFile(ctx, f, path, project, shared, start, waiting); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	writeWorkdirLockHolder(f, holder)
 	return &WorkdirLock{f: f, path: path}, nil
+}
+
+// waitForRootFile takes f's lock, waiting for whoever holds it. The lock is
+// the kernel's on the open file, so the wait is a retry of the same
+// non-blocking request: what is held is re-read each time, because the holder
+// the refusal and the liveness line name may be a different process by then.
+func waitForRootFile(ctx context.Context, f *os.File, path, project string, shared bool, start time.Time, waiting RootWaitFunc) error {
+	for {
+		err := lockWorkdirFile(f, shared)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, errWorkdirLockHeld) {
+			return fmt.Errorf("the workdir lock %s: %w", path, err)
+		}
+		held, pid := readWorkdirLockHolder(f)
+		busy := &WorkdirBusyError{Project: project, Holder: held, PID: pid}
+		if err := waitForRoot(ctx, busy, start, waiting); err != nil {
+			return err
+		}
+	}
+}
+
+// waitForRoot waits one interval for a lock another process holds, and then
+// either says the run is still waiting (D3436) or gives up: the context, or
+// the cap. Giving up on the cap is the holder's *WorkdirBusyError with the
+// wait recorded, which is the one line the run ends on.
+func waitForRoot(ctx context.Context, busy *WorkdirBusyError, start time.Time, waiting RootWaitFunc) error {
+	t := time.NewTimer(rootWaitInterval)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+	}
+	waited := time.Since(start)
+	if waited >= rootWaitCap {
+		busy.Waited = waited
+		return busy
+	}
+	if waiting != nil {
+		waiting(waitForRootLine(busy, waited))
+	}
+	return nil
+}
+
+// waitForRootLine is the liveness line: who holds the lock, for which
+// project, and how long this run has been waiting (D3436).
+func waitForRootLine(busy *WorkdirBusyError, waited time.Duration) string {
+	return fmt.Sprintf("still waiting for %s on project %s (%s)", busy.who(), busy.Project, waited.Round(time.Second))
 }
 
 // readWorkdirLockHolder is what the holder's lock file says: its name and its
