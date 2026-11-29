@@ -200,11 +200,11 @@ func (r *initRun) retireAPI(spec infra.RepoSpec, rets []infra.Retirement) []infr
 // did: a screen with nowhere else to send the addresses may not swallow them.
 func (r *initRun) printRetirements(spec infra.RepoSpec, rets []infra.Retirement) error {
 	if r.repLog == nil || r.repLog.Path() == "" {
-		r.retireSummary(r.w, spec, rets, 0)
+		r.retireSummary(r.w, spec, rets)
 		return nil
 	}
 	full := &strings.Builder{}
-	gone, kept := r.retireSummary(full, spec, rets, 0)
+	gone, kept := r.retireSummary(full, spec, rets)
 	fmt.Fprint(r.rep.Stream(), full.String())
 	r.retireLine(spec, rets, gone, kept)
 	return nil
@@ -227,11 +227,11 @@ func (r *initRun) retireLine(spec infra.RepoSpec, rets []infra.Retirement, gone,
 
 // retireSummary writes the ⚠ RETIRE summary of design §3.2 — what goes, why,
 // what is kept, the order of operations, and the one command that runs it — to
-// w, with at most max rows in each of its lists (0 for all of them): the rows
-// it cut are counted, and the line under them names the log they are in. It
-// returns the two counts its first line carries, so the one line the terminal
-// gets (retireLine) cannot disagree with the summary the log holds.
-func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.Retirement, max int) (goneCount, keptCount int) {
+// w, whole: every list in full, since w is the log or a run with no log and
+// neither cuts a list. It returns the two counts its first line carries, so
+// the one line the terminal gets (retireLine) cannot disagree with the summary
+// the log holds.
+func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.Retirement) (goneCount, keptCount int) {
 	api, apply, kept := r.retireGoingAway(spec, rets)
 	// A row the state removal takes out and nothing then deletes -- a job
 	// whose workflow variant is still deployed, so the API delete refuses it
@@ -261,14 +261,14 @@ func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.R
 	for _, ret := range slices.Concat(apply, api) {
 		goneRows = append(goneRows, fmt.Sprintf("  %-72s %s: %s\n", ret.Address, ret.Kind, ret.Cause))
 	}
-	r.retireRows(w, goneRows, max)
+	r.retireRows(w, goneRows)
 	if len(removed) > 0 {
 		fmt.Fprintf(w, "\nRemoved from Terraform's state, and never deleted (%d):\n", len(removed))
 		var rows []string
 		for _, a := range removed {
 			rows = append(rows, "  "+a+"\n")
 		}
-		r.retireRows(w, rows, max)
+		r.retireRows(w, rows)
 	}
 	if len(kept) > 0 {
 		fmt.Fprintln(w, "\nKEPT — Fugaro never deletes a secret or a secret version:")
@@ -283,7 +283,7 @@ func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.R
 				rows = append(rows, "  "+k.Address+"\n")
 			}
 		}
-		r.retireRows(w, rows, max)
+		r.retireRows(w, rows)
 		fmt.Fprintln(w, "  Nothing here deletes a container, so one that still exists keeps its value. A live container carrying this repository's labels is adopted back into the plan instead of being retired at all, so these are the ones the label list did not find: check them with `fugaro secrets ls --repo`.")
 	}
 	// Step 1's count is every address the state removal takes out, the
@@ -310,20 +310,12 @@ func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.R
 	return gone, keptCount
 }
 
-// retireRows writes one of the summary's lists: at most max of its rows (0 for
-// all of them) and, where it cut, the count of what it left out and the log the
-// rest is in. Every row is a whole line, so a list is cut between two addresses
-// and never inside one.
-func (r *initRun) retireRows(w io.Writer, rows []string, max int) {
-	shown := rows
-	if max > 0 && len(rows) > max {
-		shown = rows[:max]
-	}
-	for _, l := range shown {
+// retireRows writes one of the summary's lists, whole: every row is a line,
+// and the lists are the log's, so there is nothing to cut and no reader to
+// send anywhere for the rest.
+func (r *initRun) retireRows(w io.Writer, rows []string) {
+	for _, l := range rows {
 		fmt.Fprint(w, l)
-	}
-	if n := len(rows) - len(shown); n > 0 {
-		fmt.Fprintf(w, "  +%d more, see %s\n", n, r.repLog.Path())
 	}
 }
 
