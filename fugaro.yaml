@@ -104,11 +104,13 @@ workflows:
       # invocations, it ran to its own cap with TestWriterConformanceTheOwnerWritesTheKey --
       # the package's second-to-last test file -- still going, where
       # docs/test-time/measurement.md had measured the same half at 563 s alone on
-      # 2026-11-17. So that half carries -timeout 20m: it is a bound and not a target, and
-      # 20m beside the tree's own wall stays inside the 20 minutes this step targets and the
-      # 25m `timeouts.verify`. Every test of the package still runs here, because the bound
-      # moves and the selection does not; CI splits the same package by name too (cli-update
-      # and cli-0..7).
+      # 2026-11-17. So that half carries -timeout 24m: it is a bound and not a target, and
+      # 24m beside the tree's own wall stays inside the 25m `timeouts.verify` -- the wall
+      # it needs was measured again on 2026-11-29, when the half alone ran 1203 s and was
+      # killed 3 s past a 20m cap with TestWriterConformanceTheOwnerWritesTheKey still
+      # going, in the same shape as 2026-11-20. Every test of the package still runs here,
+      # because the bound moves and the selection does not; CI splits the same package by
+      # name too (cli-update and cli-0..7).
       build: |
         set -e
         go build ./...
@@ -186,7 +188,7 @@ workflows:
         if [ -n "$cli" ]; then
           w --junitfile reports/cli-update.xml go test $json -timeout 15m -run '^TestU' ./internal/cli/ &
           pids="$pids $!"
-          w --junitfile reports/cli-rest.xml go test $json -timeout 20m -run '^Test[^U]' ./internal/cli/ &
+          w --junitfile reports/cli-rest.xml go test $json -timeout 24m -run '^Test[^U]' ./internal/cli/ &
           pids="$pids $!"
         fi
         for pid in $pids; do wait "$pid" || rc=$?; done
