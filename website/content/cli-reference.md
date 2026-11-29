@@ -11848,6 +11848,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--final` | bool | `false` | no | the run's last test verify: measure the whole change against the base branch, not just what changed since the last passing verify |
 | `-h`, `--help` | bool | `false` | no | help for verify |
 | `--rerun-failed` | bool | `false` | no | rerun only the tests that failed in the previous test run, to detect flaky tests |
 

@@ -82,6 +82,7 @@
           "n": { "type": "integer" },
           "kind": { "enum": ["build", "test"] },
           "rerun": { "type": "boolean" },
+          "scope": { "enum": ["since", "run"], "description": "How far back the test verify measured the change it ran (D3501, docs/in-run-targeted-verify): `since` is an in-between verify, which ran what changed since the commit it was handed in FUGARO_VERIFY_BASE; `run` is the verify before the run decides its outcome, which ran today's whole selection against the base branch. Absent on a build or lint record and on a test rerun, neither of which makes a selection of its own, and in every record written before the field existed." },
           "head_sha": { "type": "string" },
           "clean_tree": { "type": "boolean" },
           "exit_code": { "type": "integer" },
