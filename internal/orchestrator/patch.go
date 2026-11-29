@@ -174,8 +174,9 @@ type FactOp struct {
 	Value string `json:"value"`
 }
 
-// GoalOp is the orchestrator's goal, which only a person sets: it is the
-// standing instruction every loop of the daemon is measured against.
+// GoalOp is the orchestrator's goal: it is the standing instruction every loop
+// of the daemon is measured against, and a person's own word is what sets it,
+// whether they type the patch or a session carries it for them.
 type GoalOp struct {
 	Goal string `json:"goal"`
 }
@@ -498,15 +499,12 @@ func appendEscalation(w *WorkItem, next Escalation) error {
 	return nil
 }
 
-// applyApprove is a person's go, and only a person's (G2). The op carries the
-// digest the person was shown and it must be the item's digest now: the
-// approval binds the spec that was read, not whatever the item has become
-// since, and a session — which can read the item and compute a digest — can
-// therefore not forge one through the CLI.
+// applyApprove is the go for an item: a person's, and a session's acting for
+// one (D1225 as amended 2026-11-29). The op carries the digest the approver
+// was shown and it must be the item's digest now: the approval binds the spec
+// that was read, not whatever the item has become since, so editing the spec
+// revokes it and the next approver sees what changed.
 func applyApprove(s *State, op ApproveOp, a Actor) error {
-	if a.Class != Person {
-		return fmt.Errorf("%w: a %s may not approve a work item", ErrActorNotAllowed, a.Class)
-	}
 	if a.Name == "" {
 		return fmt.Errorf("%w: an approval names the person who gave it", ErrInvalid)
 	}
@@ -601,9 +599,11 @@ func applyDecisionAdd(s *State, op DecisionOp, a Actor) error {
 }
 
 // applyDecisionResolve closes a question. The class the decision waits on is
-// the class that may close it — a person may close any of them, since the
-// others' answers are a person's to overrule — so the answer's actor is
-// checked against the decision rather than taken on the patch's word.
+// the class that may close it, and a person may close any of them — since the
+// others' answers are a person's to overrule — as may a session, which acts
+// for the person whose credentials it holds (D1225 as amended 2026-11-29). The
+// answer's actor is checked against the decision rather than taken on the
+// patch's word.
 func applyDecisionResolve(s *State, op ResolveOp, a Actor) error {
 	i := -1
 	for j, d := range s.Decisions {
@@ -619,7 +619,7 @@ func applyDecisionResolve(s *State, op ResolveOp, a Actor) error {
 	if d.Resolved() {
 		return fmt.Errorf("%w: the decision %q was closed at %s", ErrInvalid, safetext.OneLine(d.ID), d.ResolvedAt.Format(time.RFC3339))
 	}
-	if a.Class != Person && a.Class != d.WaitingOn.Class() {
+	if a.Class != Person && a.Class != Session && a.Class != d.WaitingOn.Class() {
 		return fmt.Errorf("%w: the decision %q waits on a %s and a %s answered", ErrActorNotAllowed, safetext.OneLine(d.ID), d.WaitingOn, a.Class)
 	}
 	answer := cleanText(op.Answer, MaxAnswerRunes)
@@ -654,10 +654,9 @@ func applyFactDelete(s *State, op FactOp) error {
 	return nil
 }
 
+// applyGoalSet writes the standing aim. Only a person's own word sets it, and
+// a session's patch carries that word (D1225 as amended 2026-11-29).
 func applyGoalSet(s *State, op GoalOp, a Actor) error {
-	if a.Class != Person {
-		return fmt.Errorf("%w: a %s may not set the goal", ErrActorNotAllowed, a.Class)
-	}
 	goal := cleanText(op.Goal, MaxGoalRunes)
 	if goal == "" {
 		return fmt.Errorf("%w: a goal carries what the loop is for", ErrInvalid)

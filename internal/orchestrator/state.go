@@ -182,9 +182,10 @@ func (p Phase) CanMoveTo(next Phase) bool {
 // and Approval.By read the same vocabulary the patch does.
 type Class string
 
-// The four classes. Only a person may close a decision that waits on a
-// person, approve a work item or set the goal (G2); the other three are the
-// ones that act with nobody watching.
+// The four classes. A session acts for the person whose credentials it holds,
+// so it lands every op a person may — approving a work item, setting the goal,
+// closing a decision that waits on a person (the owner's ruling of 2026-11-29,
+// amending D1225). The daemon and the decision agent act with nobody watching.
 const (
 	Person        Class = "person"
 	Session       Class = "session"
@@ -448,8 +449,9 @@ type Archived struct {
 }
 
 // Decision is a question the loop could not answer itself. It waits on the
-// class that has to answer it, and only that class may close it (a person may
-// close any of them: everyone else's answers are a person's to overrule).
+// class that has to answer it, and only that class may close it; a person may
+// close any of them, and so may a session, which acts for the person whose
+// credentials it holds (D1225 as amended 2026-11-29).
 type Decision struct {
 	ID         string     `json:"id"`
 	Question   string     `json:"question"`

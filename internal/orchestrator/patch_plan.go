@@ -1,23 +1,23 @@
 // Approving a whole imported plan in one op (G2, D2706, D2717, D2738).
 //
-// Every work item needs a person's own go (D1238), and a plan of twenty tasks
-// would otherwise need twenty patches, each with its own read of the node and
-// its own typed confirmation (F10). This op is the one approval a plan gets:
-// it carries the items the import wrote — their ids, and the digests the person
-// read — and approves exactly those.
+// Every work item needs a go (D1238), and a plan of twenty tasks would
+// otherwise need twenty patches, each with its own read of the node and its own
+// approval. This op is the one approval a plan gets: it carries the items the
+// import wrote — their ids, and the digests that were read — and approves
+// exactly those.
 //
 // Carrying the ids is what makes the approval scoped, and the amendment D2706
 // records is the whole reason: an op that named a plan and approved everything
 // tagged with it would approve an item a session tagged with the plan's name
-// after the import, which is not an item the person ever read (D2738). So the
-// list is the scope, the node is the node those items are of, and an item
-// whose digest has moved since the person read it is skipped rather than
-// approved — an approval binds the spec that was read, the rule applyApprove
-// already follows for one item.
+// after the import, which is not an item anyone ever read (D2738). So the list
+// is the scope, the node is the node those items are of, and an item whose
+// digest has moved since it was read is skipped rather than approved — an
+// approval binds the spec that was read, the rule applyApprove already follows
+// for one item.
 //
-// The op is person-only, like the single approval it stands for, and for the
-// same reason: a session can read an item and compute a digest, so nothing but
-// the class of the actor keeps an agent from approving its own work.
+// A session sends it as readily as a person does: a session acts for the person
+// whose credentials it holds (D1225 as amended 2026-11-29). What keeps an
+// approval honest is the digest it carries, not the class of the actor.
 
 package orchestrator
 
@@ -35,10 +35,10 @@ import (
 // patch from being a document nobody read.
 const MaxPlanApproveItems = MaxWorkItems
 
-// PlanApproveOp is a person's go for the items of one node — an imported
-// plan's, or the standing backlog's (D2717). Node names which: a plan's folder
-// under docs/, as the import wrote it on the items, or `backlog` for the node
-// whose items carry no spec at all.
+// PlanApproveOp is the go for the items of one node — an imported plan's, or
+// the standing backlog's (D2717). Node names which: a plan's folder under
+// docs/, as the import wrote it on the items, or `backlog` for the node whose
+// items carry no spec at all.
 type PlanApproveOp struct {
 	Node  string            `json:"node"`
 	Items []PlanApproveItem `json:"items"`
@@ -69,9 +69,6 @@ type PlanApproveItem struct {
 // refuses the patch, so one item that cannot be approved cannot hold up the
 // nineteen that can.
 func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
-	if a.Class != Person {
-		return fmt.Errorf("%w: a %s may not approve a plan's items", ErrActorNotAllowed, a.Class)
-	}
 	if a.Name == "" {
 		return fmt.Errorf("%w: an approval names the person who gave it", ErrInvalid)
 	}
