@@ -245,26 +245,22 @@ func TestClaudeModelsWideningRefusedInAnAgentSession(t *testing.T) {
 	}
 }
 
-// TestModelsUseJudgesTheProjectLayerAsALaunchWould is the layer half of the
-// same rule the repository's own file is held to: a project-layer default
-// pinning a provider model under an auth the layer STATES and that cannot carry
-// one is refused here, rather than at the launch of each repository that
-// inherits it. A layer that states no auth is not judged as vertex (nobody
-// chose it): the repositories state their own, and each launch judges that.
-func TestModelsUseJudgesTheProjectLayerAsALaunchWould(t *testing.T) {
-	modelsWriteHomeWith(t, modelsUseProjectExtra)
-	layer := settingsWriteLayerFile(t, "defaults:\n  agent:\n    auth: oauth\n")
-	before := readFileString(t, layer)
-
-	_, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-pro", "--layer", "project")
-	if err == nil {
-		t.Fatal("a provider model was accepted as a project-layer default under oauth")
-	}
-	if !strings.Contains(err.Error(), "api-key") {
-		t.Errorf("the refusal does not say which auth the model needs: %v", err)
-	}
-	if got := readFileString(t, layer); got != before {
-		t.Errorf("the refused default wrote the layer:\n%s", got)
+// TestModelsUseWritesAProjectLayerProviderDefault (the owner's ruling of
+// 2026-11-28): a project-layer default pinning a provider model is written
+// whatever auth the layer states. The model is served by the provider the
+// project's routing names, and the launch and the run are where the model path
+// is decided — not this write.
+func TestModelsUseWritesAProjectLayerProviderDefault(t *testing.T) {
+	for _, auth := range []string{"oauth", "vertex", ""} {
+		modelsWriteHomeWith(t, modelsUseProjectExtra)
+		layer := settingsWriteLayerFile(t, "defaults:\n  agent:\n    auth: "+auth+"\n")
+		out, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-pro", "--layer", "project")
+		if err != nil {
+			t.Fatalf("auth %q: a provider model was refused as a project-layer default: %v\n%s", auth, err, out)
+		}
+		if got := readFileString(t, layer); !strings.Contains(got, "coder: deepseek/deepseek-v4-pro") {
+			t.Errorf("auth %q: the default was not written:\n%s", auth, got)
+		}
 	}
 }
 
