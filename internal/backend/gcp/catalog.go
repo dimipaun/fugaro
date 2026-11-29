@@ -3,7 +3,9 @@ package gcp
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -464,6 +466,13 @@ func CatalogBuildRequest(project string, s CatalogBuildSpec) (*cloudbuild.Build,
 	if err := catalogEntryBuildStep(build); err != nil {
 		return nil, err
 	}
+	// The image carries the hash of what built it (D3469), written by the
+	// request and not by images/derived/cloudbuild.yaml, so an installation
+	// that starts labelling its images moves neither the template salt nor the
+	// base-image epoch and rebuilds no entry for it.
+	if err := catalogInputsLabelStep(build, catalogInputsHash(s)); err != nil {
+		return nil, err
+	}
 	if err := s.check(project); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadBuildSpec, err)
 	}
@@ -581,6 +590,65 @@ func CatalogBuildRequest(project string, s CatalogBuildSpec) (*cloudbuild.Build,
 	b.Timeout = "3600s"
 	b.QueueTtl = "3600s"
 	return b, nil
+}
+
+// catalogInputsLabel is the OCI label a catalog build writes on its image:
+// the hash of the inputs the image was built from, beside the template's own
+// revision, created and base digest labels. It is for a person reading a
+// registry: the entry's record decides whether an entry is rebuilt, and the
+// label decides nothing (D3469).
+const catalogInputsLabel = "dev.fugaro.inputs"
+
+// catalogLabelAnchor is the template's last label line, which the request
+// writes its own inputs label beside. A template whose line moved is one this
+// code would be guessing at, so the request is refused rather than submitted
+// with a label that is missing or malformed. The line is the template's own
+// text, $$ and all: Cloud Build unescapes it to the $ the shell reads.
+const catalogLabelAnchor = `--label "dev.fugaro.base.digest=$${base#*@}" \`
+
+// errTemplateLabelMoved is what a catalog request answers when the embedded
+// template's labels are not the ones this binary writes beside: a request
+// without the inputs label is one no reader could tell from an older build's.
+var errTemplateLabelMoved = errors.New("the embedded build template's label line is not the one this request writes beside: this binary's catalog build must be read again")
+
+// catalogInputsHash is the hash the label carries: the sha256 of the record's
+// three input fields — the definition's sha256, the context's sha256 and the
+// base-image epoch — NUL-joined so no two triples hash alike, as the template
+// salt joins its two. The three are the fields the record states about what
+// was built (imagecheck.CatalogRecordState), so the label names what the
+// record names. It makes no calls.
+func catalogInputsHash(s CatalogBuildSpec) string {
+	h := sha256.New()
+	h.Write([]byte(s.Definition.SHA256 + "\x00" + s.ContextSHA256 + "\x00" + strconv.Itoa(s.Epoch)))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// catalogInputsLabelStep writes the inputs label into the build step's docker
+// build, beside the template's own labels and with the line's own indentation.
+// The candidate the step pushes carries it, and the promote step tags latest
+// with the digest that candidate pushed, so the image a job runs is the one
+// this label describes.
+func catalogInputsLabelStep(build *cloudbuild.BuildStep, hash string) error {
+	found := false
+	for i, arg := range build.Args {
+		lines := strings.Split(arg, "\n")
+		for j, line := range lines {
+			if strings.TrimSpace(line) != catalogLabelAnchor {
+				continue
+			}
+			if found {
+				return errTemplateLabelMoved
+			}
+			found = true
+			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+			lines = slices.Insert(lines, j+1, indent+`--label "`+catalogInputsLabel+`=`+hash+`" \`)
+			build.Args[i] = strings.Join(lines, "\n")
+		}
+	}
+	if !found {
+		return errTemplateLabelMoved
+	}
+	return nil
 }
 
 // checkServiceURL refuses an address the credential step must not send this
