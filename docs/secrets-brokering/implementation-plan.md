@@ -1005,7 +1005,10 @@ name any repository its identity names (G21 binds it to the profile; D475 is the
 
 ##### B4.10: Check 196 `--after-flip` — OWNER-RUN
 
-- **The owner types,** on the release carrying B4.9: `fugaro update`, `fugaro update --repo`, `fugaro image refresh`, `bash scripts/live-checks/check196.sh --after-flip`, and pastes the block back.
+**Superseded:** the check is now ONE post-flip pass, with no `--after-flip` and no step between two
+runs (2026-11-29). This task is the same reading, taken once, after B4.9.
+
+- **The owner types,** on the release carrying B4.9: `fugaro update`, `fugaro update --repo`, `fugaro image build <entry>` (the catalog entry the repository's map names; `fugaro image refresh` is refused under D1900), `bash scripts/live-checks/check196.sh`, and pastes the block back.
 - **Depends on:** B4.9 on a release.
 
 ##### B4.11: Checks 195 and 196 recorded

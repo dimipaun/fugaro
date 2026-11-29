@@ -1169,3 +1169,37 @@ func TestCapDeferralsNeedACapAndAnOptIn(t *testing.T) {
 		t.Errorf("an unconfigured repository filed %+v, want none", got)
 	}
 }
+
+// TestASinceRecordDoesNotMakeAPullRequestReady is TV2 of
+// docs/in-run-targeted-verify. Readiness asks for a test that verified the
+// whole run on the commit that ships, and a record of scope since measured
+// only the change since the last passing verify: it is no answer to "tests
+// passed on the final commit". A record written before the scopes existed
+// carries none, and keeps the meaning it always had — it is read as the
+// whole-run verify it was.
+func TestASinceRecordDoesNotMakeAPullRequestReady(t *testing.T) {
+	ship := &runstore.ReviewSummary{Round: 1, Verdict: "ship"}
+	cases := []struct {
+		name   string
+		scope  verify.Scope
+		ready  bool
+		reason string
+	}{
+		{"a since record does not make the pull request ready", verify.ScopeSince, false, ReasonNoVerifiedTest},
+		{"the run's own final verify does", verify.ScopeRun, true, ""},
+		{"a record with no scope keeps today's meaning", "", true, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			records := []verify.Record{{
+				Kind: verify.KindTest, Scope: tc.scope, HeadSHA: "abc",
+				CleanTree: true, Passed: true, Tests: 3,
+			}}
+			dec := Decide(records, "abc", ship, FindingsPolicy{}, nil, HandBack{}, false, false)
+			if dec.Ready != tc.ready || dec.Reason != tc.reason {
+				t.Fatalf("Decide = ready %v, reason %q; want ready %v, reason %q",
+					dec.Ready, dec.Reason, tc.ready, tc.reason)
+			}
+		})
+	}
+}

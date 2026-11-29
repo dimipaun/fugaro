@@ -56,7 +56,7 @@ func TestFailedVerifyLogTailInDraft(t *testing.T) {
 		t.Fatalf("record = %+v", rec)
 	}
 	report := onlyPR(t, h.provider).Comments[0]
-	if !strings.Contains(report, "**Log tail** (fugaro verify test #1):") || !strings.Contains(report, "running the suite") {
+	if !strings.Contains(report, "**Log tail** (fugaro verify test #2):") || !strings.Contains(report, "running the suite") {
 		t.Fatalf("report lacks the verify tail:\n%s", report)
 	}
 }
@@ -124,7 +124,9 @@ func utf8Valid(s string) bool { return strings.ToValidUTF8(s, "\uFFFD") == s }
 
 // TestVerifyLogTailRedactedBeforeClipping covers a secret straddling the
 // published line width: the verify log keeps the whole line, and the
-// runner redacts it before clipping, so no prefix of the secret leaks.
+// runner redacts it before clipping, so no prefix of the secret leaks. #2 is
+// the run's own last verify (TV2, docs/in-run-targeted-verify): the log tail is
+// the last test record's, and it ran the same failing command.
 func TestVerifyLogTailRedactedBeforeClipping(t *testing.T) {
 	h := newHarness(t, "", nil)
 	secret := envValue(h.deps.Env, "ANTHROPIC_API_KEY")
@@ -138,7 +140,7 @@ func TestVerifyLogTailRedactedBeforeClipping(t *testing.T) {
 		t.Fatal(err)
 	}
 	report := onlyPR(t, h.provider).Comments[0]
-	if !strings.Contains(report, "**Log tail** (fugaro verify test #1):") {
+	if !strings.Contains(report, "**Log tail** (fugaro verify test #2):") {
 		t.Fatalf("report lacks the verify tail:\n%s", report)
 	}
 	if strings.Contains(report, pad+secret[:1]) {

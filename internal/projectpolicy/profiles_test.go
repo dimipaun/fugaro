@@ -1,6 +1,7 @@
 package projectpolicy
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -968,5 +969,132 @@ func TestBitbucketProfileMountsNoToken(t *testing.T) {
 	}
 	if SharedBitbucketProfile(tokenless.JobProfile) {
 		t.Error("SharedBitbucketProfile is true for a bitbucket profile that mounts no token: the per-repository predicate is the provider AND the mount, so it answers true for the profile this rule refuses and false for the one it admits")
+	}
+}
+
+// TestProfileIsCPUAndMemory: P1 (F8) — a profile is cpu and memory, and the
+// retired keys (timeout_class, secrets, allow_repos, claude_accounts and, at
+// the job switch, provider) are not gates on reading one. Release N+1 removes
+// them from the policy with no version bump precisely because a release N
+// reader — a runner still in flight, an installation that has not updated —
+// must read the node that removal leaves behind; a reader that refuses a
+// profile for a key the profile no longer has stops every run of it. The
+// mutation is validTimeoutClass refusing a profile that names no class, which
+// is what this test's first decode is.
+func TestProfileIsCPUAndMemory(t *testing.T) {
+	p, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"memory":"4Gi"}}`)
+	if err != nil {
+		t.Fatalf("a profile naming no timeout_class was refused: %v", err)
+	}
+	pr, err := p.ProfileFor("")
+	if err != nil {
+		t.Fatalf("ProfileFor(\"\") = %v", err)
+	}
+	// The two fields a profile is are the two a reader reads.
+	if pr.CPU != 2 || pr.Memory != "4Gi" {
+		t.Errorf("the profile reads cpu %d and memory %q, want 2 and 4Gi", pr.CPU, pr.Memory)
+	}
+	// The class a reader gets for the key the profile left out is the default
+	// the writer writes, never the zero value: the job's task timeout is built
+	// from it (internal/cli's launch and internal/infra's ProjectJobs), so ""
+	// would deploy a job with no class at all.
+	if pr.TimeoutClass != config.DefaultProfileTimeoutClass {
+		t.Errorf("a profile naming no class read timeout_class %q, want the default %q", pr.TimeoutClass, config.DefaultProfileTimeoutClass)
+	}
+	if config.DefaultProfileTimeoutClass != "6h" {
+		t.Errorf("DefaultProfileTimeoutClass = %q: six hours is the class the docs, the fixtures and every profile an operator has carry (the value internal/cli's defaultProfileTimeoutClass writes)", config.DefaultProfileTimeoutClass)
+	}
+	// Not a gate either: a profile that names none of the retired keys admits
+	// the repositories the project enrolls, exactly as one that names them.
+	ok, err := p.Admits("", "github/acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Error("a profile naming no retired key admits nothing, want the project's enrollment")
+	}
+	// And the two fields it is a profile of are still the two Cloud Run is
+	// asked about: a shape the API would refuse is refused here.
+	if _, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":3,"memory":"4Gi"}}`); err == nil {
+		t.Error("a profile with cpu 3, which is not a Cloud Run job choice, was accepted")
+	}
+}
+
+// TestOldReaderValidatesNewProfile: F22 — every profile the policy holds,
+// including one created after P1, is written with the retired keys at their
+// current or default values, so a release N−1 reader validates it. The reader
+// this asserts against is written out below rather than asked of this package:
+// validProfiles is the rule P1 relaxes for release N, so calling it would prove
+// nothing about the release before it.
+func TestOldReaderValidatesNewProfile(t *testing.T) {
+	// A profile as this release creates one: the two fields a profile is, and
+	// nothing else. The write is the node's own encoding, which is what
+	// `fugaro project policy publish` and `fugaro update` put in the policy.
+	written, err := json.Marshal(Profile{JobProfile: config.JobProfile{Provider: "github", CPU: 2, Memory: "4Gi"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldReaderAccepts(t, written, "github")
+
+	// And the profile through the write that matters: a node this release read
+	// with the class absent, written again — the path an update takes when it
+	// republishes the policy it just read.
+	p, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"memory":"4Gi"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Profiles map[string]json.RawMessage `json:"profiles"`
+	}
+	if err := json.Unmarshal(node, &doc); err != nil {
+		t.Fatal(err)
+	}
+	oldReaderAccepts(t, doc.Profiles[DefaultProfileName], "github")
+}
+
+// oldReaderAccepts holds one written profile to the keys a release N−1 reader
+// requires, in the release N−1 rules' own terms: providerRequired and
+// validTimeoutClass as they read before P1 relaxed them, and the node's own
+// refusal of a list written with nothing in it (a release N−1 reader refuses
+// `allow_repos: []` as an ambiguous statement, so a written list must have
+// something in it — the other two lists' absence is their default).
+func oldReaderAccepts(t *testing.T, raw []byte, wantProvider string) {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("the written profile %s: %v", raw, err)
+	}
+	for _, key := range []string{"provider", "timeout_class"} {
+		if _, ok := fields[key]; !ok {
+			t.Errorf("the written profile has no %s, and a release N−1 reader refuses a policy whose profile names none: %s", key, raw)
+		}
+	}
+	var named struct {
+		Provider     string `json:"provider"`
+		TimeoutClass string `json:"timeout_class"`
+	}
+	if err := json.Unmarshal(raw, &named); err != nil {
+		t.Fatal(err)
+	}
+	if named.Provider != wantProvider {
+		t.Errorf("the written profile serves %q, want %q: the provider is written at the value the profile names", named.Provider, wantProvider)
+	}
+	d, err := config.ParseDuration(named.TimeoutClass)
+	if err != nil || d <= 0 {
+		t.Errorf("the written timeout_class %q is not a positive duration a release N−1 reader reads: %v", named.TimeoutClass, err)
+	}
+	for _, key := range []string{"secrets", "allow_repos", "claude_accounts"} {
+		v, ok := fields[key]
+		if !ok {
+			continue // absent is the default, and the state release N writes
+		}
+		var list []string
+		if err := json.Unmarshal(v, &list); err != nil || len(list) == 0 {
+			t.Errorf("the written profile's %s is %s, and a release N−1 reader reads an empty list as a written one: %s", key, v, raw)
+		}
 	}
 }

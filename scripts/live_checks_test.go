@@ -24,15 +24,13 @@ import (
 // and a fake upstream for Check 90, fake `gcloud`, `fugaro` and `curl` for
 // Check 91, fake `gcloud` and `fugaro` for Checks 27, 111, 146 and 401, fake `gcloud`,
 // `git`, `curl` and `fugaro` for Check 190, fake `gcloud`, `fugaro` and a fake
-// Realtime Database behind a fake `curl` for Checks 191 and 193 (193's fake
-// `gcloud` holds a Cloud Run job of each of two repositories — each running as
-// its own account, one of them mounting a model credential when the case says
-// the flip has not reached it, and the policy its `run services get-iam-policy`
-// read is answered with, whose roles/run.invoker binding is the other half of
-// the per-repository switch — and answers the check's Cloud Logging reads with the credentials service's
-// own `credsvc: audit` lines for the throwaway runs the fake `fugaro` records,
-// so a case can say what served a run, what the run declared and what it was
-// served instead), fake `gcloud`, `fugaro`
+// Realtime Database behind a fake `curl` for Check 191, and fake `gcloud` and
+// `fugaro` for Check 193 (193's fake `gcloud` answers the check's Cloud Logging
+// reads with the credentials service's own `credsvc: audit` lines for the
+// throwaway runs the fake `fugaro` records, so a case can say what credential
+// served each run — an OAuth account at tier A, the Anthropic key at tier B, or
+// a provider's key at tier C, which is the rule the check exists for), fake
+// `gcloud`, `fugaro`
 // and `curl` for Check 194 (194's fake `gcloud` holds two sandbox repositories'
 // Cloud Run jobs, each mounting the installation's project-wide secret
 // container of a workflow secret, carrying an account of its own and answering
@@ -249,11 +247,14 @@ import (
 // that published, a verdict that is missing, skipped, one-pass or another pair's,
 // and a report that already draws a conclusion).
 // Check 550's fakes are the
-// same two, with the alias the installation holds kept in a file the fake
-// `fugaro` reads and writes, so a case can say what a repoint moved and what the
-// move back put back: its two runs' records are served from the case's own
-// directory, and a case bends the review stage's account in one of them to show
-// the check's claim failing in either direction.
+// same two, with the aliases the installation holds and the local project file
+// the choice keys live in kept in files the fake `fugaro` reads and writes, so a
+// case can say what a declare, a repoint, a key write and every restore did —
+// and the fake refuses to remove an alias a key still names, as the real command
+// does, which pins the restore order the check has to put them back in; its two
+// runs' records are served from the case's own directory, and a case bends the
+// review stage's account in one of them to show the check's claim failing in
+// either direction.
 // Check 301's fakes are a fake `fugaro`, a fake launchd and a fake systemd
 // whose boot id and unit files the test writes, so a reboot, a second
 // instance's refusal and T7's re-render are all readings of files the test
@@ -362,14 +363,15 @@ import (
 // job of the profile beside the per-repository job a run lands on when its
 // repository selects no profile, with a mode each for a mount that is still
 // there, a named account's token, a plain value, a provider key, a Bitbucket
-// job and a job whose env does not name the service), one job's or one
-// execution's own spec, and the Cloud Logging read whose filter carries the run
-// id and whose lines are the service's own `credsvc: audit` lines, so a case
-// says what served a run, under which verified account, with which credential,
-// tier and purpose, and what a run's own execution kept across a re-apply. Its
+// job and a job whose env does not name the service), one job's own spec, and
+// the Cloud Logging read whose filter carries the run id and whose lines are the
+// service's own `credsvc: audit` lines, so a case says what served a run, under
+// which verified account, with which credential, tier and purpose. Its
 // Bitbucket half is the plan's own "(after D2079)": a case that names no
 // Bitbucket repository, or one no shared Bitbucket job serves, reads those rows
-// as INFO and the run still ends 0.
+// as INFO and the run still ends 0. Every row the check cannot measure reads
+// INFO too, which is why a case may bend a read into failing and still expect
+// the run to end 0.
 // Checks 590 and 591 are the Bitbucket token-types owner-run pair. Check 590's
 // fakes are a fake `fugaro` whose `creds set` really answers `--json` (a mode
 // per shape the add path can return: a document whose type is not what was

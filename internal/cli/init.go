@@ -2053,6 +2053,22 @@ func (r *initRun) accountWriter() io.Writer {
 // at first, which is what the person is confirming (D3438) — and the addresses
 // go with the stream, which no state puts on a screen any more.
 func (r *initRun) planBlock(plan *tf.Plan) {
+	if r.gateStandsIn() {
+		// Nobody confirms this plan, so there is no review to ask for: "⚠ Review
+		// these first" is a heading for a person about to answer, and under the
+		// gate the answer is already the marks' (the owner's feedback of
+		// 2026-11-28). The screen gets what the plan holds — one line — and the
+		// log the whole of it, the review lines included (D3438).
+		if plan == nil {
+			fmt.Fprint(r.w, tf.Brief(plan))
+			return
+		}
+		fmt.Fprintf(r.w, "Plan: %s.\n", tf.Counts(plan))
+		if r.rep != nil && r.repLog != nil {
+			fmt.Fprint(r.rep.Log(), tf.Brief(plan)+tf.Summary(plan))
+		}
+		return
+	}
 	if r.rep == nil || r.repLog == nil {
 		fmt.Fprint(r.w, tf.Brief(plan))
 		return
@@ -2816,6 +2832,18 @@ func (r *initRun) warn(msg string) {
 	fmt.Fprintln(r.w, r.qs.Warning(msg))
 }
 
+// detailOnly is warn's other half: a fact the run found and can do nothing about.
+// It is in the result's warnings, which is what --json carries, and in the
+// run's log, and it is deliberately not printed at the terminal: the operator
+// reads that screen for what is left for them to do, and a line asking for
+// work nobody needs is worse than no line at all (docs/no-prompt-policy). What
+// keeps such a fact out of a person's output is this method, so a caller that
+// passes one here has to have nothing for them to do.
+func (r *initRun) detailOnly(msg string) {
+	r.res.Warnings = append(r.res.Warnings, msg)
+	fmt.Fprintln(r.progress(), msg)
+}
+
 // withheld is a write this run did not make: one line, what happened and what
 // is left for the operator, on the screen and in the result's warnings (the
 // field a reader outside this binary consumes), and the reason whole in the
@@ -3031,7 +3059,11 @@ func (r *initRun) ask(what string) (bool, error) {
 //
 // The banner is printed only where something follows it that answers for the
 // step: a question, a flag, or a person whose presence is the answer. An arm
-// that asks nothing at all prints the step's note under willDo instead.
+// that asks nothing at all prints the step's note under willDo instead
+// (refreshManaged.asksNothing) — and it is only the refresh's own document-free
+// steps that reach one: a step carrying a document the gate did not admit keeps
+// its banner, which is what says it is outside what the run announced
+// (TestUpdateManagedRetirementDoesNotCarryALooseningIn).
 func (r *initRun) askBanner(what string) (bool, error) {
 	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
 		return false, &initflow.AgentError{Marker: m}
@@ -3089,8 +3121,19 @@ func (r *initRun) askBanner(what string) (bool, error) {
 // The banner goes to the command's own output, where the typed confirmation's
 // went before it, and to the run's writer only through it: a --json run prints
 // its document on stdout, and the refusal below is the error cobra reports.
-func confirmStageWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Conditions, yes bool, what string) error {
+//
+// managed is whether the gate stands in for this write (initRun.gateStandsIn).
+// Where it does, the write is no question and no warning: the step's own record
+// is one plain line, and neither the banner nor the sentence saying nothing is
+// typed is printed (the owner's feedback of 2026-11-28 — a finished step read as
+// a question).
+func confirmStageWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Conditions, managed, yes bool, what string) error {
 	out := cmd.OutOrStdout()
+	if managed && initflow.PersonAtTheTerminal(c) {
+		fmt.Fprintf(out, "note: %s\n", what)
+		fmt.Fprintf(out, "  %s\n", initflow.OwnerProceeded())
+		return nil
+	}
 	fmt.Fprintf(out, "⚠ CONFIRM (project %s): %s\n", safetext.Field(lc.Name), what)
 	switch {
 	case c.Ask:
@@ -3175,6 +3218,12 @@ const neverConfirmsBuild = "no terminal, --json, a pipe and a coding agent never
 // was asked and the caller leaves the step for the user. What answers for it is
 // confirmNow: the person at the terminal, who types nothing, and the y/N --ask
 // puts back.
+//
+// The banner stays for every step this reaches, whatever the gate's verdict
+// was: a money or permanent step is the owner's own, and the step that reads it
+// is one the run's one confirmation did not cover
+// (TestManagedBillableFirstBuildKeepsTheOwnersTerminal, and askClass's own
+// ruling of 2026-10-20).
 func (r *initRun) askClass(what string, ownAnswer bool) (confirmed, reachable bool, err error) {
 	fmt.Fprintf(r.w, "⚠ CONFIRM (project %s, GCP project %s): %s\n", r.projectName, r.gcpProject, what)
 	switch r.stepConfirmation(ownAnswer) {
@@ -6671,6 +6720,12 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 	if first {
 		for _, n := range im.Notes {
 			r.warn(n)
+		}
+		// A detail is the same run's knowledge with nothing for the operator
+		// to do about it -- a grant the plan neither makes nor withdraws -- so
+		// it goes to the log and to --json and never onto their screen.
+		for _, d := range im.Details {
+			r.detailOnly(d)
 		}
 	}
 	ready, missing, err := infra.Readiness(ctx, c, spec, ex, r.o.planOnly, r.o.doorName())

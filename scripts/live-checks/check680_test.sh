@@ -94,6 +94,9 @@ workflow=sandbox.yaml
 required=1.6.0
 installed=1.7.1
 bad=0.1.0
+# Named rather than left to the check's own default (check680-absent-<pid>), so
+# a case can hold the config the CLI really read in (b) to it.
+absent=check680-absent-0000
 subject=run-20261120120000-4242
 cost=0.31
 sentinel=sentinel-680-must-not-print
@@ -151,8 +154,28 @@ def note(text):
         fh.write(text + "\n")
 
 
+def dump(text):
+    """One read of the config, kept: the check doctors that file and this is
+    what it held when the CLI read it."""
+    counter = os.path.join(D, "logs", "config.reads")
+    try:
+        n = int(open(counter).read().strip() or 0)
+    except (OSError, ValueError):
+        n = 0
+    n += 1
+    with open(counter, "w") as fh:
+        fh.write("%d\n" % n)
+    with open(os.path.join(D, "logs", "config.%d.yaml" % n), "w") as fh:
+        fh.write(text)
+
+
 def config():
-    """The project config the check writes, as the CLI would read it."""
+    """The project config the check writes, as the CLI would read it.
+
+    Every read is dumped under logs/config.<n>.yaml (and counted in
+    logs/config.reads), so a case can assert on the file the CLI really read at
+    that moment — what part (b) left in it — rather than on what the check says
+    it wrote."""
     root = os.path.join(os.environ.get("HOME", ""), ".config", "fugaro", "projects")
     found = {}
     try:
@@ -161,7 +184,9 @@ def config():
         names = []
     if names:
         top = ""
-        for raw in open(os.path.join(root, names[0])):
+        text = open(os.path.join(root, names[0])).read()
+        dump(text)
+        for raw in text.splitlines(True):
             if not raw.strip() or raw.lstrip().startswith("#"):
                 continue
             m = re.match(r"^(\s*)([A-Za-z0-9_.-]+):(?:[ \t]+(.*))?$", raw)
@@ -193,6 +218,26 @@ def image_sentence(cfg):
             % (os.environ["FAKE680_REPO"], ".".join(str(x) for x in REQUIRED),
                os.environ["FAKE680_REPO"], os.environ["FAKE680_WORKFLOW"], base,
                ".".join(str(x) for x in rel) if rel else "unknown"))
+
+
+# The registry host's own project, exactly as the CLI's parse reads it
+# (localcfg's registryHostRE): a host with no project path names none and is no
+# inconsistency.
+REGISTRY = re.compile(r"^[a-z]+-[a-z]+[0-9]+-docker\.pkg\.dev/([a-z][a-z0-9-]{4,28}[a-z0-9])$")
+
+
+def inconsistent(cfg):
+    """The config's own consistency check, which the real CLI makes in its parse:
+    a registry_host naming another GCP project than gcp_project is refused before
+    anything reads the file at all — before the image gate and before the tier's
+    own read in its project. On 2026-11-29 part (b) moved gcp_project alone and
+    met exactly this, so it measured nothing."""
+    host = cfg.get("registry_host", "")
+    m = REGISTRY.match(host)
+    if m and m.group(1) != cfg.get("gcp_project"):
+        return ('local config: registry_host "%s" names GCP project %s, not %s'
+                % (host, m.group(1), cfg.get("gcp_project")))
+    return None
 
 
 CREDS = ("a review runs on the review-only job, which mounts no credential of its own: its read-only "
@@ -273,6 +318,10 @@ def main(argv):
             time.sleep(20)
         run_id = argv[1] if len(argv) > 1 else ""
         cfg = config()
+        bad = inconsistent(cfg)
+        if bad:
+            sys.stderr.write("fugaro: " + bad + "\n")
+            sys.exit(2)
         reason = judge(cfg)
         if reason:
             evidence(run_id, reason)
@@ -293,6 +342,10 @@ def main(argv):
         if flag("run-hangs"):
             time.sleep(20)
         cfg = config()
+        bad = inconsistent(cfg)
+        if bad:
+            sys.stderr.write("fugaro: " + bad + "\n")
+            sys.exit(2)
         reason = judge(cfg)
         if reason and not flag("run-admitted"):
             sys.stderr.write("fugaro: " + reason + "\n")
@@ -533,14 +586,23 @@ bucket, repo, slug = "fugaro-runs-680", "acme/sandbox", "acme-sandbox"
 subject, installed, cost = ("run-20261120120000-4242", "1.7.1", 0.31)
 
 os.makedirs(os.path.join(dir, "home", ".config", "fugaro", "projects"), exist_ok=True)
+# The config names the project in EVERY place a real one does — the registry
+# host, a log view, two service accounts and the budget block's own project and
+# database — because part (b) has to move all of them: a config left naming the
+# real project in one place and the absent one in another is refused by the
+# CLI's own consistency check (registry_host against gcp_project) before the
+# tier's reads are reached, and (b) then measures nothing (2026-11-29).
 config = """gcp_project: {gcp}
 region: {region}
 runs_bucket: {bucket}
-registry_host: {region}-docker.pkg.dev
+registry_host: {region}-docker.pkg.dev/{gcp}
+log_view: projects/{gcp}/locations/global/buckets/fugaro-logs/views/runs
+build:
+    service_account: fugaro-build@{gcp}.iam.gserviceaccount.com
 base_images:
     base: {region}-docker.pkg.dev/{gcp}/fugaro/base:{installed}
 credentials_service:
-    url: https://creds-{gcp}.example.invalid
+    url: https://fugaro-credentials-abc-uc.a.run.app
 budget:
     mode: enforce
     per_run_usd: 0.25
@@ -637,6 +699,7 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
   : >"$dir/logs/fugaro.calls"
   : >"$dir/logs/gcloud.calls"
   : >"$dir/logs/git.calls"
+  rm -f "$dir"/logs/config.*
   status=0
   # `-x` is bash's own flag, so it goes BEFORE the script: the check refuses an
   # argument it does not know, and only a traced interpreter reaches the guard.
@@ -673,6 +736,9 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
 }
 
 config_of() { printf '%s\n' "$1/home/.config/fugaro/projects/$name.yaml"; }
+# The config as the CLI read it on its Nth read of the file, in the order the
+# check makes them: 1 (a)'s decline, 2 (a)'s launch, 3 (b), 4 (c).
+config_read() { cat "$1/logs/config.$2.yaml" 2>/dev/null || true; }
 sidecar_of() { printf '%s\n' "$1/home/.config/fugaro/projects/$name.yaml.check680-backup"; }
 fugaro_calls() { cat "$1/logs/fugaro.calls" 2>/dev/null || true; }
 gcloud_calls() { cat "$1/logs/gcloud.calls" 2>/dev/null || true; }
@@ -752,7 +818,7 @@ test_the_whole_check_passes() {
   local before executions
   before=$(hash_file "$(config_of "$dir")")
   executions=$(executions_now "$dir")
-  run_check "$dir"
+  run_check "$dir" -- --absent-project "$absent"
   expect_status "$status" 0 "everything right"
   local key
   for key in "${PASS_KEYS[@]}"; do
@@ -792,6 +858,36 @@ test_the_whole_check_passes() {
   expect_row b-config "fugaro-sandbox-680" "everything right: the config was pointed at an absent project"
   expect_row b-tier "tier 'evidence'" "everything right: (b) answers from tier 4"
   expect_row b-tier "budget/database read" "everything right: the lever is named"
+  # (b) moved EVERY literal in the file that named the real project — the
+  # registry host, the log view, the build account and the budget block's own
+  # project, not gcp_project alone — because the CLI refuses a config whose
+  # registry_host names another GCP project than gcp_project in its own parse,
+  # before the image gate and before the tier's reads (2026-11-29: (b) met that
+  # refusal and measured nothing). The row names each key that moved, and the
+  # config the CLI actually read in (b) — dumped by the fake, not a claim of the
+  # check's — names the real project nowhere.
+  local b_read b_key
+  b_read=$(config_read "$dir" 3)
+  expect_absent "$b_read" "$gcp" "everything right: the config the CLI read in (b) names the real project nowhere"
+  expect_contains "$b_read" "registry_host: $region-docker.pkg.dev/$absent" \
+    "everything right: (b) moved the registry host this config's own check reads"
+  expect_contains "$b_read" "projects/$absent/locations/global/buckets/fugaro-logs/views/runs" \
+    "everything right: (b) moved the log view"
+  expect_contains "$b_read" "fugaro-build@$absent.iam.gserviceaccount.com" \
+    "everything right: (b) moved the service account"
+  for b_key in gcp_project registry_host log_view build.service_account base_images.base \
+    budget.firebase_project; do
+    expect_row b-config "$b_key" "everything right: the row names the key part (b) moved ($b_key)"
+  done
+  # The budget's database is moved by its whole host and not by the project
+  # literal — a database's own name need not be the project's — so the row names
+  # it as the host it moved rather than as a key.
+  expect_row b-config "the budget's database host moved to $absent-default-rtdb.firebaseio.com" \
+    "everything right: (b) moved the database the tier's budget read is made at"
+  # (a)'s own read is the same file untouched: a check that moved the project in
+  # (a) too would be (a) measured over a config the tier cannot read.
+  expect_contains "$(config_read "$dir" 1)" "gcp_project: $gcp" \
+    "everything right: (a) read the config with the real project in it"
   expect_absent "$(printf '%s\n' "$out" | grep -m1 '^FACT b-tier: ' || true)" "$bad" \
     "(b) reads no roll-back of (a)"
   # (c): the cloud answer, its cost, the record, the marker, the artifacts, the bundle.
@@ -869,7 +965,7 @@ test_no_failed_log_at_all_is_not_measured() {
   NO_SUBJECT=""
   expect_status "$status" 2 "no failed log"
   expect_row subject "no FAILED fugaro command is logged" "no failed log: the row"
-  expect_contains "$out" "FACT c-answer: FAIL — not reached" "no failed log: every later row reads as unreached"
+  expect_contains "$out" "FACT c-answer: INFO — not reached" "no failed log: every later row reads as unreached, and as a row nobody measured rather than as a finding"
   expect_absent "$(fugaro_calls "$dir")" "troubleshoot" "no failed log: no diagnosis was asked for"
   expect_absent "$(fugaro_calls "$dir")" "fugaro run " "no failed log: no launch was made"
   assert_scratch_removed "no failed log"
@@ -1033,8 +1129,8 @@ PY
   expect_row a-launch "BUILD RECORD" "a workflow judged from the build record: the row"
   expect_absent "$(fugaro_calls "$dir")" "fugaro run " \
     "a workflow judged from the build record: no launch was made over a gate this check could not prove"
-  expect_contains "$out" "FACT c-answer: FAIL — not reached" \
-    "a workflow judged from the build record: nothing after (a) was measured"
+  expect_contains "$out" "FACT c-answer: INFO — not reached" \
+    "a workflow judged from the build record: nothing after (a) was measured, and the rows it did not reach are not findings"
 }
 
 test_a_launch_that_is_not_refused_is_a_finding() {
@@ -1073,8 +1169,45 @@ test_the_image_gate_answering_in_b_is_not_measured() {
   run_check "$dir"
   expect_status "$status" 2 "the image gate still answering in (b)"
   expect_row b-tier "SAME sentence" "the image gate still answering in (b): the row"
-  expect_contains "$out" "FACT c-answer: FAIL — not reached" \
-    "the image gate still answering in (b): (c) was not measured over it"
+  expect_contains "$out" "FACT c-answer: INFO — not reached" \
+    "the image gate still answering in (b): (c) was not measured over it, and an unreached row is not a finding"
+}
+
+test_an_installation_the_cli_itself_refuses_is_not_measured() {
+  local dir=$work/inconsistent
+  prepare "$dir"
+  # An installation whose own config is inconsistent — here registry_host names
+  # another project than gcp_project — is refused by the CLI in its parse,
+  # before the image gate and before any tier read, so there is no document to
+  # read and (a) was not measured. This is the refusal part (b) met on
+  # 2026-11-29 by moving gcp_project alone, and the check's own row has to carry
+  # it as it is: nothing behind (a) is measured, and an unreached row is not a
+  # finding about the release.
+  python3 - "$dir" <<'PY'
+import sys
+path = sys.argv[1] + "/home/.config/fugaro/projects/sandbox680.yaml"
+text = open(path).read()
+text = text.replace("registry_host: us-east5-docker.pkg.dev/fugaro-sandbox-680",
+                    "registry_host: us-east5-docker.pkg.dev/fugaro-sandbox-other")
+open(path, "w").write(text)
+PY
+  local before
+  before=$(hash_file "$(config_of "$dir")")
+  run_check "$dir"
+  expect_status "$status" 2 "an installation the CLI refuses"
+  expect_row a-decline "answered no document this check can read" \
+    "an installation the CLI refuses: no document was answered"
+  expect_row a-decline "names GCP project fugaro-sandbox-other" \
+    "an installation the CLI refuses: the row carries the CLI's own sentence"
+  expect_row b-config "not reached" "an installation the CLI refuses: nothing behind (a) was measured"
+  expect_absent "$out" "FAIL — not reached" \
+    "an installation the CLI refuses: an unreached row is printed as INFO, never as a finding"
+  expect_absent "$(fugaro_calls "$dir")" "fugaro run " \
+    "an installation the CLI refuses: no launch was made over a config the CLI will not read"
+  [ "$(hash_file "$(config_of "$dir")")" = "$before" ] ||
+    fail "an installation the CLI refuses: the config did not come back"
+  [ ! -e "$(sidecar_of "$dir")" ] || fail "an installation the CLI refuses: the sidecar was left behind"
+  assert_scratch_removed "an installation the CLI refuses"
 }
 
 test_the_credentials_service_lever_passes() {
@@ -1084,7 +1217,7 @@ test_the_credentials_service_lever_passes() {
 import sys
 path = sys.argv[1] + "/home/.config/fugaro/projects/sandbox680.yaml"
 text = open(path).read()
-text = text.replace("credentials_service:\n    url: https://creds-fugaro-sandbox-680.example.invalid\n", "")
+text = text.replace("credentials_service:\n    url: https://fugaro-credentials-abc-uc.a.run.app\n", "")
 open(path, "w").write(text)
 PY
   run_check "$dir"
@@ -1396,6 +1529,7 @@ t test_the_build_record_judge_is_not_measured
 t test_a_launch_that_is_not_refused_is_a_finding
 t test_a_refused_launch_that_created_an_execution_is_a_finding
 t test_the_image_gate_answering_in_b_is_not_measured
+t test_an_installation_the_cli_itself_refuses_is_not_measured
 t test_the_credentials_service_lever_passes
 t test_a_local_answer_is_not_measured
 t test_a_missing_class_marker_is_a_finding

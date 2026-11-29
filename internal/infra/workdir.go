@@ -47,7 +47,7 @@ const (
 )
 
 // The roots the embedded tree holds.
-var roots = map[string]bool{"installation": true, "repo": true, "firebase": true, "compute": true, "workspace": true}
+var terraformRoots = map[string]bool{"installation": true, "repo": true, "firebase": true, "compute": true, "workspace": true}
 
 var projectIDRE = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
@@ -155,6 +155,35 @@ func ManagedWorkdir(getenv func(string) string, project string) (string, error) 
 	return filepath.Join(filepath.Dir(dir), "managed"), nil
 }
 
+// RootLockDir is the directory one named root's lock file lives in
+// (workdirlock.go, RootLockPath): the root's own workdir, so the lock covers
+// the tree PrepareWorkdir rebuilds and nothing else's.
+//
+// The repository root is the one that is not a workdir: its workdirs are per
+// slug (RepoWorkdir), so its lock is the directory they all live in and one
+// lock covers every repository's tree at once. That is what a run that plans
+// repository roots wants before UO2 retires them (docs/update-overhaul,
+// F17), and it is why this function and not RepoWorkdir answers here.
+func RootLockDir(getenv func(string) string, project, root string) (string, error) {
+	switch root {
+	case "installation":
+		return InstallationWorkdir(getenv, project)
+	case "firebase":
+		return FirebaseWorkdir(getenv, project)
+	case "compute":
+		return ComputeWorkdir(getenv, project)
+	case "workspace":
+		return WorkspaceWorkdir(getenv, project)
+	case "repo":
+		inst, err := InstallationWorkdir(getenv, project)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(filepath.Dir(inst), "repos"), nil
+	}
+	return "", fmt.Errorf("no Terraform root %q", root)
+}
+
 // Workdir is a disposable directory terraform runs a root in: Dir holds the
 // CLI config and terraform's data directory, Root the root's files.
 type Workdir struct {
@@ -218,8 +247,15 @@ func readVarsFile(path string) ([]byte, error) {
 // it afresh, so no file of an earlier run (or an older fugaro) is planned.
 // Terraform's data directory (dir/.terraform) is kept. The root named root
 // is where terraform runs.
+//
+// What it removes is exactly one thing: dir/gcp, the tree it is about to
+// write again. Everything else under dir stays — above all the root's own
+// lock file (workdirlock.go), which the run took at the door and holds
+// while this rebuilds the tree — and no other directory is touched at all,
+// so preparing one root never deletes another root's files, nor its own
+// lock. TestPrepareWorkdirTouchesOnlyItsRoot is that promise.
 func PrepareWorkdir(dir, root string) (*Workdir, error) {
-	if !roots[root] {
+	if !terraformRoots[root] {
 		return nil, fmt.Errorf("no Terraform root %q", root)
 	}
 	if !filepath.IsAbs(dir) {

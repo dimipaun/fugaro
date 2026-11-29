@@ -2044,7 +2044,11 @@ Estimate a batch's worst-case model spend against today's caps
 Estimate what N runs of a recipe may cost at most, and how that compares
 with today's remaining daily caps. It is a ceiling, not a forecast: a run
 is bounded by the smaller of budget.per_run_usd and the recipe's most
-stages times the repository's agent.max_budget_usd.
+stages times the repository's agent.max_budget_usd -- except a stage
+whose own model a provider serves, which carries no per-stage figure
+at all (Claude Code prices a non-Anthropic model about twenty-five times
+too high), so the stage term is no bound on a run of it and only
+budget.per_run_usd bounds the figure.
 
 --mode asks for a rigor mode for the figures, as fugaro run --mode asks
 for one for a run, and takes the same vocabulary. It may raise the mode
@@ -4391,11 +4395,11 @@ workflow's decision: it never submits a build (--dry-run is accepted, and is wha
 it always does). Start a rebuild with fugaro image build.
 
 With --job, as the repository's daily check job runs it (it refuses to submit
-unless CLOUD_RUN_JOB or CLOUD_RUN_EXECUTION is set, as Cloud Run sets them, and
-in a coding agent's session; --dry-run is always allowed), it reads the job's
-spec from FUGARO_CHECK_SPEC, submits a Cloud Build rebuild when a trigger fires
-(not with --dry-run), writes builds/<slug>/<workflow>/check.json, and logs one
-JSON line per workflow. It exits 2 when the check itself failed.
+unless CLOUD_RUN_JOB or CLOUD_RUN_EXECUTION is set, as Cloud Run sets them;
+--dry-run is always allowed), it reads the job's spec from FUGARO_CHECK_SPEC,
+submits a Cloud Build rebuild when a trigger fires (not with --dry-run), writes
+builds/<slug>/<workflow>/check.json, and logs one JSON line per workflow. It exits
+2 when the check itself failed.
 
 With --job --catalog it is the project's catalog check job instead (D1148): one
 run of the project's own job, reading its spec from FUGARO_CATALOG_CHECK_SPEC,

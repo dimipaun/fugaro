@@ -70,10 +70,11 @@ func releaseBehindBuild() catalogBuild {
 	return catalogBuild{base: pinnedRef(config.BaseKind, convergePrev)}
 }
 
-// oldBuild is an entry built under this binary's epoch, past its rebuild age:
-// current and merely old, which is the nightly rebuild's (D3444).
+// oldBuild is an entry built a year ago under this binary's epoch: current in
+// every input the catalog check reads and merely old, which is what the nightly
+// rebuild fires on (D3444) and what `update` leaves to it (D3468).
 func oldBuild() catalogBuild {
-	return catalogBuild{base: pinnedRef(config.BaseKind, convergeRelease), epoch: imagecheck.BaseEpoch, age: config.DefaultMaxAge + time.Hour}
+	return catalogBuild{base: pinnedRef(config.BaseKind, convergeRelease), epoch: imagecheck.BaseEpoch, age: 365 * 24 * time.Hour}
 }
 
 // catalogStaleRig is the converge rig in that state, with each entry's build
@@ -130,21 +131,28 @@ func putCatalogRecord(t *testing.T, slug, entry string, b catalogBuild) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rec, err := json.Marshal(catalogRecordState(entry, b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	records[key] = string(rec)
+}
+
+// catalogRecordState is the build record the fixture states for one entry, as
+// putCatalogRecord stores it: the entry's own name, every other input the
+// catalog check reads as this release's, the epoch and the age the test passes.
+func catalogRecordState(entry string, b catalogBuild) imagecheck.CatalogRecordState {
 	at := time.Now()
 	if b.age > 0 {
 		at = at.Add(-b.age)
 	}
-	rec, err := json.Marshal(imagecheck.CatalogRecordState{
+	return imagecheck.CatalogRecordState{
 		Version: imagecheck.CatalogRecordVersion, Entry: entry,
 		DefinitionSHA256: strings.Repeat("b", 64),
 		Epoch:            b.epoch,
 		BaseRef:          b.base, BaseDigest: "sha256:" + strings.Repeat("c", 64),
 		BuiltAt: at,
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	records[key] = string(rec)
 }
 
 // TestUpdateRebuildsTheStaleCatalogImageOfThisCheckout: an installation whose
@@ -280,46 +288,44 @@ func TestUpdateJSONDoesNotReachTheCatalogRebuild(t *testing.T) {
 	}
 }
 
-// TestUpdateSaysWhyACatalogRebuildDidNotFinish: a rebuild the stage submitted
-// and that was refused is named with its reason in the step left for the person,
-// not only in the log. Without it the run ended on "run fugaro image build go,
-// then fugaro update again", a command that fails the same way and says nothing
-// about what to change.
+// TestUpdateSaysWhyACatalogRebuildDidNotFinish: the rebuild of an entry on an
+// older base image that did not finish fails the images step in one line naming
+// the entry and carrying what the nested build said — the reason is not only in
+// the log. Without it the run ends on a line whose reason the reader has to dig
+// out of the log to know what to change.
 func TestUpdateSaysWhyACatalogRebuildDidNotFinish(t *testing.T) {
-	_, _, _ = catalogStaleRig(t, oldBuild(), thisReleaseBuild())
-	catalogRebuild = func(_ *cobra.Command, entry string, _ imageBuildOptions) error {
-		return errors.New("the catalog entry " + entry + ": line 31 of its Dockerfile asks for a secret")
+	const reason = "the catalog entry server: line 31 of its Dockerfile asks for a secret"
+	_, _, _ = catalogStaleRig(t, releaseBehindBuild(), thisReleaseBuild())
+	catalogRebuild = func(_ *cobra.Command, _ string, _ imageBuildOptions) error {
+		return errors.New(reason)
 	}
 
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update")
 	if err == nil {
-		t.Fatalf("a run whose rebuild was refused reported success:\n%s", out)
+		t.Fatalf("a run whose rebuild did not finish reported success:\n%s", out)
 	}
-	want := "server (acme/app's checkout): its rebuild did not finish (the catalog entry server: line 31 of its Dockerfile asks for a secret)"
-	if all := out + errOut; !strings.Contains(all, "left for you (images, command): ") || !strings.Contains(all, want) {
-		t.Errorf("the step left for the person does not carry the refusal %q:\n%s", want, all)
+	want := "server: the rebuild from this release's base image did not finish (" + reason + "); run fugaro update again"
+	if all := out + errOut; !strings.Contains(all, want) {
+		t.Errorf("the run does not name the entry and its failure in one line:\n%s\nwant %q", all, want)
 	}
 }
 
 // TestUpdateOffersNoCommandThatWouldRefuse: a rebuild that ends on the entry's
-// OWN definition being refused leaves the refusal and no command.
+// OWN definition being refused names the refusal and offers no command.
 //
 // The run has already run the command — `fugaro image build <entry>` IS what
 // the stage submits, and the resolve and the validation of the definition are
 // its first stage — so a definition it watched refuse is one the person's own
 // `fugaro image build server` refuses the same way, on the same bytes at the
 // same pinned ref: offering it is handing the reader a step that fails and
-// says nothing about the line to change. What the step says instead is the
-// refusal's own sentence, which names the line, and the change it asks for.
-//
-// The counterpart is TestUpdateSaysWhyACatalogRebuildDidNotFinish's failure
-// (a rebuild that did not finish and did not refuse): its command IS printed,
-// because that run's failure is this run's (a lease, a quota, a read) and the
-// command may well work where this run's did not.
+// says nothing about the line to change. What the run says instead is the
+// refusal's own sentence, which names the line, and the change it asks for;
+// the step that remains is the one the refusal's reader takes — change the
+// definition, then `fugaro update` again, which is the run this is.
 func TestUpdateOffersNoCommandThatWouldRefuse(t *testing.T) {
 	const refusal = "the catalog entry server: line 31 of its Dockerfile asks for a secret; a catalog entry carries no secret of its own — the clone step supplies the checkout — so remove it (read from acme/app at legacy)"
-	_, _, _ = catalogStaleRig(t, oldBuild(), thisReleaseBuild())
+	_, _, _ = catalogStaleRig(t, releaseBehindBuild(), thisReleaseBuild())
 	catalogRebuild = func(_ *cobra.Command, entry string, _ imageBuildOptions) error {
 		if entry != "server" {
 			t.Fatalf("the run rebuilt %q, want the stale entry of this checkout alone", entry)
@@ -336,21 +342,13 @@ func TestUpdateOffersNoCommandThatWouldRefuse(t *testing.T) {
 		t.Errorf("exit %d, want 1: the entry is still on an older base and the step is the person's:\n%s\n%s", got, out, errOut)
 	}
 	all := out + errOut
-	for _, want := range []string{
-		"left for you (images, command): ",
-		"server (acme/app's checkout): " + refusal,
-		"Change what the refusals name, then fugaro update again",
-		// The line in flight carries the refusal too, and no command either.
-		"server: NOT rebuilt: " + refusal,
-	} {
-		if !strings.Contains(all, want) {
-			t.Errorf("the run does not say %q:\n%s", want, all)
-		}
+	if !strings.Contains(all, refusal) {
+		t.Errorf("the run does not say the refusal %q, so its reader is not told what to change:\n%s", refusal, all)
 	}
 	for _, unwanted := range []string{
 		"image build server",
+		"left for you (images, command)",
 		"Run each command below",
-		"its rebuild did not finish",
 	} {
 		if strings.Contains(all, unwanted) {
 			t.Errorf("the run offers %q for a definition its own rebuild watched refuse:\n%s", unwanted, all)
