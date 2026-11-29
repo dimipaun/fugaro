@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 
@@ -176,7 +178,12 @@ func (e *initEngine) jobModelLines(mappings []jobModelMapping, entries, added in
 // like every step of this family: an entry whose build cannot start here — a
 // catalog build that refuses a submission from this checkout, a session under
 // the managed gate — is one line naming the entry and the command that builds
-// it.
+// it, and the update goes on.
+//
+// Four at a time, the number the images stage rebuilds at (catalogRebuildAtOnce,
+// D3444): a first migration on a project with several repositories starts one
+// build per entry, and a build is waited for, so a serial sweep would put the
+// whole project's images one after another inside the run.
 func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModelEntry) {
 	r, o := e.r, e.r.o
 	var fresh []jobModelEntry
@@ -188,19 +195,39 @@ func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModel
 	if len(fresh) == 0 {
 		return
 	}
-	// The nested command and its own flag set are built here, in the run's own
-	// goroutine, for the reason rebuildCatalog builds its own that way: pflag's
-	// AddFlag writes the *Flag it is handed, and the flags are the run's own.
-	sub := &cobra.Command{Use: r.cmd.Use}
-	sub.Flags().AddFlagSet(r.cmd.Flags())
-	sub.SetIn(r.cmd.InOrStdin())
-	sub.SetOut(r.w)
-	sub.SetErr(r.w)
-	sub.SetContext(ctx)
-	for _, en := range fresh {
-		if err := catalogRebuild(sub, en.Name, imageBuildOptions{cloud: o.cloud, lc: e.lc}); err != nil {
+	// Every nested command and its own flag set is built before the first
+	// goroutine starts: pflag's AddFlag writes the *Flag it is handed, and the
+	// flags handed to it here are the run's own (rebuildCatalog's own reason).
+	// A build's output is not printed — the entry's record and the Cloud Build
+	// console carry it, and a failure is one warning line, not a log.
+	subs := make([]*cobra.Command, len(fresh))
+	outs := make([]bytes.Buffer, len(fresh))
+	for i := range fresh {
+		sub := &cobra.Command{Use: r.cmd.Use}
+		sub.Flags().AddFlagSet(r.cmd.Flags())
+		sub.SetIn(r.cmd.InOrStdin())
+		sub.SetOut(&outs[i])
+		sub.SetErr(&outs[i])
+		sub.SetContext(ctx)
+		subs[i] = sub
+	}
+	errs := make([]error, len(fresh))
+	slots := make(chan struct{}, catalogRebuildAtOnce)
+	var wg sync.WaitGroup
+	for i, en := range fresh {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			errs[i] = catalogRebuild(subs[i], en.Name, imageBuildOptions{cloud: o.cloud, lc: e.lc})
+		}()
+	}
+	wg.Wait()
+	for i, en := range fresh {
+		if errs[i] != nil {
 			r.warn(fmt.Sprintf("the entry %s was added and nothing built it yet (%s): run %s image build %s from a checkout of %s",
-				en.Name, oneLineCLI(err.Error()), selfCommand(), en.Name, pluginwire.Printable(en.Repo)))
+				en.Name, oneLineCLI(errs[i].Error()), selfCommand(), en.Name, pluginwire.Printable(en.Repo)))
 		}
 	}
 }

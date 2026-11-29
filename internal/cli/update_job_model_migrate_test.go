@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,17 +59,26 @@ func useJobModelRepos(t *testing.T, views ...repoView) {
 
 // recordJobModelBuilds stands the build submission in for the seam the images
 // stage uses (catalogRebuild): what is asserted is which entries the migration
-// asked to build, never a Cloud Build.
-func recordJobModelBuilds(t *testing.T) *[]string {
+// asked to build, never a Cloud Build. It is asked from the goroutines the
+// builds run in, so the record is written under a lock and read through the
+// function it returns.
+func recordJobModelBuilds(t *testing.T) func() []string {
 	t.Helper()
 	old := catalogRebuild
-	built := []string{}
+	var mu sync.Mutex
+	var built []string
 	catalogRebuild = func(_ *cobra.Command, name string, _ imageBuildOptions) error {
+		mu.Lock()
+		defer mu.Unlock()
 		built = append(built, name)
 		return nil
 	}
 	t.Cleanup(func() { catalogRebuild = old })
-	return &built
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(built)
+	}
 }
 
 // entryNames is the catalog's entries by name, for a test that reads what the
@@ -208,13 +219,45 @@ func TestUpdateMapsWorkflowImages(t *testing.T) {
 	if got, want := e.lc.WorkflowImages["bitbucket/acme/app/web"], names[0]; got != want {
 		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want %q", got, want)
 	}
-	if len(*built) != 1 || (*built)[0] != names[0] {
-		t.Errorf("the builds started are %v, want [%s]: a new entry's image is built so the next release's job finds it", *built, names[0])
+	if got := built(); len(got) != 1 || got[0] != names[0] {
+		t.Errorf("the builds started are %v, want [%s]: a new entry's image is built so the next release's job finds it", got, names[0])
 	}
 	out := e.r.w.(*syncBuf).String()
 	line := "workflows.web: add image_name: " + names[0] + "; drop dockerfile: docker/web.Dockerfile"
 	if !strings.Contains(out, line) {
 		t.Errorf("the run does not offer the cleanup %q:\n%s", line, out)
+	}
+}
+
+// Every entry the migration adds is built, and each once: the builds run four
+// at a time (catalogRebuildAtOnce), so the entries are the run's own and the
+// count is not — a first migration leaves nothing behind for the next release's
+// job to find unbuilt (J4).
+func TestEveryNewEntryIsBuilt(t *testing.T) {
+	r := newInitRig(t)
+	e := repoJobImagesEngine(t, r)
+	useJobModelRepos(t,
+		jobModelView("bitbucket", "acme/app", jobModelDockerfileYAML,
+			map[string]string{"docker/web.Dockerfile": "FROM scratch\nRUN echo app\n"}),
+		jobModelView("bitbucket", "acme/api", jobModelDockerfileYAML,
+			map[string]string{"docker/web.Dockerfile": "FROM scratch\nRUN echo api\n"}),
+		jobModelView("bitbucket", "acme/web", jobModelDockerfileYAML,
+			map[string]string{"docker/web.Dockerfile": "FROM scratch\nRUN echo web\n"}))
+	built := recordJobModelBuilds(t)
+
+	e.migrateJobModelImages(t.Context())
+
+	want := entryNames(e.lc.ImageCatalog)
+	if len(want) != 3 {
+		t.Fatalf("the catalog holds %v, want one entry per distinct Dockerfile", want)
+	}
+	if got := built(); len(got) != 3 {
+		t.Fatalf("the builds started are %v, want the three entries", got)
+	}
+	for _, name := range want {
+		if !slices.Contains(built(), name) {
+			t.Errorf("the entry %s was added and no build was started for it: %v", name, built())
+		}
 	}
 }
 
@@ -245,8 +288,8 @@ func TestIdenticalSourcesFold(t *testing.T) {
 			t.Errorf("workflow_images[%s] = %q, want %q", key, got, names[0])
 		}
 	}
-	if len(*built) != 1 {
-		t.Errorf("the builds started are %v, want the entry once: two workflows of one source are one image", *built)
+	if got := built(); len(got) != 1 {
+		t.Errorf("the builds started are %v, want the entry once: two workflows of one source are one image", got)
 	}
 }
 
