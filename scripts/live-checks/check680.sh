@@ -63,9 +63,14 @@
 # installation's own project config, and only ever by replacing a literal value
 # in it: `base_images.<kind>`'s release for part (a), put back before part (b)
 # starts (the image gate is the pre-flight's first question, and it would answer
-# part (a)'s sentence again), then `gcp_project` and the budget block's own
-# project and database for part (b), because the tier's own read in its project
-# is what makes it unavailable. Before
+# part (a)'s sentence again), then EVERY literal in that file that names the
+# project, for part (b), because the tier's own read in its project is what makes
+# it unavailable — and because a config that names the new project in one place
+# and the old one in another is refused by the CLI's own consistency check
+# (`registry_host` naming a GCP project other than `gcp_project`, 2026-11-29)
+# before the tier's reads are reached, which measures nothing. Which keys those
+# are is the file's own answer rather than a list here: every whole word equal to
+# the project in a value moves, and the row names them. Before
 # the first rewrite the original is copied to `<config>.check680-backup` (mode
 # 0600), and that copy is what the exit trap puts back and removes — on a clean
 # end, on a failed assertion and on Ctrl-C alike. A check killed outright
@@ -165,8 +170,11 @@
 #             local config, the config file could not be found or held to the
 #             CLI's reading, the executions could not be listed, the record names
 #             no execution or one the list it is read against contradicts. A key
-#             the run never reached reads `FAIL — not reached`, which is a row
-#             that was NOT measured.
+#             the run never reached reads `INFO — not reached`: it is neither a
+#             finding nor a row that was measured, and the rows before it say what
+#             stopped the run. The `restore` row is written from the exit trap
+#             whatever ended the run, and reports what the trap did with the
+#             config — the file back and the sidecar gone, or one of the two not.
 #
 # Knobs, all read with a default so an unset shell runs it as written:
 # CHECK680_NAME, CHECK680_CONFIG, CHECK680_CHECKOUT, CHECK680_REPO,
@@ -264,6 +272,7 @@ NAME=""
 CONFIG=""
 CONFIG_BACKUP=""
 CONFIG_ORIGINAL_HASH=""
+CONFIG_TAKEN=no
 CHECKOUT=""
 REPO=""
 PROJECT=""
@@ -322,6 +331,7 @@ config_backup() {
     exit 2
   }
   chmod 600 "$CONFIG_BACKUP"
+  CONFIG_TAKEN=yes
   say "the project config is at $CONFIG; its copy, put back at the end, is at $CONFIG_BACKUP"
 }
 
@@ -333,15 +343,46 @@ config_undo_writes() {
   [ -n "$CONFIG_BACKUP" ] || return 0
   [ -f "$CONFIG_BACKUP" ] || return 0
   cp -p "$CONFIG_BACKUP" "$CONFIG" || {
-    say "Check 680 could not put $CONFIG back from $CONFIG_BACKUP before part (b)"
-    exit 2
+    say "Check 680 could not put $CONFIG back from $CONFIG_BACKUP"
+    return 2
   }
 }
 
+# config_restore is the sidecar's put-back and its removal, and it NEVER exits:
+# the exit trap runs it whatever ended the run, and a trap that ended the shell
+# there would print no block at all. It answers non-zero when the copy could not
+# be put back, and in that case the sidecar STAYS — which is what the register's
+# one-command Restore (`cp <config>.check680-backup <config>`) needs.
 config_restore() {
-  config_undo_writes
+  config_undo_writes || return 1
   [ -n "$CONFIG_BACKUP" ] || return 0
   rm -f "$CONFIG_BACKUP"
+}
+
+# restore_fact: the restore row, recorded from the exit trap rather than from a
+# step at the end of the run. A part that stops the run skips every step behind
+# it, and the one row a person has to be able to read then is whether their
+# installation's own file came back — so the row is read from the file itself,
+# after the trap has put it back, whatever ended the run: a full block, a failed
+# assertion, an interrupt. It is the byte the check found that is compared, not
+# that a put-back was attempted.
+restore_fact() {
+  [ -n "$CONFIG" ] || return 0
+  if [ "$CONFIG_TAKEN" != yes ]; then
+    fact restore INFO "$CONFIG was never written: this run stopped before it arranged anything, so there is nothing of this check in it and no copy of it was taken"
+    return 0
+  fi
+  local hash
+  hash=$(file_hash "$CONFIG")
+  if [ "$hash" != "$CONFIG_ORIGINAL_HASH" ]; then
+    fact restore FAIL "$CONFIG did not come back: it read $CONFIG_ORIGINAL_HASH before this check doctored it and $hash now. The register's Restore is one command: cp $CONFIG_BACKUP $CONFIG"
+    return 0
+  fi
+  if [ -f "$CONFIG_BACKUP" ]; then
+    fact restore FAIL "the project config is byte-identical to what it was ($hash) and the copy this check made at $CONFIG_BACKUP is still there: that copy holds the installation's own config, with nothing this check wrote, and it is not part of the installation. The register's Restore removes it: rm $CONFIG_BACKUP"
+    return 0
+  fi
+  fact restore PASS "the installation's project config is byte-identical to what this check found ($hash) and the copy it took at $CONFIG_BACKUP is gone: the exit trap put the file back whatever ended this run — a full block, a failed assertion, an interrupt — so no roll-back and no absent project this check arranged is left in it, and the CLI reads the installation it read before. Nothing else in the installation was written at any point"
 }
 
 scratch_down() {
@@ -357,7 +398,8 @@ finish() {
   local status=$?
   CLEANUP_RUNNING=yes
   trap - ERR
-  config_restore
+  config_restore || true
+  restore_fact
   local facts=""
   if [ -n "$FACTS_FILE" ] && [ -f "$FACTS_FILE" ]; then facts=$(cat "$FACTS_FILE"); fi
   scratch_down
@@ -393,8 +435,9 @@ finish() {
 
 # The block's shape does not depend on how far the run got: the keys below are
 # printed in this order whatever happened, one that was never reached reads
-# `FAIL — not reached`, and any other recorded key follows in the order the run
-# recorded it.
+# `INFO — not reached` — it is not a finding about the release and not a row that
+# was measured, and a FAIL there would say a release is broken where a run simply
+# stopped — and any other recorded key follows in the order the run recorded it.
 BLOCK_KEYS=(xtrace agent-session project belong checkout config login subject
   baseline a-config a-decline a-launch a-executions b-config b-tier b-executions
   c-answer c-run c-cost c-marker c-artifacts c-bundle c-executions restore scratch)
@@ -411,7 +454,7 @@ print_block() { # print_block FACTS STATUS — always on the owner's own stdout
         "$(printf '%s' "$line" | cut -d'|' -f2)" \
         "$(printf '%s' "$line" | cut -d'|' -f3-)" >&3
     else
-      printf 'FACT %s: FAIL — not reached (the run stopped before this step)\n' "$key" >&3
+      printf 'FACT %s: INFO — not reached (the run stopped before this step, so nothing about it was measured)\n' "$key" >&3
     fi
     printed="$printed$key"$'\n'
   done
@@ -515,6 +558,54 @@ if lines[i].count(old) != 1:
     raise SystemExit("the %s line of %s does not carry %r exactly once" % (dotted, path, old))
 lines[i] = lines[i].replace(old, new, 1)
 open(path, "w").write("".join(lines))
+PY
+}
+
+# project_literals FILE OLD NEW: every literal in the file that IS the old GCP
+# project rewritten to the new one, in one write, with the dotted key of each
+# line it moved printed on stdout. "Is the project" is exact: the literal has to
+# stand on its own, so the OLD inside `fugaro-runs-OLD` or `OLD-default-rtdb` is
+# left alone (a bucket's name and a database's are their own), and what moves is
+# a value that carries the project as a whole token — `registry_host`,
+# `base_images.<kind>`'s registry path, `log_view`, a service account address
+# (`<name>@<project>.iam.gserviceaccount.com`), the budget block's own project.
+#
+# Part (b) moves every one of them, and not only `gcp_project`, because the
+# config has a consistency check of its own: localcfg refuses a file whose
+# registry_host names another GCP project than gcp_project, and that refusal
+# comes out of the file's own parse — before the image gate, before the tier's
+# read in its project, before anything this check arranges can be reached. On
+# 2026-11-29 the CLI answered exactly that sentence and part (b) measured
+# nothing, so the project is moved wherever the file names it.
+project_literals() { # project_literals FILE OLD NEW
+  python3 - "$1" "$2" "$3" <<'PY'
+import re, sys
+path, old, new = sys.argv[1], sys.argv[2], sys.argv[3]
+literal = re.compile(r"(?<![a-z0-9-])" + re.escape(old) + r"(?![a-z0-9-])")
+text = open(path).read()
+lines = text.splitlines(True)
+stack = []
+moved = []
+for i, raw in enumerate(lines):
+    if not raw.strip() or raw.lstrip().startswith("#"):
+        continue
+    m = re.match(r"^(\s*)([A-Za-z0-9_.-]+):(?:[ \t]+(.*))?$", raw)
+    if not m:
+        continue
+    indent, key, value = len(m.group(1)), m.group(2), (m.group(3) or "")
+    while stack and stack[-1][0] >= indent:
+        stack.pop()
+    value = value.split(" #")[0].strip()
+    if value in ("", "|", ">"):
+        stack.append((indent, key))
+        continue
+    if not literal.search(value):
+        continue
+    lines[i] = raw.replace(value, literal.sub(new, value), 1)
+    moved.append(".".join([k for _, k in stack] + [key]))
+if moved:
+    open(path, "w").write("".join(lines))
+print("\n".join(moved))
 PY
 }
 
@@ -1210,24 +1301,13 @@ step_unavailable() {
     unmeasured b-config "$CONFIG carries no gcp_project line this check could point at $absent (it is read by its dotted key 'gcp_project:'), so the tier cannot be made unavailable this way. Nothing was written"
     stop "the config has no gcp_project line to point elsewhere"
   fi
-  if ! yaml_set "$CONFIG" gcp_project "$old" "$absent" 2>"$SCRATCH/yaml_set.err"; then
-    unmeasured b-config "the gcp_project line of $CONFIG could not be rewritten ($(last_lines "$SCRATCH/yaml_set.err")): nothing was written"
-    stop "the config's project could not be pointed at an absent project"
-  fi
-  local rewrote="gcp_project $old -> $absent"
-  # The budget block's own project, when the config records one: the tier's
-  # budget read is the first thing it cannot make in a project that is not there,
-  # and these are the two keys localcfg validates as a project id and a Firebase
-  # database URL. A config without them is still arranged by the project line
-  # alone, which is what the row reports.
-  if [ "$HAS_FP_LINE" = yes ]; then
-    local fp
-    fp=$(field "$SCRATCH/config.txt" budget.firebase_project)
-    if [ -n "$fp" ] && [ "$fp" != "$absent" ] &&
-      yaml_set "$CONFIG" budget.firebase_project "$fp" "$absent" 2>/dev/null; then
-      rewrote="$rewrote, budget.firebase_project $fp -> $absent"
-    fi
-  fi
+  # The budget's own database, when the config records one: the tier's budget
+  # read is the first thing it cannot make in a project that is not there. It is
+  # moved by its whole host rather than by the project literal, because a
+  # database's own name need not be the project's (`<project>-default-rtdb` is
+  # only the name `fugaro setup` gives one). A rewrite that does not take is not
+  # a stop: the literals below are what the tier's own project read answers to.
+  local rewrote=""
   if [ "$HAS_RTDB_LINE" = yes ]; then
     local url host newurl
     url=$(field "$SCRATCH/config.txt" budget.rtdb_url)
@@ -1237,13 +1317,24 @@ step_unavailable() {
         sed -e "s#//$host#//$(printf '%s' "$absent" | tr 'A-Z' 'a-z')-default-rtdb.firebaseio.com#")
       if [ -n "$host" ] && [ "$newurl" != "$url" ] &&
         yaml_set "$CONFIG" budget.rtdb_url "$url" "$newurl" 2>/dev/null; then
-        rewrote="$rewrote, budget.rtdb_url -> $newurl"
+        rewrote="the budget's database host moved to $(printf '%s' "$newurl" | sed -n 's#^https://\([^/]*\).*#\1#p')"
       fi
     fi
   fi
+  local moved keys
+  if ! moved=$(project_literals "$CONFIG" "$old" "$absent" 2>"$SCRATCH/project_literals.err"); then
+    unmeasured b-config "the literals of $CONFIG that name $old could not be rewritten ($(last_lines "$SCRATCH/project_literals.err")): this file is left untouched, and nothing else was written"
+    stop "the config's own project literals could not be rewritten"
+  fi
+  if [ -z "$moved" ]; then
+    unmeasured b-config "$CONFIG carries no literal equal to $old that this check could point at $absent (its gcp_project is read by that dotted key, and a config naming the project nowhere else either): the tier cannot be made unavailable this way. Nothing was written"
+    stop "the config names the project nowhere this check could rewrite"
+  fi
+  keys=$(printf '%s' "$moved" | tr '\n' ',' | sed -e 's/,$//' -e 's/,/, /g')
+  rewrote="every literal in it that named $old now names $absent — $keys${rewrote:+; $rewrote}"
   PROJECT=$absent
   UNREACHABLE=$absent
-  fact b-config PASS "the installation's own config is pointed at a project that is not there — $rewrote in $CONFIG — and gcloud itself confirms $absent does not exist. The tier makes its own reads in its project (the budget's database and the account its job would run as) and none of them can be made here. The roll-back of (a) is put back FIRST, before these writes (config_undo_writes): the image gate is the first thing the pre-flight asks, and leaving it broken would make the row below read (a)'s sentence a second time instead of anything about this project. The real project ($old) is untouched and the exit trap puts this file back"
+  fact b-config PASS "the installation's own config is pointed at a project that is not there — $rewrote in $CONFIG — and gcloud itself confirms $absent does not exist. Every literal there that named the real project moved, and not only gcp_project, because the config has a consistency check of its own: localcfg refuses a registry_host naming another GCP project than gcp_project, and that refusal comes out of the file's own parse — before the image gate and before the tier's read in its project — so a gcp_project moved on its own is a config the CLI refuses to read at all and a part (b) that measured nothing (2026-11-29). The tier makes its own reads in its project (the budget's database and the account its job would run as) and none of them can be made here. The roll-back of (a) is put back FIRST, before these writes (config_undo_writes): the image gate is the first thing the pre-flight asks, and leaving it broken would make the row below read (a)'s sentence a second time instead of anything about this project. The real project ($old) is untouched and the exit trap puts this file back"
 }
 
 step_unavailable_tier() {
@@ -1527,18 +1618,8 @@ step_executions_after() {
   fact c-executions PASS "the diagnosis created exactly one execution: $RUN_EXEC_NAME, the execution the run's own record names (in $RUN_JOB, the job the record's execution belongs to), is the only execution of that job gcloud answers at or after $SINCE_CHECK_STAMP — the moment the window opened, before any part of this check ran. That is D2407's one execution and no retry, read by time over the newest $EXECUTIONS_LIMIT executions of that job rather than against a total of the project's, and since a-executions and b-executions both read no execution of $PROJECT created at or after $SINCE_A_STAMP, it is the only execution any part of this check created"
 }
 
-step_restore() {
-  local hash
-  hash=$(file_hash "$CONFIG")
-  if [ "$hash" != "$CONFIG_ORIGINAL_HASH" ]; then
-    fact restore FAIL "$CONFIG did not come back: it read $CONFIG_ORIGINAL_HASH before this check doctored it and $hash now. The register's Restore is one command: cp $CONFIG_BACKUP $CONFIG"
-    stop "the project config was not put back"
-  fi
-  if [ -f "$CONFIG_BACKUP" ]; then
-    fact restore FAIL "the project config is byte-identical to what it was ($hash) and the copy this check made at $CONFIG_BACKUP is still there: that copy holds the installation's own config, with nothing this check wrote, and it is not part of the installation. The register's Restore removes it: rm $CONFIG_BACKUP"
-    stop "the sidecar copy was left behind"
-  fi
-  fact restore PASS "the installation's project config is byte-identical to what this check found ($hash): the base image roll-back of (a) and the absent project of (b) are both gone, the sidecar $CONFIG_BACKUP is removed, and the CLI reads the installation it read before. Nothing else in the installation was written at any point"
+step_left_behind() {
+  [ -n "$RUN_REF" ] || return 0
   fact left-behind INFO "what this run leaves in the real project ($REAL_PROJECT): the diagnosis's own run $RUN_REF — its record and its two answer artifacts in $BUCKET, which \`fugaro diagnose $RUN_REF\` explains and the bucket's lifecycle expires. Parts (a) and (b) left nothing behind: no execution, no run, and the file they arranged is put back"
 }
 
@@ -1546,7 +1627,7 @@ plan() {
   say "CHECK 680 plan (dry run: nothing below runs, no file is written and no row of the block was measured)"
   say "  [fugaro, read-only, offline, no credential] config list --json — the installations of this machine, and the one that remembers this checkout (name, GCP project, region)"
   say "  [git, read-only] rev-parse --show-toplevel and remote get-url origin — the checkout and the repository (owner/name) everything is scoped to"
-  say "  [local, read-only] \$XDG_CONFIG_HOME/fugaro/projects/<name>.yaml, read by python3 for base_images.base, gcp_project, runs_bucket and the budget block: the ONE file this check writes"
+  say "  [local, read-only] \$XDG_CONFIG_HOME/fugaro/projects/<name>.yaml, read by python3 for base_images.base, gcp_project, runs_bucket, the budget block and every other value that names the project: the ONE file this check writes"
   say "  [local, read-only] the newest failed log under <state>/fugaro/logs (the CLI's own rule: a closing line 'Failed in …' or 'Left for you in …') — the failure the three parts diagnose"
   say "  [gcloud, read-only] run jobs executions list --project <p> --region <r> --sort-by '~metadata.creationTimestamp' --limit <n> — the moment the window every part below is read against opened: nothing was created since it, so (a) and (b) read 'no execution created since' and (c) reads exactly one"
   say "  [local, WOULD WRITE, PUT BACK] base_images.base rolled back to $BAD_RELEASE in the config file (a copy beside it first; the exit trap puts it back whatever happens)"
@@ -1554,13 +1635,13 @@ plan() {
   say "  [fugaro, THE ONE REFUSED LAUNCH, no cost, ${CLOUD_SECONDS}s bound here] run --repo <owner/name> '<this check's own task text>' — refused by the same gate, and run at all only once the decline above has shown that gate is the judge: a real run starts if that is wrong, which is why the order is this way"
   say "  [gcloud, read-only] run jobs executions list once more, the newest executions counted in the window (a) opened — no execution was created in it, so what the gate refused never reached the backend"
   say "  [local, PUT BACK] the base image put back from the sidecar (the image gate answers first, so (b) could not reach the tier's own reads over it)"
-  say "  [local, WOULD WRITE, PUT BACK] gcp_project (and the budget block's own project and database, where the config records them) pointed at $ABSENT_PROJECT, a project gcloud is asked to confirm does not exist"
+  say "  [local, WOULD WRITE, PUT BACK] EVERY literal in the config that names the project — gcp_project, registry_host, a log view, the service accounts and whatever else the file carries — pointed at $ABSENT_PROJECT, a project gcloud is asked to confirm does not exist, so the config stays one the CLI will read and the tier's own reads are what fail"
   say "  [fugaro, no launch, no cost] troubleshoot <id> --json — (b): tier 4 with the reason, a sentence that is NOT (a)'s, from the pre-flight, which is before the upload and before any execution"
   say "  [local, PUT BACK] the config file restored to the byte the check found, before anything else runs"
   say "  [gcloud, read-only] run jobs executions list once more, the newest executions counted in the window (a) opened — neither the refused launch nor the unavailable tier created one"
   say "  [fugaro, THE ONE JOB — the recipe's own fifteen-minute timeout and USD 0.25 cap, ${CLOUD_SECONDS}s bound here] troubleshoot <id> --json — (c): a cloud answer with its cost, and the run it names is then read out of the bucket: the record, the stored task's review_class marker, the two answer artifacts, the deleted bundle"
   say "  [gcloud, read-only] run jobs executions list a last time, narrowed with --job to the job the run's own record names — (c): exactly one execution created since the window opened, and it is the execution the record names, no retry"
-  say "  [local] the config compared byte for byte with what it was, the sidecar removed, the scratch directory removed"
+  say "  [local, from the exit trap] the config compared byte for byte with what it was and the sidecar removed — the restore row is written whatever ended the run — and the scratch directory removed"
   fact dry-run PASS "the plan was printed and nothing was run: no fugaro command, no gcloud call and no file written — the config this check would doctor was not touched, and no row of the block below was measured"
 }
 
@@ -1581,16 +1662,16 @@ main() {
   step_decline
   step_launch
   step_no_execution
-  config_undo_writes
+  config_undo_writes || stop "the roll-back of (a) could not be put back before part (b)"
   step_unavailable
   step_unavailable_tier
-  config_restore
+  config_restore || stop "the config could not be put back before the diagnosis"
   PROJECT=$REAL_PROJECT
   step_unavailable_executions
   step_answer
   step_run_record
   step_executions_after
-  step_restore
+  step_left_behind
 }
 
 # ---------------------------------------------------------------------- inputs
