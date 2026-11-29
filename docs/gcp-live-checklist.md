@@ -24937,7 +24937,7 @@ bash scripts/live-checks/check-760-runs-ls-speed.sh --installation <installation
 
 ## Check 790: the upgrade that gives an installation its budget database, watched across a run already in flight (an installation at the previous release, never `belong`; run by you; NOT RUN)
 
-**NOT RUN.** Written by task **AB14** of
+**RUN 2026-11-29: PASSED**, exit 0, every row (premise, unpriced, mode-off, restore). Written by task **AB14** of
 [always-a-budget/implementation-plan.md](always-a-budget/implementation-plan.md), its "### AB14: the live
 checks, as scripts" and its "Checks 790 and 791"; the three questions it answers are **U1**, **U2** and
 **U4** of [always-a-budget/reconciliation.md](always-a-budget/reconciliation.md) §7, and the behaviour it reads
@@ -25124,9 +25124,9 @@ names the directory to remove by hand). The **two runs are left to end on their 
 their pull requests and branches are the runs' own: the check closes, edits and deletes none of them. Nothing
 else was created. **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
-## Check 791: the two refusals the release adds in every mode, read on subjects the check builds itself (never `belong`; run by you; NOT RUN)
+## Check 791: the two refusals the release adds in every mode, read on subjects the check builds itself (never `belong`; run by you; RUN 2026-11-29: PASSED)
 
-**NOT RUN.** Written by task **AB14** of
+**RUN 2026-11-29: PASSED**, exit 0, every row (premise, unpriced, mode-off, restore). Written by task **AB14** of
 [always-a-budget/implementation-plan.md](always-a-budget/implementation-plan.md), its "### AB14: the live
 checks, as scripts" and its "Checks 790 and 791"; the two statements it reads back are **D3020** (a model with
 no price is refused **in every mode**, with the `model_prices` entry named as the fix) and **D3022** (a
@@ -28364,9 +28364,9 @@ config. **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 **Paste back:** every `FACT` line above — the startup reading and how it was read, the empty Crashlytics after the crash and the relaunch, and the deletion of the unsent. Until this check runs, T3.1's fail-closed switch is built and **unverified live**: the hermetic tests pin the reader's four answers, and this check is the reading that a real build before pairing sends nothing **once a task wires the entry** (the prerequisite above). **No agent runs any step of it** — every step is yours.
 
 
-## Check 940: the repository-to-image map keyed by provider, on a live installation (an installation you name, never `belong`; run by you; NOT RUN)
+## Check 940: the repository-to-image map keyed by provider, on a live installation (an installation you name, never `belong`; run by you; RUN 2026-11-29: PASSED)
 
-**NOT RUN.** Written by task **K1** of
+**RUN 2026-11-29: PASSED**, exit 0, every row (node, survey, both jobs, restore). Written by task **K1** of
 [docs/image-map-by-provider/implementation-plan.md](image-map-by-provider/implementation-plan.md), whose
 **Check 940** is that plan's owner-run half. Nothing offline settles it: whether the published node really
 carries `repo_images` and no `image_map`, whether `fugaro image survey --json` really prints version 2, and
