@@ -871,11 +871,12 @@ export function orchestratorMapFloorRefusal(floor: string | null, cliVersion: st
 
 /**
  * NO_ORCHESTRATOR_MAP_BUILD is what `orchestrator.map` answers for an
- * installation **at or above the floor** whose CLI still answers `unknown
- * command "map"`: `orchestrator map` is registered from `ee/`, so a core build
- * of a released version has the family and not the command. The version is fine
- * and there is nothing to upgrade, so this is a sentence of its own and never
- * the floor's (D3538, F19).
+ * installation **at or above the floor** whose CLI refuses the read's own argv:
+ * `orchestrator map` is registered from `ee/`, so a core build of a released
+ * version has the family and not the command, and answers `unknown flag:
+ * --json` (or `unknown command "map"`, for a CLI older than the family). The
+ * version is fine and there is nothing to upgrade, so this is a sentence of its
+ * own and never the floor's (D3538, F19).
  */
 export const NO_ORCHESTRATOR_MAP_BUILD =
   'this fugaro build has no `orchestrator map`: the command is not built into it'

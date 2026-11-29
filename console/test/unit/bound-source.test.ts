@@ -866,32 +866,45 @@ describe('the graph read, whose scope a previous answer taught', () => {
   it('a core build is told it has no orchestrator map, and never to upgrade', async () => {
     // At or above the floor the version is fine, and `orchestrator map --json`
     // is registered from `ee/`: a core build of a released version has the
-    // family and not the command, and answers `unknown command "map"` for it.
-    // The version line cannot tell that apart from an older CLI, so the child's
-    // own words are the only signature -- and the operator is told their build
-    // lacks the command rather than sent to upgrade a version already above the
-    // floor (D3538, F19). The sentence cobra prints is spelled below, the way a
-    // real core build's stderr reaches this surface (the `fugaro: ` prefix is
-    // already stripped by `cliSentence`).
+    // family and not the command. **What it answers is the flag, not the
+    // command** -- the core parent carries neither the subcommand nor `--json`,
+    // so cobra fails on the first flag it does not know. The three sentences
+    // below are a real core build's own, each read from a `./cmd/fugaro` built
+    // without the `ee` tag: `orchestrator map --json --project <p>` is the argv
+    // `spawn.ts` builds, so `--json` is the one an operator sees, and the other
+    // two are the same absence named by a flag an argv reaches first (the
+    // `fugaro: ` prefix is already stripped by `cliSentence`). A CLI older than
+    // the family answers `unknown command "map"` and is matched too. The version
+    // line cannot tell any of them apart from an older CLI, so the child's own
+    // words are the only signature -- and the operator is told their build lacks
+    // the command rather than sent to upgrade a version already above the floor
+    // (D3538, F19).
     floor.value = MAP_FLOOR
-    const core = 'unknown command "map" for "fugaro orchestrator"'
-    const source = createBoundSource({
-      installation: () => ({ ...FIRST, version: MAP_VERSION }),
-      create: async () =>
-        ({
-          version: async () => ({ text: FIRST.id, receivedAt: '2026-11-07T12:00:00Z' }),
-          close: async () => undefined,
-          orchestratorMap: async (): Promise<Snapshot> => {
-            throw new SourceRefusal(core)
-          },
-        }) as unknown as CliSource,
-    })
+    const realAnswers = [
+      'unknown flag: --json',
+      'unknown flag: --project',
+      'unknown flag: --config',
+      'unknown command "map" for "fugaro orchestrator"',
+    ]
+    for (const core of realAnswers) {
+      const source = createBoundSource({
+        installation: () => ({ ...FIRST, version: MAP_VERSION }),
+        create: async () =>
+          ({
+            version: async () => ({ text: FIRST.id, receivedAt: '2026-11-07T12:00:00Z' }),
+            close: async () => undefined,
+            orchestratorMap: async (): Promise<Snapshot> => {
+              throw new SourceRefusal(core)
+            },
+          }) as unknown as CliSource,
+      })
 
-    const error = await refusalOf(source.orchestratorMap({}))
-    expect(error).toBeInstanceOf(SourceRefusal)
-    expect((error as SourceRefusal).message).toBe(NO_ORCHESTRATOR_MAP_BUILD)
-    expect((error as SourceRefusal).message).not.toContain(CONSOLE_CLI_UPGRADE_COMMAND)
-    expect((error as SourceRefusal).message).not.toContain('upgrade')
+      const error = await refusalOf(source.orchestratorMap({}))
+      expect(error, core).toBeInstanceOf(SourceRefusal)
+      expect((error as SourceRefusal).message, core).toBe(NO_ORCHESTRATOR_MAP_BUILD)
+      expect((error as SourceRefusal).message, core).not.toContain(CONSOLE_CLI_UPGRADE_COMMAND)
+      expect((error as SourceRefusal).message, core).not.toContain('upgrade')
+    }
   })
 
   /** aMapSource is a `CliSource`-shaped stand-in for the two reads the

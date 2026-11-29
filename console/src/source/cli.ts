@@ -264,15 +264,20 @@ export const FUGARO_INSTALL_COMMAND = 'brew install dimipaun/tap/fugaro'
 const USER_ERROR_EXIT = 1
 
 /**
- * ORCHESTRATOR_MAP_UNKNOWN_COMMAND is what a **core build's** stderr says for
- * `fugaro orchestrator map`: cobra names the word it could not resolve
- * (`unknown command "map" for "fugaro orchestrator"`). `orchestrator map` is
- * registered from `ee/`, so a released version without that half of the tree
- * answers exactly this, and it is the one signature that tells a build without
- * the command apart from a version below the floor -- a distinction the version
- * line cannot make, since the core build's version is at or above it (D3538).
+ * ORCHESTRATOR_MAP_NOT_IN_BUILD is what a **core build's** stderr says for the
+ * read's own argv. The `orchestrator` family is in the released tree and its
+ * `map` subcommand is not: `ee/register` is what adds it, and the core parent
+ * command neither carries the subcommand nor the `--json` flag the read passes,
+ * so cobra fails on the first flag it does not know: `fugaro: unknown flag:
+ * --json` for `orchestrator map --json --project <p>` (the argv `spawn.ts`
+ * builds), the same word with `--project` or `--config` if one of those is
+ * reached first. A CLI older than the family itself answers `unknown command
+ * "map"` instead, so both shapes are matched. They are the one signature that
+ * tells a build without the command apart from a version below the floor -- a
+ * distinction the version line cannot make, since a core build's version is at
+ * or above it (D3538).
  */
-const ORCHESTRATOR_MAP_UNKNOWN_COMMAND = /unknown command "map"/
+const ORCHESTRATOR_MAP_NOT_IN_BUILD = /unknown command "map"|unknown flag: --(json|project|config)/
 
 /**
  * NoInstallationState is the console's state when there is no `fugaro` to read:
@@ -2086,14 +2091,15 @@ export function createBoundSource(deps: BoundSourceDeps): BoundSource {
      * a promise, so its refusal has to arrive as a rejected promise, never as a
      * synchronous throw out of a call the surface drew as pending.
      *
-     * **At or above the floor, an `unknown command "map"` is its own
-     * sentence.** `orchestrator map` is registered from `ee/`, so a core build
-     * of a released version has the family and not the command: the operator's
-     * version is fine and there is nothing to upgrade, so the child's own
-     * `unknown command` is replaced with `NO_ORCHESTRATOR_MAP_BUILD` rather than
-     * printed as a failure they cannot act on (D3538, F19). The match is on the
-     * command word cobra names, which is the one thing this build's absence
-     * looks like.
+     * **At or above the floor, a child that does not know the read's own argv is
+     * its own sentence.** `orchestrator map` is registered from `ee/`, so a core
+     * build of a released version has the family and not the command: the
+     * operator's version is fine and there is nothing to upgrade, so the child's
+     * own words -- `unknown flag: --json` and its two siblings, or `unknown
+     * command "map"` from a CLI older than the family, both matched by the
+     * constant above -- are replaced with `NO_ORCHESTRATOR_MAP_BUILD` rather
+     * than printed as a failure they cannot act on (D3538, F19). Those words are
+     * the one thing this build's absence looks like.
      *
      * It has no other precondition and no cadence: the read is the caller's own
      * database node, so there is no directory on this machine to refuse for,
@@ -2118,7 +2124,7 @@ export function createBoundSource(deps: BoundSourceDeps): BoundSource {
       }
       const reading = read('orchestrator.map', (source) => source.orchestratorMap(args)).catch(
         (error: unknown) => {
-          if (error instanceof SourceRefusal && ORCHESTRATOR_MAP_UNKNOWN_COMMAND.test(error.sentence)) {
+          if (error instanceof SourceRefusal && ORCHESTRATOR_MAP_NOT_IN_BUILD.test(error.sentence)) {
             throw new SourceRefusal(NO_ORCHESTRATOR_MAP_BUILD)
           }
           throw error
