@@ -426,8 +426,9 @@ func TestMirrorRunsAsUserNotBuildAccount(t *testing.T) {
 // TestRemoteRepositoryIsARemotePullThroughProxyOfGhcr: the installation
 // owns a Docker remote repository over https://ghcr.io, in the project it
 // installs into, named like every other fugaro registry, unauthenticated
-// (the packages are public), without cleanup policies (design §7), with
-// prevent_destroy (the migration never deletes it), and with upstream
+// (the packages are public), without cleanup policies (design §7), without
+// prevent_destroy (DG3: a registry repository is recreatable, D3430, and a
+// pull-through cache holds nothing of its own), and with upstream
 // validation left on (design §2.3) so a typo fails the apply.
 //
 // Assertions use this file's own helpers, resourceBlocks and hasAttr —
@@ -614,34 +615,74 @@ func TestProjectServicesKeepOnDestroy(t *testing.T) {
 	}
 }
 
-// The secrets, the runs bucket and every registry hold data a plan must
-// never delete, so each carries prevent_destroy.
+// TestPreventDestroy is DG3: prevent_destroy follows the delete classes
+// (docs/ground-rules/delete-classes.md, D3430; reconciliation F40). What a
+// removal takes away is one directory -- internal/infra/tf's removalClasses,
+// which tf.RemovalClass answers a whole change from -- and a lifecycle block
+// that contradicts it is a plan the managed gate admits and Terraform aborts:
+// the step would fail at the apply, which is the loss F40 names.
+//
+// Two directions, and the second is why the task exists:
+//
+//   - a block whose TYPE the table calls recreatable carries no
+//     prevent_destroy. The gate admits a recreatable delete on its own
+//     (D3430), and a block refusing that same plan fails the whole apply for
+//     a removal fugaro has already decided it may make. The registry
+//     repositories were the case -- an Artifact Registry repository is
+//     recreatable and its images are rebuilt beside it (DG6) -- and every
+//     one of them lost the block in DG3.
+//   - a resource whose contents an apply cannot put back keeps it, named one
+//     by one below. The list is the modules' promise and is held against the
+//     table, so a type reclassified under D3430 cannot keep a block its class
+//     no longer justifies; and it is per resource rather than per type,
+//     because not every irreplaceable thing of this tree is pinned: the web
+//     API key, the log bucket, its view and the project marker object are
+//     irreplaceable by class and pinned by nothing, and rightly so -- an
+//     ordinary plan replaces the key and rewrites the marker, and turning an
+//     installation's log isolation off removes the bucket and the view, so a
+//     lifecycle block on any of them would abort a plan the product makes.
+//
+// The member types (the IAM grants) and the service account appear in neither
+// direction: their class is decided per change (D3454, D3456) by the member
+// the plan removes, which a static block cannot follow. Any block of one that
+// started carrying prevent_destroy fails below as a block this test does not
+// list.
 func TestPreventDestroy(t *testing.T) {
-	counts := map[string]int{}
+	// The resources that keep it, as the walk names them: path, then the
+	// block's type.name.
+	keep := []string{
+		"gcp/modules/firebase/firebase.tf google_firebase_database_instance.this",
+		"gcp/modules/installation/bucket.tf google_storage_bucket.runs",
+		"gcp/modules/installation/credentials.tf google_secret_manager_secret.credentials_bundle",
+		"gcp/modules/installation/licence.tf google_secret_manager_secret.licence_renewal",
+		"gcp/modules/installation/mailbox_key.tf google_kms_crypto_key.mailbox_consumer",
+		"gcp/modules/installation/mcpauth_store.tf google_storage_bucket.mcpauth_store",
+		"gcp/modules/installation/orchestrator.tf google_secret_manager_secret.pairing_key",
+		"gcp/modules/installation/push_key.tf google_kms_crypto_key.push_sender",
+		"gcp/modules/installation/secrets.tf google_secret_manager_secret.project",
+		"gcp/modules/installation/secrets.tf google_secret_manager_secret.voice_provider_keys",
+		"gcp/modules/repo/secrets.tf google_secret_manager_secret.this",
+	}
+	got := map[string]bool{}
 	walk(t, func(path string, b []byte) {
-		for _, typ := range []string{
-			"google_secret_manager_secret", "google_secret_manager_regional_secret",
-			"google_storage_bucket", "google_artifact_registry_repository",
-			// The consumer's signing key (mobile-identity-pairing plan task J6;
-			// O17) holds the one thing in this tree whose loss cannot be
-			// repaired: destroy it and every phone that pinned its public half
-			// verifies nothing the installation ever signs again, silently.
-			// internal/infra/tf classifies it data-bearing for the same reason
-			// (D1551), which is what refuses a plan that would replace it.
-			"google_kms_crypto_key",
-		} {
-			for _, blk := range resourceBlocks(t, path, b, typ) {
-				counts[typ]++
-				if !hasAttr(blk.body, "prevent_destroy", "true") {
-					t.Errorf("%s: %s lacks prevent_destroy = true", path, blk.name)
-				}
+		for _, blk := range resourceBlocks(t, path, b, "") {
+			if !hasAttr(blk.body, "prevent_destroy", "true") {
+				continue
+			}
+			got[path+" "+blk.name] = true
+			if class := tf.RemovalClass(tf.ResourceChange{Type: blk.typ}, nil); class != tf.ClassIrreplaceable {
+				t.Errorf("%s: %s carries prevent_destroy and DG0's table calls %s %s (D3430): the gate admits that removal and this block would abort the apply carrying it, so the block has to go", path, blk.name, blk.typ, class)
 			}
 		}
 	})
-	for _, typ := range []string{"google_secret_manager_secret", "google_storage_bucket", "google_artifact_registry_repository"} {
-		if counts[typ] == 0 {
-			t.Errorf("no %s block found", typ)
+	for _, name := range keep {
+		if !got[name] {
+			t.Errorf("%s no longer carries prevent_destroy = true: it holds what an apply cannot put back, and the block is that promise", name)
 		}
+		delete(got, name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(got)) {
+		t.Errorf("%s carries prevent_destroy = true and this test does not list it: a resource that must refuse its own removal is pinned here on purpose, and one that must not is a plan the gate admitted and Terraform refused (F40)", name)
 	}
 }
 
@@ -947,23 +988,25 @@ type block struct {
 
 var resourceHeader = regexp.MustCompile(`(?m)^\s*resource\s+"([a-z0-9_]+)"\s+"([A-Za-z0-9_-]+)"\s*\{`)
 
-// resourceBlocks returns the resource blocks of type typ in src. It removes
-// comments, then matches braces while skipping string literals (and the
-// interpolations inside them), which is enough for our own HCL.
+// resourceBlocks returns the resource blocks of type typ in src, or of every
+// type when typ is empty. It removes comments, then matches braces while
+// skipping string literals (and the interpolations inside them), which is
+// enough for our own HCL.
 func resourceBlocks(t *testing.T, path string, src []byte, typ string) []block {
 	t.Helper()
 	code := stripComments(string(src))
 	var out []block
 	for _, m := range resourceHeader.FindAllStringSubmatchIndex(code, -1) {
-		if code[m[2]:m[3]] != typ {
+		if typ != "" && code[m[2]:m[3]] != typ {
 			continue
 		}
 		open := m[1] - 1
+		declared := code[m[2]:m[3]]
 		end := matchBrace(code, open)
 		if end < 0 {
-			t.Fatalf("%s: unbalanced braces in %s.%s", path, typ, code[m[4]:m[5]])
+			t.Fatalf("%s: unbalanced braces in %s.%s", path, declared, code[m[4]:m[5]])
 		}
-		out = append(out, block{typ: typ, name: typ + "." + code[m[4]:m[5]], body: code[open+1 : end]})
+		out = append(out, block{typ: declared, name: declared + "." + code[m[4]:m[5]], body: code[open+1 : end]})
 	}
 	return out
 }

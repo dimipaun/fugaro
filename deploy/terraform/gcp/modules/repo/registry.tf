@@ -7,6 +7,12 @@
 # The build's removal of the candidate- tag after promoting is best-effort
 # and normally refused, so the candidate- rule is what clears old candidates
 # once they are neither latest nor among the newest.
+#
+# No prevent_destroy: an Artifact Registry repository is recreatable (D3430,
+# docs/ground-rules/delete-classes.md) -- the same apply writes the repository
+# again and a build puts its images back -- so a removal the managed gate
+# admits has to be one this configuration can apply. A lifecycle block here
+# would abort the very apply the gate let through (reconciliation F40).
 resource "google_artifact_registry_repository" "images" {
   project       = var.project
   location      = var.region
@@ -53,10 +59,6 @@ resource "google_artifact_registry_repository" "images" {
       tag_prefixes = ["candidate-"]
       older_than   = "${2 * 86400}s"
     }
-  }
-
-  lifecycle {
-    prevent_destroy = true
   }
 }
 
