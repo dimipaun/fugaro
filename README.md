@@ -179,7 +179,7 @@ A run's coder can be a non-Anthropic model served by OpenRouter — one key for 
 
    ```yaml
    agent:
-     auth: api-key                     # oauth, vertex and cascade are refused with a provider model
+     auth: api-key                     # the model path's credential; the project's routing carries a provider's calls
      models:
        coder: deepseek/deepseek-v4.1-flash
        reviewer: deepseek/deepseek-v4-pro
