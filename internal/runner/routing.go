@@ -537,9 +537,9 @@ const (
 	// provider" and sending the prompt to a third party the switch never chose
 	// for this credential. That is a skip, not a refusal: the same policy
 	// serves a project's api-key jobs too, and the owner wrote auto to follow
-	// the credential. via: openrouter still routes a Vertex run — and is
-	// refused downstream for the reason it always is, that a run does not mix
-	// credentials (config.CheckProviderAuth).
+	// the credential. via: openrouter still routes a Vertex run: the switch
+	// names the route outright, and the routing table's chain is what decides
+	// whether the call may go out.
 	RoutingInertAutoVertex RoutingInert = "auto-vertex"
 	// RoutingInertAutoKey: via: auto is key-presence driven, as the design
 	// spells it. With an Anthropic key stored in the job the direct route is

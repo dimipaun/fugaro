@@ -74,7 +74,7 @@ const (
 	// serves Claude only, and a cascade run's calls are carried by whatever
 	// credential the cascade chose. Only an api-key run may send a call to
 	// another provider, so a challenger there is one the run would refuse
-	// (config.CheckProviderAuth, F18, D556's "the job already mounting the
+	// (needsProviderKey, F18, D556's "the job already mounting the
 	// route's key"). It is a question about the repository's own access, so it
 	// is asked only on a project with no table: where there is one, the entry
 	// that matches the model is where its calls go out (D3170, R1).
@@ -262,13 +262,35 @@ func refuseModel(cfg config.Config, model, repo string, table routing.Table, eff
 		}
 		return ReasonUnrouted
 	}
-	if ps := config.CheckProviderAuth(agent, providers); len(ps) > 0 {
+	if needsProviderKey(agent, providers) {
 		return ReasonNeedsAPIKey
 	}
 	if ps := config.CheckProviderGateway(agent, "", providers, policyMode(eff)); len(ps) > 0 {
 		return ReasonNeedsEnforce
 	}
 	return ""
+}
+
+// needsProviderKey reports whether the run's own pins are served by a provider
+// under a credential that cannot carry a provider's key (ReasonNeedsAPIKey):
+// only an api-key run may send a call to another provider. It is asked where
+// the project publishes no routing table — a repository the table serves
+// reaches its models by that table and by nothing else (R1, R2), so the entry
+// that matches the model is its answer and the credential is not read.
+//
+// It is the bridge's own reading (D3196, R25) and not a rule about the run's
+// model path: a run's pins are what a challenger's arm would pin, and the four
+// slots are the ones the run's own checks judge.
+func needsProviderKey(a config.Agent, providers map[string]config.ModelProvider) bool {
+	if a.Auth == config.AuthAPIKey {
+		return false
+	}
+	for _, m := range []string{a.ModelFor(config.RoleCoder), a.ModelFor(config.RoleReviewer), a.Models.Background, a.VisionModel()} {
+		if _, _, ok := config.ProviderFor(providers, m); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // chainServes reports whether the project's table reaches model for repo: the

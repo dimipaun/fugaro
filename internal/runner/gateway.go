@@ -1765,8 +1765,8 @@ func levelModelPath(level policy.Level) string {
 }
 
 // checkProviderModels is the owner's data policy for provider models
-// (config.CheckProviderPolicy, config.CheckProviderAuth). The run's own
-// allowed_models layer is the file's here; the merged list is CheckAllowed's.
+// (config.CheckProviderPolicy). The run's own allowed_models layer is the
+// file's here; the merged list is CheckAllowed's.
 func (r *run) checkProviderModels() error {
 	var allowed []string
 	if b := r.cfg.Budget; b != nil {
@@ -1782,19 +1782,16 @@ func (r *run) checkProviderModels() error {
 			return fmt.Errorf("pricing the models: %w", err)
 		}
 	}
-	// The four checks below judge an Agent's pins, and a review level's own
+	// The three checks below judge an Agent's pins, and a review level's own
 	// model is a pin of its stage: checkModels runs each of them over the
 	// level models too, so a model a level 3 names passes the same data
-	// policy, the same auth rule, the same gateway rule and the same price
-	// rule the coder's does. Without it a provider whose allow_data_to does
-	// not name this repository could serve a level, and the repository's code
-	// would be sent there (L4.5).
+	// policy, the same gateway rule and the same price rule the coder's does.
+	// Without it a provider whose allow_data_to does not name this repository
+	// could serve a level, and the repository's code would be sent there
+	// (L4.5).
 	ps := r.checkModels(func(a config.Agent) []config.Problem {
 		return config.CheckProviderPolicy(a, allowed, r.spec.Repo, r.modelProviders(), prices)
 	})
-	ps = append(ps, r.checkModels(func(a config.Agent) []config.Problem {
-		return config.CheckProviderAuth(a, r.modelProviders())
-	})...)
 	if len(ps) > 0 {
 		return refusal("the models are not approved for this repository", ps)
 	}
