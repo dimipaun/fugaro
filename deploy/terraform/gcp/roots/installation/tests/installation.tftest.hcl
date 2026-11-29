@@ -3199,8 +3199,8 @@ run "credentials_service_first_apply_has_no_audience_yet" {
     error_message = "the placeholder must not look like a Cloud Run URL: a run.app-shaped audience would be a guess at another service's name"
   }
   assert {
-    condition     = length(google_cloud_run_v2_service.credentials[0].template[0].containers[0].env) == 10
-    error_message = "the unset case sets the same ten names, the audience, the verifier entry and the build class's entry among them: a name the module drops is a service the process refuses by a different message, and the verifier entry and the build entry are rendered in every state of the list (CSR14)"
+    condition     = length(google_cloud_run_v2_service.credentials[0].template[0].containers[0].env) == 11
+    error_message = "the unset case sets the same eleven names, the audience, the verifier entry and the build class's entry among them: a name the module drops is a service the process refuses by a different message, and the verifier entry and the build entry are rendered in every state of the list (CSR14)"
   }
   # This run names no review job account, and the entry is not rendered at
   # all: the process reads the absence as an empty review set and admits no
