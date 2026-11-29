@@ -44,11 +44,14 @@ var _ FingerprintStore = (*GCSFingerprintStore)(nil)
 // Updated, which is the server's clock and not this machine's. The bool is
 // false when there is no usable fingerprint: none was ever written, or the
 // root's state has moved since it was (F35 — an apply by any other command or
-// machine voids it), or the state object is gone. A read that fails is the
-// error, and no caller may read a failure as "no fingerprint" (Global
-// Constraint 3): planning a root that did not need it is cheap, skipping one
-// that did is not.
+// machine voids it), or the state object is gone. Only GCS's own 404 for the
+// object is read as absence; every other failure, a 403 included, is the
+// error, and no caller may read one as "no fingerprint" (Global Constraint 3):
+// planning a root that did not need it is cheap, skipping one that did is not.
 func (s *GCSFingerprintStore) Read(ctx context.Context, root string) (Fingerprint, time.Time, bool, error) {
+	if err := checkRoot(root); err != nil {
+		return Fingerprint{}, time.Time{}, false, err
+	}
 	name := fingerprintObject(root)
 	meta, err := s.storage.Objects.Get(s.bucket, name).Context(ctx).Do()
 	switch {
@@ -88,6 +91,9 @@ func (s *GCSFingerprintStore) Read(ctx context.Context, root string) (Fingerprin
 // state object has nothing to tie a fingerprint to and is refused: a
 // fingerprint names a generation, and there is none.
 func (s *GCSFingerprintStore) Write(ctx context.Context, fp Fingerprint) error {
+	if err := checkRoot(fp.Root); err != nil {
+		return err
+	}
 	stateGen, found, err := s.stateGeneration(ctx, fp.Root)
 	if err != nil {
 		return err

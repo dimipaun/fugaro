@@ -131,6 +131,17 @@ type FingerprintStore interface {
 	Write(ctx context.Context, fp Fingerprint) error
 }
 
+// checkRoot refuses a root that names no state prefix: the fingerprint is
+// keyed by that prefix, and an empty one is the key of every root at once, so
+// two roots would share one fingerprint and one of them would skip a plan it
+// needed.
+func checkRoot(root string) error {
+	if strings.TrimSuffix(root, "/") == "" {
+		return fmt.Errorf("a fingerprint names a root's state prefix, and %q names none", root)
+	}
+	return nil
+}
+
 // fingerprintObject is where a root's fingerprint lives in the state bucket:
 // beside the state it names, under fugaro/, which only operators may write
 // (google_storage_bucket_iam_member.state).

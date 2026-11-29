@@ -163,6 +163,63 @@ func TestForeignApplyVoidsFingerprint(t *testing.T) {
 	}
 }
 
+// Only an object that is not there is "no fingerprint": a read that was
+// refused is the error, because a caller that read it as absent would plan —
+// or, worse, skip — on a fingerprint it never saw.
+func TestFingerprintReadFailureIsAnError(t *testing.T) {
+	ctx := context.Background()
+	f := newCloud(t)
+	f.gcs.AddBucket(testStateBucket, testProjectNumber, tfstate)
+	const root = StatePrefixInstallation
+	seedState(t, f, root)
+	s := NewFingerprintStore(f.c.Storage, testStateBucket)
+
+	if _, _, ok, err := s.Read(ctx, root); err != nil || ok {
+		t.Fatalf("no fingerprint yet: ok %v, err %v (want ok false and no error)", ok, err)
+	}
+	if err := s.Write(ctx, Fingerprint{Root: root, Hash: "aaa"}); err != nil {
+		t.Fatal(err)
+	}
+	f.gcs.FailObjectGetsAfter(testStateBucket, fingerprintObject(root), 0)
+	if _, _, ok, err := s.Read(ctx, root); err == nil || ok {
+		t.Fatalf("a refused read: ok %v, err %v (want an error)", ok, err)
+	}
+}
+
+// A root with no state object has no generation for a fingerprint to name, so
+// the write is refused rather than stored untied to anything.
+func TestFingerprintWriteWithoutStateIsRefused(t *testing.T) {
+	ctx := context.Background()
+	f := newCloud(t)
+	f.gcs.AddBucket(testStateBucket, testProjectNumber, tfstate)
+	const root = StatePrefixFirebase
+	s := NewFingerprintStore(f.c.Storage, testStateBucket)
+
+	if err := s.Write(ctx, Fingerprint{Root: root, Hash: "aaa"}); err == nil {
+		t.Fatal("a root with no state object accepted a fingerprint")
+	}
+	if _, _, ok, err := s.Read(ctx, root); err != nil || ok {
+		t.Fatalf("the refused write left a fingerprint: ok %v, err %v", ok, err)
+	}
+}
+
+// An empty root is the key of every root at once, so it is refused on both
+// sides rather than shared: two roots that shared one fingerprint would each
+// skip a plan they needed.
+func TestFingerprintRefusesAnEmptyRoot(t *testing.T) {
+	ctx := context.Background()
+	f := newCloud(t)
+	f.gcs.AddBucket(testStateBucket, testProjectNumber, tfstate)
+	s := NewFingerprintStore(f.c.Storage, testStateBucket)
+
+	if err := s.Write(ctx, Fingerprint{Hash: "aaa"}); err == nil {
+		t.Fatal("a fingerprint of no root was written")
+	}
+	if _, _, ok, err := s.Read(ctx, ""); err == nil || ok {
+		t.Fatalf("a read of no root: ok %v, err %v (want an error)", ok, err)
+	}
+}
+
 func TestFutureFingerprintIsStale(t *testing.T) {
 	now := time.Now()
 	if !FingerprintStale(now.Add(time.Hour), now) {
