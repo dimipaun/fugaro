@@ -155,7 +155,8 @@ const TemplateSaltV2Prefix = "v2:"
 // the version as well as the template and carries no prefix: a record with one
 // can only be read by recomputing it (TemplateSaltV1).
 func TemplateSalt(version string) string {
-	return TemplateSaltV2Prefix + sha256Hex(images.CloudBuild)
+	sum := sha256.Sum256(images.CloudBuild)
+	return TemplateSaltV2Prefix + hex.EncodeToString(sum[:])
 }
 
 // TemplateSaltV1 is the salt as every release before D3468 computed it: the
@@ -164,12 +165,10 @@ func TemplateSalt(version string) string {
 // the release that record's own base image names to tell a template change from
 // the release that moved.
 func TemplateSaltV1(version string) string {
-	return sha256Hex(append(append([]byte{}, images.CloudBuild...), []byte("\x00"+version)...))
-}
-
-func sha256Hex(b []byte) string {
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
+	h := sha256.New()
+	h.Write(images.CloudBuild)
+	h.Write([]byte("\x00" + version))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // ErrBadBuildSpec wraps BuildRequest's (and so Submit's) refusal of an

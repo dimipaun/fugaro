@@ -500,19 +500,19 @@ func DecideCatalog(in CatalogInputs) CatalogDecision {
 }
 
 // saltMatches reports whether the record's template salt is the one this build
-// would run. A record written since D3468 carries this binary's own salt, a
-// bare digest of the template, and is compared with it. The one a release
-// before wrote has no prefix and covers the fugaro version as well, so it can
-// only be recomputed — from the template this binary embeds and the release the
-// record's own base names (D3468). A record that states no salt, and one whose
-// release the caller could not read, never match: the entry is rebuilt once,
-// and the record that build writes then carries a salt this check can read.
+// would run. The salt of a record written since D3468 is this binary's own — a
+// digest of the template, prefixed — and is compared with it as it stands. The
+// one a release before wrote carries no prefix and covers the fugaro version as
+// well, so it can only be recomputed: from the template this binary embeds and
+// the release the record's own base names (D3468). A record that states no
+// salt, and one whose release the caller could not read, never match: the entry
+// is rebuilt once, and the record that build writes then carries a salt this
+// check can read.
 func (in CatalogInputs) saltMatches(rec *CatalogRecordState) bool {
 	if strings.HasPrefix(rec.TemplateSalt, gcp.TemplateSaltV2Prefix) {
 		return in.TemplateSalt == rec.TemplateSalt
 	}
-	switch {
-	case rec.TemplateSalt == "", in.RecordRelease == "":
+	if rec.TemplateSalt == "" || in.RecordRelease == "" {
 		return false
 	}
 	return rec.TemplateSalt == gcp.TemplateSaltV1(in.RecordRelease)
