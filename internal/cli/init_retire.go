@@ -475,10 +475,12 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	//    A whole root's retirement plans the destruction of everything the
 	//    state holds (M2): an ordinary plan of this root would CREATE the jobs
 	//    the repository no longer wants, because the module a migrated
-	//    repository's spec still feeds declares them. The registry's own
-	//    prevent_destroy is lifted first, for this plan and this apply alone --
-	//    Terraform reads the block from the CONFIGURATION, so a destroy plan of
-	//    a tree that still carries it aborts (infra.LiftRegistryPreventDestroy).
+	//    repository's spec still feeds declares them. Nothing has to be lifted
+	//    out of the module for that plan: the registry carries no
+	//    lifecycle.prevent_destroy since DG3 (D3430), and
+	//    infra.LiftRegistryPreventDestroy answers for a copy that still
+	//    carries one -- Terraform reads the block from the CONFIGURATION, so a
+	//    destroy plan of a tree that carries it aborts.
 	var changed bool
 	if r.retireWholeRoot {
 		if err := infra.LiftRegistryPreventDestroy(wd); err != nil {
@@ -610,9 +612,10 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 // declares its workflows, and an ordinary plan of that root would CREATE the
 // jobs the repository no longer wants. What says which addresses go is the
 // state alone (infra.RootRetirements), and what removes them is a destroy plan
-// (tf.PlanDestroy) behind the retirement's own typed confirmations, with the
-// registry's lifecycle.prevent_destroy lifted from the workdir's copy of the
-// module for that one plan and apply (infra.LiftRegistryPreventDestroy).
+// (tf.PlanDestroy) behind the retirement's own typed confirmations, and the
+// module's registry carries no lifecycle.prevent_destroy to stand in that
+// plan's way (DG3, D3430) -- a workdir copy that still carries one has it
+// lifted for that one plan and apply (infra.LiftRegistryPreventDestroy).
 //
 // It runs inside `fugaro update` and asks its confirmations there: CLAUDE.md's
 // HARD RULE is that the one documented command is the whole upgrade, and the
