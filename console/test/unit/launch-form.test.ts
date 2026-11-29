@@ -37,7 +37,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { DECLINED_CANCELLED } from '../../src/main/launch'
 import {
@@ -85,6 +85,7 @@ import {
 import { loadFixture } from '../../src/source/fixture'
 import { FakeDocument, FakeNode, anOkCompatibility, everyNode, keyEvent } from '../support/fakeDom'
 import { githubToken } from '../support/fakeSecrets'
+import { FakeWorker } from '../support/graphHarness'
 
 const CONSOLE_ROOT = join(__dirname, '..', '..')
 
@@ -431,6 +432,10 @@ function launched(overrides: Record<string, unknown> = {}): Record<string, unkno
 
 describe('the launch control', () => {
   it('exists on the Live view and on no other view', async () => {
+    // The Coordinator tab reads its map (D3538) and builds the layout client
+    // the map is placed with, so this node test needs the browser `Worker` the
+    // screen asks for -- the same fake `entry-wiring.test.ts` stubs.
+    vi.stubGlobal('Worker', FakeWorker)
     const { document } = await boot()
 
     expect(all(document.body, LAUNCH_OPEN_CLASS)).toHaveLength(1)
