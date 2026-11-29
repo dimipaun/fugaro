@@ -927,7 +927,7 @@ var knownTopLevelKeys = map[string]bool{
 	// The workflow-to-image map (IM7, F29): a key of its own, so a reader of
 	// the release behind lists it in UnknownKeys and reads every other member
 	// of the node.
-	"workflow_images": true,
+	"workflow_images":        true,
 	"default_claude_account": true, "claude_account_stages": true,
 	"crafts": true, "craft_credentials": true, "craft_pools": true,
 	"model_grades":        true,

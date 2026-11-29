@@ -74,16 +74,14 @@ type jobModelSkip struct {
 
 // migrateJobModelImages is the step. Every guard is the one the steps beside it
 // keep: the door (this is the upgrade's step, and a plan-only, --print-vars or
-// forget run writes nothing), the installation (a project with no outputs has
-// no jobs to map), and the session (a coding agent's session under the managed
-// gate changes nothing outside this machine unless it is the run that converges
-// the installation).
+// forget run writes nothing) and the session (a coding agent's session under
+// the managed gate changes nothing outside this machine unless it is the run
+// that converges the installation). The installation's outputs are not read
+// here: the step writes this machine's config and starts a catalog build, and
+// it runs before the installation stage that fills them in.
 func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	r, o := e.r, e.r.o
 	if e.lc == nil || o.doorName() != updateDoor.name || o.planOnly || o.forget || o.printVars {
-		return
-	}
-	if r.res.Outputs == nil {
 		return
 	}
 	gated := agentMarker(os.Getenv, r.stdinTerminal()) != ""
