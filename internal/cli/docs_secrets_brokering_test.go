@@ -483,19 +483,19 @@ func TestDocsCheck196IsRegistered(t *testing.T) {
 	}
 }
 
-// TestDocsCheck193IsRegistered: B2.5 writes Check 193, S2's own reading — an
-// `api-key` and an `oauth` repository through the credentials service, and the
-// flip measured by the same script's `--after-flip` — and the register carries
+// TestDocsCheck193IsRegistered: B2.5 writes Check 193, the credential a
+// repository's Claude call is served by the credentials service — a provider's
+// key on a Claude model is the rule it exists for — and the register carries
 // both halves of its registration, in the pairing TestDocsCheck190IsRegistered
 // and TestDocsCheck195IsRegistered pin: a `| 193 |` row in the summary table and
 // a `## Check 193:` section below it. A row without its section is a promise of
 // steps that are not written, and a section without its row is a check nothing
 // points at. The section says four things a reader needs and cannot infer: the
-// check is **NOT RUN** (the owner runs it in B2.6, and again in B2.8 after the
-// flip), no agent runs any step of it, the owner's own steps are in the work's
-// own file rather than in the register, and it has two halves — one script, one
-// `--after-flip` — because a section that named only the first would read as a
-// check the flip is not measured by.
+// check is **NOT RUN** (the owner runs it in B2.6), no agent runs any step of
+// it, the owner's own steps are in the work's own file rather than in the
+// register, and it is ONE pass — one command, no mode, no `--after-flip` — so a
+// section that named a second mode, or a mode at all, would point at a step that
+// no longer exists.
 func TestDocsCheck193IsRegistered(t *testing.T) {
 	register := readDoc(t, liveChecksDoc)
 	if !regexp.MustCompile(`(?m)^\|\s*193\s*\|`).MatchString(register) {
@@ -522,11 +522,15 @@ func TestDocsCheck193IsRegistered(t *testing.T) {
 		// Where the owner's own steps live, so the section does not have to carry
 		// them (and cannot drift from them).
 		"secrets-brokering/check193-steps.md",
-		// The second half: one script, and the mode the flip is read by.
-		"check193.sh --after-flip",
+		// The one mode: one command and nothing to run it twice for, which is
+		// what the old switch/`--after-flip` pair was.
+		"bash scripts/live-checks/check193.sh",
+		"one pass",
+		// The rule the check exists for.
+		"never a provider's key",
 	} {
 		if !strings.Contains(flat, want) {
-			t.Errorf("Check 193's section does not say %q: the check is owner-run, not yet run, its steps are the work's own file, and its second half is the --after-flip mode — a section that leaves any of them out reads as something an agent did, or as a check the flip is not measured by", want)
+			t.Errorf("Check 193's section does not say %q: the check is owner-run, not yet run, its steps are the work's own file, it is one pass with one command, and a provider's key on a Claude call is the rule it exists for — a section that leaves any of them out reads as something an agent did, or as a check with a mode it no longer has", want)
 		}
 	}
 }
