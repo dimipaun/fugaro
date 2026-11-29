@@ -31,6 +31,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -759,7 +760,7 @@ func TestTicketAdmitsTheInstallationsOtherJobAccounts(t *testing.T) {
 const (
 	// testProfileEntry is the catalog entry the fixture's repository is mapped
 	// to, testProfileDefault the entry the catalog marks default — what a
-	// workflow that names no entry runs — and testProfileOther an entry the
+	// repository the map does not name runs — and testProfileOther an entry the
 	// catalog holds that this repository is neither mapped to nor defaulted on.
 	// The three are distinct so that each name below says which half of the
 	// mapping it is about: the map's member, the catalog's default, or neither.
@@ -776,47 +777,81 @@ func rs1ProfileDoc(provider, repo string) string {
 	return `{"provider": "` + provider + `", "cpu": 2, "memory": "8Gi", "timeout_class": "6h", "allow_repos": ["` + repo + `"]}`
 }
 
-// rs1Policy is an installation's published node with everything F4's arm reads:
-// two profiles that admit the fixture's repository (so the arm is judged over
-// more than one of them), one at the other provider that does not, a catalog
-// whose default entry is marked, and the fixture's repository mapped to a
-// second entry of that catalog.
+// rs1Mapping is the fixture's repository mapped to an entry of the catalog, and
+// rs1NoMapping the same node with no repository-to-image map at all: the two
+// states repoEntriesFor is read in, and the two the arm's answer is the same
+// for (a repository runs a profile job either way) while the JOBS differ (its
+// own entry's, or the catalog's default).
+var (
+	rs1Mapping   = `"repo_images": {"` + testRepo + `": "` + testProfileEntry + `"}`
+	rs1NoMapping = `"repo_images": {}`
+)
+
+// rs1Catalog is the fixture's catalog, with the default mark on its first entry
+// exactly when marked: the entry a repository the map does not name runs is the
+// one CatalogDefaultEntry answers, and an installation that marks none has no
+// entry at all for such a repository.
+func rs1Catalog(marked bool) string {
+	def := ""
+	if marked {
+		def = `, "default": true`
+	}
+	return `{"name": "` + testProfileDefault + `"` + def + `, "source": {"kind": "dockerfile", "repo": "` + testRepoPath + `", "path": "Dockerfile"}},
+				{"name": "` + testProfileEntry + `", "source": {"kind": "dockerfile", "repo": "` + testRepoPath + `", "path": "web/Dockerfile"}},
+				{"name": "` + testProfileOther + `", "source": {"kind": "dockerfile", "repo": "` + testRepoPath + `", "path": "cli/Dockerfile"}}`
+}
+
+// rs1PolicyNode is an installation's published node with everything F4's arm
+// reads: two profiles that admit the fixture's repository (so the arm is judged
+// over more than one of them), one at the other provider that does not, and the
+// two things the arm's answer is computed from — the repository-to-image map
+// and the catalog — spelled by the caller, because those two are the whole of
+// repoEntriesFor's input and every state the arm differs over is a combination
+// of them.
 //
 // The third entry is in the catalog and in neither half of the mapping, which
-// is the account TestTicketRefusesJobNotMapped is about: a profile job's
-// address is only admitted for a job the policy really gives this repository.
-func rs1Policy(t *testing.T) func(*svc, *Config) {
-	t.Helper()
-	return func(s *svc, _ *Config) {
-		s.policy.shared = decodeTestPolicy(t, `{
+// is the entry TestTicketRefusesJobNotMapped is about: the account is only
+// admitted for a repository the policy really gives a profile job.
+func rs1PolicyNode(mapping string, catalogMarked bool) string {
+	return `{
 			"version": 9,
-			"budget": `+testBudgetDoc+`,
-			"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"],
+			"budget": ` + testBudgetDoc + `,
+			"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 			"accounts": {
-				"default": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]}
+				"default": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]}
 			},
 			"credentials": {"fallback": "auto"},
 			"profiles": {
-				"standard": `+rs1ProfileDoc("github", testRepo)+`,
-				"strict": `+rs1ProfileDoc("github", testRepo)+`,
-				"elsewhere": `+rs1ProfileDoc("bitbucket", "bitbucket/"+testRepoPath)+`
+				"standard": ` + rs1ProfileDoc("github", testRepo) + `,
+				"strict": ` + rs1ProfileDoc("github", testRepo) + `,
+				"elsewhere": ` + rs1ProfileDoc("bitbucket", "bitbucket/"+testRepoPath) + `
 			},
-			"image_catalog": {"entries": [
-				{"name": "`+testProfileDefault+`", "default": true, "source": {"kind": "dockerfile", "repo": "`+testRepoPath+`", "path": "Dockerfile"}},
-				{"name": "`+testProfileEntry+`", "source": {"kind": "dockerfile", "repo": "`+testRepoPath+`", "path": "web/Dockerfile"}},
-				{"name": "`+testProfileOther+`", "source": {"kind": "dockerfile", "repo": "`+testRepoPath+`", "path": "cli/Dockerfile"}}
-			]},
-			"repo_images": {"`+testRepo+`": "`+testProfileEntry+`"}
-		}`)
+			"image_catalog": {"entries": [` + rs1Catalog(catalogMarked) + `]},
+			` + mapping + `
+		}`
+}
+
+// rs1Policy is that node with the fixture's mapping and a catalog whose default
+// entry is marked: the installation F4's arm is judged in.
+func rs1Policy(t *testing.T) func(*svc, *Config) {
+	t.Helper()
+	return rs1PolicyFrom(t, rs1Mapping, true)
+}
+
+// rs1PolicyFrom is the same node with the two inputs spelled by the caller.
+func rs1PolicyFrom(t *testing.T, mapping string, catalogMarked bool) func(*svc, *Config) {
+	t.Helper()
+	doc := rs1PolicyNode(mapping, catalogMarked)
+	return func(s *svc, _ *Config) {
+		s.policy.shared = decodeTestPolicy(t, doc)
 	}
 }
 
 // profileAccount is the address a profile job's runs call as, at the fixture's
-// own project: the derivation's one spelling (internal/backend/gcp's, called
-// with the catalog entry where the provider segment goes) and the domain every
-// account of this installation is spelled at.
-func profileAccount(profile, entry string) string {
-	return serviceAccountEmail(ProfileServiceAccountID(profile, entry), testFirebase)
+// own project: the ONE account of the class (spec item 5), which J2a creates,
+// spelled at the domain every account of this installation is spelled at.
+func profileAccount() string {
+	return ProfileJobAccount(testFirebase)
 }
 
 // profileRun is the fixture's run id with a fresh suffix. A run is one record
@@ -828,60 +863,84 @@ func profileRun(f *tickets, n int) string {
 }
 
 // TestTicketAdmitsProfileJobAccountByClaims is F4 and the red step: a launch
-// whose account is a profile job's — the account J2a creates at the address
-// C-RS derives — is issued its ticket, for each (profile, entry) pair the
-// published policy gives this repository.
+// whose account is the profile-job class's — the ONE account J2a creates (spec
+// item 5, ProfileJobAccountID), at the address C-RS derives — is issued its
+// ticket for a repository the published policy gives a profile job. No arm of
+// this route admitted that account before RS1: the three arms above read the
+// installation's tables, and a profile job has no row there.
 //
-// The pairs are the ones that make the mapping's two halves speakable: the
-// entry the repository is MAPPED to, and the catalog's DEFAULT entry, which is
-// what a workflow that names none runs (spec item 3). Both are jobs J2b deploys
-// for this repository, and neither was admitted by any arm of this route before
-// RS1 — the three arms above read the installation's tables, and a profile job
-// has no row there.
-//
-// The account is the JOB (F13): one service account is dedicated to one job, so
-// the address an ask names is the job its launcher chose, and what this route
-// owes that choice is the policy's own answer about the repository — never a
-// name parsed back out of the address, which the derivation hashes.
+// The account is the CLASS and not the job (spec item 5, "One service account
+// for every job"; D3612 declined one per catalog entry). Which job called is
+// the launcher's word and arrives as C-RS's `job` claim, which RS7 puts on the
+// ask; what this route owes in the meantime is the policy's answer about the
+// repository, which is the set of pairs pinned below.
 func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 	f := newTickets(t, rs1Policy(t))
 
-	pairs := []profileJob{
-		{Profile: "standard", Entry: testProfileEntry},
-		{Profile: "standard", Entry: testProfileDefault},
-		{Profile: "strict", Entry: testProfileEntry},
-	}
-	for i, pj := range pairs {
-		run := profileRun(f, i)
-		ask := f.goodAsk()
-		ask.Run = run
-		ask.Branch = "fugaro/" + run
-		ask.Account = profileAccount(pj.Profile, pj.Entry)
-		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-		f.issued(t, rec, body)
-		if got := f.record(t, f.slug, run).ExpectedAccount; got != ask.Account {
-			t.Errorf("the record of the run on %s/%s expects account %q, want the ask's own %q: the claim is what it fences", pj.Profile, pj.Entry, got, ask.Account)
-		}
+	ask := f.goodAsk()
+	ask.Account = profileAccount()
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.issued(t, rec, body)
+	if got := f.record(t, f.slug, f.run).ExpectedAccount; got != ask.Account {
+		t.Errorf("the record expects account %q, want the ask's own %q: the claim is what it fences", got, ask.Account)
 	}
 	// An issue is not audited (a StatusOK line requires a credential, and this
 	// route issues none), whatever account the ticket is bound to.
 	f.noLines(t)
 
-	// The derivation itself, pinned where a change to it would be a service
-	// that admits an address its deployer never creates: a profile job's name
-	// is fugaro-p-<profile>-<entry> (F13, the entry in the segment the provider
-	// occupies today), truncated and hashed as every name of this installation
-	// is — which is why the pair below is a short one, so the entry's own
-	// characters are still there to be read, and why the fixture's longer one
-	// is asked only for the stem every name of the family carries.
-	for _, tc := range []struct{ profile, entry string }{{"ok", "go"}, {"ok", "web"}} {
-		if got, want := ProfileServiceAccountID(tc.profile, tc.entry), "fugaro-p-"+tc.profile+"-"+tc.entry+"-"; !strings.HasPrefix(got, want) {
-			t.Errorf("the profile job's account ID is %q, want the readable part %q (F13: fugaro-p-<profile>-<entry>)", got, want)
-		}
+	// The one account's spelling, pinned where a drift between this service and
+	// the deployment would refuse every honest launch of a profile job: the ID
+	// is J2a's to create (and a test that pinned it nowhere could not see the
+	// two move apart), and the address is that ID at the installation's own
+	// project — the domain every account of this installation is spelled in.
+	if ProfileJobAccountID != "fugaro-pjobs" {
+		t.Errorf("the profile-job account's ID is %q, and J2a creates the account this service admits: the two spellings must be one", ProfileJobAccountID)
 	}
-	if got := ProfileServiceAccountID("standard", testProfileEntry); !strings.HasPrefix(got, "fugaro-p-standard-") {
-		t.Errorf("the profile job's account ID is %q, want it to start with the readable stem fugaro-p-<profile>", got)
+	if got, want := profileAccount(), ProfileJobAccountID+"@"+testFirebase+".iam.gserviceaccount.com"; got != want {
+		t.Errorf("the profile-job account's address is %q, want %q", got, want)
 	}
+
+	// The jobs the policy gives this repository, pinned at the rule the arm is
+	// built on: a repository MAPPED to an entry runs that entry's job and NOT
+	// the catalog's default one beside it — its runs trust the writers of its
+	// mapped entry's Dockerfiles and no others (implementation-plan.md's
+	// constraint for RS1) — while a repository the map does not name runs the
+	// default entry's job (spec item 3), and one whose catalog marks no default
+	// has no entry at all and so no job.
+	for _, tc := range []struct {
+		name    string
+		mapping string
+		marked  bool
+		want    []profileJob
+	}{
+		{
+			"the mapped entry alone, and not the catalog's default beside it",
+			rs1Mapping, true,
+			[]profileJob{{Profile: "standard", Entry: testProfileEntry}, {Profile: "strict", Entry: testProfileEntry}},
+		},
+		{
+			"the catalog's default, for a repository the map does not name",
+			rs1NoMapping, true,
+			[]profileJob{{Profile: "standard", Entry: testProfileDefault}, {Profile: "strict", Entry: testProfileDefault}},
+		},
+		{
+			"nothing, for a repository the map does not name and a catalog that marks no default",
+			rs1NoMapping, false, nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := decodeTestPolicy(t, rs1PolicyNode(tc.mapping, tc.marked))
+			if got := profileJobsFor(p, testRepo); !slices.Equal(got, tc.want) {
+				t.Errorf("the jobs the policy gives %s are %v, want %v", testRepo, got, tc.want)
+			}
+		})
+	}
+
+	// The job NAME is the only thing that tells a repository's profile jobs
+	// apart — every one of them is called by the same account — and it is what
+	// RS7 puts on the ask: the profile and the entry are both in it, truncated
+	// and hashed as every name of this installation is (F13: the entry in the
+	// segment the provider occupies today).
 	if ProfileJobName("standard", testProfileEntry) == ProfileJobName("standard", testProfileDefault) {
 		t.Errorf("the jobs of two catalog entries are one name: the entry is part of the name, and a repository's entries are different jobs")
 	}
@@ -896,7 +955,7 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 		f := newTickets(t, rs1Policy(t))
 		f.scope.refuse = errors.New("the caller holds no launch scope on this repository")
 		ask := f.goodAsk()
-		ask.Account = profileAccount("standard", testProfileEntry)
+		ask.Account = profileAccount()
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
 		f.nothingWritten(t)
@@ -904,24 +963,28 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 }
 
 // TestTicketRefusesJobNotMapped is F4's other half, and the reason the arm is
-// built by COMPUTING the policy's pairs rather than by recognising a job name:
-// an address that is a profile job's, of a job the policy does not give this
-// repository, is refused like any other foreign account.
+// built by COMPUTING the policy's jobs rather than by recognising an address:
+// an ask carrying the profile-job account for a repository the policy gives no
+// profile job is refused like any other foreign account.
 //
-// Each subtest is one way a pair can be the wrong one for the ask: the entry is
-// the catalog's and not this repository's, the profile is at another provider,
-// the repository is the installation's other one, the project is not this
-// installation's, or the node could not be read at all — which is the service's
-// own failure and never a verdict about the caller (D143, pairShared's own
-// reading of an unreadable node).
+// Each subtest is one way the repository can be the wrong one for the ask: the
+// policy admits no profile on it, its catalog gives it no entry, the project is
+// not this installation's, or the node could not be read at all — which is the
+// service's own failure and never a verdict about the caller (D143,
+// pairShared's own reading of an unreadable node). What the ask names beyond
+// its account is not judged here: the JOB on it is RS7's, and until a ticket
+// carries one the account is held to the class and the repository to the
+// policy.
 func TestTicketRefusesJobNotMapped(t *testing.T) {
-	t.Run("an entry the repository is not mapped to", func(t *testing.T) {
-		// The entry is in the catalog, so a service that recognised "this is a
-		// profile job's address" instead of asking which jobs the repository
-		// runs would serve it.
+	t.Run("a repository no profile of the policy admits", func(t *testing.T) {
+		// The account is a profile job's of THIS policy, and the ask is for the
+		// installation's other repository: the account proves the class and not
+		// the repository, so it is the policy's own answer about the repository
+		// one level down that has to refuse it.
 		f := newTickets(t, rs1Policy(t))
 		ask := f.goodAsk()
-		ask.Account = profileAccount("standard", testProfileOther)
+		ask.Slug = testSlug(t, testOtherRepoPath)
+		ask.Account = profileAccount()
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
 		if !strings.Contains(e.Message, "account") {
@@ -930,33 +993,33 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 		f.nothingWritten(t)
 	})
 
-	t.Run("a profile at another provider", func(t *testing.T) {
-		f := newTickets(t, rs1Policy(t))
+	t.Run("a repository the catalog gives no entry", func(t *testing.T) {
+		// The map does not name this repository and the catalog marks no
+		// default, so it has no entry and no job: a service that admitted the
+		// account by its class alone would serve it.
+		f := newTickets(t, rs1PolicyFrom(t, rs1NoMapping, false))
 		ask := f.goodAsk()
-		ask.Account = profileAccount("elsewhere", testProfileEntry)
+		ask.Account = profileAccount()
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
 		f.nothingWritten(t)
 	})
 
-	t.Run("a repository no profile of the policy admits", func(t *testing.T) {
-		// The pair is one the profile jobs of THIS policy exist at, and the ask
-		// is for the installation's other repository: the account proves the
-		// job and not the repository (F11), so it is the policy's own answer
-		// about the repository one level down that has to refuse it.
-		f := newTickets(t, rs1Policy(t))
+	t.Run("a repository the map does not name still runs the default entry's job", func(t *testing.T) {
+		// The other side of the same rule: the entry is the catalog's default
+		// and this repository is named by no map, which is what its workflows
+		// run (spec item 3), so the ask is admitted.
+		f := newTickets(t, rs1PolicyFrom(t, rs1NoMapping, true))
 		ask := f.goodAsk()
-		ask.Slug = testSlug(t, testOtherRepoPath)
-		ask.Account = profileAccount("standard", testProfileEntry)
+		ask.Account = profileAccount()
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
-		f.nothingWritten(t)
+		f.issued(t, rec, body)
 	})
 
 	t.Run("a profile job at another project", func(t *testing.T) {
 		f := newTickets(t, rs1Policy(t))
 		ask := f.goodAsk()
-		ask.Account = serviceAccountEmail(ProfileServiceAccountID("standard", testProfileEntry), "another-project")
+		ask.Account = ProfileJobAccount("another-project")
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
 		f.nothingWritten(t)
@@ -964,9 +1027,9 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 
 	t.Run("an installation whose rows name two projects", func(t *testing.T) {
 		// A deployment that hands in accounts at two projects cannot place an
-		// address at either, so the arm admits none: the local part alone is
-		// not the job, because the same job's name at a foreign project is
-		// another installation's account.
+		// address at either, so the arm admits none: one account ID is not the
+		// account, because the same ID at a foreign project is another
+		// installation's job.
 		f := newTickets(t, rs1Policy(t), func(_ *svc, cfg *Config) {
 			cfg.JobAccounts = append(cfg.JobAccounts, JobAccount{
 				Email: "fugaro-job@another-project.iam.gserviceaccount.com",
@@ -975,7 +1038,7 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 			})
 		})
 		ask := f.goodAsk()
-		ask.Account = profileAccount("standard", testProfileEntry)
+		ask.Account = profileAccount()
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
 		f.nothingWritten(t)
@@ -986,7 +1049,7 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 			s.policy.sharedErr = errors.New("the database refused the read")
 		})
 		ask := f.goodAsk()
-		ask.Account = profileAccount("standard", testProfileEntry)
+		ask.Account = profileAccount()
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		f.refused(t, rec, body, testLauncherAccount, StatusUnavailable, ErrorStateUnavailable, ErrorStateUnavailable)
 		if logs := f.logs.String(); !strings.Contains(logs, "published policy could not be read") {

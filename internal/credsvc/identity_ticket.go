@@ -531,12 +531,15 @@ func installationProject(s *Server) (string, bool) {
 // of a shared project job's — whose account spans the profile's repositories, so
 // a ticket for it is bound to the profile and not to the repository, which is
 // what F12 states — one of the installation's review jobs, whose accounts name
-// no repository at all (review.go), or the profile-job account of a (profile,
-// entry) the published policy gives this repository (F4, spec item 2).
+// no repository at all (review.go), or the profile-job class's one account, for
+// a repository the published policy gives a profile job (F4, spec items 2, 5).
 //
-// The account is the JOB and not the execution (F11): what a claim proves is
-// which job called, so a ticket bound to another account would be one no run
-// could claim — or, worse, one another job could.
+// The account is the JOB and not the execution (F11): a ticket bound to another
+// account is one no run could claim — or, worse, one another job could. For the
+// profile class, whose account every profile job shares, what it proves is that
+// a profile job called and the policy's word that this repository runs one; the
+// job itself is the launcher's word (D3612) and RS7 is the task that puts it on
+// the ask.
 //
 // The three older arms are the installation's own tables and are decided BEFORE
 // the policy is read, which is what makes release N's guarantee a property of
@@ -579,24 +582,29 @@ func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, slug, cano
 	return s.profileJobAccountAdmitted(ctx, sc, canonical, folded)
 }
 
-// profileJobAccountAdmitted is F4's arm: the account is the profile-job account
-// of a (profile, entry) pair the published policy gives this repository (spec
-// item 2, F13, D3612).
+// profileJobAccountAdmitted is F4's arm: the ask's account is the profile-job
+// class's one account (ProfileJobAccountID) and the published policy gives the
+// ask's repository a profile job at all (spec items 2 and 5, F13, D3612).
 //
-// There is no job NAME on an ask to check and there does not need to be one:
-// one service account is dedicated to one job, so the address the ask names IS
-// the launcher's choice of job — an ask carries nothing else that could name
-// one, and D3612 makes that choice the launcher's word ("which job actually
-// runs it is the launcher's word"). What the service owes that word is the
-// policy's answer to "is this one of the jobs this repository runs", and that
-// is profileJobsFor: the address's local part must be the account ID of one of
-// those pairs. It is computed and compared and never parsed — a job name is
-// sanitized, truncated and hashed and names nothing back (gcp's derive).
+// The account proves the CLASS and not the job. Every profile job of this
+// installation runs as that one account, so an ask naming it says a profile job
+// called and says nothing about which one — which job called is the launcher's
+// word (D3612), carried as the name in C-RS's `job` claim, which RS7 puts on
+// identitywire.TicketRequest. Until an ask carries that name, what the service
+// owes the launcher's word is the policy's answer to "does a profile job run
+// this repository at all", which is profileJobsFor: a repository the policy
+// gives no pair is one no profile job of this installation serves, and the ask
+// is refused. RS7 is the task that narrows this to the job the ask names.
 //
-// The domain is checked beside the local part because an account ID is not an
-// address: the profile job's account is created in THIS installation's project
-// (J2a), which is the project the deployment's own account rows are spelled in,
-// so the same local part at a foreign project is a job of another installation.
+// Everything here is COMPUTED and never parsed — a job name is sanitized,
+// truncated and hashed and names nothing back (gcp's derive) — and what is
+// compared is a spelling this file holds, so the service admits exactly the
+// account J2a creates at the project its own rows are spelled in.
+//
+// The domain is checked beside the ID because an account ID is not an address:
+// the profile-job account is created in THIS installation's project (J2a),
+// which is the project the deployment's own account rows are spelled in, so the
+// same ID at a foreign project is a job of another installation.
 //
 // The node is read through the scope, as a run's outcome is (ticketRunEnded):
 // a deployment's scope is what answers the policy of the caller's own
@@ -614,6 +622,13 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 		// the fail-closed answer for the one arm that is new.
 		return false, nil
 	}
+	if local != ProfileJobAccountID {
+		// Another account of this project — a shared or a review job's, or one
+		// of no class of this installation's at all: no profile job is called
+		// by it, and it is answered without reading the node, exactly as the
+		// three older arms are.
+		return false, nil
+	}
 	reader := sc.Policy()
 	if reader == nil {
 		// A deployment whose scope answers no policy reader has no mapping to
@@ -625,17 +640,17 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 		return false, err
 	}
 	if !found {
-		// No policy published: no profiles and no catalog, and a profile job's
-		// row is derived from exactly those two (J2b deploys what this node
-		// implies), so no launch of this release reaches one.
+		// No policy published: no profiles and no catalog, and a profile job is
+		// a job of exactly those two (J2b deploys what this node implies), so
+		// no launch of this release reaches one.
 		return false, nil
 	}
-	for _, pj := range profileJobsFor(p, canonical) {
-		if local == ProfileServiceAccountID(pj.Profile, pj.Entry) {
-			return true, nil
-		}
+	if len(profileJobsFor(p, canonical)) == 0 {
+		// The policy gives this repository no profile job: nothing of this
+		// installation's profile class serves it, whatever its account is.
+		return false, nil
 	}
-	return false, nil
+	return true, nil
 }
 
 // installationAccountDomain is the domain every service account address of this
