@@ -2,7 +2,6 @@ package runner
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	jobfence "github.com/dimipaun/fugaro/internal/fence"
@@ -57,7 +56,7 @@ func (r *run) warnAgentUnfenced(stage string) {
 		if r.stageAccount(stage) != "" {
 			why = "this stage runs on an account of its own"
 		}
-		r.d.Log.Warn("the agent runs unisolated: " + why + ", so there is no unix socket to point a fenced agent at, and nothing else in this run changes (the verify commands, mise and the setup steps are fenced as usual)")
+		r.d.Log.Warn("the agent runs unisolated: " + why + "; the rest of this run is fenced as usual")
 	})
 }
 
@@ -77,8 +76,5 @@ func (r *run) probeFence(ctx context.Context) error {
 	if r.d.Local {
 		return nil
 	}
-	if err := jobfence.Probe(ctx); err != nil {
-		return fmt.Errorf("this run cannot be isolated: %w", err)
-	}
-	return nil
+	return jobfence.Probe(ctx)
 }

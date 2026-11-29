@@ -234,7 +234,7 @@ func Probe(ctx context.Context) error {
 		return nil
 	}
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("unshare is not installed in this image, so repository code cannot be fenced off from the job's token (the base image must carry util-linux)")
+		return fmt.Errorf("unshare is missing, so this run cannot be isolated: the base image must carry util-linux")
 	}
 	why := strings.TrimSpace(string(out))
 	if i := strings.IndexByte(why, '\n'); i >= 0 {
@@ -243,7 +243,7 @@ func Probe(ctx context.Context) error {
 	if why == "" {
 		why = err.Error()
 	}
-	return fmt.Errorf("this kernel refused an unprivileged user namespace, so repository code cannot be fenced off from the job's token: %s", why)
+	return fmt.Errorf("unprivileged user namespaces were refused (%s): repository code could reach the job's token, so the run stops", why)
 }
 
 // self is the binary a fence re-runs as its own entry: the one that is running.

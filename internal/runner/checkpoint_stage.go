@@ -127,6 +127,8 @@ func (r *run) checkpointStage(ctx context.Context) {
 	started := r.d.Now()
 	if f := r.agentFence(name); f != nil {
 		req.Fence = f
+	} else {
+		r.warnAgentUnfenced(name)
 	}
 	res, err := r.d.Agent.Run(stageCtx, req)
 	violations, _ := r.endGatewayStage(name)
