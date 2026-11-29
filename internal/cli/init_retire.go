@@ -1723,7 +1723,8 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 	lc := e.lc
 	views, _ := e.repos(ctx)
 	if len(views) == 0 {
-		r.enrolmentNote = "the project lists no repository, so none of them has a root of its own to retire"
+		// A project that enrols no repository is the skip the stage's own Check
+		// keeps (init_repo_stage.go): this covers nothing and claims nothing.
 		return nil
 	}
 	p, found, err := repoPolicyRead(ctx, lc)

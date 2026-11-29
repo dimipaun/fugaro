@@ -45,7 +45,7 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 			if s.tg != nil {
 				return e.r.repoEngine(ctx, ".", e.bin, true)
 			}
-			if !s.walks() {
+			if !s.walks() || !s.covers() {
 				return nil
 			}
 			return e.r.retireEnrolledRoots(ctx, e)
@@ -75,10 +75,21 @@ func (s *repositoryStage) walks() bool {
 	return o.doorName() == updateDoor.name && !o.planOnly && !o.forget && !o.printVars
 }
 
+// covers is whether the walk takes this stage's place at the checkout the run
+// is in: it does only when that checkout has nothing left for the user. A
+// needs-you checkout — its default branch's fugaro.yaml is not valid, or the
+// file in the working tree is not the default branch's — is the user's to fix
+// and is reported exactly as it was before UO2 (#1836, D5): the stage is left,
+// the install steps behind it still run, and the walk waits for a run whose
+// checkout is sound. A skipped one (no checkout, no origin, no default branch
+// to read) has nothing for the user, and every enrolled repository is what the
+// walk is for.
+func (s *repositoryStage) covers() bool { return s.st.State != initflow.NeedsYou }
+
 func (s *repositoryStage) resolve(ctx context.Context) {
 	if s.tg == nil && s.st == (initflow.Status{}) {
 		s.tg, s.st = resolveRepoTarget(ctx, s.e.lc.Name)
-		if s.tg == nil && s.e.r.o.githubAppID != "" && !s.warned && !s.walks() {
+		if s.tg == nil && s.e.r.o.githubAppID != "" && !s.warned && !(s.walks() && s.covers()) {
 			s.warned = true
 			s.e.r.warn("--github-app-id is not used: the repository stage is " + string(s.st.State) + " (" + oneLineCLI(s.st.Detail) + ")")
 		}
@@ -107,8 +118,17 @@ func (s *repositoryStage) Check(ctx context.Context) (initflow.Status, error) {
 		// project — every repository the project enrols, read at its own
 		// default branch, and each one's own root retired once a shared-job
 		// profile admits it. A run that does not walk (the wizard's, a
-		// reading one) reports the target's own refusal, unchanged.
-		if !s.walks() {
+		// reading one), and a checkout that is the user's to fix, reports the
+		// target's own refusal, unchanged — and so does a project that enrols
+		// no repository at all: the walk would cover nothing, and the record
+		// singles this stage's skip out among the steps a skip answers, so a
+		// skip is what it has to stay (D1574, applyStepAnswered). The read is
+		// the walk's own and memoized (e.repos), so this check and the run
+		// below see one list.
+		if !s.walks() || !s.covers() {
+			return s.st, nil
+		}
+		if views, _ := s.e.repos(ctx); len(views) == 0 {
 			return s.st, nil
 		}
 		return initflow.Status{State: initflow.Todo, Detail: "covers every enrolled repository: each one's own root is retired once a shared-job profile admits it"}, nil
