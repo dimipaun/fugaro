@@ -955,7 +955,10 @@ func TestReviewMintRefusesARunIdentityWithABranch(t *testing.T) {
 		{"a review identity carrying a branch", shape},
 		{"a class this service does not mint for", Identity{Slug: s.slug, Run: s.run, JobAccount: testSharedSA}},
 	} {
-		perms, err := mintPermissions(tc.id)
+		// The claim set is the one the release behind's identity carries
+		// (identityScope): the chooser reads its purpose from there, which is
+		// what tells this identity's class from its run's purpose.
+		perms, err := mintPermissions(tc.id, s.server.identityScope(tc.id))
 		if err == nil {
 			t.Errorf("mintPermissions served the set %v to %s", perms, tc.name)
 			continue
