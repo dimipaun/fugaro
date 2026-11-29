@@ -315,8 +315,8 @@ func appKey(b *Bundle) (*rsa.PrivateKey, error) {
 // the stub answers until I-RS wires the real source, and what a launcher of the
 // release behind sends, its ticket holding no purpose, no workflow and no
 // profile job — the claim set is read off the verified identity itself: the
-// repository its slug names, the context repositories its fcr names
-// and the purpose its job account's class carries. That is the release-behind
+// repository its slug names, the context repositories its fcr names, and the
+// purpose its job account's class carries. That is the release-behind
 // path and it is deliberate: the run-scope slice retires nothing, so a run of
 // the release behind keeps being served exactly what it was served before the
 // claims existed ("old job accounts keep working", implementation-plan §Slices),
