@@ -75,6 +75,7 @@ import type { OperationName, ValidatedArguments } from '../main/ipc'
 import { graphScopeIsNamed } from '../main/ipc'
 import { MAX_TEXT_INPUT_LENGTH } from '../shared/sanitize'
 import {
+  ORCHESTRATOR_MAP_CLI_FLOOR,
   licenceKeySupported,
   noApplySupported,
   orchestratorMapSupported,
@@ -86,7 +87,7 @@ import {
   GRAPH_SCOPE_ALL,
   NO_GRAPH_SCOPE,
   NO_NAMED_SCOPE,
-  NO_ORCHESTRATOR_MAP,
+  NO_ORCHESTRATOR_MAP_BUILD,
   NO_PLAN_CHECKOUT,
   NO_PLAN_NO_MERGES,
   NO_ROADMAP_NODE,
@@ -94,6 +95,7 @@ import {
   NO_ROADMAP_RELEASE,
   ROADMAP_MOVE_MOVED,
   SETTINGS_EDIT_MOVED,
+  orchestratorMapFloorRefusal,
 } from './source'
 import type {
   FeedEnd,
@@ -260,6 +262,17 @@ export const FUGARO_INSTALL_COMMAND = 'brew install dimipaun/tap/fugaro'
  * number is named here rather than written as a bare `1` at that one call site.
  */
 const USER_ERROR_EXIT = 1
+
+/**
+ * ORCHESTRATOR_MAP_UNKNOWN_COMMAND is what a **core build's** stderr says for
+ * `fugaro orchestrator map`: cobra names the word it could not resolve
+ * (`unknown command "map" for "fugaro orchestrator"`). `orchestrator map` is
+ * registered from `ee/`, so a released version without that half of the tree
+ * answers exactly this, and it is the one signature that tells a build without
+ * the command apart from a version below the floor -- a distinction the version
+ * line cannot make, since the core build's version is at or above it (D3538).
+ */
+const ORCHESTRATOR_MAP_UNKNOWN_COMMAND = /unknown command "map"/
 
 /**
  * NoInstallationState is the console's state when there is no `fugaro` to read:
@@ -2063,13 +2076,24 @@ export function createBoundSource(deps: BoundSourceDeps): BoundSource {
      * **floor is asked before `resolve`**: `orchestrator map --json` is
      * registered from `ee/` and no release carries it yet, so
      * `ORCHESTRATOR_MAP_CLI_FLOOR` is unset and every installation is answered
-     * `NO_ORCHESTRATOR_MAP` -- no binary probed, no child spawned, and no
-     * `unknown command "map"` for the Coordinator tab to draw as a failure the
-     * operator cannot act on. Once a release carries the command the constant
+     * `orchestratorMapFloorRefusal` -- no binary probed, no child spawned, and
+     * no `unknown command "map"` for the Coordinator tab to draw as a failure
+     * the operator cannot act on. The sentence names the version in hand, the
+     * version the read needs and `CONSOLE_CLI_UPGRADE_COMMAND`, the one command
+     * that gets it (D3538, F19). Once a release carries the command the constant
      * names it and every CLI at or above it reads the map. The handler is
      * `async` for `graphRead`'s reason: the method is declared as one returning
      * a promise, so its refusal has to arrive as a rejected promise, never as a
      * synchronous throw out of a call the surface drew as pending.
+     *
+     * **At or above the floor, an `unknown command "map"` is its own
+     * sentence.** `orchestrator map` is registered from `ee/`, so a core build
+     * of a released version has the family and not the command: the operator's
+     * version is fine and there is nothing to upgrade, so the child's own
+     * `unknown command` is replaced with `NO_ORCHESTRATOR_MAP_BUILD` rather than
+     * printed as a failure they cannot act on (D3538, F19). The match is on the
+     * command word cobra names, which is the one thing this build's absence
+     * looks like.
      *
      * It has no other precondition and no cadence: the read is the caller's own
      * database node, so there is no directory on this machine to refuse for,
@@ -2088,10 +2112,18 @@ export function createBoundSource(deps: BoundSourceDeps): BoundSource {
     orchestratorMap: async (args) => {
       const installation = deps.installation()
       if (installation === null) throw noInstallation()
-      if (!orchestratorMapSupported(installation.version ?? '')) {
-        throw new SourceRefusal(NO_ORCHESTRATOR_MAP)
+      const version = installation.version ?? ''
+      if (!orchestratorMapSupported(version)) {
+        throw new SourceRefusal(orchestratorMapFloorRefusal(ORCHESTRATOR_MAP_CLI_FLOOR, version))
       }
-      const reading = read('orchestrator.map', (source) => source.orchestratorMap(args))
+      const reading = read('orchestrator.map', (source) => source.orchestratorMap(args)).catch(
+        (error: unknown) => {
+          if (error instanceof SourceRefusal && ORCHESTRATOR_MAP_UNKNOWN_COMMAND.test(error.sentence)) {
+            throw new SourceRefusal(NO_ORCHESTRATOR_MAP_BUILD)
+          }
+          throw error
+        },
+      )
       void reading.then(
         (snapshot) => teachGraphScopes(bindingKey(installation), orchestratorMapScopesOf(snapshot.document)),
         () => undefined,

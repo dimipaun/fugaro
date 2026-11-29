@@ -38,11 +38,13 @@ import type { BoundInstallation } from '../../src/source/cli'
 import {
   NO_GRAPH_SCOPE,
   NO_NAMED_SCOPE,
-  NO_ORCHESTRATOR_MAP,
+  NO_ORCHESTRATOR_MAP_BUILD,
   NO_PLAN_CHECKOUT,
   NO_PLAN_NO_MERGES,
   SourceRefusal,
+  orchestratorMapFloorRefusal,
 } from '../../src/source/source'
+import { CONSOLE_CLI_UPGRADE_COMMAND } from '../../src/shared/version'
 import type { RoadmapMoveAnswer, RoadmapMoveOutcome, Snapshot } from '../../src/source/source'
 import { itHostRoute } from '../support/hostRoute'
 
@@ -59,14 +61,15 @@ const SECOND: BoundInstallation = {
 }
 
 /**
- * floor is the version floor this file's map-read case sets.
+ * floor is the version floor this file's map-read cases set.
  * `ORCHESTRATOR_MAP_CLI_FLOOR` is `null` on this tree -- `orchestrator map
  * --json` is registered from `ee/` and no release carries it -- so the map read
  * is refused for every installation and the teaching it does could not be
  * reached at all. The mock below changes the one thing a case cannot reach: the
- * predicate's default, exactly as `settings-write-floor.test.ts` does for
- * `noApplySupported`. With it unset every other case in this file reads the real
- * constant, which is `null`, and so nothing here behaves differently.
+ * predicate's default and the constant the refusal composes its sentence from,
+ * exactly as `settings-write-floor.test.ts` does for `noApplySupported`. With it
+ * unset every other case in this file reads the real constant, which is `null`,
+ * and so nothing here behaves differently.
  */
 const floor = vi.hoisted(() => ({ value: null as string | null, merges: null as string | null }))
 
@@ -74,6 +77,12 @@ vi.mock('../../src/shared/version', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/shared/version')>()
   return {
     ...real,
+    // The constant itself, read live: `orchestrator.map`'s refusal composes its
+    // sentence from `ORCHESTRATOR_MAP_CLI_FLOOR` at the moment it refuses, so a
+    // case that sets the floor sees it named in the message (D3538).
+    get ORCHESTRATOR_MAP_CLI_FLOOR(): string | null {
+      return floor.value
+    },
     orchestratorMapSupported: (version: string, at: string | null = floor.value) =>
       real.orchestratorMapSupported(version, at),
     // IR4's own floor, mocked the same way and for the same reason:
@@ -817,18 +826,23 @@ describe('the graph read, whose scope a previous answer taught', () => {
     expect(spawned).toHaveLength(1)
   })
 
-  it('refuses the map read below the floor, and spawns nothing for it', async () => {
-    // `orchestrator map --json` is on this tree and in no release
-    // (`ORCHESTRATOR_MAP_CLI_FLOOR` is `null`), so the read the Coordinator tab
-    // opens with is refused at the source: no binary probed, no child started,
-    // and no `unknown command "map"` drawn as a failure the operator cannot act
-    // on. The refusal is its own sentence rather than the named scope's, because
-    // the states differ -- one is a read this installation cannot make at all,
-    // the other a scope it cannot name -- and the two fixes are different lines
-    // on the screen.
+  it('the map refusal names both versions and the fix, and spawns nothing', async () => {
+    // `orchestrator map --json` is registered from `ee/` and no release carries
+    // it (`ORCHESTRATOR_MAP_CLI_FLOOR` is `null` on this tree), so the read the
+    // Coordinator tab opens with is refused at the source: no binary probed, no
+    // child started, and no `unknown command "map"` drawn as a failure the
+    // operator cannot act on. **The sentence names the three facts a person acts
+    // on** (D3538, F19): the version in hand, the release the read needs -- from
+    // the floor constant -- and `CONSOLE_CLI_UPGRADE_COMMAND`. The floor is
+    // mocked to `MAP_FLOOR` so the needed version is a version rather than the
+    // unset-release words a `null` floor draws. The refusal is its own sentence
+    // rather than the named scope's, because the states differ -- one is a read
+    // this installation cannot make at all, the other a scope it cannot name.
+    floor.value = MAP_FLOOR
+    const below = '1.3.9'
     const built: string[] = []
     const source = createBoundSource({
-      installation: () => FIRST,
+      installation: () => ({ ...FIRST, version: below }),
       create: async (each) => {
         built.push(each.id)
         return aSource([], each.id)
@@ -837,13 +851,47 @@ describe('the graph read, whose scope a previous answer taught', () => {
 
     const error = await refusalOf(source.orchestratorMap({}))
     expect(error).toBeInstanceOf(SourceRefusal)
-    expect((error as SourceRefusal).message).toBe(NO_ORCHESTRATOR_MAP)
+    expect((error as SourceRefusal).message).toBe(orchestratorMapFloorRefusal(MAP_FLOOR, below))
+    expect((error as SourceRefusal).message).toContain(MAP_FLOOR)
+    expect((error as SourceRefusal).message).toContain(below)
+    expect((error as SourceRefusal).message).toContain(CONSOLE_CLI_UPGRADE_COMMAND)
     expect(built, 'the refusal built a source, which is a child').toEqual([])
 
     // ...and with no installation chosen it is D13's state rather than this
     // floor's: the read has no version to ask about.
     const unbound = createBoundSource({ installation: () => null, create: async (each) => aSource([], each.id) })
     expect(await refusalOf(unbound.orchestratorMap({}))).toBeInstanceOf(NoInstallation)
+  })
+
+  it('a core build is told it has no orchestrator map, and never to upgrade', async () => {
+    // At or above the floor the version is fine, and `orchestrator map --json`
+    // is registered from `ee/`: a core build of a released version has the
+    // family and not the command, and answers `unknown command "map"` for it.
+    // The version line cannot tell that apart from an older CLI, so the child's
+    // own words are the only signature -- and the operator is told their build
+    // lacks the command rather than sent to upgrade a version already above the
+    // floor (D3538, F19). The sentence cobra prints is spelled below, the way a
+    // real core build's stderr reaches this surface (the `fugaro: ` prefix is
+    // already stripped by `cliSentence`).
+    floor.value = MAP_FLOOR
+    const core = 'unknown command "map" for "fugaro orchestrator"'
+    const source = createBoundSource({
+      installation: () => ({ ...FIRST, version: MAP_VERSION }),
+      create: async () =>
+        ({
+          version: async () => ({ text: FIRST.id, receivedAt: '2026-11-07T12:00:00Z' }),
+          close: async () => undefined,
+          orchestratorMap: async (): Promise<Snapshot> => {
+            throw new SourceRefusal(core)
+          },
+        }) as unknown as CliSource,
+    })
+
+    const error = await refusalOf(source.orchestratorMap({}))
+    expect(error).toBeInstanceOf(SourceRefusal)
+    expect((error as SourceRefusal).message).toBe(NO_ORCHESTRATOR_MAP_BUILD)
+    expect((error as SourceRefusal).message).not.toContain(CONSOLE_CLI_UPGRADE_COMMAND)
+    expect((error as SourceRefusal).message).not.toContain('upgrade')
   })
 
   /** aMapSource is a `CliSource`-shaped stand-in for the two reads the

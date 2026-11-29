@@ -55,6 +55,7 @@ import type { ConsoleHandlers, ValidatedArguments } from '../main/ipc'
 import { NO_ACTIVE_INSTALLATION } from '../main/installations'
 import type { InstallationArguments, InstallationOperationName } from '../main/installations'
 import type { Notice, SettingsEditPhase } from '../main/spawn'
+import { CONSOLE_CLI_UPGRADE_COMMAND, UNREADABLE_VERSION } from '../shared/version'
 
 /**
  * JSONDoc is the CLI's document as it arrived: a JSON object, undecoded. It is
@@ -827,20 +828,57 @@ export const NO_NAMED_SCOPE =
   'this installation’s CLI cannot read a named orchestrator: the orchestrator map needs a newer fugaro'
 
 /**
- * NO_ORCHESTRATOR_MAP is what `orchestrator.map` answers for an installation
- * whose CLI predates the release that carries `orchestrator map --json`
- * (`ORCHESTRATOR_MAP_CLI_FLOOR`, `src/shared/version.ts`). The read is refused
- * before `resolve` -- no binary is probed and no child is spawned -- so an older
- * CLI never meets the row as `unknown command "map"`, which is a failure the
- * operator can do nothing about.
+ * ORCHESTRATOR_MAP_FLOOR_WORD, ORCHESTRATOR_MAP_FLOOR_UNSET,
+ * ORCHESTRATOR_MAP_FLOOR_AND_WORD and ORCHESTRATOR_MAP_FLOOR_FIX_WORD are the
+ * sentence `orchestratorMapFloorRefusal` composes. They are the console's own
+ * words, and the sentence names the three facts a person needs to act: the
+ * version in hand, the version the read needs, and the one command that gets
+ * it (D3538).
+ *
+ * `ORCHESTRATOR_MAP_FLOOR_UNSET` is what the needed-version cell says while
+ * `ORCHESTRATOR_MAP_CLI_FLOOR` is `null`: an unreleased command has no version
+ * to name, so the sentence says what the read needs instead of printing an empty
+ * cell the way `ORCHESTRATOR_MAP_CLI_FLOOR ?? ''` did (F19).
+ */
+export const ORCHESTRATOR_MAP_FLOOR_WORD = 'the orchestrator map needs '
+export const ORCHESTRATOR_MAP_FLOOR_UNSET = 'a fugaro release with `orchestrator map`'
+export const ORCHESTRATOR_MAP_FLOOR_AND_WORD = ' and this CLI is '
+export const ORCHESTRATOR_MAP_FLOOR_FIX_WORD = '; upgrade it with '
+
+/**
+ * orchestratorMapFloorRefusal is what `orchestrator.map` answers for an
+ * installation whose CLI predates the release that carries `orchestrator map
+ * --json` (`ORCHESTRATOR_MAP_CLI_FLOOR`, `src/shared/version.ts`). The read is
+ * refused before `resolve` -- no binary is probed and no child is spawned -- so
+ * an older CLI never meets the row as `unknown command "map"`, which is a
+ * failure the operator can do nothing about.
  *
  * The Coordinator tab asks the same floor before it calls this method
- * (`orchestratorMapSupported`, CG7b), so the sentence is the process's own half
- * of one fact: a screen shows the version it needs, and a renderer that asked
- * anyway is refused here.
+ * (`orchestratorMapSupported`, CG7b) and draws the same three facts in its own
+ * words (`renderCoordinatorFloor`, `src/renderer/screens/coordinator.ts` -- the
+ * two sentences cannot share one constant, because the renderer's bundle holds
+ * no `src/source` module). A renderer that asked anyway is refused here, and
+ * the needed version comes from the same floor constant the tab asked.
  */
-export const NO_ORCHESTRATOR_MAP =
-  'the orchestrator map needs a newer fugaro CLI: this installation’s version has no `orchestrator map` command'
+export function orchestratorMapFloorRefusal(floor: string | null, cliVersion: string): string {
+  const needed = floor === null ? ORCHESTRATOR_MAP_FLOOR_UNSET : `fugaro ${floor}`
+  const installed = cliVersion === '' ? UNREADABLE_VERSION : cliVersion
+  return (
+    `${ORCHESTRATOR_MAP_FLOOR_WORD}${needed}${ORCHESTRATOR_MAP_FLOOR_AND_WORD}${installed}` +
+    `${ORCHESTRATOR_MAP_FLOOR_FIX_WORD}${CONSOLE_CLI_UPGRADE_COMMAND}`
+  )
+}
+
+/**
+ * NO_ORCHESTRATOR_MAP_BUILD is what `orchestrator.map` answers for an
+ * installation **at or above the floor** whose CLI still answers `unknown
+ * command "map"`: `orchestrator map` is registered from `ee/`, so a core build
+ * of a released version has the family and not the command. The version is fine
+ * and there is nothing to upgrade, so this is a sentence of its own and never
+ * the floor's (D3538, F19).
+ */
+export const NO_ORCHESTRATOR_MAP_BUILD =
+  'this fugaro build has no `orchestrator map`: the command is not built into it'
 
 /**
  * NO_PLAN_NO_MERGES is what `plan.status` answers for a `noMerges` argument on

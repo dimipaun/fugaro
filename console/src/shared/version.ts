@@ -847,8 +847,10 @@ export const ORCHESTRATOR_MAP_CLI_FLOOR: string | null = null
  * and refuses that scope with `NO_NAMED_SCOPE` below the floor -- before a
  * binary is probed and before any word of an argv is built -- so F40's widening
  * is behind the floor rather than merely beside it. The map read itself is
- * refused at the source with `NO_ORCHESTRATOR_MAP`, `CliSource`'s
- * `orchestratorMap` handler asking this floor before `resolve`.
+ * refused at the source with `orchestratorMapFloorRefusal`, `CliSource`'s
+ * `orchestratorMap` handler asking this floor before `resolve`; a binary at or
+ * above the floor that answers "unknown command" is refused with
+ * `NO_ORCHESTRATOR_MAP_BUILD` instead, because that build carries no `ee`.
  *
  * `floor` is the constant by default and an argument only so that the branch a
  * release will take can be tested: with the constant unset, every version is
