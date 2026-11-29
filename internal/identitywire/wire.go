@@ -291,7 +291,7 @@ type TicketRequest struct {
 	//
 	// The service refuses the code purpose to an ask that names no branch,
 	// because such a launch holds read access only: the rule is the signer's
-	// (token.Claims.validate) and the ticket route applies it before it writes
+	// (token.Claims.ValidateAt) and the ticket route applies it before it writes
 	// the record (signableClaims).
 	Purpose Purpose `json:"purpose,omitempty"`
 	// ProfileJob is the job the launcher lands this run on, as C-JOBNAME

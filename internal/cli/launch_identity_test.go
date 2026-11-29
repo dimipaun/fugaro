@@ -34,6 +34,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -85,6 +86,13 @@ type ticketAsked struct {
 type launchService struct {
 	*httptest.Server
 	answers map[string]ticketAnswer
+	// onAsk, when set, answers a call from the ask itself and not from the
+	// path's table: a route whose answer depends on what the caller sent. The
+	// strict decoder of a service of the release behind refuses the body field
+	// by field, and the body the launcher actually built is the only way to
+	// state that answer. It answers EVERY call, unknown paths included, and
+	// falls back to the table when it is nil.
+	onAsk func(ticketAsked) ticketAnswer
 
 	mu    sync.Mutex
 	calls []ticketAsked
@@ -120,11 +128,15 @@ func (s *launchService) asked() []ticketAsked {
 
 func (s *launchService) handle(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
+	asked := ticketAsked{Path: r.URL.Path, Authorization: r.Header.Get("Authorization"), Body: string(body)}
 	s.mu.Lock()
-	s.calls = append(s.calls, ticketAsked{Path: r.URL.Path, Authorization: r.Header.Get("Authorization"), Body: string(body)})
+	s.calls = append(s.calls, asked)
 	ans, known := s.answers[r.URL.Path]
+	onAsk := s.onAsk
 	s.mu.Unlock()
-	if !known {
+	if onAsk != nil {
+		ans = onAsk(asked)
+	} else if !known {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -906,5 +918,95 @@ func TestTicketCarriesPurposeAndJob(t *testing.T) {
 		if readOnly.Purpose != identitywire.PurposeReview {
 			t.Errorf("%s asks for the purpose %q, want %q: a launch that names no branch pushes nothing, and the write set a coding run is answered with is not its to hold (F6)", arm.name, readOnly.Purpose, identitywire.PurposeReview)
 		}
+	}
+}
+
+// previousTicketAsk is TicketRequest as the release behind declares it (the
+// shape before RS7): the three fields this release adds to the ask are not on
+// it, and its route reads the body strictly, so it refuses an ask that carries
+// them by the name of the first one it does not know. It is spelled here, in
+// the test, and not built from the live type: what is being stated is what a
+// service that was never updated does, and a struct that grew with the live
+// one could not state it.
+type previousTicketAsk struct {
+	Slug              string                 `json:"slug"`
+	Run               string                 `json:"run"`
+	Account           string                 `json:"account"`
+	Launcher          string                 `json:"launcher"`
+	Branch            string                 `json:"branch,omitempty"`
+	PullRequests      []int                  `json:"pull_requests,omitempty"`
+	ContextRepos      []string               `json:"context_repos,omitempty"`
+	MaxRuntimeSeconds int                    `json:"max_runtime_seconds"`
+	Attempt           identitywire.AttemptID `json:"attempt,omitempty"`
+	Resumes           string                 `json:"resumes,omitempty"`
+	Job               identitywire.JobName   `json:"job,omitempty"`
+}
+
+// TestLaunchNamesTheUpdateWhenTheServiceDoesNotKnowTheAsk: the ask carries the
+// run-scope ingredients RS7 adds, and a credentials service of the release
+// behind decodes the ask strictly and knows none of them — so a CLI upgraded
+// ahead of the installation is refused on every launch until `fugaro update`
+// converges the two halves. The refusal says THAT, because the other sentence
+// this code has is for a run whose record already names an identity, and a
+// person sent to launch another run id would launch again and be refused
+// again: no run id is what is wrong.
+//
+// The service here is the previous release's own shape, decoded with the same
+// strict decoder its route uses, so the refusal is the one an installation
+// whose service was never updated really answers with.
+func TestLaunchNamesTheUpdateWhenTheServiceDoesNotKnowTheAsk(t *testing.T) {
+	svc := newLaunchService(t, nil)
+	svc.onAsk = func(a ticketAsked) ticketAnswer {
+		var previous previousTicketAsk
+		err := identitywire.DecodeStrict([]byte(a.Body), &previous)
+		if err == nil {
+			t.Fatalf("the ask is one the release behind reads, so this test states nothing: %s", a.Body)
+		}
+		body, merr := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ask is not one JSON object of this route's fields: " + err.Error()})
+		if merr != nil {
+			t.Fatal(merr)
+		}
+		return ticketAnswer{Status: http.StatusForbidden, Body: string(body)}
+	}
+	r := ticketWorld(t, releaseIdentity, svc.serviceURL(), svc)
+
+	executed, err := r.launch(t)
+	if err == nil {
+		t.Fatal("a launch against a service that does not know the ask went through")
+	}
+	if !errors.Is(err, errLaunchTicketRefused) {
+		t.Fatalf("the refusal is %v, want a refusal the operator acts on: a service of the release behind is not one of R7's three bridge answers", err)
+	}
+	asked := r.svc.asked()
+	if len(asked) != 1 {
+		t.Fatalf("the service was asked %v, want the ticket route once: a refusal is a decision and is never retried", asked)
+	}
+	// The ask really carries the ingredients, which is what the service did not
+	// know: the strict refusal above is about these two and not about the run.
+	req := ticketAskOf(t, asked[0])
+	if req.Workflow != r.spec.Workflow || req.Purpose != identitywire.PurposeCode {
+		t.Fatalf("the ask carries %q/%q, want the workflow and the purpose this launch names", req.Workflow, req.Purpose)
+	}
+	for _, want := range []string{"workflow", "newer than the service", "fugaro update"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal %q does not name %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "Launch a new run") {
+		t.Errorf("the refusal %q sends the person to another run id: no run id is what is wrong here", err)
+	}
+	// Nothing was signed locally (a refusal is not a bridge) and nothing was
+	// started.
+	if n := len(r.f.iam.SignCalls()); n != 0 {
+		t.Fatalf("the launch signed %d tokens locally, want none: a refusal this shape is not one of R7's bridge answers", n)
+	}
+	if n := len(r.f.run.Executions()); n != 0 {
+		t.Fatalf("the launch started %d execution(s) on a refusal", n)
+	}
+	if executed != nil {
+		t.Fatalf("the launch handed an execution an environment: %v", executed)
+	}
+	if raw := ticketObject(t, r.env, r.spec.RunID); raw != "" {
+		t.Fatal("a refused launch wrote a token object")
 	}
 }

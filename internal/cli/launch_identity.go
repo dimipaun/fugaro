@@ -62,6 +62,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -681,6 +682,17 @@ func launchTicketRefusal(slug, run string, status int, body []byte) error {
 	case identitywire.RefusalNoLaunchScope:
 		return fmt.Errorf("%w: %s — this machine's credential is admitted, and the repository %s is not one it may launch; the roster the service verifies against names the repositories each caller may launch, and '%s update' is what renders it", errLaunchTicketRefused, code, oneLine(slug), selfCommand())
 	case identitywire.RefusalIdentityRefused:
+		// A service of the release behind refuses this ask for what the ASK
+		// carries and not for anything about the run: its route decodes the
+		// body strictly, and every field this release added to the ask is one
+		// it does not know. That is the release skew R7 exists for, on the one
+		// route that cannot be bridged — this launcher signs nothing locally on
+		// a refusal — and it is stated here rather than answered as the record
+		// refusal below: a person sent to launch another run id would launch
+		// again and be refused again, because no run id is what is wrong.
+		if field, unknown := unknownTicketField(e.Message); unknown {
+			return fmt.Errorf("%w: %s — the service's release does not know the %s field of this ask: this CLI is newer than the service its installation runs, and '%s update' converges the two halves of one release", errLaunchTicketRefused, code, field, selfCommand())
+		}
 		// The one refusal a person acts on by launching something else: the run
 		// already holds an identity record this ask cannot take — another
 		// caller's record for the same run, an account that is not this run's
@@ -691,6 +703,28 @@ func launchTicketRefusal(slug, run string, status int, body []byte) error {
 	default:
 		return fmt.Errorf("%w: %s, which this release knows no ticket refusal by: run '%s update', which converges a CLI and the service its installation runs — they are two halves of one release — and the service's own log has the refusal it wrote", errLaunchTicketRefused, code, selfCommand())
 	}
+}
+
+// unknownTicketField is the field of this ask a service's refusal does not
+// know, when that is what the refusal is: a service of the release behind
+// decodes the ask strictly (identitywire.DecodeStrict) and refuses the whole
+// body by the name of the first field it does not have. The service's message
+// is READ here and never printed — what the refusal above names is a field of
+// this release's own ask, matched out of its own tags, so a value another
+// writer wrote reaches nothing a person reads.
+//
+// It is read off the type and not off a list, because the question is exactly
+// "a field of this ask" and a list would be a second spelling of the ask that
+// drifts the first time one of them is renamed.
+func unknownTicketField(refusal string) (string, bool) {
+	t := reflect.TypeOf(identitywire.TicketRequest{})
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		if name != "" && name != "-" && strings.Contains(refusal, `unknown field "`+name+`"`) {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // ticketRedact returns err with the ticket removed from its text, and it is
