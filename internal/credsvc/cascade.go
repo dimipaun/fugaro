@@ -695,10 +695,22 @@ func reviewOfferings(b *Bundle) []creds.Credential {
 // credential, and nothing else at all.
 //
 // The class buys three routes and no privilege beyond them (spec §2.3), and on
-// the model path that is exactly this list: a review call is served by the
-// credential its job is of, never by another tier-A account's entry, and never
-// by a tier B or C one — so a review call has nothing for the cascade's ladder
-// to fall to even where the policy's `fallback` would allow one (spec §10).
+// the model path that is exactly this list: a review call a Claude model can run
+// is offered nothing beside the credential its job is of — never another tier-A
+// account's entry, and never a tier B or C one — so it has nothing for the
+// cascade's ladder to fall to even where the policy's `fallback` would allow one
+// (spec §10).
+//
+// ONE pairing is read another way, and it is the whole of the exception
+// (offeringsForReview): a job paired with config.ProviderKeyAccount, whose first
+// review runs a model a provider serves and whose later Claude stages do not,
+// would be refused its whole Claude access by this list, because creds.Select
+// serves no Claude model a tier-C key (D3000). A Claude call of that pairing is
+// therefore offered the repository's admitted Claude-tier entries in place of
+// the one credential — the same admission the pairing itself resolved through —
+// and a call for a model a provider runs is offered the provider key as it
+// always was. Nothing else is widened: every other pairing keeps this list
+// whole.
 //
 // The credential is the one the pairing resolved, in one of the axis's three
 // spellings (docs/api-key-review, D1417, D1419):
