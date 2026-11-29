@@ -599,9 +599,11 @@ type Git struct {
 type PRSettings struct {
 	Labels    []string `yaml:"labels"`
 	Reviewers []string `yaml:"reviewers"`
-	// EarlyDraft opens the draft pull request at the first checkpoint push
-	// (or, with checkpoints off, the first verified stage end); false opens
-	// it only at finalize. Unset means true (applyDefaults).
+	// EarlyDraft opens the draft pull request at the first checkpoint push;
+	// false opens it only at finalize. A stage's own verify covers the change
+	// since the last passing one and not the branch (TV2,
+	// docs/in-run-targeted-verify), so with checkpoints off nothing opens it
+	// before finalize. Unset means true (applyDefaults).
 	EarlyDraft *bool `yaml:"early_draft"`
 	// Checkpoints pushes a first run's new commits to its branch while a
 	// stage runs, fast-forward only, so a container that dies keeps its
@@ -613,8 +615,9 @@ type PRSettings struct {
 }
 
 // EarlyDraftOn reports whether the draft pull request opens at the first
-// checkpoint push (or, with checkpoints off, the first verified stage end)
-// rather than at finalize: true unless git.pr.early_draft is false.
+// checkpoint push rather than at finalize: true unless git.pr.early_draft is
+// false. With checkpoints off it opens at finalize: a stage's own verify is
+// no proof of the branch, so nothing else opens it earlier.
 func (p PRSettings) EarlyDraftOn() bool { return p.EarlyDraft == nil || *p.EarlyDraft }
 
 // CheckpointsOn reports whether a first run pushes its new commits while a

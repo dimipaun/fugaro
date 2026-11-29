@@ -86,9 +86,12 @@ func TestCheckpointOpensDraftMarkedNotVerified(t *testing.T) {
 	}
 }
 
-// TestStatusSaysVerifiedAfterAPassingTest: once the pushed commit has a
-// passing clean test, the next status write says verified.
-func TestStatusSaysVerifiedAfterAPassingTest(t *testing.T) {
+// TestStatusSaysNotVerifiedAfterASinceTest: a stage's verify measures only
+// the change since the last passing one (TV2, docs/in-run-targeted-verify),
+// so a passing one on the pushed commit does not make the branch verified:
+// the status says not verified, exactly as it does for a commit with no test
+// at all.
+func TestStatusSaysNotVerifiedAfterASinceTest(t *testing.T) {
 	g := newCkptRig(t, prCfg(t, 2, ""))
 	var head string
 	work := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
@@ -105,7 +108,7 @@ func TestStatusSaysVerifiedAfterAPassingTest(t *testing.T) {
 	if _, err := g.run(t, afterStep(g.clock, work), probe(func(t *testing.T) { body = g.provider.Snapshot().PRs[0].Body }, review("ship", 0))); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(body, "**Running** ·") || !strings.Contains(body, fmt.Sprintf("branch at `%s`: verified", head[:7])) || strings.Contains(body, "not verified") {
+	if !strings.Contains(body, "**Running: work in progress, not verified**") || !strings.Contains(body, fmt.Sprintf("branch at `%s`: not verified", head[:7])) || strings.Contains(body, ": verified") {
 		t.Fatalf("body at the review stage:\n%s", body)
 	}
 }

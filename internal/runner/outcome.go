@@ -11,35 +11,20 @@ import (
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
-// latestVerifiedTest returns the last test record on sha with a clean tree,
-// whatever its scope: the pull request's running and final sections read it to
-// say whether the branch is verified as it stands (prflow.go, report.go).
+// latestVerifiedTest returns the last clean-tree test on sha that verified the
+// whole run (TV2, docs/in-run-targeted-verify): a record of scope since
+// measured only the change since the last passing verify, so it is no answer
+// to "tests passed on the final commit" — nowhere a run says a commit is
+// verified, or reads how its suite went, does such a record count. A record
+// with no scope — written before the scopes existed — is read as the whole-run
+// verify it always was. The run's own last verify leaves one on the commit it
+// ships (finalVerify, gate.go); a report run's step leaves one on the commit
+// its step made (digest.go, reports_commit.go).
 func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
-	return latestTestRecord(records, sha, false)
-}
-
-// latestRunVerifiedTest is Decide's read of that record (TV2,
-// docs/in-run-targeted-verify): the last clean-tree test on sha that verified
-// the whole run. A record of scope since measured only the change since the
-// last passing verify, so it is no answer to "tests passed on the final
-// commit"; a record with no scope — written before the scopes existed — is
-// read as the whole-run verify it always was. The run's own last verify runs
-// before the outcome is decided and is what leaves such a record (finalVerify,
-// gate.go).
-func latestRunVerifiedTest(records []verify.Record, sha string) *verify.Record {
-	return latestTestRecord(records, sha, true)
-}
-
-// latestTestRecord is the two reads above, which differ only in whether a
-// since-scope record counts.
-func latestTestRecord(records []verify.Record, sha string, wholeRunOnly bool) *verify.Record {
 	var latest *verify.Record
 	for i := range records {
 		r := &records[i]
-		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree {
-			continue
-		}
-		if wholeRunOnly && r.Scope == verify.ScopeSince {
+		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree || r.Scope == verify.ScopeSince {
 			continue
 		}
 		latest = r
@@ -177,7 +162,7 @@ func guidanceDecision() Decision {
 
 // Decide applies the PR outcome rule (design §4.2): ready only if the latest
 // test record on finalSHA with a clean tree that verified the whole run
-// (latestRunVerifiedTest, TV2) passed and the last review either shipped or
+// (latestVerifiedTest, TV2) passed and the last review either shipped or
 // left nothing the run's mode blocks on (T3.1, D7). A clean or
 // fixed check gate (gate.go) never reaches Decide: a clean gate ends the run
 // as succeeded with outcome none before any PR exists, and a fixed one goes on
@@ -230,7 +215,7 @@ func guidanceDecision() Decision {
 // verdict, and that difference is the difference between `failed` and the label
 // a run no review answered carries.
 func Decide(records []verify.Record, finalSHA string, last *runstore.ReviewSummary, pol FindingsPolicy, owner *runstore.OwnerDecisions, hb HandBack, fromAgent, owes bool) Decision {
-	latest := latestRunVerifiedTest(records, finalSHA)
+	latest := latestVerifiedTest(records, finalSHA)
 	switch {
 	case latest == nil:
 		return blockedDecision(ReasonNoVerifiedTest, failure.ClassForVerify(verify.Record{}, finalSHA))

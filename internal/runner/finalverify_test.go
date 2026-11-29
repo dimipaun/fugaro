@@ -11,7 +11,7 @@ import (
 // measured the change since the last passing one, and the run ends with one
 // verify of the whole run — the selection a repository's commands.test has
 // always made — on the commit it ships. It is the record readiness reads
-// (latestRunVerifiedTest), and deleting the run's own call leaves the branch
+// (latestVerifiedTest), and deleting the run's own call leaves the branch
 // with no whole-run verify: that this run still ends ready is the other half
 // of the change, and TestReadyPR is where a since record alone would show it.
 func TestARunEndsWithAFinalVerifyOfTheWholeRun(t *testing.T) {

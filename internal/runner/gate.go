@@ -477,7 +477,7 @@ func (r *run) endHalted(ctx context.Context, h *runstore.Halt) {
 // (TV2, docs/in-run-targeted-verify): every other verify a run makes — the
 // agent's own `fugaro verify`, the gate's autofix — measures the change since
 // the last passing verify, and only a final one answers "tests passed on the
-// final commit" (latestRunVerifiedTest, outcome.go). A report run passes true
+// final commit" (latestVerifiedTest, outcome.go). A report run passes true
 // here: its step's commit is the commit its pull request carries
 // (deterministicFinalize, digest.go), so the step's verify is the run's last.
 func (r *run) verifyOnce(ctx context.Context, kind verify.Kind, what string, final bool) {
@@ -488,7 +488,7 @@ func (r *run) verifyOnce(ctx context.Context, kind verify.Kind, what string, fin
 
 // finalVerify is the run's last verify, made once after its stages and before
 // finalize, on the commit the run ships. It is what a pull request's readiness
-// reads (latestRunVerifiedTest, outcome.go), and what a repository whose test
+// reads (latestVerifiedTest, outcome.go), and what a repository whose test
 // command has never heard of the two scopes runs exactly as it always did.
 //
 // The caller bounds its context by timeouts.verify and the run's finalize
