@@ -101,7 +101,7 @@ func modelFlipRig(t *testing.T, auth, credential, mode string, served bool, addr
 // serves it, with no `--allow-delete` and no second command. The drop is
 // fugaro's own decision — the flip list carries the auth, the node's mode
 // admits the repository and the bundle holds the credential — so the operator
-// may not be asked to allow it (infra.ModelAccessorAllowDelete, which
+// may not be asked to allow it (infra.OwnRemovalsAllowDelete, which
 // planRepo's guard is given beside the flag's own list).
 //
 // It is run for both auths the flip carries, because the two rows reach the

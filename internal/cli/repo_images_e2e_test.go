@@ -200,7 +200,7 @@ func TestRepoImagesEndToEnd(t *testing.T) {
 		e := repoJobImagesEngine(t, r)
 		slug, label := checkJobOwner(t, gitprov.KindBitbucket, twoProvRepo)
 		r.run.SetJob(gcp.JobName(slug, "web"), map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "web"}, catalogImageOf(twoProvGitHubEntry))
-		useRepoFilesProvider(t, twoProvRepo, twoProvBitbucketYAML)
+		useEnrolledJobRepos(t, []string{twoProvRepo}, twoProvBitbucketYAML)
 
 		e.reconcileRepoJobs(t.Context())
 

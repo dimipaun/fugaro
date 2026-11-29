@@ -103,6 +103,11 @@ type orchestratorStateItem struct {
 	Attempts int    `json:"attempts"`
 	Repo     string `json:"repo"`
 	Spec     string `json:"spec,omitempty"`
+	// Digest is the spec digest an approval of this item carries. It is here so
+	// that an approver reads the digest off this document instead of computing
+	// it: the approval binds what this digest covers, and the state model
+	// refuses one that does not match.
+	Digest string `json:"digest"`
 }
 
 func orchestratorStateItems(s orchestrator.State) []orchestratorStateItem {
@@ -110,6 +115,7 @@ func orchestratorStateItems(s orchestrator.State) []orchestratorStateItem {
 	for _, w := range s.WorkItems {
 		items = append(items, orchestratorStateItem{
 			ID: w.ID, Phase: string(w.Phase), RunID: w.RunID, Attempts: w.Attempts, Repo: w.Repo, Spec: w.Spec,
+			Digest: string(orchestrator.SpecDigest(w)),
 		})
 	}
 	return items

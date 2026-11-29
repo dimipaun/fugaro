@@ -1,0 +1,112 @@
+{
+  "schema_version": 3,
+  "plan": "docs/in-run-targeted-verify/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "TV1",
+      "title": "verify tells its command where to measure from",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/verify.go",
+          "internal/verify/verify_test.go",
+          "internal/cli/verify.go"
+        ]
+      }
+    },
+    {
+      "id": "TV2",
+      "title": "the run's last verify is the final one",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/gate.go",
+          "internal/runner/outcome.go"
+        ]
+      }
+    },
+    {
+      "id": "TV3",
+      "title": "this repository's test command reads them",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "fugaro.yaml",
+          "scripts/verify_select_test.go"
+        ]
+      }
+    },
+    {
+      "id": "TV4",
+      "title": "cut the compile's memory peak",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "fugaro.yaml",
+          "docs/test-time/measurement.md"
+        ]
+      }
+    },
+    {
+      "id": "TV5",
+      "title": "the docs and the status row",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/design/v1.md",
+          "docs/status.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "TV2",
+      "needs": "TV1",
+      "reason": "behaviour: the final verify reads the scope the record carries"
+    },
+    {
+      "task": "TV3",
+      "needs": "TV1",
+      "reason": "interface: the two variable names"
+    },
+    {
+      "task": "TV4",
+      "needs": "TV3",
+      "reason": "files: both write fugaro.yaml"
+    },
+    {
+      "task": "TV5",
+      "needs": "TV2",
+      "reason": "behaviour: the docs describe the shipped scopes"
+    },
+    {
+      "task": "TV5",
+      "needs": "TV3",
+      "reason": "behaviour: the docs describe the shipped scopes"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -684,7 +685,11 @@ func TestUpdateAskOnAPlanOnlyRunSaysThereWasNothingToRestore(t *testing.T) {
 	if !strings.Contains(flagged, initflow.AskNoGate()) {
 		t.Errorf("--ask did not say that this run has nothing for it to restore:\n%s", flagged)
 	}
-	if stripped := strings.Replace(flagged, initflow.AskNoGate()+"\n", "", 1); stripped != plain {
+	// The log file's name carries the second the run started in; two runs that
+	// straddle a second differ there and nowhere the flag touches.
+	logStamp := regexp.MustCompile(`update-\d{14}-`)
+	same := func(s string) string { return logStamp.ReplaceAllString(s, "update-STAMP-") }
+	if stripped := strings.Replace(flagged, initflow.AskNoGate()+"\n", "", 1); same(stripped) != same(plain) {
 		t.Errorf("--ask changed a plan-only run (the flag's line stripped from the middle).\nwithout: %s\nwith:    %s", plain, flagged)
 	}
 	if n := len(r.ran(t, "apply")); n != 0 {

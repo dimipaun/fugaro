@@ -118,13 +118,6 @@ const (
 	readSelectorMarks   = "selector_marks"
 	readSelectorLeases  = "selector_leases"
 	readSelectorCurrent = "selector_current"
-	// readRepoAuth is the repository auth record (creds.RepoAuth), read on
-	// every call before the admission is narrowed to it (B2.1). It is a read of
-	// its own rather than one of the selector's three: it is the repository's
-	// own configuration and not the cascade's shared state, and a call refused
-	// on a record that could not be read is a different incident from one
-	// refused on the marks.
-	readRepoAuth = "repo_auth"
 	// stateWrite is the state a selection WRITES rather than reads: the mark a
 	// 401 or a usage limit leaves, the run's own placement, and the round-robin
 	// counter a rotation advances. It is labelled for the reason the three reads
@@ -240,40 +233,35 @@ func errorClass(err error) string {
 // a refusal that repeats the store's own words is the one thing this file
 // exists to keep out of the log (see refuseSelection).
 type stateReads struct {
-	creds.Store
+	creds.CascadeState
 }
 
 func (r *stateReads) Marks(ctx context.Context) (map[string]creds.Mark, error) {
-	m, err := r.Store.Marks(ctx)
+	m, err := r.CascadeState.Marks(ctx)
 	return m, labelRead(readSelectorMarks, err)
 }
 
 func (r *stateReads) Leases(ctx context.Context, now time.Time) ([]creds.Lease, error) {
-	l, err := r.Store.Leases(ctx, now)
+	l, err := r.CascadeState.Leases(ctx, now)
 	return l, labelRead(readSelectorLeases, err)
 }
 
 func (r *stateReads) Current(ctx context.Context, run creds.Run) (string, bool, error) {
-	name, found, err := r.Store.Current(ctx, run)
+	name, found, err := r.CascadeState.Current(ctx, run)
 	return name, found, labelRead(readSelectorCurrent, err)
 }
 
-func (r *stateReads) RepoAuth(ctx context.Context, slug string) (creds.RepoAuth, bool, error) {
-	rec, found, err := r.Store.RepoAuth(ctx, slug)
-	return rec, found, labelRead(readRepoAuth, err)
-}
-
 func (r *stateReads) UpdateMark(ctx context.Context, name string, f func(creds.Mark, bool) (creds.Mark, error)) (creds.Mark, error) {
-	m, err := r.Store.UpdateMark(ctx, name, f)
+	m, err := r.CascadeState.UpdateMark(ctx, name, f)
 	return m, labelRead(stateWrite, err)
 }
 
 func (r *stateReads) SetPlacement(ctx context.Context, run creds.Run, name string, l creds.Lease) error {
-	return labelRead(stateWrite, r.Store.SetPlacement(ctx, run, name, l))
+	return labelRead(stateWrite, r.CascadeState.SetPlacement(ctx, run, name, l))
 }
 
 func (r *stateReads) RoundRobin(ctx context.Context) (int64, error) {
-	n, err := r.Store.RoundRobin(ctx)
+	n, err := r.CascadeState.RoundRobin(ctx)
 	return n, labelRead(stateWrite, err)
 }
 
@@ -288,7 +276,7 @@ func (r *stateReads) RoundRobin(ctx context.Context) (int64, error) {
 // depends on the record — so an unsupported inner store writes nothing, which is
 // exactly what Check 880 reports as UNVERIFIED.
 func (r *stateReads) UpdateObservation(ctx context.Context, name string, f func(creds.Observation, bool) (creds.Observation, error)) (creds.Observation, error) {
-	store, ok := r.Store.(creds.ObservationStore)
+	store, ok := r.CascadeState.(creds.ObservationStore)
 	if !ok {
 		return creds.Observation{}, nil
 	}
@@ -305,7 +293,7 @@ func (r *stateReads) UpdateObservation(ctx context.Context, name string, f func(
 // figures are display data, and a member with none shows none — so an
 // unsupported inner store writes nothing.
 func (r *stateReads) UpdateUsage(ctx context.Context, name string, f func(creds.Usage, bool) (creds.Usage, error)) (creds.Usage, error) {
-	store, ok := r.Store.(creds.UsageCounter)
+	store, ok := r.CascadeState.(creds.UsageCounter)
 	if !ok {
 		return creds.Usage{}, nil
 	}

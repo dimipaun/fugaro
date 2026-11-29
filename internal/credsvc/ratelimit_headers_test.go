@@ -162,7 +162,7 @@ func TestAnAnswerAboutTheRequestIsNotRecorded(t *testing.T) {
 // method, and this is a state whose own store does not, which is exactly what
 // the branch is for.
 func TestAServeIsUnaffectedByAStoreThatCannotRecord(t *testing.T) {
-	s := newSvcWith(t, func(s *svc, cfg *Config) { cfg.State = noObservationStore{Store: s.state} })
+	s := newSvcWith(t, func(s *svc, cfg *Config) { cfg.State = noObservationStore{CascadeState: s.state} })
 	served := http.Header{}
 	served.Set("Anthropic-Ratelimit-Unified-5h-Utilization", utilisationAnswer)
 	s.up.Script = []anthropicfake.Reply{
@@ -179,10 +179,10 @@ func TestAServeIsUnaffectedByAStoreThatCannotRecord(t *testing.T) {
 }
 
 // noObservationStore is a state store that cannot record an observation: it
-// carries creds.Store's own methods and not UpdateObservation. It is written as
+// carries creds.CascadeState's own methods and not UpdateObservation. It is written as
 // an embedded interface rather than as a struct with seven methods so that a
-// method added to creds.Store needs no edit here.
-type noObservationStore struct{ creds.Store }
+// method added to creds.CascadeState needs no edit here.
+type noObservationStore struct{ creds.CascadeState }
 
 // assertNoValueRecorded reads the record back as the operator's script reads it
 // — the node's JSON — and fails on any value the answers carried. The names are

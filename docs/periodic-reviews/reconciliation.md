@@ -485,7 +485,9 @@ now decided:
   so the opt-in commit run (E5) reads the stored reports **under the starting person's launcher
   account**, not the run's.
 - **Enabling it is a setting `fugaro update` writes, not a `gcloud` command.** The project layer gains
-  `jobs.reports.paused` (and `jobs.catalog_check.paused`), each defaulting to `true`;
+  `jobs.reports.paused` (and `jobs.catalog_check.paused`), each defaulting to `true` — amended by VS4
+  (docs/ground-rules, D3444): the catalog check's defaults to `false`, so the nightly rebuild runs
+  unless the layer stops it;
   `gcloud scheduler jobs resume` is undone by the next update, because the module always applies
   `paused`. **The 0.18.0 catalog check has the same gap from the other side** — its `paused` is a
   Terraform variable with no field in `CatalogCheckSpec` — and the task that adds the reports job's

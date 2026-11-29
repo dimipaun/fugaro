@@ -57,9 +57,9 @@ func buildFlipRig(t *testing.T, addr string) *initRig {
 // account up its accessor on a secret the build no longer mounts, with no
 // `--allow-delete` and no second command. The drop is fugaro's own decision —
 // the class list is filled and this repository is one the switch serves — so
-// the operator may not be asked to allow it (infra.BuildAccessorAllowDelete,
-// which planRepo's guard is given beside the flag's own list and the two other
-// flips').
+// the operator may not be asked to allow it (infra.OwnRemovalsAllowDelete,
+// which planRepo's guard is given beside the flag's own list, the one rule that
+// carries all four flips).
 //
 // The second row is the allowance's own negative control, and it is why the
 // first one is not vacuous: the same world, with the plan deleting an accessor

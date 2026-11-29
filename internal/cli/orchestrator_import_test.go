@@ -2,13 +2,13 @@ package cli
 
 // O11's import, the one-time session dump (docs/stateless-orchestrator, spec
 // "Migration"). The dump is the first document in this loop a model writes, so
-// these tests pin the three things that make it safe to read: it goes through
-// the same validator and the same caps as `patch`, an oversize dump is refused
-// rather than cut, and no dump approves work — approving a work item, setting
-// the goal and closing a person's decision are the person's own word at a
-// terminal, so a dump carrying one is refused whole rather than applied, and a
-// decision a dump raises itself is judged with the rest of what it carries, not
-// against the state it found.
+// these tests pin the things that make it safe to read: it goes through the
+// same validator and the same caps as `patch`, an oversize dump is refused
+// rather than cut, and the loop's own bookkeeping — a phase, a run id, an
+// attempt count — is refused whole. Everything else it carries is a session's
+// own record and lands as one, approvals included, and a decision a dump raises
+// itself is judged with the rest of what it carries, not against the state it
+// found (D1225 as amended 2026-11-29).
 
 import (
 	"crypto/sha256"
@@ -36,14 +36,13 @@ func emptyOrchestratorState() orchestrator.State {
 	}
 }
 
-// TestImportNeverMarksAnItemApproved is O11's red step, and the fence on the
-// migration's one dangerous op: a dump that approves work is refused whole,
-// because the approval a dump could carry is the model's and the approval the
-// loop acts on is a person's, given at a terminal over the spec they read. A
-// dump that declares the same item without the approval lands, and what it
-// declares arrives unapproved — which is what the command prints, so a person
-// knows the migration left them the approving to do.
-func TestImportNeverMarksAnItemApproved(t *testing.T) {
+// TestImportLandsAsASessionAndRefusesTheDaemonsBookkeeping (O11, D1225 as
+// amended 2026-11-29): a dump is a session's own record, so it lands what a
+// session may land — an approval included, recorded with the name the
+// credentials carry and binding the digest the dump gives — and the loop's own
+// fields are refused whole, which is what leaves the node untouched when a dump
+// carries one.
+func TestImportLandsAsASessionAndRefusesTheDaemonsBookkeeping(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	asPerson(t)
 	s := emptyOrchestratorState()
@@ -51,25 +50,9 @@ func TestImportNeverMarksAnItemApproved(t *testing.T) {
 	approve := orchestrator.Op{Op: orchestrator.OpWorkItemApprove, Approve: &orchestrator.ApproveOp{
 		ID: "web-fix", SpecDigest: digestAfter(t, s, up, "web-fix"),
 	}}
+
 	path := patchFile(t, patchDoc(t, s.Rev, up, approve))
-
 	out, _, err := runOrchestrator(t, "", "orchestrator", "import", "-f", path)
-	if err == nil {
-		t.Fatalf("a dump that approves a work item was imported:\n%s", out)
-	}
-	for _, want := range []string{"may not approve a work item", "nothing was written"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if v := f.db.Value(orchestratorPath(t, orchestrator.StateNode)); v != nil {
-		t.Fatal("the refused dump wrote the state node: a document refused for one op lands none of the others")
-	}
-
-	// The same dump without the approval: it lands, and every item it declares
-	// is unapproved.
-	path = patchFile(t, patchDoc(t, s.Rev, up))
-	out, _, err = runOrchestrator(t, "", "orchestrator", "import", "-f", path)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -77,28 +60,68 @@ func TestImportNeverMarksAnItemApproved(t *testing.T) {
 	if !ok {
 		t.Fatal("the import wrote no item")
 	}
-	if w.Approved != nil {
-		t.Errorf("the item arrived approved by %q, and a dump cannot approve work", w.Approved.By)
+	if w.Approved == nil || w.Approved.By != orchestratorPerson || w.Approved.SpecDigest != approve.Approve.SpecDigest {
+		t.Errorf("the item carries %+v, and the dump's approval is the person's, at the digest it gave", w.Approved)
 	}
-	if !strings.Contains(out, "1 work item the dump declares arrived unapproved") {
+
+	// A dump that declares an item and approves nothing: the item arrives
+	// unapproved, and the command says so, so whoever reads it knows the
+	// approving is left to them.
+	cur := storedOrchestratorState(t, f)
+	path = patchFile(t, patchDoc(t, cur.Rev, workItemUpsert("web-doc", "write the web docs")))
+	out, _, err = runOrchestrator(t, "", "orchestrator", "import", "-f", path)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if w, _ := storedOrchestratorState(t, f).Item("web-doc"); w.Approved != nil {
+		t.Errorf("the item arrived approved by %q, and the dump approved nothing", w.Approved.By)
+	}
+	if !strings.Contains(out, "1 work item arrived unapproved") {
 		t.Errorf("the import does not say the item it declared is unapproved:\n%s", out)
+	}
+
+	// An approval of a spec the item does not have: refused, and the node is not
+	// written.
+	cur = storedOrchestratorState(t, f)
+	path = patchFile(t, patchDoc(t, cur.Rev, orchestrator.Op{Op: orchestrator.OpWorkItemApprove,
+		Approve: &orchestrator.ApproveOp{ID: "web-doc", SpecDigest: orchestrator.SpecDigest(orchestrator.WorkItem{ID: "other"})}}))
+	if _, _, err := runOrchestrator(t, "", "orchestrator", "import", "-f", path); err == nil {
+		t.Fatal("a dump approving a spec the item does not have was imported")
+	} else if !strings.Contains(err.Error(), "digest") {
+		t.Errorf("the refusal does not say the spec is not the item's: %v", err)
+	}
+	if after := storedOrchestratorState(t, f); after.Rev != cur.Rev {
+		t.Error("the refused dump wrote the node")
+	}
+
+	// The daemon's own bookkeeping: refused whole, so a dump refused for one op
+	// lands none of the others.
+	before := storedOrchestratorState(t, f)
+	phase := orchestrator.PhaseRunning
+	path = patchFile(t, patchDoc(t, before.Rev, workItemUpsert("web-x", "a second item"),
+		orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{
+			ID: "web-fix", Phase: &phase,
+		}}))
+	out, _, err = runOrchestrator(t, "", "orchestrator", "import", "-f", path)
+	if err == nil {
+		t.Fatalf("a dump carrying a phase was imported:\n%s", out)
+	}
+	for _, want := range []string{"nothing was written", "phase"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if after := storedOrchestratorState(t, f); after.Rev != before.Rev {
+		t.Error("the refused dump wrote the node: a document refused for one op lands none of the others")
 	}
 }
 
-// TestImportRefusesADecisionItRaisesAndCloses: the same document, not the same
-// node. A dump whose first op raises a decision waiting on a person and whose
-// next op answers it is refused whole, because the fence is the state model's
-// own — the dump is folded as a session folds it, so the decision is in the
-// state by the time its resolve is judged. Judging a resolve against the state
-// read before the dump, and then writing the dump as a person, would see no
-// decision at all, let the resolve through and land a person's decision closed
-// with the person nowhere near a terminal — and the how-to, the release note and
-// this command's own help all promise that document is refused.
-//
-// The class is the line, not the op: a decision waiting on a session is the
-// session's to close, so the same shape waiting on a session lands, closed and
-// recorded as the session's answer.
-func TestImportRefusesADecisionItRaisesAndCloses(t *testing.T) {
+// TestImportClosesADecisionItRaises (D1225 as amended 2026-11-29): a dump is a
+// session's own record, so a decision it raises and closes in the same document
+// lands closed. The fold is the state model's own — the decision is in the state
+// by the time its resolve is judged — and the answer is recorded as the session
+// that landed it. A decision the dump leaves open waits on the class it names.
+func TestImportClosesADecisionItRaises(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	asPerson(t)
 	s := emptyOrchestratorState()
@@ -107,49 +130,31 @@ func TestImportRefusesADecisionItRaisesAndCloses(t *testing.T) {
 		Resolve: &orchestrator.ResolveOp{ID: "pick-a-repo", Answer: "the web one"}}
 
 	out, _, err := runOrchestrator(t, "", "orchestrator", "import", "-f", patchFile(t, patchDoc(t, s.Rev, add, resolve)))
-	if err == nil {
-		t.Fatalf("a dump that raises a person's decision and closes it in the same document landed:\n%s", out)
-	}
-	for _, want := range []string{"nothing was written", "waits on a person"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if v := f.db.Value(orchestratorPath(t, orchestrator.StateNode)); v != nil {
-		t.Fatal("the refused dump wrote the state node: the decision is raised by an op the same dump carries, and neither it nor the resolve lands")
-	}
-
-	// The same dump with the resolve dropped: the decision lands, open, waiting
-	// on the person the import left it to.
-	if _, _, err := runOrchestrator(t, "", "orchestrator", "import", "-f", patchFile(t, patchDoc(t, s.Rev, add))); err != nil {
-		t.Fatalf("%v", err)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 	d, ok := storedOrchestratorState(t, f).Decision("pick-a-repo")
+	if !ok || !d.Resolved() || d.Answer != "the web one" || d.By != orchestrator.Session {
+		t.Errorf("the decision is %+v, and the dump closed it as the session that landed it", d)
+	}
+
+	// A dump that raises a decision and leaves it open: it lands open, waiting
+	// on the person the dump left it to. The node has moved since the first
+	// import, so the dump is rebuilt from the revision it now prints.
+	cur := storedOrchestratorState(t, f)
+	open := personDecision("pick-a-second")
+	if _, _, err := runOrchestrator(t, "", "orchestrator", "import", "-f", patchFile(t, patchDoc(t, cur.Rev, open))); err != nil {
+		t.Fatalf("%v", err)
+	}
+	d, ok = storedOrchestratorState(t, f).Decision("pick-a-second")
 	if !ok {
 		t.Fatal("the import wrote no decision")
 	}
 	if d.Resolved() {
-		t.Errorf("the decision arrived closed by %q, and a dump cannot close the person's question", d.By)
+		t.Errorf("the decision arrived closed by %q, and the dump left it open", d.By)
 	}
 	if d.WaitingOn != orchestrator.OnPerson {
 		t.Errorf("the decision waits on %q, and the dump said a person", d.WaitingOn)
-	}
-
-	// A decision waiting on the session is the session's own, so the same
-	// document shape lands it closed: the class is the line, not the op. It is
-	// recorded as the person's answer, because the dump lands as whoever ran it.
-	mine := orchestrator.Op{Op: orchestrator.OpDecisionAdd, Decision: &orchestrator.DecisionOp{
-		ID: "which-branch", Question: "which branch does the sweep watch?", WaitingOn: orchestrator.OnSession,
-	}}
-	answer := orchestrator.Op{Op: orchestrator.OpDecisionResolve,
-		Resolve: &orchestrator.ResolveOp{ID: "which-branch", Answer: "the sessions branch"}}
-	path := patchFile(t, patchDoc(t, storedOrchestratorState(t, f).Rev, mine, answer))
-	if _, _, err := runOrchestrator(t, "", "orchestrator", "import", "-f", path); err != nil {
-		t.Fatalf("a dump that closes the session's own decision was refused: %v", err)
-	}
-	d, ok = storedOrchestratorState(t, f).Decision("which-branch")
-	if !ok || !d.Resolved() || d.By != orchestrator.Person {
-		t.Errorf("the session's own decision did not land closed: %+v", d)
 	}
 }
 
@@ -263,8 +268,8 @@ func TestImportDumpJSONIsThePatchDocument(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatalf("the document is not JSON: %v\n%s", err, out)
 	}
-	if doc.Kind != "patch" || doc.ID != orchestratorTestID || doc.Actor != string(orchestrator.Person) || doc.Ops != 1 || doc.Rev != 1 {
-		t.Errorf("the dump's document is %+v, and the dump lands as the person, one op, at rev 1", doc)
+	if doc.Kind != "patch" || doc.ID != orchestratorTestID || doc.Actor != string(orchestrator.Session) || doc.Ops != 1 || doc.Rev != 1 {
+		t.Errorf("the dump's document is %+v, and the dump lands as a session, one op, at rev 1", doc)
 	}
 }
 

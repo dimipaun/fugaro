@@ -50,7 +50,11 @@ import { measured, unavailable } from '../../shared/availability'
 import type { Reading } from '../../shared/availability'
 import type { TextClass } from '../../shared/sanitize'
 import type { GraphView, OrchestratorMapView } from '../../shared/schema'
-import { ORCHESTRATOR_MAP_CLI_FLOOR } from '../../shared/version'
+import {
+  CONSOLE_CLI_UPGRADE_COMMAND,
+  ORCHESTRATOR_MAP_CLI_FLOOR,
+  UNREADABLE_VERSION,
+} from '../../shared/version'
 import type { ElementLike } from '../app'
 import { putReading, putText } from '../app'
 import { LayoutClient, WORKER_URL } from '../graph/layout-client'
@@ -186,15 +190,28 @@ export const COORDINATOR_TASKS_NOT_UP_WORD = 'this orchestrator’s own source i
  * the only writer it needs. */
 export const COORDINATOR_TASKS_CLOSE_WORD = 'Close'
 
-/** COORDINATOR_FLOOR_WORD, COORDINATOR_FLOOR_AND_WORD and
- * COORDINATOR_FLOOR_VERSION are the sentence a CLI below the floor is drawn
- * with. The tab draws this **instead of** spawning a child: the map's command
- * does not exist in an older binary, so the read would be refused by the CLI
- * with a sentence about an unknown command rather than about the version this
- * tab needs. */
-export const COORDINATOR_FLOOR_WORD = 'the Coordinator tab needs fugaro '
+/** COORDINATOR_FLOOR_WORD, COORDINATOR_FLOOR_NEEDED, COORDINATOR_FLOOR_AND_WORD,
+ * COORDINATOR_FLOOR_FIX_WORD and COORDINATOR_FLOOR_FIX are the sentence a CLI
+ * below the floor is drawn with. The tab draws this **instead of** spawning a
+ * child: the map's command does not exist in an older binary, so the read would
+ * be refused by the CLI with a sentence about an unknown command rather than
+ * about the version this tab needs.
+ *
+ * **It names the three facts a person acts on** (D3538, F19): the version in
+ * hand, the release the read needs, and the one command that gets it. The needed
+ * release is `ORCHESTRATOR_MAP_CLI_FLOOR`, and while that constant is unset
+ * `COORDINATOR_FLOOR_UNSET` says what the read needs rather than drawing the
+ * empty cell `ORCHESTRATOR_MAP_CLI_FLOOR ?? ''` used to. The sentence is the
+ * source's own (`orchestratorMapFloorRefusal`, `src/source/source.ts`) in this
+ * screen's words: the renderer's bundle holds no `src/source` module, so the two
+ * cannot share one constant. */
+export const COORDINATOR_FLOOR_WORD = 'the Coordinator tab needs '
+export const COORDINATOR_FLOOR_UNSET = 'a fugaro release with `orchestrator map`'
+export const COORDINATOR_FLOOR_NEEDED =
+  ORCHESTRATOR_MAP_CLI_FLOOR === null ? COORDINATOR_FLOOR_UNSET : `fugaro ${ORCHESTRATOR_MAP_CLI_FLOOR}`
 export const COORDINATOR_FLOOR_AND_WORD = ' and this CLI is '
-export const COORDINATOR_FLOOR_VERSION = ORCHESTRATOR_MAP_CLI_FLOOR ?? ''
+export const COORDINATOR_FLOOR_FIX_WORD = '; upgrade it with '
+export const COORDINATOR_FLOOR_FIX = CONSOLE_CLI_UPGRADE_COMMAND
 
 /** COORDINATOR_CANVAS_LABEL is the canvas's own accessible name, and
  * COORDINATOR_TASKS_OPERATION is the operation a refused drill-down names. */
@@ -1149,8 +1166,9 @@ function header(factory: ScreenFactory): ScreenElement {
 }
 
 /** renderCoordinatorFloor draws the tab for a CLI below the floor: the header
- * and the console's own sentence naming the release the read needs. It draws no
- * canvas and no mark, because there is no read to make. */
+ * and the console's own sentence naming the installed version, the release the
+ * read needs and the command that gets it. It draws no canvas and no mark,
+ * because there is no read to make. */
 export function renderCoordinatorFloor(
   factory: CoordinatorFactory,
   theme: CoordinatorTheme,
@@ -1161,9 +1179,12 @@ export function renderCoordinatorFloor(
   root.append(header(factory))
   const note = make(factory, 'p', COORDINATOR_FLOOR_CLASS)
   literal(cell(note, factory, 'span', COORDINATOR_FLOOR_WORD_CLASS), COORDINATOR_FLOOR_WORD)
-  literal(cell(note, factory, 'span', COORDINATOR_FLOOR_VERSION_CLASS), COORDINATOR_FLOOR_VERSION)
+  literal(cell(note, factory, 'span', COORDINATOR_FLOOR_VERSION_CLASS), COORDINATOR_FLOOR_NEEDED)
   literal(cell(note, factory, 'span', COORDINATOR_FLOOR_WORD_CLASS), COORDINATOR_FLOOR_AND_WORD)
-  textCell(note, factory, 'span', version, 'label', 'cliVersion', COORDINATOR_FLOOR_VERSION_CLASS)
+  const installed = version === '' ? UNREADABLE_VERSION : version
+  textCell(note, factory, 'span', installed, 'label', 'cliVersion', COORDINATOR_FLOOR_VERSION_CLASS)
+  literal(cell(note, factory, 'span', COORDINATOR_FLOOR_WORD_CLASS), COORDINATOR_FLOOR_FIX_WORD)
+  literal(cell(note, factory, 'span', COORDINATOR_FLOOR_VERSION_CLASS), COORDINATOR_FLOOR_FIX)
   root.append(note)
   return root
 }

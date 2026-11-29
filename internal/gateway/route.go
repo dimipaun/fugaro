@@ -143,30 +143,19 @@ func validateRoutes(u Upstream, routes []Route) error {
 		return fmt.Errorf("gateway: routes need the anthropic upstream, not %q (a run does not mix credentials)", u.Kind)
 	}
 	if u.Kind == KindService {
-		// C1.15 (service.go): a route the job holds the key for is reached
-		// with that key, and a cascade run has no key of its own (D143). The
-		// one service upstream that does have one is a switched api-key run
-		// (B2.2): its own repository's auth is what AuthMode declares, and
-		// R6/D1634 keep that repository's provider keys on the runner path
-		// and mounted, so the calls a route claims go to the provider's own
-		// endpoint with the job's key and every other call goes to the
-		// service. A declaration of oauth is no such run — a provider pin
-		// under oauth is refused before a gateway is built
-		// (config.CheckProviderAuth) — and an upstream that declares nothing
-		// is a cascade's.
-		//
-		// A served route (Served, KS5) is the other half of that, and it is
-		// R12's fact rather than the auth's: the service holds this
-		// repository's provider keys, so the route is reached on the
-		// service's provider route and the job mounts nothing. It is
-		// admitted whatever auth the run declares, because the fact is about
-		// the repository's keys and not about the auth its Anthropic calls
-		// go out on.
-		if u.AuthMode != "api-key" {
-			for _, r := range routes {
-				if !r.Served {
-					return fmt.Errorf("gateway: the service upstream takes no routes: %w", errServiceOnRoute)
-				}
+		// C1.15 (service.go): a route beside the service upstream is reached by
+		// its own key, and what admits one here is where that key is and never
+		// the auth the run's Anthropic calls go out on. A SERVED route's key is
+		// the service's (Served, KS5, R12's fact: the service holds this
+		// repository's provider keys). A route that carries a credential source
+		// is a switched api-key repository's own provider key, which R6/D1634
+		// keep on the runner path and mounted, so the calls it claims go to the
+		// provider's own endpoint with the job's key while every other model is
+		// the service's. A route with neither is refused: it is a route whose
+		// call would be sent nowhere with nothing.
+		for _, r := range routes {
+			if !r.Served && r.Credential == nil {
+				return fmt.Errorf("gateway: the service upstream takes no routes: %w", errServiceOnRoute)
 			}
 		}
 	}

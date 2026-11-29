@@ -6,9 +6,14 @@ bootstrap (`/v1/workflow-secrets`). The Go half is `internal/credsvc/wire.go`, w
 is **IS2**. Where this document and that code disagree, the code is the contract and this file is the
 bug — both are this repository's, and a change to either is one change.
 
-**Status: the contract only.** Nothing serves it yet: version 2's route is IS1, the runner's version-2
-call is IS2, and I1 wires the two. Version 1 is served today by the S3 route
-([../implementation-plan.md](../implementation-plan.md), B3.2) and is unchanged by any of this.
+**Status: implemented.** Version 2 is served by `internal/credsvc/workflowsecrets.go` (IS1), the runner
+fetches by name (IS2, `internal/runner/workflowsecrets.go`), I1's end-to-end test joins the two
+(`internal/e2e/projectsecrets_test.go`), and the stub C1 shipped is gone with I1 (below). Version 1 is
+served by the S3 route ([../implementation-plan.md](../implementation-plan.md), B3.2). Where a name is
+bound has since moved — a version-2 call must also be one the calling repository's own `fugaro.yaml`
+declares, read at that repository's default branch, where the code host answers (D3459,
+[../../ground-rules/reconciliation.md](../../ground-rules/reconciliation.md)) — so this file is the
+contract C1 wrote, and that reconciliation is what to read for today's path.
 
 ## The two versions
 
@@ -80,7 +85,7 @@ writes, and a reader must refuse a refusal body it cannot read rather than act o
 | `unverified_run_identity` | 403 | The caller is not a per-repository coding job: a review job, a shared project job, a build identity, a coordinator or a person names no one repository's workflow. | Nothing to run: the class of caller is what refused, and this route serves a repository's coding job only. |
 | `workflow_secret_not_allowed` | 403 | The name is not one this repository may fetch: the project record's allow-list for it does not admit the calling repository. | `fugaro secrets allow NAME owner/repo` |
 | `workflow_secret_unmarked` | 503 | The name's container is not one this service serves a workflow secret from: a `fugaro_p_` container with no workflow-secret marker, or one whose shape is not the intake's. | `fugaro update --repo` (which copies a project copy into the grammar, or says why it will not), or `fugaro secrets shared set NAME`. |
-| `workflow_secrets_off` | 503 | Version 2 is not served while a repository's own copies are still in force. | Nothing to run yet: the flip that retires the per-repository record is a later release, and until it lands this refusal is the answer. |
+| `workflow_secrets_off` | 503 | Version 2 is not served while a repository's own copies are still in force, which is `config.RepoSecretsOff` false (D2313). | Nothing to run: the door is a code change and not an operator step, and it is shut on `main`. |
 | `state_unavailable` | 503 | The service could not read the state it must read — the record, the container, or its own reader. | Retry; if it persists, the installation's database or Secret Manager access is the incident. |
 | `request_refused` | 400 | The body is not one this contract reads: an unknown field, both versions' fields at once, a name of neither shape, or a version this contract does not carry. | Fix the caller: this is the request, not the state. |
 
@@ -110,15 +115,14 @@ it:
 - **The declaration changes no access.** A file secret is fetched exactly like any other (version 2 by
   name), and a name that is not allowed, or whose container is not marked, is refused exactly as above.
 
-## The stub
+## The stub (deleted by I1)
 
-`internal/credsvc/workflowsecrets_stub.go` is `WorkflowSecretsStub`, an HTTP handler that answers both
-versions from two in-memory maps: `Values` for version 2 (a logical name to a value) and `Envs` for
-version 1 (a variable to a value). It exists so IS2 can drive the runner's fetch against a real handler
-and the contract's own bytes, before any route serves it.
+C1 shipped `internal/credsvc/workflowsecrets_stub.go` — `WorkflowSecretsStub`, an HTTP handler that
+answered both versions from two in-memory maps (`Values` for version 2, `Envs` for version 1) — so IS2
+could drive the runner's fetch against a real handler and the contract's own bytes before any route
+served it.
 
-It decides nothing, and deliberately: it reads no identity, no record, no label and no cloud, and no
-server wires it in. A name its map does not hold is refused `workflow_secret_not_allowed`, which is
-what lets a test pin the runner's fallback to version 1 for a variable the version-1 map does hold.
-**I1 deletes the file**, and the real route's policy tests (IS1) are what hold the refusals this stub
-merely spells.
+It decided nothing, deliberately: it read no identity, no record, no label and no cloud, and no server
+wired it in. A name its map did not hold was refused `workflow_secret_not_allowed`, which is what let a
+test pin the runner's fallback to version 1 for a variable the version-1 map did hold. **I1 deleted the
+file**, and the real route's policy tests (IS1) are what hold the refusals it merely spelled.

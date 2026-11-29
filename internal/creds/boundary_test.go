@@ -166,20 +166,6 @@ func TestBoundaryDeniesRunsTheWorkflowSecretsRecord(t *testing.T) {
 	}
 }
 
-// TestBoundaryDeniesRunsTheRepoAuthRecord: the same pair for the repository
-// auth record, and for a sharper reach — this node says which credential a
-// repository's runs are served by, so a run identity that could READ it learns
-// which accounts the installation holds, and one that could WRITE it widens its
-// own repository to the whole bundle, paid key included. It is the node B2.1
-// reads on every call, so the path the service builds and the grants the
-// document carries over it are pinned together here as well.
-func TestBoundaryDeniesRunsTheRepoAuthRecord(t *testing.T) {
-	rules := rulesDocument(t)
-	for _, slug := range boundarySlugs {
-		assertDenied(t, rules, PathRepoAuth(slug), "the record says which credential a repository's runs are served by")
-	}
-}
-
 // TestBoundaryDeniesRunsTheRepoAccessRecord: the same pair for the repository
 // access record (R4) — the node that says which credentials a repository's runs
 // may be served by, which the service decides each call from and the launch

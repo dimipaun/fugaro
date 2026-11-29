@@ -607,12 +607,12 @@ type Config struct {
 	// request: no caller, no record and no policy can set it.
 	Selector bbtokens.Selector
 	// State is the cascade's shared state under creds/.
-	State creds.Store
+	State creds.CascadeState
 	// Kills reads the operator's two stop switches.
 	Kills KillReader
 	// DB is the one database write the service makes outside the cascade: the
 	// removal of an ended run's placement (the N4 cleanup). It is separate from
-	// State because it is not a selection's business — creds.Store has no
+	// State because it is not a selection's business — creds.CascadeState has no
 	// delete, deliberately, so that no selection can drop another call's mark.
 	DB Patcher
 	// Probes is the conditional write the probe's one-probe-at-a-time lease
@@ -1062,7 +1062,7 @@ func NewServer(cfg Config) (*Server, error) {
 	// (refusallog.go). It is wrapped here rather than at each reader so that no
 	// path can hold the store unlabelled, and it changes nothing else about it:
 	// every method answers what it answered before.
-	cfg.State = &stateReads{Store: cfg.State}
+	cfg.State = &stateReads{CascadeState: cfg.State}
 	if cfg.Kills == nil {
 		return nil, errors.New("credsvc: the service cannot read the stop switches")
 	}
@@ -1944,7 +1944,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.forward(ctx, w, cl, chainSel, id, b, chainMembers(plan), plan.skipped)
 		return
 	}
-	cands, strategy, exclusive, notAdmitted, err := s.candidates(ctx, id, canonical, shared, b)
+	cands, strategy, exclusive, notAdmitted, err := s.candidatesFor(ctx, id, canonical, shared, b, cl.body)
 	if err != nil {
 		// Two refusals share this branch and they are not the same answer. A
 		// state the caller cannot fix — the admissions or the crafts could not
@@ -2226,7 +2226,7 @@ func (s *Server) refuseIdentity(ctx context.Context, w http.ResponseWriter, r *h
 // it was on, and the lease it held.
 //
 // It is written here rather than in internal/creds because it is not a
-// selection's business — creds.Store deliberately has no delete, so that no
+// selection's business — creds.CascadeState deliberately has no delete, so that no
 // selection can drop another call's mark — and because the paths it names are
 // creds' own exported builders, so the deletion cannot drift from the writes.
 // The failure is logged and not raised: a caller whose run has ended is

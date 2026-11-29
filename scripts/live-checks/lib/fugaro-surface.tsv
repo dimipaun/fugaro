@@ -1612,6 +1612,7 @@ flag	validate	bool		--json
 flag	validate	bool		--offline
 flag	validate	bool	-h	--help
 flag	validate	value		--project-layer
+flag	verify	bool		--final
 flag	verify	bool		--rerun-failed
 flag	verify	bool	-h	--help
 flag	version	bool	-h	--help

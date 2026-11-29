@@ -50,7 +50,7 @@ What the repository already has, against the spec's concepts:
 | Secrets follow membership | `fugaro user offboard` sweeps a person's containers at once (F19) |
 | Log file, step lines | `internal/report`: log under the user state dir, `==>` headers, icons, spinner (F20) |
 | Bake setting at build time | `bake_repos`, project-level, default true (`imagebake.Decide`) (F25) |
-| Nightly rebuild | `catalog_check` scheduler, paused by default, one build a night (F28) |
+| Nightly rebuild | `catalog_check` scheduler, running by default, every stale entry rebuilt four at a time (F28) |
 | Version stamp | `config/policy/required_cli`, a project-wide minimum-CLI fence, not a per-job stamp (F30) |
 
 ### update-only
@@ -225,11 +225,14 @@ What the repository already has, against the spec's concepts:
   `init_images_catalog.go` `catalogBaseStale` marks an entry stale when its release base is older than
   the CLI, so every release makes every entry stale. `joinCatalogBuilds` then blocks the run's end. The
   builds run one at a time (`catalogBuilds`, a single worker), and no document asks for parallel builds.
-- **F28. Gap.** The nightly rebuild exists, but it is paused by default:
-  `google_cloud_scheduler_job.catalog_check` (`modules/installation/catalogcheck.tf`) takes its pause from
-  `catalog_check.paused`, which defaults to true (`paused = optional(bool, true)` in
-  `roots/installation/variables.tf` and `modules/installation/variables.tf`, and `jobPaused` in Go, F36), and each run makes at most one build (`catalogRunBuildCap = 1`). Its
-  own comment gives this as the reason `update` rebuilds in line.
+- **F28. Gap, closed after this document's base.** The nightly rebuild existed, but it was paused by
+  default: `google_cloud_scheduler_job.catalog_check` (`modules/installation/catalogcheck.tf`) took its
+  pause from `catalog_check.paused`, which defaulted to true (`paused = optional(bool, true)` in
+  `roots/installation/variables.tf` and `modules/installation/variables.tf`, and `jobPaused` in Go, F36),
+  and each run made at most one build (`catalogRunBuildCap = 1`). Its own comment gave this as the reason
+  `update` rebuilt in line. VS4 (#4263, D3444) flips the default: `paused = optional(bool, false)` in both
+  files, so the schedule runs unless the project layer's `jobs.catalog_check.paused` stops it, and one run
+  rebuilds every stale entry four at a time (`catalogBuildsAtOnce = 4`).
 - **F29. Rule.** The runner is the image's `fugaro` binary. `images/base/Dockerfile` builds it from
   source, and `images.yml` publishes one base image per release tag. Nothing downloads a `fugaro` binary,
   and the runner never upgrades itself. Releases are archives on GitHub with `checksums.txt`
@@ -307,7 +310,7 @@ request.
 
 | D | Module | Question | Answer (2026-11-26) |
 | --- | --- | --- | --- |
-| D3420 | update-only | What happens to L5's U11 and U12? | As recommended. U11 is cancelled. U12 removes `--repo` without waiting on U11. The merged U-tasks stay, because they read through the forge and need no checkout. **Amends D3353's "after U11".** |
+| D3420 | update-only | What happens to L5's U11 and U12? | As recommended. U11 is cancelled. U12 removes `--repo` without waiting on U11. The merged U-tasks stay, because they read through the forge and need no checkout. **Amends D3353's "after U11".** **Amended 2026-11-28 by D3461 (docs/update-overhaul): UO4a hides `--repo` instead of deleting it; update-from-anywhere U12 deletes it two releases later.** |
 | D3421 | update-only | How do the per-repository roots go? | As recommended. Every repository runs on the project's shared jobs. `update` retires each remaining root itself: jobs are deleted, and secret containers are kept (removed from state, not destroyed). Sizing comes from the profile (`Profile.Resources`, which exists), and a repository's `workflows.*.resources` is read and ignored with a note. |
 | D3422 | config-versions | How do `fugaro.yaml` versions load? | As recommended. A registry of in-memory upgraders, v1→v2→…. Unknown keys within a known version stay errors. A file newer than the reader is refused in one line naming `brew upgrade`. The per-key image-age gates retire (D3446). |
 | D3423 | config-versions | How long is the deprecation window? | As recommended: two minor releases. Through those releases `doctor` and `update` name the old version, and a later release may refuse it only by its own ruling. |
@@ -333,7 +336,7 @@ request.
 | D3443 | version-stamp | A failed upgrade | As recommended. A short retry, then the run ends with one line naming the version it could not fetch. |
 | D3444 | version-stamp | The nightly rebuild | As recommended. Unpaused by default, rebuilding every stale entry four at a time. |
 | D3445 | version-stamp | How the stamp rolls out | **Not the recommendation:** one eager rebuild. Release A's runner reads the field, and its `update` rebuilds every image once and waits. From release A on, the launcher always writes the stamp. The recommendation was a write gated on the image's runner. |
-| D3446 | version-stamp | What makes a rebuild eager | **Resolution**, following D3422, D3444 and D3445. A base-image epoch, a constant bumped when `images/base` changes for anything but the Fugaro version, is recorded on each catalog build. An entry is stale when its epoch differs or its age passes `DefaultMaxAge`. `update` waits only on an epoch change (release A bumps it, which is D3445's eager rebuild). Otherwise it submits the stale builds in the background and waits for none. The per-key image-age gates retire one release after A. |
+| D3446 | version-stamp | What makes a rebuild eager | **Resolution**, following D3422, D3444 and D3445. A base-image epoch, a constant bumped when `images/base` changes for anything but the Fugaro version, is recorded on each catalog build. An entry is stale when its epoch differs or its age passes `DefaultMaxAge`. `update` waits only on an epoch change (release A bumps it, which is D3445's eager rebuild). Otherwise it submits the stale builds in the background and waits for none. The per-key image-age gates retire one release after A. **Amended 2026-11-28 by D3468 (docs/update-overhaul): `update`'s stale set is the epoch only; age is left to the nightly job.** |
 | D3447 | all | The standing rules | As recommended. CLAUDE.md's HARD RULE, `.claude/rules/credentials-service.md`, the plugin skills and the how-tos are rewritten to these rules, with a short CLAUDE.md pointer to this folder. |
 | D3448 | version-stamp | Tension T1 | **Not the recommendation:** accept the window. A launch from CLI A before the project's update to A finishes meets an old image that refuses the stamped task. Runs already in flight are untouched, because they parsed their task before the stamp. **Amended after review:** the old runner fails with its own parse error, not a line naming `fugaro update`, because old code cannot be taught a new message. Inside the same window, a teammate's CLI older than A also fails to read a stamped task (F34). Once the update finishes, `required_cli` refuses those CLIs before they read. **Confirmed by the owner, 2026-11-26 (O2).** |
 | D3449 | version-stamp | Development builds | **Resolution.** A runner or a stamp that is a development build (`dev`, or no release version) never upgrades. A runner newer than the stamp never downgrades. |

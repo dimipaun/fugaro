@@ -293,8 +293,29 @@ type readMintStandIn struct {
 
 func startReadMintStandIn(t *testing.T) *readMintStandIn {
 	t.Helper()
+	return newReadMintStandIn(t, false)
+}
+
+// startReadMintStandInTLS is the same mint over the https a config FILE's
+// credentials_service.url is held to: validCredentialsServiceURL admits no
+// scheme but https, so a fixture that writes the block (update_anywhere_test.go)
+// addresses the stand-in there, while a fixture that hands the URL to a
+// localcfg.Config it built itself may use the plain loopback address
+// (checkServiceURL admits http for loopback alone).
+//
+// The transport is the TLS server's own, installed as the process default
+// because the mint's client is the house's hardened one built on
+// http.DefaultTransport (serviceMintClient): the test certificate is trusted
+// exactly where a real one would be.
+func startReadMintStandInTLS(t *testing.T) *readMintStandIn {
+	t.Helper()
+	return newReadMintStandIn(t, true)
+}
+
+func newReadMintStandIn(t *testing.T, tls bool) *readMintStandIn {
+	t.Helper()
 	s := &readMintStandIn{token: "fake-" + t.Name() + "-read-token-not-a-real-credential"}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]string
 		_ = json.Unmarshal(raw, &body)
@@ -317,7 +338,16 @@ func startReadMintStandIn(t *testing.T) *readMintStandIn {
 			"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
 			"repository": names,
 		})
-	}))
+	})
+	var srv *httptest.Server
+	if tls {
+		srv = httptest.NewTLSServer(handler)
+		prev := http.DefaultTransport
+		http.DefaultTransport = srv.Client().Transport
+		t.Cleanup(func() { http.DefaultTransport = prev })
+	} else {
+		srv = httptest.NewServer(handler)
+	}
 	t.Cleanup(srv.Close)
 	s.url = srv.URL
 	return s
