@@ -361,14 +361,15 @@ import (
 // job of the profile beside the per-repository job a run lands on when its
 // repository selects no profile, with a mode each for a mount that is still
 // there, a named account's token, a plain value, a provider key, a Bitbucket
-// job and a job whose env does not name the service), one job's or one
-// execution's own spec, and the Cloud Logging read whose filter carries the run
-// id and whose lines are the service's own `credsvc: audit` lines, so a case
-// says what served a run, under which verified account, with which credential,
-// tier and purpose, and what a run's own execution kept across a re-apply. Its
+// job and a job whose env does not name the service), one job's own spec, and
+// the Cloud Logging read whose filter carries the run id and whose lines are the
+// service's own `credsvc: audit` lines, so a case says what served a run, under
+// which verified account, with which credential, tier and purpose. Its
 // Bitbucket half is the plan's own "(after D2079)": a case that names no
 // Bitbucket repository, or one no shared Bitbucket job serves, reads those rows
-// as INFO and the run still ends 0.
+// as INFO and the run still ends 0. Every row the check cannot measure reads
+// INFO too, which is why a case may bend a read into failing and still expect
+// the run to end 0.
 // Checks 590 and 591 are the Bitbucket token-types owner-run pair. Check 590's
 // fakes are a fake `fugaro` whose `creds set` really answers `--json` (a mode
 // per shape the add path can return: a document whose type is not what was
