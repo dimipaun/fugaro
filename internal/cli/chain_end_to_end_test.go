@@ -876,9 +876,9 @@ func TestChainEndToEnd(t *testing.T) {
 
 // updateChainFixtures rewrites testdata/chain_e2e/*.json from the run below,
 // the way -update rewrites the init golden. The two documents are the console's
-// VS1 and VS2 fixtures: the console's own tests read copies of them
-// (console/test/fixtures/), so a change here is a change there, made in the
-// same sweep.
+// VS1 and VS2 fixtures: the console's own tests read copies of them, under its
+// fixtures directory, so a change here is a change there, made in the same
+// sweep.
 var updateChainFixtures = flag.Bool("update-chain-fixtures", false,
 	"rewrite testdata/chain_e2e/*.json from this test's run")
 
@@ -1105,7 +1105,7 @@ func chainFixture(t *testing.T, name string, got []byte) {
 	}
 	if !bytes.Equal(want, got) {
 		t.Errorf("%s is not what this run records, so the console's fixture of the same name is stale: "+
-			"run this test with -update-chain-fixtures, copy the two documents into console/test/fixtures/, "+
+			"run this test with -update-chain-fixtures, copy the two documents into the console's fixtures directory, "+
 			"and take the console tests to the figures they now carry", path)
 	}
 }
