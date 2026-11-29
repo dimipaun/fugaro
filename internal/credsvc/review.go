@@ -379,6 +379,54 @@ func (s *Server) reviewAccount(email string) (ReviewJobAccount, bool) {
 	return ra, ok
 }
 
+// reviewAccountName is the account one review row's name stands for in the
+// published policy: the account axis spells a profile's no-account job
+// config.DefaultClaudeAccount (config.ReviewVariantAccount), and that name is
+// the project's default account — the policy's own default_claude_account where
+// it names one other than itself, and the unsuffixed account where it names
+// none. Every other value is its own name, so a review job of a named account
+// resolves to the account the policy's accounts block is already keyed by.
+//
+// It is the ONE mapping and never a second admission: what the resolved name is
+// asked about is the same intersection every other caller is judged by (the
+// repository's own node, the account's allow_repos and the project's
+// allow-list, admittedAccounts), so the axis spelling reaches exactly the
+// account default_claude_account names and no account beside it. The axis's two
+// values that name no account at all — the project's own Anthropic key and the
+// provider key — are not the default account and are returned as they are.
+func reviewAccountName(shared *projectpolicy.Policy, account string) string {
+	if shared == nil || account != config.DefaultClaudeAccount {
+		return account
+	}
+	// A policy that names no default, or names the unsuffixed account itself,
+	// says what the axis already says: the account is this one.
+	if def := shared.DefaultClaudeAccount; def != "" && def != config.DefaultClaudeAccount {
+		return def
+	}
+	return account
+}
+
+// reviewSigningAccount is the account a review row's review-signing entry is
+// at: the row's own spelling read through the published policy
+// (reviewAccountName), which is the name the run is served as (candidatesFor)
+// and the name the run's task carries (internal/cli's reviewAccount). A key read
+// under the axis's own spelling instead would be an entry no fix round of that
+// run ever asks the verify route about, and every launch of one would be refused
+// as a signature that is not the account's.
+//
+// A policy this cannot read answers with the spelling it was given rather than
+// refusing: the pairing of the same call has already read that policy and
+// refuses the call when it cannot be read, so nothing reaches here on one — and
+// the key read that follows fails closed either way, which is what keeps this
+// fold able to be missing and never wrong.
+func (s *Server) reviewSigningAccount(ctx context.Context, account string) string {
+	shared, found, err := scopeOfCall(ctx, s).Policy().Shared(ctx)
+	if err != nil || !found {
+		return account
+	}
+	return reviewAccountName(shared, account)
+}
+
 // sharedAccount is the shared class's row of the calling account, looked up by
 // the FOLDED account for the reason reviewAccount gives: the table is keyed by
 // the folded email and the account Verify answers with is the verifier's own
@@ -445,7 +493,17 @@ func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: the repository's admissions could not be read", ErrUnavailable)
 	}
-	if !admitted[ra.Account] {
+	// The account the caller is judged by is the one name it resolves to
+	// (reviewAccountName): a review row of the axis's default spelling is served
+	// as the account the policy's default_claude_account names, so the entry that
+	// admits it — and the one that refuses it — is that account's own. A policy
+	// that cannot be read here is a refusal and not a fallback to the spelling:
+	// the fallback would be exactly the second account's list.
+	shared, found, err := scopeOfCall(ctx, s).Policy().Shared(ctx)
+	if err != nil || !found {
+		return "", fmt.Errorf("%w: the repository's admissions could not be read", ErrUnavailable)
+	}
+	if !admitted[reviewAccountName(shared, ra.Account)] {
 		return "", fmt.Errorf("%w: the calling account is not admitted to the run identity's repository", ErrUnverified)
 	}
 	return canonical, nil
