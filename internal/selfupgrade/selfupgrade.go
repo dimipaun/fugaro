@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -30,9 +30,12 @@ type Install struct {
 	Sum string
 }
 
-// errChanged is the one line a run ends with when the install an upgrade
-// left no longer holds the binary it did (F33).
-var errChanged = errors.New("the upgraded fugaro binary changed")
+// changedErr is the one line a run ends with when the install an upgrade
+// left no longer holds the binary it did (F33), naming which install: name is
+// BinaryName or ClaudeName, the one file each install holds.
+func changedErr(name string) error {
+	return fmt.Errorf("the upgraded %s binary changed", name)
+}
 
 // Ensure upgrades the running binary to want when want is a release above
 // have, and returns what to re-exec. An empty Install means there is
@@ -53,31 +56,33 @@ func Ensure(ctx context.Context, want, have string) (Install, error) {
 	}
 	sum, err := fileSum(exe)
 	if err != nil {
-		return Install{}, failed(want, errChanged)
+		return Install{}, failed(want, changedErr(BinaryName))
 	}
 	return Install{Exe: exe, Dir: filepath.Dir(exe), Sum: sum}, nil
 }
 
-// Check verifies the install an upgrade left: dir holds exactly one entry,
-// the regular file `fugaro`, and its sha256 is sum (F33). A run whose
-// stages run as one non-root user could have that user's own tool written
-// beside the binary — which would shadow it for the stages to come — or its
-// own copy written over it, and either is what this refuses. An unset dir
-// or sum is a run that never upgraded, and there is nothing to check.
-func Check(dir, sum string) error {
+// Check verifies an install an upgrade left: dir holds exactly one entry, the
+// regular file name, and its sha256 is sum (F33). A run whose stages run as
+// one non-root user could have that user's own tool written beside the binary
+// — which would shadow it for the stages to come — or its own copy written
+// over it, and either is what this refuses. An unset dir or sum is a run that
+// never upgraded, and there is nothing to check. name is the one file the
+// install holds: BinaryName for the binary an upgrade left, ClaudeName for the
+// release's Claude Code, which a run installs the same way (D3466).
+func Check(dir, sum, name string) error {
 	if dir == "" || sum == "" {
 		return nil
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 {
-		return errChanged
+		return changedErr(name)
 	}
-	if entries[0].Name() != binaryName || !entries[0].Type().IsRegular() {
-		return errChanged
+	if entries[0].Name() != name || !entries[0].Type().IsRegular() {
+		return changedErr(name)
 	}
-	got, err := fileSum(filepath.Join(dir, binaryName))
+	got, err := fileSum(filepath.Join(dir, name))
 	if err != nil || got != sum {
-		return errChanged
+		return changedErr(name)
 	}
 	return nil
 }
