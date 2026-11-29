@@ -940,7 +940,7 @@ var doctorShorts = map[string]doctorShort{
 	"policy-vs-jobs":    {"the jobs run an image older than this Fugaro, so they do not read a published policy.", ""},
 	"installation":      {"no Fugaro installation is configured.", "run `fugaro setup`"},
 	"fugaro-yaml":       {"this checkout's fugaro.yaml is not valid.", "fix what `fugaro validate` prints"},
-	"gcp-project-line":  {"this checkout's fugaro.yaml has no gcp_project: line, so a run cannot tell which project it belongs to.", "run `fugaro project repos add`"},
+	"gcp-project-line":  {"this checkout's fugaro.yaml has no gcp_project: line, so a run cannot tell which project it belongs to.", "run `fugaro project repos add <owner/name>`"},
 	// The node is newer than this binary, and the move is two of them: the
 	// release that understands the node is not installed yet, so the upgrade
 	// comes first, and the update behind it is what brings the installation and

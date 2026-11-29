@@ -4613,7 +4613,7 @@ estimated cost from the project's budget before it is submitted, and a build
 the cap has no room for is refused with the command that raises it — an
 installation with no budget backend (budget.rtdb_url unset) has no lease to
 take, and its builds are submitted uncounted);
-(5) names fugaro project repos add when fugaro.yaml lacks gcp_project.
+(5) names fugaro project repos add <owner/name> when fugaro.yaml lacks gcp_project.
 
 A base_images entry that is neither this release's pin nor a release image
 an earlier fugaro copied (a development or hand-pushed image) stops it

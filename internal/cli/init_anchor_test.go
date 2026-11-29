@@ -117,7 +117,7 @@ func TestDoctorNotesTheAnchor(t *testing.T) {
 		t.Chdir(dir)
 		o := doctorJSON(t)
 		ch, ok := doctorCheckByID(o.Checks, "gcp-project-line")
-		if ok != c.want || (ok && (ch.Severity != "info" || ch.Problem != anchorHintText)) {
+		if ok != c.want || (ok && (ch.Severity != "info" || ch.Problem != anchorHintText("acme/app"))) {
 			t.Errorf("%q listed %v: check %+v (%v)", c.yaml, c.listed, ch, ok)
 		}
 	}

@@ -842,7 +842,7 @@ func TestRefreshEndsWithTheAnchorNote(t *testing.T) {
 			t.Fatalf("ran %v\n%s", *ran, out)
 		}
 		reported(t, out, "base", "check job", "builds")
-		if got := strings.Contains(out, "next: run fugaro project repos add in this checkout"); got != tc.note {
+		if got := strings.Contains(out, "next: run fugaro project repos add acme/app in this checkout"); got != tc.note {
 			t.Errorf("anchor note %v, want %v:\n%s", got, tc.note, out)
 		}
 		r.check(t, tc.yaml) // fugaro.yaml is never written; no terraform, no Artifact Registry call
