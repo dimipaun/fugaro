@@ -50,7 +50,7 @@ What the repository already has, against the spec's concepts:
 | Secrets follow membership | `fugaro user offboard` sweeps a person's containers at once (F19) |
 | Log file, step lines | `internal/report`: log under the user state dir, `==>` headers, icons, spinner (F20) |
 | Bake setting at build time | `bake_repos`, project-level, default true (`imagebake.Decide`) (F25) |
-| Nightly rebuild | `catalog_check` scheduler, paused by default, one build a night (F28) |
+| Nightly rebuild | `catalog_check` scheduler, running by default, every stale entry rebuilt four at a time (F28) |
 | Version stamp | `config/policy/required_cli`, a project-wide minimum-CLI fence, not a per-job stamp (F30) |
 
 ### update-only
@@ -225,11 +225,14 @@ What the repository already has, against the spec's concepts:
   `init_images_catalog.go` `catalogBaseStale` marks an entry stale when its release base is older than
   the CLI, so every release makes every entry stale. `joinCatalogBuilds` then blocks the run's end. The
   builds run one at a time (`catalogBuilds`, a single worker), and no document asks for parallel builds.
-- **F28. Gap.** The nightly rebuild exists, but it is paused by default:
-  `google_cloud_scheduler_job.catalog_check` (`modules/installation/catalogcheck.tf`) takes its pause from
-  `catalog_check.paused`, which defaults to true (`paused = optional(bool, true)` in
-  `roots/installation/variables.tf` and `modules/installation/variables.tf`, and `jobPaused` in Go, F36), and each run makes at most one build (`catalogRunBuildCap = 1`). Its
-  own comment gives this as the reason `update` rebuilds in line.
+- **F28. Gap, closed after this document's base.** The nightly rebuild existed, but it was paused by
+  default: `google_cloud_scheduler_job.catalog_check` (`modules/installation/catalogcheck.tf`) took its
+  pause from `catalog_check.paused`, which defaulted to true (`paused = optional(bool, true)` in
+  `roots/installation/variables.tf` and `modules/installation/variables.tf`, and `jobPaused` in Go, F36),
+  and each run made at most one build (`catalogRunBuildCap = 1`). Its own comment gave this as the reason
+  `update` rebuilt in line. VS4 (#4263, D3444) flips the default: `paused = optional(bool, false)` in both
+  files, so the schedule runs unless the project layer's `jobs.catalog_check.paused` stops it, and one run
+  rebuilds every stale entry four at a time (`catalogBuildsAtOnce = 4`).
 - **F29. Rule.** The runner is the image's `fugaro` binary. `images/base/Dockerfile` builds it from
   source, and `images.yml` publishes one base image per release tag. Nothing downloads a `fugaro` binary,
   and the runner never upgrades itself. Releases are archives on GitHub with `checksums.txt`
