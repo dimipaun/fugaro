@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -72,20 +71,16 @@ type jobModelSkip struct {
 	Reason   string
 }
 
-// migrateJobModelImages is the step. Every guard is the one the steps beside it
-// keep: the door (this is the upgrade's step, and a plan-only, --print-vars or
-// forget run writes nothing) and the session (a coding agent's session under
-// the managed gate changes nothing outside this machine unless it is the run
-// that converges the installation). The installation's outputs are not read
-// here: the step writes this machine's config and starts a catalog build, and
-// it runs before the installation stage that fills them in.
+// migrateJobModelImages is the step. The guard is writeDefaultCatalogEntry's,
+// one member over: the door, because this is the upgrade's step and a
+// plan-only, --print-vars or forget run writes nothing. The session needs no
+// guard of its own: a coding agent's session reads no repository (D3352), so
+// the plan below is empty there and nothing is written. The installation's
+// outputs are not read either: the step writes this machine's config and starts
+// a catalog build, and it runs before the installation stage that fills them in.
 func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	r, o := e.r, e.r.o
 	if e.lc == nil || o.doorName() != updateDoor.name || o.planOnly || o.forget || o.printVars {
-		return
-	}
-	gated := agentMarker(os.Getenv, r.stdinTerminal()) != ""
-	if gated && !r.gateUnderway() {
 		return
 	}
 	views := e.jobModelViews(ctx)
@@ -150,10 +145,11 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 //
 // The cleanup is a line and not a write (D3606 as amended): applying a diff to
 // another repository is an operator step, and the run works without it, because
-// the mapping is what the next release's launches read. `image_name`, `baked`
-// for a shared workflow, and the two keys the profile retires (resources:,
-// rebuild:) are named with the values they carry, so a person reading the line
-// knows what leaves the file and what the workflow runs instead (D3609).
+// the mapping is what the next release's launches read. `image_name`, the
+// definition it replaces, `baked` for a shared workflow, and the two keys the
+// profile retires (resources:, rebuild:) are named with the values they carry,
+// so a person reading the line knows what leaves the file and what the workflow
+// runs instead (D3609).
 func (e *initEngine) jobModelLines(mappings []jobModelMapping, entries, added int) {
 	w := e.r.w
 	var order []string
@@ -328,6 +324,17 @@ func jobModelPlans(views []repoView, cat *config.Catalog) (entries []jobModelEnt
 // rebuilt.
 func jobModelCleanup(w config.Workflow) []string {
 	var out []string
+	// The definition image_name: replaces goes first, and it is not optional:
+	// a workflow that states its own image: or dockerfile: beside a catalog
+	// reference is refused whole (D1155, validateCatalogRef), so a line that
+	// added image_name: and left the definition would be a diff that cannot be
+	// applied.
+	switch {
+	case w.Dockerfile != "":
+		out = append(out, "drop dockerfile: "+pluginwire.Printable(w.Dockerfile))
+	case !w.Image.IsZero():
+		out = append(out, "drop image:")
+	}
 	if w.Checkout == config.CheckoutShared {
 		out = append(out, "change checkout: shared to baked")
 	}

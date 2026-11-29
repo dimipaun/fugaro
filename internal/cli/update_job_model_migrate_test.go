@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -111,6 +112,30 @@ func TestMigrationReadsWorkflowDockerfiles(t *testing.T) {
 	}
 }
 
+// The offer is a diff and not a prompt (D3606 as amended, D3609): it names the
+// entry the workflow points at, the definition image_name: replaces — which has
+// to leave, because a workflow that states both is refused — a shared checkout
+// that becomes baked, and every value of the two keys the profile retires.
+func TestCleanupLineNamesWhatLeaves(t *testing.T) {
+	lockfiles := false
+	got := strings.Join(jobModelCleanup(config.Workflow{
+		Dockerfile: "docker/web.Dockerfile",
+		Checkout:   config.CheckoutShared,
+		Resources:  config.Resources{CPU: 2, Memory: "4Gi"},
+		Rebuild:    config.Rebuild{Check: "off", MaxAge: config.Duration{Duration: 48 * time.Hour, Set: true}, Lockfiles: &lockfiles, Paths: []string{"go.mod", "web/**"}},
+	}), "; ")
+	want := "drop dockerfile: docker/web.Dockerfile; change checkout: shared to baked; " +
+		"drop resources (cpu: 2, memory: 4Gi); drop rebuild (check: off, max_age: 48h0m0s, lockfiles: false, paths: go.mod, web/**)"
+	if got != want {
+		t.Errorf("the offered cleanup is %q, want %q", got, want)
+	}
+	// A workflow whose image: block the entry was rendered from: the block goes
+	// the same way, and the rest of the file is the workflow's own.
+	if got := strings.Join(jobModelCleanup(config.Workflow{}), "; "); got != "" {
+		t.Errorf("a workflow that states nothing is owed %q, want nothing", got)
+	}
+}
+
 // The mapping is published, which is the whole point of writing it: the
 // launcher reads the project's node and not one machine's config, so a workflow
 // this run mapped is mapped for every machine the release after this runs on —
@@ -187,8 +212,9 @@ func TestUpdateMapsWorkflowImages(t *testing.T) {
 		t.Errorf("the builds started are %v, want [%s]: a new entry's image is built so the next release's job finds it", *built, names[0])
 	}
 	out := e.r.w.(*syncBuf).String()
-	if !strings.Contains(out, "workflows.web: add image_name: "+names[0]) {
-		t.Errorf("the run does not offer the workflow's cleanup:\n%s", out)
+	line := "workflows.web: add image_name: " + names[0] + "; drop dockerfile: docker/web.Dockerfile"
+	if !strings.Contains(out, line) {
+		t.Errorf("the run does not offer the cleanup %q:\n%s", line, out)
 	}
 }
 
