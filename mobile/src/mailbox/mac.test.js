@@ -474,7 +474,7 @@ test('verifySig refuses a record signed for another direction, or by another key
     'another key');
   const moved = { ...record, at: record.at + 1, sig };
   assert.equal(verifySig(moved, CONSUMER_KEY, nodeVerify, 'heartbeat'), false, 'the covered bytes moved');
-  assert.equal(verifySig({ ...record, sig: consumerSig(moved, 'heartbeat') }, CONSUMER_KEY, nodeVerify, 'heartbeat'), true,
+  assert.equal(verifySig({ ...moved, sig: consumerSig(moved, 'heartbeat') }, CONSUMER_KEY, nodeVerify, 'heartbeat'), true,
     'and the positive control: the same signature over the moved record does verify');
 });
 

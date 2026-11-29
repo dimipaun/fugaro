@@ -701,7 +701,7 @@ export function createMailboxClient(options = {}) {
    * @returns {{ok: true, result: {outbox: Array<boolean>, heartbeat: boolean}}
    *   | {ok: false, code: string, field: string|null}} frozen
    */
-  function judgeTags(listed, heartbeat) {
+  async function judgeTags(listed, heartbeat) {
     const beat = heartbeat !== null && heartbeat.ok;
     if (consumerKey === null) {
       return withKey((key) => Object.freeze({
@@ -1256,7 +1256,7 @@ export function createMailboxClient(options = {}) {
 
     // One verdict per outbox message and one for the heartbeat, under the
     // scheme this phone was wired for.
-    const verdicts = judgeTags(listed, heartbeat);
+    const verdicts = await judgeTags(listed, heartbeat);
     if (!verdicts.ok) return keyRefusal(verdicts);
 
     // P6.10: the one thing this pass leaves behind. It is the RAW look -- the

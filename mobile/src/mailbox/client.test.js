@@ -254,9 +254,13 @@ async function harness(options = {}) {
     // key the pairing returned and the Ed25519 port, and the harness defaults
     // both -- a test about a session-paired phone is a test about a phone that
     // has them. A test that wants the half-wired client passes them explicitly.
-    ...(options.session === undefined ? {} : { session: options.session }),
-    ...(options.consumerKey === undefined ? {} : { consumerKey: options.consumerKey }),
-    ...(options.verifySignature === undefined ? {} : { verifySignature: options.verifySignature }),
+    ...(options.session === undefined
+      ? {}
+      : {
+        session: options.session,
+        consumerKey: options.consumerKey === undefined ? CONSUMER_KEY : options.consumerKey,
+        verifySignature: options.verifySignature === undefined ? consumerVerify : options.verifySignature,
+      }),
   });
 
   // **The phone starts where the app's does: one poll already made.**
@@ -284,11 +288,13 @@ async function harness(options = {}) {
     // store that says no to the phone, not a consumer that stopped writing),
     // and it is not logged as a phone write -- `writes()` is the record of what
     // the client asked for.
-    db.deliver(client.paths.heartbeat, signed(
-      { at: nowMs - 1_000, boot: 'boot-0001' },
-      'heartbeat',
-      options.key ?? MAC_KEY,
-    ));
+    //
+    // It is tagged the way the consumer writes it for THIS phone (J5c, O12): a
+    // phone paired the new way has no MAC key and could not verify a MAC-signed
+    // heartbeat at all, so the fixture follows the same scheme the client does.
+    db.deliver(client.paths.heartbeat, options.session === undefined
+      ? signed({ at: nowMs - 1_000, boot: 'boot-0001' }, 'heartbeat', options.key ?? MAC_KEY)
+      : consumerSigned({ at: nowMs - 1_000, boot: 'boot-0001' }, 'heartbeat'));
     await client.poll();
     store.mark();
     // The key's own count is fixture setup too: `countingKeys` answers "was the
@@ -505,6 +511,52 @@ test('the session is optional -- its absence is the old pairing, not a hole -- a
   // first utterance, with the owner waiting.
   for (const session of [{}, { signMessage: 'sign' }, 7, 'session', [], () => {}]) {
     assert.throws(() => createMailboxClient({ ...wiring, session }), TypeError, String(session));
+  }
+});
+
+test('a session-paired phone is handed the consumer key and the verify port, and neither is optional', () => {
+  // J5c, O12: the phone paired the new way holds no MAC key, so what it checks
+  // the consumer's replies and its heartbeat with is the public key the pairing
+  // returned and the Ed25519 port. The two arrive with the session, and a client
+  // that got one and not the other would silently drop every reply -- a wiring
+  // bug, caught here rather than message by message.
+  const session = signingSession().session;
+  const wiring = {
+    account: ACCOUNT,
+    keys: new SecretStore(new MemorySecureStore()),
+    store: new MemoryMailboxStore(),
+    speaker: new MemorySpeaker(),
+    now: () => T0,
+    newId: () => 'm-1',
+    secrets: SECRETS,
+    heartbeatIntervalMs: INTERVAL_MS,
+  };
+  // The whole triple is a client; a session without the key, or the key without
+  // the port, is not.
+  assert.equal(
+    createMailboxClient({ ...wiring, session, consumerKey: CONSUMER_KEY, verifySignature: consumerVerify }).ok,
+    true,
+  );
+  for (const consumerKey of [undefined, null, '', 7, {}]) {
+    assert.throws(
+      () => createMailboxClient({ ...wiring, session, consumerKey, verifySignature: consumerVerify }),
+      TypeError,
+      `a session with consumerKey ${String(consumerKey)}`,
+    );
+  }
+  for (const verifySignature of [undefined, null, 'verify', 7, {}]) {
+    assert.throws(
+      () => createMailboxClient({ ...wiring, session, consumerKey: CONSUMER_KEY, verifySignature }),
+      TypeError,
+      `a session with verifySignature ${String(verifySignature)}`,
+    );
+  }
+  // And the other way round: a phone with no session is the OLD pairing, which
+  // reads with its MAC key and has no consumer key at all. A key or a port on
+  // that client is a wiring bug too -- it is not a phone the consumer signed
+  // anything for.
+  for (const extra of [{ consumerKey: CONSUMER_KEY }, { verifySignature: consumerVerify }]) {
+    assert.throws(() => createMailboxClient({ ...wiring, ...extra }), TypeError, Object.keys(extra)[0]);
   }
 });
 
@@ -2768,3 +2820,81 @@ test('a registration and a job command are signed by the same chosen scheme', as
   assert.deepEqual(h.keys.asked(), [], 'no write asked for the pairing key');
 });
 
+
+// ---------------------------------------------------------------------------
+// O12 on the read side: the phone checks the consumer with the key it pinned
+// ---------------------------------------------------------------------------
+
+test('a session-paired phone verifies the consumer\'s reply with the pinned key, and never reads the keychain', async () => {
+  // J5c's second half: what the consumer writes back is checked with the public
+  // key C1's pair response carried, not with the per-pairing MAC this phone no
+  // longer has. The keychain is not asked for at all -- a phone paired the new
+  // way stores no MAC key to read, which is the same absence the write side
+  // shows.
+  const h = await harness({
+    session: signingSession().session,
+    keys: countingKeys(new SecretStore(new MemorySecureStore())),
+  });
+  await h.db.write(`${OUTBOX}/r-1`, consumerSigned(
+    { id: 'r-1', sender: UID, text: 'run 42 finished', at: T0 - 1_000 },
+    'outbox',
+  ));
+  const report = await h.client.poll();
+  assert.deepEqual(report.spoken, ['r-1']);
+  assert.deepEqual(report.dropped, []);
+  assert.deepEqual(h.store.writes(), [{ path: `${OUTBOX}/r-1/acked`, value: true }]);
+  assert.deepEqual(h.keys.asked(), [], 'a signature-paired phone has no MAC key to read');
+});
+
+test('a session-paired phone drops a reply the pinned key does not vouch for, and blames the sig', async () => {
+  // The consumer's tag is the only thing that admits a reply, and the scheme is
+  // the wiring's, never the record's: a record that could name its own scheme
+  // would let a forger pick the weaker one. So a MAC-tagged reply -- valid to
+  // the schema, and unverifiable to THIS phone -- is dropped like any other
+  // forgery, and the field named is `sig`, the tag this phone's scheme reads.
+  const base = { id: 'r-1', sender: UID, text: 'run 42 finished', at: T0 - 1_000 };
+  const cases = [
+    ['a MAC-tagged reply, which this phone cannot check at all',
+      () => signed(base, 'outbox')],
+    ['a signature by another consumer',
+      () => consumerSigned(base, 'outbox', OTHER_CONSUMER)],
+    ['a signature over another direction\'s bytes',
+      () => consumerSigned(base, 'inbox')],
+    ['a signature the wire moved a field under',
+      () => ({ ...consumerSigned(base, 'outbox'), text: 'run 43 finished' })],
+  ];
+  for (const [what, forge] of cases) {
+    const h = await harness({ session: signingSession().session });
+    await h.db.write(`${OUTBOX}/r-1`, forge());
+    const report = await h.client.poll();
+    assert.deepEqual(report.spoken, [], what);
+    assert.deepEqual(report.dropped, [{ id: 'r-1', code: CLIENT_CODES.FORGED, field: 'sig' }], what);
+    assert.deepEqual(h.store.writes(), [], what);
+  }
+});
+
+test('a heartbeat the pinned key does not vouch for leaves a session-paired phone unverified', async () => {
+  // Presence is the other record the consumer writes, so it is the other one the
+  // pinned key has to cover: an orchestrator that could announce itself without
+  // the consumer's signature could announce itself as the agent the owner talks
+  // to. A MAC-tagged heartbeat is the shape an old-way consumer writes, and this
+  // phone cannot verify it -- offline, with no agents, not live.
+  const unsigned = await harness({ session: signingSession().session, observe: false });
+  await plantHeartbeat(unsigned, {}, { raw: signed({ at: T0 - 1_000, boot: 'boot-0001' }, 'heartbeat') });
+  const unsignedReport = await unsigned.client.poll();
+  assert.deepEqual(unsignedReport.presence, {
+    state: STATE.OFFLINE,
+    verified: false,
+    reason: PRESENCE_REASON.UNSIGNED,
+    agents: null,
+    ageMs: null,
+  });
+
+  // ... and the consumer's OWN heartbeat is live: the drop above is about the
+  // tag and nothing else.
+  const right = await harness({ session: signingSession().session, observe: false });
+  await plantHeartbeat(right, {}, { raw: consumerSigned({ at: T0 - 1_000, boot: 'boot-0001' }, 'heartbeat') });
+  const rightReport = await right.client.poll();
+  assert.equal(rightReport.presence.verified, true);
+  assert.equal(rightReport.presence.state, STATE.LIVE);
+});
