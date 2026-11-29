@@ -86,8 +86,9 @@ func liveRuns(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time) (li
 	// lifetime. A failed timeout read warns and falls back to the run cap
 	// inside ActiveSince, never to an unbounded list.
 	warnf := lsWarnf(f.warn)
-	since := time.Time{}
-	_ = warnf
+	since := backend.ActiveSince(ctx, env.be, launchBackend(env.be), now, func(format string, args ...any) {
+		warnf(format+"\n", args...)
+	})
 	if !f.since.IsZero() {
 		// The hour of slack the scan's own execution listing keeps: a run ID is
 		// minted before its launch only by moments, but clocks differ, so a
