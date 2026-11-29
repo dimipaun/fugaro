@@ -15,9 +15,11 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -389,11 +391,16 @@ func TestRunsLsJoinsAnActiveRunOlderThanTheWindow(t *testing.T) {
 	f := newCloudFixture(t)
 	idx := &indexFake{}
 	lsIndex(t, idx)
+	// The job's own task timeout is the half of the run lifetime this
+	// installation can be read for (backend.ActiveSince), and ten days makes the
+	// eight-day run below one that may still be going -- which the fixture's
+	// default, under the run cap, would not.
+	f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), 10*24*time.Hour)
 
 	// A run going since eight days ago -- a day past the seven-day window a
 	// listing with no --since is read for -- with the execution that launch
 	// made then, still live.
-	id := recentRunID(t, 8*24*time.Hour, "old1")
+	id := recentRunID(t, 8*24*time.Hour, "01d1")
 	at := lsNow().UTC().Add(-8 * 24 * time.Hour)
 	exec := seedSpec(t, f, firstRunSpec(id), true)
 	f.run.SetState(exec, backend.StateRunning)
@@ -420,6 +427,130 @@ func TestRunsLsJoinsAnActiveRunOlderThanTheWindow(t *testing.T) {
 	}
 	if n := gets(); n != 0 {
 		t.Errorf("the listing asked for %d executions one by one, want 0: the one listing covers the runs it is joined with, old ones included (U2)", n)
+	}
+}
+
+// TestStaleActiveEntryKeepsTheListingFloor: the one executions listing an
+// index-answered page reads is floored at the runs that can still be going, and
+// an entry the index still carries as active past that bound floors nothing. A
+// fold that has not caught up with the end of a run leaves one such entry
+// behind, and one entry is enough to pull every listing of the installation back
+// to its own start -- a month of history read to join a run that has nothing to
+// join (F27, D3540).
+//
+// The fake pages a hundred executions at a time and honours no Since (F25), so
+// the floor is what the number of listings the client made shows: floored at the
+// stale entry, it pages through the whole month; floored at the run that is
+// going, it stops at the first execution older than it.
+//
+// Mutation caught: letting a stale entry into executionsSince, whose own start
+// thirty days back floors the listing and makes the client page three times to
+// read a month of terminal executions.
+func TestStaleActiveEntryKeepsTheListingFloor(t *testing.T) {
+	defer func(old func() time.Time) { lsNow = old }(lsNow)
+	at := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	lsNow = func() time.Time { return at }
+	f := newCloudFixture(t)
+	idx := &indexFake{}
+	lsIndex(t, idx)
+
+	// A month of terminal executions no row of the page is joined with, started
+	// before the runs that are: the fake lists newest first, so the executions a
+	// listing is read for are still on its first page.
+	old := at.Add(-30 * 24 * time.Hour)
+	for range 250 {
+		exec := f.run.Start(gcp.JobName(appSlug, "web"))
+		f.run.SetState(exec, backend.StateSucceeded)
+		f.run.SetCreated(exec, old)
+	}
+	// The stale entry: a run the index still carries as active and whose start is
+	// further back than any run may be live (backend.ActiveSince, D3540).
+	stale := recentRunID(t, 30*24*time.Hour, "dead")
+	staleExec := seedSpec(t, f, firstRunSpec(stale), true)
+	f.run.SetState(staleExec, backend.StateRunning)
+	f.run.SetCreated(staleExec, old)
+	writeRecord(t, f, stale, &runstore.Record{Version: 1, RunID: stale, Repo: "acme/app", Workflow: "web",
+		Status: runstore.StatusRunning, Execution: staleExec})
+	idx.entries = append(idx.entries, runindex.Entry{RunID: stale, Slug: appSlug, Repo: "acme/app",
+		Workflow: "web", UpdatedAt: old, Status: runstore.StatusRunning})
+
+	// A run going now, started last: the page's own reason to read an executions
+	// listing at all, and the run the listing is floored at.
+	id := recentRunID(t, time.Hour, "feed")
+	exec := seedSpec(t, f, firstRunSpec(id), true)
+	f.run.SetState(exec, backend.StateRunning)
+	f.run.SetCreated(exec, at.Add(-time.Hour))
+	writeRecord(t, f, id, &runstore.Record{Version: 1, RunID: id, Repo: "acme/app", Workflow: "web",
+		Status: runstore.StatusRunning, Execution: exec})
+	idx.entries = append(idx.entries, runindex.Entry{RunID: id, Slug: appSlug, Repo: "acme/app",
+		Workflow: "web", UpdatedAt: at.Add(-time.Hour), Status: runstore.StatusRunning})
+
+	_, got := lsIndexDoc(t, "--all")
+	if rows := runIDs(got.Runs); len(rows) != 2 || !slices.Contains(rows, stale) || !slices.Contains(rows, id) {
+		t.Fatalf("runs ls listed %v, want the stale entry %s and the run going %s: an entry the index carries as active is on the page whatever its age (D3203)", rows, stale, id)
+	}
+	var lists int
+	for _, r := range f.run.Requests() {
+		if r.Method == "GET" && strings.HasSuffix(r.Path, "/executions") {
+			lists++
+		}
+	}
+	if lists != 1 {
+		t.Errorf("%d executions listings, want 1: the listing is floored at the runs that can still be going, and an entry left behind by the fold does not pull it back through a month of history", lists)
+	}
+}
+
+// TestStaleActiveEntryIsNotAnInfraError: a stale entry is listed with the status
+// the index carries for it, marked stale, and the absence of its execution is
+// never read as the platform having lost one. Cloud Run keeps an execution
+// thirty days (checkExecution), so the run the index still carries as active a
+// month on is exactly the one whose execution the platform no longer holds --
+// and a row that read that absence as a fault would print an infra_error for a
+// run nothing has looked at since it ended (F27).
+//
+// Mutation caught: following the stale entry's execution. The listing is the
+// whole of the runs joined with it, so an execution it lacks is read back as "no
+// execution found and the run has no deadline" -- an infra_error -- and dropping
+// the skip while the entry floors no listing reads the deleted execution back
+// one run at a time.
+func TestStaleActiveEntryIsNotAnInfraError(t *testing.T) {
+	defer func(old func() time.Time) { lsNow = old }(lsNow)
+	at := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	lsNow = func() time.Time { return at }
+	f := newCloudFixture(t)
+	idx := &indexFake{}
+	lsIndex(t, idx)
+
+	// A run the index still carries as active a month after it started, whose
+	// execution the platform has deleted: its record names it, nothing holds it.
+	id := recentRunID(t, 30*24*time.Hour, "beef")
+	gone := backend.ExecID{GCPProject: f.run.Project, Region: f.run.Region, Job: gcp.JobName(appSlug, "web"), Name: "gone-1"}.String()
+	seedSharedRun(t, f, appSlug, "acme/app", id, gone)
+	writeRecord(t, f, id, &runstore.Record{Version: 1, RunID: id, Repo: "acme/app", Workflow: "web",
+		Status: runstore.StatusRunning, Execution: gone})
+	idx.entries = append(idx.entries, runindex.Entry{RunID: id, Slug: appSlug, Repo: "acme/app",
+		Workflow: "web", UpdatedAt: at.Add(-30 * 24 * time.Hour), Status: runstore.StatusRunning})
+
+	_, got := lsIndexDoc(t, "--all")
+	if len(got.Runs) != 1 {
+		t.Fatalf("runs ls listed %v, want the one run the index carries as active", runIDs(got.Runs))
+	}
+	row := got.Runs[0]
+	if row.Status == string(runstore.StatusInfraError) {
+		t.Fatalf("the entry is listed as %q (%q), want the index's own word: its execution is gone because the platform deletes them, not because the run lost one", row.Status, row.Reason)
+	}
+	if row.Status != string(runstore.StatusRunning) || row.Derived != runview.DerivedStale {
+		t.Errorf("the entry is listed as %q marked %q, want %q marked %q: an entry the index carries as active past the longest a run may be live is the index's word, and the row says it is stale",
+			row.Status, row.Derived, runstore.StatusRunning, runview.DerivedStale)
+	}
+	var gets int
+	for _, r := range f.run.Requests() {
+		if r.Method == "GET" && strings.Contains(r.Path, "/executions/") {
+			gets++
+		}
+	}
+	if gets != 0 {
+		t.Errorf("the listing read %d executions one by one, want 0: a stale entry is not followed, so its execution is never asked for back (F27)", gets)
 	}
 }
 
