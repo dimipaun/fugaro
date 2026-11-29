@@ -1279,55 +1279,6 @@ func checkProviderURL(s string) error {
 	return fmt.Errorf("%q must be https (http only on a loopback address, for tests)", s)
 }
 
-// CheckProviderAuth is the auth rule for models routed to a provider: the
-// coder, the reviewer, the background model and — when it is set — the vision
-// model that a provider claims need agent.auth api-key. oauth is a subscription
-// credential that cannot leave Anthropic, and vertex is Claude on Vertex;
-// neither can carry a provider key, so a provider-claimed model is refused
-// under either of them. The owner's ruling of 2026-11-04 (task B0) permits
-// exactly one mix of
-// credentials and leaves this function's answer unchanged: an api-key run
-// may declare one stage-scoped Claude OAuth account for its review and
-// adversarial stages, beside the provider key its coder runs on
-// (docs/mixed-credentials/spec.md §11). That account is not a provider's
-// key and it sits under the value this function admits before it reads
-// anything, so every refusal below still stands for the auth values it names.
-//
-// cascade is refused a provider pin for oauth's reason, from the other side: a
-// cascade run's calls are carried by whatever credential the cascade chose, and
-// its tier A is a shared subscription OAuth token (docs/credentials-service, D133)
-// — such a token is never sent to another provider. Config time cannot know
-// which credential a run will be on (tier A is chosen from the repository's
-// admitted accounts, which live in the published policy and not in this file),
-// so a pin a provider serves is refused outright rather than assumed to land on
-// tier B: the run that names a provider model is an api-key run.
-func CheckProviderAuth(a Agent, providers map[string]ModelProvider) []Problem {
-	var ps []Problem
-	if a.Auth == "api-key" {
-		return nil
-	}
-	for _, r := range []struct{ path, model string }{
-		{"agent.models.coder", a.ModelFor(RoleCoder)},
-		{"agent.models.reviewer", a.ModelFor(RoleReviewer)},
-		{"agent.models.background", a.Models.Background},
-		{"agent.models.vision", a.VisionModel()},
-	} {
-		name, _, ok := ProviderFor(providers, r.model)
-		if !ok {
-			continue
-		}
-		why := "vertex serves Claude only and a run does not mix credentials"
-		switch a.Auth {
-		case "oauth":
-			why = "an oauth token is a Claude subscription credential and is never sent to another provider"
-		case AuthCascade:
-			why = "a cascade run's tier A is a shared subscription OAuth token, and such a token is never sent to another provider"
-		}
-		ps = append(ps, Problem{Path: r.path, Message: fmt.Sprintf("%s is served by provider %s, which needs agent.auth: api-key (agent.auth is %s: %s)", CodeSpan(r.model), name, a.Auth, why)})
-	}
-	return ps
-}
-
 // CheckProviderGateway refuses a provider model unless the budget gateway is
 // enforcing. The gateway holds the key and routes the call, so without it the
 // call would go to Anthropic; and observe never refuses a call, while a
@@ -1335,6 +1286,12 @@ func CheckProviderAuth(a Agent, providers map[string]ModelProvider) []Problem {
 // pins would stop), so the owner's default is enforce. bg is the run's
 // effective background model. One problem per pin that names a provider model,
 // the vision slot's included when it is set.
+//
+// The credential is not read here, and no rule of this package refuses a
+// provider-served pin for one (the owner's ruling of 2026-11-28; the check that
+// did, CheckProviderAuth, is gone — credentials belong to models' CM16, D3007).
+// A repository's own agent.auth names the credential its other calls go out on;
+// which credential carries a provider's call is the project's routing's to say.
 //
 // mode is the run's effective budget mode, and the answer is the vocabulary's
 // (AB2, R3): an unset mode is observe, not the off it was read as, so a run
@@ -1467,19 +1424,43 @@ func claimed(providers map[string]ModelProvider, model string) bool {
 // ends up not needing is the cheap side of that (PinnedModels, which every
 // other pin rule already reads, holds the same four).
 //
+// onAccount are the mix stages a Claude OAuth account serves (the names of
+// MixedAccountStages, resolved from the machine's own config by the caller:
+// internal/cli's accountStages), and they are the one thing the model IDs
+// cannot say. A call such a stage makes goes direct to Anthropic on the
+// account's own token and never on the stored key, which is the credential the
+// job mounts for it (docs/mixed-credentials/spec.md §11), so the model that
+// stage runs is no call this rule asks the key for -- the owner's own
+// repository is exactly that case: a provider's coder beside a Claude reviewer
+// whose review runs on the account. nil is a run that mixes nothing, and the
+// models are then the role, vision and level pins alone.
+//
+// A level's own model is read through MixedStageModel rather than counted
+// outright, because that is the model its stage runs: the two roles and the
+// three levels are the same set of models (review and triage run level 2 or the
+// reviewer, adversarial level 3 or the reviewer), so an empty onAccount reads
+// every one of them just as before, and a stage the account serves is the only
+// model this drops.
+//
 // Callers ask this only where the gateway is on and enforcing: without it a
 // provider model is refused (CheckProviderGateway) and every call would go to
 // Anthropic, which AnthropicKeyNeeded decides.
-func NeedsAnthropicKey(a Agent, providers map[string]ModelProvider, repo string) bool {
-	models := []string{a.ModelFor(RoleCoder), a.ModelFor(RoleReviewer), EffectiveBackground(a, providers)}
+func NeedsAnthropicKey(a Agent, providers map[string]ModelProvider, repo string, onAccount []string) bool {
+	models := []string{a.ModelFor(RoleCoder), EffectiveBackground(a, providers)}
 	if vision := a.VisionModel(); vision != "" {
 		// An unset slot is no model at all, and an empty ID matches no route:
 		// it is left out rather than counted as the direct call it is not.
 		models = append(models, vision)
 	}
-	for _, l := range []*LevelSetting{a.Levels.L1, a.Levels.L2, a.Levels.L3} {
-		if l != nil && l.Model != "" {
-			models = append(models, l.Model)
+	if l := a.Levels.L1; l != nil && l.Model != "" {
+		models = append(models, l.Model)
+	}
+	for _, stage := range MixedAccountStages {
+		if slices.Contains(onAccount, stage) {
+			continue
+		}
+		if m := MixedStageModel(a, stage); m != "" {
+			models = append(models, m)
 		}
 	}
 	for _, model := range models {
@@ -1498,12 +1479,13 @@ func NeedsAnthropicKey(a Agent, providers map[string]ModelProvider, repo string)
 // mode), so under any other mode every call goes to Anthropic whatever the
 // pins are -- and under enforce it is the pins, exactly as NeedsAnthropicKey
 // reads them. mode is the effective one (the project's ceiling merged with the
-// file), the same value the runner and validate compute.
-func AnthropicKeyNeeded(a Agent, providers map[string]ModelProvider, repo, mode string) bool {
+// file), the same value the runner and validate compute, and onAccount is
+// NeedsAnthropicKey's own list of the mix stages a Claude OAuth account serves.
+func AnthropicKeyNeeded(a Agent, providers map[string]ModelProvider, repo, mode string, onAccount []string) bool {
 	if a.Auth != "api-key" {
 		return false
 	}
-	return mode != policy.ModeEnforce || NeedsAnthropicKey(a, providers, repo)
+	return mode != policy.ModeEnforce || NeedsAnthropicKey(a, providers, repo, onAccount)
 }
 
 // EffectiveBackground is the model of Claude Code's background (haiku-role)

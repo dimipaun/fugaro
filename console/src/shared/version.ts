@@ -268,11 +268,11 @@ export function runsListPageSupported(version: string): boolean {
  * page past the window a page at all.
  *
  * **No release carries the index yet, so the constant is `null`**: the same
- * state `PLAN_STATUS_NO_MERGES_CLI_FLOOR` and `ORCHESTRATOR_MAP_CLI_FLOOR` are
- * in, and its rules -- a floor is a claim about a release that exists, a guessed
- * version is a control drawn on a promise, and the release that ships the index
- * sets this constant to its own version in a one-line pull request, a release
- * step rather than a task of the plan.
+ * state `PLAN_STATUS_NO_MERGES_CLI_FLOOR` is in, and its rules -- a floor is a
+ * claim about a release that exists, a guessed version is a control drawn on a
+ * promise, and the release that ships the index sets this constant to its own
+ * version in a one-line pull request, a release step rather than a task of the
+ * plan.
  */
 export const RUNS_LIST_OLDER_CLI_FLOOR: string | null = null
 
@@ -804,17 +804,15 @@ export const RECIPES_CLI_FLOOR: string | null = null
  * heartbeat (the console-fixes plan's CG7a; D3221, and the contract
  * `docs/console-fixes/contract-orchestrators.md` for the shape).
  *
- * **No release carries the command yet, so the constant is `null`** and the tab
- * spawns no map read at all. It is registered from `ee/`
- * (`ee/orchestrator/cli/map.go`, the way `ee/graph/cli` registers `graph`), so
- * only a build with the `ee` tag has the command, and it is on `main` and in no
- * tag. A floor is a claim about a release that exists, and a version this
- * console guessed at would be an `orchestrator map` handed to a CLI that answers
- * `unknown command` and fails the whole read. Unset is the safe direction and
- * the only honest one, and it is the same state the console-improvements floors
- * above are in: below the floor the Coordinator tab names the CLI the read needs
- * -- while the constant is unset, that no release carries the command yet --
- * rather than drawing a document it cannot read.
+ * **`0.29.0` is the release that wires the command in**, and that is why the
+ * floor is not the release that first carried its file. The command is
+ * registered from `ee/` (`ee/orchestrator/cli/map.go`), the way `ee/graph/cli`
+ * registers `graph`, so only a build with the `ee` tag has it: the file has been
+ * in the tree since `v0.28.0` (#3584), but a command that is present and not
+ * registered is one no binary answers, and the registration that makes
+ * `fugaro orchestrator map` a command at all is `0.29.0`'s (#3923). A CLI below
+ * the floor answers `unknown command` for the read, so the tab names the CLI it
+ * needs rather than handing a child a command that does not exist.
  *
  * **It is one floor for two facts, deliberately** (F40). The first is the read
  * above. The second is the graph scope grammar's **named orchestrator id**:
@@ -827,11 +825,9 @@ export const RECIPES_CLI_FLOOR: string | null = null
  * --json` is the one that first names an orchestrator with a `~` at all.
  *
  * It is a floor and not a switch, so every older CLI keeps being answered what
- * it can read -- the same patch-level comparison the floors above use -- and a
- * release that ships the command sets this constant to its own version in a
- * one-line pull request, which is a release step and not a task of the plan.
+ * it can read -- the same patch-level comparison the floors above use.
  */
-export const ORCHESTRATOR_MAP_CLI_FLOOR: string | null = null
+export const ORCHESTRATOR_MAP_CLI_FLOOR: string | null = '0.29.0'
 
 /**
  * orchestratorMapSupported answers whether one version line may be asked for
@@ -847,13 +843,15 @@ export const ORCHESTRATOR_MAP_CLI_FLOOR: string | null = null
  * and refuses that scope with `NO_NAMED_SCOPE` below the floor -- before a
  * binary is probed and before any word of an argv is built -- so F40's widening
  * is behind the floor rather than merely beside it. The map read itself is
- * refused at the source with `NO_ORCHESTRATOR_MAP`, `CliSource`'s
- * `orchestratorMap` handler asking this floor before `resolve`.
+ * refused at the source with `orchestratorMapFloorRefusal`, `CliSource`'s
+ * `orchestratorMap` handler asking this floor before `resolve`; a binary at or
+ * above the floor that refuses the read's own argv (`unknown flag: --json`) is
+ * refused with `NO_ORCHESTRATOR_MAP_BUILD` instead, because that build carries
+ * no `ee`.
  *
  * `floor` is the constant by default and an argument only so that the branch a
- * release will take can be tested: with the constant unset, every version is
- * refused, which is the state this console is in until a release carries the
- * command (`version.test.ts` drives both).
+ * later release takes can be tested: a `null` floor refuses every version,
+ * which is the shape `setupBudgetSupported` has (`version.test.ts` drives both).
  */
 export function orchestratorMapSupported(
   version: string,

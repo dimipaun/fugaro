@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -684,7 +685,11 @@ func TestUpdateAskOnAPlanOnlyRunSaysThereWasNothingToRestore(t *testing.T) {
 	if !strings.Contains(flagged, initflow.AskNoGate()) {
 		t.Errorf("--ask did not say that this run has nothing for it to restore:\n%s", flagged)
 	}
-	if stripped := strings.Replace(flagged, initflow.AskNoGate()+"\n", "", 1); stripped != plain {
+	// The log file's name carries the second the run started in; two runs that
+	// straddle a second differ there and nowhere the flag touches.
+	logStamp := regexp.MustCompile(`update-\d{14}-`)
+	same := func(s string) string { return logStamp.ReplaceAllString(s, "update-STAMP-") }
+	if stripped := strings.Replace(flagged, initflow.AskNoGate()+"\n", "", 1); same(stripped) != same(plain) {
 		t.Errorf("--ask changed a plan-only run (the flag's line stripped from the middle).\nwithout: %s\nwith:    %s", plain, flagged)
 	}
 	if n := len(r.ran(t, "apply")); n != 0 {
@@ -774,8 +779,10 @@ func TestManagedAskDoesNotPutTheBuildsNameBack(t *testing.T) {
 			if strings.Contains(out.String(), "to confirm") || strings.Contains(out.String(), "⚠ CONFIRM") {
 				t.Errorf("the removed prompt is still printed:\n%s", out.String())
 			}
-			if got := strings.Contains(out.String(), initflow.GateProceeded()); got != !ask {
-				t.Errorf("the gate's sentence printed=%v, want %v:\n%s", got, !ask, out.String())
+			// Whatever --ask did, the owner reads the build's own line and no
+			// sentence: a step that needs no answer may not read as a question.
+			if strings.Contains(out.String(), initflow.GateProceeded()) {
+				t.Errorf("a step that needs no answer read the sentence of a confirmation:\n%s", out.String())
 			}
 		})
 	}

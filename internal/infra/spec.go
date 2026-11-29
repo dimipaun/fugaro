@@ -3053,7 +3053,7 @@ func (rs RepoSpec) DropsBitbucketToken() bool {
 //
 // It is buildServes(config.BuildSecretClassBuild) for a caller that has to
 // decide from the finished spec rather than while building it — the guard's own
-// allowance for the flip's accessor deletes (BuildAccessorAllowDelete) — and it
+// allowance for the flip's accessor deletes (OwnRemovalsAllowDelete) — and it
 // is stated from the tfvars' side of the same switch: the block is absent for
 // every repository the address does not reach (repoCredentialsService) and its
 // presence is the address — the fact beside it, credentials_service_serves,
@@ -3182,6 +3182,19 @@ func mixedStageAccounts(cfg *config.Config, lc *localcfg.Config, repo string) []
 // job of the repository exists for, and withhold it where one does (KS9, KS19).
 func MixedStageAccounts(cfg *config.Config, lc *localcfg.Config, repo string) []string {
 	return mixedStageAccounts(cfg, lc, repo)
+}
+
+// MixedDefaultAccount is mixedDefaultAccount for the readers outside this
+// package that have to ask which stages the project's default account serves:
+// internal/cli's accountStages decides whether a run needs the stored Anthropic
+// key with it, and it must read rung 4 the way the job set and the run do, or
+// the CLI would ask the owner for a key its reviews never read (or promise one
+// no job carries).
+func MixedDefaultAccount(cfg *config.Config, lc *localcfg.Config, repo string) string {
+	if lc == nil {
+		return ""
+	}
+	return mixedDefaultAccount(cfg, lc, config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo))
 }
 
 // mixedStageAccountJob is whether token is one of the repository's mixed stage

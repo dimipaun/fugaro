@@ -957,21 +957,6 @@ func TestWorkspaceScopeWritesNothingToAMember(t *testing.T) {
 	if !s.dbs[wsMemberA].read(projectpolicy.PathShared()) {
 		t.Error("the member's own policy was not read: the served call's legs are that member's database's")
 	}
-
-	// The fence at the type level: the one writer-shaped reader this scope
-	// hands out is creds' own per-repository record reader, and the two writes
-	// creds.DB declares refuse rather than reach the member.
-	ro := memberReadOnly{Getter: s.dbs[wsMemberA]}
-	before := len(s.dbs[wsMemberA].paths)
-	if err := ro.PutIfMatch(context.Background(), projectpolicy.PathShared(), "etag", map[string]any{"x": 1}); !errors.Is(err, errMemberReadOnly) {
-		t.Errorf("PutIfMatch = %v, want the read-only refusal", err)
-	}
-	if err := ro.Patch(context.Background(), projectpolicy.PathShared(), map[string]any{"x": 1}); !errors.Is(err, errMemberReadOnly) {
-		t.Errorf("Patch = %v, want the read-only refusal", err)
-	}
-	if got := len(s.dbs[wsMemberA].paths); got != before {
-		t.Errorf("a refused write reached the member's database (%v)", s.dbs[wsMemberA].paths[before:])
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1276,14 +1261,6 @@ func TestWorkspaceScopeAnswersItsReaders(t *testing.T) {
 	if got := sc.State(); got != StateStore(s.store) {
 		t.Errorf("State() = %v, want the workspace's own store and not the member's database", got)
 	}
-	// The per-repository auth record is the MEMBER's: it is a fact about that
-	// member's repository, written by that member's own `fugaro update`.
-	if _, _, err := sc.RepoAuth().RepoAuth(context.Background(), wsSlug); err != nil {
-		t.Fatalf("RepoAuth: %v", err)
-	}
-	if !s.dbs[wsMemberA].read("creds/repoauth/" + wsSlug) {
-		t.Error("the repository's own auth record was not read from the calling member's database")
-	}
 	// The forge reader's token store is the workspace's OWN DECLARATION: the
 	// Bitbucket tokens the owner's node names, chosen for the repository the
 	// call is on, and read for a value by the route out of the snapshot it
@@ -1515,9 +1492,6 @@ func TestWorkspaceScopeRefusesEveryReaderOfAnUnservedCall(t *testing.T) {
 	}
 	if _, err := sc.State().Marks(ctx); !errors.Is(err, ErrUnverifiedJob) {
 		t.Errorf("State().Marks = %v, want the unserved refusal", err)
-	}
-	if _, _, err := sc.RepoAuth().RepoAuth(ctx, wsSlug); !errors.Is(err, ErrUnverifiedJob) {
-		t.Errorf("RepoAuth = %v, want the unserved refusal", err)
 	}
 	if _, err := sc.Offering().Offering(ctx, wsPool(t)); !errors.Is(err, ErrUnverifiedJob) {
 		t.Errorf("Offering = %v, want the unserved refusal", err)

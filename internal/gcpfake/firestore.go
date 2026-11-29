@@ -29,8 +29,8 @@ import (
 // fail; DenyNext makes writes answer 403.
 //
 // Not modelled: security rules, transactions, indexes (a query that would
-// need a composite index is refused 400 FAILED_PRECONDITION), nested
-// collections, field transforms.
+// need a composite index is refused 400 FAILED_PRECONDITION until BuildIndexes
+// says the installation has them), nested collections, field transforms.
 type Firestore struct {
 	*Server
 
@@ -46,6 +46,7 @@ type Firestore struct {
 	quota               []string
 	ops                 map[string]bool // operation name -> polled once already
 	raceLoc             string          // see RaceCreate
+	indexes             bool            // see BuildIndexes
 }
 
 type fsDatabase struct{ location, typ, protection string }
@@ -126,6 +127,18 @@ func (f *Firestore) SetClock(now func() time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.clock = now
+}
+
+// BuildIndexes makes the fake serve a query that needs a composite index (an
+// equality beside a range on another field), which it otherwise refuses 400
+// FAILED_PRECONDITION as the service does when the index is missing. It stands
+// for an installation whose run-index indexes have been built, so a test can
+// read the per-plan range query rather than the fallback (D3535). The default
+// is the missing-index answer.
+func (f *Firestore) BuildIndexes() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.indexes = true
 }
 
 // DenyNext makes the next n write requests (PATCH, DELETE, database create)
@@ -791,8 +804,13 @@ func (f *Firestore) runQuery(w http.ResponseWriter, project string, body []byte)
 		}
 	}
 	if ineqField != "" && len(fields) > 1 {
-		writeError(w, 400, "FAILED_PRECONDITION", "The query requires an index.")
-		return
+		f.mu.Lock()
+		indexes := f.indexes
+		f.mu.Unlock()
+		if !indexes {
+			writeError(w, 400, "FAILED_PRECONDITION", "The query requires an index.")
+			return
+		}
 	}
 	// Order: the inequality field must come first; __name__ is the implicit
 	// last tie-break, in the direction of the last orderBy clause.

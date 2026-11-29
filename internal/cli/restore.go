@@ -1200,8 +1200,8 @@ func (rr *restoreRun) anchor(cmd *cobra.Command) error {
 //
 //   - The file already names newID: nothing to do, and nothing written.
 //   - The file has no line at all (an installation onboarded before the
-//     field, or one that never ran update --anchor): init's own editor adds it
-//     (setGCPProjectLine), so the line lands where init puts it.
+//     field, or one that never ran `fugaro project repos add`): init's own
+//     editor adds it (setGCPProjectLine), so the line lands where init puts it.
 //   - The file names oldID, which is the case a restore is for.
 //
 // Anything else — a line naming a third project, a gcp_project key nested

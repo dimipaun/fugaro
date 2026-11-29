@@ -23,7 +23,12 @@ import "os"
 //
 // A platform that can hold an exclusive lock adds its half here instead of
 // this no-op, as windows does in workdirlock_windows.go.
+//
+// The shared flag is the one LockRoots passes for the project's own file
+// (workdirlock.go): with no lock to take, an older fugaro's exclusive request
+// is granted here too, so on these platforms the two binaries are not fenced
+// from each other — the same loss, stated rather than implied.
 
-func lockWorkdirFile(*os.File) error { return nil }
+func lockWorkdirFile(*os.File, bool) error { return nil }
 
 func unlockWorkdirFile(*os.File) error { return nil }

@@ -441,12 +441,14 @@ func TestAnOrdinaryRefusalStillCountsTowardTheBreaker(t *testing.T) {
 	}
 }
 
-// TestOnlyAPersonLiftsTheWorkspacePause pins who ends the pause and what else
-// does not. Inside the window the question is the node's and a person's answer
-// is the one write that lifts it — the daemon cannot resolve its own question,
-// which is the rule that makes the pause a pause rather than a sleep — and the
-// answer ends it early, before the window would have.
-func TestOnlyAPersonLiftsTheWorkspacePause(t *testing.T) {
+// TestOnlyAPersonOrTheirSessionLiftsTheWorkspacePause pins who ends the pause
+// and what else does not. Inside the window the question is the node's and a
+// person's answer — or a session's, acting for the person whose credentials it
+// holds (D1225 as amended 2026-11-29) — is the write that lifts it; the daemon
+// and the decision agent cannot resolve the question the loop raised, which is
+// the rule that makes the pause a pause rather than a sleep. The answer ends it
+// early, before the window would have.
+func TestOnlyAPersonOrTheirSessionLiftsTheWorkspacePause(t *testing.T) {
 	workspaceClaims(t)
 	now := o6Now()
 	const runID = "20261107-090000-abcd"
@@ -463,9 +465,10 @@ func TestOnlyAPersonLiftsTheWorkspacePause(t *testing.T) {
 	}
 	id := got.Decisions[0].ID
 
-	// The daemon's own write is refused: a class that is not a person may not
-	// close the question it raised, so a loop cannot lift its own pause.
-	for _, class := range []orchestrator.Class{orchestrator.Daemon, orchestrator.Session, orchestrator.DecisionAgent} {
+	// The loop's own writes are refused: neither the daemon nor the decision
+	// agent may close the question the daemon raised, so a loop cannot lift its
+	// own pause.
+	for _, class := range []orchestrator.Class{orchestrator.Daemon, orchestrator.DecisionAgent} {
 		if _, err := applyAs(t, got, class, "", now, orchestrator.Op{Op: orchestrator.OpDecisionResolve,
 			Resolve: &orchestrator.ResolveOp{ID: id, Answer: "carry on"}}); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
 			t.Errorf("a %s actor resolved the workspace's question: err = %v, want %v", class, err, orchestrator.ErrActorNotAllowed)
@@ -475,16 +478,17 @@ func TestOnlyAPersonLiftsTheWorkspacePause(t *testing.T) {
 		t.Error("a refused write lifted the pause")
 	}
 
-	// A person answers, and the same node plans the launch again — before the
-	// window, which is the whole of what "a person can lift it earlier" means.
+	// A session answers for the person, and the same node plans the launch
+	// again — before the window, which is the whole of what "a person can lift
+	// it earlier" means.
 	answered := o6Apply(t, got, orchestrator.Op{Op: orchestrator.OpDecisionResolve,
 		Resolve: &orchestrator.ResolveOp{ID: id, Answer: "carry on"}},
-		orchestrator.Actor{Class: orchestrator.Person, Name: "owner", Now: now.Add(time.Minute)})
+		orchestrator.Actor{Class: orchestrator.Session, Name: "owner@example.com", Now: now.Add(time.Minute)})
 	if orchestrator.BreakerOpen(answered, now.Add(time.Minute)) {
 		t.Error("the answered question still reads as the pause")
 	}
 	if n := len(orchestrator.Plan(answered, orchestrator.RunView{}, o6Caps(), now.Add(time.Minute))); n == 0 {
-		t.Error("the plan after a person's answer holds nothing, and the queue has to be the daemon's again")
+		t.Error("the plan after an answer holds nothing, and the queue has to be the daemon's again")
 	}
 }
 

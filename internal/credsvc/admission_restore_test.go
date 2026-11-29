@@ -214,27 +214,3 @@ func TestSharedProfileThatListsAnAccountStillNarrows(t *testing.T) {
 		t.Errorf("the account was reported as %+v (present %v), want it not admitted at tier A: the profile's list does not name it", got, ok)
 	}
 }
-
-// TestAnAPIKeyRecordedRepositoryIsServedNoAccount keeps the record's own arm
-// covered now that the outage's switch is gone: a repository whose recorded
-// auth is api-key keeps its paid key and is served no tier-A account, which is
-// the narrowing the switch bypassed (and that the remove-agent-auth task takes
-// the rest of the way).
-func TestAnAPIKeyRecordedRepositoryIsServedNoAccount(t *testing.T) {
-	cands := []creds.Credential{
-		{Name: "belong", Tier: creds.TierA},
-		{Name: "bmb", Tier: creds.TierA},
-		{Name: config.AnthropicSecret, Tier: creds.TierB},
-	}
-	rec := &creds.RepoAuth{Auth: authModeAPIKey}
-	out, _, err := narrowToRepoAuth(cands, cands, rec, "acme-repo", authModeAPIKey, "")
-	if err != nil {
-		t.Fatalf("narrowToRepoAuth: %v", err)
-	}
-	if got := credentialNames(out); got != config.AnthropicSecret {
-		t.Errorf("an api-key record was served %q, want the paid key alone: an api-key repository is served no tier-A account", got)
-	}
-	if slices.ContainsFunc(out, func(c creds.Credential) bool { return c.Tier == creds.TierA }) {
-		t.Errorf("an api-key record was served a tier-A account: %v", out)
-	}
-}

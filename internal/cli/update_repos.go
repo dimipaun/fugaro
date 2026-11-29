@@ -198,6 +198,18 @@ func repoSortKey(repo string) string {
 	return repo
 }
 
+// repoProviderOf is the git provider this machine's config records for a
+// repository, "" when it lists none. A view carries the provider the reader
+// found it by, so this is what a caller reads one out of the config itself for:
+// a repository no read reached (unreadRepos, init_policy_migrate.go), whose
+// name is only a name until the config says which host it is on.
+func repoProviderOf(lc *localcfg.Config, repo string) string {
+	if lc == nil {
+		return ""
+	}
+	return lc.Repos[repoConfigKey(lc, repo)].Provider
+}
+
 // repos is this run's enrolled repositories, and the admit patterns the
 // reader could not list. It reads every file the run's stages need
 // (updateExtraPaths): the list is read once, so a stage that asked for a path

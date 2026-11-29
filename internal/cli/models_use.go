@@ -624,10 +624,6 @@ func modelsUseModelCheck(lc *localcfg.Config, launch modelsUseLaunch, target set
 		return userErr("budget.allowed_models of the project config does not name %s, so %s use it: the owner names it there, or adds the model with `fugaro models add %s`", config.CodeSpan(id), scope.reach(), id)
 	}
 	agent := modelsUseAgent(launch.agent, base, id)
-	layerStatesNoAuth := target.kind == settingsDocLayer && agent.Auth == ""
-	if ps := config.CheckProviderAuth(agent, lc.Providers); len(ps) > 0 && !layerStatesNoAuth {
-		return userErr("%s would not launch with %s pinned for %s: %s", target.path, config.CodeSpan(id), base, ps[0].String())
-	}
 	if ps := config.CheckProviderGateway(agent, config.EffectiveBackground(agent, lc.Providers), lc.Providers, launch.mode); len(ps) > 0 {
 		return userErr("%s would not launch with %s pinned for %s: %s", target.path, config.CodeSpan(id), base, ps[0].String())
 	}

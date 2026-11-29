@@ -91,6 +91,21 @@ out, its key is gone) writes nothing and refuses as `key-unreadable` with the
 field `session` -- the same code the unreadable Keychain gets, because it is the
 same fault, and the field is what says which material to look at.
 
+**The same wiring decides what the phone VERIFIES with** (O12, task J5c). A
+session-paired phone holds no MAC key at all, so the consumer's replies and its
+heartbeat are checked with the consumer's public key the pairing returned and the
+app pinned, through an Ed25519 port (`verifySignature`, the same
+`(signature, message, publicKey)` shape the licence verifier takes) --
+`verifySig` in `mac.js`, `verifyMac`'s twin. The two arrive **with the session**:
+a session without the key, or the key without the port, or either on a client
+with no session, is a wiring bug and is refused at construction, because a phone
+that signed one way and verified the other would drop every reply silently. A
+forgery is reported against the field this phone's scheme reads -- `sig` for a
+session-paired phone, `mac` for the old way -- so the owner is never sent to a
+field their phone never writes. A MAC-tagged reply read by a session-paired phone
+is a valid message the schema accepts and the pinned key cannot vouch for, and it
+is dropped like any other forgery.
+
 The **key is still never held by this directory's code.** It is read out of
 platform secure storage through `SecretStore.use(accountId, 'macKey', fn)`, used
 inside `fn` and never returned: `use` refuses a callback whose *result* carries

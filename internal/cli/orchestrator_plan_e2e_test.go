@@ -192,19 +192,18 @@ func TestPlanRunsEndToEnd(t *testing.T) {
 		t.Fatalf("the plan's node holds %d items after the import, and the graph has three tasks", len(imported.WorkItems))
 	}
 
-	// The person's half: one approval for the whole graph, typed over the
-	// project's own name, landing on the node its list names (G2, D2706).
+	// The session's half of the approval: one plan_approve for the whole graph,
+	// carrying each item's digest, landing on the node its list names (G2, D2706).
 	asPerson(t)
-	typed(t)
 	doc := patchFile(t, patchDoc(t, imported.Rev, planApprove(t, imported, planDemo, "A", "B", "C")))
-	out, _, err = runOrchestrator(t, orchestratorTestID+"\n", "orchestrator", "patch", "-f", doc)
+	out, _, err = runOrchestrator(t, "", "orchestrator", "patch", "-f", doc)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	approved := planNodeRead(t, f.db, planImportPath(t, planDemo))
 	for _, id := range []string{"A", "B", "C"} {
 		if w, ok := approved.Item(id); !ok || w.Approved == nil {
-			t.Fatalf("the plan's %s reads %+v after one plan_approve, and the person approved it:\n%s", id, w, out)
+			t.Fatalf("the plan's %s reads %+v after one plan_approve, and the session approved it:\n%s", id, w, out)
 		}
 	}
 

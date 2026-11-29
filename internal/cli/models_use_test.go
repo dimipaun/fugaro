@@ -574,22 +574,26 @@ func TestModelsUseWritesIntoAFileWhoseLevelsAlreadyRefuse(t *testing.T) {
 	}
 }
 
-// TestModelsUseRefusesAProviderModelUnderOAuth: a provider model is an api-key
-// run's (config.CheckProviderAuth), so a repository whose file runs on oauth is
-// refused the switch rather than handed a pin no launch would take.
-func TestModelsUseRefusesAProviderModelUnderOAuth(t *testing.T) {
-	path := modelsUseProjectHome(t, modelsUseLayerOAuth)
-	before := readFileString(t, path)
-
-	_, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-pro")
-	if err == nil {
-		t.Fatal("a provider model was accepted under oauth")
-	}
-	if !strings.Contains(err.Error(), "api-key") {
-		t.Errorf("the refusal does not say which auth the model needs: %v", err)
-	}
-	if got := readFileString(t, path); got != before {
-		t.Errorf("the refused switch wrote the file:\n%s", got)
+// TestModelsUseWritesAProviderModelWhateverTheAuth (the owner's ruling of
+// 2026-11-28): a model is served by the provider the project's routing names,
+// and a layer's own auth does not decide whether the project may pin one. The
+// switch is written for an oauth layer and for a vertex one alike; the launch
+// and the run are where the model path is decided.
+func TestModelsUseWritesAProviderModelWhateverTheAuth(t *testing.T) {
+	for _, tc := range []struct{ name, layer string }{
+		{"oauth", modelsUseLayerOAuth},
+		{"vertex", "defaults:\n  agent:\n    auth: vertex\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := modelsUseProjectHome(t, tc.layer)
+			out, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-pro")
+			if err != nil {
+				t.Fatalf("a provider model was refused under %s: %v\n%s", tc.name, err, out)
+			}
+			if after := readFileString(t, path); !strings.Contains(after, "coder: deepseek/deepseek-v4-pro") {
+				t.Errorf("the pin was not written:\n%s", after)
+			}
+		})
 	}
 }
 
@@ -608,21 +612,6 @@ func TestModelsUseNeverReadsAnUnsetAuthAsVertex(t *testing.T) {
 	}
 	if after := readFileString(t, path); !strings.Contains(after, "coder: deepseek/deepseek-v4-pro") {
 		t.Errorf("the pin was not written:\n%s", after)
-	}
-}
-
-// TestModelsUseRefusesAProviderModelUnderAnExplicitVertex: an auth the layer
-// states is still judged; vertex serves Claude only.
-func TestModelsUseRefusesAProviderModelUnderAnExplicitVertex(t *testing.T) {
-	path := modelsUseProjectHome(t, "defaults:\n  agent:\n    auth: vertex\n")
-	before := readFileString(t, path)
-
-	_, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-pro")
-	if err == nil || !strings.Contains(err.Error(), "api-key") {
-		t.Fatalf("an explicit vertex accepted a provider model: %v", err)
-	}
-	if got := readFileString(t, path); got != before {
-		t.Errorf("the refused switch wrote the file:\n%s", got)
 	}
 }
 
@@ -645,23 +634,18 @@ func TestModelsUsePinsTheBackgroundRole(t *testing.T) {
 	}
 }
 
-// TestModelsUseJudgesTheBackgroundRoleAsALaunchWould: the background pin is
-// checked like the coder's and the reviewer's, so a repository whose auth
-// cannot carry a provider model is refused it too — a background model that
-// slipped through would reach another provider on the run's own credential.
-func TestModelsUseJudgesTheBackgroundRoleAsALaunchWould(t *testing.T) {
+// TestModelsUseWritesAProviderBackgroundWhateverTheAuth (the owner's ruling
+// of 2026-11-28): the background pin is written like the coder's and the
+// reviewer's, and no layer auth refuses it — the model is served by the
+// provider the project's routing names.
+func TestModelsUseWritesAProviderBackgroundWhateverTheAuth(t *testing.T) {
 	path := modelsUseProjectHome(t, modelsUseLayerOAuth)
-	before := readFileString(t, path)
-
-	_, _, err := execute(t, "models", "use", "background", "deepseek/deepseek-v4-pro")
-	if err == nil {
-		t.Fatal("a provider model was accepted for background under oauth")
+	out, _, err := execute(t, "models", "use", "background", "deepseek/deepseek-v4-pro")
+	if err != nil {
+		t.Fatalf("a provider model was refused for background under oauth: %v\n%s", err, out)
 	}
-	if !strings.Contains(err.Error(), "api-key") {
-		t.Errorf("the refusal does not say which auth the model needs: %v", err)
-	}
-	if got := readFileString(t, path); got != before {
-		t.Errorf("the refused switch wrote the file:\n%s", got)
+	if got := readFileString(t, path); !strings.Contains(got, "background: deepseek/deepseek-v4-pro") {
+		t.Errorf("the background pin was not written:\n%s", got)
 	}
 }
 

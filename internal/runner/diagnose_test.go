@@ -735,9 +735,9 @@ func TestDiagnoseModelOutsideTheAllowListRefused(t *testing.T) {
 
 // TestDiagnoseModelJudgedByEveryModelRule: the diagnose stage's model is judged
 // by the rules that judge a pin — the owner's data policy for provider models,
-// the auth rule and the price rule — and not only by the allow-list. Each case
-// leaves the run's own pins on Claude models the provider does not serve and
-// the catalog prices, so the refusal can only be about the diagnose stage's
+// the gateway rule and the price rule — and not only by the allow-list. Each
+// case leaves the run's own pins on Claude models the provider does not serve
+// and the catalog prices, so the refusal can only be about the diagnose stage's
 // model, and each is refused before any model call.
 func TestDiagnoseModelJudgedByEveryModelRule(t *testing.T) {
 	t.Run("a provider the owner did not approve this repository for", func(t *testing.T) {
@@ -748,14 +748,16 @@ func TestDiagnoseModelJudgedByEveryModelRule(t *testing.T) {
 		g.setSpec(t, diagnoseSpec(t))
 		refusedBeforeAnyCall(t, g, "agent.models.diagnose", deepseek, "allow_data_to", "acme/app")
 	})
-	t.Run("a provider model under oauth", func(t *testing.T) {
-		// An oauth token is a Claude subscription credential and is never
-		// sent to another provider (config.CheckProviderAuth), the diagnose
-		// stage's own model included.
+	t.Run("a provider model under oauth: the mode rule, not the credential", func(t *testing.T) {
+		// An oauth run carries no gateway, so the answer it resolves is observe
+		// whatever the file's mode says, and the mode rule refuses the stage's
+		// own model there (the owner's ruling of 2026-11-28). The credential is
+		// not read, and the refusal does not name it. The refusal carries the
+		// check's sentence alone, not the path (checkProviderModels).
 		cfg := strings.Replace(diagnoseCfg(t, sonnet, sonnet, deepseek), "auth: api-key", "auth: oauth", 1)
 		g := providerGW(t, cfg, "acme/app")
 		g.setSpec(t, diagnoseSpec(t))
-		refusedBeforeAnyCall(t, g, "agent.models.diagnose", deepseek, "oauth", "api-key")
+		refusedBeforeAnyCall(t, g, deepseek, "is served by a provider, which needs budget.mode enforce")
 	})
 	t.Run("a model the catalog cannot price", func(t *testing.T) {
 		// A stage's call reserves its whole output allowance at the gateway

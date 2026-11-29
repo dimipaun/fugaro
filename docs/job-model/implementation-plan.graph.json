@@ -1,0 +1,1073 @@
+{
+ "schema_version": 3,
+ "plan": "docs/job-model/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "RS0",
+   "title": "the platform spike (U1, U2, U3)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/spike-run-scope.sh",
+     "docs/job-model/spike-rs0.md"
+    ]
+   }
+  },
+  {
+   "id": "C-RS",
+   "title": "the run-scope contract",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/identitywire/runscope.go",
+     "internal/identitywire/runscope_test.go",
+     "internal/credsvc/runscope_stub.go",
+     "docs/job-model/contract-run-scope.md"
+    ]
+   },
+   "kind": "contract",
+   "stubs": [
+    "internal/credsvc/runscope_stub.go"
+   ]
+  },
+  {
+   "id": "RS1",
+   "title": "the ticket admits by claims (F4)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/identity_ticket.go",
+     "internal/credsvc/identity_scope.go",
+     "internal/credsvc/identity_ticket_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RS2a",
+   "title": "GitHub and review tokens by claims (F5, F6, F17)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/github.go",
+     "internal/credsvc/review.go",
+     "internal/credsvc/githubread.go",
+     "internal/credsvc/github_test.go",
+     "internal/credsvc/review_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RS2b",
+   "title": "Bitbucket by claims",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/bitbucketproxy.go",
+     "internal/credsvc/scope.go",
+     "internal/credsvc/bitbucketproxy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RS3",
+   "title": "the storage token route (D3601, F18, F20)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/storagetoken.go",
+     "internal/credsvc/storagetoken_test.go",
+     "internal/credsvc/wire.go",
+     "deploy/terraform/gcp/modules/installation/credentials.tf",
+     ".claude/rules/credentials-service.md"
+    ]
+   }
+  },
+  {
+   "id": "RS4",
+   "title": "the runner claims first, then opens the bucket on the run token (F18)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/blobx/blobx.go",
+     "internal/cli/exec.go",
+     "internal/runner/runner.go",
+     "internal/blobx/blobx_token_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RS5",
+   "title": "repository-controlled code loses the job's token (F3, F15, F19)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/agent/env.go",
+     "internal/runner/gateway.go",
+     "internal/agent/env_always_test.go",
+     "images/base/Dockerfile"
+    ]
+   }
+  },
+  {
+   "id": "RS6",
+   "title": "workflow secrets by claims (F16)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/workflowsecrets.go",
+     "internal/credsvc/workflowsecrets_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RS7",
+   "title": "the launcher and runner carry the claims (F26)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/identitywire/wire.go",
+     "internal/cli/launch_identity.go",
+     "internal/budget/token/token.go",
+     "internal/runner/identity_claim.go",
+     "internal/runner/identity_claim_test.go"
+    ]
+   }
+  },
+  {
+   "id": "I-RS",
+   "title": "run-scope wired",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/runscope_stub.go",
+     "internal/credsvc/server.go",
+     "internal/cli/runscope_e2e_test.go"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "P1",
+   "title": "a profile is cpu and memory (F8, F22)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/projectpolicy/profiles.go",
+     "internal/projectpolicy/profiles_test.go",
+     "schemas/project-layer.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "P2",
+   "title": "the retired keys leave the policy (release N+1, F8)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/policy.go",
+     "internal/cli/update_profile_keys.go",
+     "internal/cli/update_profile_keys_test.go"
+    ]
+   }
+  },
+  {
+   "id": "IM2",
+   "title": "a baked run on a profile job finds its checkout (D3607)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/image.go",
+     "internal/runner/baked_checkout_test.go"
+    ]
+   }
+  },
+  {
+   "id": "IM7",
+   "title": "update maps workflows to catalog entries (D3606 amended, D3608, D3609)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_job_model_migrate.go",
+     "internal/cli/update_job_model_migrate_test.go",
+     "internal/cli/image_catalog.go",
+     "internal/projectpolicy/policy.go",
+     "schemas/project-layer.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "IM1",
+   "title": "the retired workflow keys are ignored (N+1, F9 amended)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/validate.go",
+     "internal/config/config_test.go",
+     "schemas/fugaro.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "IM3",
+   "title": "the deploy path loses the derived image (R4)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/spec.go",
+     "deploy/terraform/gcp/modules/repo/build.tf",
+     "deploy/terraform/gcp/modules/repo/check.tf",
+     "deploy/terraform/gcp/modules/repo/registry.tf",
+     "internal/infra/spec_test.go"
+    ]
+   }
+  },
+  {
+   "id": "IM4",
+   "title": "readiness asks the catalog (R5)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/readiness.go",
+     "internal/infra/readiness_catalog_test.go"
+    ]
+   }
+  },
+  {
+   "id": "IM5",
+   "title": "the image commands (R6, R7)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/image.go",
+     "internal/cli/imagecheck.go",
+     "internal/cli/image_record.go",
+     "internal/cli/image_promote.go",
+     "internal/cli/image_test.go"
+    ]
+   }
+  },
+  {
+   "id": "IM6",
+   "title": "the skills and published surfaces (R8, R9)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "plugin/skills/setup/SKILL.md",
+     "docs/checkout.md",
+     "docs/base-image.md",
+     "internal/cli/managed_gate.go",
+     "plugin/setup_skill_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C-JOBNAME",
+   "title": "the job name contract (F1, F13)",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/backend/gcp/jobname_stub.go",
+     "internal/backend/gcp/jobname_test.go",
+     "docs/job-model/contract-job-name.md"
+    ]
+   },
+   "kind": "contract",
+   "stubs": [
+    "internal/backend/gcp/jobname_stub.go"
+   ]
+  },
+  {
+   "id": "J1",
+   "title": "the runner places a run by (profile, entry)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/projectjob.go",
+     "internal/runner/project.go",
+     "internal/runner/runner.go",
+     "internal/runner/projectjob_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J2a",
+   "title": "the one shared account (spec item 5)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "deploy/terraform/gcp/roots/installation/main.tf",
+     "deploy/terraform/gcp/roots/installation/variables.tf",
+     "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
+     "internal/infra/spec.go",
+     "deploy/terraform/secret_readers_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J2b",
+   "title": "one job per (profile, entry) in a new module",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "deploy/terraform/gcp/modules/profilejob/job.tf",
+     "deploy/terraform/gcp/modules/profilejob/variables.tf",
+     "internal/infra/profilejobs.go",
+     "internal/infra/profilejobs_test.go",
+     "internal/backend/gcp/names.go",
+     "internal/infra/tfvars.go",
+     "deploy/terraform/gcp/roots/installation/main.tf"
+    ]
+   }
+  },
+  {
+   "id": "J2c",
+   "title": "goldens and guard tests",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/gen-golden-plans.sh",
+     "internal/infra/tf/testdata/**",
+     "deploy/terraform/terraform_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J3",
+   "title": "the launcher (F7)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_job.go",
+     "internal/cli/run.go",
+     "internal/backend/gcp/run.go",
+     "internal/cli/project_job_test.go"
+    ]
+   }
+  },
+  {
+   "id": "I-JOBNAME",
+   "title": "names wired",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/backend/gcp/jobname_stub.go",
+     "internal/runner/projectjob.go",
+     "internal/cli/project_job.go",
+     "internal/cli/jobname_agree_test.go"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "J4",
+   "title": "the switch in update (D3602, D3604 amended)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_job_model.go",
+     "internal/cli/update_job_model_test.go",
+     "internal/cli/update_in_flight.go",
+     "internal/cli/update_in_flight_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J5a",
+   "title": "retirement of jobs (release N+1, D3602, F14, F21)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/retirejobs.go",
+     "internal/infra/retirejobs_test.go",
+     "internal/cli/update_retire_jobs.go",
+     "deploy/terraform/gcp/roots/installation/main.tf"
+    ]
+   }
+  },
+  {
+   "id": "J5b",
+   "title": "the service forgets retired accounts",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/review.go",
+     "internal/credsvc/identity_ticket.go",
+     "internal/cli/credentials_serve.go",
+     "internal/credsvc/review_test.go"
+    ]
+   }
+  },
+  {
+   "id": "JX6",
+   "title": "no caller derives a job per account (model-credentials-routing X6, handed over)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/cloud.go",
+     "internal/cli/doctor.go",
+     "internal/cli/doctor_brokering.go",
+     "internal/cli/launch_budget.go",
+     "internal/cli/project_job.go",
+     "internal/cli/image_refresh_steps.go",
+     "internal/cli/init.go"
+    ]
+   }
+  },
+  {
+   "id": "JX7",
+   "title": "the infra plans no job per account (X7, handed over)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/repo.go",
+     "internal/infra/tfvars.go",
+     "internal/infra/retire.go",
+     "internal/infra/readiness.go",
+     "internal/infra/spec.go",
+     "internal/infra/retire_variants_test.go"
+    ]
+   }
+  },
+  {
+   "id": "JX9",
+   "title": "`WorkflowVariant` goes (X9, handed over, both backends)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/backend/gcp/names.go",
+     "internal/backend/batch/names.go",
+     "internal/config/claude_accounts.go",
+     "internal/budget/sweep.go",
+     "internal/runner/projectjob.go",
+     "internal/backend/gcp/names_variant_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J6a",
+   "title": "release N's security text and notes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/bucket-iam/spec.md",
+     "docs/releases/**",
+     "website/data/release-summaries.yaml"
+    ]
+   }
+  },
+  {
+   "id": "J6b",
+   "title": "release N+1's notes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/releases/**",
+     "website/data/release-summaries.yaml"
+    ]
+   }
+  },
+  {
+   "id": "CK",
+   "title": "the owner's check scripts",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/check-980.sh",
+     "scripts/check-981.sh",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "R-RS-claims",
+   "title": "amend the run-scope contract: a storage field",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/job-model/contract-run-scope.md",
+     "internal/identitywire/runscope.go"
+    ]
+   },
+   "kind": "contract_change"
+  },
+  {
+   "id": "R-JOBNAME-default",
+   "title": "amend the job name contract: the default entry",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/job-model/contract-job-name.md",
+     "internal/backend/gcp/jobname_stub.go"
+    ]
+   },
+   "kind": "contract_change"
+  },
+  {
+   "id": "J5c",
+   "title": "no per-repository job is planned (F14, F30)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/repo.go",
+     "deploy/terraform/gcp/modules/repo/workflows.tf",
+     "deploy/terraform/gcp/modules/repo/secrets.tf",
+     "internal/infra/repo_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d",
+   "title": "the old name functions and the project module go (F1, F11, F30)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/backend/gcp/names.go",
+     "internal/cli/accounts_add.go",
+     "internal/cli/accounts_add_converge.go",
+     "internal/cli/accounts_rm.go",
+     "internal/cli/updatewarn.go",
+     "internal/infra/projectjobs.go",
+     "deploy/terraform/gcp/modules/project/**"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "RS2a",
+   "needs": "C-RS",
+   "reason": "the claim shape"
+  },
+  {
+   "task": "RS2b",
+   "needs": "C-RS",
+   "reason": "the claim shape"
+  },
+  {
+   "task": "RS6",
+   "needs": "C-RS",
+   "reason": "the claim shape"
+  },
+  {
+   "task": "RS7",
+   "needs": "C-RS",
+   "reason": "the claim shape"
+  },
+  {
+   "task": "RS4",
+   "needs": "C-RS",
+   "reason": "the storage answer shape"
+  },
+  {
+   "task": "RS3",
+   "needs": "RS0",
+   "reason": "behaviour: the boundary's mechanism is the spike's result"
+  },
+  {
+   "task": "RS5",
+   "needs": "RS0",
+   "reason": "behaviour: the isolation mechanism is the spike's result"
+  },
+  {
+   "task": "I-RS",
+   "needs": "RS1",
+   "reason": "joins the contract's sides"
+  },
+  {
+   "task": "I-RS",
+   "needs": "RS2a",
+   "reason": "joins the contract's sides"
+  },
+  {
+   "task": "I-RS",
+   "needs": "RS2b",
+   "reason": "joins the contract's sides"
+  },
+  {
+   "task": "I-RS",
+   "needs": "RS3",
+   "reason": "joins the contract's sides"
+  },
+  {
+   "task": "I-RS",
+   "needs": "RS4",
+   "reason": "joins the contract's sides"
+  },
+  {
+   "task": "I-RS",
+   "needs": "RS6",
+   "reason": "joins the contract's sides"
+  },
+  {
+   "task": "I-RS",
+   "needs": "RS7",
+   "reason": "joins the contract's sides"
+  },
+  {
+   "task": "IM7",
+   "needs": "P1",
+   "reason": "one file: the project-layer schema"
+  },
+  {
+   "task": "J3",
+   "needs": "C-JOBNAME",
+   "reason": "the name function"
+  },
+  {
+   "task": "J3",
+   "needs": "IM7",
+   "reason": "behaviour: the launcher reads the mapping IM7 records"
+  },
+  {
+   "task": "J1",
+   "needs": "C-JOBNAME",
+   "reason": "the name function"
+  },
+  {
+   "task": "J1",
+   "needs": "I-RS",
+   "reason": "behaviour: the identity must carry the claims"
+  },
+  {
+   "task": "J2a",
+   "needs": "I-RS",
+   "reason": "behaviour: no grants are safe only once the service serves per run"
+  },
+  {
+   "task": "CK",
+   "needs": "I-RS",
+   "reason": "behaviour: the probes name its routes"
+  },
+  {
+   "task": "J2b",
+   "needs": "J2a",
+   "reason": "behaviour: the account"
+  },
+  {
+   "task": "J2b",
+   "needs": "P1",
+   "reason": "behaviour: the profile shape"
+  },
+  {
+   "task": "J2c",
+   "needs": "J2b",
+   "reason": "behaviour: the goldens are its output"
+  },
+  {
+   "task": "I-JOBNAME",
+   "needs": "J1",
+   "reason": "joins"
+  },
+  {
+   "task": "I-JOBNAME",
+   "needs": "J2b",
+   "reason": "joins"
+  },
+  {
+   "task": "I-JOBNAME",
+   "needs": "J3",
+   "reason": "joins"
+  },
+  {
+   "task": "J4",
+   "needs": "I-JOBNAME",
+   "reason": "behaviour: wired names"
+  },
+  {
+   "task": "J4",
+   "needs": "J2c",
+   "reason": "behaviour: the jobs are planned"
+  },
+  {
+   "task": "J4",
+   "needs": "IM7",
+   "reason": "behaviour: workflows mapped and entries built"
+  },
+  {
+   "task": "J4",
+   "needs": "RS5",
+   "reason": "behaviour: repository code isolated before one account serves all"
+  },
+  {
+   "task": "J4",
+   "needs": "IM2",
+   "reason": "behaviour: baked runs placed"
+  },
+  {
+   "task": "J6a",
+   "needs": "J4",
+   "reason": "behaviour: the notes describe the switch"
+  },
+  {
+   "task": "J5a",
+   "needs": "J4",
+   "reason": "behaviour: retirement is the next release"
+  },
+  {
+   "task": "J5b",
+   "needs": "J5a",
+   "reason": "behaviour: admission drops only for gone jobs"
+  },
+  {
+   "task": "JX6",
+   "needs": "J5a",
+   "reason": "behaviour"
+  },
+  {
+   "task": "P2",
+   "needs": "J5a",
+   "reason": "behaviour: no release N-1 reader left"
+  },
+  {
+   "task": "IM1",
+   "needs": "J5a",
+   "reason": "behaviour: the keys stop mattering"
+  },
+  {
+   "task": "JX7",
+   "needs": "JX6",
+   "reason": "behaviour: the plan drops it once nothing calls it"
+  },
+  {
+   "task": "JX9",
+   "needs": "JX7",
+   "reason": "behaviour"
+  },
+  {
+   "task": "JX9",
+   "needs": "J5b",
+   "reason": "behaviour: nothing admits with it"
+  },
+  {
+   "task": "IM3",
+   "needs": "J5a",
+   "reason": "behaviour: installations on per-repository jobs keep their images"
+  },
+  {
+   "task": "IM3",
+   "needs": "JX7",
+   "reason": "one file: spec.go"
+  },
+  {
+   "task": "IM4",
+   "needs": "IM3",
+   "reason": "behaviour"
+  },
+  {
+   "task": "IM5",
+   "needs": "IM3",
+   "reason": "behaviour"
+  },
+  {
+   "task": "IM6",
+   "needs": "IM5",
+   "reason": "behaviour: the skill names what exists"
+  },
+  {
+   "task": "J6b",
+   "needs": "JX9",
+   "reason": "behaviour: the notes describe it"
+  },
+  {
+   "task": "J6b",
+   "needs": "P2",
+   "reason": "behaviour"
+  },
+  {
+   "task": "J6b",
+   "needs": "IM6",
+   "reason": "behaviour"
+  },
+  {
+   "task": "J6b",
+   "needs": "J6a",
+   "reason": "one file: SECURITY.md"
+  },
+  {
+   "task": "R-RS-claims",
+   "needs": "C-RS",
+   "reason": "amends a file C-RS creates"
+  },
+  {
+   "task": "R-JOBNAME-default",
+   "needs": "C-JOBNAME",
+   "reason": "amends a file C-JOBNAME creates"
+  },
+  {
+   "task": "J5c",
+   "needs": "JX7",
+   "reason": "one file: repo.go"
+  },
+  {
+   "task": "J5d",
+   "needs": "JX9",
+   "reason": "one file: names.go"
+  },
+  {
+   "task": "J5d",
+   "needs": "J5c",
+   "reason": "behaviour: nothing plans with the old names"
+  },
+  {
+   "task": "J6b",
+   "needs": "J5d",
+   "reason": "behaviour: the notes describe it"
+  }
+ ],
+ "decoupling": [
+  {
+   "contract": "C-RS",
+   "was": {
+    "task": "RS2a",
+    "needs": "RS1"
+   },
+   "integration": "I-RS",
+   "reason": "needs the claim shape, not the admission"
+  },
+  {
+   "contract": "C-RS",
+   "was": {
+    "task": "RS2b",
+    "needs": "RS1"
+   },
+   "integration": "I-RS",
+   "reason": "needs the claim shape, not the admission"
+  },
+  {
+   "contract": "C-RS",
+   "was": {
+    "task": "RS6",
+    "needs": "RS1"
+   },
+   "integration": "I-RS",
+   "reason": "needs the claim shape, not the admission"
+  },
+  {
+   "contract": "C-RS",
+   "was": {
+    "task": "RS7",
+    "needs": "RS1"
+   },
+   "integration": "I-RS",
+   "reason": "needs the claim shape, not the admission"
+  },
+  {
+   "contract": "C-RS",
+   "was": {
+    "task": "RS4",
+    "needs": "RS3"
+   },
+   "integration": "I-RS",
+   "reason": "the runner needs the storage answer's shape, not the route"
+  },
+  {
+   "contract": "C-JOBNAME",
+   "was": {
+    "task": "J1",
+    "needs": "J2b"
+   },
+   "integration": "I-JOBNAME",
+   "reason": "the runner needs the name function, not the deployed jobs"
+  },
+  {
+   "contract": "C-JOBNAME",
+   "was": {
+    "task": "J3",
+    "needs": "J2b"
+   },
+   "integration": "I-JOBNAME",
+   "reason": "the launcher needs the name function, not the deployed jobs"
+  }
+ ],
+ "contract_changes": [
+  {
+   "change": "R-RS-claims",
+   "contract": "C-RS",
+   "raised_by": "RS3",
+   "reason": "if the storage answer needs another field",
+   "affects": [
+    "RS3",
+    "RS4"
+   ]
+  },
+  {
+   "change": "R-JOBNAME-default",
+   "contract": "C-JOBNAME",
+   "raised_by": "J2b",
+   "reason": "if the default entry's name is not stable across update",
+   "affects": [
+    "J1",
+    "J2b",
+    "J3"
+   ]
+  }
+ ]
+}

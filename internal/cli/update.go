@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/url"
@@ -246,9 +247,9 @@ func (e *initEngine) writeAdminList(ctx context.Context) {
 		return
 	}
 	// An absent node is a roster with no grants (roleaccess.Read's own answer), and
-	// the list that follows from it is the empty one: the object is written on
-	// every update, so the intake always reads a document that says who is on
-	// it, and "nobody" is a fact rather than a missing object.
+	// the list that follows from it is the empty one: what this step publishes is
+	// a document that says who is on the list, and "nobody" is a fact rather than
+	// a missing object.
 	list := roleaccess.Admins(node.Grants)
 	data, err := roleaccess.EncodeAdminList(list)
 	if err != nil {
@@ -294,6 +295,16 @@ func (e *initEngine) writeAdminList(ctx context.Context) {
 		return
 	}
 	defer b.Close()
+	// A repeat update converges an installation that is already converged, so an
+	// object that already holds the bytes this run would write is left exactly as
+	// it stands (D3464): the write is one the run has no reason to make, and one
+	// no reader can tell from a write it needed. A read that fails — an object too
+	// large to be one the intake would parse, a bucket that refuses the read — is
+	// not an answer that the list is right: what this run could not read is what
+	// it publishes.
+	if held, _, err := b.ReadMax(ctx, roleaccess.PathAdminList, roleaccess.MaxAdminListBytes); err == nil && bytes.Equal(held, data) {
+		return
+	}
 	if err := b.Put(ctx, roleaccess.PathAdminList, data, "application/json"); err != nil {
 		// operatorWriteErr is the bucket's refusal for the one account that may
 		// write outside runs/, tokens/ and issues/ (H8): an update run by a

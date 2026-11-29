@@ -85,6 +85,35 @@ func MintSkewMargin(name string) time.Duration {
 	return batchMintSkew
 }
 
+// ActiveSince is the earliest a run that is still live can have been minted:
+// now, less the longest a run may legitimately be active -- the longer of the
+// jobs' own task timeout and MaxRunTime, the ceiling on a per-run override --
+// less the backend's own mint skew (MintSkewMargin) and less an hour of slack
+// for the clocks.
+//
+// It is the bound an ActiveOnly listing takes when it has no tighter one, so
+// that the listing's cost follows the runs that can still be going and never
+// the history the bucket retains: a run minted before it has ended, whatever
+// the platform still reports of it (F25, F26, D3540). It is measured from the
+// mint because a run ID is minted before its execution starts, which is the
+// direction that can only list a few runs too many.
+//
+// A failed LongestTaskTimeout read is never a reason to list without a bound:
+// the bound falls back to MaxRunTime, which is the ceiling on a run's own
+// total time whatever the jobs are configured with, and warn is told (it may
+// be nil). A caller with no backend name takes MintSkewMargin("")'s Batch
+// bound, the widest, which errs the same way.
+func ActiveSince(ctx context.Context, be Backend, name string, now time.Time, warn func(msg string, args ...any)) time.Time {
+	longest, err := be.LongestTaskTimeout(ctx)
+	if err != nil {
+		if warn != nil {
+			warn("the longest task timeout could not be read (%v); the live set is bounded by the %s run cap", err, MaxRunTime)
+		}
+		longest = 0
+	}
+	return now.Add(-max(longest, MaxRunTime) - MintSkewMargin(name) - time.Hour)
+}
+
 // State is an execution's lifecycle state as the platform reports it.
 type State string
 

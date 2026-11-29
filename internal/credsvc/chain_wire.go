@@ -3,8 +3,6 @@ package credsvc
 import (
 	"net/http"
 	"regexp"
-
-	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // The chain wire: what a model call tells the service about the stage it is
@@ -197,33 +195,3 @@ const (
 	// FallbackNo is a call served by the chain's first source.
 	FallbackNo = "0"
 )
-
-// LegacyBridge is the interface the release-1 bridge implements (MG3): the
-// old access record, `creds/repoauth/<slug>`, read as the chain it stands for.
-// It exists so that the service's chain walk (CS1) can be written against an
-// interface and not against a file format, and so that the bridge is one
-// implementation behind one seam — the walk reads the table first and consults
-// this only for a run whose image predates the table (D3196, R25).
-//
-// It answers the sources the record gives and whether it has any. The second
-// answer is not a convenience: a repository with no old record and a repository
-// whose record is empty are different situations, and the walk refuses the
-// first and skips the second. It answers routing.Source values rather than a
-// mode and an account name, because the whole point of the bridge is that an
-// older run's call lands on the sources that repository's runs go out on today:
-// the record is derived from the table on every write of either, so it gains no
-// source the table does not have — and it is NOT a subset of the table, because
-// an entry the checks refuse is in no table and is left on the record (D3196).
-// What keeps a call of this release off the record is the walk's rule that it
-// reads the record only for a run whose image predates the table, never the
-// record's width.
-type LegacyBridge interface {
-	OldSources(repository string) ([]routing.Source, bool)
-}
-
-// LegacyChain is the bridge the walk consults. The contract ships before the
-// bridge: C1 declares this and a stub answers "no old record" (chain_stub.go),
-// MG3 writes the real one (legacy_auth.go) and the deployment assigns it, over
-// the database client the rest of the service is built with (internal/cli's
-// credentialsServiceConfig), and X4 removes both the bridge and this seam.
-var LegacyChain LegacyBridge
