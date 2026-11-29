@@ -249,11 +249,14 @@ import (
 // that published, a verdict that is missing, skipped, one-pass or another pair's,
 // and a report that already draws a conclusion).
 // Check 550's fakes are the
-// same two, with the alias the installation holds kept in a file the fake
-// `fugaro` reads and writes, so a case can say what a repoint moved and what the
-// move back put back: its two runs' records are served from the case's own
-// directory, and a case bends the review stage's account in one of them to show
-// the check's claim failing in either direction.
+// same two, with the aliases the installation holds and the local project file
+// the choice keys live in kept in files the fake `fugaro` reads and writes, so a
+// case can say what a declare, a repoint, a key write and every restore did —
+// and the fake refuses to remove an alias a key still names, as the real command
+// does, which pins the restore order the check has to put them back in; its two
+// runs' records are served from the case's own directory, and a case bends the
+// review stage's account in one of them to show the check's claim failing in
+// either direction.
 // Check 301's fakes are a fake `fugaro`, a fake launchd and a fake systemd
 // whose boot id and unit files the test writes, so a reboot, a second
 // instance's refusal and T7's re-render are all readings of files the test
