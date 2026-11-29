@@ -18,6 +18,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/imagebake"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -386,6 +388,91 @@ func TestBakedCheckoutPerSlugPathRemovesTheOtherBakedRepos(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err == nil {
 		t.Error("the other repository's baked checkout is still there after the run")
+	}
+}
+
+// jobWorkDir is the directory a job's container starts the runner in: the base
+// image's WORKDIR, which is also `fugaro exec`'s --workdir default
+// (internal/cli's defaultExecWorkDir), because a job's CMD is a bare `fugaro
+// exec` and passes no flag. It is the work directory the run derives the
+// image's baked root from, and it is a literal here for the same reason
+// BakedRepoRoot is one in runner: the other two ends are in other packages, and
+// internal/cli's TestBakedRootIsTheJobWorkDirectorysSibling is what holds the
+// three together.
+const jobWorkDir = "/work/repo"
+
+// TestBakedRunOnProfileJobFindsItsRepo (D3607, IM2): a profile job runs one
+// image for the project, and a catalog entry may bake several repositories
+// (bake_repos, D3603, D3607) — so the image this run starts in holds the
+// checkout of several repositories and only one of them is this run's. The run
+// finds its own under the image's baked root, works there and pushes from it,
+// and every other repository the entry baked is gone before the agent starts.
+//
+// The two ends of that layout are Fugaro's own and neither package can check
+// the other: the image's generated stage writes each repository at
+// imagebake.Root/slug, and the run derives the path from the work directory its
+// container starts in (BakedDir, jobWorkDir). The run's own derivation is
+// pinned first, and the whole run on a profile job after it.
+//
+// Mutation (run, restore): drop the removeOtherBakedRepos call from
+// checkProjectCheckoutOrigin — the step below finds the other repositories'
+// checkouts, and their source is a file of this run's. Mutation (run, restore):
+// have bakedProjectCheckout answer with a directory under the baked root other
+// than the one this run's slug names — the guard refuses the foreign tree and
+// the run clones its own instead, so the first stage no longer runs in the
+// checkout the image baked for this run's repository.
+func TestBakedRunOnProfileJobFindsItsRepo(t *testing.T) {
+	imageOwn, err := imagebake.Path(repoSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runner.BakedDir(jobWorkDir, repoSlug); got != imageOwn {
+		t.Fatalf("a run whose work directory is %s opens %q, and the image's bake writes %q: those are one checkout only while the two derivations agree", jobWorkDir, got, imageOwn)
+	}
+	b := projectRun(t, projectJobOf(), "off", "", projectPolicyFor(`["github/acme/*"]`, ""))
+	b.deps.Local, b.deps.Project = false, "aurora"
+	computed := projectHost(t, b)
+	// What the entry's build leaves in the image: this run's repository at its
+	// own per-slug path under the baked root, and two other repositories beside
+	// it, each a checkout of its own repository.
+	own := bakedProjectCheckout(t, b, computed, nil)
+	root := filepath.Dir(own)
+	for slug, origin := range map[string]string{
+		mustSlug("github", "evil/other"): otherRemote,
+		mustSlug("github", "acme/other"): "https://github.com/acme/other.git",
+	} {
+		dir := filepath.Join(root, slug)
+		testutil.Git(t, root, "clone", "--quiet", b.remote, dir)
+		testutil.Git(t, dir, "remote", "set-url", "origin", origin)
+	}
+	readable := ""
+	step := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		readable = strings.Join(names, " ")
+		return implement("feature")(t, ctx, req)
+	}
+	rec, err := b.run(t, step, review("ship", 0))
+	if err != nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("rec = %+v, err = %v: the run did not find its own checkout among the repositories the entry baked", rec, err)
+	}
+	if got, want := realPath(t, b.agent.calls[0].Dir), realPath(t, own); got != want {
+		t.Errorf("the implement stage ran in %q, want the checkout the image baked for this run's repository %q", got, want)
+	}
+	if want := filepath.Base(own); readable != want {
+		t.Errorf("the baked root held %q when the agent ran, want this run's own %q alone", readable, want)
+	}
+	if _, err := os.Stat(filepath.Join(root, mustSlug("github", "acme/other"))); err == nil {
+		t.Error("another repository's baked checkout is still there after the run")
+	}
+	if got := testutil.Git(t, b.remote, "rev-parse", "refs/heads/"+rec.Branch); got != rec.HeadSHA {
+		t.Errorf("remote branch %s != record head %s: the run did not push from the checkout it adopted", got, rec.HeadSHA)
 	}
 }
 
