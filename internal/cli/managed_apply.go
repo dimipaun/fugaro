@@ -357,6 +357,13 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 		return fail(userErr("fugaro managed apply needs terraform (>= 1.9, < 2) on PATH: %v", err))
 	}
 	imp := deployerImpersonator{self: self, ts: ts, endpoint: impersonationEndpoint, hc: impersonationHTTPClient()}
+	// What a removal this plan makes is judged with beside the plan: the roster
+	// of recorded member removals and the jobs an execution is running on
+	// (tf.RemovalFacts). No producer of either exists yet — the roster is DG5's
+	// and the in-flight read is DG2's and AG2a's — so this command hands the
+	// zero value, which is the fail-closed direction: a grant to a person is
+	// refused and no removal is deferred.
+	var removal tf.RemovalFacts
 	res, err := managedmode.Apply(ctx, managedmode.Request{
 		// The gate the budget read above opened, handed over rather than
 		// rebuilt: managed.Apply refuses a closed one as its own first step,
@@ -378,7 +385,11 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 		Terraform: func(cred managedmode.Credential) (*tf.TF, func(), error) {
 			return managedTerraform(cmd, lc, wd, bin, cache, cred, rep)
 		},
-		Cover: managedCover(lc, bucket),
+		Cover: managedCover(lc, bucket, removal),
+		// The same facts, for the guard's half of the gate: one value handed
+		// to both halves, so no removal can be refused by one and admitted by
+		// the other (tf's TestCoverAndGuardAgree).
+		Removal: removal,
 		// The addresses the owner approved and nothing else.
 		AllowDelete: allowed,
 		// What this session says about who is there: the marker its
@@ -586,7 +597,13 @@ func managedRoot(ctx context.Context, lc *localcfg.Config, rootArg string) (stri
 //     managed type list anyway (D75 (iv)), so an empty list refuses every
 //     resource that names an account rather than admitting one this command
 //     could not read.
-func managedCover(lc *localcfg.Config, bucket string) tf.ManagedCover {
+//
+// removal is what a removal this plan makes is judged with beside the plan
+// (tf.RemovalFacts), and it is the value the apply hands the guard's half too:
+// one value for both halves of the gate, so no removal can be refused by one
+// and admitted by the other. This command produces neither fact yet, so it
+// passes the zero value, which is the fail-closed direction.
+func managedCover(lc *localcfg.Config, bucket string, removal tf.RemovalFacts) tf.ManagedCover {
 	c := tf.Cover{
 		Projects: []string{lc.GCPProject},
 		Region:   lc.Region,
@@ -598,7 +615,7 @@ func managedCover(lc *localcfg.Config, bucket string) tf.ManagedCover {
 		c.Registry, _, _ = strings.Cut(host, "/")
 	}
 	c.Listed = slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins, lc.Terraform.BudgetAdmins)
-	return tf.ManagedCover{Cover: c}
+	return tf.ManagedCover{Cover: c, Facts: removal}
 }
 
 // managedTerraform builds the terraform the apply runs, around the credential

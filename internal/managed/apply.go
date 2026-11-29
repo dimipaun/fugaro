@@ -199,6 +199,13 @@ type Request struct {
 	// entry about another object than the one a plan removes; either is what
 	// the gate then refuses.
 	AllowDelete []tf.DeleteEntry
+	// Removal is what a removal this plan makes is judged with beside the plan
+	// (tf.RemovalFacts, Spec.Removal): the roster of recorded member removals
+	// and the jobs an execution is running on, which are what D3430's class
+	// reads for a grant to a person and what D3450's deferral reads for a job a
+	// run is executing on. A caller that has produced neither passes the zero
+	// value, which is the fail-closed direction.
+	Removal tf.RemovalFacts
 	// Session is what the applying command's OWN command line named as
 	// addresses it may delete or replace. fugaro managed apply registers no
 	// such flag, so the production value is nil, and internal/cli asserts that
@@ -630,7 +637,7 @@ func (r Request) what() string {
 // gate reads and the apply it admits are the same identity's.
 func (r Request) spec(t *tf.TF) Spec {
 	return Spec{Project: r.Project, GCPProject: r.GCPProject, Cover: r.Cover,
-		AllowDelete: r.AllowDelete, Imports: r.Imports, TF: t}
+		AllowDelete: r.AllowDelete, Removal: r.Removal, Imports: r.Imports, TF: t}
 }
 
 // gateAndApply is the second half of Apply, inside the deployer's assumption:

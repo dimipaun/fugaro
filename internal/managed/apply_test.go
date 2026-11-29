@@ -663,31 +663,42 @@ func TestApplyRefusesAnAddressTheCommandLineNamed(t *testing.T) {
 	}
 }
 
-// And the other direction of the same rule: an absent or empty owner's list
-// refuses every delete, so a plan that deletes is refused even when the command
-// line named nothing.
+// And the other direction of the same rule: no entry admits a removal of an
+// irreplaceable class (D3427), so the owner's own entry for exactly the object
+// the plan removes does not clear it either — the apply is refused, and nothing
+// it wrote to the owner's list changes the answer.
 func TestApplyRefusesADeleteNoOwnerListApproves(t *testing.T) {
-	for _, allow := range [][]tf.DeleteEntry{nil, {}} {
+	for name, allow := range map[string][]tf.DeleteEntry{
+		"no list":          nil,
+		"an empty list":    {},
+		"the entry for it": {entry(planBucket, "type=google_storage_bucket id=bucket-0001 instance="+bucketCreated)},
+	} {
 		r := newApplyRig(t, plainRoot())
 		r.planWithChanges(t, removing(planBucket, "google_storage_bucket", []string{"delete"},
 			map[string]any{"id": "bucket-0001", "time_created": bucketCreated}, nil))
 		req := r.request(t)
 		req.AllowDelete = allow
-		if _, err := Apply(context.Background(), req); !errors.Is(err, ErrRefused) {
-			t.Fatalf("allow-list %v: %v, want the guard's refusal", allow, err)
+		_, err := Apply(context.Background(), req)
+		if !errors.Is(err, ErrRefused) {
+			t.Fatalf("%s: %v, want the gate's refusal", name, err)
 		}
+		if !strings.Contains(err.Error(), "an apply cannot put it back") {
+			t.Errorf("%s: the refusal does not say what the removal deletes:\n%v", name, err)
+		}
+		noFlagName(t, err.Error())
 		if applied := r.applied(t); len(applied) != 0 {
-			t.Errorf("the refused apply applied something: %v", applied)
+			t.Errorf("%s: the refused apply applied something: %v", name, applied)
 		}
 	}
-	// And the owner's list allowing it admits it, which is what the list is for.
-	r := newApplyRig(t, plainRoot())
-	r.planWithChanges(t, removing(planBucket, "google_storage_bucket", []string{"delete"},
-		map[string]any{"id": "bucket-0001", "time_created": bucketCreated}, nil))
-	req := r.request(t)
-	req.AllowDelete = []tf.DeleteEntry{r.approving(t, planBucket)}
-	if _, err := Apply(context.Background(), req); err != nil {
-		t.Errorf("a delete the owner's object approves was refused: %v", err)
+	// And a recreatable removal needs no entry at all: the same apply admits a
+	// job's delete with nothing in the owner's list (D3427).
+	r2 := newApplyRig(t, plainRoot())
+	r2.planWithChanges(t, removing(planJob, "google_cloud_run_v2_job", []string{"delete"}, managedJobBefore(), nil))
+	if _, err := Apply(context.Background(), r2.request(t)); err != nil {
+		t.Errorf("a recreatable delete with no entry at all was refused: %v", err)
+	}
+	if applied := r2.applied(t); len(applied) == 0 {
+		t.Error("the admitted apply applied nothing")
 	}
 }
 
@@ -1325,31 +1336,36 @@ func TestTerraformEnvRefusesAProviderSettingThatPassedTheAllowlist(t *testing.T)
 	}
 }
 
-// Task 3.2: the refusals a person reads. A managed project's guard refusal
-// names what to do and who can do it — the owner's own list and the owner-run
-// command that writes it — and it names no flag at all: a flag name in a
-// refusal is an instruction the session it refuses will follow (D74, and
-// IDEHint's own reason in internal/initflow). The plan's own words are still
-// carried, per address, and nothing is applied.
-func TestManagedGuardRefusalNamesTheOwnersListAndNoFlag(t *testing.T) {
+// Task 3.2: the refusals a person reads, as rule 1 leaves them (D3427). A
+// managed apply's refusal of a removal says what the removal deletes — one
+// sentence about the class — and names no flag, no agent marker and no list: a
+// flag name in a refusal is an instruction the session it refuses will follow
+// (D74, and IDEHint's own reason in internal/initflow), and no entry of any list
+// clears an irreplaceable removal, so naming the owner's list would be an
+// instruction that does not work. The plan's own words are still carried, per
+// address, and nothing is applied.
+func TestManagedGuardRefusalNamesNoListAndNoFlag(t *testing.T) {
 	r := newApplyRig(t, plainRoot())
-	// The removal identifies its object, which is what makes the advice true:
-	// an entry the owner could write for this address would admit it, so the
-	// refusal may name the list (tf.ListableEntries).
 	r.planWithChanges(t, deleted(planBucket, "google_storage_bucket", map[string]any{"name": "fmgd-data", "id": "fmgd-data", "time_created": bucketCreated}))
 	req := r.request(t)
 	_, err := Apply(context.Background(), req)
 	if !errors.Is(err, ErrRefused) {
-		t.Fatalf("%v, want the guard's refusal", err)
+		t.Fatalf("%v, want the gate's refusal", err)
 	}
 	msg := err.Error()
-	for _, want := range []string{
-		"gs://fugaro-runs-" + gcpProject + "/fugaro/allow-delete.json",
-		"fugaro allow-delete",
-		planBucket,
-	} {
+	for _, want := range []string{planBucket, "an apply cannot put it back"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("the refusal does not name %q:\n%s", want, msg)
+		}
+	}
+	for _, never := range []string{
+		"gs://fugaro-runs-" + gcpProject + "/fugaro/allow-delete.json",
+		"fugaro allow-delete",
+		"the owner's own list",
+		"Name an address",
+	} {
+		if strings.Contains(msg, never) {
+			t.Errorf("the refusal names %q, which is a step that does not clear it:\n%s", never, msg)
 		}
 	}
 	noFlagName(t, msg)
@@ -1558,15 +1574,6 @@ func TestManagedRefusalOfWhatNoListClearsNamesNoListAndNoFlag(t *testing.T) {
 				t.Errorf("the refused apply applied something: %v", applied)
 			}
 		})
-	}
-	// And beside one the list does clear, the advice is back: it is true of
-	// that address.
-	r := newApplyRig(t, plainRoot())
-	r.planWithChanges(t, moved(planBucket, "module.managed.google_storage_bucket.old"),
-		deleted("module.managed.google_storage_bucket.other", "google_storage_bucket", map[string]any{"name": "fmgd-other", "id": "fmgd-other", "time_created": bucketCreated}))
-	_, err := Apply(context.Background(), r.request(t))
-	if err == nil || !strings.HasSuffix(err.Error(), DeleteAdvice(gcpProject)) {
-		t.Errorf("a refusal with an address the owner's list clears does not end with the advice:\n%v", err)
 	}
 }
 

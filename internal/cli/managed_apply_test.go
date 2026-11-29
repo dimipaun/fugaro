@@ -890,7 +890,7 @@ func TestManagedCoverIsTheConfigsOwnAllowlist(t *testing.T) {
 	if len(lc.Terraform.BudgetAdmins) != 1 {
 		t.Fatalf("the fixture's budget_admins did not load: %v", lc.Terraform.BudgetAdmins)
 	}
-	c := managedCover(lc, initRunsBucket)
+	c := managedCover(lc, initRunsBucket, tf.RemovalFacts{})
 	if !slicesEqual(c.Projects, []string{initProject}) {
 		t.Errorf("Cover.Projects = %v, want just this project", c.Projects)
 	}
@@ -922,7 +922,7 @@ func TestManagedCoverIsTheConfigsOwnAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	empty.ImageSource = ""
-	if got := managedCover(empty, initRunsBucket).Owner; got != "" {
+	if got := managedCover(empty, initRunsBucket, tf.RemovalFacts{}).Owner; got != "" {
 		t.Errorf("Cover.Owner = %q with no recorded image_source, want empty: an empty owner refuses every remote path", got)
 	}
 	if c.Registry == "" {
