@@ -908,6 +908,13 @@ const (
 	chainConsoleLimitOn = 2
 )
 
+// chainFixtureInstant is the instant the recorded documents carry: the run's
+// own start, the mark's reset, and nothing else that a clock could move. A
+// document recorded at the real clock would be a different file every run, and
+// a golden that is compared byte for byte has to be the same bytes for the same
+// run.
+var chainFixtureInstant = time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+
 // chainConsoleTitle is the run's title in the recorded document: the title of
 // the work these documents were recorded for.
 const chainConsoleTitle = "model-credentials-routing I1: the console's fixtures, recorded from the run"
@@ -977,7 +984,7 @@ func (w *chainWorld) consoleDocuments(t *testing.T, ctx context.Context) (run, p
 	route := map[string]float64{}
 	settle := func(name string, at int, rep gateway.StageReport) {
 		stage := runstore.StageTiming{
-			Name: name, StartedAt: w.now, Model: chainModel,
+			Name: name, StartedAt: chainFixtureInstant, Model: chainModel,
 			ModelUSD:         rep.Used.USD() + rep.Notional.USD(),
 			ModelNotionalUSD: rep.Notional.USD(),
 		}
@@ -1019,7 +1026,7 @@ func (w *chainWorld) consoleDocuments(t *testing.T, ctx context.Context) (run, p
 
 	// A stage the service answered no call of: no source, no flag, no money.
 	g.BeginStage(gateway.Stage{Name: "writeback", Model: chainModel})
-	stages = append(stages, runstore.StageTiming{Name: "writeback", StartedAt: w.now, Model: chainModel})
+	stages = append(stages, runstore.StageTiming{Name: "writeback", StartedAt: chainFixtureInstant, Model: chainModel})
 	g.EndStage()
 
 	led := g.Ledger()
@@ -1032,7 +1039,7 @@ func (w *chainWorld) consoleDocuments(t *testing.T, ctx context.Context) (run, p
 			Run: rec.run, RunID: rec.run, Repo: chainCanonical(t, rec.prov, rec.repo),
 			Workflow: "app", Recipe: "implement", Title: chainConsoleTitle,
 			Status: "succeeded", Stage: "writeback", Outcome: "ready",
-			Created: w.now, Terminal: true, Settled: true, Cost: cost,
+			Created: chainFixtureInstant, Terminal: true, Settled: true, Cost: cost,
 		},
 		Stages: stages, Switches: answers.switches(t),
 		Route: route, ModelBy: model,
@@ -1060,6 +1067,15 @@ func (w *chainWorld) consoleDocuments(t *testing.T, ctx context.Context) (run, p
 		t.Fatalf("reading the leases of the recorded pools document: %v", err)
 	}
 	figures := poolFiguresFrom(marks, usage, leases, accountsPoolMembers(w.lc.Pools), w.now)
+	// The reset the exhausted member carries is the instant the answer named
+	// from the fixture's own clock; the document records the fixture's reset
+	// instead, for the reason chainFixtureInstant is (chainFixtureInstant).
+	for name, f := range figures {
+		if !f.nextReset.IsZero() {
+			f.nextReset = chainFixtureInstant.Add(time.Hour)
+		}
+		figures[name] = f
+	}
 	var poolBuf bytes.Buffer
 	if err := writeAccountsPoolLsJSON(&poolBuf, w.lc, w.lc.Pools, figures); err != nil {
 		t.Fatalf("writing the recorded pools document: %v", err)
