@@ -482,6 +482,13 @@ export const TASK_HEADING = 'The task, as submitted'
  * its own. */
 export const TICK_ID = 'confirm-tick'
 
+/** ENTRY_FIELD_ID is the entry form's one field, and it is the base of the two
+ * ids under it (`<id>-help`, `<id>-error`) that the control's
+ * `aria-describedby` names. It is a constant rather than the key being edited:
+ * a key can carry a dot, a space or a slash, and an id an attribute points at
+ * has to be one token. */
+export const ENTRY_FIELD_ID = 'confirm-field-value'
+
 /** taskSizeText is the size row's whole value, and the label is the point of
  * it: `taskText` is `displayTaskText`'s output, which has the format characters
  * removed, so the text the window shows is **not** the byte count that was
@@ -544,6 +551,174 @@ export interface ConfirmDocument {
 export function drawn(raw: string, textClass: TextClass, field: string): string {
   const result = sanitizeText(raw, textClass, field)
   return result.ok ? result.text : CONFIRM_UNDRAWABLE
+}
+
+// ---------------------------------------------------------------------------
+// The field engine (D3537, F16)
+// ---------------------------------------------------------------------------
+//
+// Every field this window draws is one field of this engine: a label in the
+// `dt`, and a `dd` holding the control, the help line under it and the
+// validation sentence under that. The two halves of the layout are the engine's
+// and the stylesheet's -- the engine draws the three elements in that order,
+// and the two-column grid, the width per control type and the two lines' ink
+// are `screens.css`'s -- and the questions are the callers': the settings
+// entry form draws one field today, and the licence key and the two Manage
+// writes reuse the same engine rather than a second copy of it.
+
+/** FieldKind is the five controls the engine knows. `secret` is the one the
+ * window never fills: a value that is not drawn is a value that cannot be read
+ * back out of the window, which is what a licence key needs. */
+export type FieldKind = 'text' | 'secret' | 'number' | 'select' | 'checkbox'
+
+/** FieldOption is one member of a select: the value the answer carries, and the
+ * text the operator reads, which the caller has already drawn. */
+export interface FieldOption {
+  readonly value: string
+  readonly text: string
+}
+
+/** FieldSpec is one field: its id, the label in its `dt`, the kind of control,
+ * the value the control opens on, and the help line under it. **Every string in
+ * it is already drawn** -- the label, the options' text and the help line come
+ * from `drawn` or from the console's own vocabulary, never raw from a document
+ * -- because the engine lays a field out and decides nothing about what a value
+ * may say. */
+export interface FieldSpec {
+  /** id names the two lines under the field (`<id>-help`, `<id>-error`), which
+   * is what the control's `aria-describedby` points at. It is a constant of the
+   * window's own: a key or a path of a document's would be an id with a space in
+   * it or two fields sharing one. */
+  readonly id: string
+  readonly label: string
+  readonly kind: FieldKind
+  readonly value: string
+  readonly options?: readonly FieldOption[]
+  readonly min?: string
+  readonly max?: string
+  /** help is the line under the control, and it is dropped when it is empty --
+   * an empty line is space an operator reads as a field with nothing under it. */
+  readonly help?: string
+}
+
+/** FieldHandle is what the engine hands back: the control, so the caller wires
+ * its own events and the buttons it gates, the value the operator's control
+ * holds now, and the one way a sentence reaches the line under the field. */
+export interface FieldHandle {
+  readonly control: ConfirmElement
+  /** read is the control's value in the spelling an answer carries: a checkbox
+   * is `true` or `false`, and everything else is the control's own value. */
+  read(): string
+  /** setError draws the validation sentence under the field, and `null` clears
+   * it. The element stays in the document either way, because it is the one
+   * `aria-describedby` names. */
+  setError(sentence: string | null): void
+}
+
+/** FIELD_WIDTH_CLASS is the class each kind's control carries: the stylesheet
+ * gives each type its own width (text up to 48ch, number 10ch, select up to
+ * 32ch), and a secret is a text field and takes a text field's. A checkbox has
+ * none -- its size is the control's own, and a rule over it would be a rule
+ * about a box that is already the right size. */
+const FIELD_WIDTH_CLASS: Readonly<Record<FieldKind, string>> = Object.freeze({
+  text: 'console-confirm-field-text',
+  secret: 'console-confirm-field-text',
+  number: 'console-confirm-field-number',
+  select: 'console-confirm-field-select',
+  checkbox: '',
+})
+
+/** fieldControl builds the one control a field's kind calls for. */
+function fieldControl(document: ConfirmDocument, spec: FieldSpec): ConfirmElement {
+  if (spec.kind === 'checkbox') {
+    const box = document.createElement('input')
+    box.setAttribute('type', 'checkbox')
+    box.checked = spec.value === 'true'
+    return box
+  }
+  if (spec.kind === 'select') {
+    const select = document.createElement('select')
+    const options = spec.options ?? []
+    for (const option of options) {
+      const item = document.createElement('option')
+      // The value stays the document's own spelling, because it is what the
+      // answer carries; only what the operator reads is drawn.
+      item.setAttribute('value', option.value)
+      item.textContent = option.text
+      select.appendChild(item)
+    }
+    // The value a run reads now is the selected one where the enum still
+    // carries it; a row whose value left the enum opens on its first member, so
+    // the control always holds a value the CLI accepts.
+    const values = options.map((option) => option.value)
+    select.value = values.includes(spec.value) ? spec.value : (values[0] ?? '')
+    return select
+  }
+  const input = document.createElement('input')
+  // A secret is a password field, so the value on screen is dots rather than
+  // characters -- and the value itself is never written below, so a key this
+  // window was opened on is not a value an operator can read back out of it.
+  input.setAttribute('type', spec.kind === 'number' ? 'number' : spec.kind === 'secret' ? 'password' : 'text')
+  // The bounds are the metadata's, in the value's own spelling, and they are
+  // attributes rather than a second check: the browser's own stepping is a
+  // convenience and the caller's validation is what gates the button.
+  if (spec.kind === 'number') {
+    const min = spec.min ?? ''
+    const max = spec.max ?? ''
+    if (min !== '') input.setAttribute('min', min)
+    if (max !== '') input.setAttribute('max', max)
+  }
+  if (spec.kind !== 'secret') input.value = spec.value
+  return input
+}
+
+/** drawField appends one field to a field list and returns its handle: the
+ * `dt` label, and the `dd` holding the control, the help line and the error
+ * line, in that order. The error line is always drawn -- empty until a sentence
+ * reaches it -- because it is the element the control's `aria-describedby`
+ * names, and the id has to exist while the field is valid too. */
+export function drawField(document: ConfirmDocument, list: ConfirmElement | null, spec: FieldSpec): FieldHandle {
+  const term = document.createElement('dt')
+  term.textContent = spec.label
+  const cell = document.createElement('dd')
+  cell.textContent = null
+  if (list !== null) {
+    list.appendChild(term)
+    list.appendChild(cell)
+  }
+
+  const control = fieldControl(document, spec)
+  const width = FIELD_WIDTH_CLASS[spec.kind]
+  if (width !== '') control.setAttribute('class', width)
+  cell.appendChild(control)
+
+  // The two lines a screen reader is owed, in the order they are drawn: what the
+  // field is for, then what is wrong with the value in it.
+  const described: string[] = []
+  const help = spec.help ?? ''
+  if (help !== '') {
+    const line = document.createElement('p')
+    line.setAttribute('class', 'console-confirm-field-help')
+    line.setAttribute('id', `${spec.id}-help`)
+    line.textContent = help
+    cell.appendChild(line)
+    described.push(`${spec.id}-help`)
+  }
+  const error = document.createElement('p')
+  error.setAttribute('class', 'console-confirm-field-error')
+  error.setAttribute('id', `${spec.id}-error`)
+  error.textContent = ''
+  cell.appendChild(error)
+  described.push(`${spec.id}-error`)
+  control.setAttribute('aria-describedby', described.join(' '))
+
+  return {
+    control,
+    read: () => (spec.kind === 'checkbox' ? (control.checked ? 'true' : 'false') : control.value),
+    setError: (sentence: string | null) => {
+      error.textContent = sentence ?? ''
+    },
+  }
 }
 
 /**
@@ -815,55 +990,33 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
     drawWrite(subject)
   }
 
-  /** controlFor builds the one control R5's metadata calls for: a select for a
+  /** entrySpec is R5's metadata read as one field of the engine: a select for a
    * small enum, a checkbox for a bool, a number input with the metadata's own
    * bounds, and a text field for everything else -- including a duration, whose
    * bound is a duration and whose value is therefore typed rather than stepped,
    * and including a key with no metadata at all (the fallback: the raw key and a
-   * text control). */
-  const controlFor = (entry: SettingsEntryFields): ConfirmElement => {
-    if (entry.control === 'toggle') {
-      const box = document.createElement('input')
-      box.setAttribute('type', 'checkbox')
-      box.checked = entry.current === 'true'
-      return box
-    }
-    if (entry.control === 'select') {
-      const select = document.createElement('select')
-      for (const option of entry.options) {
-        const item = document.createElement('option')
-        // The value stays the document's own spelling, because it is what the
-        // answer carries; only what the operator reads is drawn through the
-        // class.
-        item.setAttribute('value', option)
-        item.textContent = drawn(option, 'label', 'settings[].enum')
-        select.appendChild(item)
-      }
-      // The value a run reads now is the selected one where the enum still
-      // carries it; a row whose value left the enum opens on its first member,
-      // so the control always holds a value the CLI accepts.
-      const first = entry.options[0]
-      select.value = entry.options.includes(entry.current) ? entry.current : first ?? ''
-      return select
-    }
-    const input = document.createElement('input')
-    input.setAttribute('type', entry.control === 'number' ? 'number' : 'text')
-    // The bounds are the metadata's, in the value's own spelling, and they are
-    // attributes rather than a second check: the browser's own stepping is a
-    // convenience and `settingsEntryError` is what gates the button.
-    if (entry.control === 'number') {
-      if (entry.min !== '') input.setAttribute('min', entry.min)
-      if (entry.max !== '') input.setAttribute('max', entry.max)
-    }
-    input.value = entry.current
-    return input
-  }
+   * text control). The description is the field's **help line** and not a row of
+   * its own (D3537): the sentence is about the value being typed, so it belongs
+   * under the control rather than above it. */
+  const entrySpec = (entry: SettingsEntryFields): FieldSpec => ({
+    id: ENTRY_FIELD_ID,
+    label: FIELDS.newValue,
+    kind: entry.control === 'toggle' ? 'checkbox' : (entry.control ?? 'text'),
+    value: entry.current,
+    options: entry.options.map((option) => ({
+      value: option,
+      text: drawn(option, 'label', 'settings[].enum'),
+    })),
+    min: entry.min,
+    max: entry.max,
+    help: entry.description === '' ? '' : drawn(entry.description, 'sentence', 'settings[].description'),
+  })
 
-  /** drawEntryPhase is the form: the label, the key, the description, the value
-   * a run reads now, R6's built-in default with the caveat a reset owes, and the
-   * control. OK and Reset are the two buttons that **submit** -- they reach the
-   * dry run, which writes nothing -- and the window's answer to a submit is the
-   * diff, drawn by `drawSettingsPhase` in this same window. */
+  /** drawEntryPhase is the form: the label, the key, the value a run reads now,
+   * R6's built-in default with the caveat a reset owes, and the one field the
+   * engine draws. OK and Reset are the two buttons that **submit** -- they reach
+   * the dry run, which writes nothing -- and the window's answer to a submit is
+   * the diff, drawn by `drawSettingsPhase` in this same window. */
   const drawEntryPhase = (entry: SettingsEntryFields): void => {
     if (title !== null) title.textContent = TITLE_ENTRY
     // The project first, because it is the identity of the write and the diff
@@ -873,9 +1026,6 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
     // The raw key is drawn subtly and in its own face: it is a key, not a label,
     // and the window draws both (D2908).
     code(FIELDS.key, drawn(entry.key, 'branch', 'settings[].key'))
-    if (entry.description !== '') {
-      safeRow(FIELDS.description, entry.description, 'sentence', 'settings[].description')
-    }
     safeRow(FIELDS.current, entry.current, 'label', 'settings[].value')
     // R6: the built-in default is named as such, and it is the value the loaders
     // leave in place or the CLI's own sentence saying what unset means.
@@ -888,6 +1038,12 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
       // family-owned key, one no layer holds -- is drawn read-only, with the
       // command the read names for it, and the operator copies it out of the
       // window. There is no OK and no reset: this window has nothing to submit.
+      // And there is no field either, so the description is a row here: it is
+      // the field's help line wherever a field is drawn, and a read-only key
+      // with no sentence about it would be a window that dropped it.
+      if (entry.description !== '') {
+        safeRow(FIELDS.description, entry.description, 'sentence', 'settings[].description')
+      }
       if (status !== null) status.textContent = SETTINGS_ENTRY_READONLY
       if (entry.command !== '') code(FIELDS.command, drawn(entry.command, 'label', 'settings[].owner'))
       return
@@ -898,27 +1054,16 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
     // decide the key (F8: a reset writes no value at all).
     safeRow(FIELDS.afterReset, entry.caveat, 'sentence', 'settings[].caveat')
 
-    const control = controlFor(entry)
-    const problem = document.createElement('strong')
-    problem.textContent = ''
-    term(FIELDS.newValue)
-    const slot = detail('')
-    if (slot !== null) {
-      slot.textContent = null
-      slot.appendChild(control)
-      slot.appendChild(problem)
-    }
-
-    /** read is what the operator's control holds now, in the spelling the
-     * answer carries: a toggle is `true` or `false`, and everything else is the
-     * control's own value. */
-    const read = (): string => (entry.control === 'toggle' ? (control.checked ? 'true' : 'false') : control.value)
+    // The one field, drawn by the engine (D3537): the control in the label
+    // column's pair, the description as the help line under it, and the empty
+    // error line the control's `aria-describedby` names.
+    const field = drawField(document, fields, entrySpec(entry))
 
     /** check re-runs R5's validation: the sentence, where there is one, is drawn
-     * inline beside the control, and OK is disabled while there is one. */
+     * under the field it is about, and OK is disabled while there is one. */
     const check = (): void => {
-      const sentence = settingsEntryError(entry, read())
-      problem.textContent = sentence === null ? '' : drawn(sentence, 'sentence', 'settings[].validation')
+      const sentence = settingsEntryError(entry, field.read())
+      field.setError(sentence === null ? null : drawn(sentence, 'sentence', 'settings[].validation'))
       ok.disabled = sentence !== null
     }
 
@@ -972,16 +1117,16 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
 
     ok.addEventListener('click', async () => {
       if (ok.disabled) return
-      await submit(read())
+      await submit(field.read())
     })
     reset.addEventListener('click', async () => {
       if (reset.disabled) return
       await submit(null)
     })
-    control.addEventListener('input', () => {
+    field.control.addEventListener('input', () => {
       check()
     })
-    control.addEventListener('change', () => {
+    field.control.addEventListener('change', () => {
       check()
     })
 

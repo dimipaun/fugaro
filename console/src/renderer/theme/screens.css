@@ -1554,6 +1554,29 @@ main p {
   font-size: var(--font-size-sm);
 }
 
+/* **The field list is a two-column grid** (design section 2.13, D3537): the
+ * label in a fixed column, right-aligned against the control, and the value or
+ * the control in the column beside it. `grid-column` is written out on both
+ * halves rather than left to auto-placement, because a row can hold **more than
+ * one `dd`** -- the command line is one `dd` per argv word under one `dt` -- and
+ * an auto-placed `dt` after them would land in the value column. A field row's
+ * second column is a column of its own: the control, the help line under it and
+ * the sentence under that stack in it, which is what a two-column grid with
+ * `align-items: baseline` gives a row of one label and three lines. */
+.console-confirm-fields {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--space-md);
+  row-gap: var(--space-2xs);
+  margin: 0 0 var(--space-md);
+}
+
+.console-confirm-fields dt {
+  grid-column: 1;
+  text-align: right;
+}
+
 /* A field value is a repository title, a ref or a path, and the bounds are
  * uneven: a title is at most `MAX_LAUNCH_TITLE_RUNES` characters and a plan task
  * at most `launchrules.ts`'s own byte cap, but a ref is bounded only by git's ref
@@ -1563,9 +1586,51 @@ main p {
  * so it auto-places into the `auto` column, whose base size is the item's
  * min-content contribution: a value like that widens the column and scrolls the
  * whole page sideways. `anywhere` lets a long value wrap inside the `dd` rather
- * than move the window. The `dl` carries the hook. */
+ * than move the window. `minmax(0, 1fr)` on the value column is the other half
+ * of the same bound: a `1fr` track's base size is its content's, so without the
+ * `0` the longest unbroken value would set the column's width. */
 .console-confirm-fields dd {
+  grid-column: 2;
   overflow-wrap: anywhere;
+}
+
+/* **A control's width is its type's** (D3537): a number is ten characters,
+ * because a run count or a cap is `1` or `100` and neither is a wide box; a
+ * select takes the room up to the longest enum member and no more; and a text
+ * field -- a duration, a path, a raw key -- takes the room the column gives it
+ * up to 48 characters, because the column is the bound and a value longer than
+ * that is read in pieces rather than in a box wider than the window's own
+ * field column. A checkbox carries none of the three: its size is its own. */
+.console-confirm-field-text {
+  width: 100%;
+  max-width: 48ch;
+}
+
+.console-confirm-field-number {
+  width: 10ch;
+}
+
+.console-confirm-field-select {
+  width: 100%;
+  max-width: 32ch;
+}
+
+/* The two lines under a field (D3537): the help sentence in the quieter ink the
+ * labels use, and the validation sentence in the refusal's -- the field it is
+ * about is the one above it, and the control's `aria-describedby` names both, so
+ * a reader who cannot see the two boxes is told the same thing. Neither is ever
+ * the only carrier of its state: the error line is a sentence, and the button it
+ * gates is `disabled`. */
+.console-confirm-field-help {
+  margin: var(--space-2xs) 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.console-confirm-field-error {
+  margin: var(--space-2xs) 0 0;
+  color: var(--error);
+  font-size: var(--font-size-sm);
 }
 
 /* The two answers are buttons and a button's boundary is `--border-strong` (the
