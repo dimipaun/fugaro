@@ -30,7 +30,7 @@ Merged since the last read (32 commits on `main` after #4250): image-map-by-prov
 | --- | --- | --- |
 | account-aliases | not counted | owner Check 550 |
 | accounts-add | not counted | owner checks LC1 to LC4 |
-| always-a-budget | 19/19 | owner-run Checks 790 and 791 (their script fixes merged, #4218) |
+| always-a-budget | 19/19 | owner-run Check 790 (Check 791 passed 2026-11-29; its script fixes merged, #4218) |
 | api-key-review | not counted | owner Check 330 (AK8) |
 | bitbucket-credentials | not counted | owner Check 149; Check 148's read half, once the coordinator job is deployed (`fugaro update --firebase-project <id> --coordinator`); T3.3's trust paths |
 | bitbucket-token-types | not counted | owner Checks 590 and 591 |
@@ -52,7 +52,6 @@ Merged since the last read (32 commits on `main` after #4250): image-map-by-prov
 | forge-authorship-images | 23/23 | `checkout: shared` stays refused; owner-run A5 (Check 230, text only, not run); owner Checks 232, 234 and 235 text only, not run; B2 closed by the owner 2026-11-21 as superseded by the orchestrator's E8, not counted in the 23; the plan's State lines date from 2026-11-10; the image-setup overlap is C6 and C8's C8c — [reconciliation-image-setup.md](forge-authorship-images/reconciliation-image-setup.md) |
 | go-to-market | 11/12 | owner G2.5 (the inputs, the preview deploy and Checks 160 and 161) and owner Check 162 |
 | image-env | not counted | owner Check 291 |
-| image-map-by-provider | 19/19 | owner-run Check 940 after the build; all tasks approved 2026-11-25 (docs/image-map-by-provider) |
 | image-setup-skill | not counted | owner Checks 500 and 501 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | licence-key-v2 | 22/24 | owner-run K0.1 (counsel and the privacy text: the packet is drafted for the owner to send), K0.2 (the production signing keys, the same step as subscriptions S3.8 and portal P0.4; the services half of P0.4 is not applied) and K5.2 (the Paddle account); owner Checks 560–564 |
@@ -149,6 +148,7 @@ Merged since the last read (32 commits on `main` after #4250): image-map-by-prov
 | generic-tool | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | headroom-compression | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | how-to | not a spec |
+| image-map-by-provider | none (Check 940 passed 2026-11-29; all tasks approved 2026-11-25) |
 | image-refresh | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | in-job-review | historical; delivered through cloud-senior-review, review-levels and api-key-review |
 | issues-resolved-on-update | none |
