@@ -691,7 +691,7 @@ func launchTicketRefusal(slug, run string, status int, body []byte) error {
 		// refusal below: a person sent to launch another run id would launch
 		// again and be refused again, because no run id is what is wrong.
 		if field, unknown := unknownTicketField(e.Message); unknown {
-			return fmt.Errorf("%w: %s — the service's release does not know the %s field of this ask: this CLI is newer than the service its installation runs, and '%s update' converges the two halves of one release", errLaunchTicketRefused, code, field, selfCommand())
+			return fmt.Errorf("%w: %s — the service knows no %s field of this ask, so this CLI is newer than the service its installation runs: '%s update' converges them", errLaunchTicketRefused, code, field, selfCommand())
 		}
 		// The one refusal a person acts on by launching something else: the run
 		// already holds an identity record this ask cannot take — another
