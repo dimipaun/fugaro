@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -57,6 +58,32 @@ const (
 
 // enrolledExtraPaths is what repofiles.Read is asked for beside L8's files.
 var enrolledExtraPaths = []string{enrolledSettingsPath, enrolledBacklogPath}
+
+// enrolledExtraPathsFor is the whole list repofiles.Read is asked for: the
+// reader's own two paths, then whatever the caller named that neither they nor
+// the reader itself already answer, each once and in the order asked
+// (contract-repos.md §Extra files).
+//
+// A caller's path is read in the same pass, so a step that needs a file beside
+// fugaro.yaml — IM7's Dockerfiles — asks for it here and pays one exchange per
+// repository rather than a read of the whole project. What the reader answers
+// itself is not asked for again: fugaro.yaml and the recipes folder come back
+// on every view whether they were named or not, and a path the reader's own two
+// already carry is read once.
+func enrolledExtraPathsFor(asked []string) []string {
+	out := slices.Clone(enrolledExtraPaths)
+	seen := map[string]bool{repofiles.YAML: true, recipe.RepoDir + "/": true}
+	for _, p := range out {
+		seen[p] = true
+	}
+	for _, p := range asked {
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
 
 // The guard and the reasons, in one place each.
 const (
@@ -182,7 +209,7 @@ func readEnrolledRepos(ctx context.Context, in enrolledIn) ([]repoView, []string
 		}
 		return out, nil
 	}
-	input := repofiles.Input{Admits: enrolledAdmits(ctx, in), ExtraPaths: enrolledExtraPaths}
+	input := repofiles.Input{Admits: enrolledAdmits(ctx, in), ExtraPaths: enrolledExtraPathsFor(in.ExtraPaths)}
 	for name, r := range in.LC.Repos {
 		// The reader lists owner/name, and the opener is handed that spelling:
 		// the local config's own key may carry another one ("Acme/Tools.git"),

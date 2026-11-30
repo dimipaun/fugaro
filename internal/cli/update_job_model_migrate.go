@@ -1,0 +1,546 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/image"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+)
+
+// update_job_model_migrate.go is plan task IM7 of docs/job-model (D3606 as
+// amended, D3608, D3609, D3610, D3614): `fugaro update` maps every workflow
+// that carries an image definition of its own onto a catalog entry, records
+// which entry each workflow runs in the project layer, starts the build of
+// every entry the catalog gained, and offers the workflow's own cleanup as a
+// line — never a prompt, and never something a run waits for.
+//
+// It runs before the converge loop, beside writeDefaultCatalogEntry: the
+// catalog and the mapping are part of this machine's config, which the policy
+// stage publishes later in the same run, so the node carries the mapping by the
+// time the update ends.
+//
+// Nothing here changes a run. The image a launch targets is resolved from
+// repo_images by the release that launches per-repository jobs, and the map
+// written here is read by the profile-job launcher alone (F29) — which is what
+// lets the migration land while runs are in flight (the HARD RULE). The build
+// it starts is the build the entry needs; a build that cannot start is one line
+// naming the entry, and the next `fugaro update` tries again.
+
+// jobModelEntry is one catalog entry the migration folded a workflow onto:
+// what it is built from, the repository whose file it tracks, and whether this
+// run added it.
+type jobModelEntry struct {
+	Name      string
+	Source    config.Source
+	Repo      string // the repository the entry is built from (D3614)
+	Canonical string
+	New       bool
+}
+
+// jobModelMapping is one workflow's entry, which is what the project layer
+// records: the repository and workflow a launch resolves, the entry it runs,
+// and the cleanup its fugaro.yaml is owed.
+type jobModelMapping struct {
+	Repo      string
+	Provider  string
+	Canonical string
+	Workflow  string
+	Entry     string
+	// Cleanup is what the workflow's own fugaro.yaml drops or changes once the
+	// mapping is what decides its image, with the values it carries.
+	Cleanup []string
+}
+
+// jobModelSkip is one workflow the migration could not map, with the reason it
+// is a line and not a failure: a workflow that keeps the image it runs today is
+// the state the migration leaves a project in when it cannot read what the
+// workflow's entry would be (the HARD RULE on update).
+type jobModelSkip struct {
+	Repo     string
+	Workflow string
+	Reason   string
+}
+
+// migrateJobModelImages is the step. The guard is writeDefaultCatalogEntry's,
+// one member over: the door, because this is the upgrade's step and a
+// plan-only, --print-vars or forget run writes nothing. The session needs no
+// guard of its own: a coding agent's session reads no repository (D3352), so
+// the plan below is empty there and nothing is written. The installation's
+// outputs are not read either: the step writes this machine's config and starts
+// a catalog build, and it runs before the installation stage that fills them in.
+func (e *initEngine) migrateJobModelImages(ctx context.Context) {
+	r, o := e.r, e.r.o
+	if e.lc == nil || o.doorName() != updateDoor.name || o.planOnly || o.forget || o.printVars {
+		return
+	}
+	views := e.jobModelViews(ctx)
+	if len(views) == 0 {
+		return
+	}
+	// The published node, for the reason writeDefaultCatalogEntry reads it: a
+	// catalog the project publishes and this config does not hold is not one to
+	// write into — an entry added here would replace it rather than join it.
+	p, _, err := r.policyMemo().read(ctx, e.lc)
+	if err != nil && !olderPolicyNode(err) {
+		r.warn("no workflow was mapped: the project's policy could not be read; a later " + selfCommand() + " update retries")
+		return
+	}
+	var published *config.Catalog
+	if p != nil {
+		published = p.ImageCatalog
+	}
+	if e.lc.ImageCatalog == nil && published != nil && len(published.Entries) > 0 {
+		r.warn("no workflow was mapped: the project publishes an image catalog this config does not hold; nothing to do")
+		return
+	}
+	entries, mappings, skips := jobModelPlans(views, e.lc.ImageCatalogEffective(published))
+	for _, s := range skips {
+		r.warn(fmt.Sprintf("%s: workflows.%s keeps the image it runs today (%s)", pluginwire.Printable(s.Repo), pluginwire.Printable(s.Workflow), s.Reason))
+	}
+	if len(mappings) == 0 {
+		return
+	}
+	// The config carries what this run decided: the entries the catalog gained,
+	// and the workflow-to-entry mapping the profile-job launcher reads. Both are
+	// written before the policy stage publishes the node, and the local config
+	// is written by the run's own writeConfig like every other key.
+	if e.lc.ImageCatalog == nil {
+		e.lc.ImageCatalog = &config.Catalog{}
+	}
+	if e.lc.WorkflowImages == nil {
+		e.lc.WorkflowImages = map[string]string{}
+	}
+	added := 0
+	for _, en := range entries {
+		if !en.New {
+			continue
+		}
+		e.lc.ImageCatalog.Entries = append(e.lc.ImageCatalog.Entries, config.Entry{Name: en.Name, Source: en.Source})
+		added++
+	}
+	for _, m := range mappings {
+		key, err := projectpolicy.WorkflowImageKey(m.Provider, m.Repo, m.Workflow)
+		if err != nil {
+			r.warn(fmt.Sprintf("%s: workflows.%s was not mapped (%s)", pluginwire.Printable(m.Repo), pluginwire.Printable(m.Workflow), oneLineCLI(err.Error())))
+			continue
+		}
+		e.lc.WorkflowImages[key] = m.Entry
+	}
+	e.jobModelLines(mappings, len(entries), added)
+	e.startJobModelBuilds(ctx, entries)
+}
+
+// jobModelLines prints the mapping and the cleanup each repository's
+// fugaro.yaml is owed, one line per repository.
+//
+// The cleanup is a line and not a write (D3606 as amended): applying a diff to
+// another repository is an operator step, and the run works without it, because
+// the mapping is what the next release's launches read. `image_name`, the
+// definition it replaces, `baked` for a shared workflow, and the two keys the
+// profile retires (resources:, rebuild:) are named with the values they carry,
+// so a person reading the line knows what leaves the file and what the workflow
+// runs instead (D3609).
+func (e *initEngine) jobModelLines(mappings []jobModelMapping, entries, added int) {
+	w := e.r.w
+	var order []string
+	byRepo := map[string][]string{}
+	for _, m := range mappings {
+		if _, ok := byRepo[m.Repo]; !ok {
+			order = append(order, m.Repo)
+		}
+		line := "workflows." + pluginwire.Printable(m.Workflow) + ": add image_name: " + m.Entry
+		if len(m.Cleanup) > 0 {
+			line += "; " + strings.Join(m.Cleanup, "; ")
+		}
+		byRepo[m.Repo] = append(byRepo[m.Repo], line)
+	}
+	for _, repo := range order {
+		fmt.Fprintf(w, "%s: %s\n", pluginwire.Printable(repo), strings.Join(byRepo[repo], " | "))
+	}
+	fmt.Fprintf(w, "mapped %d workflows onto %d catalog entries (%d new); nothing has to be applied for runs to work, and the lines above are optional cleanup\n",
+		len(mappings), entries, added)
+}
+
+// startJobModelBuilds starts the build of every entry this run added, so the
+// job the next release deploys finds its image built (J4). It is best-effort
+// like every step of this family: an entry whose build cannot start here — a
+// catalog build that refuses a submission from this checkout, a session under
+// the managed gate — is one line naming the entry and the command that builds
+// it, and the update goes on.
+//
+// Four at a time, the number the images stage rebuilds at (catalogRebuildAtOnce,
+// D3444): a first migration on a project with several repositories starts one
+// build per entry, and a build is waited for, so a serial sweep would put the
+// whole project's images one after another inside the run.
+func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModelEntry) {
+	r, o := e.r, e.r.o
+	var fresh []jobModelEntry
+	for _, en := range entries {
+		if en.New {
+			fresh = append(fresh, en)
+		}
+	}
+	if len(fresh) == 0 {
+		return
+	}
+	// Every nested command and its own flag set is built before the first
+	// goroutine starts: pflag's AddFlag writes the *Flag it is handed, and the
+	// flags handed to it here are the run's own (rebuildCatalog's own reason).
+	// A build's output is not printed — the entry's record and the Cloud Build
+	// console carry it, and a failure is one warning line, not a log.
+	subs := make([]*cobra.Command, len(fresh))
+	outs := make([]bytes.Buffer, len(fresh))
+	for i := range fresh {
+		sub := &cobra.Command{Use: r.cmd.Use}
+		sub.Flags().AddFlagSet(r.cmd.Flags())
+		sub.SetIn(r.cmd.InOrStdin())
+		sub.SetOut(&outs[i])
+		sub.SetErr(&outs[i])
+		sub.SetContext(ctx)
+		subs[i] = sub
+	}
+	errs := make([]error, len(fresh))
+	slots := make(chan struct{}, catalogRebuildAtOnce)
+	var wg sync.WaitGroup
+	for i, en := range fresh {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			errs[i] = catalogRebuild(subs[i], en.Name, imageBuildOptions{cloud: o.cloud, lc: e.lc})
+		}()
+	}
+	wg.Wait()
+	for i, en := range fresh {
+		if errs[i] != nil {
+			r.warn(fmt.Sprintf("the entry %s was added and nothing built it yet (%s): run %s image build %s from a checkout of %s",
+				en.Name, oneLineCLI(errs[i].Error()), selfCommand(), en.Name, pluginwire.Printable(en.Repo)))
+		}
+	}
+}
+
+// jobModelViews reads the project's enrolled repositories, and reads again with
+// the Dockerfiles their workflows name: naming an entry by content (D3608,
+// D3614) needs the file's bytes, and a workflow's dockerfile: is known only
+// once its fugaro.yaml is parsed.
+//
+// It reads without the run's memo, and that is the point: the run's own read is
+// made later, by the stages, with the extra paths they ask for, and a step that
+// filled the memo first would answer them with a list missing theirs.
+func (e *initEngine) jobModelViews(ctx context.Context) []repoView {
+	views, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc})
+	paths := jobModelDockerfilePaths(views)
+	if len(paths) == 0 {
+		return views
+	}
+	withFiles, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, ExtraPaths: paths})
+	if len(withFiles) != len(views) {
+		return views
+	}
+	return withFiles
+}
+
+// jobModelDockerfilePaths is every Dockerfile path the migration has to read,
+// sorted and deduplicated: one read of one repository answers every workflow's
+// file.
+func jobModelDockerfilePaths(views []repoView) []string {
+	var out []string
+	for _, v := range views {
+		if !v.Read() || v.Cfg == nil {
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(v.Cfg.Workflows)) {
+			if w := v.Cfg.Workflows[name]; jobModelWorkflow(w) && w.Dockerfile != "" {
+				out = append(out, w.Dockerfile)
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// jobModelWorkflow reports whether the migration maps this workflow: it carries
+// an image definition of its own — a dockerfile:, an image: block, or a shared
+// checkout, which is a dependency layer of its own (D3606) — rather than
+// running the project's default entry.
+func jobModelWorkflow(w config.Workflow) bool {
+	return w.Dockerfile != "" || !w.Image.IsZero() || w.Checkout == config.CheckoutShared
+}
+
+// jobModelPlans is the whole decision, taken over the project's repositories
+// and the catalog they have: one entry per distinct source, one mapping per
+// workflow, and one skip per workflow it could not map.
+//
+// A workflow with a dockerfile: becomes a dockerfile entry on that repository,
+// at its default branch, with the repository as the build's context: it keeps
+// tracking the file and the context rather than a copy of them (D3610), so a
+// commit to the repository reaches the image the way it does today. A workflow
+// with no dockerfile: becomes an inline entry holding the Dockerfile Fugaro
+// renders for its image: block — what this read can know of the same template
+// the derived image is built from (IM3 takes the derived image out of the
+// deploy path).
+//
+// Identical sources fold into one entry, built from the first repository in
+// canonical order: the others mapped to it trust that repository's writers
+// (D3614). An entry is named after the Dockerfile's path, or after the workflow
+// when there is no Dockerfile, and never after the repository (D3608); the
+// source's digest is appended, so two different files at one path are two
+// entries and a rerun of the same read reuses the entry the run before wrote.
+func jobModelPlans(views []repoView, cat *config.Catalog) (entries []jobModelEntry, mappings []jobModelMapping, skips []jobModelSkip) {
+	byFold := map[string]int{}    // fold key -> index in entries
+	byName := map[string]string{} // entry name -> fold key it was taken for
+	for _, v := range jobModelOrder(views) {
+		canonical, cerr := projectpolicy.Canonical(v.Provider, v.Repo)
+		for _, name := range slices.Sorted(maps.Keys(v.Cfg.Workflows)) {
+			w := v.Cfg.Workflows[name]
+			if !jobModelWorkflow(w) {
+				continue
+			}
+			if cerr != nil {
+				skips = append(skips, jobModelSkip{Repo: v.Repo, Workflow: name, Reason: oneLineCLI(cerr.Error())})
+				continue
+			}
+			src, content, slug, err := jobModelSource(v, name, w)
+			if err != nil {
+				skips = append(skips, jobModelSkip{Repo: v.Repo, Workflow: name, Reason: oneLineCLI(err.Error())})
+				continue
+			}
+			fold := jobModelFoldKey(src, content)
+			at, ok := byFold[fold]
+			if !ok {
+				entry, added := jobModelName(cat, byName, slug, fold, src)
+				if entry == "" {
+					skips = append(skips, jobModelSkip{
+						Repo: v.Repo, Workflow: name,
+						Reason: "the catalog already holds an entry under every name this workflow's image could take",
+					})
+					continue
+				}
+				byName[entry] = fold
+				byFold[fold] = len(entries)
+				entries = append(entries, jobModelEntry{Name: entry, Source: src, Repo: v.Repo, Canonical: canonical, New: added})
+				at = len(entries) - 1
+			}
+			mappings = append(mappings, jobModelMapping{
+				Repo: v.Repo, Provider: v.Provider, Canonical: canonical,
+				Workflow: name, Entry: entries[at].Name, Cleanup: jobModelCleanup(w),
+			})
+		}
+	}
+	return entries, mappings, skips
+}
+
+// jobModelCleanup is what one workflow's own fugaro.yaml drops once the mapping
+// decides its image (D3609): image_name: is added, a shared checkout becomes a
+// baked one — its dependency layer is the entry now — and resources: and
+// rebuild: are dropped with the values they carry, because the workflow runs on
+// the project's default profile and the entry's own build is when its image is
+// rebuilt.
+func jobModelCleanup(w config.Workflow) []string {
+	var out []string
+	// The definition image_name: replaces goes first, and it is not optional:
+	// a workflow that states its own image: or dockerfile: beside a catalog
+	// reference is refused whole (D1155, validateCatalogRef), so a line that
+	// added image_name: and left the definition would be a diff that cannot be
+	// applied.
+	switch {
+	case w.Dockerfile != "":
+		out = append(out, "drop dockerfile: "+pluginwire.Printable(w.Dockerfile))
+	case !w.Image.IsZero():
+		out = append(out, "drop image:")
+	}
+	if w.Checkout == config.CheckoutShared {
+		out = append(out, "change checkout: shared to baked")
+	}
+	if w.Resources.CPU != 0 || w.Resources.Memory != "" {
+		out = append(out, fmt.Sprintf("drop resources (cpu: %d, memory: %s)", w.Resources.CPU, pluginwire.Printable(w.Resources.Memory)))
+	}
+	if values := jobModelRebuildValues(w.Rebuild); len(values) > 0 {
+		out = append(out, "drop rebuild ("+strings.Join(values, ", ")+")")
+	}
+	return out
+}
+
+// jobModelRebuildValues names the rebuild keys a workflow states, with their
+// values, in the order the key is written in fugaro.yaml.
+func jobModelRebuildValues(r config.Rebuild) []string {
+	var out []string
+	if r.Check != "" {
+		out = append(out, "check: "+pluginwire.Printable(r.Check))
+	}
+	if r.MaxAge.Set {
+		out = append(out, "max_age: "+r.MaxAge.Duration.String())
+	}
+	if r.Lockfiles != nil {
+		out = append(out, fmt.Sprintf("lockfiles: %t", *r.Lockfiles))
+	}
+	if r.Base != nil {
+		out = append(out, fmt.Sprintf("base: %t", *r.Base))
+	}
+	if len(r.Paths) > 0 {
+		out = append(out, "paths: "+pluginwire.Printable(strings.Join(r.Paths, ", ")))
+	}
+	return out
+}
+
+// jobModelOrder is the project's repositories in canonical order, which is the
+// order that decides which repository a folded entry is built from (D3614), and
+// which drops every repository this run could not read or parse: a stage plans
+// from neither (R13).
+func jobModelOrder(views []repoView) []repoView {
+	out := make([]repoView, 0, len(views))
+	for _, v := range views {
+		if v.Read() && v.Cfg != nil {
+			out = append(out, v)
+		}
+	}
+	slices.SortFunc(out, func(a, b repoView) int {
+		ca, ea := projectpolicy.Canonical(a.Provider, a.Repo)
+		cb, eb := projectpolicy.Canonical(b.Provider, b.Repo)
+		switch {
+		case ea == nil && eb == nil:
+			return strings.Compare(ca, cb)
+		case ea != nil && eb != nil:
+			return strings.Compare(a.Provider+"\x00"+a.Repo, b.Provider+"\x00"+b.Repo)
+		case ea != nil:
+			return 1
+		default:
+			return -1
+		}
+	})
+	return out
+}
+
+// jobModelSource is the source of one workflow's entry, and the readable half
+// of its name.
+func jobModelSource(v repoView, name string, w config.Workflow) (src config.Source, content []byte, slug string, err error) {
+	if w.Dockerfile != "" {
+		data, ok := v.Files[w.Dockerfile]
+		if !ok {
+			return config.Source{}, nil, "", fmt.Errorf("its Dockerfile %s was not read", pluginwire.Printable(w.Dockerfile))
+		}
+		return config.Source{
+			Kind:    config.SourceDockerfile,
+			Repo:    v.Repo,
+			Path:    w.Dockerfile,
+			Branch:  v.Branch,
+			Context: "./",
+		}, data, jobModelSlug(w.Dockerfile, name), nil
+	}
+	in := image.RenderInput{Workflow: name, Base: config.BaseKind, Image: w.Image, Version: Version}
+	// The two inputs this read can know without a working tree: the workflow's
+	// own tools decide whether mise is installed, and its secrets are mounted
+	// into the warm-up and setup steps. What needs the checkout — the package
+	// manager's warm-up, the lockfiles and the key-file layer — is not here, and
+	// the derived image leaves the deploy path in IM3.
+	in.Mise = len(w.Image.Tools) > 0
+	for _, s := range w.Secrets {
+		in.Secrets = append(in.Secrets, s.Env)
+	}
+	data, err := image.Render(in)
+	if err != nil {
+		return config.Source{}, nil, "", err
+	}
+	return config.Source{Kind: config.SourceInline, Inline: string(data)}, data, name, nil
+}
+
+// jobModelFoldKey is what identical sources fold under: the bytes the entry is
+// built from, and the context they are read in. Two repositories whose
+// Dockerfile is byte for byte the same fold into one entry; two that differ do
+// not, and neither do a dockerfile entry and an inline one.
+//
+// The path is not part of it for a dockerfile source: two repositories whose
+// same-content file sits at different paths are one image, and the entry keeps
+// the path of the repository it is built from (D3614).
+func jobModelFoldKey(src config.Source, content []byte) string {
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
+}
+
+// jobModelEntryMaxSlug bounds the readable half of an entry's name, so that the
+// name and the widest digest together fit config.ValidCatalogName's 40
+// characters.
+const jobModelEntryMaxSlug = 40 - 1 - 12
+
+// jobModelSlug is the readable half of a migrated entry's name: the Dockerfile
+// path with its extension dropped and every byte outside [a-z0-9] folded into
+// one hyphen, or the workflow's own name when the workflow names no Dockerfile
+// (D3608). The repository is never part of it.
+func jobModelSlug(dockerfile, workflow string) string {
+	p := strings.TrimSuffix(strings.TrimPrefix(dockerfile, "./"), "/")
+	if i := strings.LastIndexByte(p, '.'); i > strings.LastIndexByte(p, '/') {
+		p = p[:i]
+	}
+	var b strings.Builder
+	for _, r := range strings.ToLower(p) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case b.Len() > 0 && !strings.HasSuffix(b.String(), "-"):
+			b.WriteByte('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		out = workflow
+	}
+	if len(out) > jobModelEntryMaxSlug {
+		out = strings.Trim(out[:jobModelEntryMaxSlug], "-")
+	}
+	if out == "" {
+		return "entry"
+	}
+	return out
+}
+
+// jobModelName is the entry's name: the slug and as much of the source's digest
+// as it takes to name one entry. A name the catalog already holds with this same
+// source is reused, which is the fold a rerun finds; a name another source holds
+// is stepped over by widening the digest, so a migration never lands on an entry
+// a person wrote. It answers "" when every name this source could take is taken,
+// which is one skip line and not a failure.
+func jobModelName(cat *config.Catalog, byName map[string]string, slug, fold string, src config.Source) (name string, added bool) {
+	for _, n := range []int{8, 12} {
+		candidate := slug + "-" + fold[:n]
+		if held, ok := byName[candidate]; ok {
+			if held == fold {
+				return candidate, false
+			}
+			continue
+		}
+		switch e, exists := jobModelCatalogEntry(cat, candidate); {
+		case exists && e.Source == src:
+			return candidate, false
+		case !exists:
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+// jobModelCatalogEntry is the catalog's entry of that name, and whether it holds
+// one.
+func jobModelCatalogEntry(cat *config.Catalog, name string) (config.Entry, bool) {
+	if cat == nil {
+		return config.Entry{}, false
+	}
+	for _, e := range cat.Entries {
+		if e.Name == name {
+			return e, true
+		}
+	}
+	return config.Entry{}, false
+}

@@ -1354,10 +1354,12 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	var publishedImageMap map[string]string
 	var publishedBake *bool
 	var publishedRepoImages projectpolicy.RepoImages
+	var publishedWorkflowImages projectpolicy.WorkflowImages
 	if old != nil {
 		publishedImageMap = old.ImageMap
 		publishedBake = old.BakeRepos
 		publishedRepoImages = old.RepoImages
+		publishedWorkflowImages = old.WorkflowImages
 	}
 	imageMap := lc.ImageMapEffective(publishedImageMap)
 	// The map's new member is kept by the same rule one member over (R14,
@@ -1369,6 +1371,11 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// step after the credentials service is the one that removes it, so a node
 	// published here carries both and repo_images wins (R2).
 	repoImages := repoImagesForPublish(lc, publishedRepoImages)
+	// The workflow-to-image map is kept by the same rule one member over (IM7,
+	// F29): the config that states workflow_images is its carrier, so a machine
+	// whose config predates the field keeps the node's own mapping rather than
+	// publishing nothing.
+	workflowImages := workflowImagesForPublish(lc, publishedWorkflowImages)
 	bakeRepos := lc.BakeReposEffective(publishedBake)
 	// The triage switch is kept by that same rule (D1854), and the cost of the
 	// other reading is the floor's, one direction over: the stage is what judges
@@ -1515,6 +1522,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		ImageServices:           imageServices,
 		ImageMap:                imageMap,
 		RepoImages:              repoImages,
+		WorkflowImages:          workflowImages,
 		BakeRepos:               bakeRepos,
 		Triage:                  triage,
 		ReviewAgainstTask:       reviewAgainstTask,

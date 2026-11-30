@@ -102,7 +102,7 @@ func (r *run) digestStep(ctx context.Context) error {
 		// digest step takes implement's place and no model writes a report,
 		// and without it every report run's pull request would be a draft
 		// whose reason names a test run no step of the recipe was asked for.
-		r.verifyOnce(ctx, verify.KindTest, "the digest step's reports")
+		r.verifyOnce(ctx, verify.KindTest, "the digest step's reports", true)
 		if err := r.rememberDeterministicStep(ctx); err != nil {
 			return err
 		}

@@ -1397,21 +1397,44 @@ func TestUpdateConvergesAPrebuiltDefaultBesideAWorkflowsOwnImage(t *testing.T) {
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
 	p := convergeNode(t, r)
-	if p.ImageCatalog == nil || len(p.ImageCatalog.Entries) != 1 || p.ImageCatalog.Entries[0].Name != entry || !p.ImageCatalog.Entries[0].Default {
-		t.Fatalf("after one fugaro update, the published node's image_catalog = %+v, want the one local entry %s, marked default: the catalog did not reach the node", p.ImageCatalog, entry)
+	if p.ImageCatalog == nil || len(p.ImageCatalog.Entries) != 2 {
+		t.Fatalf("after one fugaro update, the published node's image_catalog = %+v, want the local entry %s and the entry the two workflows' Dockerfile becomes (IM7)", p.ImageCatalog, entry)
 	}
-	// And no build reaches Cloud Build, as in the converge rig's own count and
-	// for M7's reason: the checkout is admitted by the profile this run writes
-	// for its provider, so its workflows run on the project's shared job and
-	// the per-repository images the records show are not the run's to rebuild
-	// (D2312 as amended). No job was handed the prebuilt entry either — that
-	// much is what the run converging at all shows, since a workflow whose job
-	// the catalog would hand an image that holds no checkout of the repository
-	// is refused in so many words (D1191, infra's unbuiltOnBaked) — and the
-	// cloud step's line says which of the two reasons left the images alone, on
-	// the run's log rather than on this stream (stageDetail, D1352).
+	// The local entry is the node's default, untouched: IM7 adds entries beside
+	// the ones the project has rather than moving which one is the default.
+	if got := p.ImageCatalog.Entries[0]; got.Name != entry || !got.Default {
+		t.Errorf("the node's first entry is %+v, want the local entry %s marked default", got, entry)
+	}
+	// And the workflows' Dockerfile is one entry, because the fixture's two
+	// files hold the same bytes: a fold by content, built from this repository
+	// and keeping its path, so a commit to it still reaches the image (D3608,
+	// D3610, D3614).
+	migrated := p.ImageCatalog.Entries[1]
+	if migrated.Source.Kind != config.SourceDockerfile || migrated.Source.Repo != "acme/app" || migrated.Source.Path != ".fugaro/api.Dockerfile" {
+		t.Errorf("the migrated entry's source is %+v, want the dockerfile entry tracking the repository's own file", migrated.Source)
+	}
+	for _, wf := range []string{"app", "api"} {
+		if got := p.WorkflowImages["github/acme/app/"+wf]; got != migrated.Name {
+			t.Errorf("the node maps github/acme/app/%s to %q, want %q: the profile-job launcher resolves the workflow's image from it", wf, got, migrated.Name)
+		}
+	}
+	// The per-repository images the records show are not the run's to rebuild:
+	// the checkout is admitted by the profile this run writes for its provider,
+	// so its workflows run on the project's shared job (M7, D2312 as amended).
+	// No job was handed the prebuilt entry either, which is what the run
+	// converging at all shows: a workflow whose job the catalog would hand an
+	// image holding no checkout of the repository is refused in so many words
+	// (D1191, infra's unbuiltOnBaked).
 	if n := len(r.builder.specs); n != 0 {
-		t.Errorf("%d job image(s) reached Cloud Build, want none: a repository the project's profile admits runs on the shared job and has no per-repository image of its own (M7, D2312)\n%s", n, out)
+		t.Errorf("%d per-repository image(s) reached Cloud Build, want none: a repository the project's profile admits runs on the shared job (M7, D2312)\n%s", n, out)
+	}
+	// The migrated entry's own build is asked for and cannot start here — this
+	// rig's registry is not faked, and a catalog build runs as the build
+	// account of the repository whose Dockerfile it reads — so the line naming
+	// the entry and the command is the whole of it: the run converges with
+	// nothing applied and nothing asked, which is the HARD RULE's F15.
+	if !strings.Contains(out, "was added and nothing built it yet") {
+		t.Errorf("the run neither built the migrated entry nor said which command does:\n%s", out)
 	}
 }
 

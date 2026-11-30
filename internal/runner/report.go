@@ -731,7 +731,11 @@ func cellText(s string) string {
 // testsLine is the report's account of the suite on the final commit: the run
 // writes nothing after the commit it tested (finalize), so the only way the
 // final commit is not the tested one is the leftover work finalize committed,
-// and that is a draft whose reason says so rather than a line here.
+// and that is a draft whose reason says so rather than a line here. It reads
+// the record Decide reads (latestVerifiedTest), so a stage's own verify —
+// which covers the change since the last passing one and not the run — never
+// stands in for the whole-run one the reason "no verified test run on the
+// final commit" is about.
 func testsLine(rec *runstore.Record) string {
 	last := latestVerifiedTest(rec.Verify, rec.HeadSHA)
 	if last == nil {

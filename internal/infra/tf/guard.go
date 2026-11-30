@@ -288,68 +288,157 @@ func guardWalk(p *Plan, judges judge) (refused, warned, refusedAt []string) {
 	return refused, warned, refusedAt
 }
 
-// GuardManaged is the managed apply's delete rule as D1545 and D1551 leave it:
-// the removals it returns are the ones that still REFUSE — a data-bearing type,
-// an unclassified type, an object moved here from another address, a change
-// with no actions or an action the guard does not know — and the removals it
-// returns as warnings are the ones the gate now takes: a delete or a replace of
-// a classified, non-data-bearing type that neither the owner's delete list nor
-// the caller's addresses admit. It is GuardEntriesWithAddresses' own rule — the
-// owner's entries first (Approves), then the caller's addresses — with D1545's
-// ruling on top: a removal neither admits is no longer refused for what the
-// plan contains, so it is warned instead, while D1551 keeps the two directions
-// that do refuse. A data-bearing type's objects are data a delete would destroy
-// (reconciliation's table), and an unclassified type is one nobody has decided
-// — a type added to allowedTypes later, which RefusesRemovalType refuses until
-// somebody classifies it. warn is set only when neither list admits the
-// removal, so an entry or an address that admits one still admits it whatever
-// its type — and a list that NAMES the address without approving the object the
-// plan removes (an entry bound to another object, a before view that identifies
-// nothing) does not admit it either, which is why the delete rule's own sentence
-// is a warning for a type D1551 leaves to D1545 and a refusal for a type it
-// protects. The cover routes the same sentence the same way (managed_cover.go's
-// addRemoval), so one removal is never refused by this half of the gate and
-// warned about by the other.
+// InFlightJob is one Cloud Run job this installation has an execution in
+// flight on, as a caller that read it hands it to the gate: the job's name, and
+// the service account ID its executions run as ("" when the caller does not
+// know it).
 //
-// The warning is not silent, and that is the point of the two answers: a warned
-// removal is printed beside the refusals and recorded (D1545's AuditRecord), so
-// the cover tables stay a tripwire that tells the owner what left them rather
-// than vanishing. The caller prints both lists and stops only for the refusals.
+// It is an input and never something either gate reads. A gate is a function of
+// a plan and its caller's facts, and "is a run executing on this job" is a
+// question for Cloud Run — the one whole-root retirement already asks
+// (infra.InFlightJobs, F38) and the one this rule defers on (D3450).
+type InFlightJob struct {
+	Name    string
+	Account string
+}
+
+// RemovalFacts is what a removal is judged with beside the plan: the two facts
+// D3430's class reads that no plan carries.
+//
+// People is the roster of members whose removal is recorded (D3454): the
+// membership commands write it when they revoke what they can reach (DG5), and
+// RemovalClass reads it for an IAM grant to anybody who is not one of Fugaro's
+// own service accounts. InFlight are the jobs an execution is running on
+// (D3450). Empty is the fail-closed direction for both: no grant to a person is
+// admitted and no removal is deferred.
+//
+// Both halves of the gate are given the SAME value — the guard's judge and the
+// cover's walk — so one removal cannot be refused by one of them and admitted
+// by the other (internal/managed's Spec carries it, beside AllowDelete).
+type RemovalFacts struct {
+	People   []string
+	InFlight []InFlightJob
+}
+
+// irreplaceableRemovalReason is what the gate refuses an irreplaceable removal
+// with: one sentence, and no flag in it. No flag admits a removal of that class
+// (D3430's table), so a sentence naming one would be an instruction the session
+// it refuses could follow to no effect. The address and the actions stand
+// beside it in both halves' items, which is where its reader learns what is
+// going.
+const irreplaceableRemovalReason = "an irreplaceable removal: an apply cannot put it back"
+
+// removalRefusal is rule 1 of the managed gate (D3427, D3430): what a removal
+// DELETES decides it — not the fact that it is a delete, and not the owner's
+// delete list — and it answers "" when the removal is admitted.
+//
+// Two facts about the change refuse one, and neither is a list:
+//
+//   - the class RemovalClass gives it — which reads the type, the member an IAM
+//     grant names and the workspace account — is ClassIrreplaceable: an apply
+//     cannot put the object back, so no plan of this program removes it and no
+//     entry of any list admits one;
+//   - the removal is recreatable and a run is executing on the job it removes,
+//     or on the account that job runs as (D3450): deleting either takes the run
+//     with it, so the removal is left to a later update, as whole-root
+//     retirement leaves it (F38/F42).
+//
+// It is ONE function because BOTH halves of the gate read it — the cover's walk
+// and GuardManaged's judge. Two readings of one rule are two rules, and a
+// removal refused by one half and admitted by the other is the plan this gate
+// exists to keep out (TestCoverAndGuardAgree).
+func removalRefusal(rc ResourceChange, facts RemovalFacts) string {
+	if RemovalClass(rc, facts.People) == ClassIrreplaceable {
+		return irreplaceableRemovalReason
+	}
+	return inFlightRemovalReason(rc, facts.InFlight)
+}
+
+// inFlightRemovalReason is D3450's deferral in the words whole-root retirement
+// already uses for the same fact (internal/cli's retire step): the removal is
+// not refused for ever, it is left to the update that runs once the execution
+// on the job has finished. "" when no execution in flight reaches this removal.
+func inFlightRemovalReason(rc ResourceChange, inFlight []InFlightJob) string {
+	name := inFlightRemoval(rc, inFlight)
+	if name == "" {
+		return ""
+	}
+	return "a run is executing on " + safetext.Field(name) + ", and a later update removes it once that run has finished"
+}
+
+// inFlightRemoval is the job whose execution in flight defers rc's removal, ""
+// when none does: the job the plan removes, by its own name, and the service
+// account such a run runs as, by the account ID the removal takes away — a job
+// runs as "some-id@project.iam.gserviceaccount.com" and an account's own
+// account_id is that same "some-id".
+//
+// A removal of anything else is not deferred: an execution in flight is a fact
+// about a job and its identity, and removing another object of the same plan
+// takes neither with it.
+func inFlightRemoval(rc ResourceChange, inFlight []InFlightJob) string {
+	if len(inFlight) == 0 {
+		return ""
+	}
+	before := rc.Change.Before
+	switch {
+	case rc.Type == "google_cloud_run_v2_job":
+		name := str(before["name"])
+		for _, j := range inFlight {
+			if name != "" && j.Name == name {
+				return j.Name
+			}
+		}
+	case rc.Type == "google_service_account":
+		id := str(before["account_id"])
+		for _, j := range inFlight {
+			if id != "" && j.Account == id {
+				return j.Name
+			}
+		}
+	}
+	return ""
+}
+
+// GuardManaged is the managed apply's delete rule as D3427 leaves it: rule 1
+// (removalRefusal) is the whole of it. A removal DG0's class calls recreatable
+// passes with no delete-list entry — nothing stands between it and the apply —
+// and an irreplaceable one is refused in one sentence naming no flag. A
+// recreatable removal of a job, or of the account a job runs as, is refused
+// while a run is executing on it and left to a later update.
+//
+// It no longer reads the owner's delete list, and that is the rule rather than
+// a dropped reading of one: no entry admits a removal of either class — an
+// irreplaceable one because an apply cannot put the object back whatever a
+// person approves, a recreatable one because nothing needs admitting. The list,
+// and the callers' reading of it, retire with it (DG1b, DG1c).
+//
+// addresses is Spec.Upgrade's: the replaces this program's own installation
+// upgrade makes of a grant an earlier release wrote, computed out of THIS plan
+// by the caller's own matcher and never from a session's arguments
+// (infra.LauncherGrantUpgrade). They are admitted before rule 1 reads the
+// class, because such a replace's removal half is a grant to a person —
+// irreplaceable by member (D3430) — that the SAME change writes again: an
+// upgrade `fugaro update` is the whole of may not be refused for the class of a
+// grant it re-creates.
+//
+// It warns about nothing any more. The warned half of D1545's split was the
+// delete list's own removals, and rule 1 has no such answer about one: a
+// removal is admitted, refused, or left for a later update. The mechanism stays
+// in the walk until guard.go is rewritten (DG2, which retires the list's own
+// rules and the flags that read them).
 //
 // A nil plan is one refusal, "guard: no plan", and no warnings — the same one
 // line guardWith has always written, so a caller that carries it whole is
 // unchanged.
-func GuardManaged(p *Plan, entries []DeleteEntry, addresses []string) (refused, warned []string) {
+func GuardManaged(p *Plan, facts RemovalFacts, addresses []string) (refused, warned []string) {
 	refused, warned, _ = guardWalk(p, func(rc ResourceChange) verdict {
-		ok, why := Approves(entries, rc)
-		if ok {
-			return verdict{ok: true}
-		}
-		// why is the delete rule's own sentence — the list names this address
-		// for another object, or the plan's before view identifies nothing —
-		// and where it lands follows the type, exactly as it does in the cover
-		// (managed_cover.go's addRemoval): a refusal for a type D1551 protects,
-		// and one of D1545's warnings, the sentence beside the actions, for a
-		// type it does not. Refusing it whatever the type is what put one
-		// removal in the verdict's refusals AND in its warnings. The caller's
-		// own addresses are read below and not before it, which is the order
-		// this rule has always had: an entry that names the address is an
-		// answer about the object the plan removes, and a list of addresses is
-		// not one.
-		if why != "" {
-			if RefusesRemovalType(rc.Type) {
-				return verdict{why: why}
-			}
-			return verdict{warn: true, why: why}
-		}
 		if slices.Contains(addresses, rc.Address) {
 			return verdict{ok: true}
 		}
-		// Neither list names the address at all: the delete rule has no
-		// sentence about the object, so the item is the bare actions of a
-		// refusal — and D1545's warning, with no reason beside it, for a type
-		// D1551 does not protect.
-		return verdict{warn: !RefusesRemovalType(rc.Type)}
+		if why := removalRefusal(rc, facts); why != "" {
+			return verdict{why: why}
+		}
+		return verdict{ok: true}
 	})
 	return refused, warned
 }
@@ -416,49 +505,16 @@ func WithoutRemovals(p *Plan, addrs []string) *Plan {
 	return &out
 }
 
-// ListableEntries is Listable for the owner's delete list: the addresses the
-// guard refused that a new entry would admit — one naming the address AND the
-// identity of the object this plan removes (Approves). An entry that names the
-// address for another object is one of them: the removal is refused because
-// the entry is about a different object, and an entry about this one clears it.
-// What no entry clears is what Listable already excludes — a moved object, an
-// action the guard does not know, a change with no actions — plus one case the
-// entries rule adds: a removal whose before view identifies nothing, which no
-// entry can be matched against (an entry always carries at least its type, so
-// it cannot equal an identity with no parts). Approves refuses that one with
-// its own sentence, and listing its address would tell the owner to approve
-// something approving cannot clear.
-//
-// It exists so the advice a refusal ends with is still true under the entries
-// rule: sending the owner to record an ENTRY at an address (managed.DeleteAdvice)
-// leads somewhere only when a new entry would clear that address's removal, and
-// an address alone is no longer an approval — so a removal no entry can be
-// matched against is not one to offer.
-func ListableEntries(p *Plan, entries []DeleteEntry) []string {
-	if p == nil {
-		return nil
-	}
-	var out []string
-	for _, rc := range p.ResourceChanges {
-		acts := rc.Change.Actions
-		if !slices.Contains(acts, "delete") || slices.ContainsFunc(acts, func(a string) bool { return !knownActions[a] }) {
-			continue
-		}
-		if removesUnderAnotherAddress(rc) {
-			continue
-		}
-		// A before view that identifies no object is a refusal no entry can
-		// clear (see the doc above): the address is not one to offer.
-		if !RemovedIdentity(rc).Identifies() {
-			continue
-		}
-		if ok, _ := Approves(entries, rc); ok {
-			continue
-		}
-		out = append(out, rc.Address)
-	}
-	return out
-}
+// ListableEntries left with rule 1 (DG1a). It answered the addresses a new
+// entry of the owner's delete list would admit, which is what the sentence a
+// managed refusal ends with offered (managed.DeleteAdvice): under rule 1 no
+// entry admits a removal — an irreplaceable one is refused for what it deletes
+// and a recreatable one is admitted already — so there is no address to offer
+// and no advice to give, and a refusal that named one would name a way past
+// that does not work. What replaces the advice for the one removal a person can
+// still act on — an IAM grant to somebody the roster does not record (D3454) —
+// is the membership command's own (DG5), and the delete list, its entry rule
+// and DeleteAdvice retire with it (DG1b, DG1c).
 
 // removesUnderAnotherAddress: a change whose actions remove an object (a
 // delete, or a replace in either order) is listed by its own address, but the

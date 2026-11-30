@@ -808,9 +808,11 @@ func TestRetirementsIsASortedSetDifference(t *testing.T) {
 	}
 }
 
-// The registry is the second prevent_destroy resource in the repository
-// module (registry.tf:59), so a retirement of it is protected the same way a
-// container is: state-removed, never destroyed. The address is fixed
+// A retirement of the registry is protected the way a container is:
+// state-removed, never destroyed. The module carried a
+// lifecycle.prevent_destroy for it until ground-rules DG3 took it off every
+// registry of the tree (D3430); what protects it now is this package's own
+// promise (KeptRegistry). The address is fixed
 // (`google_artifact_registry_repository.images`), so no config change in the
 // inventory retires it while the root still manages it -- the rule is
 // asserted where it lives rather than through a spec that cannot reach it.
@@ -2114,14 +2116,17 @@ func TestRootRetirementsReturnsEveryAddressOfTheRoot(t *testing.T) {
 	}
 }
 
-// TestLiftRegistryPreventDestroyRewritesTheWorkdirCopyOnce: the block goes out
-// of the workdir's copy of the module and nothing else changes, and a tree that
-// does not carry the block exactly once is refused rather than edited.
+// TestLiftRegistryPreventDestroyLiftsTheBlockItFindsAndRefusesAGuess: the
+// module fugaro ships carries no block since ground-rules DG3 (D3430, an
+// Artifact Registry repository is recreatable), so this copy has nothing to
+// lift and is left byte for byte alone; a copy that does carry the block -- a
+// tree from a release before DG3 -- has it taken out and nothing else changed;
+// and a copy that carries it more than once is refused rather than edited.
 //
 // PrepareWorkdir writes the real embedded tree, so this reads the module
 // fugaro ships and not a fixture: what the rewrite is for is that this exact
 // block disappears from this exact resource.
-func TestLiftRegistryPreventDestroyRewritesTheWorkdirCopyOnce(t *testing.T) {
+func TestLiftRegistryPreventDestroyLiftsTheBlockItFindsAndRefusesAGuess(t *testing.T) {
 	wd, err := PrepareWorkdir(t.TempDir(), "repo")
 	if err != nil {
 		t.Fatal(err)
@@ -2131,9 +2136,11 @@ func TestLiftRegistryPreventDestroyRewritesTheWorkdirCopyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(before), registryPreventDestroy) {
-		t.Fatalf("the workdir's copy of the module does not carry the block this function lifts:\n%s", before)
+	if strings.Contains(string(before), registryPreventDestroy) {
+		t.Fatalf("the workdir's copy of the module carries the block DG3 took out of it (D3430):\n%s", before)
 	}
+	// Nothing to lift: the destroy plan of the whole-root retirement runs on
+	// the module as the binary wrote it, and the file comes back unchanged.
 	if err := LiftRegistryPreventDestroy(wd); err != nil {
 		t.Fatal(err)
 	}
@@ -2141,20 +2148,41 @@ func TestLiftRegistryPreventDestroyRewritesTheWorkdirCopyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(after), "prevent_destroy") {
-		t.Errorf("the block is still there:\n%s", after)
+	if string(after) != string(before) {
+		t.Errorf("lifting a block that is not there rewrote the module:\n--- want ---\n%s\n--- got ---\n%s", before, after)
 	}
-	// Everything else of the file is byte for byte what it was: the resource,
-	// its cleanup policies and the grants below it.
-	if got, want := strings.Replace(string(before), registryPreventDestroy, "\n", 1), string(after); got != want {
-		t.Errorf("the rewrite changed more than the block:\n--- want ---\n%s\n--- got ---\n%s", want, got)
+	// A copy from before DG3: the block goes out of the resource, byte for
+	// byte the one block, with the resource, its cleanup policies and the
+	// grants below it untouched.
+	guarded := strings.Replace(string(before),
+		`resource "google_artifact_registry_repository" "images" {`+"\n",
+		`resource "google_artifact_registry_repository" "images" {`+registryPreventDestroy, 1)
+	if !strings.Contains(guarded, registryPreventDestroy) {
+		t.Fatalf("fixture bug: the guarded copy does not carry the block:\n%s", guarded)
 	}
-	if !strings.Contains(string(after), `resource "google_artifact_registry_repository" "images"`) {
-		t.Error("the registry resource itself is gone")
+	if err := os.WriteFile(path, []byte(guarded), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	// A second call finds no block and refuses: the tree it knows carries one.
+	if err := LiftRegistryPreventDestroy(wd); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil {
+		t.Fatal(err)
+	} else if string(got) != string(before) {
+		t.Errorf("the rewrite changed more than the block:\n--- want ---\n%s\n--- got ---\n%s", before, got)
+	}
+	// A module that is not the one this function knows: two blocks are a
+	// refusal, not "whichever lifecycle block is there" being dropped.
+	twice := strings.Replace(guarded, registryPreventDestroy, registryPreventDestroy+registryPreventDestroy, 1)
+	if err := os.WriteFile(path, []byte(twice), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := LiftRegistryPreventDestroy(wd); err == nil {
-		t.Error("lifting the block twice succeeded, want a refusal")
+		t.Error("lifting a module that carries the block twice succeeded, want a refusal")
+	} else if b, err := os.ReadFile(path); err != nil {
+		t.Fatal(err)
+	} else if string(b) != twice {
+		t.Error("the refusal rewrote the module anyway")
 	}
 }
 

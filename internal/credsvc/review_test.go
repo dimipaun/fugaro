@@ -13,6 +13,7 @@ package credsvc
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -26,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -511,6 +513,229 @@ func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
 	})
 }
 
+// defaultAccountPolicyDoc is the document a project whose profile names no
+// claude_accounts publishes: every job of that profile is the no-account one,
+// whose account the axis spells config.DefaultClaudeAccount, and the node's
+// default_claude_account names the account of its own accounts block those jobs
+// are served as (the owner's 2026-11-29 report). block is the accounts block
+// written out, and def the default_claude_account member — the empty string
+// leaves the member out, which is the policy of an installation that has set no
+// default.
+//
+// The profile is the fixture's shared one beside the default one every policy
+// defines, so one document serves both the review cases below (the review
+// pairing reads no profile of its own) and the shared coding one (whose
+// identity carries the profile its job is of).
+func defaultAccountPolicyDoc(block, def string) string {
+	member := ""
+	if def != "" {
+		member = `"default_claude_account": "` + def + `",`
+	}
+	body := `{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"}`
+	return `{
+		"version": 9,
+		"budget": ` + testBudgetDoc + `,
+		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
+		"accounts": {` + block + `},
+		` + member + `
+		"profiles": {
+			"` + projectpolicy.DefaultProfileName + `": ` + body + `,
+			"` + sharedCodingProfile + `": ` + body + `
+		},
+		"credentials": {"fallback": "auto"}
+	}`
+}
+
+// TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount: a profile that
+// names no claude_accounts deploys the no-account job of every variant it has,
+// and the account that job is SERVED as is the project's default account —
+// which the published node names with default_claude_account. The pairing
+// therefore reads the axis's spelling (config.DefaultClaudeAccount) as the
+// policy's name for that one account: the account the accounts block defines,
+// admits to the repository and offers to this run is the account the row
+// resolves to, and no second account is admitted beside it.
+//
+// The failure this repairs: a cloud senior review of a repository whose profile
+// names no claude_accounts was answered 403 unverified_run_identity — the row's
+// account was the axis's spelling while the admissions, the accounts block and
+// every credential of the bundle spelled that account default_claude_account.
+// The coding runs of such a project were served, so only the review job's
+// caller was refused.
+//
+// The mapping is the review pairing's own and it is not a second admission:
+// every case below is judged by the same intersection the class has always been
+// judged by (the repository's node, the account's allow_repos and the project's
+// allow-list), and the last one pins that the shared coding class is not reached
+// by it — a coding caller is admitted by its own profile's axis, which this
+// change leaves exactly as it was.
+func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
+	row := implicitReviewRow()
+	if row.Account != config.DefaultClaudeAccount {
+		t.Fatalf("the implicit review job's row is of the account %q, want %q", row.Account, config.DefaultClaudeAccount)
+	}
+	reviewSvc := func(t *testing.T, doc, child string) *svc {
+		t.Helper()
+		return newReviewSvcSpelled(t, row.Email, row.Email, func(s *svc, cfg *Config) {
+			cfg.ReviewAccounts = []ReviewJobAccount{row}
+			s.policy.shared = decodeTestPolicy(t, doc)
+			if child == "" {
+				delete(s.policy.admissions, s.slug)
+			} else {
+				s.policy.admissions[s.slug] = decodeTestChild(t, child)
+			}
+		})
+	}
+	call := func(t *testing.T, s *svc) (*http.Response, []byte) {
+		t.Helper()
+		return s.callTokens(t, callBody("axis-default-review"), s.reviewRunToken(),
+			s.jobToken(func(c map[string]any) { c["email"] = row.Email }), s.job)
+	}
+	// The accounts block a project that sets a default account publishes, and
+	// the same block with a second account the repository is admitted to beside
+	// it: the refused case below is about the child naming that other one.
+	block := `"` + testAccount + `": {"allow_repos": ["` + testRepo + `"]}`
+	blockAndOther := block + `, "bob": {"allow_repos": ["` + testRepo + `"]}`
+
+	t.Run("the axis's default account is the policy's default account", func(t *testing.T) {
+		s := reviewSvc(t, defaultAccountPolicyDoc(block, testAccount), testChildDoc(testAccount))
+		resp, body := call(t, s)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the review caller of the default-account variant was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
+		}
+		if got := resp.Header.Get(HeaderCredential); got != testAccount {
+			t.Errorf("%s = %q, want the account the policy's default_claude_account names, %q", HeaderCredential, got, testAccount)
+		}
+		if got := resp.Header.Get(HeaderTier); got != TierA {
+			t.Errorf("%s = %q, want %q: the account is a tier-A entry of the bundle", HeaderTier, got, TierA)
+		}
+		if n := s.up.Count(); n != 1 {
+			t.Fatalf("the upstream saw %d requests, want 1", n)
+		}
+		auth := s.up.Seen()[0].Header.Get("Authorization")
+		if !strings.Contains(auth, fakeCred(t, testAccount)) {
+			t.Error("the call did not carry the credential the policy's default account names")
+		}
+		if strings.Contains(auth, fakeCred(t, config.DefaultClaudeAccount)) {
+			t.Error("the call carried the unsuffixed account's credential, which is not the one the pairing admitted")
+		}
+		// The admission is the class's own and it is read for the run identity's
+		// repository, exactly as it is for a review caller of a named account.
+		if got := s.policy.readAdmissions(); !slices.Equal(got, []string{s.slug}) {
+			t.Errorf("the admissions read were %v, want just the run identity's repository", got)
+		}
+	})
+	t.Run("the child admits another account and not the default one", func(t *testing.T) {
+		s := reviewSvc(t, defaultAccountPolicyDoc(blockAndOther, testAccount), testChildDoc("bob"))
+		resp, body := call(t, s)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity || !strings.Contains(got.Message, "not admitted to the run identity's repository") {
+			t.Errorf("the refusal is %q (%s), want the pairing's own: the repository's node names an account that is not the one the axis stands for", got.Error, got.Message)
+		}
+		if n := s.up.Count(); n != 0 {
+			t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
+		}
+		if n := s.src.readCount(); n != 0 {
+			t.Errorf("the bundle was read %d times, want none: the pairing comes first", n)
+		}
+	})
+	t.Run("the child names the axis's spelling and the default account does not admit the repository", func(t *testing.T) {
+		// The axis's spelling is a name of its own in the accounts block, and a
+		// repository it admits is not a repository the policy's default account
+		// admits: the child here names the spelling while the account the caller
+		// is served as (testAccount) lists another repository, so admitting the
+		// caller would serve it a credential outside that credential's own
+		// allow_repos. The axis stands for one account, and the one account is
+		// what the admission is read for.
+		s := reviewSvc(t, defaultAccountPolicyDoc(
+			`"`+config.DefaultClaudeAccount+`": {"allow_repos": ["`+testRepo+`"]},
+			"`+testAccount+`": {"allow_repos": ["`+testOtherRepo+`"]}`, testAccount),
+			testChildDoc(config.DefaultClaudeAccount))
+		resp, body := call(t, s)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: the child names the axis's spelling, which is not the account the caller is served as: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity || !strings.Contains(got.Message, "not admitted to the run identity's repository") {
+			t.Errorf("the refusal is %q (%s), want the pairing's own", got.Error, got.Message)
+		}
+		if n := s.up.Count(); n != 0 {
+			t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
+		}
+		if n := s.src.readCount(); n != 0 {
+			t.Errorf("the bundle was read %d times, want none", n)
+		}
+		// And the admission the pairing reads carries no entry of its own for
+		// the axis's spelling: what it answers about that name is the resolved
+		// account's answer, which is what keeps a reader of it from admitting
+		// the spelling by a block entry the served account never held.
+		admitted, err := s.server.admittedAccounts(context.Background(), Identity{
+			JobClass: ClassReview, Slug: s.slug, JobAccount: row.Email, Profile: projectpolicy.DefaultProfileName,
+		}, testRepo)
+		if err != nil {
+			t.Fatalf("reading the admissions: %v", err)
+		}
+		if admitted[config.DefaultClaudeAccount] {
+			t.Errorf("the admissions admit the axis's spelling (%q) on its own accounts-block entry, want the resolved account's answer: %v",
+				config.DefaultClaudeAccount, admitted)
+		}
+	})
+	t.Run("the child names the axis's spelling and not the account it resolves to", func(t *testing.T) {
+		// Both entries admit the repository, and the child names only the
+		// spelling: the account the caller is served as is the policy's default
+		// one, and the child does not name it, so the intersection is empty for
+		// the one name the caller is judged by — the spelling's own entry is not
+		// a second way in.
+		s := reviewSvc(t, defaultAccountPolicyDoc(
+			`"`+config.DefaultClaudeAccount+`": {"allow_repos": ["`+testRepo+`"]},
+			"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`, testAccount),
+			testChildDoc(config.DefaultClaudeAccount))
+		resp, body := call(t, s)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if n := s.up.Count(); n != 0 {
+			t.Errorf("the upstream saw %d requests, want none", n)
+		}
+	})
+	t.Run("the policy names no default account", func(t *testing.T) {
+		// The member is what makes the axis stand for another name: without it
+		// the axis is the unsuffixed account and nothing else, which is the
+		// behaviour this service has always had.
+		s := reviewSvc(t, defaultAccountPolicyDoc(block, ""), testChildDoc(testAccount))
+		resp, body := call(t, s)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity || !strings.Contains(got.Message, "not admitted to the run identity's repository") {
+			t.Errorf("the refusal is %q (%s), want the pairing's own", got.Error, got.Message)
+		}
+		if n := s.up.Count(); n != 0 {
+			t.Errorf("the upstream saw %d requests, want none", n)
+		}
+	})
+	t.Run("a coding caller is judged by its own profile", func(t *testing.T) {
+		// The same policy and the same repository, and a shared project job's
+		// coding caller of that profile: a profile that lists no account does
+		// not narrow (admittedAccounts' ClassShared rule), so the caller is
+		// admitted what the repository's own admission names, and the
+		// project's default account stands for nothing here.
+		s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
+			s.policy.shared = decodeTestPolicy(t, defaultAccountPolicyDoc(block, testAccount))
+			s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
+		})
+		admitted, err := s.server.admittedAccounts(context.Background(), Identity{
+			JobClass: ClassShared, Slug: s.slug, Profile: sharedCodingProfile,
+		}, testRepo)
+		if err != nil {
+			t.Fatalf("reading the admissions: %v", err)
+		}
+		if len(admitted) != 1 || !admitted[testAccount] {
+			t.Errorf("the coding caller is admitted %v, want only %s: its profile lists no account, so it does not narrow what the repository admits", admitted, testAccount)
+		}
+	})
+}
+
 // TestReviewCallerOnAnUnpublishedRepositoryIsRefused: the pairing reads what
 // the installation publishes, and a repository the published policy does not
 // admit it refuses rather than guesses (F13). Every step below is a refusal
@@ -955,7 +1180,10 @@ func TestReviewMintRefusesARunIdentityWithABranch(t *testing.T) {
 		{"a review identity carrying a branch", shape},
 		{"a class this service does not mint for", Identity{Slug: s.slug, Run: s.run, JobAccount: testSharedSA}},
 	} {
-		perms, err := mintPermissions(tc.id)
+		// The claim set is the one the release behind's identity carries
+		// (identityScope): the chooser reads its purpose from there, which is
+		// what tells this identity's class from its run's purpose.
+		perms, err := mintPermissions(tc.id, s.server.identityScope(tc.id))
 		if err == nil {
 			t.Errorf("mintPermissions served the set %v to %s", perms, tc.name)
 			continue
@@ -997,6 +1225,85 @@ func TestReviewMintRefusesARunIdentityWithNoPullRequests(t *testing.T) {
 	if lines := mintAuditLines(t, s); len(lines) != 1 {
 		t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
 	}
+}
+
+// TestReviewClaimGetsReadOnly: the permission set a mint is issued with is the
+// run's CLAIM SET's purpose and not the class of the account it claims from
+// (F6, D1065 as this task amends it). A review is a run launched on an ordinary
+// job whose identity says `review` (spec item 7), so it is the purpose that has
+// to decide — and the class is what bounds the answer, in both directions.
+//
+// The first half is the whole point: a run of a per-repository job — the
+// account an ordinary coding run claims from, which the pairing honours by the
+// comparison it always made — whose claim set says `review` is served CSR1's
+// read-only set. Before this task the class decided, so this run got the write
+// set of the repository it is reviewing, which is the one reach O1 exists to
+// keep a review from holding. The set is read off the bytes the service sent
+// GitHub and compared against BOTH sets, because a comparison of one with
+// itself would pass on the day the two spellings became one.
+//
+// The second half is the other direction: a review job's account — the one
+// variant that exists to hold no write reach — whose claim set says `code` is
+// refused rather than handed the run's write set. A coding run is not launched
+// into the review job, and a claim of its own is not what earns the write set
+// the class exists to not have.
+func TestReviewClaimGetsReadOnly(t *testing.T) {
+	run := github.RunTokenPermissions()
+	if review := github.ReviewTokenPermissions(); maps.Equal(run, review) {
+		t.Fatalf("the run's set and the review class's read-only set are the same map (%v): the two sets are what this test holds apart", run)
+	}
+
+	t.Run("a coding job's run whose claim set says review gets the read-only set", func(t *testing.T) {
+		s, gh := mintSvc(t, nil)
+		withClaims(t, testClaimSet(s.slug, func(sc *identitywire.RunScope) {
+			sc.Purpose = identitywire.PurposeReview
+		}))
+		// The identity is shaped like a review's — it pushes nothing and names
+		// a pull request — and it is a per-repository job's run, which is the
+		// shape the class alone could not tell from a coding run's.
+		ident := s.runToken(func(c map[string]any) { c["fpr"] = []any{7} })
+		resp, body := s.mintTokens(t, mintBody(testAppID), ident, s.jobToken(), s.job)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the answer is %d, want 200: a claim set whose purpose is review is a review: %s", resp.StatusCode, body)
+		}
+		if ans := mintAnswer(t, body); ans.Repository != testRepo {
+			t.Errorf("the answer's repository is %q, want the claim set's own %q", ans.Repository, testRepo)
+		}
+		_, mint := gh.both(t)
+		var sent struct {
+			Permissions map[string]string `json:"permissions"`
+		}
+		if err := json.Unmarshal([]byte(mint.body), &sent); err != nil {
+			t.Fatalf("the mint's body is not the JSON this test reads: %v (%s)", err, mint.body)
+		}
+		if !maps.Equal(sent.Permissions, github.ReviewTokenPermissions()) {
+			t.Errorf("the mint asked GitHub for %v, want the review claim set's read-only set %v", sent.Permissions, github.ReviewTokenPermissions())
+		}
+		if maps.Equal(sent.Permissions, github.RunTokenPermissions()) {
+			t.Errorf("the mint asked GitHub for the run's write set %v: a review run holds the write reach O1 exists to keep from it", sent.Permissions)
+		}
+	})
+
+	t.Run("a review job's run whose claim set says code is refused", func(t *testing.T) {
+		s, gh := reviewMintSvc(t)
+		withClaims(t, testClaimSet(s.slug))
+		resp, body := s.mintTokens(t, mintBody(testAppID), s.reviewRunToken(), s.reviewJobToken(), s.job)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: the review class is never handed the write set: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
+		}
+		if n := s.src.readCount(); n != 0 {
+			t.Errorf("the bundle was read %d times, want none: the claim set comes before it", n)
+		}
+		if lines := mintAuditLines(t, s); len(lines) != 1 {
+			t.Errorf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+		}
+	})
 }
 
 // TestReviewMintRefusesARepositoryTheAccountIsNotAdmittedFor: D1064's third

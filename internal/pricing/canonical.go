@@ -181,9 +181,8 @@ func vertexIDFor(canonical string) (string, bool) {
 	return vertexGeminiID(canonical)
 }
 
-// spellingFor is the real translation behind SpellingFor (spelling_stub.go
-// declares the variable and holds the "no spelling" stub until I1 moves both
-// declarations here): the spelling a source of kind needs for model, and
+// spellingFor is the real translation behind SpellingFor (which this file
+// declares): the spelling a source of kind needs for model, and
 // whether that source may serve it at all (D3175, docs/model-credentials-
 // routing/reconciliation.md).
 //
@@ -219,7 +218,7 @@ func vertexIDFor(canonical string) (string, bool) {
 //
 // The kinds are internal/routing's Kind values, as strings because
 // internal/routing reads SpellingFor and a routing.Kind parameter would make
-// the two packages import each other (spelling_stub.go's own note).
+// the two packages import each other.
 // TestEveryKindIsSpelled (internal/credsvc, which may import both) holds these
 // five to routing.Kinds, so a sixth kind added there without a branch here is a
 // failing test rather than a silent "no spelling".
@@ -257,12 +256,29 @@ func spellingFor(kind, model string) (string, bool) {
 	return "", false
 }
 
-// The real assignment, and the file it sits in is what makes it the one that
-// stands: SpellingFor is declared in spelling_stub.go, whose own init keeps the
-// stub only while nothing has assigned the variable, and the toolchain presents
-// a package's files in name order — so canonical.go sorts before spelling_stub.go.
-// I1 deletes the stub and moves the declaration here, at which point this init
-// becomes a plain assignment.
-func init() {
-	SpellingFor = spellingFor
-}
+// SpellingFunc is the signature of the one translation from the model an agent
+// asked for to the spelling a source needs, and back:
+//
+//	(kind, model)  the model's spelling for a source of that kind, and whether
+//	               there is one at all.
+//
+// kind is a routing.Kind's spelling — "anthropic", "provider", "vertex" — and
+// it is a plain string here rather than routing.Kind on purpose: internal/routing
+// is the package that reads this function (RT3's unmapped-spelling rule), so a
+// parameter of that type would make the two packages import each other and the
+// contract could not be compiled. The set of kinds is still closed, and
+// routing.Kinds is still where it is written down.
+//
+// A caller must not fall back to the model it asked with when the answer is
+// false: a source with no mapped spelling is a source that may not serve that
+// model (D3175), and the map is checked in precisely so that nothing derives a
+// spelling that "looks like" the one wanted.
+type SpellingFunc func(kind, model string) (string, bool)
+
+// SpellingFor answers the spelling a source of kind needs for model: one row
+// per canonical Claude id, the route's own id beside it (claudeRoute), and the
+// same table read in the other direction for a caller holding a spelling alone.
+// The map is the only authority (D3175); it is a variable because C1's contract
+// declared it before CS3 supplied this body, and a caller reads it rather than
+// the unexported spellingFor so a test can hold the seam.
+var SpellingFor SpellingFunc = spellingFor

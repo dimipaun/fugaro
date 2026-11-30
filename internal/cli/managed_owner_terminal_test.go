@@ -816,11 +816,12 @@ func TestManagedOwnerTerminalUnverifiedFirebaseKeepsTheOwnersTerminal(t *testing
 // any plan at all would be applying one the gate refused.
 //
 // The fixtures are D1549's kind and not the grants this test used to carry:
-// since T9 a grant to a member the review did not list and a removal of a grant
-// that is not one of the launcher's own replacements are content findings the
+// since T9 a grant to a member the review did not list is a content finding the
 // gate records and warns about rather than refuses
 // (TestUpdateManagedOutOfTableGrantAppliesAndIsRecorded), so a plan of those is
-// applied and cannot witness the boundary this test exists for.
+// applied and cannot witness the boundary this test exists for. A grant REMOVED
+// is no better an arm since DG1a: its class decides it, before either table is
+// read (D3427).
 func TestManagedOwnerTerminalRefusedPlanIsNotApplied(t *testing.T) {
 	for _, tc := range []struct {
 		name string

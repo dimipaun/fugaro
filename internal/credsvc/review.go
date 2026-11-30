@@ -32,6 +32,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -314,45 +315,49 @@ func ReviewOf(id Identity) error {
 }
 
 // mintPermissions is the permission set a mint is issued with, and the whole of
-// D1065: the class and the claim rule choose it, and no shape gets a third
-// answer.
+// D1065 as F6 amends it: the CLAIM SET's purpose chooses it, and no shape gets a
+// third answer.
 //
-// A repository caller keeps the run's own set untouched (F5), and so does a
-// shared coding caller: a shared job serves a coding run of one of its
-// profile's repositories, and what such a run does with that repository is what
-// any coding run does with its own (C3.9's coding half, B5.1). What the shared
-// class buys at this endpoint is the pairing, not a narrower set — the class is one job serving
-// several repositories, and the reach of the token stays the one repository the
-// pairing resolved.
+// The purpose is the one the run's own claim set names (identitywire.Purpose),
+// and not the class of the account the run claims from: a review is a run
+// launched on an ordinary job whose identity says `review` (spec item 7), so a
+// review run is served CSR1's read-only set wherever it runs, and a coding run
+// is served the run's own set wherever it runs.
 //
-// A review caller is served CSR1's read-only set — github.ReviewTokenPermissions, the
-// spelling internal/gitprov/github exports for it and not a second one written
-// here. What a run's token carries is the WRITE set of the repository the
-// review is about (the push and the pull request it opens), while a review job
-// mounts no repository and holds no installation token of its own (O1), so
-// serving the run's set here would hand back the one reach the review-only
-// variant exists to not have.
+//   - A coding run gets github.RunTokenPermissions() — the exported spelling of
+//     the set internal/gitprov/github's own provider mints with, so the
+//     service's tokens and the in-job ones are the same reach. A shared coding
+//     caller keeps it untouched (F5, C3.9's coding half, B5.1): what the shared
+//     class buys at this endpoint is the pairing, not a narrower set, and the
+//     reach of the token stays the one repository the pairing resolved.
+//   - A review run gets github.ReviewTokenPermissions, the spelling
+//     internal/gitprov/github exports for it and not a second one written here.
+//     What such a run's token would otherwise carry is the WRITE set of the very
+//     repository the review is about (the push and the pull request it opens),
+//     which is the one reach the review-only variant exists to not have (O1).
 //
-// The claim rule is read here as well as at the pairing, and it is the same
-// rule read for this function's question. The class alone would be enough while
-// the pairing stands in front of the mint, and it is not enough to state what
-// this function promises: a review-class identity of any other shape is a
-// coding run launched into the review job, and it is refused here rather than
-// served the run's WRITE set. A class this service does not mint for is refused
-// with it, rather than served the run's set by falling through.
-func mintPermissions(id Identity) (map[string]string, error) {
-	switch id.JobClass {
-	case ClassRepository, ClassShared:
-		// A shared coding caller is served the run's own set for the one
-		// repository the pairing resolved (pairShared), which is the pairing's
-		// answer and not this function's: what reaches here is already scoped
-		// to the identity's repository and is one the profile is bound to.
-		return github.RunTokenPermissions(), nil
-	case ClassReview:
+// The claim rule is read as well as at the pairing, and it is the same rule read
+// for this function's question: a review purpose on an identity of any other
+// shape — one that carries a branch, or names no pull request — is a coding run
+// whose claim set says review, and it is refused here rather than served either
+// set.
+//
+// The class answers the other direction, and it answers two things: a class this
+// service mints no installation token for is refused rather than served the
+// run's set by falling through, and a REVIEW-class account whose claim set says
+// `code` is refused with it, because a coding run is not launched into the
+// review job and the one variant that exists to hold no write reach (O1) is
+// never handed the write set by a claim of its own.
+func mintPermissions(id Identity, scope identitywire.RunScope) (map[string]string, error) {
+	if scope.Purpose.ReadOnly() {
 		if err := ReviewOf(id); err != nil {
 			return nil, err
 		}
 		return github.ReviewTokenPermissions(), nil
+	}
+	switch id.JobClass {
+	case ClassRepository, ClassShared:
+		return github.RunTokenPermissions(), nil
 	}
 	return nil, fmt.Errorf("%w: the calling account is not one this service mints an installation token for", ErrUnverified)
 }
@@ -377,6 +382,54 @@ func (s *Server) reviewAccount(email string) (ReviewJobAccount, bool) {
 	}
 	ra, ok := s.review[folded]
 	return ra, ok
+}
+
+// reviewAccountName is the account one review row's name stands for in the
+// published policy: the account axis spells a profile's no-account job
+// config.DefaultClaudeAccount (config.ReviewVariantAccount), and that name is
+// the project's default account — the policy's own default_claude_account where
+// it names one other than itself, and the unsuffixed account where it names
+// none. Every other value is its own name, so a review job of a named account
+// resolves to the account the policy's accounts block is already keyed by.
+//
+// It is the ONE mapping and never a second admission: what the resolved name is
+// asked about is the same intersection every other caller is judged by (the
+// repository's own node, the account's allow_repos and the project's
+// allow-list, admittedAccounts), so the axis spelling reaches exactly the
+// account default_claude_account names and no account beside it. The axis's two
+// values that name no account at all — the project's own Anthropic key and the
+// provider key — are not the default account and are returned as they are.
+func reviewAccountName(shared *projectpolicy.Policy, account string) string {
+	if shared == nil || account != config.DefaultClaudeAccount {
+		return account
+	}
+	// A policy that names no default, or names the unsuffixed account itself,
+	// says what the axis already says: the account is this one.
+	if def := shared.DefaultClaudeAccount; def != "" && def != config.DefaultClaudeAccount {
+		return def
+	}
+	return account
+}
+
+// reviewSigningAccount is the account a review row's review-signing entry is
+// at: the row's own spelling read through the published policy
+// (reviewAccountName), which is the name the run is served as (candidatesFor)
+// and the name the run's task carries (internal/cli's reviewAccount). A key read
+// under the axis's own spelling instead would be an entry no fix round of that
+// run ever asks the verify route about, and every launch of one would be refused
+// as a signature that is not the account's.
+//
+// A policy this cannot read answers with the spelling it was given rather than
+// refusing: the pairing of the same call has already read that policy and
+// refuses the call when it cannot be read, so nothing reaches here on one — and
+// the key read that follows fails closed either way, which is what keeps this
+// fold able to be missing and never wrong.
+func (s *Server) reviewSigningAccount(ctx context.Context, account string) string {
+	shared, found, err := scopeOfCall(ctx, s).Policy().Shared(ctx)
+	if err != nil || !found {
+		return account
+	}
+	return reviewAccountName(shared, account)
 }
 
 // sharedAccount is the shared class's row of the calling account, looked up by
@@ -445,7 +498,17 @@ func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: the repository's admissions could not be read", ErrUnavailable)
 	}
-	if !admitted[ra.Account] {
+	// The account the caller is judged by is the one name it resolves to
+	// (reviewAccountName): a review row of the axis's default spelling is served
+	// as the account the policy's default_claude_account names, so the entry that
+	// admits it — and the one that refuses it — is that account's own. A policy
+	// that cannot be read here is a refusal and not a fallback to the spelling:
+	// the fallback would be exactly the second account's list.
+	shared, found, err := scopeOfCall(ctx, s).Policy().Shared(ctx)
+	if err != nil || !found {
+		return "", fmt.Errorf("%w: the repository's admissions could not be read", ErrUnavailable)
+	}
+	if !admitted[reviewAccountName(shared, ra.Account)] {
 		return "", fmt.Errorf("%w: the calling account is not admitted to the run identity's repository", ErrUnverified)
 	}
 	return canonical, nil

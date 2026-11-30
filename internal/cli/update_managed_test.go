@@ -167,11 +167,10 @@ func reachedLeftStep(t *testing.T, got, stage string) string {
 
 // T9's red step (D1545), and the one that says what this gate is now: a
 // managed project, a coding agent's session, and plans whose only rules are the
-// cover tables' — a delete of a grant no list holds, and a replace whose create
-// half grants the world. D1551 classifies both types as not data-bearing, so
-// the delete rule does not keep them either, and D1545 turns what is left into
-// a record-and-warn: the step APPLIES, and the rules that fired reach the
-// session and the record instead of the refusal they used to be.
+// cover tables' — a grant to a member no list holds, and one that grants the
+// world. D1545 turns what they say into a record-and-warn: the step APPLIES, and
+// the rules that fired reach the session and the record instead of the refusal
+// they used to be.
 //
 // What this pins is the pair the ruling is a bet on. A gate that kept refusing
 // fails here, and so does one that applied the plan without recording what the
@@ -179,18 +178,24 @@ func reachedLeftStep(t *testing.T, got, stage string) string {
 // of the control the tables still are (the second half of the ruling, "harden
 // the record", is TestDoctorFlagsAnOutOfTableGrant's).
 //
-// The two arms are the two shapes content arrives in: a change whose delete
-// half the classification does not protect, and one whose create half the grant
-// table does not hold. Neither is refused, so there is no left-for-you and no
-// command here: what the owner has is the record.
+// The two arms are the two shapes content arrives in, and since DG1a both are
+// creates: a grant the table does not hold, and a member it does not list. A
+// removal is not a shape it arrives in any more — what a plan DELETES is
+// decided by the class table (rule 1, D3427/D3430), so a person's grant removed
+// is refused for the class
+// (TestUpdateManagedConvergesTheLauncherGrantUpgrade's second arm) and a
+// recreatable removal is admitted with nothing said about it at all.
+//
+// Neither arm is refused, so there is no left-for-you and no command here: what
+// the owner has is the record.
 func TestUpdateManagedOutOfTableGrantAppliesAndIsRecorded(t *testing.T) {
 	const a = "user:a@example.com"
 	for _, tc := range []struct {
 		name string
 		plan planChange
 	}{
-		{"a delete of a grant no list holds", grantChange("state", a, "roles/storage.objectAdmin", "delete")},
-		{"a replace whose create half grants the world", outsiderReplace()},
+		{"a create of a grant no list holds", grantChange("state", a, "roles/storage.objectAdmin", "create")},
+		{"a create whose member no list holds", outsiderCreate()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			address := tc.plan["address"].(string)
@@ -339,23 +344,20 @@ func TestUpdateManagedRemovalNoFlagAdmitsLeavesNoCommand(t *testing.T) {
 	}
 }
 
-// outsiderReplace is one change that is a removal and a creation at once, at an
-// address the flag clears, whose create half grants the whole world. It is the
-// plan the addresses cannot tell from a removal: the cover refuses a change
-// carrying a delete as ONE fact ("actions delete, create") and never looks
-// inside it (tf.Cover.NotCovered), so this plan's create half is the one part
-// of it no rule of the gate judged when the gate refused the plan — and the
-// flag, which stands the gate down for the run that passes it, would apply that
-// grant with nothing left to read it.
-func outsiderReplace() planChange {
+// outsiderCreate is one change that grants the whole world access to the runs
+// bucket: the member is allUsers, which no list of the owner's holds, so the
+// grant table is the content finding the gate records and the step applies
+// with. It is a create and not the replace it used to be (DG1a): a replace
+// carries a removal in the same change, what a removal DELETES decides the gate
+// about it (rule 1, D3427), and this fixture is about the tables.
+func outsiderCreate() planChange {
 	const member = "allUsers"
 	return planChange{
 		"address": `module.installation.google_storage_bucket_iam_member.runs_reader["` + member + `"]`,
 		"type":    "google_storage_bucket_iam_member",
 		"change": map[string]any{
-			"actions": []string{"delete", "create"},
-			"before": map[string]any{"role": "roles/storage.objectViewer", "member": member,
-				"bucket": "fugaro-runs-" + initProject},
+			"actions": []string{"create"},
+			"before":  nil,
 			"after": map[string]any{"role": "roles/storage.objectAdmin", "member": member,
 				"bucket": "fugaro-runs-" + initProject, "condition": []any{}},
 		},
@@ -844,34 +846,50 @@ func TestUpdateManagedConvergesTheLauncherGrantUpgrade(t *testing.T) {
 		}
 	})
 
-	// And the half T9 moved. The matcher's narrowness used to be why a replace
-	// from a condition no release of Fugaro wrote was refused, and D1551 takes
-	// that job away from it: an IAM member is not data-bearing, so the replace
-	// is admitted with a warning whatever its condition says. What the matcher
-	// still decides is what the RECORD claims — a plan it did not match must
-	// not read as one this binary's own upgrade made, which is the line an
-	// owner checks the upgrade against the plan they kept.
-	t.Run("a replace from another condition applies without the upgrade's rule", func(t *testing.T) {
+	// And the half that moved twice. The matcher's narrowness used to be why a
+	// replace from a condition no release of Fugaro wrote was refused, and D1551
+	// took that job away from it: an IAM member is not data-bearing, so the
+	// replace was admitted with a warning whatever its condition said. Since
+	// DG1a the CLASS is what decides it — the grant is a person's, membership is
+	// irreplaceable (D3430), and the removal is refused in the rule's own
+	// sentence, which names no flag (D3427).
+	//
+	// So the matcher now decides admission in one direction only: a replace it
+	// matched is admitted by the upgrade's own address list before the class is
+	// read at all (the arm above, Spec.Upgrade), and one it did not match is
+	// read by rule 1 like any other removal. What the matcher decides besides is
+	// what the RECORD claims — a plan it did not match must not read as one this
+	// binary's own upgrade made, which is the line an owner checks the upgrade
+	// against the plan they kept.
+	t.Run("a replace from another condition is refused as a removal", func(t *testing.T) {
 		r := updateManagedRig(t)
 		launcherGrant(t, r, "someone-else", `resource.name.startsWith("projects/_/buckets/`+bucket+`/objects/")`)
 
 		got, err := updateRun(t, r, "update")
-		if err != nil {
-			t.Fatalf("a replace D1551 does not protect was refused, and D1545 applies it with a warning: %v\n%s", err, got)
+		if err == nil {
+			t.Fatalf("a replace the matcher did not match was applied, and what it removes is a person's grant:\n%s", got)
 		}
-		if n := len(r.ran(t, "apply")); n != 2 {
-			t.Fatalf("%d terraform apply(s) ran, want the two the gate admitted (the installation stage's and installation-2's):\n%s", n, got)
+		if n := len(r.ran(t, "apply")); n != 0 {
+			t.Errorf("%d terraform apply(s) ran: the gate refused the plan and nothing may be applied", n)
+		}
+		// The refusal is the guard's, about this address, for the class — the
+		// sentence is the rule's own, so it holds nothing for its reader to
+		// reach past.
+		whole := got + namedLog(t, got)
+		want := `refused by guard: module.installation.google_storage_bucket_iam_member.runs_launcher["` + a + `"] — delete, create: an irreplaceable removal: an apply cannot put it back`
+		if !strings.Contains(whole, want) {
+			t.Errorf("the refusal is not the class rule's about the removal (%q):\n%s", want, whole)
 		}
 		recs := audits(t, r)
-		if len(recs) != 2 || recs[0].Verdict != managedmode.AuditWarned || recs[1].Verdict != managedmode.AuditWarned {
-			t.Fatalf("%d record(s) after an applied replace, want two warned — one per admitted step: %+v", len(recs), recs)
+		if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
+			t.Fatalf("%d record(s) after a refused step, want one refused: %+v", len(recs), recs)
 		}
 		rules := strings.Join(recs[0].Rules, "\n")
 		if strings.Contains(rules, "matched out of this plan") {
 			t.Errorf("the record claims this binary's own upgrade made a replace it did not match:\n%s", rules)
 		}
-		if !strings.Contains(strings.Join(recs[0].Warnings, "\n"), `runs_launcher["`+a+`"]`) {
-			t.Errorf("the record does not carry the rule that fired, so an owner cannot audit the replace: %+v", recs[0])
+		if !strings.Contains(rules, `runs_launcher["`+a+`"]`) {
+			t.Errorf("the record does not name the removal that refused the plan:\n%s", rules)
 		}
 	})
 }
@@ -1416,8 +1434,11 @@ func TestUpdateManagedTerminalAsksNothing(t *testing.T) {
 			t.Errorf("a managed project's own terminal printed the question %q:\n%s", no, got)
 		}
 	}
-	if !strings.Contains(got, initflow.GateProceeded()) {
-		t.Errorf("the run does not say what decided the step:\n%s", got)
+	// The step's own record is the whole of what the owner reads: the sentence
+	// accounting for the confirmation the verdict replaced is what made a
+	// finished step read as a question (the owner's run of 2026-11-27/28).
+	if strings.Contains(got, initflow.GateProceeded()) {
+		t.Errorf("a step that needs no answer read the sentence of a confirmation:\n%s", got)
 	}
 	// The review is the run's own account of what it would do, and the gate
 	// stands in for the confirmation it used to precede: the screen is the

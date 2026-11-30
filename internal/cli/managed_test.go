@@ -19,10 +19,12 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"gocloud.dev/blob/memblob"
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/option"
 	storage "google.golang.org/api/storage/v1"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
@@ -817,6 +819,26 @@ var inlineAgentSites = []inlineAgentSite{
 	{"init.go checkOnboardRepo", "init.go checkOnboardRepo", func(t *testing.T, r *initRun, e *initEngine, _ string) bool {
 		r.o.onboardRepo = "acme/app"
 		return r.o.checkOnboardRepo() == nil
+	}},
+	// The images stage's catalog build lease (UP2, D3465) is a write to the
+	// installation's state bucket, so a coding agent's session takes one only
+	// under the managed gate — the same gate every other cloud write of this
+	// run reads (writeAdminList's). The stage it sits in decides nothing else
+	// on the marker: a session that takes no lease still rebuilds its entries,
+	// which is what the lease's own absence costs and why the site is here and
+	// not a refusal.
+	{"init_images_catalog.go catalogLeases", "init_images_catalog.go catalogLeases (the catalog build lease)", func(t *testing.T, r *initRun, e *initEngine, _ string) bool {
+		prevLease, prevRecords := openCatalogLeaseBucket, openRecordBucket
+		t.Cleanup(func() { openCatalogLeaseBucket, openRecordBucket = prevLease, prevRecords })
+		openCatalogLeaseBucket = func(ctx context.Context, _ *localcfg.Config) (*blobx.Bucket, error) {
+			return blobx.Wrap(memblob.OpenBucket(nil)), nil
+		}
+		openRecordBucket = func(context.Context, string) (*blobx.Bucket, error) {
+			return blobx.Wrap(memblob.OpenBucket(nil)), nil
+		}
+		env := (&imagesStage{e: e}).catalogLeases(t.Context())
+		defer env.close()
+		return env.store != nil
 	}},
 	{"init.go refuseCoordinatorUnattended", "init.go refuseCoordinatorUnattended (the --coordinator opt-in)", func(t *testing.T, r *initRun, e *initEngine, _ string) bool {
 		r.o.coordinator = true

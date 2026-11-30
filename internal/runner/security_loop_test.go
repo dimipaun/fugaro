@@ -394,7 +394,7 @@ func TestRunRefusedEscalationKeepsAnOtherwiseReadyRunOutOfReady(t *testing.T) {
 
 // implementCredentialsUnverified is implementOnAListedPath without the verify
 // test: the escalation still fires at the post-implement seam on the path it
-// commits, and the missing verified test is what leaves the run — and so its
+// commits, and the fixture's failing suite is what leaves the run — and so its
 // pull request — a draft, which is the state the next run's readiness
 // publishes.
 func implementCredentialsUnverified(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
@@ -416,11 +416,12 @@ func implementCredentialsUnverified(t *testing.T, ctx context.Context, req agent
 func TestFollowUpEscalatesOnThePullRequestsWholeDiff(t *testing.T) {
 	cfg := modeCfg(t, "startup", 2, "  first_line_review: on\n") +
 		"followup:\n  trusted: [\"" + aliceID + "\", \"" + bobID + "\"]\n"
-	h := followUpHarness(t, cfg, nil,
+	h := followUpHarness(t, cfg, func(h *harness) { h.fails(t, "beta") },
 		implementCredentialsUnverified, // the pull request's diff meets the floor
 		review("ship", 0),              // review_first
-		review("ship", 0),              // review: level 2 ships, and the suite never ran
+		review("ship", 0),              // review: level 2 ships, and the suite failed
 	)
+	h.harness.clearFails(t)
 	if pr := onlyPR(t, h.provider); !pr.Draft {
 		t.Fatalf("the first run's pull request is not a draft, so the follow-up cannot lift it: %+v", pr)
 	}

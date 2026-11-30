@@ -398,6 +398,7 @@ gives it a command — with the converge flag that changes it when the two doors
 | `terraform.registry_cleanup` | `--registry-cleanup` |
 | `terraform.state_bucket` | `--state-bucket` |
 | `user` | — |
+| `workflow_images` | — |
 
 - **A fact with no flag today waits for a flag rather than for an editor.** The `—` cells are not an
   invitation: the answer to "I want this to be different" is a **new flag on `fugaro setup` or

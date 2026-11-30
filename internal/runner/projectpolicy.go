@@ -612,9 +612,10 @@ func (r *run) takeBudgetToken(ctx context.Context) (string, error) {
 // enforce) are filled in by startBudgetBackend.
 func (r *run) budgetConfig() budget.Config {
 	b := r.d.Backend
+	slug, run := r.runKeys()
 	cfg := budget.Config{
 		RTDBURL: b.RTDBURL, APIKey: b.APIKey, HTTP: b.HTTP, Grace: b.Grace,
-		Slug: r.d.Store.Slug(), Run: r.d.Store.RunID(),
+		Slug: slug, Run: run,
 		Register: r.addSecret, Now: r.d.Now,
 		Log:    slog.New(redactHandler{h: r.d.Log.Handler(), redact: r.redact}),
 		OnHalt: r.onBudgetHalt,

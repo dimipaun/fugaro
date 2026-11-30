@@ -160,13 +160,39 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		// duplicate execution apart; Cloud Run launches name the run.
 		return errors.New("--task-file is for local runs; on Cloud Run the run comes from FUGARO_RUN (or --run)")
 	}
-	bucket, err := blobx.Open(ctx, o.bucket)
+	// The run's own names are read before the bucket is opened, and not out
+	// of it: a profile job holds no bucket grant, so the bucket is opened on
+	// the identity this run claims and the token that identity is answered
+	// (RS4, F18), and what the store would have said is known first. A ref
+	// is a string, so nothing here reads the runs bucket.
+	var slug, runID string
+	if o.taskFile == "" {
+		if slug, runID, err = runstore.ParseRef(o.run); err != nil {
+			return err
+		}
+		// The run's logger exists before the bucket for the same reason:
+		// the claim, the exchange and the storage-token ask all happen in
+		// OpenRunBucket, and what they have to say are the run's first
+		// lines.
+		log = runner.NewLogger(cmd.ErrOrStderr(), "run_id", runID, "repo", slug)
+	}
+	var bucket *blobx.Bucket
+	if o.taskFile != "" {
+		// A local run: no launch asked an issuer for this process's
+		// identity, so there is nothing to claim and the bucket opens on
+		// the credentials this invocation holds.
+		bucket, err = blobx.Open(ctx, o.bucket)
+	} else {
+		bucket, err = runner.OpenRunBucket(ctx, runner.RunBucketConfig{
+			URL: o.bucket, Slug: slug, RunID: runID,
+			Backend: be, Env: env, Execution: execName, Log: log,
+		})
+	}
 	if err != nil {
 		return err
 	}
 	defer bucket.Close()
 
-	var slug, runID string
 	if o.taskFile != "" {
 		spec, err := readTaskFile(o.taskFile, cmd.InOrStdin())
 		if err != nil {
@@ -185,11 +211,11 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		if err := runstore.Open(bucket.Bucket, slug, runID).WriteTask(ctx, spec); err != nil {
 			return fmt.Errorf("writing task file: %w", err)
 		}
-	} else if slug, runID, err = runstore.ParseRef(o.run); err != nil {
-		return err
 	}
 	store := runstore.Open(bucket.Bucket, slug, runID)
-	log = runner.NewLogger(cmd.ErrOrStderr(), "run_id", runID, "repo", slug)
+	if log == nil {
+		log = runner.NewLogger(cmd.ErrOrStderr(), "run_id", runID, "repo", slug)
+	}
 	// A task a newer launcher stamped upgrades this runner before it does
 	// anything else (spec §6, D3441). Nothing below this line runs in the
 	// process when it upgrades: the installed binary is re-exec'd, and the

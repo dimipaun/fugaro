@@ -81,8 +81,7 @@ type Retirement struct {
 // one that is already gone stays gone.
 const KeptSecret = "fugaro never deletes a secret or a secret version: this address leaves Terraform's state, and nothing in the plan or the Cloud Run API deletes the container"
 
-// KeptRegistry is the same promise for the repository's image registry: it
-// is the module's second prevent_destroy resource (registry.tf), and nothing
+// KeptRegistry is the same promise for the repository's image registry: nothing
 // in a plan deletes an image.
 //
 // Reached only from a state that holds the registry under a root this
@@ -150,9 +149,9 @@ const RootRetiredCause = "the repository runs on the project's shared jobs, so i
 //     check job, build account and registry belong to the same root as its
 //     jobs, and a retired root that left its registry behind would leave a
 //     registry per repository forever. So its row carries no Kept text and is
-//     not Protected: the plan's own delete covers it, and
-//     LiftRegistryPreventDestroy is what makes the plan able to write that
-//     delete at all. What that costs is nothing the repository loses -- its
+//     not Protected: the plan's own delete covers it, and the module carries
+//     no lifecycle guard to stand in its way (DG3, D3430). What that costs is
+//     nothing the repository loses -- its
 //     per-repository images are the rebuilt derived images of a root nothing
 //     applies any more -- and everything in the registry is data nobody reads,
 //     which is why the confirmation that names it is the ordinary flow's typed
@@ -194,13 +193,19 @@ func rootRetired(r *Retirement) {
 }
 
 // The registry module's prevent_destroy block, byte for byte as
-// deploy/terraform/gcp/modules/repo/registry.tf carries it: the one thing
-// LiftRegistryPreventDestroy takes out, and the thing it insists on finding
-// exactly once.
+// deploy/terraform/gcp/modules/repo/registry.tf carried it before ground-rules
+// DG3: the one thing LiftRegistryPreventDestroy takes out, and the thing it
+// refuses to find more than once.
 const registryPreventDestroy = "\n  lifecycle {\n    prevent_destroy = true\n  }\n"
 
 // LiftRegistryPreventDestroy takes that block out of the workdir's copy of the
 // repository module, so that this one apply may destroy the registry.
+//
+// The module carries no block since ground-rules DG3 (D3430: an Artifact
+// Registry repository is recreatable, so the repository's registry keeps no
+// guard -- docs/ground-rules/delete-classes.md), and a copy with nothing to
+// lift is a destroy plan that runs as it is: the function rewrites nothing and
+// says so by answering nil.
 //
 // Why it has to be done this way: lifecycle.prevent_destroy is read from the
 // CONFIGURATION and cannot take an expression, so an apply either sees a block
@@ -214,22 +219,26 @@ const registryPreventDestroy = "\n  lifecycle {\n    prevent_destroy = true\n  }
 // Why the workdir's copy is enough, and why nothing here is a permanent
 // change to fugaro's own tree: PrepareWorkdir rewrites the whole embedded tree
 // from the binary on every run, so the next plan of this workdir (the next
-// `fugaro update`) reads the block back. The workdir is the repository root's
-// own ($XDG_STATE_HOME/fugaro/terraform/<project>/repo), whose module tree no
-// other root's apply reads, and this runs only in the whole-root retirement's
-// own flow -- a run that is destroying the registry and nothing else.
+// `fugaro update`) reads the module back as the binary carries it. The workdir
+// is the repository root's own ($XDG_STATE_HOME/fugaro/terraform/<project>/repo),
+// whose module tree no other root's apply reads, and this runs only in the
+// whole-root retirement's own flow -- a run that is destroying the registry and
+// nothing else.
 //
-// It refuses rather than guesses: a copy that does not carry the block exactly
-// once is not the tree this function knows, and dropping "whichever lifecycle
-// block is there" would be this program editing a promise it did not read.
+// It refuses rather than guesses: a copy that carries the block more than once
+// is not the tree this function knows, and dropping "whichever lifecycle block
+// is there" would be this program editing a promise it did not read.
 func LiftRegistryPreventDestroy(wd *Workdir) error {
 	path := filepath.Join(filepath.Dir(filepath.Dir(wd.Root)), "modules", "repo", "registry.tf")
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("reading the repository module's registry (%s): %w", path, err)
 	}
-	if n := strings.Count(string(b), registryPreventDestroy); n != 1 {
-		return fmt.Errorf("the repository module's registry (%s) carries the prevent_destroy block %d times, want exactly one: this module is not the tree this release was built with, so nothing was rewritten", path, n)
+	switch n := strings.Count(string(b), registryPreventDestroy); {
+	case n == 0:
+		return nil
+	case n > 1:
+		return fmt.Errorf("the repository module's registry (%s) carries the prevent_destroy block %d times, want at most one: this module is not the tree this release was built with, so nothing was rewritten", path, n)
 	}
 	out := strings.Replace(string(b), registryPreventDestroy, "\n", 1)
 	if err := os.WriteFile(path, []byte(out), 0o600); err != nil {

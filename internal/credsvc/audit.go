@@ -436,6 +436,26 @@ const (
 	// purpose is what tells an operator that a run read beyond its own
 	// repository at that instant.
 	PurposeContextToken = "context_token"
+	// PurposeStorageToken is the token a RUN opens its own repository's slice of
+	// the runs bucket with (RS3, D3601, F18, F20): the act the storage token
+	// route answers when it asks the security token service for a Credential
+	// Access Boundary token cut down to the four prefixes of the run's
+	// repository (storagetoken.go).
+	//
+	// The credential a line of this purpose names is the RUNS BUCKET the service
+	// cut the account's token down to — the endpoint's own name for what it
+	// issues from, which is what the mint's App key and a read mint's consumer
+	// are for their routes, and the one name an operator greps to see a run that
+	// opened the bucket at an instant. It is not a model credential of the
+	// cascade and was spent on no call, so a line for it names a credential and
+	// no tier (credentialWithoutTier). It is NOT the credential's value: the
+	// downscoped token appears in the answer alone (G18), and neither the
+	// account's own token nor the boundary token can reach a line.
+	//
+	// Its caller IS a job of this installation — the launching run's — so it is
+	// not one of callerWithoutJobPurpose's, and its line carries the run, the
+	// repository and the job like a mint's.
+	PurposeStorageToken = "storage_token"
 	// The four mobile purposes are one family: the acts of the phone's routes
 	// (P3, P4, K2), which credsvc's code answers through the second, public
 	// Cloud Run service of the same image (D2782 as amended, F31). A purpose of
@@ -488,6 +508,7 @@ func ValidPurpose(purpose string) bool {
 		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePause, PurposePauseCancel,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeBuild,
+		PurposeStorageToken,
 		PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke:
 		return true
 	}
@@ -525,7 +546,8 @@ func credentialWithoutTier(purpose string) bool {
 		purpose == PurposeIssue ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGit ||
 		purpose == PurposeBuildBitbucket || purpose == PurposeBuildProxy ||
-		purpose == PurposeContextToken || purpose == PurposeBuild
+		purpose == PurposeContextToken || purpose == PurposeBuild ||
+		purpose == PurposeStorageToken
 }
 
 // callerWithoutJobPurpose reports whether a line records a caller's act rather

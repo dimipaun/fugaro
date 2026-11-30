@@ -10,9 +10,9 @@
 # the operator, who holds objectAdmin here and can delete every generation. What
 # it buys is that erasure needs that role. The lifecycle rules below delete
 # noncurrent versions under every prefix the rules above empty — runs/, cache/,
-# locks/, tokens/, issues/ and reports/ — so the bucket does not grow without
-# bound, while fugaro/ and builds/ have none: that is the half the record
-# depends on.
+# cache2/, locks/, tokens/, issues/ and reports/ — so the bucket does not grow
+# without bound, while fugaro/ and builds/ have none: that is the half the
+# record depends on.
 resource "google_storage_bucket" "runs" {
   project  = var.project
   name     = var.runs_bucket
@@ -37,13 +37,19 @@ resource "google_storage_bucket" "runs" {
     }
   }
 
+  # Both cache roots, and they are two: cache/ is the old one every job's
+  # own grants already cover, and cache2/ is the run-scope plan's (D3601),
+  # which a run reaches through its downscoped token alone. The age and the
+  # custom-time rule are the same for both — a cache entry is worth what it
+  # saves a run and no more — and RS4 writes the new root, so a rule that
+  # named only the old one would leave cache2/ growing for ever.
   lifecycle_rule {
     action {
       type = "Delete"
     }
     condition {
       days_since_custom_time = var.bucket_lifecycle.cache_custom_time_days
-      matches_prefix         = ["cache/"]
+      matches_prefix         = ["cache/", "cache2/"]
     }
   }
 
@@ -53,7 +59,7 @@ resource "google_storage_bucket" "runs" {
     }
     condition {
       age            = var.bucket_lifecycle.cache_age_days
-      matches_prefix = ["cache/"]
+      matches_prefix = ["cache/", "cache2/"]
     }
   }
 
@@ -120,17 +126,17 @@ resource "google_storage_bucket" "runs" {
   # A versioned bucket keeps every deleted object as a noncurrent version, so
   # every prefix the rules above delete in has to be purged too — without one the
   # bucket grows for ever, and a report the 18-month rule deleted would stay
-  # readable as the version it left. That is runs/, cache/ and reports/ by age,
-  # and locks/, tokens/ and issues/, which a run's lock release, a token's
-  # expiry and a closed issue empty. fugaro/ and builds/ stay out: the record
-  # and a build are never purged.
+  # readable as the version it left. That is runs/, cache/, cache2/ and reports/
+  # by age, and locks/, tokens/ and issues/, which a run's lock release, a
+  # token's expiry and a closed issue empty. fugaro/ and builds/ stay out: the
+  # record and a build are never purged.
   lifecycle_rule {
     action {
       type = "Delete"
     }
     condition {
       days_since_noncurrent_time = var.bucket_lifecycle.noncurrent_days
-      matches_prefix             = ["runs/", "cache/", "locks/", "tokens/", "issues/", "reports/"]
+      matches_prefix             = ["runs/", "cache/", "cache2/", "locks/", "tokens/", "issues/", "reports/"]
     }
   }
 

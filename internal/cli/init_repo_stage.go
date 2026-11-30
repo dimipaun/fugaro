@@ -41,7 +41,14 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 			if err := e.environment(); err != nil {
 				return err
 			}
-			return e.r.repoEngine(ctx, ".", e.bin, true)
+			s.resolve(ctx)
+			if s.tg != nil {
+				return e.r.repoEngine(ctx, ".", e.bin, true)
+			}
+			if !s.walks() || !s.covers() {
+				return nil
+			}
+			return e.r.retireEnrolledRoots(ctx, e)
 		},
 		// A repository a deployed profile admits is enrolled with no
 		// repository-level Terraform (M7, D2312), and the engine records that
@@ -56,10 +63,33 @@ func newRepositoryStage(e *initEngine) *repositoryStage {
 	return s
 }
 
+// walks is whether this run is the one UO2's whole-project walk belongs to:
+// `fugaro update`, which is the command that owns a project whole, and never a
+// reading run. `fugaro setup` does not walk — it is a first run whose plan the
+// operator reads before anything exists, and every later run of the project is
+// an update — and the wizard's own note about enrolling a repository from a
+// checkout is the setup door's (asksEnrolNote), which is why the walk is asked
+// for here rather than by the door's name alone.
+func (s *repositoryStage) walks() bool {
+	o := s.e.r.o
+	return o.doorName() == updateDoor.name && !o.planOnly && !o.forget && !o.printVars
+}
+
+// covers is whether the walk takes this stage's place at the checkout the run
+// is in: it does only when that checkout has nothing left for the user. A
+// needs-you checkout — its default branch's fugaro.yaml is not valid, or the
+// file in the working tree is not the default branch's — is the user's to fix
+// and is reported exactly as it was before UO2 (#1836, D5): the stage is left,
+// the install steps behind it still run, and the walk waits for a run whose
+// checkout is sound. A skipped one (no checkout, no origin, no default branch
+// to read) has nothing for the user, and every enrolled repository is what the
+// walk is for.
+func (s *repositoryStage) covers() bool { return s.st.State != initflow.NeedsYou }
+
 func (s *repositoryStage) resolve(ctx context.Context) {
 	if s.tg == nil && s.st == (initflow.Status{}) {
 		s.tg, s.st = resolveRepoTarget(ctx, s.e.lc.Name)
-		if s.tg == nil && s.e.r.o.githubAppID != "" && !s.warned {
+		if s.tg == nil && s.e.r.o.githubAppID != "" && !s.warned && !(s.walks() && s.covers()) {
 			s.warned = true
 			s.e.r.warn("--github-app-id is not used: the repository stage is " + string(s.st.State) + " (" + oneLineCLI(s.st.Detail) + ")")
 		}
@@ -84,7 +114,24 @@ func (s *repositoryStage) Missing() []string {
 func (s *repositoryStage) Check(ctx context.Context) (initflow.Status, error) {
 	s.resolve(ctx)
 	if s.tg == nil {
-		return s.st, nil
+		// UO2 (D3421): an update that is not in a checkout covers the whole
+		// project — every repository the project enrols, read at its own
+		// default branch, and each one's own root retired once a shared-job
+		// profile admits it. A run that does not walk (the wizard's, a
+		// reading one), and a checkout that is the user's to fix, reports the
+		// target's own refusal, unchanged — and so does a project that enrols
+		// no repository at all: the walk would cover nothing, and the record
+		// singles this stage's skip out among the steps a skip answers, so a
+		// skip is what it has to stay (D1574, applyStepAnswered). The read is
+		// the walk's own and memoized (e.repos), so this check and the run
+		// below see one list.
+		if !s.walks() || !s.covers() {
+			return s.st, nil
+		}
+		if views, _ := s.e.repos(ctx); len(views) == 0 {
+			return s.st, nil
+		}
+		return initflow.Status{State: initflow.Todo, Detail: "covers every enrolled repository: each one's own root is retired once a shared-job profile admits it"}, nil
 	}
 	repo := pluginwire.Printable(s.tg.repo)
 	if s.notOnboarding {

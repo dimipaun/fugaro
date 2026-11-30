@@ -79,10 +79,12 @@ func TestEveryAllowedTypeIsClassifiedDataBearingOrNot(t *testing.T) {
 }
 
 // TestAnUnclassifiedTypeRefusesDelete is D1551's delete rule as the managed
-// apply's guard reads it (GuardManaged): a delete of a type in neither
-// classification table refuses, a delete of a classified, non-data-bearing type
-// is taken with a warning (D1545), and a delete of a data-bearing type still
-// refuses (D1551).
+// apply's guard reads it, which is D3430's class since DG1a: a delete of a type
+// nobody has classified refuses — the fail-closed direction, and the one D1551
+// and D3430 agree on — and so does a delete of any irreplaceable type. A
+// recreatable removal needs no entry of any list and is admitted, which is what
+// the same test asserts for the two types the two rulings disagree about (a
+// data-bearing registry repository, a data-bearing service account).
 func TestAnUnclassifiedTypeRefusesDelete(t *testing.T) {
 	deletePlan := func(typ string) *Plan {
 		return &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{{
@@ -91,93 +93,72 @@ func TestAnUnclassifiedTypeRefusesDelete(t *testing.T) {
 			Change:       Change{Actions: []string{"delete"}, Before: map[string]any{"name": "x"}},
 		}}}
 	}
-	// A type neither table names: D1551's "a type added later", which refuses
-	// until somebody classifies it. The guard below fails loudly if this name
-	// is ever classified, so the fixture cannot silently stop exercising the
+	// A type no row names: D1551's "a type added later", which refuses until
+	// somebody classifies it. The guard below fails loudly if this name is ever
+	// classified, so the fixture cannot silently stop exercising the
 	// unclassified case.
 	const unclassified = "google_firestore_database"
 	if _, classified := DataBearingType(unclassified); classified {
 		t.Fatalf("%s is classified now, so it no longer exercises the unclassified case: pick a type still in neither table", unclassified)
 	}
-	if refused, warned := GuardManaged(deletePlan(unclassified), nil, nil); len(refused) != 1 || len(warned) != 0 {
+	if refused, warned := GuardManaged(deletePlan(unclassified), RemovalFacts{}, nil); len(refused) != 1 || len(warned) != 0 {
 		t.Errorf("a delete of the unclassified %s gives refused %v, warned %v, want one refusal and no warning", unclassified, refused, warned)
+	} else if !strings.Contains(refused[0], irreplaceableRemovalReason) {
+		t.Errorf("the refusal %q does not carry the class's own sentence %q", refused, irreplaceableRemovalReason)
 	}
-	// A classified, non-data-bearing type: the gate records and warns (D1545).
-	refused, warned := GuardManaged(deletePlan("google_project_service"), nil, nil)
-	if len(refused) != 0 || len(warned) != 1 {
-		t.Errorf("a delete of google_project_service gives refused %v, warned %v, want no refusal and one warning", refused, warned)
-	} else if !strings.Contains(warned[0], "google_project_service") {
-		t.Errorf("the warning %q does not name the change", warned)
+	// An irreplaceable type: the delete refuses the same way, whatever its
+	// bearing column says (D3430's list, and not D1551's).
+	for _, typ := range []string{"google_storage_bucket", "google_secret_manager_secret"} {
+		if refused, warned := GuardManaged(deletePlan(typ), RemovalFacts{}, nil); len(refused) != 1 || len(warned) != 0 {
+			t.Errorf("a delete of %s gives refused %v, warned %v, want one refusal and no warning", typ, refused, warned)
+		}
 	}
-	// A data-bearing type: the delete still refuses (D1551).
-	if refused, warned := GuardManaged(deletePlan("google_storage_bucket"), nil, nil); len(refused) != 1 || len(warned) != 0 {
-		t.Errorf("a delete of google_storage_bucket gives refused %v, warned %v, want one refusal and no warning", refused, warned)
+	// And a recreatable removal — one of a data-bearing type as well, which is
+	// the disagreement D3430 settles — passes with no list and no warning.
+	for _, typ := range []string{"google_project_service", "google_artifact_registry_repository", "google_service_account"} {
+		if refused, warned := GuardManaged(deletePlan(typ), RemovalFacts{}, nil); len(refused) != 0 || len(warned) != 0 {
+			t.Errorf("a delete of the recreatable %s gives refused %v, warned %v, want both empty: nothing admits this but the class", typ, refused, warned)
+		}
 	}
 }
 
-// TestTheDeleteRulesOwnReasonsFollowTheType is the guard's half of the split
-// the cover takes for the delete rule's own sentences: a list that NAMES the
-// removal's address without approving the object the plan removes — an entry
-// bound to another object, a before view that identifies nothing — is content
-// for a type D1551 takes and integrity for a type it protects. The guard
-// refused both whatever the type was, so one removal came back refused by this
-// half of the gate (Verdict.OK false, and the apply stopped) while the cover
-// wrote the same sentence as one of D1545's warnings: the plan was refused for
-// a removal D1545 says is recorded and warned, and internal/managed's
-// TestGateWarnsARemovalAtAnAddressApprovedForAnotherObject is what reads the
-// two halves together, at the verdict the apply obeys.
-func TestTheDeleteRulesOwnReasonsFollowTheType(t *testing.T) {
-	const taken, bearing, unclassified = "google_cloud_run_v2_job", "google_storage_bucket", "google_firestore_database"
-	if RefusesRemovalType(taken) {
-		t.Fatalf("%s refuses its own removal now, so it no longer exercises D1545's side of the table", taken)
-	}
-	if !RefusesRemovalType(bearing) {
-		t.Fatalf("%s no longer refuses its own removal, so it no longer exercises D1551's data-bearing side", bearing)
-	}
-	if _, classified := DataBearingType(unclassified); classified {
-		t.Fatalf("%s is classified now: pick a type in neither table for the unclassified case", unclassified)
-	}
-	// bound is an entry that names the address for an object the plan does not
-	// show there: what Approves refuses for the identity it holds.
-	bound := func(addr string) []DeleteEntry {
-		return []DeleteEntry{{Address: addr, Before: "type=" + taken + " name=fmgd-other"}}
-	}
-	job := managedKeptFixture[taken].Change.After
-	// A view of a type whose identity turns on no per-instance attribute and
-	// carries none of the three name-derived ones identifies nothing, which is
-	// the other sentence Approves writes for a listed address (identity.go).
-	anonymous := map[string]any{"service": "run.googleapis.com"}
-	for _, tc := range []struct {
-		name, half, want string
-		typ              string
-		before           map[string]any
-		entries          []DeleteEntry
+// TestTheManagedGuardJudgesARemovalByItsClass is the guard's half of D3427:
+// GuardManaged is rule 1 (removalRefusal) and nothing else — it takes no list
+// of any kind, so a recreatable removal is admitted because nothing needs
+// admitting and an irreplaceable one is refused because an apply cannot put the
+// object back. The one address list it does read is Spec.Upgrade's, and it is
+// read before the class: a replace `fugaro update` makes of a grant an earlier
+// release wrote is admitted although its removed half is irreplaceable by
+// member.
+func TestTheManagedGuardJudgesARemovalByItsClass(t *testing.T) {
+	job := managedPlan(destroyed(managedKeptFixture["google_cloud_run_v2_job"]))
+	bucket := managedPlan(destroyed(managedKeptFixture["google_storage_bucket"]))
+	for name, tc := range map[string]struct {
+		p    *Plan
+		want string // "" when the guard admits the removal
 	}{
-		{"an entry bound to another object, a type D1551 takes", "warn", "for another object", taken, job, bound("module.m." + taken + ".this")},
-		{"a before view that identifies nothing, a type D1551 takes", "warn", "does not identify", "google_project_service", anonymous,
-			[]DeleteEntry{{Address: "module.m.google_project_service.this", Before: "type=google_project_service"}}},
-		{"an entry bound to another object, a data-bearing type", "refuse", "for another object", bearing, bucketBefore("fmgd-b", "2026-01-02T03:04:05Z"), bound("module.m." + bearing + ".this")},
-		{"an entry bound to another object, an unclassified type", "refuse", "for another object", unclassified, job, bound("module.m." + unclassified + ".this")},
+		"a recreatable job, no list":       {job, ""},
+		"an irreplaceable bucket, no list": {bucket, irreplaceableRemovalReason},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := managedPlan(removal(tc.typ, tc.before))
-			refused, warned := GuardManaged(p, tc.entries, nil)
-			half, other := warned, refused
-			if tc.half == "refuse" {
-				half, other = refused, warned
+		t.Run(name, func(t *testing.T) {
+			refused, warned := GuardManaged(tc.p, RemovalFacts{}, nil)
+			if tc.want == "" {
+				if len(refused) != 0 || len(warned) != 0 {
+					t.Fatalf("the guard gives refused %v, warned %v, want it admitted: the class is the whole rule", refused, warned)
+				}
+				return
 			}
-			if len(half) != 1 || !strings.Contains(half[0], tc.want) {
-				t.Errorf("%s: the guard gives %s %q, want one item naming %q", tc.name, tc.half, half, tc.want)
-			}
-			if len(other) != 0 {
-				t.Errorf("%s: the guard gives the other half %q, want nothing: one removal is one answer", tc.name, other)
-			}
-			// And the reason itself is the rule's own sentence either way: the
-			// same text the cover writes for it, which is what a reader parses.
-			if _, why := Approves(tc.entries, p.ResourceChanges[0]); why == "" || !strings.Contains(half[0], why) {
-				t.Errorf("%s: the item %q does not carry the delete rule's sentence %q", tc.name, half, why)
+			if len(refused) != 1 || len(warned) != 0 || !strings.Contains(refused[0], tc.want) {
+				t.Fatalf("the guard gives refused %v, warned %v, want one refusal naming %q", refused, warned, tc.want)
 			}
 		})
+	}
+	// The same two plans with the guard's own addresses list: an address named
+	// there is admitted before rule 1 reads the class, which is
+	// Spec.Upgrade's own use of it (a replace `fugaro update` makes of a grant
+	// an earlier release wrote), and it is not a delete list.
+	if refused, _ := GuardManaged(bucket, RemovalFacts{}, []string{bucket.ResourceChanges[0].Address}); len(refused) != 0 {
+		t.Errorf("a removal at an address the caller named gives %q, want it admitted: the addresses list is read before the class", refused)
 	}
 }
 
@@ -402,28 +383,22 @@ func TestAReplaceIsJudgedOnWhatItCreates(t *testing.T) {
 	}
 }
 
-// TestAManagedReplaceIsJudgedOnWhatItCreates is the same hole in the managed
-// walk, on the three arms the owner's delete list answers: an address the list
-// does not name, an action_reason the rule does not know and an entry that
-// approves another object are each content for a type D1551 takes (D1545),
-// and each used to end the change there — so a replace the list warned about
-// was never read for the resource it creates, which is the way past every rule
-// notCoveredResource keeps. Every case below is one of those arms whose
-// created half is in another project, so the walk below the arm has something
-// to refuse: the removal stays one warning and the refusal is the create's. A
-// pure delete of the same object is judged on the object it REMOVES instead,
-// so the removal stays one warning while the resource it takes away is read —
-// which refuses it when it is not this run's.
-func TestAManagedReplaceIsJudgedOnWhatItCreates(t *testing.T) {
-	// The fixture is a kept resource of a type D1551 does NOT protect, so its
-	// removal is one of D1545's warnings rather than a refusal of its own —
-	// which is what lets these cases reach the arms below instead of stopping
-	// at the classification. replaced removes it from where the fixture has it
-	// and creates it in somebody else's project: the resource rule the created
-	// half must reach is managedProject.
+// TestARemovalRuleOneAdmitsIsJudgedOnItsResource is the hole D1545's own arm
+// opens if the walk ends at an admitted removal: the resource chain below it —
+// what the change CREATES and what it REMOVES — must still judge the change, or
+// a recreatable removal becomes the way past every rule notCoveredResource
+// keeps. Rule 1 admits the removals below (a recreatable job, and one whose
+// action_reason the delete rule does not know, which is D1545's one remaining
+// removal warning), and every case has a resource rule with something to
+// refuse: a resource in another project, a name outside the managed prefix.
+func TestARemovalRuleOneAdmitsIsJudgedOnItsResource(t *testing.T) {
+	// The fixture is a kept resource of a recreatable type, so rule 1 admits its
+	// removal and the walk goes on to the resource. replaced removes it from
+	// where the fixture has it and creates it in somebody else's project: the
+	// resource rule the created half must reach is managedProject.
 	job := managedKeptFixture["google_cloud_run_v2_job"]
-	if RefusesRemovalType(job.Type) {
-		t.Fatalf("%s refuses its own removal now, so this fixture no longer exercises the arm: pick a type D1551 leaves to D1545", job.Type)
+	if RemovalClass(destroyed(job), nil) != ClassRecreatable {
+		t.Fatalf("%s is not recreatable, so this fixture no longer exercises a removal rule 1 admits", job.Type)
 	}
 	replaced := func() ResourceChange {
 		rc := job
@@ -435,37 +410,29 @@ func TestAManagedReplaceIsJudgedOnWhatItCreates(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		// list is the owner's delete list for this arm and reason the
-		// action_reason the plan carries, and says is the arm's own wording in
-		// the warning — the guard that the case reached THIS arm and not
-		// another.
-		list   func(rc ResourceChange) ManagedCover
+		// reason is the action_reason the plan carries, and warns is whether
+		// the delete rule's own unknown-reason warning is expected beside the
+		// refusal.
 		reason string
-		says   string
+		warns  bool
 	}{
-		{"an address the list does not name", func(ResourceChange) ManagedCover { return managedTestCover() },
-			"replace_because_cannot_update", "not on the owner's delete list"},
-		{"an action_reason the rule does not know", func(rc ResourceChange) ManagedCover {
-			c := managedTestCover()
-			c.AllowDelete = approving(rc)
-			return c
-		}, "something_the_rule_never_heard_of", "does not know"},
-		{"an entry that approves another object", func(rc ResourceChange) ManagedCover {
-			c := managedTestCover()
-			c.AllowDelete = []DeleteEntry{{Address: rc.Address, Before: "another-object"}}
-			return c
-		}, "replace_because_cannot_update", "for another object"},
+		{"a replace terraform reported as it always does", "replace_because_cannot_update", false},
+		{"an action_reason the rule does not know", "something_the_rule_never_heard_of", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rc := replaced()
 			rc.ActionReason = tc.reason
-			c := tc.list(rc)
+			c := managedTestCover()
 			integrity, content := c.NotCoveredSplit(managedPlan(rc), nil)
 			if len(integrity) != 1 || !strings.Contains(integrity[0], "not this run's") {
 				t.Errorf("%s gives integrity %q, want one refusal of the resource the replace creates", tc.name, integrity)
 			}
-			if len(content) != 1 || !strings.Contains(content[0], tc.says) {
-				t.Errorf("%s gives content %q, want one warning for %s", tc.name, content, tc.says)
+			if tc.warns {
+				if len(content) != 1 || !strings.Contains(content[0], "does not know") {
+					t.Errorf("%s gives content %q, want one warning naming the action_reason", tc.name, content)
+				}
+			} else if len(content) != 0 {
+				t.Errorf("%s gives content %q, want none: the reason is one the rule knows", tc.name, content)
 			}
 			if got, want := len(c.NotCovered(managedPlan(rc), nil)), len(integrity)+len(content); got != want {
 				t.Errorf("%s: NotCovered holds %d items, the split holds %d", tc.name, got, want)
@@ -473,26 +440,21 @@ func TestAManagedReplaceIsJudgedOnWhatItCreates(t *testing.T) {
 		})
 	}
 
-	// And a pure delete is judged the same way — the walk does not end at the
-	// removal's warning, it reads the object being removed (removed). This
-	// fixture's own object, removed, is this run's: the warning is the whole
-	// answer, as it always was. The same object removed from somebody else's
-	// project is refused for the resource rule, which is the hole a delete that
-	// ended at its warning left open — an unlisted destroy of a kept type was
-	// waved through whatever it took away, a resource in another project, a name
-	// outside the managed prefix, an object whose type says nothing about
-	// removal.
+	// And a pure delete is judged the same way — the walk does not end at an
+	// admitted removal, it reads the object being removed (removed). This
+	// fixture's own object, removed, is this run's, so it is admitted whole. The
+	// same object removed from somebody else's project is refused for the
+	// resource rule, which is the hole a delete that ended at its admission left
+	// open — a destroy of a kept type was waved through whatever it took away, a
+	// resource in another project, a name outside the managed prefix.
 	ours := job
 	ours.Change.Actions = []string{"delete"}
 	ours.Change.Before = maps.Clone(job.Change.After)
 	ours.Change.After = nil
 	ours.Change.AfterUnknown = nil
 	integrity, content := managedTestCover().NotCoveredSplit(managedPlan(ours), nil)
-	if len(integrity) != 0 {
-		t.Errorf("a delete of this run's own object gives integrity %q, want nothing: the removal's own warning is the whole answer", integrity)
-	}
-	if len(content) != 1 || !strings.Contains(content[0], "not on the owner's delete list") {
-		t.Errorf("a delete gives content %q, want the one warning", content)
+	if len(integrity) != 0 || len(content) != 0 {
+		t.Errorf("a delete of this run's own object gives integrity %q, content %q, want both empty", integrity, content)
 	}
 
 	elsewhere := ours
@@ -502,14 +464,13 @@ func TestAManagedReplaceIsJudgedOnWhatItCreates(t *testing.T) {
 	if len(integrity) != 1 || !strings.Contains(integrity[0], "not this run's") {
 		t.Errorf("a delete of somebody else's object gives integrity %q, want one refusal of the removed resource", integrity)
 	}
-	if len(content) != 1 || !strings.Contains(content[0], "not on the owner's delete list") {
-		t.Errorf("that delete gives content %q, want the one warning for the removal", content)
+	if len(content) != 0 {
+		t.Errorf("that delete gives content %q, want none: nothing warns about an admitted removal but an unknown action_reason", content)
 	}
 
-	// The same arm on the other half of managedResource's rule, and the shape
-	// the finding was written with: an unlisted destroy of a kept type whose
-	// name is not the managed project's is refused for the name, where before
-	// the walk ended at the removal's warning.
+	// The same rule on the other half of managedResource's rule, and the shape
+	// the finding was written with: a destroy of a kept type whose name is not
+	// the managed project's is refused for the name.
 	outside := managedOutsideFixture[job.Type]
 	outside.Change.Actions = []string{"delete"}
 	outside.Change.Before = maps.Clone(outside.Change.After)
@@ -519,30 +480,31 @@ func TestAManagedReplaceIsJudgedOnWhatItCreates(t *testing.T) {
 	if len(integrity) != 1 || !strings.Contains(integrity[0], ManagedPrefix) {
 		t.Errorf("a delete of a name outside the prefix gives integrity %q, want one refusal naming %s", integrity, ManagedPrefix)
 	}
-	if len(content) != 1 || !strings.Contains(content[0], "not on the owner's delete list") {
-		t.Errorf("that delete gives content %q, want the one warning for the removal", content)
+	if len(content) != 0 {
+		t.Errorf("that delete gives content %q, want none", content)
 	}
 }
 
-// TestDataBearingTypeStaysIntegrityWhenItsRemovalIsListed is D1551 at the
-// cover's type table: a delete of a dropped data-bearing type refuses whatever
-// reason is weighed, so even a LISTED and approved removal — one that passes the
-// delete rule's own sites — comes back in NotCoveredSplit's integrity half for
-// the type-table reason, while the same type CREATED is content (D1545). Without
-// removalRefuses the type table would warn and the removal would apply, which is
-// the case D1551 exists to keep refused.
-func TestDataBearingTypeStaysIntegrityWhenItsRemovalIsListed(t *testing.T) {
-	// One of D1551's nine that the managed list also drops, so its create is
-	// refused for the type table. Fail loudly if either half of that stops
-	// holding: the fixture would no longer reach the arm it is about.
+// TestRuleOneRefusesAnIrreplaceableRemovalWhateverTheTablesSay is D3427 at the
+// cover's own split: a delete of an irreplaceable type is refused by rule 1 and
+// the refusal lands in the integrity half — a removed object no apply puts back
+// is not something D1545 records and warns about — while the same type CREATED
+// is still the type table's content finding (D1545). The type table's own
+// refusal for such a removal (removalRefuses, D1551) is no longer what keeps it
+// refused: rule 1 reads the class before the chain is reached, so the type
+// table never sees this removal.
+func TestRuleOneRefusesAnIrreplaceableRemovalWhateverTheTablesSay(t *testing.T) {
+	// One of D3430's irreplaceable types that the managed list also drops, so
+	// its create is warned about for the type table. Fail loudly if either half
+	// of that stops holding: the fixture would no longer reach the arm it is
+	// about.
 	const typ = "google_firebase_database_instance"
-	if bearing, classified := DataBearingType(typ); !bearing || !classified {
-		t.Fatalf("%s is not a classified data-bearing type, so this fixture no longer exercises D1551", typ)
+	if removalClass(typ) != ClassIrreplaceable {
+		t.Fatalf("%s is not irreplaceable, so this fixture no longer exercises rule 1's refusal", typ)
 	}
 	if _, dropped := managedDropped[typ]; !dropped {
 		t.Fatalf("%s is not dropped from the managed list, so its create would not carry the type-table reason", typ)
 	}
-
 	t.Run("a create is content", func(t *testing.T) {
 		integrity, content := managedTestCover().NotCoveredSplit(managedPlan(mrc(typ, map[string]any{"name": ManagedPrefix + "db"})), nil)
 		if len(integrity) != 0 || len(content) != 1 || !strings.Contains(content[0], "allowlist leaves out") {
@@ -550,23 +512,15 @@ func TestDataBearingTypeStaysIntegrityWhenItsRemovalIsListed(t *testing.T) {
 		}
 	})
 
-	t.Run("a listed delete is integrity", func(t *testing.T) {
+	t.Run("a delete is integrity", func(t *testing.T) {
 		c := managedTestCover()
 		p := managedPlan(removal(typ, map[string]any{"id": ManagedPrefix + "db", "name": ManagedPrefix + "db", "project": "proj-1"}))
-		c.AllowDelete = []DeleteEntry{ApprovalFor(p.ResourceChanges[0])}
-		// The removal must be approved, so the fixture reaches the type table
-		// on the removed view rather than stopping at the delete rule's own
-		// site (which refuses it independently): that is the case the type
-		// table's content flag is about.
-		if ok, _ := Approves(c.AllowDelete, p.ResourceChanges[0]); !ok {
-			t.Fatal("the removed object is not approved, so this fixture does not reach the type table")
-		}
 		integrity, content := c.NotCoveredSplit(p, nil)
 		if len(content) != 0 {
-			t.Fatalf("a listed delete gives content %q, want the type-table reason kept in integrity", content)
+			t.Fatalf("a delete gives content %q, want the class refusal kept in integrity", content)
 		}
-		if len(integrity) != 1 || !strings.Contains(integrity[0], "allowlist leaves out") {
-			t.Errorf("a listed delete gives integrity %q, want one item naming the type table", integrity)
+		if len(integrity) != 1 || !strings.Contains(integrity[0], irreplaceableRemovalReason) {
+			t.Errorf("a delete gives integrity %q, want one item carrying %q", integrity, irreplaceableRemovalReason)
 		}
 	})
 }

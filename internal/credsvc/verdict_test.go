@@ -1162,6 +1162,98 @@ func TestVerifyRouteAnswersValidForTheRealPairAndFalseForTheTamperedOne(t *testi
 	verifyValid(t, resp, body, false)
 }
 
+// TestSignRouteSignsUnderTheAccountAFixRoundVerifiesWith: the review run of the
+// axis-default row is served as the account the published policy's
+// default_claude_account names (candidatesFor) and its task carries that
+// account's name (internal/cli's reviewAccount), which is the account the
+// launcher's own verifier asks the verify route about. So the entry the sign
+// route signs under has to be that account's: signed under the row's own
+// spelling instead, the artifact carries a signature no fix round of that run
+// ever asks about — every launch of one is refused, and the operator is told the
+// signature is not the account's.
+//
+// Both halves of that wire are here, over one document: the sign call as the
+// row's own job account, and the verify call naming the account the run's task
+// carries, over the signature the first one made. The entry's NAME is pinned
+// too, on the served call and on a refusal, because a name is the whole of what
+// an operator reads when the two spellings fail to meet.
+func TestSignRouteSignsUnderTheAccountAFixRoundVerifiesWith(t *testing.T) {
+	row := implicitReviewRow()
+	if row.Account != config.DefaultClaudeAccount {
+		t.Fatalf("the implicit review job's row is of the account %q, want the axis's own %q", row.Account, config.DefaultClaudeAccount)
+	}
+	// The fixture behind a sign call of that row: the published node that names
+	// an account other than the axis's spelling as its default one, that
+	// account's admission of the fixture's repository, and the document the
+	// entry is read from.
+	signer := func(t *testing.T, doc []byte) *svc {
+		t.Helper()
+		return newReviewSvcSpelled(t, row.Email, row.Email, func(s *svc, cfg *Config) {
+			cfg.ReviewAccounts = []ReviewJobAccount{row}
+			s.policy.shared = decodeTestPolicy(t, defaultAccountPolicyDoc(
+				`"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`, testAccount))
+			s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
+			s.src.docs = [][]byte{doc}
+			cfg.Signs = s.probes
+		})
+	}
+	sign := func(t *testing.T, s *svc, body string) (*http.Response, []byte) {
+		t.Helper()
+		return s.signTokens(t, body, s.reviewRunToken(),
+			s.jobToken(func(c map[string]any) { c["email"] = row.Email }), s.job)
+	}
+	folded := config.ReviewSigningKeySecret(testAccount)
+
+	t.Run("the signature is the policy account's entry and the launch verifies it", func(t *testing.T) {
+		s := signer(t, reviewSigningDoc(t))
+		digest := testDigest(t, "axis-default")
+		resp, body := sign(t, s, signBody(digest))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the review run of the default-account variant was answered %d, want the signature: %s", resp.StatusCode, body)
+		}
+		sig := signAnswer(t, body).Signature
+		lines := parseAuditLines(t, s.audit.String())
+		if len(lines) != 1 {
+			t.Fatalf("the sign wrote %d audit lines, want exactly one", len(lines))
+		}
+		if got := lines[0]["credential"]; got != folded {
+			t.Errorf("the sign line names credential %v, want the entry default_claude_account names, %q", got, folded)
+		}
+		// The fix round: the installation's own verifier over the same document,
+		// naming the account the run's task carries.
+		v := verifySvc(t, []string{testVerifierSA})
+		resp, body = v.verifyCall(t, verifyBody(testAccount, s.run, s.slug, digest, sig))
+		verifyValid(t, resp, body, true)
+		// And the row's own spelling is not a second answer: the document holds
+		// no entry under it, so a round that asked about that name instead would
+		// be told the key is not there at all.
+		resp, body = v.verifyCall(t, verifyBody(row.Account, s.run, s.slug, digest, sig))
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("the answer for the axis's own spelling is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		}
+	})
+	t.Run("a refusal names the policy account's entry", func(t *testing.T) {
+		// A document with no review-signing entry at all: the refusal must name
+		// the entry the fold would have read, or an operator setting the key
+		// would be told to set one under a name no round asks about.
+		s := signer(t, testBundleDoc(t))
+		resp, body := sign(t, s, signBody(testDigest(t, "no-key")))
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		}
+		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorStateUnavailable {
+			t.Errorf("the refusal is %q, want %q", got.Error, ErrorStateUnavailable)
+		}
+		lines := parseAuditLines(t, s.audit.String())
+		if len(lines) != 1 {
+			t.Fatalf("the refusal wrote %d audit lines, want exactly one", len(lines))
+		}
+		if got := lines[0]["credential"]; got != folded {
+			t.Errorf("the refusal's line names credential %v, want the entry it would have read, %q", got, folded)
+		}
+	})
+}
+
 // TestVerifyRouteRefusesAnEmptyVerifierList: the list is configuration and it
 // is empty by default, so an installation with no coordinator has no reachable
 // route — and the refusal is the CALLER CLASS's own typed one rather than the

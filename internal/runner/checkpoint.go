@@ -247,7 +247,7 @@ func (r *run) checkpointPush(ctx context.Context, stage, sha string, during bool
 	case err == nil:
 	case errors.Is(err, gitops.ErrNotFastForward):
 		r.ckpt.sched.failed(now)
-		r.warnCheckpoint("rewritten", "the run branch's pushed commits were rewritten; checkpoints wait until a push fast-forwards again (a verified stage end or finalize pushes the branch as it is)", "sha", shortSHA(sha))
+		r.warnCheckpoint("rewritten", "the run branch's pushed commits were rewritten; checkpoints wait until a push fast-forwards again (finalize pushes the branch as it is)", "sha", shortSHA(sha))
 		return
 	case r.asRefusal(err) != nil:
 		// The text names files the agent chose: redacted like every

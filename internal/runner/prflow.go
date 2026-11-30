@@ -21,12 +21,12 @@ import (
 )
 
 // The early draft pull request (design §4.2a). The draft opens at the first
-// checkpoint push (not verified until a verify record passes; with
-// git.pr.checkpoints off, at the first verified stage end), its status section follows the run, and finalize settles
-// it by the number saved in the run record. Reviewers and labels are
-// applied only after the flip to ready (ApplyReady). Nothing here may fail
-// the run: a status update that fails warns, and finalize still guarantees
-// the pull request.
+// checkpoint push (not verified until the run's own last verify passes; with
+// git.pr.checkpoints off, at finalize), its status section follows the run,
+// and finalize settles it by the number saved in the run record. Reviewers
+// and labels are applied only after the flip to ready (ApplyReady). Nothing
+// here may fail the run: a status update that fails warns, and finalize still
+// guarantees the pull request.
 
 const (
 	// statusMinInterval is the least time between two status updates:
@@ -116,8 +116,9 @@ func (r *run) statusOptions() gitprov.StatusOptions {
 	return gitprov.StatusOptions{Form: gitprov.StatusLinkRef, Limit: limit}
 }
 
-// verifiedHead reports whether the verify records hold a passing test on a
-// clean tree at HEAD (the first condition of the outcome rule), and HEAD.
+// verifiedHead reports whether the verify records hold a test on a clean tree
+// at HEAD that verified the whole run — the first condition of the outcome
+// rule (latestVerifiedTest) — and HEAD.
 func (r *run) verifiedHead(ctx context.Context) (string, bool) {
 	sha, err := r.repo.HeadSHA(ctx)
 	if err != nil {
@@ -136,14 +137,16 @@ func (r *run) verifiedHead(ctx context.Context) (string, bool) {
 }
 
 // afterStage runs at a stage boundary of the agent loop, after stage (which
-// succeeded) and before the next one. A first run opens its draft here, at
-// the end of the first implement or fix stage whose HEAD has a passing test
-// on a clean tree, pushes later verified tips, and keeps the status section
-// current. A report run pushes nothing here: a fix stage's commit is a
-// stage's, and the bytes a report run's pull request carries must be the
-// step's own — the digest generator's (digest.go, T3.3), the store's for a
-// commit run (reports_commit.go, R9) — so its branch reaches the remote at
-// finalize and nowhere else. Nothing here fails the run.
+// succeeded) and before the next one. A first run opens its draft at its
+// first checkpoint push, pushes a tip the whole run verified at once, and
+// keeps the status section current; a stage's own verify covers only the
+// change since the last passing one (TV2, docs/in-run-targeted-verify), so
+// its tip is left to the boundary checkpoint below, and with checkpoints off
+// the draft waits for finalize. A report run pushes nothing here: a fix
+// stage's commit is a stage's, and the bytes a report run's pull request
+// carries must be the step's own — the digest generator's (digest.go, T3.3),
+// the store's for a commit run (reports_commit.go, R9) — so its branch
+// reaches the remote at finalize and nowhere else. Nothing here fails the run.
 func (r *run) afterStage(ctx context.Context, stage string) {
 	defer func() {
 		// Whatever goes wrong here must not fail the run: finalize still

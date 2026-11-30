@@ -1,17 +1,20 @@
-# Check 196 — the owner's steps (a repository's image build and its daily image check through the credentials service, GitHub and Bitbucket, and the flip)
+# Check 196 — the owner's steps (a repository's image build and its daily image check through the credentials service, GitHub and Bitbucket)
 
-**Status: written by task B4.7 of the secrets-brokering plan; run by the owner, task B4.8 and, after
-the flip, task B4.10. NOT RUN.** No agent runs any step of it, and no agent has: what it reads is a
-live installation's own records. A **FAIL in the switch mode stops S4** and comes back to the owner as
-a decision — a build served another repository's credential, or a service answering anyone, is a design
-answer and not a bug to work around. The owner's gate is task **B4.8**: the dry run, then the run, then
-the block pasted back.
+**Status: written by task B4.7 of the secrets-brokering plan; run by the owner, task B4.8. NOT RUN.**
+No agent runs any step of it, and no agent has: what it reads is a live installation's own records. A
+**FAIL stops S4** and comes back to the owner as a decision — a build served another repository's
+credential, or a service answering anyone, is a design answer and not a bug to work around. The owner's
+gate is task **B4.8**: the dry run, then the run, then the block pasted back.
 
 The check is `scripts/live-checks/check196.sh`. The register's section is `docs/gcp-live-checklist.md`,
 "Check 196", and that is where the block you paste back is recorded; the script's own header carries
 what it settles (the reconciliation's **D2076**, **D2077**, **R5**, **R6**, **G18**, **G19**, **G20**,
 **F28** and **F29**), what it reads, what it costs and what its Restore removes. Read those before you
-start. This file is the three commands and what each row means.
+start. This file is the two commands and what each row means.
+
+It is **one pass over the installation as it is now**. B4.9's flip and IS8 have landed, so there is no
+switch mode, no `--after-flip` and no step that asks you to re-apply a root or time a run between two
+passes.
 
 ## What you need
 
@@ -24,18 +27,20 @@ start. This file is the three commands and what each row means.
   --region=us-east5`: a listing with no `--region` reads the global builds, which hold no catalog build
   at all), list Cloud Run jobs, list one job's executions, read the service's own IAM policy and read
   the service's own lines out of Cloud Logging: a project Owner can.
-- **Two sandbox repositories already switched and built**: one **GitHub** (`CHECK196_REPO`) and one
-  **Bitbucket** (`CHECK196_BITBUCKET`), both required, each with its **catalog entry's** build submitted
-  from the checkout of the entry's **source** repository — `fugaro image build <entry>` (or `fugaro
-  apply`, which submits the same build); `fugaro image refresh` is refused under D1900 and builds
-  nothing — which is what task B4.8 does, and what puts a build in the project's own records
-  for the check to read. Each repository has to be named by the project's **effective** map for the
-  entry that build carries — chosen member by member (**R2**/**F35**): the `repo_images` member, keyed
-  `provider/owner/name` and looked up under the repository's **own** provider, wherever any layer
-  states one (this machine's project config first, the published policy node second), and the legacy
-  bare-name `image_map` only where neither does — or, a repository the map does not name, to have a
-  catalog build of its own clone URL. A repository with no such build in the installation region's last
-  `CHECK196_BUILDS` (default 50) builds is a row the check **could not measure** (exit 2), not a pass.
+- **Two sandbox repositories already switched and built**: one **GitHub** (`CHECK196_REPO`, default
+  `dimipaun/fugarosandbox`) and one **Bitbucket** (`CHECK196_BITBUCKET`, default
+  `edgeappinc/fugarosandbox`) — the defaults are the sandbox pair, so an unset shell runs as written —
+  each with its **catalog entry's** build submitted from the checkout of the entry's **source**
+  repository — `fugaro image build <entry>` (or `fugaro apply`, which submits the same build); `fugaro
+  image refresh` is refused under D1900 and builds nothing — which is what task B4.8 does, and what puts
+  a build in the project's own records for the check to read. Each repository has to be named by the
+  project's **effective** map for the entry that build carries — chosen member by member
+  (**R2**/**F35**): the `repo_images` member, keyed `provider/owner/name` and looked up under the
+  repository's **own** provider, wherever any layer states one (this machine's project config first, the
+  published policy node second), and the legacy bare-name `image_map` only where neither does — or, a
+  repository the map does not name, to have a catalog build of its own clone URL. A repository with no
+  such build in the installation region's last `CHECK196_BUILDS` (default 50) builds is a row the check
+  **could not measure** (exit 2), not a pass.
 - **Nothing else**: no token, no secret, no file to prepare. The check **submits no build of its own**
   — it reads the ones you submitted — and it holds no credential beyond the `gcloud` session it reads
   the project's records with.
@@ -47,37 +52,25 @@ start. This file is the three commands and what each row means.
    `gcloud`, no `fugaro`:
 
    ```sh
-   CHECK196_REPO=<owner>/<github-repository> \
-   CHECK196_BITBUCKET=<owner>/<bitbucket-repository> \
    bash scripts/live-checks/check196.sh --dry-run
    ```
 
 2. **The run itself** — the same command without `--dry-run`:
 
    ```sh
-   CHECK196_REPO=<owner>/<github-repository> \
-   CHECK196_BITBUCKET=<owner>/<bitbucket-repository> \
    bash scripts/live-checks/check196.sh
    ```
+
+   No argument is needed: the two sandbox repositories are the defaults above, and both may be
+   overridden with `CHECK196_REPO` and `CHECK196_BITBUCKET`. An **empty** value is refused, before
+   anything is read, with the one line that says what to export; so is a value naming `belong`.
 
    Progress goes to stderr; one `CHECK 196 RESULT` block goes to stdout, at the end. **Paste that
    whole block back** and nothing else: it carries the builds' ids and statuses, the account each ran
    as, the service's own address, the names of the credentials the service served and the callers it
    verified — all names, and no credential value.
 
-3. **After the flip** (task B4.10, once B4.9 has been applied and each repository's root re-applied
-   with the switch on):
-
-   ```sh
-   CHECK196_REPO=<owner>/<github-repository> \
-   CHECK196_BITBUCKET=<owner>/<bitbucket-repository> \
-   bash scripts/live-checks/check196.sh --after-flip
-   ```
-
-   Paste that block back too. Its rows are the flip's own — the switch mode's rows are not printed as
-   `not reached`, which would read as a reading this mode never takes.
-
-## What each row means (the switch mode)
+## What each row means
 
 - **`fugaro-version`** — `fugaro version` must not be a development build: a checkout build resolves no
   released credentials-service image to deploy.
@@ -85,7 +78,10 @@ start. This file is the three commands and what each row means.
   is what says this is the installation the check is about.
 - **`xtrace`** — the shell was not started with `-x`. A trace would print every command of the run,
   including the `gcloud` session's, into the log you paste.
-- **`inputs`** — the two repositories, and that neither is `belong` and that they are not the same one.
+- **`agent-session`** — no coding agent's marker is set (`CLAUDECODE` and the like). The check is
+  yours to run at your own terminal, and it refuses an agent's session before it reads anything.
+- **`inputs`** — the two repositories (the defaults, or the two you exported), and that neither is
+  `belong` and that they are not the same one.
 - **`service`** — the credentials service **itself**, read with `gcloud run services describe` and
   measured from nothing else (no build is read for this row). It is deployed and Cloud Run serves it a
   `status.url`, which is the address every caller mints its ID token for. Not deployed, or no URL, is a
@@ -94,8 +90,7 @@ start. This file is the three commands and what each row means.
   entry the project's **effective** map names for it under the repository's own `provider/owner/name`
   key, picked out by the catalog image in its `_IMAGE` substitution, out of the installation
   **region's** recent builds; a repository the map does not name is matched by its own `_REPO_URL`
-  clone URL instead) ended
-  `SUCCESS` and ran as the installation's **build identity**
+  clone URL instead) ended `SUCCESS` and ran as the installation's **build identity**
   (`fugaro-build-identity@fugaro-dev.iam.gserviceaccount.com`, read off the build's own record, never
   taken on trust), which is the account `gcp.CatalogBuildSpec.check` admits. A repository-level derived
   image is disabled (**D1900**), so this build is what `fugaro image build <entry>` or `fugaro apply`
@@ -124,16 +119,14 @@ start. This file is the three commands and what each row means.
   measured. A **refused** line under that slug is a **FAIL**: nothing of this installation's
   names a repository on that route.
 - **`check-github`**, **`check-bitbucket`** — the repository's own daily check job runs as its build
-  account, still **mounts** the repository's git credential (the platform's own reserved variable for the
-  provider's git secret, `FUGARO_GITHUB_APP_PRIVATE_KEY` or `FUGARO_BITBUCKET_TOKEN`) and carries **no**
-  `FUGARO_CREDENTIALS_SERVICE_URL` — the shape before the flip, because the address is written only
-  where the mount has been taken away — and its **newest execution** ended completed. A job that already
-  carries the address reads **INFO** (the flip has landed; run `--after-flip`), a job that carries it
-  *beside* a mount is a shape the installation never plans and a **FAIL**, and a job with neither a
-  mount nor an address holds no credential at all and is a **FAIL**. A repository the installation
-  deploys **no** check job for reads **INFO** and not a row that could not be measured: a
-  repository-level image check is disabled with the repository-level images (**D1900**, IS2), so the
-  installation emits none for a repository that has none.
+  account, mounts **no** Secret Manager container and **is handed `FUGARO_CREDENTIALS_SERVICE_URL`
+  instead** — the post-flip shape (**B4.9**), the mount having gone with the credential moving to the
+  service — and its **newest execution** ended completed. A job that still mounts the repository's git
+  credential is one an earlier root left and is a **FAIL**, and so is a job that mounts nothing *and*
+  names no service: it holds no credential at all. A repository the installation deploys **no** check
+  job for reads **INFO** and not a row that could not be measured: a repository-level image check is
+  disabled with the repository-level images (**D1900**, IS2), so the installation emits none for a
+  repository that has none.
 - **`boundary`** — the service's own IAM policy admits repository build accounts and names **no**
   `allUsers` and **no** `allAuthenticatedUsers`. That, read beside the `served-*` rows — which settle
   that no line of another repository's, and no refusal, is served under this slug — is how the route's
@@ -145,38 +138,23 @@ start. This file is the three commands and what each row means.
 - **`restore`**, **`scratch-removed`** — nothing was created, submitted or deleted; the scratch
   directory is gone (or kept, if you set `CHECK196_KEEP_SCRATCH`).
 
-## What each row means (`--after-flip`)
-
-- **`noavailable-github`**, **`noavailable-bitbucket`** — the catalog build's request carries **0**
-  `availableSecrets` entries and **0** `secretEnv` entries and **does** name the service (**IS8**,
-  **D3330**): the shape of every catalog build, which the flip neither gives nor takes away. A build that
-  still carries a mount, or one with neither a mount nor an address, is a **FAIL**.
-- **`build-flip-github`**, **`build-flip-bitbucket`** — that build still ended `SUCCESS` and ran as the
-  installation's build identity, taking its git credential from the service's entry route: nothing the
-  flip took was a path this build used, and the image still bakes.
-- **`served-github-flip`**, **`served-bitbucket-flip`** — the service's own line for that build, read
-  exactly as the switch mode reads it.
-- **`noaccessor-github`**, **`noaccessor-bitbucket`** — the repository's daily check job mounts **0**
-  Secret Manager containers **and is handed `FUGARO_CREDENTIALS_SERVICE_URL` instead**: the flip drops
-  the check job's `secret_key_ref` mounts and writes the address in the same breath, so the check's own
-  clone and its rebuilds read their credentials from the service like the repository's builds. The two
-  go together — a job that mounts nothing and names no service holds no credential at all, and reads
-  **FAIL**. A repository the installation deploys no check job for reads **INFO** here too: the flip
-  had no mount of its own to have taken away (**D1900**, IS2).
+**A row nobody could measure reads INFO, never FAIL** — a repository with no catalog build in the
+window, a log read that failed, a job or an execution that could not be read. The block says which row
+and why, and the run ends **exit 2**, "could not measure". A **FAIL** means the installation is wrong.
 
 ## If it stops before the end
 
-A stop prints the block first, with an `aborted` fact naming the reason, and exits `1`. A row the check
-could not measure — no build of a repository in the window, a log read that failed, a job or an
-execution that could not be read — reads **FAIL** in the block and ends the run as exit `2`, which is
-"could not measure" rather than "a criterion did not hold". The stops worth knowing by name:
+A stop prints the block first, with an `aborted` fact naming the reason, and exits `1`. The stops worth
+knowing by name:
 
-- **`CHECK196_REPO` or `CHECK196_BITBUCKET` missing**, or naming `belong`, or naming the same
-  repository twice — stopped before anything is read. Both are required: the reading is one repository
-  of each provider.
+- **`CHECK196_REPO` or `CHECK196_BITBUCKET` exported empty**, or naming `belong`, or naming the same
+  repository twice — stopped before anything is read, with the line that says what to export. Both
+  default to the sandbox pair: one repository of each provider is what the reading is.
 - **This is not the `fugaro-dev` installation** — `fugaro doctor --project fugaro --all` printed no
   `project: … (GCP fugaro-dev,` line. Run doctor yourself and read its output; the check runs on the
   sandbox installation only.
+- **This is a coding agent's session** — one of `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`,
+  `CLAUDE_CODE_REMOTE`, `CURSOR_AGENT` or `AI_AGENT` is set. Run it at your own terminal.
 - **This shell is tracing** (`-x`) — run it again without it.
 - **The installation's region's builds cannot be read** — `gcloud builds list --region=us-east5` failed
   (a listing with no `--region` reads the global builds, which hold no catalog build at all). Your

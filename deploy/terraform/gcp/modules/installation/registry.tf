@@ -1,3 +1,11 @@
+# The installation's image registries. None of them carries prevent_destroy:
+# an Artifact Registry repository is recreatable (D3430,
+# docs/ground-rules/delete-classes.md) -- an apply writes the repository
+# again, and the images it held are rebuilt by a build or pulled from ghcr.io
+# -- so a removal the managed gate admits has to be one this configuration can
+# apply. A lifecycle block on one of these would abort the very apply the
+# gate let through (reconciliation F40).
+
 # The legacy registry holds the images the bootstrap built. It is declared
 # only when fugaro update adopts one, so a fresh project never gets an empty
 # one. Nothing writes it after migration, and it has no cleanup policy: its
@@ -10,10 +18,6 @@ resource "google_artifact_registry_repository" "legacy" {
   repository_id = var.names.legacy_registry
   format        = "DOCKER"
   labels        = { fugaro = "managed" }
-
-  lifecycle {
-    prevent_destroy = true
-  }
 
   depends_on = [google_project_service.this]
 }
@@ -63,10 +67,6 @@ resource "google_artifact_registry_repository" "base" {
         older_than = "${var.registry_cleanup.untagged_days * 86400}s"
       }
     }
-  }
-
-  lifecycle {
-    prevent_destroy = true
   }
 
   depends_on = [google_project_service.this]
@@ -147,10 +147,6 @@ resource "google_artifact_registry_repository" "shared" {
     }
   }
 
-  lifecycle {
-    prevent_destroy = true
-  }
-
   depends_on = [google_project_service.this]
 }
 
@@ -176,10 +172,6 @@ resource "google_artifact_registry_repository" "ghcr" {
         uri = "https://ghcr.io"
       }
     }
-  }
-
-  lifecycle {
-    prevent_destroy = true
   }
 
   depends_on = [google_project_service.this]

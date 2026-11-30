@@ -39,6 +39,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // ConfigVersion is the version of the local config this release writes, and
@@ -597,6 +598,21 @@ type Config struct {
 	// node's (RepoImagesEffective); a written map with no entry is how a
 	// published one is taken away on purpose.
 	RepoImages map[string]string `yaml:"repo_images,omitempty"`
+	// WorkflowImages is the project's workflow-to-image map (IM7, F29): the
+	// catalog entry each of a repository's workflows runs, keyed by
+	// "<provider>/<owner>/<name>/<workflow>". `fugaro update` records a
+	// workflow's entry here as it migrates the workflow's image definition
+	// into the catalog, and the profile-job launcher is its only reader —
+	// repo_images answers for a whole repository and stays what a release N
+	// launch resolves its image from. It travels the catalog's way and for its
+	// reason: a map that names the image a workflow's jobs run decides what
+	// code they execute, so a launcher who could write it into the runs
+	// bucket's shared config would be choosing it for every teammate. Shared
+	// nils it.
+	//
+	// A nil map is a file that says nothing about the mapping, and a written
+	// map with no entry is how a published one is taken away on purpose.
+	WorkflowImages map[string]string `yaml:"workflow_images,omitempty"`
 	// BakeRepos is whether a repository is baked into the image its job runs
 	// (D1901), the setup wizard's question, answered yes when it is asked with
 	// nothing else. It is the owner's policy like the map above and reaches a
@@ -1384,6 +1400,39 @@ type Mailbox struct {
 // two from drifting. A key that is neither shape is refused, which is the only
 // way an operator learns of a typo.
 var pairUIDRE = regexp.MustCompile(`^(?:p~[A-Za-z0-9_-]{43}|m~[A-Za-z0-9_-]{22})$`)
+
+// MailboxKeychainItemPath is the document path of one pairing's entry in the
+// mailbox block, which is the path an edit of that block has to name.
+func MailboxKeychainItemPath(uid string) []string {
+	return []string{"mailbox", "keychain_item", uid}
+}
+
+// RemoveMailboxKeychainItems removes the named pairings' entries from a local
+// config document, and answers the document with them gone.
+//
+// **It splices bytes rather than rewriting the file** (yamledit): the local
+// config is a document a person also edits by hand, and a retirement that
+// marshalled the loaded value back would take the comments, the key order and
+// every other block with it. The block itself goes when its last entry does —
+// DropEmptyParents — because a `mailbox:` key holding an empty mapping is a
+// block a reader has to tell apart from an absent one for no reason.
+//
+// A uid the document does not carry is not an error and not an edit: the same
+// absence the caller asked for, exactly as the keychain Store's Delete reads
+// one. The returned document is the input unchanged when nothing was removed,
+// so a caller can write only what changed (yamledit.Changed).
+func RemoveMailboxKeychainItems(doc []byte, uids []string) ([]byte, error) {
+	out := doc
+	for _, uid := range uids {
+		next, err := yamledit.RemoveKeyWithOptions(out, MailboxKeychainItemPath(uid),
+			yamledit.RemoveOptions{DropEmptyParents: true})
+		if err != nil {
+			return doc, fmt.Errorf("mailbox.keychain_item.%s: %w", uid, err)
+		}
+		out = next
+	}
+	return out, nil
+}
 
 // CredentialsService is the credentials service block: the installation's own
 // Cloud Run service, as the launcher needs it (docs/credentials-service,
@@ -3878,6 +3927,29 @@ func (c *Config) validate() error {
 			continue
 		}
 		if !config.ValidCatalogName(c.RepoImages[repo]) {
+			bad("%s: %s", at, config.CatalogNameMessage)
+		}
+	}
+	// The workflow-to-image map is held to the node's own rule for the
+	// repository map's reason: it is copied into the policy node, so a key or
+	// a name this file accepted while the node refused it would be a mapping
+	// that never reaches a run. The key is a canonical repository and a
+	// workflow name, and the value a catalog entry name
+	// (projectpolicy.ValidWorkflowImages, which the node's own decoder calls).
+	for _, key := range slices.Sorted(maps.Keys(c.WorkflowImages)) {
+		at := "workflow_images." + pluginwire.Printable(key)
+		repo, workflow, ok := projectpolicy.CutWorkflowImageKey(key)
+		provider, path, hasProvider := strings.Cut(repo, "/")
+		canon, err := task.CanonicalRepo(path)
+		if !ok || !hasProvider || !task.ValidProvider(provider) || err != nil || canon != path {
+			bad("%s: a workflow_images key is <provider>/<owner>/<name>/<workflow>, as github/acme/app/web: a key in another form is one no lookup reaches", at)
+			continue
+		}
+		if !config.WorkflowNameRE.MatchString(workflow) {
+			bad("%s: %q is not a workflow name: it must match %s", at, workflow, config.WorkflowNameRE)
+			continue
+		}
+		if !config.ValidCatalogName(c.WorkflowImages[key]) {
 			bad("%s: %s", at, config.CatalogNameMessage)
 		}
 	}

@@ -25,8 +25,11 @@ package cli
 // names which (R2 the three settable surfaces, R3 the fixture figure) -- and a
 // task that lands without it fails a test nothing else in the tree names. The
 // Terraform half is written the same way, against the guards that **survive** the
-// removal: the workflow job's `deletion_protection`, the registry's
-// `prevent_destroy`, and the retirement flow's own typed confirmation. It does
+// removal: the workflow job's `deletion_protection` and the retirement flow's own
+// typed confirmation. The registry's `prevent_destroy` is not one of them: ground-rules
+// DG3 (D3430) takes it off every registry of the tree, because an Artifact Registry
+// repository is recreatable, so what this file pins about the registry is that the
+// repository itself stays in the configuration (D1201). It does
 // not pin the check job's protection line, because a planned task deletes that
 // line with the job, and a pin on a line a task is going to delete is a pin that
 // breaks on the task rather than on a mistake.
@@ -590,11 +593,12 @@ func TestDocsRepoImageRemovalKeepsTheRetirementOwnerRun(t *testing.T) {
 	for _, want := range []string{
 		"Retirement is owner-run: `fugaro update --repo <r> --retire`",
 		"**It is never automatic.**",
-		// The two protections, and the fact that they stay: the removal takes
-		// the resources out of the configuration and not the guard off the
-		// objects.
+		// The protection that stays, and the fact that it stays: the removal takes
+		// the resources out of the configuration and not the guard off the objects.
+		// The registry's own guard is the one that does not stay (DG3, D3430), and
+		// the spec says so.
 		"deletion_protection` stays",
-		"`prevent_destroy = true`",
+		"carries **no** `prevent_destroy`",
 	} {
 		if !strings.Contains(spec, want) {
 			t.Errorf("%s lacks %q: the retirement is owner-run, and an ordinary converge must still refuse to destroy these objects", rirSpec, want)
@@ -612,8 +616,8 @@ func TestDocsRepoImageRemovalKeepsTheRetirementOwnerRun(t *testing.T) {
 		},
 		{
 			"deploy/terraform/gcp/modules/repo/registry.tf",
-			"prevent_destroy = true",
-			"the repository's Artifact Registry repository holds the images a rollback needs, and the design leaves the guard on it",
+			`resource "google_artifact_registry_repository" "images" {`,
+			"the repository's Artifact Registry repository stays in the configuration (D1201), and R4 does not touch the file; what left it is its prevent_destroy, which ground-rules DG3 took off every registry of the tree (D3430), and the spec states that in the same breath",
 		},
 		{
 			"internal/infra/retire.go",

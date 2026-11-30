@@ -304,7 +304,12 @@ func (e *cloudEnv) projectJobOfRecord(ctx context.Context, job string) (*launchP
 	if !ok {
 		return nil, false, nil
 	}
-	timeout, _ := config.ParseDuration(p.Profiles[profile].TimeoutClass)
+	// The class is read with the retired keys at their read defaults
+	// (config.JobProfile.WithRetiredDefaults, what ProfileFor applies to every
+	// profile it hands over): a node published once timeout_class leaves carries
+	// none here, and reading "" as the class would give the continuation's token
+	// the platform's default window instead of the job's own.
+	timeout, _ := config.ParseDuration(p.Profiles[profile].JobProfile.WithRetiredDefaults().TimeoutClass)
 	return &launchProjectJob{Name: job, Profile: profile, Provider: provider, Account: account,
 		Timeout: timeout + backend.TaskTimeoutSlack}, true, nil
 }

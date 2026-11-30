@@ -319,6 +319,21 @@ func TestGovernanceHaltOpensNoDraftWithEarlyDraftOff(t *testing.T) {
 	}
 }
 
+// armSeam runs s, pushes what it committed before the stage ends, and arms
+// the checkpoint seam for the stages after it. A seam armed from the run's
+// start is taken by the first stage's own boundary push, because a stage's
+// verify covers only the change since the last passing one, so its tip is
+// the boundary checkpoint's (TV2, docs/in-run-targeted-verify) — not the
+// mid-stage poll these tests hold.
+func armSeam(g *ckptRig, s step, seam func()) step {
+	return func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		res, err := s(t, ctx, req)
+		g.settle()
+		runner.SetCheckpointPushedSeam(t, seam)
+		return res, err
+	}
+}
+
 // TestGovernanceHaltWhileCheckpointPollRuns: a tripwire fires while the
 // stage's checkpoint poll goroutine is alive and mid-poll — the case in which
 // the halt and the poll would otherwise both write the pull request's state
@@ -333,13 +348,14 @@ func TestGovernanceHaltWhileCheckpointPollRuns(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once, released sync.Once
 	// The poll is held between its push and the pushed_head it saves, which is
-	// the window the halt's own save would race.
-	runner.SetCheckpointPushedSeam(t, func() {
+	// the window the halt's own save would race. The seam is armed by the
+	// stage before this one (armSeam), so the poll below is its first caller.
+	seam := func() {
 		once.Do(func() {
 			close(entered)
 			<-release
 		})
-	})
+	}
 	unblock := func() { released.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
 	work := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
@@ -385,7 +401,7 @@ func TestGovernanceHaltWhileCheckpointPollRuns(t *testing.T) {
 		}
 		return agent.Result{}, nil
 	}
-	rec, err := g.run(t, implement("feature"), work)
+	rec, err := g.run(t, armSeam(g, implement("feature"), seam), work)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,13 +437,14 @@ func TestGovernanceHaltOnThePanicPathFindsTheStageStop(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once, released sync.Once
 	// The poll is held between its push and the pushed_head it saves, which is
-	// the window a halt's own save would race.
-	runner.SetCheckpointPushedSeam(t, func() {
+	// the window a halt's own save would race. The seam is armed by the stage
+	// before this one (armSeam), so the poll below is its first caller.
+	seam := func() {
 		once.Do(func() {
 			close(entered)
 			<-release
 		})
-	})
+	}
 	unblock := func() { released.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
 	probe := make(chan bool, 1)
@@ -453,7 +470,7 @@ func TestGovernanceHaltOnThePanicPathFindsTheStageStop(t *testing.T) {
 		}()
 		panic("boom")
 	}
-	rec, err := g.run(t, implement("feature"), work)
+	rec, err := g.run(t, armSeam(g, implement("feature"), seam), work)
 	if err != nil {
 		t.Fatal(err)
 	}
