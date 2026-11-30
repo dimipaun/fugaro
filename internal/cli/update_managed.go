@@ -51,92 +51,44 @@ import (
 // GatedError: the session reads what about the document the gate would not
 // admit, in the gate's own sentence, and the step is the user's.
 //
-// What the gate can never do here. It can only narrow. A stage it does not
-// open keeps today's refusal exactly — the secrets stage is never asked about
-// (with a secret, the session has nothing the gate could read), and the Compute
-// stage is `noYes` in the stage table and is not gated (spec §4.2: it
-// provisions money-bearing infrastructure, which is not a plan the gate can
-// bound). A step no plan gate may judge is refused by the Converge itself,
-// whatever the plan looked like (D1026), and a step the gate does not admit
-// falls back to its own confirmation, which in a coding agent's session is the
-// refusal it always was.
+// What the gate can never do here. It can only narrow. The two stages it never
+// opens keep today's refusal exactly (gateNeverStages): preflight changes
+// nothing, and the secrets stage is a value only a person types, so neither has
+// a document the gate could read. A step no plan gate may judge is refused by
+// the Converge itself, whatever the plan looked like (D1026), and a step the
+// gate does not admit falls back to its own confirmation, which in a coding
+// agent's session is the refusal it always was.
 
-// gatedStages are the stages of this run the gate may open (D1016, spec §4.2):
-// the Terraform plan stages, whose steps are the roots Fugaro embeds and whose
-// document is a saved plan. Installation and Installation2 are the same root
-// planned twice in one run (before and after the Firebase outputs exist) and
-// are one entry each, because the gate judges the plan of the step in front of
-// it and not the stage's name.
+// gateNeverStages are the stages of a managed run's door the gate never opens
+// (D1016, spec §4.2; the never-list D3425 leaves standing). Every other stage
+// of the door is one it opens: D3425's rule is that an agent's `update` in a
+// managed project reaches every stage — Compute and the retirement beside the
+// Terraform roots — so what refuses a step is that step's own judgement, its
+// gateStep where it has one and its own confirmation where it has not, and
+// never the loop's own refusal for the session.
 //
-// The rules and policy stages are here with them, and neither is a Terraform
-// stage: the rules stage's document is the generation this binary carries
-// (rules.Generate, D1022's own answer for "a document the binary carries, so
-// the plan IS the generation") and the policy stage's is the node it is about
-// to publish (policyMigration.payload, the bytes the conditional write puts at
-// the shared path). Each is judged where its own document and its own two
-// questions — the database is this installation's (budgetDBUnadopted, D1017)
-// and the generation in play is one this binary's own may write over (D854) —
-// are in hand.
+// The two stages here are excluded for what the gate would have to read, not
+// for the session's sake: preflight is the environment check and its Apply
+// changes nothing at all (init_stages.go), and the secrets stage's whole
+// subject is a value only a person types, so there is no document for a verdict
+// to be about (spec §3.2). Both answer with their own check before the loop
+// reaches them — an answer this set states on purpose rather than leaving to
+// what their checks happen to return.
 //
-// The stages that are NOT here are as much a part of the decision:
-// preflight (it changes nothing), images (it copies blobs and pins digests
-// through the registry and writes this machine's config — it plans nothing, so
-// the pair this gate judges a Terraform stage with has no document to read),
-// secrets (spec §3.2: never admitted, and an agent's session is where a secret
-// would have to be typed), plugin (local files), compute (`noYes` in the stage
-// table and under a managed project: it provisions money-bearing
-// infrastructure), the layer stage and the checkout's own steps.
-//
-// The workspace stage is here with the policy one, and for the same reason: its
-// document is the node it publishes (docs/workspaces/spec.md §6 — W2's publish
-// "runs under the gate update already opens"), and its two questions are the
-// policy stage's two, the database is this installation's (D1017) and the node
-// is one this binary's own may write over. What the gate may never admit there
-// is a publish that admits more to the group than the node already carries:
-// that step is money or permanent (D846) and D1026 admits no plan gate's answer
-// for one, so the one write that decides who is in the group stays the owner's
-// own word and never a mark's (SEC, rule 1); a coding agent's session is
-// refused the widening whatever the gate says, which is the fence D1555 puts in
-// the class's place (gateStep).
-//
-// The policy stage's own two branches that write NO node are outside the gate
-// as well, and they are the ones this map cannot express: D854's bare re-seed
-// writes this machine's file alone and the generation-record step writes it
-// alone, so neither has a document for a verdict to be about and both keep
-// today's refusal in a coding agent's session (init_policy_migrate.go).
-var gatedStages = map[string]bool{
-	initflow.Installation:  true,
-	initflow.Firebase:      true,
-	initflow.Installation2: true,
-	initflow.Repository:    true,
-	initflow.Rules:         true,
-	initflow.Policy:        true,
-	// The credentials-service stage is the installation root planned once more
-	// (the stage after the policy one, whose one change is the service's image),
-	// so its document is a saved plan exactly as Installation2's is — the same
-	// root, the same kinds, and the same gate. Its own position in the run is
-	// not this map's business: the gate judges the plan in front of it, and the
-	// loop reaches this stage after the policy migration either way.
-	//
-	// This entry answers for a PERSON at a terminal and never for a coding
-	// agent's session, which is the opposite of how the entries above read: the
-	// stage's own skip returns credentialsSessionHeld for a marker before the
-	// loop asks this map at all (newCredentialsStage, and every stage is
-	// checked before it is run), so a session reads the refusal it always read
-	// and pays for no read here. What the entry decides is what becomes of the
-	// refusal the stage makes either way — the owner's own step with it, a run
-	// failure without it (TestUpdateManagedGatesTheCredentialsServiceStage).
-	initflow.CredentialsService: true,
-	// The required-CLI stamp is here with the rules stage, and for the rules
-	// stage's own reason: its document is not read from anywhere — it is the one
-	// this binary composes, the bytes its conditional write puts at
-	// config/policy/required_cli (versionStampPlan.payload, D1022's own answer
-	// for "a document the binary carries, so the plan IS the generation"). The
-	// entry alone admits nothing: the stage's own gateStep is what judges the
-	// document with the binary's own Version in hand, and a step the gate does
-	// not open keeps the session's refusal exactly.
-	initflow.VersionStamp: true,
-	initflow.Workspace:    true,
+// What each admitted stage's own judgement is varies, and that is the gate's
+// design rather than an inconsistency: a Terraform stage's step hands the saved
+// plan to admit; the rules, policy, workspace, credentials-service and
+// version-stamp stages judge the document they are about to write (the
+// generation this binary carries, the policy node, the workspace node, the
+// service's own plan, the required-CLI stamp); and the stages with no document
+// at all — images, the layer, the checkout's own steps, Compute — answer with
+// their own confirmations, exactly as they do for a person. What the gate may
+// never admit anywhere is a step classed money or permanent (D1026): those stay
+// the owner's word whatever a mark says, and each such step's own fence is what
+// keeps them (an added member, a widening publish, an irreplaceable delete).
+var gateNeverStages = map[string]bool{
+	initflow.Preflight: true,
+	initflow.Secrets:   true,
 }
 
 // initGate is this run's use of the gate: M6's helper, and the one read of the
@@ -279,9 +231,13 @@ func (r *initRun) gateable() bool {
 // a yes is today's refusal — an unreadable mark, a project that is not
 // managed, a project whose marks a step's admit has since found gone
 // (initGate.underway: the stages after that one are a project that is not
-// managed's, and they keep the coding agent's refusal the whole time), a stage
-// this door does not gate, and a run whose own arguments shape the installation
-// rather than converge it as it is.
+// managed's, and they keep the coding agent's refusal the whole time), one of
+// the two stages no gate may open (gateNeverStages), and a run whose own
+// arguments shape the installation rather than converge it as it is.
+//
+// Every other stage is a yes, which is what makes an agent's `update` reach
+// every stage of the run (D3425): the loop hands it to the stage, and the
+// stage's own steps judge what it writes.
 func (e *initEngine) managedStage(name string) bool {
 	r := e.r
 	// --plan-only applies nothing by its own definition, and the loop asks this
@@ -289,7 +245,7 @@ func (e *initEngine) managedStage(name string) bool {
 	// would be the one way a plan-only run writes. The flag is asked FIRST,
 	// beside the door, so no stage is ever handed to the loop's apply path by
 	// a run that may not apply.
-	if !gatedStages[name] || r.o.planOnly || !r.gateable() {
+	if gateNeverStages[name] || r.o.planOnly || !r.gateable() {
 		return false
 	}
 	if r.gate == nil {
@@ -302,9 +258,11 @@ func (e *initEngine) managedStage(name string) bool {
 }
 
 // shapesTheInstallation reports whether this run's own arguments shape the
-// installation instead of converging it as it is: the flags that only mean
-// something for the installation (initOptions.installationFlags), the state
-// bucket, the region and the GitHub App ID. The owner's delete list is not one
+// installation instead of converging it as it is: the installation flags that
+// decide what the installation IS or who may act on it
+// (initOptions.shapingFlags, and the table docs/ground-rules/agent-flags.md
+// holds), the state bucket, the region and the GitHub App ID. The owner's
+// delete list is not one
 // of them any more, because no argument writes it (D3431): the list stays the
 // owner's own object in the project, and D1011's rule below it is unchanged.
 //
@@ -316,20 +274,26 @@ func (e *initEngine) managedStage(name string) bool {
 // plan against the list that argument just wrote: a plan granting that member
 // a role is exactly what §4.1's rules 4 and 5 refuse — an added member — and
 // the flag would walk around both by making the addition covered. --budget
-// with --billing-account sets the cover's Billing the same way, and
-// --firebase-project puts another project in it, while --replace-image,
-// --expect-digest, --alert-email, the image and bucket and region flags and
-// the rest change what the installation IS, which is no converge of a
+// with --billing-account sets the cover's Billing the same way, while
+// --replace-image, --expect-digest, --alert-email, --base and the bucket and
+// project flags change what the installation IS, which is no converge of a
 // document. The state bucket is the same answer (the installation is the
 // state it names), and the region and the App ID are the repository work's own
 // inputs.
+//
+// The flags this run takes that only mean something for the installation but
+// do NOT shape it are asked no further question than any other flag's: a
+// person reading the plan is what decides them (--registry-cleanup,
+// --scheduler-region, --publish-config, --firebase-project, --config-only,
+// --bake-repos, --rigor, --location, --no-log-isolation, D3425 as amended;
+// O3), and the table in agent-flags.md is the exact list of both sides.
 //
 // It is asked beside the door, before any mark is read, so a session that
 // shaped the installation pays for nothing and learns nothing: M6's read is
 // not made, no verdict exists, and no record is written — the same property
 // --plan-only has, and for the same reason.
 func (r *initRun) shapesTheInstallation() bool {
-	return len(r.o.installationFlags()) > 0 || r.o.stateBucket != "" ||
+	return len(r.o.shapingFlags()) > 0 || r.o.stateBucket != "" ||
 		r.o.cloud.region != "" || r.o.githubAppID != ""
 }
 

@@ -1395,9 +1395,6 @@ func runInit(r *initRun) error {
 		if old == nil {
 			return userErr("--publish-config publishes an existing project config, and there is none: run fugaro setup first")
 		}
-		if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
-			return userErr("--publish-config writes to the cloud: %s", initflow.AgentRefusal(m))
-		}
 		var why []string
 		written, publishedOptIn, err := publishSharedWarn(cmd.Context(), lc, func(m string) { why = append(why, m); r.warn(m) })
 		if err != nil {
@@ -2180,14 +2177,12 @@ func (o *initOptions) checkAppID() error {
 }
 
 // checkOnboardRepo validates --onboard-repo. It opts a repository the project
-// does not list in to cloud changes, so a coding agent's session never passes
-// it: whoever drives from there gets the typed route instead.
+// does not list in to cloud changes, and a coding agent's session may pass it
+// (D3425): what the opt-in writes is a step the managed gate judges like any
+// other, and an unmanaged project's own refusal is that project's answer.
 func (o *initOptions) checkOnboardRepo() error {
 	if o.onboardRepo == "" {
 		return nil
-	}
-	if m := agentMarker(os.Getenv, processTerminal()); m != "" {
-		return userErr("--onboard-repo opts a repository in to cloud changes and is not accepted in a coding agent's session (%s is set): %s, and type the repository's owner/name at the prompt", m, initflow.AgentAdvice)
 	}
 	if _, err := task.CanonicalRepo(o.onboardRepo); err != nil {
 		return userErr("--onboard-repo %q is not owner/name", o.onboardRepo)
@@ -5702,13 +5697,12 @@ func (o *initOptions) checkCoordinator() error {
 }
 
 // refuseCoordinatorUnattended is the rest of --coordinator's gate, the part
-// that reads the environment: a coding agent's session is refused, and so is
-// a run with no terminal to confirm at.
+// that reads the environment: a coding agent's session is admitted (D3425) —
+// the opt-in is an apply of the installation's own root and the installation
+// stage's own gate step is what judges it there — and a run with no terminal to
+// confirm at is refused.
 func (r *initRun) refuseCoordinatorUnattended() error {
-	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
-		return userErr("--coordinator opts the installation in to the coordinator's aggregation job: %s", initflow.AgentRefusal(m))
-	}
-	if r.cmd == nil || !stdinIsTerminal(r.cmd.InOrStdin()) {
+	if agentMarker(os.Getenv, r.stdinTerminal()) == "" && (r.cmd == nil || !stdinIsTerminal(r.cmd.InOrStdin())) {
 		return userErr("--coordinator is confirmed at a real terminal: run it from one")
 	}
 	return nil
@@ -5765,38 +5759,92 @@ func (o *initOptions) checkRepo() error {
 // installationFlags are the flags set that only mean something for the
 // installation, sorted.
 func (o *initOptions) installationFlags() []string {
-	installationOnly := map[string]bool{
-		"--config-only": o.configOnly, "--publish-config": o.publishConfig, "--budget": o.budget != 0, "--budget-currency": o.budgetCurrency != "",
-		"--billing-account": o.billingAccount != "", "--alert-email": o.alertEmailChanged, "--operator": o.operatorsChanged,
-		"--admin": o.adminsChanged, "--base-image": o.baseImageChanged, "--base": len(o.baseKinds) > 0, "--image-source": o.imageSource != "", "--expect-digest": len(o.expectDigests) > 0, "--replace-image": len(o.replaceImages) > 0, "--no-log-isolation": o.noLogIsolation,
-		"--registry-cleanup": o.registryCleanup != "", "--runs-bucket": o.runsBucket != "", "--scheduler-region": o.schedulerRegion != "",
-		"--firebase-project": o.firebase != "", "--budget-mode": o.budgetMode != "", "--budget-admin": o.budgetAdminsChanged,
-		"--create-project": o.createProject, "--display-name": o.displayName != "", "--parent": o.parent != "", "--link-billing": o.linkBilling != "",
-		// The bake switch is a project-wide setting the local config carries
-		// (IS7, D1901), so a --repo run — which onboards a repository and
-		// writes no local config of its own shape — would drop a value it was
-		// handed. It is refused by name instead, like the flags above it.
-		"--bake-repos": o.bakeReposChanged,
-		// --rigor is the project's mode, written by the Layer stage of the run
-		// that creates the installation: a --repo run has none of the
-		// installation's stages at all, so it would drop the answer. Refused by
-		// name instead, in the sentence that run's walk already has for a flag
-		// it cannot act on.
-		"--rigor": o.rigor != "",
-		// --location is the place a first run of `fugaro setup` chooses, and a
-		// --repo run creates no installation: it would drop the answer the
-		// same way (LP4 of docs/location-preference). A --region is not in
-		// this table: on these commands it is the per-invocation override it
-		// has always been, and it is the region itself rather than a place.
-		"--location": o.location != "",
-	}
 	var set []string
-	for _, f := range slices.Sorted(maps.Keys(installationOnly)) {
-		if installationOnly[f] {
+	for f, v := range o.installationFlagSet() {
+		if v.set {
 			set = append(set, f)
 		}
 	}
+	slices.Sort(set)
 	return set
+}
+
+// shapingFlags are the installation flags that decide what the installation IS
+// or who may act on it, sorted: the set a run is refused the managed gate for
+// (initRun.shapesTheInstallation), because what the gate would judge is a
+// document that argument just wrote.
+//
+// The two sides of the table are docs/ground-rules/agent-flags.md, and the
+// table is the exact list: an installation flag that is not in the shaping set
+// is one a person's plan decides like any other flag's, and a coding agent's
+// session may pass it (D3425 as amended; O3).
+func (o *initOptions) shapingFlags() []string {
+	var set []string
+	for f, v := range o.installationFlagSet() {
+		if v.set && v.shaping {
+			set = append(set, f)
+		}
+	}
+	slices.Sort(set)
+	return set
+}
+
+// installationFlag is one flag that only means something for the installation:
+// whether this run set it, and whether a run carrying it shapes the
+// installation rather than converging it as it is. A flag of the first kind
+// that is not of the second is refused to nobody — the --repo walk still names
+// it (it would be dropped by that run), and the managed gate judges the run it
+// is on like any other.
+type installationFlag struct {
+	set     bool
+	shaping bool
+}
+
+// installationFlagSet is the table both readers above use: every flag of a
+// converge that means something only for the installation, with the shaping
+// ones marked. The reasons for the shaping side are in
+// docs/ground-rules/agent-flags.md, one line per flag.
+func (o *initOptions) installationFlagSet() map[string]installationFlag {
+	flags := map[string]installationFlag{
+		"--config-only":     {set: o.configOnly},
+		"--publish-config":  {set: o.publishConfig},
+		"--budget":          {set: o.budget != 0, shaping: true},
+		"--budget-currency": {set: o.budgetCurrency != "", shaping: true},
+		"--budget-mode":     {set: o.budgetMode != "", shaping: true},
+		"--budget-admin":    {set: o.budgetAdminsChanged, shaping: true},
+		"--alert-email":     {set: o.alertEmailChanged, shaping: true},
+		"--billing-account": {set: o.billingAccount != "", shaping: true},
+		"--link-billing":    {set: o.linkBilling != "", shaping: true},
+		"--operator":        {set: o.operatorsChanged, shaping: true},
+		"--admin":           {set: o.adminsChanged, shaping: true},
+		// The image-source flags decide what code every job runs, and --base
+		// names the image a first provisioning starts from (D3425, O3).
+		"--base-image":    {set: o.baseImageChanged, shaping: true},
+		"--base":          {set: len(o.baseKinds) > 0, shaping: true},
+		"--image-source":  {set: o.imageSource != "", shaping: true},
+		"--expect-digest": {set: len(o.expectDigests) > 0, shaping: true},
+		"--replace-image": {set: len(o.replaceImages) > 0, shaping: true},
+		// A bucket is data the installation keeps, and the project flags decide
+		// which project it is.
+		"--runs-bucket":      {set: o.runsBucket != "", shaping: true},
+		"--create-project":   {set: o.createProject, shaping: true},
+		"--display-name":     {set: o.displayName != "", shaping: true},
+		"--parent":           {set: o.parent != "", shaping: true},
+		"--github-app-id":    {set: o.githubAppID != "", shaping: true},
+		"--firebase-project": {set: o.firebase != ""},
+		// The rest are installation flags a run converges under the gate: what
+		// they change is read in the plan the gate judges. --bake-repos, --rigor
+		// and --location are named so a --repo run refuses them rather than
+		// dropping them (its walk reads this table whole), and the gate takes
+		// the run they are on as any other converge.
+		"--registry-cleanup": {set: o.registryCleanup != ""},
+		"--scheduler-region": {set: o.schedulerRegion != ""},
+		"--no-log-isolation": {set: o.noLogIsolation},
+		"--bake-repos":       {set: o.bakeReposChanged},
+		"--rigor":            {set: o.rigor != ""},
+		"--location":         {set: o.location != ""},
+	}
+	return flags
 }
 
 // runInitRepo onboards the repository of a checkout: its resources are
