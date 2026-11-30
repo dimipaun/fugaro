@@ -2,15 +2,21 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"google.golang.org/api/googleapi"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -38,48 +44,80 @@ import (
 // importable from here).
 const planMarker = "fake-terraform-plan\n"
 
-// convergeChildEnv marks the re-executed test binary as the second fugaro
-// update process, and convergeChildHome carries the XDG homes it must work in
-// past TestMain's own.
+// convergeChildEnv marks the re-executed test binary as the other fugaro update
+// process; convergeChildHome carries the XDG homes it must work in past
+// TestMain's own, and convergeChildJSON makes it read its answer as one object.
+// asJSON is off for the first update of a pair, which applies at this terminal
+// and confirms its steps, and on for the second, which reaches no stage to
+// confirm.
 const (
 	convergeChildEnv  = "FUGARO_TEST_CONVERGE_CHILD"
 	convergeChildHome = "FUGARO_TEST_CONVERGE_CHILD_XDG_"
+	convergeChildJSON = "FUGARO_TEST_CONVERGE_CHILD_JSON"
+	convergeChildWait = "FUGARO_TEST_CONVERGE_CHILD_WAIT"
 )
 
-// updateInProcess is one `fugaro update`: the command the test's own
-// process runs, and the one the child process runs. It takes no *testing.T,
-// because the first converge is still inside terraform while the second one is
-// refused and neither may call t.Fatal from there. asJSON is passed rather than
-// fixed: the first run applies at this terminal, and --json confirms no step
-// (T11), so only the refused run — which reaches no stage to confirm — reads
-// its answer as one object.
-func updateInProcess(asJSON bool) (string, string, error) {
+// lockedBuffer is a bytes.Buffer a run keeps writing while the test reads it:
+// the update that waits prints a liveness line for as long as it waits, and the
+// test watches for that line while the run is still going. Reading a plain
+// bytes.Buffer another goroutine writes is a race.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (w *lockedBuffer) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.Write(p)
+}
+
+func (w *lockedBuffer) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.String()
+}
+
+// updateInto runs one `fugaro update` with its output going to the test's own
+// buffers and returns the command's error. It takes no *testing.T, because it
+// runs in a goroutine while another update is still in flight, and t.Fatal is
+// not allowed there.
+func updateInto(out, errOut io.Writer, asJSON bool) error {
 	cmd := NewRootCmd()
-	var out, errOut bytes.Buffer
 	cmd.SetIn(strings.NewReader(""))
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
+	cmd.SetOut(out)
+	cmd.SetErr(errOut)
 	args := []string{"update"}
 	if asJSON {
 		args = append(args, "--json")
 	}
 	cmd.SetArgs(NormalizeArgs(args))
-	err := cmd.Execute()
+	return cmd.Execute()
+}
+
+// updateInProcess is updateInto over two buffers: the command the test's own
+// process runs.
+func updateInProcess(asJSON bool) (string, string, error) {
+	var out, errOut lockedBuffer
+	err := updateInto(&out, &errOut, asJSON)
 	return out.String(), errOut.String(), err
 }
 
-// runConvergeChild is the second process, whose exit code is the command's. It
+// runConvergeChild is the other process, whose exit code is the command's. It
 // is main_test.go's TestMain that reaches it, for the reason stated there.
 func runConvergeChild() int {
 	// TestMain gave the child TestMain's own three directories; the rig's are
-	// the ones the first update is working in, and the two have to be the same
+	// the ones the other update is working in, and the two have to be the same
 	// installation for the test to mean anything.
 	for _, k := range []string{"XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
 		if v := os.Getenv(convergeChildHome + k); v != "" {
 			os.Setenv(k, v)
 		}
 	}
-	out, errOut, err := updateInProcess(true)
+	if os.Getenv(convergeChildWait) != "" {
+		updateLeaseWait = testLeaseWait
+	}
+	out, errOut, err := updateInProcess(os.Getenv(convergeChildJSON) != "")
 	fmt.Fprint(os.Stdout, out)
 	fmt.Fprint(os.Stderr, errOut)
 	if err != nil {
@@ -91,12 +129,26 @@ func runConvergeChild() int {
 	return ExitCode(err)
 }
 
-// secondUpdate runs the second fugaro update as its own process, in the rig's
-// installation and with the output captured, and returns what the command
-// printed and what it exited with. A second process is what the kernel's lock
-// is between, and it is also what the failure of 2026-11-09 was made of: two
-// invocations of the binary, not two runs of one.
-func secondUpdate(t *testing.T) (out, errOut string, code int) {
+// runningUpdate is one `fugaro update` a test started and can watch while it
+// runs, in this process or in its own.
+type runningUpdate struct {
+	out, errOut *lockedBuffer
+	done        chan error
+	cmd         *exec.Cmd // nil for the run in this process
+}
+
+// startUpdate starts `fugaro update` in a goroutine, in this process.
+func startUpdate(asJSON bool) *runningUpdate {
+	u := &runningUpdate{out: &lockedBuffer{}, errOut: &lockedBuffer{}, done: make(chan error, 1)}
+	go func() { u.done <- updateInto(u.out, u.errOut, asJSON) }()
+	return u
+}
+
+// startChild starts the other fugaro update process, in the rig's installation
+// and with its output captured, and returns it still running. A second process
+// is what the kernel's workdir lock is between, and it is also what the failure
+// of 2026-11-09 was made of: two invocations of the binary, not two runs of one.
+func startChild(t *testing.T, asJSON bool) *runningUpdate {
 	t.Helper()
 	wd, err := os.Getwd()
 	if err != nil {
@@ -105,18 +157,61 @@ func secondUpdate(t *testing.T) (out, errOut string, code int) {
 	cmd := exec.Command(os.Args[0])
 	cmd.Dir = wd
 	cmd.Env = append(os.Environ(), convergeChildEnv+"=1")
+	if asJSON {
+		cmd.Env = append(cmd.Env, convergeChildJSON+"=1")
+	}
+	cmd.Env = append(cmd.Env, convergeChildWait+"=1")
 	for _, k := range []string{"XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
 		cmd.Env = append(cmd.Env, convergeChildHome+k+"="+os.Getenv(k))
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) {
-			t.Fatalf("running the second update: %v", err)
-		}
+	u := &runningUpdate{out: &lockedBuffer{}, errOut: &lockedBuffer{}, done: make(chan error, 1), cmd: cmd}
+	cmd.Stdout, cmd.Stderr = u.out, u.errOut
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("starting the other update: %v", err)
 	}
-	return stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()
+	go func() {
+		err := cmd.Wait()
+		var exit *exec.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			u.done <- err
+			return
+		}
+		u.done <- nil
+	}()
+	return u
+}
+
+// wait waits for the run to end and returns what it printed, its exit code and
+// the command's error. The child's own error is its exit status, which is the
+// code; the run in this process has no exit status, so its code is the one the
+// command's error carries.
+func (u *runningUpdate) wait(t *testing.T) (string, string, int, error) {
+	t.Helper()
+	err := <-u.done
+	code := ExitCode(err)
+	if u.cmd != nil {
+		code = u.cmd.ProcessState.ExitCode()
+	}
+	return u.out.String(), u.errOut.String(), code, err
+}
+
+// waitFor polls both of the run's streams until they hold want, and returns
+// them. A waiting update says so on stderr once per interval, and the test has
+// to see that line before it lets the other run go: a sleep and a hope instead
+// would be a test that fails when the machine is busy.
+func (u *runningUpdate) waitFor(t *testing.T, want string) (string, string) {
+	t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		out, errOut := u.out.String(), u.errOut.String()
+		if strings.Contains(out, want) || strings.Contains(errOut, want) {
+			return out, errOut
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	out, errOut := u.out.String(), u.errOut.String()
+	t.Fatalf("waited 60s for %q:\n%s%s", want, out, errOut)
+	return "", ""
 }
 
 // blockTheFirstPlan rewrites the rig's terraform wrapper so that the first
@@ -174,116 +269,187 @@ func changedObjects(reqs []gcpfake.Request) int {
 	return n
 }
 
-// TestTwoUpdatesOnOneInstallationDoNotClobberEachOther is the failure the lock
-// exists for, at the level it happened: the first converge is inside terraform
-// plan in the workdir it prepared, the second one starts, and — before the
-// lock — its PrepareWorkdir removed <workdir>/gcp and wrote it again, so the
-// first one's plan wrote into a directory that was no longer there.
+// testLeaseWait is the wait the tests run with: the numbers a person reads are
+// D3465's (a minute, five minutes, half an hour), and a test that waited for
+// them would run for half an hour. The shape is the point — a lease renewed
+// well inside the TTL never expires, one nobody renews does — so the intervals
+// are shortened together and the TTL still leaves room for the holder's own
+// renewal to be late.
+var testLeaseWait = infra.UpdateLeaseWait{
+	Poll:  10 * time.Millisecond,
+	Renew: 50 * time.Millisecond,
+	Line:  10 * time.Millisecond,
+	TTL:   time.Second,
+	Cap:   45 * time.Second,
+}
+
+// setLeaseWait is the wait this process's own runs use, restored when the test
+// ends. Both processes of a pair have to run with it: the child is handed the
+// same numbers through convergeChildWait, because a child waiting for a minute
+// to say it is waiting, and expiring a lease five minutes after the holder
+// renewed it, are both the test failing rather than the run.
+func setLeaseWait(t *testing.T, w infra.UpdateLeaseWait) {
+	t.Helper()
+	old := updateLeaseWait
+	updateLeaseWait = w
+	t.Cleanup(func() { updateLeaseWait = old })
+}
+
+// leaseStore is the rig's own state bucket as the update lease is held in it.
+func leaseStore(t *testing.T, r *initRig) *infra.UpdateLeaseStore {
+	t.Helper()
+	return infra.NewUpdateLeaseStore(retireClients(t, r).Storage, initStateBucket)
+}
+
+// leaseOf is the lease the bucket holds: the holder the object's body names,
+// its generation, and whether there is one at all. It reads the object the way
+// a run does, and the body as the wire shape it is.
+func leaseOf(t *testing.T, r *initRig) (infra.UpdateLeaseHolder, int64, bool) {
+	t.Helper()
+	c := retireClients(t, r)
+	obj := c.Storage.Objects.Get(initStateBucket, infra.UpdateLeaseObject).Context(t.Context())
+	meta, err := obj.Do()
+	var ae *googleapi.Error
+	switch {
+	case errors.As(err, &ae) && ae.Code == http.StatusNotFound:
+		return infra.UpdateLeaseHolder{}, 0, false
+	case err != nil:
+		t.Fatalf("reading the update lease: %v", err)
+	}
+	resp, err := c.Storage.Objects.Get(initStateBucket, infra.UpdateLeaseObject).Download()
+	if err != nil {
+		t.Fatalf("reading the update lease's body: %v", err)
+	}
+	defer resp.Body.Close()
+	var doc struct {
+		Holder infra.UpdateLeaseHolder `json:"holder"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatalf("decoding the update lease: %v", err)
+	}
+	return doc.Holder, meta.Generation, true
+}
+
+// otherMachine takes the project's lease as another machine would: a live
+// lease, renewed by the store itself, which the caller releases when it wants
+// the update it is holding off to go on.
+func otherMachine(t *testing.T, r *initRig, holder infra.UpdateLeaseHolder) *infra.UpdateLease {
+	t.Helper()
+	lease, err := infra.AcquireUpdateLease(t.Context(), leaseStore(t, r), initProject, holder, updateLeaseWait, nil)
+	if err != nil {
+		t.Fatalf("taking the lease as another machine: %v", err)
+	}
+	if lease == nil {
+		t.Fatal("no lease: this rig has a state bucket, so one is taken")
+	}
+	t.Cleanup(func() { _ = lease.Release(context.Background()) })
+	return lease
+}
+
+// TestSecondUpdateWaitsThenSkips is the acceptance end to end: the first update
+// is inside terraform plan in the workdir it prepared, the second one starts on
+// the same installation, and instead of the refusal that used to stop it — the
+// lock was taken exclusively and a second run was told to come back — it WAITS
+// for the first one, says so once per interval (D3436), and then, when the
+// first has finished and every root's inputs are still the ones it applied,
+// finds nothing to do: no plan, no apply, and no bucket write but its own lease
+// (NU2, NU3).
 //
-// The second run is refused before the loop exists, which is also why preflight
-// cannot be blamed for it: a refusal raised where a workdir is prepared — or by
-// cancelling the context to stop the run at once — is recorded as the failure
-// of whatever stage the loop had reached, preflight first, and a reader then
-// sees the stage's name where the cause was a second converge on this machine.
-func TestTwoUpdatesOnOneInstallationDoNotClobberEachOther(t *testing.T) {
+// The second update is what waits, so it is the one that is watched: its
+// liveness lines have to be seen before the first one is let go, and the run
+// that waits is this process's own because the wait the test shortens is this
+// process's (setLeaseWait) — a child would wait by D3465's minutes, and the
+// test would be the one that timed out.
+func TestSecondUpdateWaitsThenSkips(t *testing.T) {
 	r := updateRig(t)
-	// The owner's own terminal, which is what confirms the first converge's steps
-	// now that the flag which stood in for it is gone (T11). The second run is
-	// refused by the lock before it asks anything.
+	// An installation that has applied: the state object a fingerprint names
+	// the generation of, without which no run can record that a root converged
+	// and the second update would plan what the first already had.
+	r.installationState(t)
+	// The owner's own terminal, which is what confirms the first converge's
+	// steps now that the flag which stood in for it is gone (T11).
 	fakeTerminal(t)
+	setLeaseWait(t, testLeaseWait)
 	started, release := blockTheFirstPlan(t, r)
 
-	type ended struct {
-		out, errOut string
-		err         error
-	}
-	first := make(chan ended, 1)
-	go func() {
-		out, errOut, err := updateInProcess(false)
-		first <- ended{out, errOut, err}
-	}()
+	first := startUpdate(false)
 	waitForPath(t, started, "the first update to be inside terraform plan")
 
-	before := struct {
-		terraform, changed int
-	}{len(r.calls(t)), changedObjects(r.gcs.Requests())}
-
-	out, errOut, code := secondUpdate(t)
-
-	// The lock is the first update's, so the pid the refusal names is this
-	// process's — and the holder really is another process, which is the whole
-	// point of running the second one in one.
-	refusal := fmt.Sprintf("another fugaro update is running on this machine for project %s (pid %d), wait for it to finish, then rerun", initProject, os.Getpid())
-	if code == 0 {
-		t.Fatalf("the second update ran while the first held the workdirs:\n%s%s", out, errOut)
+	// The lease is the first update's, and the pid it names is this process's:
+	// the holder really is the run that is in terraform right now.
+	holder, _, there := leaseOf(t, r)
+	if !there {
+		t.Fatal("the first update holds no lease: the door takes one before it prepares anything")
 	}
-	if code != ExitUserError {
-		t.Errorf("the second update exited %d, want %d:\n%s%s", code, ExitUserError, out, errOut)
-	}
-	// The one line, whole, as cmd/fugaro/main.go prints a failure, and the last
-	// thing the command printed: no stage, no "[todo]", nothing to look up.
-	// (The rig's own warnings about its temporary XDG directories and the
-	// project header go to the same stream before it, as they do for every
-	// other command in a test.)
-	if got, want := errOut, "fugaro: "+refusal+"\n"; !strings.HasSuffix(got, want) {
-		t.Errorf("the command does not end with the refusal:\n%s\nwant it to end with\n%s", got, want)
-	}
-	if n := strings.Count(errOut, "another fugaro update is running"); n != 1 {
-		t.Errorf("the refusal is printed %d times:\n%s", n, errOut)
-	}
-	// And the refusal a machine reads: one object carrying the reason, with no
-	// stage list and no failed stage — nothing ran, so nothing failed, and
-	// preflight least of all.
-	var res struct {
-		Error  string            `json:"error"`
-		Stages []json.RawMessage `json:"stages"`
-		Failed json.RawMessage   `json:"failed"`
-	}
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		t.Fatalf("the refusal is not one --json object (%v):\n%s", err, out)
-	}
-	if res.Error != refusal {
-		t.Errorf("--json carries the refusal as %q, want %q", res.Error, refusal)
-	}
-	if len(res.Stages) != 0 {
-		t.Errorf("the refused run reports stages: %s", out)
-	}
-	if len(res.Failed) != 0 {
-		t.Errorf("the refused run reports a failed stage (%s): %s", res.Failed, out)
-	}
-	if got := out + errOut; strings.Contains(got, "preflight") || strings.Contains(got, "cancel") {
-		t.Errorf("the refusal reads as a stage's failure:\n%s%s", out, errOut)
-	}
-	// The second run changed nothing: no terraform (so no PrepareWorkdir, no
-	// plan, no apply), and no storage write.
-	if got := len(r.calls(t)); got != before.terraform {
-		t.Errorf("the refused run ran terraform: %q", r.calls(t)[before.terraform:])
-	}
-	if got := changedObjects(r.gcs.Requests()); got != before.changed {
-		t.Errorf("the refused run changed %d objects in Cloud Storage", got-before.changed)
+	if holder.PID != os.Getpid() {
+		t.Errorf("the lease names pid %d, want this process (%d)", holder.PID, os.Getpid())
 	}
 
-	// The first run is let go: it finishes in the workdir it prepared, which
-	// the second one did not touch — the plan it wrote there is still there,
-	// and its variables still parse.
+	second := startUpdate(false)
+	// What a waiting update says: the holder, the machine it is on, and how
+	// long this run has waited. It says it on stderr, which is where a run's own
+	// lines go (stdout is the --json object).
+	_, waitedOut := second.waitFor(t, "still waiting for another fugaro update")
+	want := fmt.Sprintf("another fugaro update on %s (pid %d)", hostName(), os.Getpid())
+	if !strings.Contains(waitedOut, want) {
+		t.Errorf("the waiting run does not name the holder as %q:\n%s", want, waitedOut)
+	}
 	release()
-	got := <-first
-	if got.err != nil {
-		t.Fatalf("the first update failed: %v\n%s%s", got.err, got.out, got.errOut)
+	firstOut, firstErr, code, err := first.wait(t)
+	if err != nil {
+		t.Fatalf("the first update failed: %v\n%s%s", err, firstOut, firstErr)
+	}
+	if code != 0 {
+		t.Fatalf("the first update exited %d:\n%s%s", code, firstOut, firstErr)
 	}
 	// The plan file the fake writes for -out=, which is how a run whose plan
-	// succeeded tells the two apart from one whose workdir moved: the same
-	// file the failure of 2026-11-09 could not be written into.
+	// succeeded tells the two apart from one whose workdir moved: the same file
+	// the failure of 2026-11-09 could not be written into.
 	plan, err := os.ReadFile(filepath.Join(r.root(), infra.PlanFile))
 	if err != nil || string(plan) != planMarker {
 		t.Errorf("the first run's plan file is %q, %v, want %q", plan, err, planMarker)
 	}
 	r.tfvars(t)
 
-	// And the lock went with it: the next converge on this installation — the
-	// one the refusal tells the user to rerun — has it.
-	if out, _, err := executeStdin(t, "", "update"); err != nil {
-		t.Fatalf("the update the refusal asked the user to rerun: %v\n%s", err, out)
+	// Every Terraform call the first update made is made: what the second one
+	// runs from here is its own. Its workdir is untouched too — the plan file
+	// is the one the first run's plan wrote.
+	mine := len(r.calls(t))
+	wrote := len(r.gcs.Requests())
+	out, errOut, code, waitErr := second.wait(t)
+	if waitErr != nil {
+		t.Fatalf("waiting for the second update: %v", waitErr)
+	}
+	if code != 0 {
+		t.Fatalf("the second update exited %d:\n%s%s", code, out, errOut)
+	}
+	// It ran no Terraform command of its own but `version`: the skip reads the
+	// record the first run left and plans nothing, and the version is what the
+	// record's own hash covers, so it is read before the record is (NU2).
+	for _, call := range r.calls(t)[mine:] {
+		if call[0] != "version" {
+			t.Errorf("the second update ran terraform %q; want none of the root's own commands", call)
+		}
+	}
+	// The only thing it wrote is its own lease (UP1b's constraint, NU3): a
+	// repeat update makes no mutating Cloud Run call and writes no bucket or
+	// RTDB object other than that one.
+	// The object's own name is in the multipart body, not the URL: every write
+	// of the media endpoint looks alike from the path alone.
+	for _, rq := range r.gcs.Requests()[wrote:] {
+		if rq.Method == "GET" || strings.Contains(rq.Path, infra.UpdateLeaseObject) || bytes.Contains(rq.Body, []byte(infra.UpdateLeaseObject)) {
+			continue
+		}
+		t.Errorf("the second update wrote %s %s", rq.Method, rq.Path)
+	}
+	// And it says so in the installation's own line: "unchanged", which is a
+	// stage that read the record, not a plan that found nothing to change.
+	if !strings.Contains(out, "unchanged") {
+		t.Errorf("the second update does not report an unchanged root:\n%s%s", out, errOut)
+	}
+	// And the lease came back with it: the installation is nobody's again.
+	if _, _, there := leaseOf(t, r); there {
+		t.Error("the second update left the update lease behind")
 	}
 }
 
