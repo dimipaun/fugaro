@@ -1941,6 +1941,17 @@ func TestDocsDesktopConsoleDesignAllowListIsExactArgv(t *testing.T) {
 		// `except` naming exactly these two operations.
 		"image add --no-apply --dry-run --json --dockerfile=<owner/name:path> [--tags=<list>] [--description=<text>] --project <name> [--config <path>] -- <name>",
 		"image add --no-apply --dockerfile=<owner/name:path> [--tags=<list>] [--description=<text>] --project <name> [--config <path>] -- <name>",
+		// The fleet halt (the console-fixes plan's RH, D3530, the `fleet.halt`
+		// operation): the surface's one kill, and the only argv here whose child
+		// stops runs. The scope is the project and nothing narrower -- `--all` is
+		// a word of the command path, and the two scopes that would name a
+		// repository or a workspace are the never table's own argv rows -- and
+		// `<halt-reason>` is the frozen contract's own sentence
+		// (`HALT_REASON`, `console/src/shared/halt.ts`, `halted from the
+		// console`), emitted by the console's row from a column of it rather than
+		// from any argument, which is why this list spells it as the placeholder
+		// an argument gets and the console's own row spells its words.
+		"budget kill --all --reason <halt-reason> --project <name> [--config <path>]",
 	}
 	rows := docTableAfter(t, path, doc, "| Allowed argv (exact, in this order) |")
 	got := map[string]bool{}
@@ -2265,9 +2276,15 @@ func TestDocsDesktopConsoleDesignAllowListIsReadOnlyInTheCode(t *testing.T) {
 	// reaches them any more: they leave §5.1's table in the task that drops the
 	// console's surface for them, while their documents stay where they are
 	// (§6.13, §6.15 and §6.16) and so do the commands themselves, which the CLI
-	// keeps. What left the console is the read, not the command.
-	if len(allowed) != 34 {
-		t.Errorf("%s: the allow-list's %d argvs name %d commands, want 34 (logs and apply have two argvs each, `settings` and `settings set` are one command's two rows, `models add` and `image add` are the same for the two writes, and each of the console improvements' three streams is a second row on a command the table already carries)", path, argvs, len(allowed))
+	// keeps. What left the console is the read, not the command. The console-fixes
+	// plan's RH adds the thirty-fifth, and the first kill this list has carried:
+	// `fugaro budget kill`, the fleet halt, whose one row on §5.1's table is
+	// `budget kill --all --reason …` and whose command row is the never table's
+	// with that operation as its one exception. It is not a read in any sense this
+	// list can state -- its child stops every run of the project -- so it is named
+	// in consoleLaunchPaths rather than here, with the surface's other writes.
+	if len(allowed) != 35 {
+		t.Errorf("%s: the allow-list's %d argvs name %d commands, want 35 (logs and apply have two argvs each, `settings` and `settings set` are one command's two rows, `models add` and `image add` are the same for the two writes, each of the console improvements' three streams is a second row on a command the table already carries, and the fleet halt is `budget kill`'s one row)", path, argvs, len(allowed))
 	}
 	// The other direction: the list carries §5.1's commands and nothing else,
 	// except the read the design names for the console and §5.1 has not grown
@@ -2873,7 +2890,11 @@ func TestDocsDesktopConsoleSpawnWordsAreFlagsTheCLIRegisters(t *testing.T) {
 // consoleLaunchPaths is §5.1's allow-list written as an exemption rather
 // than as a hole: the writers the console spawns are deliberately absent from
 // consoleReadPaths -- a write is not a read and must not be -- and this map is
-// where each one is named instead. There are eight: `fugaro models add` is the
+// where each one is named instead. There are nine: `fugaro budget kill` is the
+// fleet halt (the console-fixes plan's RH, D3530), the one argv here that stops
+// runs rather than reading or writing configuration — its own row on §5.1's
+// table is `budget kill --all --reason …`, and it is the surface's whole reach
+// over the budget group's writers — `fugaro models add` is the
 // models write (the console improvements plan's MW1, D2903, rule 5), whose two
 // rows on §5.1's table are the dry run and the write, `fugaro image add` is the
 // image write (the same plan's MW2, the same decision), whose two rows are the
@@ -2909,6 +2930,7 @@ func TestDocsDesktopConsoleSpawnWordsAreFlagsTheCLIRegisters(t *testing.T) {
 // that is exempt. A command whose every row writes, `run`'s, needs no such
 // note.
 var consoleLaunchPaths = map[string]bool{
+	"fugaro budget kill":              true,
 	"fugaro run":                      true,
 	"fugaro settings set":             true,
 	"fugaro settings unset":           true,
