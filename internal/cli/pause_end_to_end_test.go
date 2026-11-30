@@ -24,9 +24,11 @@ package cli
 // testing the wrong side.
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -35,6 +37,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +66,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/watch"
 )
 
 // The fixture's own names. Where I1's fixture already has one (chainAppRepo,
@@ -639,8 +643,16 @@ func (w *pauseWorld) chainNames(t *testing.T, model string) []string {
 // instant away from now, or cleared when away is negative.
 func (w *pauseWorld) markAll(t *testing.T, away time.Duration) {
 	t.Helper()
+	w.markNames(t, w.chainNames(t, chainModel), away)
+}
+
+// markNames writes one mark over the named credentials, which is how the chain
+// is walked a source at a time: a mark on the chain's first source alone sends
+// the next call to the source after it.
+func (w *pauseWorld) markNames(t *testing.T, names []string, away time.Duration) {
+	t.Helper()
 	store := &creds.RTDBStore{DB: w.db}
-	for _, name := range w.chainNames(t, chainModel) {
+	for _, name := range names {
 		mark := creds.Mark{State: creds.StateExhausted, Until: w.now.Add(away)}
 		if away < 0 {
 			mark = creds.Cleared()
@@ -747,6 +759,36 @@ func exhaustingStage(session string) sharedJobE2EStep {
 			// own failure: a real agent process is killed at its call and
 			// reports an error, so this one does too (runner's stageOnce, which
 			// reads the stop's cause beside the error).
+			return agent.Result{SessionID: session, CostUSD: 0.1, IsError: true}, ctx.Err()
+		}
+		return agent.Result{SessionID: session, CostUSD: 0.1}, nil
+	}
+}
+
+// exhaustingWalk is the stage the chain of the recorded run meets: the chain's
+// first source is already dry, so the stage's first call is served by the source
+// after it — the fallback C1's `stages[].fallback` and `cost.fallback_usd`
+// record, which is what VS4's fixture is about — and the rest of the chain is
+// marked dry in the same breath, so the stage's second call is the one the
+// service answers `pause` (or `halt`) to.
+//
+// Two calls and not one, because a recorded document that says a paused run
+// fell back has to be a run that really did: a fixture whose fallback mark was
+// written by the test would prove nothing about the reader that draws it.
+func (w *pauseWorld) exhaustingWalk(session string) sharedJobE2EStep {
+	return func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		t.Helper()
+		writeSession(t, req, session)
+		names := w.chainNames(t, chainModel)
+		callModel(t, req)
+		// The chain's head is dry already (the caller marked it); the call above
+		// went out on the source after it. The rest goes dry here, so the call
+		// below is the one every source of the chain refuses.
+		w.markNames(t, names[1:], time.Hour)
+		callModel(t, req)
+		if ctx.Err() != nil {
+			// The stop's cause beside the attempt's own failure, exactly as
+			// exhaustingStage returns them (runner's stageOnce).
 			return agent.Result{SessionID: session, CostUSD: 0.1, IsError: true}, ctx.Err()
 		}
 		return agent.Result{SessionID: session, CostUSD: 0.1}, nil
@@ -967,6 +1009,196 @@ func leafInt(v any) int64 {
 }
 
 // ---------------------------------------------------------------------------
+// The fixtures of VS3 and VS4, recorded from this run
+// ---------------------------------------------------------------------------
+
+// updatePauseFixtures rewrites testdata/pause_e2e/*.json from the run below, the
+// way -update-chain-fixtures rewrites I1's. The two documents are VS3's console
+// fixture and VS4's mobile one: both were invented before this test existed
+// (`console/test/unit/fixture.test.ts` says which of their rows are shapes the
+// drawing turns on), and both are replaced by what this run records — the
+// console's copy by the feed `internal/watch`'s own writer produces over this
+// run's rows, and the mobile one by the service's own node for the pause beside
+// the run's own result.json.
+var updatePauseFixtures = flag.Bool("update-pause-fixtures", false,
+	"rewrite testdata/pause_e2e/*.json from this test's run")
+
+// pauseFixtureDir is where the recorded documents are held, anchored on this
+// file for chainFixtureDir's reason (a run of this test is launched from the
+// repository's own checkout).
+var pauseFixtureDir = func() string {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		return "testdata/pause_e2e"
+	}
+	return filepath.Join(filepath.Dir(file), "testdata", "pause_e2e")
+}()
+
+// pauseFixtureInstant is the instant the world's clock is set to before this
+// test's run starts, so that everything a recorded document carries from a clock
+// — the run's own start, the reset the service computes the resume instant from,
+// the record's stages — is the same bytes for the same run. A document recorded
+// at the real clock is a different file every run, and a golden compared byte
+// for byte has to be the same bytes (chainFixtureInstant's own reason).
+var pauseFixtureInstant = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+
+// pauseFixture holds one recorded document to testdata/pause_e2e/<name>, exactly
+// as chainFixture holds I1's: -update-pause-fixtures writes it, and without the
+// flag a difference is a failure naming the flag.
+func pauseFixture(t *testing.T, name string, got []byte) {
+	t.Helper()
+	path := filepath.Join(pauseFixtureDir, name)
+	if *updatePauseFixtures {
+		if err := os.MkdirAll(pauseFixtureDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("the recorded document %s could not be read (%v): run this test with -update-pause-fixtures to record it", path, err)
+	}
+	if !bytes.Equal(want, got) {
+		t.Errorf("%s is not what this run records, so the console's and the mobile app's fixtures of the same names are stale: "+
+			"run this test with -update-pause-fixtures and copy the two documents into console/test/fixtures/ and mobile/src/feed/fixtures/", path)
+	}
+}
+
+// recordPauseFixtures writes the two documents VS3 and VS4 read, from this run
+// and nothing invented: the paused row of a `watch --json` feed (the console's
+// fixture, built by internal/watch's own writer over this run's rows), and the
+// paused run's node beside its own result.json (the mobile app's).
+//
+// One row of the console's feed is recorded and three are not, and the three
+// are the shapes the paused drawing turns on and no single hermetic run can
+// produce at once (`console/test/unit/fixture.test.ts`): a pause still standing
+// (no resumer), a paused row carrying neither the instant nor the resumer, and
+// a row whose status this console has never been taught. Their run ids and
+// titles are the invented ones the fixture already carried; every fact of the
+// recorded row — its run, its repository, its status word, its instant and its
+// resumer — is this run's.
+func (w *pauseWorld) recordPauseFixtures(t *testing.T, slug string, rec *runstore.Record, node runstore.PauseNode) {
+	t.Helper()
+	// Every instant a document records is shifted onto the fixture's own clock,
+	// which is I1's rule for the same reason: a run's real start is a different
+	// number every time this test runs, and a golden compared byte for byte has
+	// to be the same bytes. The shift is one number, computed once, so the
+	// intervals the record tells — the run's length, the reset's distance — are
+	// exactly the ones the run really had.
+	//
+	// Three members go and are not shifted, because no shift can make them the
+	// same bytes twice: the reason carries a wall-clock instant inside its own
+	// sentence, and the start and the pushed head are the commit this run made,
+	// which is a different sha every time. They are dropped rather than
+	// rewritten — a fixture is what a reader is asked about, and none of VS4's
+	// reader is asked about a commit.
+	out := *rec
+	shift := pauseFixtureInstant.Sub(out.StartedAt)
+	at := func(tm time.Time) time.Time { return tm.Add(shift) }
+	out.StartedAt = at(out.StartedAt)
+	out.Reason, out.StartSHA, out.PushedHead = "", "", ""
+	if tm := out.FinishedAt; tm != nil {
+		f := at(*tm)
+		out.FinishedAt = &f
+	}
+	if tm := out.Deadline; tm != nil {
+		d := at(*tm)
+		out.Deadline = &d
+	}
+	out.Stages = append([]runstore.StageTiming(nil), out.Stages...)
+	for i := range out.Stages {
+		out.Stages[i].StartedAt = at(out.Stages[i].StartedAt)
+	}
+	node.ResumeAt = at(time.UnixMilli(node.ResumeAt)).UnixMilli()
+
+	repo := chainCanonical(t, chainProviderA, chainAppRepo)
+	title := "Add the thing"
+	row := watch.RunRow{
+		Run: pauseRunID, Title: title, Stage: string(rec.Status), Outcome: string(rec.Outcome),
+		Finished: true, Paused: true, ResumeAt: node.ResumeAt, ResumedBy: pauseResumeID,
+		LaunchedBy: pauseOwner,
+		// The record's own ending, which a finished row carries: what the run
+		// spent, and the instant it ended at.
+		Spent: budget.Micros(leafInt(w.f.db.Value(budget.PathRun(slug, pauseRunID) + "/spent"))), HasSpent: true,
+		HasAge: true, Age: time.Hour,
+	}
+	standing := row
+	standing.Run, standing.Title = "20261130-115000-4e77", "an older pause of the same chain"
+	standing.ResumedBy = ""
+	unread := row
+	unread.Run, unread.Title = "20261130-113000-1f22", "a pause whose node the reader could not reach"
+	unread.ResumedBy, unread.ResumeAt = "", 0
+	unknown := row
+	unknown.Run, unknown.Title, unknown.Stage, unknown.Paused = "20261130-112000-6b40", "a status this build has never been taught", "quarantined", false
+
+	counted := budget.Micros(leafInt(w.f.db.Value(budget.PathRun(slug, pauseRunID) + "/reserved")))
+	spent := budget.Micros(leafInt(w.f.db.Value(budget.PathRun(slug, pauseRunID) + "/spent")))
+	daily := budget.Micros(leafInt(w.f.db.Value(budget.PathCapsGlobal + "/dailyMicros")))
+	bar := watch.Bar{Has: daily > 0, Used: counted, Cap: daily}
+	if bar.Has {
+		bar.Percent = float64(counted) / float64(daily) * 100
+	}
+	view := watch.View{
+		Now: pauseFixtureInstant, Day: pauseFixtureInstant.Format("2006-01-02"), Mode: "observe",
+		Conn:    watch.Connection{Kind: watch.ConnLive, Age: time.Second},
+		Project: watch.ProjectLine{Counted: counted, Spent: spent, Bar: bar, Runs: 1},
+		Repos: []watch.RepoBlock{{
+			Slug: slug, Name: repo, Counted: counted, Spent: spent, Bar: bar,
+			Finished: []watch.RunRow{row, standing, unread, unknown},
+		}},
+	}
+	doc := watch.BuildJSON(w.lc.Name, view)
+	feed, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pauseFixture(t, "paused-run.json", append(feed, '\n'))
+
+	// The mobile app's fixture: the two paths its reader is asked about — the
+	// node the service wrote for this run, and a run that never paused — beside
+	// the paused run's own result.json, which is the runs bucket's and which the
+	// phone cannot read (document.test.js's own note).
+	rawRecord, err := json.MarshalIndent(&out, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mobile := struct {
+		Note       string          `json:"note"`
+		RecordedAt string          `json:"recorded_at"`
+		Project    string          `json:"project"`
+		Slug       string          `json:"slug"`
+		Run        string          `json:"run"`
+		Nodes      map[string]any  `json:"nodes"`
+		Record     json.RawMessage `json:"record"`
+	}{
+		Note: "A paused run that fell back, recorded by I2's end-to-end test " +
+			"(docs/model-credentials-routing, contract-pause.md C3 and contract-table.md C1). " +
+			"`nodes` is a value per path the way fixtures/nodes.js records one, including the paths " +
+			"the database answers with nothing (null): the first is what the credentials service wrote " +
+			"at paused/<slug>/<run>, the second is a run that never paused. `record` is the paused run's " +
+			"own result.json, whose stages[].fallback and cost.fallback_usd are C1's members -- the record " +
+			"is the runs bucket's and the phone cannot read it, so the test reads it here and nowhere else.",
+		RecordedAt: pauseFixtureInstant.Format(time.RFC3339),
+		Project:    w.lc.Name,
+		Slug:       slug,
+		Run:        pauseRunID,
+		Nodes: map[string]any{
+			runstore.PauseNodePath(slug, pauseRunID):             node,
+			runstore.PauseNodePath(slug, "20261130-111500-ffff"): nil,
+		},
+		Record: rawRecord,
+	}
+	mobileDoc, err := json.MarshalIndent(mobile, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pauseFixture(t, "paused.json", append(mobileDoc, '\n'))
+}
+
+// ---------------------------------------------------------------------------
 // The test
 // ---------------------------------------------------------------------------
 
@@ -997,17 +1229,22 @@ func testPauseAndResume(t *testing.T) {
 	w := pauseWorldUp(t)
 	slug := chainSlug(t, chainProviderA, chainAppRepo)
 
-	// Every source of the chain is exhausted with a reset an hour away: the
-	// pool's member and the repository's own key, which is the whole of the
-	// chain the migration wrote for this model (TestChainEndToEnd).
-	w.markAll(t, time.Hour)
+	// The chain is walked source by source and not emptied in one write: its
+	// head — the shared pool's member — is dry with a reset an hour away, so the
+	// run's first call is served by the source after it and the record carries a
+	// real fallback, and the rest of the chain goes dry at the stage's own second
+	// call, which is the one the service answers `pause` to. The chain is
+	// exhausted either way by the time the run suspends; what the two writes buy
+	// is the fallback VS4's fixture is about (exhaustingWalk).
+	names := w.chainNames(t, chainModel)
+	w.markNames(t, names[:1], time.Hour)
 
 	// (1) The run meets the exhausted chain, saves its session, pushes its
 	// checkpoint, tells the service and ends `paused`.
 	spec := w.pauseSpec(t, pauseRunID)
 	pausedEntry := w.mint(t, spec)
 	rec, err := runner.Run(ctx, w.deps(t, pausedEntry, &pauseAgent{
-		t: t, steps: []sharedJobE2EStep{exhaustingStage(pauseSession)}}))
+		t: t, steps: []sharedJobE2EStep{w.exhaustingWalk(pauseSession)}}))
 	if err != nil {
 		t.Fatalf("the run of the exhausted chain ended with %v, want a suspended run: %s", err, w.logs.String())
 	}
@@ -1127,6 +1364,13 @@ func testPauseAndResume(t *testing.T) {
 		t.Errorf("the pass after the resume found %d due and the launcher has started %d runs, want none due and one started: a pause is resumed once (contract-pause, \"Once\")",
 			again.Due, launcher.starts)
 	}
+
+	// (9) The fixtures VS3 and VS4 read are what this run records, and not the
+	// invented documents both shipped with: the paused row of a `watch --json`
+	// feed, its node, its record. They are held under testdata/pause_e2e and the
+	// console's and the mobile app's copies are made from these bytes, the way
+	// I1's two console documents are (consoleDocuments).
+	w.recordPauseFixtures(t, slug, rec, *node)
 }
 
 // testPauseHaltsAtOnce is the other half of the decision: the four shapes of a
