@@ -57,6 +57,11 @@ func TestRepeatTailStepsWriteNothing(t *testing.T) {
 	r.fs.SetDatabase("us-east5")
 	r.fs.Set(runindex.SummaryCollection, runindex.SummaryDocument, map[string]any{"version": int64(runindex.Version), "complete": true})
 	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	// The first run pins the job images after it stamps the root's fingerprint,
+	// so the next run stamps it once more; the run measured is the one after.
+	if _, errOut, err := executeStdin(t, "aurora\n", "update"); err != nil {
+		t.Fatalf("the settling run stopped (exit %d):\n%s", ExitCode(err), errOut)
+	}
 
 	before := readNoopWorld(t, r)
 	marks := noopMarks(r)

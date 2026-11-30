@@ -860,7 +860,8 @@ var propertyAgentSites = map[string]string{
 	"init_stages.go options":   "TestManagedConfirmRuleMatchesTheTable (options().Agent) and TestManagedPluginStageThroughTheLoopAppliesUnderEachMarker (the stage loop's agent gate: the plugin stage is LocalUnderAgent since U1, so the loop applies it there and the marker decides the line, not the write)",
 	// The policy stage refuses a marker itself rather than leaning on the
 	// loop's gate: it is SelfConfirming, so the loop would call it.
-	"init_policy_migrate.go Apply": "TestUpdatePolicyMigrationRefusedInAgentSession",
+	"init.go settleRootFingerprint": "TestAgentSessionWritesNoFingerprint (a coding agent's session stores no fingerprint: the record is a cloud write)",
+	"init_policy_migrate.go Apply":  "TestUpdatePolicyMigrationRefusedInAgentSession",
 	// The re-pin is not a confirmation and refuses nothing: it SKIPS under a
 	// marker, because the engine stages are planned in an agent's session and
 	// the run continues. What must not happen there is cosign and the registry
