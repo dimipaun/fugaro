@@ -701,6 +701,34 @@ func IsServiceHeldModelEnv(env, served string, stageAccount bool) bool {
 	return false
 }
 
+// IsServiceHeldModelSecret is IsServiceHeldModelEnv asked of a LOGICAL secret
+// name rather than of the variable a job mounts it as: whether the credentials
+// service serves the model credential to a repository whose root planned the
+// arm served (a value of ModelSecretsServedValues) -- the Anthropic key, or a
+// Claude OAuth token, the bare default account's or a named account's.
+//
+// It exists for the readers that have a secret's own name and no job, which is
+// every reader of a repository's "still missing" list and of the containers its
+// configuration no longer mounts: those ask whether the name is one the service
+// holds, and the two arms answer as they do for the variable (`all` serves
+// every model credential the job mounts, `anthropic` the two Claude names,
+// anything else nothing -- the fail-closed direction).
+//
+// A provider's key is the third model credential and is deliberately not one
+// of these. Its logical name is the owner's own (a provider's .secret, or a key
+// credential's derived name), so which half of the family serves it is a
+// question about the variable the job mounts it as, and IsServiceHeldModelEnv
+// is the only reader that can answer it. stageAccount is absent for the same
+// reason: it is a fact of one job, and the `anthropic` arm it excepts is not
+// the arm any repository root is planned with (`all` is, where no job's
+// account is excepted).
+func IsServiceHeldModelSecret(served, logical string) bool {
+	if served != ModelSecretServedAll && served != ModelSecretServedAnthropic {
+		return false
+	}
+	return logical == AnthropicSecret || ClaudeOAuthSecret(logical)
+}
+
 // IsServiceHeldSecretName reports whether the logical secret name is one the
 // credentials service holds for EVERY job of an installation that opted in,
 // whatever the arm and whatever variable the job mounts it as

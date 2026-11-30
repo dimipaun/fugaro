@@ -487,6 +487,17 @@ func SecretCommands(spec RepoSpec, versions map[string]bool, bin, door string, q
 		if spec.DefaultAccountUnused && logical == config.ClaudeOAuthToken {
 			continue
 		}
+		// A model credential the credentials service serves TO this repository
+		// is no step either: the service holds the value, no job of this
+		// configuration mounts the name (dropModelMounts), and what the run
+		// reads at call time is the installation's entry rather than anything
+		// this repository stores. The arm is the one the plan itself was built
+		// with, so the step and the drop are one answer -- and the container is
+		// untouched, so `fugaro secrets set` still stores a value an
+		// un-served day would read.
+		if config.IsServiceHeldModelSecret(spec.ModelSecretsServed, logical) {
+			continue
+		}
 		st := SecretStep{Name: logical, What: spec.Secrets[logical], Optional: OptionalSecret(logical)}
 		// A name only the node admits has no `secrets set` line at all
 		// (SecretFix): its step is the run's own door, which stores the value

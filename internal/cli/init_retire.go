@@ -15,6 +15,7 @@ import (
 
 	"google.golang.org/api/googleapi"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -114,7 +115,7 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 	}
 	r.retireNotes = notes
 	if len(notes) > 0 {
-		r.printRetireNotes(notes)
+		r.printRetireNotes(spec, notes)
 	}
 	rets := infra.RetireSet(orphans, infra.Retirements(r.retireState, spec))
 	// The union's rows carry what the cloud answered; the state fills the
@@ -155,19 +156,43 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 // unions it back into the plan's for_each (N4), so the same run that prints
 // this line is the one that adopts it. What is promised here is therefore the
 // value, which is the one thing no step of any run touches.
-func (r *initRun) printRetireNotes(notes []infra.Retirement) {
-	var names []string
+//
+// A model credential the credentials service serves this repository is not
+// news and not the person's: no job of such a repository mounts it BY DESIGN
+// (dropModelMounts), so its container standing unmounted is the expected state
+// of a switched repository and not something to read off the screen (the
+// owner's report of 2026-11-30). Such a note keeps its whole text and its
+// Secret Manager ID, and goes where a fact the run found and can do nothing
+// about goes -- the log and the result's warnings, never the terminal
+// (detailOnly) -- so a reader chasing a container still finds it by name.
+//
+// What the screen gets, for the names that are left, is one short line: the
+// fact and where the value is, with the ID and the whole of the reason in the
+// log. It is a list of names the run says ONCE rather than a step, and it stays
+// under the length a message a person reads is allowed (CLAUDE.md).
+func (r *initRun) printRetireNotes(spec infra.RepoSpec, notes []infra.Retirement) {
+	var screen, served []string
 	for _, n := range notes {
+		name := n.Logical
 		if n.SecretID != "" {
-			names = append(names, n.Logical+" ("+n.SecretID+")")
+			name += " (" + n.SecretID + ")"
+		}
+		if config.IsServiceHeldModelSecret(spec.ModelSecretsServed, n.Logical) {
+			served = append(served, name)
 			continue
 		}
-		names = append(names, n.Logical)
+		screen = append(screen, n.Logical)
 	}
-	slices.Sort(names)
-	fmt.Fprintf(r.stageDetail(), "note: %s %s no longer mounted by any job fugaro.yaml deploys; %s\n",
-		strings.Join(names, ", "), plural(len(names), "is", "are"),
-		"what is in Secret Manager stays there, and this is not a retirement: nothing is removed from Terraform's state and nothing is deleted")
+	slices.Sort(screen)
+	slices.Sort(served)
+	if len(served) > 0 {
+		r.detailOnly(fmt.Sprintf("note: %s %s no longer mounted by any job fugaro.yaml deploys; what is in Secret Manager stays there, and this is not a retirement: nothing is removed from Terraform's state and nothing is deleted",
+			strings.Join(served, ", "), plural(len(served), "is", "are")))
+	}
+	if len(screen) > 0 {
+		fmt.Fprintf(r.stageDetail(), "note: %s %s no longer mounted by any job; the value stays in Secret Manager\n",
+			strings.Join(screen, ", "), plural(len(screen), "is", "are"))
+	}
 }
 
 // retireGoingAway splits the set by what actually happens to each address
