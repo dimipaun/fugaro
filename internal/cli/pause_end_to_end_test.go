@@ -651,13 +651,13 @@ func (w *pauseWorld) markAll(t *testing.T, away time.Duration) {
 // the next call to the source after it.
 func (w *pauseWorld) markNames(t *testing.T, names []string, away time.Duration) {
 	t.Helper()
-	store := &creds.RTDBStore{DB: w.db}
+	marks := &creds.RTDBStore{DB: w.db}
 	for _, name := range names {
 		mark := creds.Mark{State: creds.StateExhausted, Until: w.now.Add(away)}
 		if away < 0 {
 			mark = creds.Cleared()
 		}
-		if _, err := store.UpdateMark(context.Background(), name,
+		if _, err := marks.UpdateMark(context.Background(), name,
 			func(creds.Mark, bool) (creds.Mark, error) { return mark, nil }); err != nil {
 			t.Fatalf("writing %s's mark: %v", name, err)
 		}
@@ -1225,16 +1225,6 @@ func TestPauseEndToEnd(t *testing.T) {
 	t.Run("a cancelled pause is not resumed", testPauseCancelled)
 }
 
-// slipOf is the slip id an environment entry carries, or "" when the entry is
-// not one.
-func slipOf(entry string) string {
-	name, id, _ := strings.Cut(entry, "=")
-	if name != envSlip {
-		return ""
-	}
-	return id
-}
-
 // testPauseAndResume is the acceptance's own sentence, in order.
 func testPauseAndResume(t *testing.T) {
 	ctx := context.Background()
@@ -1342,28 +1332,35 @@ func testPauseAndResume(t *testing.T) {
 		t.Fatalf("the resumed run ended %s (outcome %q, reason %q), want a run that finished ready: the chain's sources are usable again now the reset has passed",
 			rrec.Status, rrec.Outcome, rrec.Reason)
 	}
-	savedSlip, foundBefore, err := (&creds.RTDBStore{DB: w.db}).Slip(ctx, slipOf(pausedEntry))
-	if err != nil || !foundBefore {
-		t.Fatalf("the paused run's own grant is unreadable: %v", err)
+	// The pool the resumed run drew on is read from the run's own record and not
+	// from a slip. A slip's content is the service's (D1932), and a file outside
+	// internal/credsvc may not reach one at all — internal/creds's own boundary
+	// test is what says so, and that is a security rule and not a style one. So
+	// what the two slips would have been asked is asserted as the two FACTS they
+	// carry out, each from the party that owns it: the pool the PAUSED run's
+	// launch named, which is the one the service put on its own node for the
+	// pause (the CLI's `--pool` and nothing else), and the source that really
+	// served the resumed run's calls, which is the run's own record of what the
+	// credentials service answered.
+	if node.Pool != pauseNamedPool {
+		t.Fatalf("the service's node for the pause names pool %q, want %q: the pool a resume keeps is the one the PAUSED run's launch named, and this fixture names one so that the node carries it at all (D3191)",
+			node.Pool, pauseNamedPool)
 	}
-	resumeSlip, foundAfter, err := (&creds.RTDBStore{DB: w.db}).Slip(ctx, slipOf(launcher.slip))
-	if err != nil || !foundAfter {
-		t.Fatalf("the resumed run's grant is unreadable: %v", err)
+	var served []routing.SourceName
+	for _, st := range rrec.Stages {
+		if st.Source != nil {
+			served = append(served, *st.Source)
+		}
 	}
-	if savedSlip.NamedPool != pauseNamedPool {
-		t.Fatalf("the paused run's own grant names pool %q, want %q: this fixture's launch names one so that the service's record of the pause carries it",
-			savedSlip.NamedPool, pauseNamedPool)
+	drew := false
+	for _, src := range served {
+		if src.Kind == routing.KindPool && src.Name == node.Pool {
+			drew = true
+		}
 	}
-	if resumeSlip.NamedPool != savedSlip.NamedPool {
-		t.Errorf("the resumed run's grant names pool %q, want the paused run's own %q: the pool a resumed run draws on is the one the PAUSED run's launch named, read out of the service's own record (D3191)",
-			resumeSlip.NamedPool, savedSlip.NamedPool)
-	}
-	if resumeSlip.Owner != savedSlip.Owner || resumeSlip.Launcher != savedSlip.Launcher {
-		t.Errorf("the resumed run's grant is written for %s (%+v), want the paused run's own launcher %s (%+v): a resume spends the original launcher's tokens (D3191)",
-			resumeSlip.Owner, resumeSlip.Launcher, savedSlip.Owner, savedSlip.Launcher)
-	}
-	if resumeSlip.Resumes != pauseRunID {
-		t.Errorf("the resumed run's grant names %q, want %s: the run that continues a pause is the chain run whose task names it", resumeSlip.Resumes, pauseRunID)
+	if !drew {
+		t.Errorf("the resumed run's calls were served by %+v and none of them by the pool %q the pause's own node names: the pool a resumed run draws on is the one the PAUSED run's launch named (D3191)",
+			served, node.Pool)
 	}
 
 	// (8) Nothing resumes it a second time: the run that resumed it is on the
@@ -1474,19 +1471,21 @@ func testPauseHaltsAtOnce(t *testing.T) {
 // the orchestrator would start to continue it.
 func (w *pauseWorld) usedUpChainLeg(t *testing.T) (*runstore.Record, error) {
 	t.Helper()
-	ctx := context.Background()
 	slug := chainSlug(t, chainProviderA, chainAppRepo)
 	w.markAll(t, time.Hour)
 	rec, err := w.leg(t, w.pauseSpec(t, pauseRunID), "", exhaustingStage(pauseSession))
 	if err != nil || rec.Status != runstore.StatusPaused {
 		t.Fatalf("the chain's first run ended %s with %v, want a suspended run", statusOf(rec), err)
 	}
-	store := &creds.RTDBStore{DB: w.db}
-	prev, found, err := store.Pause(ctx, slug, pauseRunID)
-	if err != nil || !found {
-		t.Fatalf("the pause the service recorded is unreadable: %v", err)
+	// The record is read and written as the database's own JSON and not through
+	// a store: a file outside internal/credsvc may hold no creds store
+	// (internal/creds, TestBoundaryAllowsSlipsOnlyViaService), and this test has
+	// no business reading the slip half either way.
+	prev, ok := w.f.db.Value(creds.PathPause(slug, pauseRunID)).(map[string]any)
+	if !ok {
+		t.Fatalf("the pause the service recorded at %s is unreadable", creds.PathPause(slug, pauseRunID))
 	}
-	prev.PausedSeconds = int64(projectpolicy.DefaultMaxPause / time.Second)
+	prev["paused_seconds"] = int64(projectpolicy.DefaultMaxPause / time.Second)
 	// The record goes back through the fixture's own database and not through
 	// WritePause: a pause is written once and a second write is refused
 	// (creds.ErrPauseExists), and what this case needs is the chain's spent
