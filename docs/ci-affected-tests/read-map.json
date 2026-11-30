@@ -9880,6 +9880,11 @@
         "schemas/creds-bundle.schema.json",
         "testdata/fixture-repo/**"
       ],
+      "ignores": [
+        ".git",
+        "node_modules",
+        "vendor"
+      ],
       "any": true
     },
     {
@@ -15124,6 +15129,7 @@
         "internal/issuesync/**",
         "internal/lift/**",
         "internal/localcfg/**",
+        "internal/localcfg/batch.go",
         "internal/localcfg/testdata/**",
         "internal/lock/**",
         "internal/logtail/**",

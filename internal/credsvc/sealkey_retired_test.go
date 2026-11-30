@@ -43,7 +43,7 @@ func TestNoConstructorNamesTheSealKey(t *testing.T) {
 		name := d.Name()
 		if d.IsDir() {
 			switch name {
-			case ".git", "node_modules", "vendor", "testdata":
+			case ".git", "node_modules", "vendor":
 				return fs.SkipDir
 			}
 			return nil
