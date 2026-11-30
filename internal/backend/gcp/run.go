@@ -263,7 +263,7 @@ func launchError(job string, shared bool, err error) error {
 	if errors.As(err, &ge) {
 		switch {
 		case ge.Code == http.StatusNotFound && shared:
-			return fmt.Errorf("launching: the shared job %s does not exist; fugaro update deploys one job per profile and catalog entry the project publishes, and it is the pair a launcher selects them by (%v): %w: %w", job, err, backend.ErrNotFound, backend.ErrRejected)
+			return fmt.Errorf("launching: the shared job %s does not exist; fugaro update deploys the jobs a launch targets, one per profile and catalog entry (%v): %w: %w", job, err, backend.ErrNotFound, backend.ErrRejected)
 		case ge.Code == http.StatusNotFound:
 			return fmt.Errorf("launching: job %s does not exist; create it with fugaro update (%v): %w: %w", job, err, backend.ErrNotFound, backend.ErrRejected)
 		case ge.Code >= 400 && ge.Code < 500 && ge.Code != http.StatusRequestTimeout && ge.Code != http.StatusTooManyRequests &&
