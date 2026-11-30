@@ -1,9 +1,18 @@
 package agent
 
 import (
+	"context"
+	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/fence"
+	"github.com/dimipaun/fugaro/internal/procgroup"
 )
 
 // testGateway is the gateway every api-key EnvSpec in this package's tests
@@ -116,5 +125,158 @@ func TestAnOAuthRunIsUnchanged(t *testing.T) {
 	}
 	if envValue(stage, "ANTHROPIC_BASE_URL") != "" || envValue(stage, "ANTHROPIC_API_KEY") != "" {
 		t.Errorf("the stage still carries the run's gateway routing: %v", stage)
+	}
+}
+
+// fenceDialEnv is the address the child of TestChildProcessesIsolatedFromMetadata
+// dials, set for that child alone.
+const fenceDialEnv = "FUGARO_TEST_FENCE_DIAL"
+
+// TestFenceDialProbe is that child: the test binary itself, so the check needs
+// no shell, no python and no tool the image might not carry. It connects to
+// the address it was handed and fails the test when it cannot — which is the
+// expected, pinned outcome inside a fence.
+func TestFenceDialProbe(t *testing.T) {
+	addr := os.Getenv(fenceDialEnv)
+	if addr == "" {
+		t.Skip("started only as a child of TestChildProcessesIsolatedFromMetadata")
+	}
+	c, err := net.DialTimeout("tcp", addr, 3*time.Second)
+	if err != nil {
+		t.Fatalf("the runner's network is unreachable: %v", err)
+	}
+	c.Close()
+}
+
+// TestChildProcessesIsolatedFromMetadata (RS5, F3/F15/F19, D3601): a process
+// that runs repository-controlled code starts in a fence, from which the
+// runner's own network — the instance metadata server's shape, and the one a
+// test can measure without a metadata server (RS0's A3.gateway-loopback) — is
+// out of reach; and the agent's calls reach the gateway over a unix socket
+// rather than the loopback address a namespace of its own cannot see (RS0's
+// A3.gateway-socket).
+//
+// The argv every such spawn site builds is pinned here, and the mechanism is
+// measured where the kernel gives it. A kernel that refuses unprivileged user
+// namespaces is not a failure of this test: the runner refuses the run at
+// bootstrap, and what is pinned then is that the refusal names the cause
+// rather than the fence being skipped (fence.Probe).
+//
+// Red step: the fence did not exist, so the child below reached the listener
+// on the runner's own loopback and no repository-controlled process was cut
+// off from the job's identity.
+func TestChildProcessesIsolatedFromMetadata(t *testing.T) {
+	// The mechanism, spelled once for every spawn site in the runner
+	// (internal/runner's childFence): RS0's -n, -r, -p and --mount-proc, this
+	// binary as the fence's own entry, and the entry's services list.
+	prefix := fence.Argv(fence.Options{Services: "postgres redis"})
+	flags := []string{"unshare", "-Urnpf", "--mount-proc"}
+	if !slices.Equal(prefix[:len(flags)], flags) {
+		t.Errorf("fence.Argv starts %v, want %v: a network namespace, a user namespace and a /proc of the child's own are the whole mechanism (RS0's A3)", prefix[:len(flags)], flags)
+	}
+	if len(prefix) < len(flags)+2 || prefix[len(flags)] == "" || prefix[len(flags)+1] != fence.EntryArg {
+		t.Errorf("fence.Argv = %v, want this binary and %s under the namespaces", prefix, fence.EntryArg)
+	}
+	if !slices.Contains(prefix, "postgres redis") {
+		t.Errorf("fence.Argv = %v, want the entry's services in it: a namespace has a loopback of its own, so the runner's services are on the other side of it", prefix)
+	}
+
+	// What the fenced agent's environment says: the socket, and the URL
+	// Claude Code still reads the request's URL and Host from.
+	socket := filepath.Join(t.TempDir(), "gateway.sock")
+	env, _, err := BuildEnv([]string{"PATH=/bin"}, EnvSpec{Auth: "api-key", Gateway: &Gateway{
+		BaseURL: testGateway.BaseURL, Token: testGateway.Token, Socket: socket,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := envValue(env, "ANTHROPIC_UNIX_SOCKET"); got != socket {
+		t.Errorf("ANTHROPIC_UNIX_SOCKET = %q, want %q: a fenced agent reaches the gateway over the socket and not at the loopback address", got, socket)
+	}
+	if got := envValue(env, "ANTHROPIC_BASE_URL"); got != testGateway.BaseURL {
+		t.Errorf("ANTHROPIC_BASE_URL = %q, want %q: Claude Code reads the request's URL and Host from it", got, testGateway.BaseURL)
+	}
+
+	// The mechanism itself. A listener on this process's own loopback stands
+	// for what an unfenced child reaches and a fenced one must not: the
+	// runner's services, and — under a real job — the metadata server.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	child := func(f []string) int {
+		code, err := procgroup.Run(ctx, procgroup.Cmd{
+			Name: os.Args[0], Args: []string{"-test.run=^TestFenceDialProbe$"}, Fence: f,
+			Dir: t.TempDir(), Env: append(os.Environ(), fenceDialEnv+"="+ln.Addr().String()),
+		})
+		if err != nil {
+			t.Fatalf("running the child: %v", err)
+		}
+		return code
+	}
+	if code := child(nil); code != 0 {
+		t.Fatalf("an unfenced child could not reach a listener on this process's own loopback (exit %d), so this test measures nothing", code)
+	}
+	if err := fence.Probe(ctx); err != nil {
+		if msg := err.Error(); !strings.Contains(msg, "unprivileged user namespace") && !strings.Contains(msg, "unshare is missing") {
+			t.Errorf("the refusal does not name the cause, so a run cannot be told what happened: %v", err)
+		}
+		t.Logf("this kernel refuses the fence, and the run is refused with it: %v", err)
+		return
+	}
+	if code := child(fence.Namespaces()); code == 0 {
+		t.Errorf("a fenced child reached the runner's own loopback: the fence does not cut repository-controlled code off from the job's identity")
+	}
+}
+
+// TestChildEnvHasNoTicket (RS5, F15, D3601): the run's identity ticket is a
+// secret of the runner's, and no environment the runner builds for a child
+// carries it — not through the allow-list, not through the operator's own
+// image variables, and not through a workflow that declares it. The two
+// halves of F15 are this one and the fence: the ticket is not handed over,
+// and the /proc the runner's own environment is readable through is not
+// visible from a fence either (TestChildProcessesIsolatedFromMetadata).
+func TestChildEnvHasNoTicket(t *testing.T) {
+	// ticketEnv's name, spelled here: this package cannot import
+	// internal/identitywire (it reaches internal/agent through internal/budget
+	// and internal/runstore, so the import is a cycle), and internal/identitywire's
+	// own test pins the name itself.
+	const ticketEnv = "FUGARO_IDENTITY_TICKET"
+	ticket := "ticket-" + strings.ReplaceAll(t.Name(), "/", "-")
+	parent := []string{
+		"PATH=/bin", "HOME=/home/runner",
+		ticketEnv + "=" + ticket,
+	}
+
+	env, secretValues, err := BuildEnv(parent, EnvSpec{
+		Auth: "api-key", Gateway: testGateway,
+		// What an operator's catalog image declares, unnarrowed: the runner
+		// narrows it, and this filter is the second reason a reserved name
+		// cannot come through.
+		ImageEnv: map[string]string{ticketEnv: ticket, "GOMAXPROCS": "4"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kv := range append(append([]string{}, env...), secretValues...) {
+		if strings.Contains(kv, ticket) {
+			t.Errorf("the run's identity ticket reached the agent: %s", ticketEnv)
+		}
+	}
+	if got := envValue(env, ticketEnv); got != "" {
+		t.Errorf("%s = %q, want it absent: the ticket is the runner's own and no child's environment carries it", ticketEnv, got)
+	}
+	if got := envValue(env, "GOMAXPROCS"); got != "" {
+		t.Errorf("GOMAXPROCS = %q, want it absent: it is a reserved name no image may set either (config.ReservedEnvNames)", got)
+	}
+
+	// A workflow cannot declare it either: the name is reserved, so
+	// config.Validate refuses the workflow rather than the runner mounting
+	// it (FUGARO_ is one of config.ReservedEnvPrefixes).
+	if !config.ReservedEnv(ticketEnv) {
+		t.Errorf("%s is not reserved, so a repository's own workflow could mount it into the agent (config.ReservedEnvPrefixes)", ticketEnv)
 	}
 }
