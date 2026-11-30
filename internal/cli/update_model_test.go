@@ -6,6 +6,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -63,7 +64,7 @@ func modelFlipRig(t *testing.T, auth, credential, mode string, served bool, addr
 	t.Helper()
 	r, db := proxiedRepoRig(t)
 	// The rows below are about the path an installation that is NOT managed
-	// takes: the guard's own refusal is the one that names --allow-delete, and in
+	// takes: the guard's own refusal is the one that names no address to pass, and in
 	// a managed project the gate answers first with its own sentence and no flag
 	// (D1012).
 	r.unmarkedInstallation(t)
@@ -161,8 +162,8 @@ func TestUpdateConvergesTheModelFlipOnAProjectThatIsNotManaged(t *testing.T) {
 //     one, and it is the one this row reads since a mode cannot express it any
 //     more: `off` is gone (D3009), and the two live modes both serve a
 //     switched repository whose bundle is ready (F26), so no published mode
-//     holds a repository off the flip. The delete there is the operator's own
-//     change, which `--allow-delete` is still the way past.
+//     holds a repository off the flip. The delete there is the operator's own,
+//     and the guard refuses it as irreplaceable.
 func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 	t.Run("an accessor this spec still produces is refused", func(t *testing.T) {
 		other := modelAccessorAddr(config.BitbucketSecret)
@@ -175,8 +176,8 @@ func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 		if n := len(r.ran(t, "apply")); n != 0 {
 			t.Errorf("the run applied the repository's root %d time(s) after refusing: %q", n, r.calls(t))
 		}
-		if !strings.Contains(text, other) || !strings.Contains(text, "--allow-delete") {
-			t.Errorf("the refusal does not name %s and the flag that admits it, so a reader cannot tell what stopped the run:\n%s", other, text)
+		if !strings.Contains(text, other) || !strings.Contains(text, tf.IrreplaceableAdvice) {
+			t.Errorf("the refusal does not name %s and why update refuses it, so a reader cannot tell what stopped the run:\n%s", other, text)
 		}
 	})
 	t.Run("the repository the installation serves nothing is refused", func(t *testing.T) {
@@ -190,8 +191,8 @@ func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 		if n := len(r.ran(t, "apply")); n != 0 {
 			t.Errorf("the run applied the repository's root %d time(s) after refusing: %q", n, r.calls(t))
 		}
-		if !strings.Contains(text, addr) || !strings.Contains(text, "--allow-delete") {
-			t.Errorf("the refusal does not name %s and the flag that admits it, so a reader cannot tell what stopped the run:\n%s", addr, text)
+		if !strings.Contains(text, addr) || !strings.Contains(text, tf.IrreplaceableAdvice) {
+			t.Errorf("the refusal does not name %s and why update refuses it, so a reader cannot tell what stopped the run:\n%s", addr, text)
 		}
 	})
 }
