@@ -48,6 +48,12 @@ func withCondFor(after map[string]any, typ, role string, person bool) {
 		// list's single object, under DS2.0's condition — the object, byte for
 		// byte, from the builder the check reads (intakeAdminListGrant).
 		after["condition"] = []any{map[string]any{"title": gcp.IntakeAdminListConditionTitle, "expression": IntakeAdminListCondition("fugaro-runs-proj-1"), "description": nil}}
+	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectAdmin" && strings.HasPrefix(str(after["member"]), "serviceAccount:"+CredentialsAccountID+"@"):
+		// The credentials service's account and D3613's grant (RS3): the four
+		// run roots of this run's bucket, no repository, from the builder the
+		// check reads (credentialsRunsBucketGrant). The condition is what keeps
+		// an account holding every model credential off the bucket's root.
+		after["condition"] = []any{map[string]any{"title": "fugaro-credentials-run-roots", "expression": CredentialsRunsCondition("fugaro-runs-proj-1"), "description": nil}}
 	case typ == "google_project_iam_member" && role == dynamicSecretsRole(SecretListerRole):
 		// ... and the lister, which must carry NO condition: Check 510 refused
 		// secretmanager.secrets.list under the fence, which is why the
@@ -744,7 +750,7 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 	if slices.Contains(FugaroAccounts, CredentialsAccountID) {
 		t.Errorf("the credentials service's account is one of FugaroAccounts, so every toAccounts row accepts it: one confirmation then covers a grant of the history account's datastore.user, a job runner's or a launcher's role to the identity that holds every model credential (ledger #903)")
 	}
-	// The three rows it may hold, and nothing else. A row that gains
+	// The four rows it may hold, and nothing else. A row that gains
 	// toCredentials is a role this account may be granted, so it is a decision
 	// this test makes deliberate.
 	allowed := map[string]map[string]bool{
@@ -755,6 +761,18 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 		// (F7). It is the role of the cell; the ACCOUNT it is on is
 		// issuerMinterGrant's, and TestIssuerMinterGrantIsCovered reads it.
 		"google_service_account_iam_member": {customKey + "fugaroTokenMinter": true},
+		// The runs bucket's object access (RS3, D3613, F18): the one grant
+		// the storage token route downscopes FROM. The service reads its OWN
+		// account's token and mints a boundary token over the run's
+		// repository's four roots, so the account must be able to reach the
+		// bucket at all. Unlike every other row above, the reach this hands
+		// the account IS wide — objectAdmin over the whole bucket — and the
+		// narrowing is elsewhere: it is the condition on the token the
+		// service mints per call (internal/credsvc's storageBoundaryRule,
+		// pinned by TestStorageTokenBoundary). The account therefore holds
+		// the reach a run is refused, and the boundary is what keeps a run
+		// off another repository's objects.
+		"google_storage_bucket_iam_member": {"roles/storage.objectAdmin": true},
 		"google_project_iam_member": {
 			customKey + CredentialsDatabaseRole: true,
 			// The dynamic-delivery pair (D1931, DS2.2): the prefix accessor,
@@ -776,7 +794,7 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 	for typ, row := range grantRules {
 		for key, w := range row {
 			if (w&toCredentials != 0) != allowed[typ][key] {
-				t.Errorf("%s %s: toCredentials is %v, want %v — the service's account holds the bundle's accessor, its two custom roles, the dynamic class's reader half and the issuer's own minter row, and no other role of the installation", typ, key, w&toCredentials != 0, allowed[typ][key])
+				t.Errorf("%s %s: toCredentials is %v, want %v — the service's account holds the bundle's accessor, its two custom roles, the dynamic class's reader half, the issuer's own minter row and the runs bucket's object access, and no other role of the installation", typ, key, w&toCredentials != 0, allowed[typ][key])
 			}
 		}
 	}
@@ -864,6 +882,96 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 		if got := listed.NotCovered(&Plan{ResourceChanges: []ResourceChange{ch}}, nil); (len(got) == 0) != tc.covered {
 			t.Errorf("listed on the review screen: %s to the credentials account: NotCovered = %q, covered want %v", tc.role, got, tc.covered)
 		}
+	}
+}
+
+// TestCredentialsRunsBucketGrantRefusesEveryOtherWidening reads D3613's one
+// bucket grant (RS3) at the size credentialsRunsBucketGrant judges it: the
+// member is the credentials service's own account in every case below, so the
+// ONLY thing that varies is what the grant would hand it — the role, the
+// bucket, or the condition.
+//
+// The covered case is the module's own: objectAdmin on this run's runs bucket,
+// under exactly the condition the builder spells, which is the reach the
+// storage token route downscopes FROM. Everything else is refused, and the two
+// that matter are the condition cases, because the account holds every model
+// credential of the installation:
+//
+//   - minusList is the condition this grant carried before RS3's review, the
+//     four roots as object names and no LIST half. It reads like the module's
+//     and is not: a LIST names no object, so GCS matches
+//     storage.googleapis.com/objectListPrefix instead, and this subject could
+//     read a run's objects and never list one — which the run's boundary token,
+//     the intersection of this grant with the route's own condition, would
+//     inherit exactly.
+//   - sibling drops the trailing slash from a LIST half, which is a listing of
+//     runs/ that reaches runs-acme/ as well: the prefix defence the route's own
+//     condition carries, missing one layer down.
+//
+// Mutation (run, restore): make credentialsRunsBucketGrant return "" and every
+// case below is covered — which is the whole of what a widening of this grant
+// to the account holding every model credential needs to pass CI unnoticed.
+func TestCredentialsRunsBucketGrantRefusesEveryOtherWidening(t *testing.T) {
+	const credentials = "serviceAccount:" + CredentialsAccountID + "@proj-1.iam.gserviceaccount.com"
+	const bucket = "fugaro-runs-proj-1"
+
+	cond := func(expr string) []any {
+		return []any{map[string]any{"title": "fugaro-credentials-run-roots", "expression": expr, "description": nil}}
+	}
+	// withoutRoot is the builder's own expression with one root's two clauses
+	// cut out: the vehicle for a condition that names three roots. It is
+	// derived from the builder and never spelled again, so a builder that moves
+	// fails the case that uses it (the condition equals the covered one, and the
+	// case wants it refused).
+	withoutRoot := func(root string) string {
+		out := CredentialsRunsCondition(bucket)
+		for _, clause := range []string{
+			` || resource.name.startsWith("projects/_/buckets/` + bucket + `/objects/` + root + `/")`,
+			` || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('` + root + `/')`,
+		} {
+			out = strings.Replace(out, clause, "", 1)
+		}
+		return out
+	}
+	minusList := regexp.MustCompile(` \|\| api\.getAttribute\('storage\.googleapis\.com/objectListPrefix', ''\)\.startsWith\('[^']*'\)`).ReplaceAllString(CredentialsRunsCondition(bucket), "")
+	sibling := strings.Replace(CredentialsRunsCondition(bucket), "startsWith('runs/')", "startsWith('runs')", 1)
+
+	for _, tc := range []struct {
+		name    string
+		role    string
+		bucket  string
+		cond    []any
+		covered bool
+	}{
+		{"the module's own grant", "roles/storage.objectAdmin", bucket, cond(CredentialsRunsCondition(bucket)), true},
+		{"a read-only role", "roles/storage.objectUser", bucket, cond(CredentialsRunsCondition(bucket)), false},
+		{"another bucket", "roles/storage.objectAdmin", "fugaro-runs-elsewhere", cond(CredentialsRunsCondition("fugaro-runs-elsewhere")), false},
+		{"no condition", "roles/storage.objectAdmin", bucket, nil, false},
+		{"two conditions", "roles/storage.objectAdmin", bucket, append(cond(CredentialsRunsCondition(bucket)), cond(CredentialsRunsCondition(bucket))...), false},
+		{"the object-name half alone", "roles/storage.objectAdmin", bucket, cond(minusList), false},
+		{"a LIST half without its trailing slash", "roles/storage.objectAdmin", bucket, cond(sibling), false},
+		{"three roots", "roles/storage.objectAdmin", bucket, cond(withoutRoot("cache2")), false},
+		{"a condition naming a repository", "roles/storage.objectAdmin", bucket, cond(CredentialsRunsCondition(bucket) + ` || resource.name.startsWith("projects/_/buckets/` + bucket + `/objects/runs/acme-0123456789abcdef/")`), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			after := map[string]any{"member": credentials, "role": tc.role, "bucket": tc.bucket}
+			if tc.cond != nil {
+				after["condition"] = tc.cond
+			}
+			ch := rc("google_storage_bucket_iam_member", after, map[string]any{}, "create")
+			// The check's own answer first: a plan's other rules refuse some of
+			// these too (a role no row carries, a bucket nobody named), so the
+			// end-to-end assertion below would hold with this check widened to
+			// accept everything. Reading the check itself is what keeps its
+			// branches — the role, the bucket, the condition — its own.
+			if why := testCover.credentialsRunsBucketGrant(ch); (why == "") != tc.covered {
+				t.Errorf("%s: credentialsRunsBucketGrant = %q, accepted want %v — the account holds every model credential of the installation, so the only grant of it on the runs bucket is objectAdmin under the four run roots' object names AND list prefixes, and nothing narrower or wider", tc.name, why, tc.covered)
+			}
+			got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{ch}}, nil)
+			if (len(got) == 0) != tc.covered {
+				t.Errorf("%s: NotCovered = %q, covered want %v — the plan has to refuse this grant as surely as the check does", tc.name, got, tc.covered)
+			}
+		})
 	}
 }
 
