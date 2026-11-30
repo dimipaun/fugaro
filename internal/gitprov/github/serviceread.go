@@ -118,6 +118,13 @@ type ServiceReadTokens struct {
 	// service verifies a person by. It is called on every mint and never cached
 	// here: a Google ID token lives an hour, and a read is one call.
 	IDToken func(ctx context.Context) (string, error)
+	// AlternateIDToken mints the SAME caller's identity the other way, and it
+	// exists for one answer: a credentials service deployed before the person's
+	// ADC audience existed refuses the token IDToken mints with its identity
+	// refusal, and this client asks the service once more with this token
+	// (mint). Nil means there is no second way to mint one, and a refusal is
+	// then the whole answer.
+	AlternateIDToken func(ctx context.Context) (string, error)
 	// HTTP is the client the call is made with; nil means this package's own
 	// hardened one (serviceMintClient: no redirects, no jar, no compression, a
 	// bounded timeout).
@@ -167,12 +174,13 @@ func (s *ServiceReadTokens) now() time.Time {
 // not be checked.
 func (s *ServiceReadTokens) Repo(repo, appID string) *ServiceReadTokens {
 	return &ServiceReadTokens{
-		URL:        s.URL,
-		Repository: repo,
-		AppID:      appID,
-		IDToken:    s.IDToken,
-		HTTP:       s.HTTP,
-		Now:        s.Now,
+		URL:              s.URL,
+		Repository:       repo,
+		AppID:            appID,
+		IDToken:          s.IDToken,
+		AlternateIDToken: s.AlternateIDToken,
+		HTTP:             s.HTTP,
+		Now:              s.Now,
 	}
 }
 
@@ -223,15 +231,15 @@ func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (s
 		return "", time.Time{}, err
 	}
 	// A service deployed before the person's ADC audience existed answers the
-	// token ADC minted with its own identity refusal (403). The identity is asked
-	// for once more and the read is asked again with what it answers then: a
-	// person's mint answers the gcloud token on its second ask (internal/cli's
-	// personMintFunc), which is the token such a service admits, so an
-	// installation one release behind serves the read instead of refusing it.
-	// Only 403 and only once, so a service that means its refusal still refuses;
-	// and a second ask that fails leaves the first answer standing.
-	if status == http.StatusForbidden {
-		if again, aerr := s.IDToken(ctx); aerr == nil && printableValue(again) && again != id {
+	// token ADC minted with its own identity refusal (403). The same caller's
+	// identity is asked for the other way — AlternateIDToken, which
+	// internal/cli's person mint answers with the gcloud token — and the read is
+	// asked again with it, so an installation one release behind serves the read
+	// instead of stranding the person. Only 403, only once, and only when there
+	// is a second identity to present: a service that means its refusal still
+	// refuses, and a second ask that fails leaves the first answer standing.
+	if status == http.StatusForbidden && s.AlternateIDToken != nil {
+		if again, aerr := s.AlternateIDToken(ctx); aerr == nil && printableValue(again) && again != id {
 			if s2, d2, serr := s.ask(ctx, body, again); serr == nil {
 				status, data = s2, d2
 			}

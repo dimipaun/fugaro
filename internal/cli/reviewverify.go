@@ -332,7 +332,7 @@ func serviceReadProvider(ctx context.Context, env *cloudEnv, kind, repo, what st
 	if !ok {
 		return nil, userErr("%s from %s, which is not a repository in owner/name form", what, pluginwire.Printable(repo))
 	}
-	identity := personMintFunc(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, serviceURL, what) })
+	identity, alternate := personMintTokens(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, serviceURL, what) })
 	switch kind {
 	case gitprov.KindGitHub:
 		appID := ""
@@ -353,7 +353,7 @@ func serviceReadProvider(ctx context.Context, env *cloudEnv, kind, repo, what st
 		// repository the call names, and the client refuses an answer naming
 		// another, so a token minted for one repository is never used for a
 		// read of a second.
-		p.UseServiceTokens((&github.ServiceReadTokens{URL: serviceURL, IDToken: identity}).Repo(repo, appID))
+		p.UseServiceTokens((&github.ServiceReadTokens{URL: serviceURL, IDToken: identity, AlternateIDToken: alternate}).Repo(repo, appID))
 		return p, nil
 	case gitprov.KindBitbucket:
 		// The source goes into the provider's own options rather than through
@@ -361,7 +361,7 @@ func serviceReadProvider(ctx context.Context, env *cloudEnv, kind, repo, what st
 		// argument to New (Options.TokenSource) and offers no install.
 		return bitbucket.New(bitbucket.Options{
 			Workspace: owner, Slug: name, BaseURL: serviceReadBitbucketAPIURL,
-			TokenSource: (&bitbucket.ServiceReadTokens{URL: serviceURL, IDToken: identity}).Repo(repo),
+			TokenSource: (&bitbucket.ServiceReadTokens{URL: serviceURL, IDToken: identity, AlternateIDToken: alternate}).Repo(repo),
 		})
 	default:
 		return nil, userErr("%s with a token the installation's credentials service mints, and there is no read mint for the %s provider: only %s and %s have one, so no read is made", what, pluginwire.Printable(kind), gitprov.KindGitHub, gitprov.KindBitbucket)

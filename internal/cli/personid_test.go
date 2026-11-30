@@ -466,28 +466,51 @@ func TestPersonMintDoRetriesOnceWithTheGcloudToken(t *testing.T) {
 	})
 }
 
-// TestPersonMintFuncAnswersTheGcloudTokenOnTheSecondAsk is the read mint's half
-// of the skew: the credentials service's read client asks for the identity
-// again when the service refuses it, and what it gets the second time is the
-// gcloud minted token — minted once, and only for that.
-func TestPersonMintFuncAnswersTheGcloudTokenOnTheSecondAsk(t *testing.T) {
+// TestPersonMintTokensAnswerTheTwoIdentitiesOfOneMint is the read mint's half of
+// the skew: the credentials service's read client presents `present` and, when
+// the service refuses it, presents `alternate` — the gcloud-minted token of the
+// same mint, minted once and only for that, while `present` keeps answering the
+// ADC token so a service that admits it is never handed the other one.
+func TestPersonMintTokensAnswerTheTwoIdentitiesOfOneMint(t *testing.T) {
 	asked := 0
-	mint := personMintFunc(func(context.Context) (personMint, error) {
+	present, alternate := personMintTokens(func(context.Context) (personMint, error) {
 		asked++
 		return personMint{Token: adcTokenFixture, Gcloud: func(context.Context) (string, error) {
 			return gcloudTokenFixture, nil
 		}}, nil
 	})
-	for i, want := range []string{adcTokenFixture, gcloudTokenFixture, gcloudTokenFixture} {
-		got, err := mint(context.Background())
+	for i := 0; i < 3; i++ {
+		got, err := present(context.Background())
 		if err != nil {
-			t.Fatalf("ask %d: %v", i+1, err)
+			t.Fatalf("present, ask %d: %v", i+1, err)
 		}
-		if got != want {
-			t.Errorf("ask %d answered %q, want %q", i+1, got, want)
+		if got != adcTokenFixture {
+			t.Errorf("present answered %q, want the ADC token every time", got)
 		}
+	}
+	got, err := alternate(context.Background())
+	if err != nil {
+		t.Fatalf("alternate: %v", err)
+	}
+	if got != gcloudTokenFixture {
+		t.Errorf("alternate answered %q, want the gcloud token", got)
 	}
 	if asked != 1 {
 		t.Errorf("the mint was made %d times, want once: a read presents two tokens of one mint, not two mints", asked)
+	}
+}
+
+// TestPersonMintTokensAlternateRefusesAMintWithOneWay: a machine whose token
+// comes from gcloud alone has no other one to present, and the read mint keeps
+// the service's own answer rather than asking twice with the same token.
+func TestPersonMintTokensAlternateRefusesAMintWithOneWay(t *testing.T) {
+	present, alternate := personMintTokens(func(context.Context) (personMint, error) {
+		return personMint{Token: gcloudTokenFixture}, nil
+	})
+	if got, err := present(context.Background()); err != nil || got != gcloudTokenFixture {
+		t.Fatalf("present = %q, %v", got, err)
+	}
+	if _, err := alternate(context.Background()); err == nil {
+		t.Error("alternate minted a token for a mint that has one way")
 	}
 }

@@ -1271,6 +1271,13 @@ type coordinatorReadMint struct {
 	url string
 	// identity mints the Google ID token this class presents for url.
 	identity func(context.Context) (string, error)
+	// alternate mints the same caller's token the other way, for the ONE answer
+	// the read mint retries: a service deployed before the person's ADC audience
+	// existed refuses the token identity mints, and the read is asked again with
+	// this one (github.ServiceReadTokens.AlternateIDToken). Nil is a class with
+	// one way to mint — the coordinator job's own account — and then a refusal
+	// is the whole answer.
+	alternate func(context.Context) (string, error)
 	// appID names the GitHub App ID of the repository a read is of, and the
 	// PERSON class alone sets it: a person's machine holds no App key, so the
 	// service mints their GitHub read and the App ID — which is not a secret —
@@ -1299,7 +1306,7 @@ func (m coordinatorReadMint) bitbucketSource() func(string) gitprov.TokenSource 
 	if m.url == "" {
 		return nil
 	}
-	tokens := &bitbucket.ServiceReadTokens{URL: m.url, IDToken: m.identity, HTTP: coordinatorServiceClient()}
+	tokens := &bitbucket.ServiceReadTokens{URL: m.url, IDToken: m.identity, AlternateIDToken: m.alternate, HTTP: coordinatorServiceClient()}
 	return func(repo string) gitprov.TokenSource { return tokens.Repo(repo) }
 }
 
@@ -1316,7 +1323,7 @@ func (m coordinatorReadMint) githubSource() func(string) gitprov.TokenSource {
 	if m.url == "" || m.appID == nil {
 		return nil
 	}
-	tokens := &github.ServiceReadTokens{URL: m.url, IDToken: m.identity, HTTP: coordinatorServiceClient()}
+	tokens := &github.ServiceReadTokens{URL: m.url, IDToken: m.identity, AlternateIDToken: m.alternate, HTTP: coordinatorServiceClient()}
 	return func(repo string) gitprov.TokenSource { return tokens.Repo(repo, m.appID(repo)) }
 }
 
@@ -1329,15 +1336,17 @@ func (m coordinatorReadMint) githubSource() func(string) gitprov.TokenSource {
 // exactly as one that exports everything.
 func coordinatorPersonMint(lc *localcfg.Config) coordinatorReadMint {
 	url := coordinatorReadServiceURL(lc)
+	// The second identity is the gcloud token (fcli.PersonMint.Gcloud): the read
+	// mint asks for it when the service refuses the ADC token, which is what a
+	// service one release behind does.
+	identity, alternate := fcli.PersonMintTokens(func(ctx context.Context) (fcli.PersonMint, error) {
+		return coordinatorPersonIdentity(ctx, url)
+	})
 	return coordinatorReadMint{
-		url: url,
-		// The mint's second answer is the gcloud token (fcli.PersonMint): the
-		// read mint asks a second time for one when the service refuses the ADC
-		// token, which is what a service one release behind does.
-		identity: fcli.PersonMintFunc(func(ctx context.Context) (fcli.PersonMint, error) {
-			return coordinatorPersonIdentity(ctx, url)
-		}),
-		appID: coordinatorAppID(lc),
+		url:       url,
+		identity:  identity,
+		alternate: alternate,
+		appID:     coordinatorAppID(lc),
 	}
 }
 

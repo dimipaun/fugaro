@@ -226,34 +226,48 @@ func personGcloudIdentity(ctx context.Context, url, what string) (string, error)
 	return tok, nil
 }
 
-// personMintFunc adapts a person mint to the identity function a credentials
-// service client asks for: the mint's own answer the FIRST time it is asked,
-// and the gcloud mint every time after it (personMint.Gcloud), which is what a
-// client that asks twice is for — github.ServiceReadTokens.mint retries a read
-// once when the service answers its identity refusal, so a service deployed
-// before the ADC audience was added still mints the person a token.
+// personMintTokens adapts a person mint to the two identity functions a
+// credentials service client asks for: the token to present, and the alternate
+// to present when the service refuses it (personMint.Gcloud). A read mint asks
+// the second one after a 403 and only then, so a service deployed before the
+// ADC audience was added still mints the person a token, and an installation
+// that admits the ADC token is never asked for the gcloud one.
 //
 // The mint itself is asked lazily and once: a caller that never reads a
 // repository mints nothing, and two repositories share one answer.
-func personMintFunc(mint func(ctx context.Context) (personMint, error)) func(context.Context) (string, error) {
+func personMintTokens(mint func(ctx context.Context) (personMint, error)) (present, alternate func(context.Context) (string, error)) {
 	var mu sync.Mutex
 	var first *personMint
-	return func(ctx context.Context) (string, error) {
+	load := func(ctx context.Context) (personMint, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if first == nil {
 			m, err := mint(ctx)
 			if err != nil {
-				return "", err
+				return personMint{}, err
 			}
 			first = &m
-			return m.Token, nil
 		}
-		if first.Gcloud == nil {
-			return first.Token, nil
-		}
-		return first.Gcloud(ctx)
+		return *first, nil
 	}
+	present = func(ctx context.Context) (string, error) {
+		m, err := load(ctx)
+		if err != nil {
+			return "", err
+		}
+		return m.Token, nil
+	}
+	alternate = func(ctx context.Context) (string, error) {
+		m, err := load(ctx)
+		if err != nil {
+			return "", err
+		}
+		if m.Gcloud == nil {
+			return "", errors.New("this machine mints your Google ID token one way and the installation's credentials service refused it")
+		}
+		return m.Gcloud(ctx)
+	}
+	return present, alternate
 }
 
 // personMintDo makes one call to the credentials service with a person's own
@@ -430,15 +444,15 @@ type PersonMint = personMint
 
 // PersonIdentityMint mints a person's own Google ID token for the installation's
 // credentials service at url, exactly as this package's own commands do
-// (personIdentity), and PersonMintFunc adapts the answer to the identity
-// function a credentials service client asks for.
+// (personIdentity), and PersonMintTokens adapts the answer to the identity
+// functions a credentials service client asks for.
 func PersonIdentityMint(ctx context.Context, url, what string) (PersonMint, error) {
 	return personIdentity(ctx, url, what)
 }
 
-// PersonMintFunc is personMintFunc for the callers outside this package.
-func PersonMintFunc(mint func(ctx context.Context) (PersonMint, error)) func(context.Context) (string, error) {
-	return personMintFunc(mint)
+// PersonMintTokens is personMintTokens for the callers outside this package.
+func PersonMintTokens(mint func(ctx context.Context) (PersonMint, error)) (present, alternate func(context.Context) (string, error)) {
+	return personMintTokens(mint)
 }
 
 // personIDToken mints the launcher's own Google ID token for the installation's

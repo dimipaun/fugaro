@@ -901,13 +901,15 @@ func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) (
 	// The identity is the person's own mint (personIDToken, personid.go), and
 	// the token the read route admits is the one its person class verifies: the
 	// ADC-minted token this release presents, or, for an installation whose
-	// service is a release behind, the gcloud one — the read mint asks a second
-	// time for that one when the service answers its identity refusal
-	// (personMintFunc, internal/gitprov/github's ServiceReadTokens.mint).
+	// service is a release behind, the gcloud one — the read mint asks for that
+	// one when the service answers its identity refusal (personMintTokens,
+	// internal/gitprov/github's ServiceReadTokens.mint).
+	present, alternate := personMintTokens(func(ctx context.Context) (personMint, error) { return personIDToken(ctx, url) })
 	ts := (&github.ServiceReadTokens{
-		URL:     url,
-		IDToken: personMintFunc(func(ctx context.Context) (personMint, error) { return personIDToken(ctx, url) }),
-		HTTP:    githubAPIClient,
+		URL:              url,
+		IDToken:          present,
+		AlternateIDToken: alternate,
+		HTTP:             githubAPIClient,
 	}).Repo(repo, appID)
 	// The API root and the client are the package's own seams (githubAPIURL,
 	// githubAPIClient): nothing here reads a host or a proxy out of the
