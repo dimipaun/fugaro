@@ -6978,11 +6978,12 @@ is a run of this checkout's own repository: a run of another repository
 naming the same task is ignored. The join is display-only — nothing here
 makes another plan's task ready.
 
-The runs come from the run index, one query per task of the plans here, so
-the read costs what the plans hold rather than what the repository's history
-holds, and a task's runs are listed however old they are. Only the runs that
-join a task of a plan here have their pull requests looked up, and one read
-asks about at most 32 pull requests, the newest runs' first.
+The runs come from the run index, one query per plan here, so the read costs
+what the plans hold rather than what the repository's history holds, and a
+task's runs are listed however old they are. Where the per-plan index is not
+built yet, the read falls back to one query per task and says so. Only the
+runs that join a task of a plan here have their pull requests looked up,
+and one read asks about at most 32 pull requests, the newest runs' first.
 
 Whether a pull request is merged is asked of your own gh, when it is
 installed, and only about a pull request of this checkout's own
