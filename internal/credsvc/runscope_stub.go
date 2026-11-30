@@ -25,7 +25,7 @@ import (
 // **It decides nothing.** It reads no token, no policy, no repository and no
 // database: the arguments are not looked at, and two runs of two repositories
 // get the same answer. That is the stub rule the other scaffolding in this tree
-// follows (provider_wire_stub.go, sealkey_stub.go, chain_stub.go).
+// follows (sealkey_stub.go, internal/backend/gcp/jobname_stub.go).
 
 // RunScopeSource is the service's half of the run-scope contract
 // (identitywire.RunScope): the claim set one verified run identity carries, and
@@ -86,14 +86,16 @@ var _ RunScopeSource = stubRunScopeSource{}
 
 // The assignment stands only while nothing else has made one.
 //
-// The guard is provider_wire_stub.go's, for its reason: the toolchain presents a
-// package's files in name order, so whether this init runs before or after a
-// real source's depends on what that file is called — I-RS's wiring sorts after
-// this file (server.go) today and a name that sorts before it (github.go,
-// identity_claim.go) would put the stub back over the real source with nothing
-// failing to compile. Asking whether the source is still nil makes this file
-// what it is meant to be whatever the real one's file is called: the answer that
-// stands until a real one exists, and never one that stands over a real one.
+// The guard is the one every stub of this shape carries (sealkey_stub.go,
+// internal/runner/suspend_stub.go), and provider_wire_bundle.go records why: the
+// toolchain presents a package's files in name order, so whether this init runs
+// before or after a real source's depends on what that file is called — I-RS's
+// wiring sorts after this file (server.go) today and a name that sorts before it
+// (github.go, identity_claim.go) would put the stub back over the real source
+// with nothing failing to compile. Asking whether the source is still nil makes
+// this file what it is meant to be whatever the real one's file is called: the
+// answer that stands until a real one exists, and never one that stands over a
+// real one.
 var runScopeSource RunScopeSource
 
 func init() {

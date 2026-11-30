@@ -10,13 +10,13 @@ service, so the names it needs are mirrored) behind the rules; **R12** and **U6*
 it names, and **F33** is why the entry's family is new
 ([reconciliation.md](reconciliation.md)). The Go is `internal/credsvc/provider_wire.go`, the
 gateway's mirror is `internal/gateway/providerwire.go`, the facts' names are
-`internal/config/provider_served.go`, and the stub the contract ships is
-`internal/credsvc/provider_wire_stub.go`.
+`internal/config/provider_served.go`, and the side that wires the accessor to the bundle's real
+reader is `internal/credsvc/provider_wire_bundle.go`.
 
 **KS1** (named entries in the bundle), **KS2** (the writers), **KS3** (what the service offers),
 **KS4** (the provider route), **KS5** (the run's gateway), **KS6** (the pins), **KS12** (the copy)
 and **KS19** (the record and the job) are written against this document; **KS10** reads the second
-fact from it, and **I1** deletes the stub and wires the two sides. A side that finds this contract
+fact from it, and **I1** deleted the stub the contract shipped and wired the two sides. A side that finds this contract
 wrong or incomplete raises a change request
 ([docs/contract-first-decoupling](../contract-first-decoupling/spec.md)) rather than working around
 it; the one change already anticipated is **R-entry-name**, [below](#the-change-anticipated).
@@ -143,17 +143,18 @@ reads a named entry, and it answers two things and never three: the entry, or "n
 can fail — the bundle is in memory and the loader refused any entry it could not serve — and a third
 answer every caller had to invent a sentence for is a worse contract than one that cannot be given.
 
-It is a package variable because the contract ships before the side that fills it: while C1 is the
-only thing that has landed, `provider_wire_stub.go` assigns a stub that answers "no such
-credential" for everything, so KS3, KS4 and KS5 compile and run their own tests against a signature
-that exists. The stub decides nothing — it reads no bundle, no repository and no policy — and **I1
-deletes it**; KS1 assigns the real accessor from the bundle. The stub's `init` stands only while
-nothing else has assigned one, which is deliberate: the files that fill it sort before it in name
-order, so an unguarded `init` would put the stub back over the real reader.
+It is a package variable because the contract shipped before the side that fills it: while C1 was
+the only thing that had landed, `provider_wire_stub.go` assigned a stub that answered "no such
+credential" for everything, so KS3, KS4 and KS5 compiled and ran their own tests against a signature
+that exists. The stub decided nothing — it read no bundle, no repository and no policy — and **I1
+deleted it** and put the bundle's real reader in its place
+(`internal/credsvc/provider_wire_bundle.go`, whose `init` is now the only assignment: with the stub
+gone there is nothing left for it to guard against). KS1's reader is the answer.
 
 C1's `TestStubAccessorHoldsNothing` is named for the stub but asserts the accessor's contract — a
-bundle that holds no member of the family answers "no such credential" — so it stays true when the
-real accessor lands and when the stub is deleted, which is why it lives in a file I1 does not touch.
+bundle that holds no member of the family answers "no such credential" — so it stayed true when the
+real accessor landed and when the stub was deleted, which is why it lives in a file I1 does not
+touch.
 
 ## The gateway's mirror
 

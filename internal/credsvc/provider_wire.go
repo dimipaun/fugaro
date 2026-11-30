@@ -427,15 +427,12 @@ type ProviderKeyReaderFunc func(b *Bundle, slug, credential string) (ProviderKey
 // through (KS4's route, and the offering KS3 builds), and it is the half of
 // this contract the bundle fills.
 //
-// It is a variable rather than a function because the contract ships before
-// the side that implements it: KS1 adds the family to the bundle and assigns
-// the real reader here, and until then provider_wire_stub.go's init assigns
-// the stub, so a task that reads through this accessor compiles and runs its
-// own tests against a signature that exists. That file is deleted by I1, which
-// is a deletion and not an edit (the toolchain presents a package's files in
-// name order, so the stub is initialized before any file that assigns the real
-// one). It is the shape NewWorkspaceScopeResolver already has in this package,
-// for the same reason.
+// It is a variable rather than a function because the contract shipped before
+// the side that implemented it: KS1 added the family to the bundle, a stub held
+// the assignment while the three consumers were written, and I1 deleted the stub
+// and wired the real reader here (provider_wire_bundle.go, the one file that
+// assigns this). It is the shape NewWorkspaceScopeResolver already has in this
+// package, for the same reason.
 //
 // Its argument is never nil: the service asks it with the bundle it holds, and
 // a reader must answer "no such credential" for a bundle that holds none of
