@@ -41,12 +41,12 @@ import (
 //     (agentMarkers), or when stdin, stdout or stderr is not a terminal (a
 //     redirected stderr would send the prompt to a file and make the user
 //     type blind). A coding agent's session is answered with one line naming
-//     the missing names and the commands that store them, and a skip: nobody
-//     is at that session's terminal to type a value, and the update goes on
-//     past the stage (agentSkipLine, D3425). This is a mitigation, not a barrier: an agent that already
-//     holds a secret's bytes, or drives a pty, can get around any gate here.
-//     The real controls are that the skills never touch a value (their
-//     forbidden-instruction lint) and that the user types it.
+//     the missing names and the commands that store them, and a skip: nobody is
+//     at that session's terminal to type a value, and the update goes on past
+//     the stage (agentSkipLine, D3425). This is a mitigation, not a barrier: an
+//     agent that already holds a secret's bytes, or drives a pty, can get
+//     around any gate here. The real controls are that the skills never touch a
+//     value (their forbidden-instruction lint) and that the user types it.
 //   - the secrets asked for are the ones the repository's jobs mount
 //     (infra.SecretMounts, the function that mounts them), read from the
 //     checkout's fugaro.yaml: the git credential, the Claude credential the

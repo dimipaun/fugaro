@@ -602,8 +602,8 @@ func TestUpdateAgentSessionRunsThePluginBeforeTheCheckout(t *testing.T) {
 }
 
 // TestUpdateAgentSessionRunsNoCloudStep: what a coding agent's session does
-// with the half it may not take. The stage runs the step like every other
-// repository's and it is the STEP that answers the session, in its own
+// with the half it may not take. The stage plans the step like every other
+// repository's and it is the step that answers the session, in its own
 // sentence, with the command that runs it in a terminal (cloudAgentRefusal);
 // the stage reads no marker of its own any more (AG2b, D3425), so there is no
 // left-for-you and no exit 1 from here — and what a reader who takes the
