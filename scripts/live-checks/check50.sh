@@ -908,7 +908,7 @@ step_switch() {
   fi
   say "writing the switch: fugaro project routing set claude --via ${route} --models ${PIN_ID}"
   run_bounded "$CLI_TIMEOUT" routing-set "$SANDBOX" "$FUGARO_BIN" project routing set claude \
-    --via "$route" --models "$PIN_ID" --project "$PROJECT"
+    --via "$route" --models "$PIN_ID"
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
     unmeasured switch "fugaro project routing set claude --via ${route} --models ${PIN_ID} did not succeed (exit ${BOUNDED_STATUS}): the switch is the other half, and this check writes it in the operator's own config rather than in the checkout (a repository config has no routing key at all, D1a). What it printed is in $SCRATCH/routing-set.err"
     PREMISES=no
@@ -981,7 +981,7 @@ step_direct_routed() {
   fi
   say "the direct run: the switch written via: direct and published"
   run_bounded "$CLI_TIMEOUT" routing-direct "$SANDBOX" "$FUGARO_BIN" project routing set claude \
-    --via direct --project "$PROJECT"
+    --via direct
   local rstatus=0
   run_tee publish-direct "$SANDBOX" "$FUGARO_BIN" project policy publish --project "$PROJECT" || rstatus=$?
   if [ "$rstatus" != 0 ] || [ "$BOUNDED_STATUS" != 0 ]; then
@@ -1016,7 +1016,7 @@ step_direct_routed() {
   fact direct-run PASS "${RUN_ID} ran the committing task with the switch written via: direct, and NOT ONE of its reviewer stage's ${dcount} model call line(s) carries a route attribute — that absence is the evidence that the call went to Anthropic, and not a missing field: serving_model=${dserved:-unknown}, priced_as=${dpriced:-unpriced}, cache_read=${direct_cache_read:-0}, cache_write_5m=${direct_cache_write:-0}, charged_micros=$(field "$SCRATCH/$key-calls.txt" charged_micros), and the record's cost.model_usd=${direct_model_usd:-0}, cost.reported_usd=$(field "$SCRATCH/$key-record.txt" reported_usd)"
   say "the routed run: the switch written via: ${ROUTE} --models ${PIN_ID} and published"
   run_bounded "$CLI_TIMEOUT" routing-routed "$SANDBOX" "$FUGARO_BIN" project routing set claude \
-    --via "$ROUTE" --models "$PIN_ID" --project "$PROJECT"
+    --via "$ROUTE" --models "$PIN_ID"
   rstatus=0
   run_tee publish-routed "$SANDBOX" "$FUGARO_BIN" project policy publish --project "$PROJECT" || rstatus=$?
   if [ "$rstatus" != 0 ] || [ "$BOUNDED_STATUS" != 0 ]; then
