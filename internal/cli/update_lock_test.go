@@ -270,6 +270,25 @@ func changedObjects(reqs []gcpfake.Request) int {
 	return n
 }
 
+// leaseWrite is whether a request is the door's own update lease (UP1b): the
+// create that takes it, whose object name is in the multipart body of an
+// upload to the bucket, and the release that gives it back, whose name is the
+// last part of the path.
+//
+// It is the one bucket write a run makes that is not the installation's own,
+// and the plan names it as the exception: a repeat update "writes no bucket or
+// RTDB object other than its own update lease (UP1b)"
+// (docs/update-overhaul/implementation-plan.md, NU3's acceptance). The door
+// takes it before the converge and gives it back on the way out — including on
+// the runs that refuse there — so a test that counts a run's writes has to
+// know which of them are the lease's.
+func leaseWrite(rq gcpfake.Request) bool {
+	if strings.Contains(rq.Path, "/o/"+infra.UpdateLeaseObject) {
+		return true
+	}
+	return bytes.Contains(rq.Body, []byte(infra.UpdateLeaseObject))
+}
+
 // testLeaseWait is the wait the tests run with: the numbers a person reads are
 // D3465's (a minute, five minutes, half an hour), and a test that waited for
 // them would run for half an hour. The shape is the point — a lease renewed
@@ -895,5 +914,64 @@ func TestARenewalIsNotATakeover(t *testing.T) {
 	var lost *infra.UpdateLeaseLostError
 	if err := lease.Held(t.Context()); !errors.As(err, &lost) || lost.Holder.Host != "builder-7" {
 		t.Errorf("a write of the object read as %v, want a loss naming the run that took it", err)
+	}
+}
+
+// TestUpdateLeaseUnderTheManagedGate is the agent-marker site of
+// init.go holdUpdateLease, the one TestManagedEveryAgentSiteInInitHasACase
+// holds in propertyAgentSites: the lease is a write into the installation's
+// state bucket, so a coding agent's session takes none — the door still takes
+// this machine's workdir locks and the run goes on without a lease, which is
+// what the site's own warning says — and it takes one only under the managed
+// gate, as every other cloud write of that session does (D1016). At the
+// owner's own terminal the door takes it, and either way the door gives it
+// back when the run ends.
+func TestUpdateLeaseUnderTheManagedGate(t *testing.T) {
+	r := updateRig(t)
+	r.installationState(t)
+	r.save(t)
+
+	for _, tc := range []struct {
+		name   string
+		marker bool
+		gate   bool
+		want   bool
+	}{
+		{"at the owner's terminal", false, false, true},
+		{"in a coding agent's session", true, false, false},
+		{"in a coding agent's session under the managed gate", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			noAgentSession(t)
+			if tc.marker {
+				t.Setenv("CLAUDECODE", "1")
+			}
+			e := rigEngine(t, r, &initOptions{yes: true, door: updateDoor.name})
+			if tc.gate {
+				e.r.gate = &initGate{managed: true}
+			}
+			before := len(r.gcs.Requests())
+			if err := e.r.holdUpdateLease(t.Context(), e.lc); err != nil {
+				t.Fatalf("the door: %v", err)
+			}
+			took := false
+			for _, rq := range r.gcs.Requests()[before:] {
+				if leaseWrite(rq) {
+					took = true
+				}
+			}
+			if took != tc.want {
+				t.Errorf("the door wrote a lease = %v, want %v", took, tc.want)
+			}
+			if _, _, ok := leaseOf(t, r); ok != tc.want {
+				t.Errorf("the bucket holds a lease = %v, want %v", ok, tc.want)
+			}
+			// Given back either way, so the arm behind this one is not waiting
+			// on a lease this one left behind.
+			e.r.releaseUpdateLease(t.Context())
+			if _, _, ok := leaseOf(t, r); ok {
+				t.Error("the release left the lease in the bucket")
+			}
+		})
 	}
 }

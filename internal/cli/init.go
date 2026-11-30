@@ -1342,11 +1342,13 @@ func (r *initRun) lockWorkdirs(project string) (func(), error) {
 
 // updateRoots is the Terraform root of every workdir an update may enter: the
 // installation's, the Firebase root's, the compute root's, the workspace's and
-// the repository checkouts' (RootLockDir names them). All five, always: the
-// stages this run applies are decided by what it finds — a project that
-// declares no workspace has no workspace stage — and a door that guessed from
-// the flags would lock a root it then enters anyway, which is the hole the
-// locks exist for. Sorted order is LockRoots' own (F37).
+// the repository checkouts' (infra.RootLockPath names them). All five, always:
+// the stages this run applies are decided by what it FINDS — a project that
+// declares no workspace has no workspace stage, and one whose Firebase is
+// another project's skips the workspace root's own — so a door that guessed
+// from the flags would leave a root it then enters unlocked. Taking a lock
+// opens no workdir: the lock file is the root's, beside it, not inside it.
+// Sorted order is LockRoots' own (F37).
 func updateRoots(*initOptions) []string {
 	return []string{"compute", "firebase", "installation", "repo", "workspace"}
 }
