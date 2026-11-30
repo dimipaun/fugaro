@@ -278,6 +278,33 @@ type TicketRequest struct {
 	// (D3114). A run whose record names no job claims as every run of the
 	// release behind claims.
 	Job JobName `json:"job,omitempty"`
+	// Workflow is the workflow the run implements (the `fw` claim, RS7): it
+	// decides which of the repository's declared workflow secrets the run may
+	// fetch (F16, RS6), which the run's job carried and a profile job cannot.
+	// It is the spec's own workflow, the same string the launch derives the
+	// execution's variant from.
+	Workflow string `json:"workflow,omitempty"`
+	// Purpose is whether the run codes or reviews (`fpu`, RS7): the git
+	// token's permission set is chosen by it and by nothing else (F5, F6,
+	// RS2a). A launch names `code` when it pushes a branch and `review` when it
+	// pushes nothing — a review, an artifact and an evaluate launch alike.
+	//
+	// The service refuses the code purpose to an ask that names no branch,
+	// because such a launch holds read access only: the rule is the signer's
+	// (token.Claims.ValidateAt) and the ticket route applies it before it writes
+	// the record (signableClaims).
+	Purpose Purpose `json:"purpose,omitempty"`
+	// ProfileJob is the job the launcher lands this run on, as C-JOBNAME
+	// derives it (`fpj`, RS7), and it is empty on every launch of this release:
+	// one lands its runs on the per-account job the release behind deploys, and
+	// a launcher names no profile job until J3 targets one.
+	//
+	// It travels as `profile_job` because Job above is already the full
+	// resource name of a Cloud Batch job, and a field never changes meaning
+	// (C-RS). It is the launcher's word, and RS1 is what judges it: the name is
+	// checked against the (profile, entry) the published policy maps this
+	// repository and workflow to, and never parsed back.
+	ProfileJob string `json:"profile_job,omitempty"`
 }
 
 // TicketResponse is the issuer's answer (LM1, LM6). The ticket is the one-time

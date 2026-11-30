@@ -120,15 +120,31 @@ const (
 	MaxClaimsBytes = 1000
 )
 
-// ClaimBranch, ClaimPRs and ClaimContextRepos are the wire names of the branch,
-// pull-request and context-repository claims (fb, fpr and fcr). They are
-// exported because the credentials service reads this same wire
-// (internal/credsvc): one literal on both sides, so a rename on one side cannot
-// pass both suites.
+// ClaimBranch, ClaimPRs, ClaimContextRepos, ClaimWorkflow, ClaimPurpose and
+// ClaimProfileJob are the wire names of the branch, pull-request,
+// context-repository, workflow, purpose and profile-job claims (fb, fpr, fcr,
+// fw, fpu and fpj). They are exported because the credentials service reads
+// this same wire (internal/credsvc): one literal on both sides, so a rename on
+// one side cannot pass both suites. The profile job is fpj and not fp: fp is
+// the Fugaro project's claim, and the two are different facts.
 const (
 	ClaimBranch       = "fb"
 	ClaimPRs          = "fpr"
 	ClaimContextRepos = "fcr"
+	ClaimWorkflow     = "fw"
+	ClaimPurpose      = "fpu"
+	ClaimProfileJob   = "fpj"
+)
+
+// PurposeCode and PurposeReview are the two things a run can be for, and they
+// are the values of the purpose claim (fpu, RS7): a run codes, or it reviews.
+// They are declared here because the signer is what applies their rules — the
+// read-only rule below is one of them — and the run-scope contract's own
+// Purpose constants are these two values, typed (internal/identitywire, which
+// reads this wire and so cannot be imported back here).
+const (
+	PurposeCode   = "code"
+	PurposeReview = "review"
 )
 
 // Claims are the facts a run's token proves (R5).
@@ -156,6 +172,32 @@ type Claims struct {
 	// identity a launcher minted before this claim existed — such a token
 	// stays valid and reads back empty, exactly as Branch's own note says.
 	ContextRepos []string
+	// Workflow is the workflow the run implements (fw, RS7): it decides which
+	// of the repository's declared workflow secrets the run may fetch, which
+	// the job a run of an earlier release was in carried and a profile job
+	// cannot. Empty on every identity a launcher minted before this claim
+	// existed, which is a run served nothing under that contract rather than a
+	// run served its repository's default workflow.
+	Workflow string
+	// Purpose is whether the run codes or reviews (fpu, RS7), in the two
+	// spellings this package declares (PurposeCode and PurposeReview), which
+	// are the run-scope contract's own. The git token's permission set is
+	// chosen by it and by nothing else.
+	//
+	// A claim set that names the code purpose must name the branch the run
+	// pushes: a launcher with read access only — an ask that names no branch,
+	// which is a review, an artifact and an evaluate launch alike — is refused
+	// the code purpose here, and it is refused HERE because the signer's rules
+	// are applied where the claims are signed: at the ticket route, before the
+	// launch is told its run exists, and at the launcher's own local mint.
+	Purpose string
+	// ProfileJob is the job the launcher landed the run on (fpj, RS7), as the
+	// job-name contract derives it — `fugaro-p-<profile>-<entry>` — and it is
+	// empty on a run whose launcher named none: a per-account job of the
+	// release behind, whose placement is that job's own. It is the LAUNCHER's
+	// word and not the service's observation (one service account serves every
+	// profile job), and a name is written and never parsed back.
+	ProfileJob string
 }
 
 // UID is the Firebase uid of the run: r~<slug>~<run>.
@@ -205,6 +247,15 @@ func (c Claims) claimSet() map[string]any {
 	if len(c.ContextRepos) > 0 {
 		extra[ClaimContextRepos] = c.ContextRepos
 	}
+	if c.Workflow != "" {
+		extra[ClaimWorkflow] = c.Workflow
+	}
+	if c.Purpose != "" {
+		extra[ClaimPurpose] = c.Purpose
+	}
+	if c.ProfileJob != "" {
+		extra[ClaimProfileJob] = c.ProfileJob
+	}
 	return extra
 }
 
@@ -224,7 +275,16 @@ func ClaimsSize(c Claims) int {
 	return len(data)
 }
 
-func (c Claims) validate(now time.Time) error {
+// ValidateAt holds a claim set to the rules this package signs it under: the
+// bounds on its lists, the shape of every value that reaches the wire, the
+// window fx has to fall in, and the read-only rule the purpose claim carries.
+//
+// It is exported because the runner re-checks the identity it was handed
+// (internal/runner): the claims of a run's identity arrive as a token, and a
+// token is bytes another writer can put in a job's environment, so the run
+// holds what it reads back to the rules the signer applied — the same rules and
+// not a copy of them.
+func (c Claims) ValidateAt(now time.Time) error {
 	for _, n := range c.PRs {
 		if n <= 0 {
 			return errors.New("budget token: a pull request claim must be a positive number")
@@ -235,12 +295,33 @@ func (c Claims) validate(now time.Time) error {
 		return fmt.Errorf("budget token: the identity names more than %d pull requests", MaxPRs)
 	case len(c.ContextRepos) > MaxContextRepos:
 		return fmt.Errorf("budget token: the identity names more than %d context repositories", MaxContextRepos)
-	case !utf8.ValidString(c.Slug) || !utf8.ValidString(c.Run) || !utf8.ValidString(c.FP) || !utf8.ValidString(c.RB) || !utf8.ValidString(c.Branch):
+	case !utf8.ValidString(c.Slug) || !utf8.ValidString(c.Run) || !utf8.ValidString(c.FP) || !utf8.ValidString(c.RB) || !utf8.ValidString(c.Branch) || !utf8.ValidString(c.Workflow) || !utf8.ValidString(c.Purpose) || !utf8.ValidString(c.ProfileJob):
 		return errors.New("budget token: a claim is not valid UTF-8")
 	case !validClaimStrings(c.ContextRepos):
 		return errors.New("budget token: invalid context repository claim")
 	case c.Branch != "" && (len(c.Branch) > maxFieldLen || strings.ContainsFunc(c.Branch, unicode.IsControl)):
 		return errors.New("budget token: invalid branch claim")
+	case c.Workflow != "" && (len(c.Workflow) > maxFieldLen || strings.ContainsFunc(c.Workflow, unicode.IsControl)):
+		// The workflow's own shape is the repository's to declare
+		// (config.WorkflowNameRE) and is not held here: this package must not
+		// import that world to hold a claim to it. What is refused is what must
+		// never reach a signed payload — a value past a field's bound and text
+		// a log line or a JSON document cannot carry.
+		return errors.New("budget token: invalid workflow claim")
+	case c.ProfileJob != "" && (len(c.ProfileJob) > maxFieldLen || strings.ContainsFunc(c.ProfileJob, unicode.IsControl)):
+		return errors.New("budget token: invalid profile job claim")
+	case c.Purpose != "" && c.Purpose != PurposeCode && c.Purpose != PurposeReview:
+		// A run codes or it reviews (PurposeCode, PurposeReview): a claim set
+		// naming a third purpose is refused rather than signed and left to a
+		// reader's guess at which set it meant.
+		return fmt.Errorf("budget token: the purpose claim is not one a run has (%s or %s)", PurposeCode, PurposeReview)
+	case c.Purpose == PurposeCode && c.Branch == "":
+		// The read-only rule (RS7, F26): a coding run pushes its branch, so an
+		// identity that names the code purpose and no branch is the ask of a
+		// launcher that holds read access only — a review, an artifact or an
+		// evaluate launch — and it is refused rather than signed and answered
+		// with the write set its launch may not have.
+		return errors.New("budget token: the identity names the code purpose and no branch, and a launcher with read access only is not a coding run")
 	case !ValidSegment(c.Slug):
 		return errors.New("budget token: invalid slug")
 	case !ValidSegment(c.Run):

@@ -30,7 +30,10 @@ func fieldsOf(v any) []string {
 // The field lists are pinned whole, and that is the point of the test: the
 // acceptance is "these are the only wire change", and a fifth field on any of
 // the three types is a change to a contract two sides read, which is a
-// deliberate edit to this list and never an accident.
+// deliberate edit to this list and never an accident. The batch half's four are
+// the ones this test is about; the run-scope ingredients RS7 adds to the ask
+// (C-RS) are listed after them, and they are a deliberate edit of this list of
+// their own.
 func TestTheTicketNamesAJobAndTheClaimCarriesAnAttestation(t *testing.T) {
 	const (
 		job = "projects/acme-sandbox/locations/europe-west1/jobs/fb-20261120-041919-8271"
@@ -45,6 +48,7 @@ func TestTheTicketNamesAJobAndTheClaimCarriesAnAttestation(t *testing.T) {
 		{"TicketRequest", identitywire.TicketRequest{}, []string{
 			"slug", "run", "account", "launcher", "branch", "pull_requests",
 			"context_repos", "max_runtime_seconds", "attempt", "resumes", "job",
+			"workflow", "purpose", "profile_job",
 		}},
 		{"ClaimRequest", identitywire.ClaimRequest{}, []string{"ticket", "nonce", "attestation"}},
 		{"Record", identitywire.Record{}, []string{
@@ -53,7 +57,7 @@ func TestTheTicketNamesAJobAndTheClaimCarriesAnAttestation(t *testing.T) {
 		}},
 	} {
 		if got := fieldsOf(tc.zero); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("%s has the fields %v, want %v: the batch half of this contract is the job the ticket ask names, the attestation the claim carries, and the record's job and id, and nothing else", tc.name, got, tc.want)
+			t.Errorf("%s has the fields %v, want %v: the batch half of this contract is the job the ticket ask names, the attestation the claim carries, and the record's job and id, and RS7's three are the ask's own ingredients", tc.name, got, tc.want)
 		}
 	}
 
