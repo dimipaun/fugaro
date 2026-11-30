@@ -425,6 +425,12 @@ func TestMailboxFrontAgentGoStartsNoRun(t *testing.T) {
 	if pass.verdict.duplicates != 0 || pass.verdict.delivered != 0 {
 		t.Fatalf("verdict = %+v, want nothing delivered and nothing duplicated", pass.verdict)
 	}
+	// The conversation is over at the go — every turn after it is
+	// `conversation-closed` — so the host keeps neither the session nor the
+	// transcript, and the brief the go authorised is the part that outlives it.
+	if len(c.frontAgents) != 0 {
+		t.Fatalf("the host kept %d conversation(s) after the go: %v", len(c.frontAgents), c.frontAgents)
+	}
 }
 
 // TestMailboxFrontAgentReadsItsOwnTurnBeforeTheFence: M6's fence refuses

@@ -1005,9 +1005,10 @@ type mailboxConsumer struct {
 	// needs it and kept for the life of the consumer (cancelFromMailbox).
 	env *cloudEnv
 	// frontAgents holds the conversations this process hosts, one per mailbox
-	// and per agent, keyed by both (frontAgentSessionFor). It is this process's
-	// memory and nothing is stored beside it: the turns live in the mailbox and
-	// the model's own memory is the session (P5.4.5, Q4).
+	// and per agent, keyed by both (frontAgentKey). It is this process's memory
+	// and nothing is stored beside it: the turns live in the mailbox and the
+	// model's own memory is the session (P5.4.5, Q4). A conversation is opened on
+	// its first turn and dropped at its go, or with the process.
 	frontAgents map[string]*mailboxFrontAgentSession
 }
 
@@ -2920,7 +2921,7 @@ func mailboxFrontAgentAddresses(message *mailbox.Message) bool {
 // mailbox and per agent, opened on the first turn and kept for the life of the
 // process.
 func (c *mailboxConsumer) frontAgentSessionFor(ctx context.Context, uid, agentID string) *mailboxFrontAgentSession {
-	key := uid + "\x00" + agentID
+	key := frontAgentKey(uid, agentID)
 	if c.frontAgents == nil {
 		c.frontAgents = map[string]*mailboxFrontAgentSession{}
 	}
@@ -2930,6 +2931,20 @@ func (c *mailboxConsumer) frontAgentSessionFor(ctx context.Context, uid, agentID
 		c.frontAgents[key] = session
 	}
 	return session
+}
+
+// frontAgentKey is one conversation's key: one per mailbox and per agent. It is
+// a function so the host ends a conversation under the same name it opened it.
+func frontAgentKey(uid, agentID string) string { return uid + "\x00" + agentID }
+
+// frontAgentEnd drops the conversation's session and the transcript with it.
+// D128's amendment allows one confirmation per action and the module reads every
+// turn after the go as `conversation-closed`, so the conversation is over at the
+// go — and the brief the go authorised is the part that outlives it, as the run's
+// own task record. What a person abandons before a go is not swept here: it is
+// this process's memory and the mailbox's 72-hour TTL bounds the turns.
+func (c *mailboxConsumer) frontAgentEnd(uid, agentID string) {
+	delete(c.frontAgents, frontAgentKey(uid, agentID))
 }
 
 // call is the port's own input: the conversation as it stands, the clock it is
@@ -3015,7 +3030,11 @@ func (c *mailboxConsumer) frontAgentTurn(ctx context.Context, pairing mailboxPai
 	}
 	switch {
 	case answer.OK && answer.Outcome == mailbox.FrontAgentOutcomeGo:
-		return c.frontAgentGo(ctx, pairing, message, entry, pass, answer)
+		if err := c.frontAgentGo(ctx, pairing, message, entry, pass, answer); err != nil {
+			return err
+		}
+		c.frontAgentEnd(pairing.uid, message.Agent)
+		return nil
 	case answer.OK:
 		// A reading of the conversation as it stands, which is what a turn whose
 		// newest utterance is already the agent's own answers with: nothing is
