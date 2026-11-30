@@ -6982,6 +6982,10 @@ func cloneWorkflowNames(ws map[string]infra.WorkflowSpec) []string {
 type cloudBuilder interface {
 	Submit(ctx context.Context, s gcp.BuildSpec) (gcp.BuildResult, error)
 	Wait(ctx context.Context, id string, poll time.Duration) (gcp.BuildResult, error)
+	// Status reads one build's status without waiting for it. A catalog build
+	// lease names the build its holder submitted, and a machine waiting on the
+	// lease asks this whether that build is still running (UP2, D3465).
+	Status(ctx context.Context, id string) (string, error)
 }
 
 var newCloudBuilder = func(ctx context.Context, lc *localcfg.Config) (cloudBuilder, error) {
