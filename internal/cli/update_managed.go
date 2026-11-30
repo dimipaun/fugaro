@@ -281,12 +281,14 @@ func (e *initEngine) managedStage(name string) bool {
 // state it names), and the region and the App ID are the repository work's own
 // inputs.
 //
-// The flags this run takes that only mean something for the installation but
-// do NOT shape it are asked no further question than any other flag's: a
-// person reading the plan is what decides them (--registry-cleanup,
-// --scheduler-region, --publish-config, --firebase-project, --config-only,
-// --bake-repos, --rigor, --location, --no-log-isolation, D3425 as amended;
-// O3), and the table in agent-flags.md is the exact list of both sides.
+// The flags this run takes that only mean something for the installation but do
+// NOT shape it are asked no further question than any other flag's: a person
+// reading the plan is what decides them. They are three — --registry-cleanup
+// and --scheduler-region, which D3425 lifts by name because neither changes
+// what the installation is, and --publish-config, which writes the project
+// layer and leaves the installation as it is (D3425 as amended; O3). Every
+// other installation flag keeps the refusal, and the table in
+// docs/ground-rules/agent-flags.md is the exact list of both sides.
 //
 // It is asked beside the door, before any mark is read, so a session that
 // shaped the installation pays for nothing and learns nothing: M6's read is

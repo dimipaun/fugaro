@@ -305,18 +305,24 @@ func TestInitRepoAloneOptIns(t *testing.T) {
 	}
 }
 
-// --onboard-repo is refused outright in an agent's environment, for the
-// converge and for --repo alike; and the needs-you for an agent session never
-// prints it.
-func TestOnboardRepoRefusedInAnAgentSession(t *testing.T) {
+// --onboard-repo is admitted in an agent's environment since AG2a (D3425): the
+// flag validates the value it was handed and not the session, and whether the
+// run may onboard the repository at all is the repository gate's own decision
+// (authState). The needs-you for an agent session still never prints it: the
+// way in is not one a session can confirm.
+func TestOnboardRepoAdmittedInAnAgentSession(t *testing.T) {
+	t.Setenv("CLAUDECODE", "1")
+	o := &initOptions{onboardRepo: "acme/app"}
+	if err := o.checkOnboardRepo(); err != nil {
+		t.Errorf("checkOnboardRepo refuses an agent's session: %v", err)
+	}
 	for _, args := range [][]string{
 		{"setup", "--onboard-repo", "acme/app"},
 		{"setup", "--repo", "--onboard-repo", "acme/app"},
 	} {
-		t.Setenv("CLAUDECODE", "1")
 		_, _, err := execute(t, args...)
-		if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "not accepted in a coding agent's session") || strings.Contains(err.Error(), "pass --onboard-repo") {
-			t.Errorf("%v: %v", args, err)
+		if err != nil && strings.Contains(err.Error(), "not accepted in a coding agent's session") {
+			t.Errorf("%v: the flag is refused for the session it is admitted in: %v", args, err)
 		}
 	}
 	t.Setenv("CLAUDECODE", "")

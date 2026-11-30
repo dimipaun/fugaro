@@ -5806,7 +5806,7 @@ type installationFlag struct {
 // docs/ground-rules/agent-flags.md, one line per flag.
 func (o *initOptions) installationFlagSet() map[string]installationFlag {
 	flags := map[string]installationFlag{
-		"--config-only":     {set: o.configOnly},
+		"--config-only":     {set: o.configOnly, shaping: true},
 		"--publish-config":  {set: o.publishConfig},
 		"--budget":          {set: o.budget != 0, shaping: true},
 		"--budget-currency": {set: o.budgetCurrency != "", shaping: true},
@@ -5831,18 +5831,22 @@ func (o *initOptions) installationFlagSet() map[string]installationFlag {
 		"--display-name":     {set: o.displayName != "", shaping: true},
 		"--parent":           {set: o.parent != "", shaping: true},
 		"--github-app-id":    {set: o.githubAppID != "", shaping: true},
-		"--firebase-project": {set: o.firebase != ""},
-		// The rest are installation flags a run converges under the gate: what
-		// they change is read in the plan the gate judges. --bake-repos, --rigor
-		// and --location are named so a --repo run refuses them rather than
-		// dropping them (its walk reads this table whole), and the gate takes
-		// the run they are on as any other converge.
+		"--firebase-project": {set: o.firebase != "", shaping: true},
+		// The image-source list above is D3425's, whole: the flags that decide
+		// what code every job runs. These name a setting of the installation —
+		// its logs, the repositories baked into the runner image, its rigor mode,
+		// its place — and the repository the config-only mode writes for.
+		"--no-log-isolation": {set: o.noLogIsolation, shaping: true},
+		"--bake-repos":       {set: o.bakeReposChanged, shaping: true},
+		"--rigor":            {set: o.rigor != "", shaping: true},
+		"--location":         {set: o.location != "", shaping: true},
+		// Two flags a run converges under the gate (D3425, O3). --publish-config
+		// writes the project layer and leaves the installation as it is, which is
+		// the publish the gate judges elsewhere; --registry-cleanup and
+		// --scheduler-region are the two installation-scoped settings the decision
+		// lifts by name, and neither changes what the installation is.
 		"--registry-cleanup": {set: o.registryCleanup != ""},
 		"--scheduler-region": {set: o.schedulerRegion != ""},
-		"--no-log-isolation": {set: o.noLogIsolation},
-		"--bake-repos":       {set: o.bakeReposChanged},
-		"--rigor":            {set: o.rigor != ""},
-		"--location":         {set: o.location != ""},
 	}
 	return flags
 }
