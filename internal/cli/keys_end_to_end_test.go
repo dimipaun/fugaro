@@ -172,10 +172,6 @@ type keyE2EWorld struct {
 	// env is the job's environment: R12's fact, the providers block and the
 	// owner's prices, and no provider key at all.
 	env []string
-	// pricesEnv is the owner's model_prices as the job carries them
-	// (runner.ModelPricesEnv), which is what the run's price table is built
-	// from below.
-	pricesEnv string
 
 	// provider is the provider's own endpoint, reached through this file's
 	// transport, and provSrv is the listener behind it.
@@ -238,33 +234,39 @@ func newKeyE2EWorld(t *testing.T) *keyE2EWorld {
 	if err != nil {
 		t.Fatalf("reading back the local config: %v", err)
 	}
-	w.providers = runner.ProvidersFor(lc.Providers, keyE2ERepo)
-	if _, ok := w.providers[keyE2EProvider]; !ok {
-		t.Fatalf("the run has no route to %s: the config's providers block admits the repository none", keyE2EProvider)
-	}
+	// The job's environment as the installation writes it: R12's fact, the
+	// providers block of the repositories this job may reach, and the owner's
+	// model_prices (infra's budgetEnv and ProvidersEnv are the two writers, and
+	// the run reads all three back out of it below).
 	providers, err := runner.ProvidersEnv(lc.Providers, keyE2ERepo)
 	if err != nil {
 		t.Fatalf("the run's providers variable: %v", err)
 	}
-	// The owner's model_prices as a job carries them, which is how the
-	// installation writes them (infra.budgetEnv) and how the run reads the
-	// table it prices with back (runner.Spend, below).
-	w.pricesEnv = pricesEnv(t, lc)
-	// R12's fact, the providers block and the prices, and nothing else: a job
-	// whose repository's provider keys are served mounts none of them, which
-	// is the whole point of the fact (KS5) and the first of the claims above.
+	prices := pricesEnv(t, lc)
 	w.env = []string{
 		config.ProviderKeysServedEnv + "=" + config.ServedValue,
 		runner.ModelProvidersEnv + "=" + providers,
 	}
-	if w.pricesEnv != "" {
-		w.env = append(w.env, runner.ModelPricesEnv+"="+w.pricesEnv)
+	if prices != "" {
+		w.env = append(w.env, runner.ModelPricesEnv+"="+prices)
 	}
 	for _, e := range w.env {
 		name, _, _ := strings.Cut(e, "=")
 		if config.IsProviderKeyEnv(name) {
 			t.Fatalf("the job's environment carries %s, and a served repository's job mounts no provider key", name)
 		}
+	}
+
+	// The routes are the run's own reading of that environment, not a second
+	// copy of the config: a job whose providers block admits this repository
+	// none is a run with no route to the provider at all, and this test would
+	// otherwise build one the run would not have.
+	w.providers, err = runner.ProvidersFromEnv(w.envLookup)
+	if err != nil {
+		t.Fatalf("the run's providers: %v", err)
+	}
+	if _, ok := w.providers[keyE2EProvider]; !ok {
+		t.Fatalf("the run has no route to %s: the job's providers block admits the repository none", keyE2EProvider)
 	}
 
 	var srv *httptest.Server
@@ -278,6 +280,18 @@ func newKeyE2EWorld(t *testing.T) *keyE2EWorld {
 	w.db = w.rtdb()
 	w.answers(rig.bundle)
 	return w
+}
+
+// envLookup reads one variable of the job's environment, which is the shape
+// every reader of a job's environment takes (runner takes a func, so a test can
+// hand it what the job carries).
+func (w *keyE2EWorld) envLookup(name string) (string, bool) {
+	for _, e := range w.env {
+		if k, v, ok := strings.Cut(e, "="); ok && k == name {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // rtdb is the fixture's database as a client: the one every store this service
@@ -406,7 +420,8 @@ func (w *keyE2EWorld) prices(t *testing.T) *pricing.Table {
 	if err != nil {
 		t.Fatalf("the shipped price catalog: %v", err)
 	}
-	ov, err := pricing.ParseOverrides(w.pricesEnv)
+	raw, _ := w.envLookup(runner.ModelPricesEnv)
+	ov, err := pricing.ParseOverrides(raw)
 	if err != nil {
 		t.Fatalf("the run's model_prices: %v", err)
 	}
