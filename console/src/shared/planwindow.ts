@@ -193,8 +193,9 @@ export interface PlanWindowDocument {
 // test read this document exactly as they read every other one. Two readings are
 // worth naming:
 //
-//   - **an id that names no drawn node is `unknown-value`.** The set of a plan's
-//     node ids is a closed set a document's edges and cut points are held to,
+//   - **an edge end that names no drawn node is `unknown-value`.** The set of a
+//     plan's node ids is a closed set a document's edges are held to (a cut's
+//     `after` is the window's node, which an expand page does not redraw),
 //     exactly as `plans[].nodes[].state` is held to `PLAN_STATES`; the same
 //     argument `schema.ts`'s `planNeedsAt` makes for refusing an empty id, which
 //     is that an edge silently never drawn reads as a task with no dependencies.
@@ -285,7 +286,7 @@ function planWindowStateAt(raw: unknown, field: string, where: string): PlanStat
  * the list this document holds. An empty id is refused as `planNeedsAt` refuses
  * one — nothing could name it — and an id the window does not carry is
  * `unknown-value`, because the ids of one plan's nodes are the closed set every
- * edge end and cut point belongs to. */
+ * edge end belongs to. */
 function nodeIdAt(raw: unknown, field: string, where: string, ids: ReadonlySet<string>): string {
   const id = stringAt(raw, field, where)
   if (id === '') return refuse('not-a-string', field, where)
@@ -313,28 +314,38 @@ function windowEdgeAt(raw: unknown, index: number, plan: string, where: string, 
   }
 }
 
-function windowCutAt(raw: unknown, index: number, plan: string, where: string, ids: ReadonlySet<string>): PlanWindowCut {
+/** cutAfterAt is the node a cut sits after. It is a node of the window, which an
+ * expand page repeats without drawing (the page's own nodes are the hidden or
+ * the closed ones), so it is read as a word and not looked up in `nodes`. */
+function cutAfterAt(raw: unknown, field: string, where: string): string {
+  const id = stringAt(raw, field, where)
+  return id === '' ? refuse('not-a-string', field, where) : id
+}
+
+function windowCutAt(raw: unknown, index: number, plan: string, where: string): PlanWindowCut {
   const field = `${plan}.more[${String(index)}]`
   const cut = objectAt(raw, field, where)
   const count = intAt(memberAt(cut, 'count', field, where), `${field}.count`, where)
   return {
-    after: nodeIdAt(memberAt(cut, 'after', field, where), `${field}.after`, where, ids),
+    after: cutAfterAt(memberAt(cut, 'after', field, where), `${field}.after`, where),
     count: count < 1 ? refuse('not-a-number', `${field}.count`, where) : count,
   }
 }
 
-/** windowPageAt is a plan's `next_page`: absent and `null` both mean this answer
+/** windowPageAt is a plan's `next_page`, or the document's own when the plan
+ * carries none (`plan.WindowDoc` writes it at the top of an expand answer, whose
+ * one plan it belongs to): absent and `null` both mean this answer
  * is the last page — a `--window` read never carries the key at all — and a
  * string outside the token's grammar is a page nobody could read back. */
-function windowPageAt(plan: Record<string, unknown>, field: string, where: string): string | null {
-  const value = plan['next_page']
+function windowPageAt(plan: Record<string, unknown>, field: string, where: string, document: Record<string, unknown>): string | null {
+  const value = plan['next_page'] ?? document['next_page']
   if (value === undefined || value === null) return null
   const token = stringAt(value, `${field}.next_page`, where)
   if (!PLAN_WINDOW_PAGE_RE.test(token)) return refuse('unknown-value', `${field}.next_page`, where)
   return token
 }
 
-function windowPlanAt(raw: unknown, index: number, where: string): PlanWindowPlan {
+function windowPlanAt(raw: unknown, index: number, where: string, document: Record<string, unknown>): PlanWindowPlan {
   const field = `plans[${String(index)}]`
   const plan = objectAt(raw, field, where)
   const nodes = arrayAt(memberAt(plan, 'nodes', field, where), `${field}.nodes`, where).map((item, at_) =>
@@ -354,16 +365,16 @@ function windowPlanAt(raw: unknown, index: number, where: string): PlanWindowPla
     ),
     doneCount: doneCount < 0 ? refuse('not-a-number', `${field}.done_count`, where) : doneCount,
     more: arrayAt(memberAt(plan, 'more', field, where), `${field}.more`, where).map((item, at_) =>
-      windowCutAt(item, at_, field, where, ids),
+      windowCutAt(item, at_, field, where),
     ),
-    nextPage: windowPageAt(plan, field, where),
+    nextPage: windowPageAt(plan, field, where, document),
   }
 }
 
 function windowAt(document: Record<string, unknown>, where: string): PlanWindowDocument {
   return {
     plans: arrayAt(memberAt(document, 'plans', '', where), 'plans', where).map((item, index) =>
-      windowPlanAt(item, index, where),
+      windowPlanAt(item, index, where, document),
     ),
     warnings: arrayAt(memberAt(document, 'warnings', '', where), 'warnings', where).map((item, index) =>
       stringAt(item, `warnings[${String(index)}]`, where),

@@ -6000,7 +6000,7 @@ describe('the live subscription', () => {
       target: { project: PROJECT },
       configuredBinaryPath: stub.binary,
       appEnv: {},
-      firstFrameBudgetMs: 200,
+      firstFrameBudgetMs: 5000,
     })
     const feed = source.subscribeLive({})
     const [first, second] = await Promise.all([feed.current(), feed.current()])

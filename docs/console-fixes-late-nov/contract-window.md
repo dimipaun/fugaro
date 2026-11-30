@@ -136,7 +136,7 @@ that is not an object (`not-an-object`), a missing or wrongly typed member (`mis
 `not-an-array`, `not-a-number`), a `state` outside the vocabulary (`unknown-value`), a `next_page`
 outside the page grammar (`unknown-value`), a `done_count` below 0 or a `count` below 1
 (`not-a-number`), a node id carried twice in one plan (`wrong-shape`, the name for a document that is
-not the shape this door admits), and an edge end or a `more.after` naming a node that plan's `nodes`
+not the shape this door admits), and an edge end naming a node that plan's `nodes`
 does not carry (`unknown-value`, the name for a value that is not a member of the closed set it
 belongs to). A member it does not know is **skipped**, never refused ("Independent components ignore
 what they do not know", `CLAUDE.md`): a document from a newer CLI must draw in an older console.
