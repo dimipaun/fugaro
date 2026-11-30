@@ -1441,6 +1441,7 @@ func TestEveryOtherClassRefusedOnTheBuildRoute(t *testing.T) {
 		{"the coordinator's token", s.personToken(testCoordinatorAccount)},
 		{"a launcher's token", s.personToken(testLauncherAccount)},
 		{"a build token for another audience", s.buildToken(audienceClaim(GcloudAudience))},
+		{"a build token for the ADC audience", s.buildToken(audienceClaim(ADCAudience))},
 		{"a build token naming another account", s.jobToken()},
 	}
 	for _, tc := range refused {

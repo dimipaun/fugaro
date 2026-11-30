@@ -27,7 +27,7 @@ func TestTicketAskPresentsThePersonsTokenInBothHeaders(t *testing.T) {
 	i := &launchIssuer{
 		service:  srv.URL,
 		now:      time.Now(),
-		identity: func(context.Context, string) (string, error) { return "the-token", nil },
+		identity: func(context.Context, string) (personMint, error) { return personMint{Token: "the-token"}, nil },
 	}
 	_, _ = i.ask(context.Background(), identitywire.TicketRequest{})
 	if v := got.Get("Authorization"); v != "Bearer the-token" {

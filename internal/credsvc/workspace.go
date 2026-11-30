@@ -586,8 +586,9 @@ func (w *Workspace) readPeople(cfg WorkspaceConfig) error {
 // audiences are the class's and not the deployment's. A member's job mints an
 // ID token for this service's URL; one of the workspace owner's people cannot,
 // because `gcloud auth print-identity-token --audiences` is refused for a user
-// account — so a person's token carries gcloud's own client id and nothing else
-// (GcloudAudience, the owner's ruling of 2026-11-04, and the same asymmetry the
+// account — so a person's token carries gcloud's own client id, or the id the
+// person's ADC mints for (GcloudAudience and ADCAudience, the owner's ruling of
+// 2026-11-04, and the same asymmetry the
 // installation's own person class has). Holding this class to this service's
 // URL alone would leave it with no reachable caller at all, which is exactly the
 // class the workspace-wide routes are written for. The other direction is held
@@ -613,7 +614,7 @@ func (w *Workspace) Caller(ctx context.Context, jobToken string) (WorkspaceCalle
 	}
 	auds := []string{w.audience}
 	if isPerson {
-		auds = append(auds, GcloudAudience)
+		auds = append(auds, GcloudAudience, ADCAudience)
 	}
 	if err := checkCallerAudience(claims, auds...); err != nil {
 		return WorkspaceCaller{}, err

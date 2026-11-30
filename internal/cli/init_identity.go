@@ -74,7 +74,7 @@ var identityProbe = func(ctx context.Context, service string) (identitywire.Prob
 // probeIssuer is identityProbe's default: the contract's ask, the identity
 // mint, and the answer read for its status, its size and its shape alone.
 // Nothing here can put a value a caller sent into an error.
-func probeIssuer(ctx context.Context, service string, mint func(context.Context, string) (string, error)) (identitywire.ProbeResponse, error) {
+func probeIssuer(ctx context.Context, service string, mint func(context.Context, string) (personMint, error)) (identitywire.ProbeResponse, error) {
 	var out identitywire.ProbeResponse
 	actx, cancel := context.WithTimeout(ctx, slipGrantTimeout)
 	defer cancel()
@@ -87,14 +87,16 @@ func probeIssuer(ctx context.Context, service string, mint func(context.Context,
 		// The ask has no field, so this cannot fire.
 		return out, errProbeUnusable
 	}
-	hreq, err := http.NewRequestWithContext(actx, http.MethodPost, strings.TrimSuffix(service, "/")+identitywire.ProbePath, bytes.NewReader(body))
-	if err != nil {
-		return out, errProbeUnusable
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Accept", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+identity)
-	resp, err := slipClient().Do(hreq)
+	resp, err := personMintDo(actx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(service, "/")+identitywire.ProbePath, bytes.NewReader(body))
+		if err != nil {
+			return nil, errProbeUnusable
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		return slipClient().Do(hreq)
+	})
 	if err != nil {
 		return out, errProbeUnreachable
 	}
