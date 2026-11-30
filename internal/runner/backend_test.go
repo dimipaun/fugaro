@@ -63,9 +63,13 @@ type bk struct {
 	// many claims the service stand-in has answered: the run's identity is
 	// taken once, and what the fixture's tests read is the service's own
 	// account of it and not the run's.
-	claim   string
-	claims  int
-	served  int
+	claim  string
+	claims int
+	served int
+	// script is the fake's own scripted replies, kept so a test that makes
+	// this fixture's run an unswitched one can hand them back to the fake
+	// (unswitched).
+	script  []anthropicfake.Reply
 	secrets []string
 }
 
@@ -113,29 +117,39 @@ func attachBackend(t *testing.T, g *gw, mode string) *bk {
 	// Deps.GatewayUpstream -- the plain test redirect an *unswitched* run's
 	// upstream is given -- is cleared, and why the scripted answers carry the
 	// two headers a served call is settled by (servedAnswer).
+	//
+	// A harness that already names a service of its own keeps it: newCascade
+	// points the run at the fixture's upstream itself, and a vertex run's
+	// address is the one thing its auth is handed (D3326) -- the claim then
+	// travels that harness's own route to the fake, which is where these
+	// answers are scripted.
 	if g.up == "" {
 		t.Fatal("attachBackend needs a harness whose run goes through the gateway to a fake upstream (newGW): the address this run claims its identity at is that upstream's")
 	}
-	meta := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, jobIDTokenFixture)
-	}))
-	t.Cleanup(meta.Close)
 	g.deps.Local = false
 	g.deps.Project = "aurora"
 	g.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")))
 	g.deps.GatewayUpstream = ""
-	g.deps.Env = append(filterEnv(filterEnv(g.deps.Env, runner.CredentialsServiceURLEnv), runner.MetadataHostEnv),
-		runner.CredentialsServiceURLEnv+"="+g.up,
-		runner.MetadataHostEnv+"="+strings.TrimPrefix(meta.URL, "http://"))
+	if envValue(g.deps.Env, runner.CredentialsServiceURLEnv) == "" {
+		g.deps.Env = append(g.deps.Env, runner.CredentialsServiceURLEnv+"="+g.up)
+	}
+	// The job's own Google ID token is what the claim presents, and a job reads
+	// it from the metadata server. A harness that already stands one up keeps
+	// its own answer (newCascade), so the token a test reads off a claim is the
+	// one that harness's stand-in wrote.
+	if envValue(g.deps.Env, runner.MetadataHostEnv) == "" {
+		meta := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, jobIDTokenFixture)
+		}))
+		t.Cleanup(meta.Close)
+		g.deps.Env = append(g.deps.Env, runner.MetadataHostEnv+"="+strings.TrimPrefix(meta.URL, "http://"))
+	}
 	script, n := g.fake.Script, 0
+	b.script = script
 	g.fake.Script = nil
 	g.fake.Func = func(r *http.Request, body []byte) anthropicfake.Reply {
-		if r.URL.Path == identitywire.ClaimPath {
-			b.mu.Lock()
-			b.claims++
-			claim := b.claim
-			b.mu.Unlock()
-			return claimAnswer(t, claim)
+		if rep, ok := b.claimRoute(t, r); ok {
+			return rep
 		}
 		b.mu.Lock()
 		i := n
@@ -165,6 +179,37 @@ func attachBackend(t *testing.T, g *gw, mode string) *bk {
 	b.mint(time.Now())
 	b.ticket()
 	return b
+}
+
+// claimRoute answers the run's claim when this is the claim route, and reports
+// whether it was: the fixture's one account of what the service answered a
+// claim with, so a test that replaces the fake's Func keeps this as its first
+// arm and the run's identity is answered wherever the test's own route is what
+// the fake does.
+func (b *bk) claimRoute(t *testing.T, r *http.Request) (anthropicfake.Reply, bool) {
+	t.Helper()
+	if r.URL.Path != identitywire.ClaimPath {
+		return anthropicfake.Reply{}, false
+	}
+	b.mu.Lock()
+	b.claims++
+	claim := b.claim
+	b.mu.Unlock()
+	return claimAnswer(t, claim), true
+}
+
+// unswitched makes the fixture's job one that names no credentials service:
+// the shape an installation whose repository was never switched to one has
+// (D147, B2.2). Its model calls are the job's own credential's and the
+// fixture's fake upstream is where they go, exactly as they were before the
+// switch, so a run of this shape claims nothing and nothing it is answered is
+// settled by a tier.
+func (b *bk) unswitched() {
+	b.tb.Helper()
+	b.deps.Env = filterEnv(b.deps.Env, runner.CredentialsServiceURLEnv)
+	b.deps.GatewayUpstream = b.up
+	b.fake.Func = nil
+	b.fake.Script = b.script
 }
 
 // servedAnswer is one of the fixture's scripted replies as the credentials

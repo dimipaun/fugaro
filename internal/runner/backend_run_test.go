@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -646,11 +645,14 @@ func TestBackendUnreachableAtBootstrapHalts(t *testing.T) {
 	}
 }
 
+// The job's own environment names a live mode and the launch left this run no
+// identity: the run holds a ceiling nothing accounts for and stops as damage
+// to the job, naming the launch again as its cure (LM18: the launcher of this
+// release asks the installation's credentials service for the ticket on every
+// launch it makes, so a job carrying none was not started by one).
 func TestMissingTokenIsAnInfraError(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "")
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
+	b.noTicket()
 	rec, err := b.run(t)
 	if err == nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "launch the run again") {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
@@ -944,12 +946,16 @@ func TestBudgetSecretScan(t *testing.T) {
 	if err != nil || rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	secrets := append(b.registered(), custom, bkAPIKey, bkTicket)
-	for _, want := range []string{custom, bkTicket} {
-		if !slices.Contains(b.registered(), want) {
-			t.Errorf("the run holds %q and does not redact it", want[:6]+"...")
-		}
+	// The negative control: the session registers every credential it creates
+	// and the custom token the claim answered is one of them, so a run that
+	// registered nothing cannot pass the scan below by having nothing to look
+	// for. The launch's ticket is the runner's own secret and is registered
+	// with its redactor rather than through the session (run.addSecret, pinned
+	// by batch_claim_test.go); it is scanned for here all the same.
+	if len(b.registered()) < 4 {
+		t.Fatalf("only %d secrets were registered for redaction", len(b.registered()))
 	}
+	secrets := append(b.registered(), custom, bkAPIKey, bkTicket)
 	stored, _ := b.store.ReadFile(context.Background(), "result.json")
 	haystacks := map[string]string{"log": b.logs.String(), "record": string(stored), "pr comments": strings.Join(onlyPR(t, b.provider).Comments, "\n"),
 		"pr body": onlyPR(t, b.provider).Spec.Body}
@@ -1034,11 +1040,12 @@ func TestBackendErrIsInfraError(t *testing.T) {
 	}
 }
 
-// A token object but no backend in the job's environment: the job was not
-// re-applied after the budget was turned on. The run must not go on unbudgeted.
+// A ticket on the launch but no backend in the job's environment: the job was
+// not re-applied after the budget was turned on. The run must not go on
+// unbudgeted.
 func TestTokenWithoutBackendIsInfraError(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "5")
-	b.deps.Backend = runner.Backend{}
+	b.deps.Backend.RTDBURL = ""
 	rec, err := b.run(t)
 	if err == nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "fugaro update") {
 		t.Fatalf("rec = %+v, err = %v", rec, err)

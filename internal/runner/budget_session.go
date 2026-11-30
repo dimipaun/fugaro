@@ -405,6 +405,14 @@ func (r *run) startBudgetBackend(ctx context.Context) error {
 		return err
 	}
 	ident := &r.ident
+	if ident.db == nil {
+		// The read answered "nothing to read" rather than a client: a job whose
+		// environment describes no database and carries nothing a launcher
+		// left, or one whose mode is not live (budgetClient). There is no
+		// session to open and no database to read the deployed rules from, so
+		// the run goes on with the environment ceiling, as it did before AB1a.
+		return nil
+	}
 	// The generation of the database's rules this installation has deployed,
 	// which the session needs before it may write the day counter's
 	// spend-accuracy leaves: Realtime Database applies a stage report's

@@ -484,10 +484,10 @@ func (r *run) budgetClient(ctx context.Context) (*rtdb.Client, error) {
 		// installation's credentials service for one on every launch it makes
 		// and has nothing to fall back on (LM18): a direct execution of the job,
 		// or one whose override was dropped. Reading the absence as "no policy
-		// here" would run a job of a
-		// policy-enforcing project with no session, no cap and no kill switch,
-		// so the run stops here and the cure is a new launch.
-		c.err = fmt.Errorf("the run carries no identity ticket (%s is not set in the job's environment), though the job names the budget mode %q, and a launcher of this release asks the installation's credentials service for one on every launch: this run was not started by one. Start a new run (fugaro run with the same task): this run has launched, and retrying its run id only reports it", identitywire.TicketEnv, r.d.Spend.Mode)
+		// here" would run a job of a policy-enforcing project with no session,
+		// no cap and no kill switch, so the run stops here and the cure is a
+		// launch by an up-to-date Fugaro.
+		c.err = fmt.Errorf("the job's environment names the budget mode %q but carries no identity ticket (%s is not set), and a launcher of this release asks the installation's credentials service for one on every launch it makes: this run was not started by one, so there is no identity here to claim and nothing could account for what it spends or stop it. Upgrade the Fugaro that launches this repository's runs (brew upgrade dimipaun/tap/fugaro, then fugaro update) and launch the run again", r.d.Spend.Mode, identitywire.TicketEnv)
 		return nil, c.err
 	default:
 		c.err = err

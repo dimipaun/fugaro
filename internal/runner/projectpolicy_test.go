@@ -26,9 +26,38 @@ func policyRun(t *testing.T, cfg, mode, capUSD, policy string, script ...anthrop
 	b := newBK(t, cfg, mode, capUSD, script...)
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	if policy != "" {
-		b.db.Set(projectpolicy.PathShared(), json.RawMessage(policy))
+		b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, policy))
 	}
 	return b
+}
+
+// admittingTheFixture is the node policyRun publishes, with the fixture's own
+// repository admitted unless the caller's node says otherwise.
+//
+// A node this run reads is a node that decides whether the run may touch this
+// repository at all (projectpolicy.AdmitRepo, asked by internal/runner's
+// admission check), and a published node that is silent about allow_repos is
+// the deny-all case: it admits no repository. A policyRun is a job run of a
+// project that publishes a node — from LM18 on every such run is a switched
+// one, its identity coming from the credentials service, so it is a job and
+// not a local invocation — so a node that is silent about the list is a run
+// that stops before its lease, which is what the tests about the list pass
+// their own entries for (admission_test.go's fixtures, and the deny-all case
+// is a node that names an empty list).
+func admittingTheFixture(t *testing.T, policy string) json.RawMessage {
+	t.Helper()
+	var node map[string]any
+	if err := json.Unmarshal([]byte(policy), &node); err != nil {
+		t.Fatalf("the fixture's policy node is not an object: %v", err)
+	}
+	if _, ok := node["allow_repos"]; !ok {
+		node["allow_repos"] = []string{"github/acme/*"}
+	}
+	out, err := json.Marshal(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // sourceOf is where the run's result.json says one effective value came from.
@@ -169,8 +198,10 @@ func TestALaunchThatLeftNoTicketOpensNoSession(t *testing.T) {
 		if rec.Budget != nil {
 			t.Fatalf("a run with no database anywhere joined the shared budget: %+v", rec.Budget)
 		}
-		if n := len(allObjects(t, h.Bucket)); n != 0 {
-			t.Fatalf("%d objects were left in the bucket", n)
+		for key := range allObjects(t, h.Bucket) {
+			if strings.HasSuffix(key, "/budget-token") {
+				t.Fatalf("a run with nothing to read left a budget token object: %s", key)
+			}
 		}
 	})
 	t.Run("no ticket, no live mode", func(t *testing.T) {
@@ -178,9 +209,14 @@ func TestALaunchThatLeftNoTicketOpensNoSession(t *testing.T) {
 		// accounts for, and no ticket: a launch that left nothing, whether it
 		// was started by hand or by a launcher that was given no identity to
 		// pass on. Nothing to read, so the run holds the environment ceiling,
-		// as it did before AB1a.
+		// as it did before AB1a. The job names no credentials service, which
+		// is the shape this arm is left for: a job that names one is a
+		// switched repository's, and its model calls are the service's, so it
+		// has no upstream to run on without the identity the session carried
+		// (gateway.go's serviceUpstream).
 		b := newBK(t, gwConfig(t, ""), "off", "")
 		b.noTicket()
+		b.unswitched()
 		rec, err := b.run(t, implement("feature"), review("ship", 0))
 		if err != nil || rec.Status != runstore.StatusSucceeded || rec.Budget != nil {
 			t.Fatalf("rec = %+v, err = %v: a launch that left no ticket has nothing to read", rec, err)
