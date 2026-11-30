@@ -111,7 +111,7 @@ import {
   wslStopArgs,
   wslWrapperMarker,
   SpawnTimeout,
-  SETTINGS_EDIT_PHASE_WORD_GATES,
+  SPAWN_WORD_GATES,
   SETTINGS_EDIT_PHASE_WORDS,
 } from '../../src/main/spawn'
 import { WSL_UTF8_VAR, WSL_UTF8_VALUE } from '../../src/main/wsl'
@@ -2340,9 +2340,18 @@ describe('the spawn table and the argv it builds', () => {
       '25',
     ])
     // And the gate is per word and keyed by name: the table that holds the word
-    // names the plan fact it is held behind, so a word cannot be gated on the
-    // phase or the layer.
-    expect(SETTINGS_EDIT_PHASE_WORD_GATES).toEqual({ '--no-apply': 'noApply' })
+    // names the release fact it is held behind, so a word cannot be gated on the
+    // phase or the layer. Its two groups are the write's one word and the plan
+    // window's four (RW, D3534), and the whole table is pinned here because a
+    // word added to it is a word the console is holding off the wire: the Go pin
+    // beside this one (`docs_desktop_console_test.go`) reads the same table.
+    expect(SPAWN_WORD_GATES).toEqual({
+      '--no-apply': 'noApply',
+      '--window': 'planWindow',
+      '--expand': 'planWindow',
+      '--node': 'planWindow',
+      '--page': 'planWindow',
+    })
   })
 
   it('puts only the dry run’s own words on a dry run, and never a value anywhere but after `--`', () => {
@@ -2624,7 +2633,7 @@ describe('the spawn table and the argv it builds', () => {
     // steps*, which is what the console's own chain (`apply.pending` and the
     // `fugaro apply` that follows it) is for. **The table is the spelling and
     // not the argv**: the write's word goes out only for a plan whose
-    // `noApply` answers for it (`SETTINGS_EDIT_PHASE_WORD_GATES`, read
+    // `noApply` answers for it (`SPAWN_WORD_GATES`, read
     // against `NO_APPLY_CLI_FLOOR`), which the two cases above drive from both sides. A
     // fourth phase, a write phase that lost the word, or a word on the dry run
     // fails here.
