@@ -142,8 +142,12 @@ func (s countingStage) Left() initflow.Left {
 // agentFlagTable is the refused set, exactly: the flags of a converge that
 // shape the installation, with the option field each fills. table says whether
 // the flag is a row of initOptions.installationFlagSet (the shaping rows) or
-// one of the two the read adds beside the table (the state bucket and the
-// region), which is the difference the doc's own rows carry.
+// one of the three the read adds beside the table — the state bucket, the
+// region and the GitHub App ID — which is the difference the doc's own rows
+// carry. Those three are not rows of the table because they are read from this
+// run's options rather than being flags of a converge's own list, and one of
+// them, --github-app-id, is a flag the --repo walk accepts (init.go's
+// installationFlags reads the table, and the App ID has never been in it).
 type agentFlagCase struct {
 	flag  string
 	table bool
@@ -171,7 +175,7 @@ func refusedAgentFlags() []agentFlagCase {
 		{"--image-source", true, func(o *initOptions) { o.imageSource = "gcr.io/x/y" }},
 		{"--expect-digest", true, func(o *initOptions) { o.expectDigests = []string{"sha256:0"} }},
 		{"--replace-image", true, func(o *initOptions) { o.replaceImages = []string{"a=b"} }},
-		{"--github-app-id", true, func(o *initOptions) { o.githubAppID = "42" }},
+		{"--github-app-id", false, func(o *initOptions) { o.githubAppID = "42" }},
 		{"--config-only", true, func(o *initOptions) { o.configOnly = true }},
 		{"--no-log-isolation", true, func(o *initOptions) { o.noLogIsolation = true }},
 		{"--bake-repos", true, func(o *initOptions) { o.bakeReposChanged = true }},

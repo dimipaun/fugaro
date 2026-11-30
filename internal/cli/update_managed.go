@@ -262,9 +262,9 @@ func (e *initEngine) managedStage(name string) bool {
 // decide what the installation IS or who may act on it
 // (initOptions.shapingFlags, and the table docs/ground-rules/agent-flags.md
 // holds), the state bucket, the region and the GitHub App ID. The owner's
-// delete list is not one
-// of them any more, because no argument writes it (D3431): the list stays the
-// owner's own object in the project, and D1011's rule below it is unchanged.
+// delete list is not one of them any more, because no argument writes it
+// (D3431): the list stays the owner's own object in the project, and D1011's
+// rule below it is unchanged.
 //
 // Such a run is refused the gate and keeps today's coding-agent refusal, whole
 // and unmoved, and the reason is the same one §3.2 gives for the flags

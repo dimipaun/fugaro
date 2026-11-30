@@ -6,8 +6,10 @@ own confirmation where it has not — and never the loop's refusal for the
 session. Two things stay outside that, and this file is the second of them: a
 run the arguments themselves shaped.
 
-`initOptions.shapingFlags()` is the table below, `update_managed.go`'s
-`shapesTheInstallation` is the read of it, and `internal/cli/agent_flags_test.go`
+`initOptions.shapingFlags()` is the table below, and `update_managed.go`'s
+`shapesTheInstallation` is the read of it: the table, plus the three this run
+reads from its own options rather than from a flag of the list — the state
+bucket, the region and the GitHub App ID. `internal/cli/agent_flags_test.go`
 holds the two together: every flag refused there is named here, and every name
 here is refused there. `--plan-only` is the other thing outside the run: it
 applies nothing by its own definition, so there is nothing for the marks to
@@ -30,7 +32,7 @@ would judge is a document that argument just wrote.
 | `--runs-bucket` | the bucket the installation keeps its data in |
 | `--base`, `--base-image` | the image a first provisioning starts from |
 | `--image-source`, `--expect-digest`, `--replace-image` | what code every job runs (D3425) |
-| `--github-app-id` | the GitHub App the repository work reads |
+| `--github-app-id` | the GitHub App the repository work reads; the read adds this one, so the repository door has never refused it |
 | `--config-only`, `--no-log-isolation`, `--bake-repos`, `--rigor`, `--location` | a mode or a place of the installation itself |
 | `--state-bucket`, `--region` | the state the installation is, and the place its resources go |
 | `--allow-delete` | gone from the command: a removal is judged by what it deletes (DG2, D3430, D3431) |

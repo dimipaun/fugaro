@@ -5830,7 +5830,6 @@ func (o *initOptions) installationFlagSet() map[string]installationFlag {
 		"--create-project":   {set: o.createProject, shaping: true},
 		"--display-name":     {set: o.displayName != "", shaping: true},
 		"--parent":           {set: o.parent != "", shaping: true},
-		"--github-app-id":    {set: o.githubAppID != "", shaping: true},
 		"--firebase-project": {set: o.firebase != "", shaping: true},
 		// The image-source list above is D3425's, whole: the flags that decide
 		// what code every job runs. These name a setting of the installation —
