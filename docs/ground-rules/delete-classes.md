@@ -33,6 +33,15 @@ the answer DG1a moves that gate onto.
   record admits a service account outside Fugaro's own set. A grant a command could not reach is then
   removed by the owning member's own `update`. A principal that is neither — a group, a domain, a
   public member — is refused.
+- **actAs on a job account** is the one grant whose member rule is set aside (BR5, R16, D3102 as
+  amended): a launcher's `roles/iam.serviceAccountUser` on a service account Fugaro made for a job — a
+  per-repository run account or a shared project job account, the `fugaro-<readable>-<8 hex>` shape — is
+  recreatable whatever its member is, because the compute module writes that row as the cross product of
+  its own launcher and run-account lists, and the withdrawal of Batch removes exactly the shared
+  accounts' rows (`local.batch_grant_accounts`). The role and the account, read out of the grant, are
+  what keep it narrow: the preload account is a fixed ID and not job-shaped, so an operator's actAs on
+  it still refuses, and a person taken off a launcher list still refuses on their own project grant
+  beside this row.
 - **The workspace service account** (`google_service_account` with
   `account_id = fugaro-workspace-iam`, Terraform's `workspace_iam`) is irreplaceable (D3456): `Link`
   is the member owner's act and no admin list exists for `update` to re-grant from, so a recreated
