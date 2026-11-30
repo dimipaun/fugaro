@@ -1003,7 +1003,12 @@ async function haltRun(argv: readonly string[]): Promise<HaltRun> {
     })
     if (!resolution.ok) throw new Error(resolution.reason)
     const run = await runToCompletion(
-      planFor(row.operation, row.args, { target, binaryPath: resolution.path, directory, appEnv: process.env }),
+      planFor(row.operation, row.args, {
+        target,
+        binaryPath: resolution.path,
+        directory,
+        appEnv: process.env,
+      }),
       { log },
     )
     return { code: run.code, stdout: run.stdout, stderr: run.stderr }

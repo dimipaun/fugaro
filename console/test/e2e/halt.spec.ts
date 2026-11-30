@@ -261,7 +261,9 @@ test.describe('the fleet halt', () => {
     // seeded document and the project the kill lands in -- both of them, so a
     // window that asked about the wrong project or stated a number of its own is
     // red here rather than at the spawn.
-    await expect(confirm.locator('#confirm-status')).toHaveText(haltQuestion({ kind: 'halt', project: PROJECT, count: RUNNING }))
+    await expect(confirm.locator('#confirm-status')).toHaveText(
+      haltQuestion({ kind: 'halt', project: PROJECT, count: RUNNING }),
+    )
     await expect(confirm.getByRole('heading', { name: TITLE_HALT })).toHaveCount(1)
 
     await pressUntilClosed(confirm, CONFIRM_HALT_LABEL)
@@ -293,7 +295,9 @@ test.describe('the fleet halt', () => {
 
     // The count is read again for this question, so the window states it: the
     // dialog is not a cached one from the case above.
-    await expect(confirm.locator('#confirm-status')).toHaveText(haltQuestion({ kind: 'halt', project: PROJECT, count: RUNNING }))
+    await expect(confirm.locator('#confirm-status')).toHaveText(
+      haltQuestion({ kind: 'halt', project: PROJECT, count: RUNNING }),
+    )
 
     await pressUntilClosed(confirm, CANCEL_LABEL)
     await expect.poll(() => theOutcome(running.page), { timeout: 15_000 }).toBe(HALT_NOTHING_LINE)
