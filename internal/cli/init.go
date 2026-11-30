@@ -1406,7 +1406,7 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 	}
 	c, err := newInitClients(ctx, lc)
 	if err != nil {
-		r.warn(fmt.Sprintf("no update lease (%v); another update of this project is not waited for", err))
+		r.warn(fmt.Sprintf("no update lease (%v); a second update of this project would not wait", err))
 		return nil
 	}
 	holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: r.o.doorProgram()}
@@ -1418,7 +1418,7 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 		if _, busy := err.(*infra.UpdateLeaseBusyError); busy {
 			return userErr("%v", err)
 		}
-		r.warn(fmt.Sprintf("no update lease (%v); another update of this project is not waited for", err))
+		r.warn(fmt.Sprintf("no update lease (%v); a second update of this project would not wait", err))
 		return nil
 	}
 	r.lease = lease
@@ -1446,10 +1446,12 @@ func (r *initRun) releaseUpdateLease(ctx context.Context) {
 
 // leaseHeld is the run's guard on the lease: nil while this run holds it and
 // the lease is still its own, and the *infra.UpdateLeaseLostError naming the
-// new holder once it is not. It is asked before every Terraform command (the
-// guard tf.TF runs) and before every fingerprint write
-// (settleRootFingerprint), which is what makes a run that lost the lease
-// finish the command in hand and start nothing new (D3478).
+// new holder once it is not. It is asked before every stage (the loop's
+// StageGate), before every Terraform command (the guard tf.TF runs), before
+// every fingerprint write (settleRootFingerprint) and before the writes that
+// follow the loop (init_stages.go), which is what makes a run that lost the
+// lease finish the command in hand and start nothing new (D3478). A run with
+// no lease — every other door — has nothing to check and pays nothing.
 func (r *initRun) leaseHeld(ctx context.Context) error {
 	if r.lease == nil {
 		return nil
