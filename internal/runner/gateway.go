@@ -329,8 +329,9 @@ func (r *run) modelAuth() string {
 // reviewClassRun reports whether this run's model path is the credentials
 // service's review class: the run is of that class (r.runClass — the task's
 // mode: review, or the review class a diagnosis's launch writes) and the job it
-// was admitted to is the review-only variant (jobTriple.Class, set where the
-// candidate was matched).
+// was admitted to is one a review may be served from (jobTriple.reviewClassJob:
+// the per-account review-only variant, whose Class was matched, or any profile
+// job, where a review is a run and not a job — spec item 7).
 //
 // Both halves are facts of the run and of the job the platform put it in, and
 // neither is read from the container's environment. r.reviewJob() reads
@@ -349,12 +350,14 @@ func (r *run) modelAuth() string {
 // run whose mode is review but which was not placed in the variant keeps its
 // own configuration's auth — for the review job, oauth with a token its
 // container does not mount, which is a refusal and never a call on a credential
-// nobody chose.
+// nobody chose. A profile job is not that case: it carries no token either, and
+// the review class is what serves its model calls, so its review run takes the
+// class's path from its own markers alone.
 // A run with no task at all is not one: r.runClass reads the task's own
 // markers, and a caller that has no task is asking about a run that never
 // started.
 func (r *run) reviewClassRun() bool {
-	return r.spec != nil && r.runClass() == classReview && r.job.Class == classReview
+	return r.spec != nil && r.runClass() == classReview && r.job.reviewClassJob()
 }
 
 // gatewayOn reports whether the agent's calls go through the gateway. It is

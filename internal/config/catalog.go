@@ -224,6 +224,20 @@ func ValidCatalogName(name string) bool { return catalogNameRE.MatchString(name)
 // CatalogNameMessage is the refusal ValidCatalogName's rule prints.
 const CatalogNameMessage = "must be a catalog entry name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit"
 
+// DefaultCatalogEntry is the name of the catalog entry `fugaro update` writes
+// into a project's catalog: the installation's pinned base image as a prebuilt
+// entry marked default (D2305). It is the image of every workflow that names no
+// entry, and every profile job's name carries it as its entry (F13): a job is
+// (profile, catalog entry), the default one included, so a reader that has to
+// know which jobs exist — the deployer (J2b) and the runner placing a run (J1)
+// — reads the name here rather than spelling it again.
+//
+// It is a constant and not the entry the catalog marks with Default: a job name
+// is derived from it, and a name that moved with a marking would be a job a run
+// in flight cannot be found on (R-JOBNAME-default). The writer (internal/cli's
+// writeDefaultCatalogEntry) marks the entry of this name.
+const DefaultCatalogEntry = "base"
+
 var (
 	// catalogTagRE is the shape a tag must have: an allowlist of 1 to
 	// maxCatalogTagLen lower-case letters, digits, '.', '_' and '-', the first

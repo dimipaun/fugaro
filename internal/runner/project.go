@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
@@ -183,11 +182,15 @@ func (r *run) checkJobProfile(ctx context.Context, workflow string, wf config.Wo
 		// and no omission is refused for it (below).
 		want := wf.JobProfile
 		if want == "" {
-			want = ProjectJobDefaultProfile(p, job.Provider)
+			// The provider this resolution reads is the one the run may act as
+			// (runKind): the job's own name's on a per-account job, and the
+			// run's identity's on a profile one, whose name carries none.
+			kind, _ := r.runKind()
+			want = ProjectJobDefaultProfile(p, kind)
 		}
 		if want != "" && job.Profile != want {
 			return fmt.Errorf("this run is in the Cloud Run job %s, which is the project job of the profile %q, and the workflow %s selects the job profile %q: the job a run is launched as is the one its workflow's selection built, so the two disagreeing means the selection changed after the launch, or the job was chosen by hand. The run stops rather than running the workflow's work on a job nobody selected for it",
-				gcp.ProjectJobName(job.Profile, job.Provider, job.Account), job.Profile, workflow, want)
+				job.name(), job.Profile, workflow, want)
 		}
 	}
 	if wf.JobProfile == "" || wf.JobProfile == projectpolicy.DefaultProfileName {
@@ -1222,23 +1225,19 @@ func (r *run) admissionCheck(ctx context.Context) error {
 	}
 	job, project := r.projectJob()
 	slug, repo := r.d.Store.Slug(), r.spec.Repo
-	var kind string
-	if project {
-		// The provider is the one the job's name pins — the profile's, from the
-		// matched candidate — and never a value a launcher wrote (finding 4).
-		// FUGARO_GIT_PROVIDER is not consulted as a source: it is read below
-		// only to let it refuse.
-		kind = job.Provider
-	} else {
-		var ok bool
-		kind, ok = providerForSlug(slug, repo)
-		if !ok {
-			// Zero matches: FUGARO_RUN and the task disagree. Two matches cannot
-			// happen through a launcher (task.Slug separates the kinds), and are
-			// refused the same way rather than resolved to one.
-			return fmt.Errorf("the run was launched for the slug %s, and that is not the slug of the repository this run's task names (%s) under any provider kind (%s): the slug and the task must name one repository. Nothing bound the two together before this check — a per-repository job's bucket condition was what stood in for it — so the run stops before any git credential is requested or anything is cloned",
-				slug, repo, strings.Join(jobProviderKinds, ", "))
-		}
+	// The provider this run may act as (runKind): the job's own name's on a
+	// per-account job — the profile's, from the matched candidate, and never a
+	// value a launcher wrote (finding 4) — and, on a profile job or a
+	// per-repository one, the kind the slug it was launched with derives from the
+	// repository its task names. FUGARO_GIT_PROVIDER is not consulted as a
+	// source either way: it is read below only to let it refuse.
+	kind, ok := r.runKind()
+	if !ok {
+		// Zero matches: FUGARO_RUN and the task disagree. Two matches cannot
+		// happen through a launcher (task.Slug separates the kinds), and are
+		// refused the same way rather than resolved to one.
+		return fmt.Errorf("the run was launched for the slug %s, and that is not the slug of the repository this run's task names (%s) under any provider kind (%s): the slug and the task must name one repository. Nothing bound the two together before this check — a per-repository job's bucket condition was what stood in for it — so the run stops before any git credential is requested or anything is cloned",
+			slug, repo, strings.Join(jobProviderKinds, ", "))
 	}
 	if envKind := r.d.ProviderKind; envKind != "" && envKind != kind {
 		// The flag (or FUGARO_GIT_PROVIDER) is an environment value a launcher
@@ -1252,8 +1251,12 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		// project job this is also what keeps the variable from being read as a
 		// source at all: it can refuse, and it can change nothing else.
 		if project {
+			if job.profileJob() {
+				return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and this run is in the profile job %s, whose provider is the run's own identity's — the slug it was launched with and the repository its task names — because a profile job's name carries its profile and its catalog entry and no forge at all: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
+					envKind, GitProviderEnv, job.name())
+			}
 			return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and this run is in the project job %s, which is the %s job of the profile %q: the provider of a project job is the one its own name pins, and the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
-				envKind, GitProviderEnv, gcp.ProjectJobName(job.Profile, job.Provider, job.Account), kind, job.Profile)
+				envKind, GitProviderEnv, job.name(), kind, job.Profile)
 		}
 		return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and the run's slug %s is the slug of %s under %s: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
 			envKind, GitProviderEnv, slug, repo, kind)
@@ -1312,7 +1315,7 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		}
 		if project {
 			return fmt.Errorf("the run was launched for the slug %s, and this run is in the project job %s, whose provider is %s: the slug must be the slug task.Slug(%s, %s) the task's repository computes (%s), because it keys the bucket paths, the locks, the cache and the budget session of this run. The run stops before any git credential is requested or any lease exists",
-				slug, gcp.ProjectJobName(job.Profile, job.Provider, job.Account), kind, kind, repo, got)
+				slug, job.name(), kind, kind, repo, got)
 		}
 		return fmt.Errorf("the run's slug %s is not the slug task.Slug(%s, %s) computes (%s): the run stops before any git credential is requested", slug, kind, repo, got)
 	}
@@ -1357,7 +1360,7 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		// (projectpolicy.NotAdmitted), so the two cannot drift apart.
 		refusal, err := p.AdmissionRefusal(job.Profile, canonical)
 		if err != nil {
-			return fmt.Errorf("this run is in the project job %s: %w", gcp.ProjectJobName(job.Profile, job.Provider, job.Account), err)
+			return fmt.Errorf("this run is in the project job %s: %w", job.name(), err)
 		}
 		if refusal != "" {
 			return fmt.Errorf("%s. The run stops before any lease exists", refusal)
