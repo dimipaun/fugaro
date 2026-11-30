@@ -534,7 +534,7 @@ test_a_runs_read_the_launch_cannot_make_is_a_finding() {
 
 test_an_update_that_hands_off_a_step_is_unverified() {
   case_dir handoff
-  printf 'left for you 1. Run the retirement: fugaro update --repo . --retire\n' >"$dir/update.out"
+  printf 'left for you 1. Run the retirement: fugaro update --retire\n' >"$dir/update.out"
   printf '1 step(s) left for you\n' >"$dir/update.err"
   printf '1' >"$dir/update.status"
   run821
