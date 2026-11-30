@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
 )
 
 // What the standalone --repo door prints, on the terminal and in the log.
@@ -122,8 +121,12 @@ func TestUpdateRepoKeepsTerraformsOutputInTheLog(t *testing.T) {
 func TestUpdateRepoGuardRefusalIsShortAtTheTerminal(t *testing.T) {
 	// An installation of a project nothing flags, for repoOutputRig's reason:
 	// this door converges nothing, and the block a person reads is the one the
-	// guard writes for a project that is not managed.
-	r := newRetireRig(t, retireOpts{protection: false})
+	// guard writes for a project that is not managed. A grant to a person the roster does not record, so the plan carries one
+	// removal the class rule refuses (D3430) beside the retirement's own: what
+	// a person reads here is the block for a refusal, and the retirement's
+	// service account, recreatable, is no part of it any more (D3431).
+	const refused = `module.repo.google_storage_bucket_iam_member.state["user:old@example.com"]`
+	r := newRetireRig(t, retireOpts{protection: false, outside: refused})
 	r.unmarkedInstallation(t)
 	before := logNames(t, "update")
 	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
@@ -134,7 +137,7 @@ func TestUpdateRepoGuardRefusalIsShortAtTheTerminal(t *testing.T) {
 	for _, want := range []string{
 		"this run would delete or replace 1 resource",
 		"what goes: ",
-		"refused (1):\n  " + retireSvcAddr,
+		"refused (1):\n  " + refused,
 		"update never deletes an irreplaceable resource",
 		"Next command:\n  " + retireNextCommand,
 	} {
@@ -149,7 +152,7 @@ func TestUpdateRepoGuardRefusalIsShortAtTheTerminal(t *testing.T) {
 	}
 	// Every refused address is still the log's: the block shortens the list it
 	// prints and never the record of what refused it.
-	if !strings.Contains(logsAdded(t, before, "update"), retireSvcAddr) {
+	if !strings.Contains(logsAdded(t, before, "update"), refused) {
 		t.Errorf("the log does not hold the refused address:\n%s", text)
 	}
 }

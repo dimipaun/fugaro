@@ -366,7 +366,7 @@ func reasons(rets []infra.Retirement) string {
 //
 // The gate reads the attribute, never "the set contains a job": a job whose
 // state says false was already lowered by the user who followed
-// docs/gcp-setup.md, and their documented --allow-delete flow must keep
+// docs/gcp-setup.md, and their documented --allow-job-delete flow must keep
 // working. That includes the difference between a value and its absence
 // (ProtectedRead): Protected is true for a job whose state carries no
 // deletion_protection at all, the conservative default the *removal* set
@@ -1178,9 +1178,9 @@ func (r *initRun) retireWhat(spec infra.RepoSpec, rets []infra.Retirement) strin
 }
 
 // retireAllowDelete is the guard's allow-list for a retirement: the plan's
-// own deletes of the retirement's addresses, intersected with --allow-delete
-// when the user gave one, so naming addresses can only narrow what may be
-// destroyed and never widen it (design §3.3, §4.2d).
+// own deletes of the retirement's addresses, so what may be destroyed is the
+// retirement's and never wider (design §3.3, §4.2d; the flag that once
+// narrowed this list is gone, D3431).
 //
 // The re-pointed grants are added on top and are not the flag's to narrow
 // (infra.RepointedGrantAllowDelete): the plan a retirement runs is the

@@ -304,7 +304,9 @@ func (e *initEngine) managedStage(name string) bool {
 // shapesTheInstallation reports whether this run's own arguments shape the
 // installation instead of converging it as it is: the flags that only mean
 // something for the installation (initOptions.installationFlags), the state
-// bucket, and the owner's delete list.
+// bucket, the region and the GitHub App ID. The owner's delete list is not one
+// of them any more, because no argument writes it (D3431): the list stays the
+// owner's own object in the project, and D1011's rule below it is unchanged.
 //
 // Such a run is refused the gate and keeps today's coding-agent refusal, whole
 // and unmoved, and the reason is the same one §3.2 gives for the flags
@@ -319,8 +321,8 @@ func (e *initEngine) managedStage(name string) bool {
 // --expect-digest, --alert-email, the image and bucket and region flags and
 // the rest change what the installation IS, which is no converge of a
 // document. The state bucket is the same answer (the installation is the
-// state it names), and the delete list is the one §3.2 and D1011 give it: the
-// owner's own, never an argument of a command in the set.
+// state it names), and the region and the App ID are the repository work's own
+// inputs.
 //
 // It is asked beside the door, before any mark is read, so a session that
 // shaped the installation pays for nothing and learns nothing: M6's read is
@@ -564,7 +566,7 @@ func (r *initRun) gateNamesAnIAMCall(bucket string) string {
 // the same to a person): a gated step of this run that read it would approve
 // removals of Fugaro's own resources the owner never meant to approve there.
 // The list is never an argument of a command in the set (D1011, reconciliation
-// F6), so the session's own --allow-delete is refused rather than honoured —
+// F6), so an address from a command line is refused rather than honoured —
 // and it is refused by the emptiness here rather than by a sentence, because
 // nothing this gate admits may read as "pass an address and it will pass". And
 // the gate can only narrow: an empty list refuses every delete and every

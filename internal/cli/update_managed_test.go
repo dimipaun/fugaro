@@ -267,19 +267,15 @@ func uploadsBucketRemoval() planChange {
 				"project": initProject, "time_created": "2026-01-02T03:04:05.678Z"}}}
 }
 
-// The identity half of the same sentence: a removal whose before view DOES
-// identify the object prints that identity (spec §4.3: "where the refusal is a
-// delete the owner did not approve, it prints the identity the plan's before
-// view carries ... byte for byte"), which is what tells the owner which object
-// they are approving.
+// The identity the refusal used to hand the owner with a command to run is
+// gone with the command (DG2, D3431): a bucket's removal is irreplaceable, so
+// the gate refuses it in the rules' own words — the address, and what the
+// removal deletes — and no flag reaches it.
 //
 // The fixture is the ordinary managed bucket above and not one of the three
 // the cover's delete rule refuses by name, for the reason said there.
-func TestUpdateManagedRemovalLeavesTheIdentityThePlanCarries(t *testing.T) {
+func TestUpdateManagedRemovalIsRefusedInThePlansOwnWords(t *testing.T) {
 	ch := uploadsBucketRemoval()
-	if !identifies(t, ch) {
-		t.Fatalf("the fixture's before view identifies nothing (%q): this test would then be about a sentence that says so", identityOf(t, ch))
-	}
 	r := updateManagedRig(t)
 	updating(t, r)
 	r.setPlan(t, ch)
@@ -291,15 +287,17 @@ func TestUpdateManagedRemovalLeavesTheIdentityThePlanCarries(t *testing.T) {
 	if n := len(r.ran(t, "apply")); n != 0 {
 		t.Errorf("%d terraform apply(s) ran: the gate refused the plan", n)
 	}
-	left := leftFor(got, initflow.Installation, initflow.LeftCommand)
-	if left == "" {
-		t.Fatalf("the refused removal left the owner no command:\n%s", got)
+	refused := leftFor(got, initflow.Installation, initflow.LeftRefused)
+	if refused == "" {
+		t.Fatalf("the refused step left nothing at all:\n%s", got)
 	}
-	if want := "fugaro update --allow-delete " + uploadsBucket; !strings.Contains(left, want) {
-		t.Errorf("the left-for-you does not carry the owner's command (%q):\n%s", want, left)
+	for _, want := range []string{uploadsBucket, "an irreplaceable removal: an apply cannot put it back", "a person files an issue"} {
+		if !strings.Contains(got+namedLog(t, got), want) {
+			t.Errorf("the refusal does not say %q:\n%s", want, got)
+		}
 	}
-	if want := identityOf(t, ch); !strings.Contains(left, want) {
-		t.Errorf("the left-for-you does not print the identity the plan's before view carries (%q):\n%s", want, left)
+	if left := leftFor(got, initflow.Installation, initflow.LeftCommand); left != "" {
+		t.Errorf("an irreplaceable removal, which no flag admits, left the owner a command (%q):\n%s", left, got)
 	}
 }
 
@@ -1898,8 +1896,9 @@ func credentialsStageRun(t *testing.T) (string, int) {
 // grant such a plan makes, and the flag would walk around both by making it
 // covered. --budget with --billing-account sets the cover's Billing the same
 // way, and the rest of initOptions.installationFlags changes what the
-// installation is. The state bucket and the owner's delete list are the same
-// answer (`shapesTheInstallation`).
+// installation is. The state bucket is the same answer
+// (`shapesTheInstallation`); the owner's delete list is not one of them any
+// more, because no argument writes it (D3431).
 //
 // Every row is therefore today's refusal, whole: the same plan that the
 // widening flag would have had admitted is refused in the session's own words,
@@ -1909,7 +1908,6 @@ func credentialsStageRun(t *testing.T) (string, int) {
 // exact shape the hole was found with.
 func TestUpdateManagedRefusesASessionWideningFlag(t *testing.T) {
 	const outsider = "user:not-listed@example.com"
-	address := `module.installation.google_storage_bucket_iam_member.state["` + outsider + `"]`
 
 	for _, tc := range []struct {
 		name string
@@ -1940,7 +1938,6 @@ func TestUpdateManagedRefusesASessionWideningFlag(t *testing.T) {
 		// the flag a session may not pass, and that refusal is the flag's.
 		{"region", []string{"--region", "us-east5"}, nil},
 		{"github app id", []string{"--github-app-id", "123456"}, nil},
-		{"the owner's delete list", []string{"--allow-delete", address}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := updateManagedRig(t)

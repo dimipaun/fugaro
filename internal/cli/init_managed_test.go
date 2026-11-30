@@ -1453,10 +1453,13 @@ func TestManagedInitCreationRunIsManagedBeforeTheMarker(t *testing.T) {
 func TestManagedInitRefusalAtEveryCallSite(t *testing.T) {
 	t.Run("repo", func(t *testing.T) {
 		stubManagedFact(t, true, nil)
-		const addr = "module.repo.google_service_account.build"
+		// A grant to somebody the roster does not record: the class D3430
+		// refuses, which is what makes this call site's plan one to refuse at
+		// all now that a service account Fugaro made is recreatable (D3431).
+		const addr = `module.repo.google_service_account_iam_member.build["user:old@example.com"]`
 		out, err, ri, _ := repoPlan(t, names(1), func(infra.RepoSpec) []planChange {
-			return []planChange{{"address": addr, "type": "google_service_account",
-				"change": map[string]any{"actions": []string{"delete"}, "before": map[string]any{}, "after": nil}}}
+			return []planChange{{"address": addr, "type": "google_service_account_iam_member",
+				"change": map[string]any{"actions": []string{"delete"}, "before": map[string]any{"member": "user:old@example.com"}, "after": nil}}}
 		})
 		managedRefusal(t, err, addr, true)
 		if len(ri.ran(t, "apply")) != 0 {

@@ -1111,7 +1111,9 @@ func TestInitKeepsBudgetBackend(t *testing.T) {
 }
 
 // A removed admin grant is listed first and refused, with the reason it may
-// have happened; --allow-delete names it when intended.
+// have happened — and refused again on the next run: a grant to somebody the
+// roster does not record is irreplaceable, so no argument admits it (D3430,
+// D3431).
 func TestGuardListsRemovedAdminGrant(t *testing.T) {
 	r := newFBRig(t)
 	fakeTerminal(t)
@@ -1128,13 +1130,13 @@ func TestGuardListsRemovedAdminGrant(t *testing.T) {
 		t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, out)
 	}
 	// The screen names the grant in Fugaro's words and never in Terraform's:
-	// the module address is what --allow-delete takes, and the log is where a
-	// person reads it (the owner's feedback of 2026-11-09).
+	// the module address is the log's, where a person reads it (the owner's
+	// feedback of 2026-11-09).
 	if !strings.Contains(out, "Plan: 1 to delete.\n\n⚠ Review these first:\n  ⚠ the admin grant to user:old@example.com is removed\n") {
 		t.Errorf("the removed grant is not listed under Review, in Fugaro's words:\n%s", out)
 	}
 	if _, log := onlyLog(t, "setup"); !strings.Contains(log, addr) {
-		t.Errorf("the log does not carry the address --allow-delete takes:\n%s", log)
+		t.Errorf("the log does not carry the refused address:\n%s", log)
 	}
 	// The rig's installation is a managed project's (newInitRig's marks), and
 	// a managed refusal is the owner's own sentence: the hints that explain
@@ -1146,14 +1148,13 @@ func TestGuardListsRemovedAdminGrant(t *testing.T) {
 		t.Errorf("applied: %v", r.applies(t))
 	}
 
-	// Naming the address lets it through, on the same rig: --allow-delete is
-	// the answer to the refusal above, and this rig is the one whose plan it
-	// names.
-	if _, _, err := executeStdin(t, "us-east5\n", "setup", "--firebase-project", fpID); err != nil {
-		t.Fatal(err)
+	// And there is no second answer to it: the same rig, the same plan, refused
+	// again with nothing applied — the class is the whole of the rule.
+	if _, _, err := executeStdin(t, "us-east5\n", "setup", "--firebase-project", fpID); ExitCode(err) != ExitUserError {
+		t.Fatalf("the same plan was not refused again: exit %d, err %v", ExitCode(err), err)
 	}
-	if got := r.applies(t); !slices.Equal(got, []string{"firebase"}) {
-		t.Errorf("applies = %v", got)
+	if got := r.applies(t); len(got) != 0 {
+		t.Errorf("applies = %v, want none: no argument admits an irreplaceable removal", got)
 	}
 
 	// The hints on why a grant is removed, in the words a project nothing

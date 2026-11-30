@@ -38,11 +38,15 @@ func ActionsText(s string) bool {
 	return true
 }
 
-// irreplaceableAdvice is Guard's second sentence when its refusal carries an
+// IrreplaceableAdvice is Guard's second sentence when its refusal carries an
 // irreplaceable removal (D3431): which of the plan's removals `update` never
 // makes. It names no flag, because no flag admits one — the class is the whole
 // of the rule (D3430), and the removal exists only in its own command.
-const irreplaceableAdvice = "update never deletes an irreplaceable resource"
+//
+// It is exported for the caller that prints its own refusal rather than
+// Guard's — the door's short block (internal/cli's init_refusal.go) — so the
+// two sentences are one spelling.
+const IrreplaceableAdvice = "update never deletes an irreplaceable resource"
 
 // Refused is the addresses Guard refuses for this plan and these facts, in the
 // plan's order and one per refused change: the same walk Guard's own text is
@@ -87,14 +91,52 @@ func Guard(p *Plan, facts RemovalFacts) error {
 	if len(refused) == 0 {
 		return nil
 	}
-	advice := ""
-	if slices.ContainsFunc(refused, func(item string) bool { return strings.HasSuffix(item, irreplaceableRemovalReason) }) {
-		advice = irreplaceableAdvice
-	}
+	advice := GuardRefusalAdvice(p, facts)
 	if advice == "" {
 		return fmt.Errorf("%s:\n  %s", guardHead(len(refused)), strings.Join(refused, "\n  "))
 	}
 	return fmt.Errorf("%s. %s:\n  %s", guardHead(len(refused)), advice, strings.Join(refused, "\n  "))
+}
+
+// GuardRefusalAdvice is the sentence a refusal of this plan ends with — "" for
+// a plan whose refusal carries none. It is the one spelling of the sentence:
+// Guard writes it into its own text, and a caller that prints a refusal of its
+// own shape (internal/cli's door block) asks for it here.
+func GuardRefusalAdvice(p *Plan, facts RemovalFacts) string {
+	if RefusesAnIrreplaceableRemoval(p, facts) {
+		return IrreplaceableAdvice
+	}
+	return ""
+}
+
+// RefusesAnIrreplaceableRemoval is whether Guard refuses p for at least one
+// removal of D3430's irreplaceable class: the removals its refusal is ABOUT,
+// and the only case its second sentence is written for.
+//
+// The plan's SHAPE is refused without that sentence. A change with no actions,
+// an action this package does not know and an object moved here from another
+// address are removals nobody decides about — the first two are a plan this
+// version cannot read, and a moved object is one the change does not take away
+// at this address — so a reader told `update` never deletes an irreplaceable
+// resource would be reading a sentence about a removal the plan does not make
+// (internal/cli's managed refusal draws the same line for its own advice).
+func RefusesAnIrreplaceableRemoval(p *Plan, facts RemovalFacts) bool {
+	if p == nil {
+		return false
+	}
+	for _, rc := range p.ResourceChanges {
+		acts := rc.Change.Actions
+		if slices.ContainsFunc(acts, func(a string) bool { return !knownActions[a] }) {
+			continue
+		}
+		if !slices.Contains(acts, "delete") || removesUnderAnotherAddress(rc) {
+			continue
+		}
+		if RemovalClass(rc, facts.People) == ClassIrreplaceable {
+			return true
+		}
+	}
+	return false
 }
 
 // Deferred is the removals Guard leaves for a later update (D3450): one line

@@ -6036,7 +6036,7 @@ func TestVoiceProviderKeyOptOutIsTwoSteps(t *testing.T) {
 	// reader who skipped it meets a refusal rather than a silent loss of the
 	// binding.
 	one := &tf.Plan{ResourceChanges: []tf.ResourceChange{{Address: publicBinding, Mode: "managed",
-		Type: "google_cloud_run_v2_service_iam_member",
+		Type:   "google_cloud_run_v2_service_iam_member",
 		Change: tf.Change{Actions: []string{"delete"}, Before: map[string]any{"member": "allUsers"}}}}}
 	if err := tf.Guard(one, tf.RemovalFacts{}); err == nil {
 		t.Errorf("the guard admits the delete of %s, an invoker grant to allUsers: a grant to a public principal is membership (D3430), so the first step is what keeps it out of the plan", publicBinding)

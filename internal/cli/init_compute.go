@@ -45,7 +45,7 @@ import (
 // What it does NOT do: touch the installation's own root (a workdir and a
 // state of its own, see infra.ComputeWorkdir), handle a secret, or delete
 // anything it did not create — the plan passes tf.Guard like every other
-// apply, and --allow-delete names any address on purpose.
+// apply, where what the change deletes is what decides (D3430).
 //
 // Its plan is never covered by the run's one confirmation, but its GRANTS are
 // held to the compute module's rules all the same: Plan and Apply run

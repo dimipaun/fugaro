@@ -2349,7 +2349,7 @@ func TestInitRefusesAProjectJobDeleteWhateverAllowDeleteNames(t *testing.T) {
 	job := mod + ".google_cloud_run_v2_job.this"
 	grant := mod + `.google_cloud_run_v2_job_iam_member.launcher["user:launcher@example.com"]`
 	r.setPlan(t, change(grant, "delete"), change(job, "delete", "create"))
-	_, _, err := executeStdin(t, "", "setup",  )
+	_, _, err := executeStdin(t, "", "setup")
 	if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "this run did not retire") {
 		t.Fatalf("exit %d, err %v; want the project-job refusal", ExitCode(err), err)
 	}

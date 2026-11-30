@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/lift"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -1723,4 +1724,52 @@ func TestUpdateNamesTheStepsThatReachAPersonalRun(t *testing.T) {
 			t.Errorf("the note names a person the roster holds because the intake's class leaves their address out:\n%s", got)
 		}
 	})
+}
+
+// TestGuardSkipsRootWithJobInFlight: D3450 on the guard's own path, which is
+// the one the class rule and the plan share. A plan that removes a job an
+// execution is still running on is neither admitted nor refused (deleting the
+// job kills that run, and a run is a person's work): the root's apply is
+// skipped with one line naming the job, the removal is left for a later update,
+// and a root the plan does not hold applies as it always did.
+//
+// The fixture is the standalone --repo door at a terminal, a root of its own
+// beside the repository's: the installation's plan changes something, so "the
+// other roots apply" is read off the applies rather than assumed.
+func TestGuardSkipsRootWithJobInFlight(t *testing.T) {
+	const job = "fugaro-acme-sandbox-app"
+	r := repoOutputRig(t)
+	// The installation root has a change of its own, so the run has something
+	// to apply beside the root it leaves alone.
+	r.setPlanAt(t, "installation", change("module.installation.google_storage_bucket.runs", "create"))
+	// The repository root's plan removes the job a run is executing on: a
+	// delete of a google_cloud_run_v2_job whose own view names it, which is
+	// what planJobRemovals reads the fact from (the account the job runs as
+	// goes with it and is not this test's subject).
+	r.setPlanAt(t, "repo", planChange{"address": `module.repo.google_cloud_run_v2_job.check[0]`,
+		"type": "google_cloud_run_v2_job",
+		"change": map[string]any{"actions": []string{"delete"},
+			"before": map[string]any{"name": job}, "after": map[string]any{}}})
+	r.script["plan"] = map[string]any{"exit": 2}
+	r.save(t)
+	// The execution: created and never finished, which is what a run in flight
+	// looks like to infra.JobInFlight's read.
+	r.run.SetJob(job, nil, "")
+	r.run.Start(job)
+
+	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	if err != nil {
+		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
+	}
+	text := readOut(out, errOut, err)
+	if applies := r.applies(t); !slices.Contains(applies, "installation") || slices.Contains(applies, "repo") {
+		t.Errorf("applies = %v, want the installation root's alone: a plan that removes a job with a run on it is left for a later update", applies)
+	}
+	if !r.run.HasJob(job) || len(r.run.JobDeletes()) != 0 {
+		t.Errorf("the job with the run on it is gone: has %v, deleted %v", r.run.HasJob(job), r.run.JobDeletes())
+	}
+	want := "nothing was applied: " + tf.InFlightReason(tf.InFlightJob{Name: job})
+	if !strings.Contains(text, want) {
+		t.Errorf("the root's one line does not say %q:\n%s", want, text)
+	}
 }

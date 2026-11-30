@@ -126,7 +126,7 @@ func TestGuardRefusesIrreplaceable(t *testing.T) {
 		if !strings.Contains(err.Error(), irreplaceableRemovalReason) {
 			t.Errorf("%s: the refusal doesn't say why:\n%v", tc.Type, err)
 		}
-		if !strings.Contains(err.Error(), irreplaceableAdvice) {
+		if !strings.Contains(err.Error(), IrreplaceableAdvice) {
 			t.Errorf("%s: the refusal doesn't say `update` never deletes one:\n%v", tc.Type, err)
 		}
 		if strings.Contains(err.Error(), "--") {

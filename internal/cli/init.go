@@ -2075,8 +2075,8 @@ func (r *initRun) accountWriter() io.Writer {
 // So no `module.` address, no attribute path and no resource type reaches the
 // terminal from a plan, in any state and refused or not: what a person reads
 // there names the thing ("the catalog check job's configuration changes"), and
-// the address they may need — --allow-delete takes one — is in the log beside
-// what refused it (the owner's feedback of 2026-11-09).
+// the address they may need is in the log beside what refused it (the owner's
+// feedback of 2026-11-09).
 //
 // A run with no log has nowhere to keep Terraform's own account: it could not
 // open one (CL3's OpenLog: a state directory that is a link, foreign-owned or
@@ -2127,7 +2127,7 @@ func (r *initRun) planBlock(plan *tf.Plan) {
 // the path of its log. The log is named because the plan's own account, every
 // `module.` address and attribute path, is in it and on no screen any more
 // (D3438): the person who wants to read the plan whole is sent to the file
-// that holds it, and --allow-delete takes the address it names from there.
+// that holds it.
 func (r *initRun) planOnlyLine(plan string) string {
 	line := "--plan-only: nothing applied; the plan is " + plan
 	if r.repLog != nil {
@@ -3528,10 +3528,17 @@ func (r *initRun) guardRefusal(ctx context.Context, c *infra.Clients, plan *tf.P
 		if r.refusalIsShort() {
 			return userErr("%s", r.guardRefusalBlock(plan, facts, managedDeleteAdviceTerminal, false))
 		}
-		return userErr("%s. %s", tf.Guard(plan, facts), initManagedDeleteAdvice)
+		// The managed sentence is written for a refusal about a removal — the
+		// one a decision of the owner's is about. A plan this version cannot
+		// read or an object moved here from another address is refused without
+		// it (Task 3.2's fifth finding): no decision reaches those changes.
+		if tf.RefusesAnIrreplaceableRemoval(plan, facts) {
+			return userErr("%s. %s", tf.Guard(plan, facts), initManagedDeleteAdvice)
+		}
+		return userErr("%s", tf.Guard(plan, facts))
 	}
 	if r.refusalIsShort() {
-		return userErr("%s", r.guardRefusalBlock(plan, facts, "", true))
+		return userErr("%s", r.guardRefusalBlock(plan, facts, tf.GuardRefusalAdvice(plan, facts), true))
 	}
 	// Outside a managed project the refusal keeps the hints that name the flags
 	// a run left out of the plan and would keep the resources with (an operator
@@ -4423,9 +4430,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// The launcher-does-not-mint switch turns off the minter rows this
 		// binary's own update removes once the credentials service signs as the
 		// runs' signer (LM14, R8); exactly those deletes are allowed, and named
-		// (LM20). Without the list the guard would refuse the update's own plan
-		// and point at --allow-delete, the step the hard rule about `fugaro
-		// update` forbids. It is the switch-off plan's own list and no other's:
+		// (LM20), so the plan the update runs is the one it meant and no more:
+		// it is the switch-off plan's own list and no other's:
 		// with the switch on, the same delete at the same address is a member
 		// dropped from the roster or an orchestrator turned off, and the guard
 		// keeps judging it as it always did. The Firebase root is not given this
@@ -4593,8 +4599,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 // says it has a hop at all, and not the constant: the module's variable takes
 // any Cloud Run name, and the name is a force-new attribute of
 // google_cloud_run_v2_service, so composing the default would plan a replace of
-// a service that is named something else — a delete the guard refuses (tf.Guard
-// refuses every replace unless its address is named on --allow-delete), which
+// a service that is named something else — a replace of an irreplaceable
+// resource, which tf.Guard refuses and no flag admits (D3431), which
 // is the one documented command failing to converge on an installation nobody
 // asked it to change, this time on a machine that named its hop service. The
 // account's ID is the constant, and it can be: it is not a choice the module's

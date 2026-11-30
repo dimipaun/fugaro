@@ -276,7 +276,7 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 	}
 	// The addresses the owner approved, read fail-closed from the owner's own
 	// object. The applying command names none — this command registers no
-	// --allow-delete and no address argument — so the guard's first half (an
+	// address argument — so the guard's first half (an
 	// address from the command line is refused rather than honoured) cannot
 	// fire here, and it is passed nil rather than left out so that the one
 	// function that enforces the rule is still the one that runs it.
