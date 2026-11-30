@@ -61,6 +61,49 @@ func TestRecreatedRegistryRebuiltEagerly(t *testing.T) {
 	}
 }
 
+// TestPreviousReleaseConvergesOnARecreatedRegistry: DG6's acceptance says an
+// installation from the release before converges, and this is that line — the
+// HARD RULE's own claim reached where a registry recreation meets the rest of
+// a previous release. (DG6's plan names this test TestPreviousReleaseConverges,
+// which VS3b's already is, in update_catalog_background_test.go; the plan's own
+// -run pattern is unanchored and matches this name too.)
+//
+// The installation is the converge rig's: its published policy node, its
+// deployed rules generation, the base image its local config records and the
+// plugin pin in its checkout are all the release before's, and its shared
+// registry was recreated. ONE `fugaro update` converges it: convergeOn asserts
+// the fixture is stale before the run, that the run ends exit 0 and that doctor
+// is clean after it — a run that left the rebuild as a step ends exit 1, so
+// that assertion is the "one command" half — and the assertions below are the
+// registry's own: the rebuild of the entry the registry lost is submitted in
+// the same run that re-pins the base, the run says so, and it neither left the
+// entry (not covered) nor deferred the registry to a later update.
+//
+// A run that converged the installation but left the rebuild to a second
+// command fails here with the entry still missing from the registry: the
+// person runs `fugaro update`, is told the installation is done, and every
+// launch onto that entry is refused.
+func TestPreviousReleaseConvergesOnARecreatedRegistry(t *testing.T) {
+	r, built, reg := recreatedRegistryRig(t)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", repoPluginPinCheckID})
+
+	if got := strings.Join(*built, ","); got != "server" {
+		t.Fatalf("one fugaro update rebuilt %q, want the entry whose image the recreated registry lost: a previous-release installation reaches this release with the one command alone, and the rebuild belongs to the same run that re-pins the base (D3456, the HARD RULE)", got)
+	}
+	if reg.lost("server") {
+		t.Errorf("the update ended with an empty registry: `server`'s image is still not in it:\n%s", out)
+	}
+	if want := "rebuilt 1 catalog image(s) FROM this release's base image: server"; !strings.Contains(out, want) {
+		t.Errorf("the run does not say it rebuilt the entry:\n%s\nwant %q in it", out, want)
+	}
+	for _, unwanted := range []string{"not covered", "left for you", "a later update rebuilds it"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("the run says %q, so the rebuild is a step a second `fugaro update` would have to take:\n%s", unwanted, out)
+		}
+	}
+}
+
 // TestRegistryRecreationDeferredInFlight: the same installation, with a run of
 // the entry's own repository in flight across the update. The registry is not
 // rebuilt while that run runs — it is deferred with one line, like D3450 — the
