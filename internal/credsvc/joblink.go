@@ -178,9 +178,11 @@ func (l *VMJobLink) VMsJob(ctx context.Context, attestation identitywire.Attesta
 		// may decide from another job's facts.
 		return false, nil
 	case batchJob.UID == "" || batchJob.UID != jobID:
-		// The job's own id is what a re-created job cannot reproduce (D3108),
-		// and a job the platform answers no id for is no job this record's
-		// ticket was for: an empty uid would match an instance carrying no mark
+		// The job's own id is what a re-created job cannot reproduce (D3108).
+		// The record's own id is never empty — the claim route refuses a record
+		// that names a job and carries none (BR2) — so the empty check is
+		// defence for a caller this route does not have: without it a job the
+		// platform answers no uid for would match an instance carrying no mark
 		// at all.
 		return false, nil
 	case finished(batchJob.State):

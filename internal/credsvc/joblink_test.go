@@ -325,19 +325,25 @@ func TestAFinishedJobIsRefused(t *testing.T) {
 // TestARecreatedJobIsNotTheRecordedOne is D3108: a job created again under the
 // same name is another job with another id, and the id the launcher registered
 // is what the claim is held to. A job the platform answers no id for is refused
-// for the same reason — an empty uid would match an instance carrying no mark of
-// any job.
+// too, and its case carries no label at all so the tie agrees — what refuses it
+// is that the record's own id is never empty.
+//
+// Each case carries the labels the job's own uid would put on its VM, so the tie
+// between the instance and the job AGREES and the registered id is the only
+// thing left to refuse it: a case whose labels named the recorded id would be
+// refused by the tie instead, and would pass whether or not the id was checked.
 func TestARecreatedJobIsNotTheRecordedOne(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		uid  string
+		name   string
+		uid    string
+		labels map[string]string
 	}{
-		{"a job carrying another id", linkOtherJobUID},
-		{"a job the platform answers no id for", ""},
+		{"a job carrying another id", linkOtherJobUID, map[string]string{batchJobUIDLabel: linkOtherJobUID}},
+		{"a job the platform answers no id for", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLinkFixture(t)
-			f.addVM(linkVMZone, linkVMName, linkVMID, jobVMLabels())
+			f.addVM(linkVMZone, linkVMName, linkVMID, tc.labels)
 			f.bf.SetUID(linkJobID, tc.uid)
 
 			ok, err := f.ask(f.token())
