@@ -40,6 +40,8 @@ variable "names" {
     preload_role_id       = string
     preload_image         = string
     preload_scheduler_job = string
+    link_job_role_id      = string
+    link_instance_role_id = string
   })
 }
 
@@ -104,4 +106,14 @@ variable "build_submitter_role" {
 variable "reaper_refuse_projects" {
   type    = list(string)
   default = []
+}
+
+variable "project_job_accounts" {
+  type    = set(string)
+  default = []
+}
+
+variable "skip_batch_grants" {
+  type    = bool
+  default = false
 }

@@ -97,6 +97,10 @@ variable "names" {
     preload_role_id       = string
     preload_image         = string
     preload_scheduler_job = string
+    # The link's two reads (D3102 as amended): the credentials service's
+    # custom roles holding batch.jobs.get and compute.instances.get.
+    link_job_role_id      = string
+    link_instance_role_id = string
   })
 
   validation {
@@ -105,7 +109,10 @@ variable "names" {
   }
 
   validation {
-    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9_]{2,63}$", var.names.reaper_role_id)) && can(regex("^[a-zA-Z][a-zA-Z0-9_]{2,63}$", var.names.preload_role_id))
+    condition = alltrue([
+      for id in [var.names.reaper_role_id, var.names.preload_role_id, var.names.link_job_role_id, var.names.link_instance_role_id] :
+      can(regex("^[a-zA-Z][a-zA-Z0-9_]{2,63}$", id))
+    ])
     error_message = "the role ids must be custom role ids: 3-64 characters of letters, digits and _, starting with a letter."
   }
 
@@ -299,4 +306,31 @@ variable "reaper_refuse_projects" {
     condition     = alltrue([for p in var.reaper_refuse_projects : can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", p))])
     error_message = "reaper_refuse_projects must be GCP project ids: 6-30 characters of a-z, 0-9 and -, starting with a letter and ending with a letter or a digit."
   }
+}
+
+variable "project_job_accounts" {
+  description = "The SHARED project job accounts among run_accounts (D3105), as IAM members: the accounts a project job's workflow runs as, beside the per-repository ones. They are the accounts the withdrawal of the Batch grants takes back (R16): with the grants off, these lose their Batch role and the launchers' actAs on them, while every per-repository account keeps its own. Empty is the ordinary state for an installation that deploys no project job, and then the switch takes back nothing but the link's bindings."
+  type        = set(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for a in var.project_job_accounts : can(regex("^serviceAccount:[^@[:space:]]+@[^@[:space:]]+$", a))])
+    error_message = "project_job_accounts must be IAM members: serviceAccount:<email>, the same shape run_accounts takes."
+  }
+
+  # A subset of run_accounts and never a set of its own: the accounts below
+  # are a MARK on accounts the root is fed, and the grants they take back are
+  # only ever granted through run_accounts. An entry run_accounts does not
+  # carry would subtract nothing from the grants and read as a list of
+  # accounts a reader would expect to be marked.
+  validation {
+    condition     = length(setsubtract(var.project_job_accounts, var.run_accounts)) == 0
+    error_message = "project_job_accounts must be a subset of run_accounts: the shared project job accounts are run-class accounts the root is fed, and marking one it was not fed would take back nothing."
+  }
+}
+
+variable "skip_batch_grants" {
+  description = "Whether the Batch grants are left out of this plan. On, the root plans no binding of the link's two reads (the credentials service's account bound to the batch.jobs.get and compute.instances.get roles) and no Batch role or launcher actAs on the shared project job accounts (R16) -- the state `fugaro update` applies once Batch is withdrawn from an installation. The custom roles stay planned as they are, because a deleted role keeps its id for seven days, and a role bound to nobody grants nothing. Off by default: an input nobody set plans every grant the backend needs."
+  type        = bool
+  default     = false
 }
