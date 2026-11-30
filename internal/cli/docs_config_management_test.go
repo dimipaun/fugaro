@@ -393,8 +393,13 @@ const (
 // the project layer's `images.retention_days` (shared-images.md §9) is a row the
 // local config states and no command writes -- `fugaro image prune` reads it --
 // so no name in the allowlist and no prefix of it reaches it.
+//
+// IM7 of docs/job-model/ is the last mover, by one row and by none: the local
+// config's `workflow_images` is the workflow-to-entry map `fugaro update`'s
+// migration writes, and no name in the allowlist and no prefix of it reaches
+// it.
 const (
-	cfmRegistryRows   = 547
+	cfmRegistryRows   = 548
 	cfmAllowlistNamed = 125
 )
 

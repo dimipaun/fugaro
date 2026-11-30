@@ -981,7 +981,11 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 		// installation's other repository: the account proves the class and not
 		// the repository, so it is the policy's own answer about the repository
 		// one level down that has to refuse it.
-		f := newTickets(t, rs1Policy(t))
+		// The default profile reads the project's enrolment, not its own list
+		// (D3421), so the other repository is left out of the enrolment.
+		doc := strings.ReplaceAll(rs1PolicyNode(rs1Mapping, true),
+			`["`+testRepo+`", "`+testOtherRepo+`"]`, `["`+testRepo+`"]`)
+		f := newTickets(t, func(s *svc, _ *Config) { s.policy.shared = decodeTestPolicy(t, doc) })
 		ask := f.goodAsk()
 		ask.Slug = testSlug(t, testOtherRepoPath)
 		ask.Account = profileAccount()

@@ -588,6 +588,26 @@ type Policy struct {
 	// existed.
 	RepoImages RepoImages `json:"repo_images,omitempty"`
 
+	// WorkflowImages is the project's workflow-to-image map (IM7, F29): the
+	// catalog entry each of a repository's workflows runs, keyed by
+	// "<provider>/<owner>/<name>/<workflow>". `fugaro update` records a
+	// workflow's entry here when it migrates the workflow's image definition
+	// into the catalog, and the profile-job launcher is the only reader: a
+	// launch of release N resolves its image from repo_images as it does
+	// today, so recording a mapping here changes no run of a release that
+	// still launches per-repository jobs.
+	//
+	// It is a member of its own rather than new keys under repo_images
+	// (D3371's reason): repo_images answers with one entry for a whole
+	// repository, and a key that meant a repository must not start meaning a
+	// workflow under the same name (D3606 amended, F29). A reader of the
+	// release behind lists it in UnknownKeys and reads the rest of the node.
+	//
+	// A map with an entry is written as it stands and a map with none is nil,
+	// so a project that maps no workflow writes no member and its node is byte
+	// for byte what it was before this member existed.
+	WorkflowImages WorkflowImages `json:"workflow_images,omitempty"`
+
 	// ImageMap is the project's repo-to-image map in its old form (D1906): the
 	// catalog entry each repository's jobs run, keyed by the repository's
 	// canonical name ("acme/app" — the spelling a --repo reads as and
@@ -904,6 +924,10 @@ var knownTopLevelKeys = map[string]bool{
 	// the release behind lists the new one in UnknownKeys and reads the rest
 	// of the policy (R4).
 	"repo_images": true, "image_map": true, "bake_repos": true, "image_services": true,
+	// The workflow-to-image map (IM7, F29): a key of its own, so a reader of
+	// the release behind lists it in UnknownKeys and reads every other member
+	// of the node.
+	"workflow_images":        true,
 	"default_claude_account": true, "claude_account_stages": true,
 	"crafts": true, "craft_credentials": true, "craft_pools": true,
 	"model_grades":        true,
@@ -2401,6 +2425,20 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		}
 		if len(p.RepoImages) == 0 {
 			p.RepoImages = nil
+		}
+	}
+	if wraw, ok := doc["workflow_images"]; ok && !IsNull(wraw) {
+		// The block's own rules — the escaped keys, no workflow twice — are
+		// WorkflowImages' decode, which this call is, and the keys and values
+		// are held to ValidWorkflowImages.
+		if err := json.Unmarshal(wraw, &p.WorkflowImages); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: workflow_images: %w", err)
+		}
+		if err := ValidWorkflowImages(p.WorkflowImages); err != nil {
+			return nil, true, err
+		}
+		if len(p.WorkflowImages) == 0 {
+			p.WorkflowImages = nil
 		}
 	}
 	if mraw, ok := doc["image_map"]; ok && !IsNull(mraw) {

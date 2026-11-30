@@ -328,6 +328,7 @@ terraform.registry_cleanup	label:plumbing
 terraform.state_bucket	label:plumbing
 user	label:file
 version	label:file
+workflow_images	label:plumbing
 workflow_secrets.CONFORMANCE.allow_data_to	open:no-writer
 workflow_secrets.CONFORMANCE.proxy	open:no-writer
 workflows.web.ab.reviewer_arm	open:writer-unproven
