@@ -105,6 +105,24 @@ func TestRegistryRecreationDeferredInFlight(t *testing.T) {
 	}
 }
 
+// TestRecreatedRegistryIsNamedInThePlan: a plan-only run says why the entry is
+// in it — the registry, and not a base that moved — so a person reading the
+// plan before it applies knows what the rebuild is for.
+func TestRecreatedRegistryIsNamedInThePlan(t *testing.T) {
+	recreatedRegistryRig(t)
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update", "--plan-only")
+	if err != nil {
+		t.Fatalf("--plan-only failed over a registry recreation (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+	}
+	all := out + errOut + newestLog(t, "update")
+	want := "the shared image registry no longer holds server, so this run rebuilds them whatever their base"
+	if !strings.Contains(all, want) {
+		t.Errorf("the plan does not say the registry no longer holds the entry:\n%s\nwant %q in it", all, want)
+	}
+}
+
 // recreatedRegistryRig is recreatedRegistryRig's fixture: the catalog rig with
 // the entries current by epoch, `server`'s image missing from the fake
 // registry, and `worker`'s record silent about an image — an entry of another

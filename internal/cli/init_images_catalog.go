@@ -319,12 +319,32 @@ func (s *imagesStage) catalogPlanDetail(ctx context.Context, set catalogStaleSet
 		parts = append(parts, fmt.Sprintf("rebuilds %d catalog image(s) FROM this release's base image with Cloud Build and waits for it (%s)", len(mine), strings.Join(catalogEntryNames(mine), ", ")))
 	}
 	if len(others) > 0 {
-		parts = append(parts, fmt.Sprintf("%d catalog image(s) are behind this release's base image and are built from another checkout: this run names each one and the command that rebuilds it", len(others)))
+		// "stale" and not "behind this release's base image": an entry whose
+		// registry no longer holds its image is stale with its base where it
+		// was (D3456), and this line is about what this run will do with the
+		// entries it cannot build.
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) are stale and are built from another checkout: this run names each one and the command that rebuilds it", len(others)))
+	}
+	if names := catalogRecreatedNames(mine); len(names) > 0 {
+		parts = append(parts, fmt.Sprintf("the shared image registry no longer holds %s, so this run rebuilds them whatever their base", strings.Join(names, ", ")))
 	}
 	if set.unread != "" {
 		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
 	}
 	return strings.Join(parts, "; ")
+}
+
+// catalogRecreatedNames is the entries of the set whose image the shared
+// registry no longer holds (D3456), as a plan line names them: the ones a plan
+// has to say the base has nothing to do with.
+func catalogRecreatedNames(entries []catalogStaleEntry) []string {
+	var out []string
+	for _, se := range entries {
+		if se.recreated {
+			out = append(out, pluginwire.Printable(se.entry.Name))
+		}
+	}
+	return out
 }
 
 // catalogEntryNames is entries' names as a plan or a line names them.
