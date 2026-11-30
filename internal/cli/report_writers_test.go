@@ -26,10 +26,6 @@ import (
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
 )
 
-// closing is the reporter's last line: the three outcomes of G3, with the
-// run's own elapsed time.
-var closing = regexp.MustCompile(`^(Done|Failed|Left for you) in [0-9.]+s, [0-9]+ steps?$`)
-
 // reported is the account one migrated command owes: the run ends with the
 // reporter's closing line, and every unit of work it named has a step line of
 // its own. The step names are single tokens, which is what the reporter's own
@@ -40,7 +36,7 @@ func reported(t *testing.T, out string, steps ...string) {
 	if len(lines) == 0 {
 		t.Fatal("the command printed nothing at all")
 	}
-	if last := lines[len(lines)-1]; !closing.MatchString(last) {
+	if last := lines[len(lines)-1]; !isClosingLine(last) {
 		t.Errorf("the run does not end with the reporter's closing line, it ends with %q:\n%s", last, out)
 	}
 	for _, name := range steps {
@@ -96,7 +92,7 @@ func writesALog(t *testing.T, cmdName string) string {
 // one.
 func hasAClosingLine(lines []string) bool {
 	for _, l := range lines {
-		if closing.MatchString(l) {
+		if isClosingLine(l) {
 			return true
 		}
 	}

@@ -18,6 +18,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/runindex"
 )
 
+// tailStepSummary is the backfill step under its own name, for the tests that
+// read that one step's line without the rest of the list.
+const tailStepSummary = "Backfilling run summaries"
+
 // tailStepNames are the tail steps of initEngine.outcome, in the order it runs
 // them: the names the door gives them, and what a person reads on the screen.
 var tailStepNames = []string{
@@ -27,17 +31,17 @@ var tailStepNames = []string{
 	"Publishing the project's admins",
 	"Copying workflow secrets",
 	"Writing the installation's locations",
-	"Backfilling run summaries",
+	tailStepSummary,
 	"Folding the checkout's backlog",
 	"Rebuilding the run index",
 	"Moving repository jobs",
 	"Filing resolved issues",
 }
 
-// tailStepLineOf is the line the run drew for the named tail step, or -1 for a
-// step it did not draw: a tail step is not a stage, so its line is the whole
-// name it was given and then a detail, a colon or nothing.
-func tailStepLineOf(lines []string, name string) int {
+// tailStepLineIndex is where in the account the run drew the named tail step,
+// or -1 for a step it did not draw: a tail step is not a stage, so its line is
+// the whole name it was given and then a detail, a colon or nothing.
+func tailStepLineIndex(lines []string, name string) int {
 	for i, l := range lines {
 		for _, m := range stepMarks {
 			if rest, ok := strings.CutPrefix(l, m+" "); ok && namesStage(rest, name) {
@@ -46,6 +50,14 @@ func tailStepLineOf(lines []string, name string) int {
 		}
 	}
 	return -1
+}
+
+// tailStepLineOf is that line, or "" for a step the run did not draw.
+func tailStepLineOf(lines []string, name string) string {
+	if i := tailStepLineIndex(lines, name); i >= 0 {
+		return lines[i]
+	}
+	return ""
 }
 
 // TestTailStepsPrintLines: an update draws every tail step of the converge as a
@@ -70,7 +82,7 @@ func TestTailStepsPrintLines(t *testing.T) {
 	}
 	last := -1
 	for _, name := range tailStepNames {
-		i := tailStepLineOf(lines, name)
+		i := tailStepLineIndex(lines, name)
 		if i < 0 {
 			t.Errorf("the run does not draw the tail step %q as a step line:\n%s", name, out)
 			continue

@@ -282,7 +282,7 @@ func TestUpdateDefaultOutputIsShort(t *testing.T) {
 	if n := len(stepNames(out)); n < 6 {
 		t.Fatalf("the run printed %d steps, want update's own list:\n%s", n, out)
 	}
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Done in ") || !strings.HasSuffix(last, " steps") {
+	if last := lines[len(lines)-1]; !isClosingLine(last) {
 		t.Errorf("the closing line is %q, want the reporter's summary", last)
 	}
 	seen := map[string]bool{}
@@ -701,7 +701,10 @@ func TestUpdateJSONUnchanged(t *testing.T) {
 	if len(res.Stages) == 0 || res.state("installation") == "" {
 		t.Errorf("the document does not carry the run's stages: %+v", res.Stages)
 	}
-	if !strings.Contains(errOut, markDone+" "+initflow.DisplayName(initflow.Installation)) {
+	// The account is on stderr whatever the step's own end: this run is the
+	// second over the same installation, so the stage that wrote nothing the
+	// first time round is drawn unchanged (D3474).
+	if l := stepLineOf(reportLines(errOut), initflow.Installation); !strings.Contains(l, initflow.DisplayName(initflow.Installation)) {
 		t.Errorf("the account is not on stderr under --json:\n%s", errOut)
 	}
 	if log := newestLog(t, "update"); !strings.Contains(log, convergeNoise) {

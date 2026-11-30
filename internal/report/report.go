@@ -361,15 +361,15 @@ func (s *Step) Unchanged(reason string) {
 	s.end(glyphUnchanged, colourUnchanged, Done, " ", reason, nil, cutReason, false)
 }
 
-// Changed ends the step with a tick and says what it did: detail is the one
-// line its reader scans, and under is the rest of what the step wrote, printed
-// two spaces in beneath it as a failure's context is. Done is what a stage
-// that applied something ends with; Changed is the tail steps' own end, whose
-// detail is the line the step itself printed — the edit it found, the objects
-// it wrote — and is a reading rather than a reason, so the screen keeps it
-// whole as DoneWhole's does (D3474).
-func (s *Step) Changed(detail string, under []string) {
-	s.end(glyphDone, colourDone, Done, " ", detail, under, keepWhole, true)
+// Wrote ends the step with a tick and the lines the step itself wrote beneath
+// it, two spaces in as a failure's context is. Done is what a stage that
+// applied something ends with; Wrote is a tail step's own end, because what
+// such a step prints is a sentence written to be read on its own — the edit a
+// release behind left, the objects the walk wrote — and it is not a reason to
+// be cut into one clause: the step's line names the work and the sentence
+// stands under it whole (D3474).
+func (s *Step) Wrote(lines []string) {
+	s.end(glyphDone, colourDone, Done, " ", "", lines, keepWhole, true)
 }
 
 // Skipped ends the step without a tick: the work was not needed, and reason

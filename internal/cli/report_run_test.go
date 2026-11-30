@@ -34,9 +34,10 @@ func isolateState(t *testing.T) {
 }
 
 // closingLineShape is the reporter's summary whatever the run's own count: the
-// steps it took and how many of them changed something (D3474). The elapsed
-// time is the run's own, so only the shape is pinned.
-var closingLineShape = regexp.MustCompile(`^Done in .+, \d+ steps? \(\d+ changed, \d+ unchanged\)$`)
+// steps it took and, for the two ends that have a count to give, how many of
+// them changed something (D3474). The elapsed time is the run's own, so only
+// the shape is pinned, and a failed run says where it stopped and no more.
+var closingLineShape = regexp.MustCompile(`^(Done|Failed|Left for you) in [0-9.]+s, [0-9]+ steps?( \([0-9]+ changed, [0-9]+ unchanged\))?$`)
 
 func isClosingLine(l string) bool { return closingLineShape.MatchString(l) }
 
@@ -45,11 +46,13 @@ func closingLine(t *testing.T, out string, n int) {
 	t.Helper()
 	last := reportLines(out)
 	line := last[len(last)-1]
-	want := fmt.Sprintf(", %d steps (", n)
-	if n == 1 {
-		want = ", 1 step ("
+	want := fmt.Sprintf(", %d step", n)
+	if n > 1 {
+		want += "s"
 	}
-	if !isClosingLine(line) || !strings.Contains(line, want) {
+	// The count is followed by the split a run that reached its end carries, or
+	// by nothing at all on the closing line of a failed one.
+	if !isClosingLine(line) || !strings.Contains(line, want+" ") && !strings.HasSuffix(line, want) {
 		t.Errorf("the closing line is %q, want the reporter's summary of %d step(s):\n%s", line, n, out)
 	}
 }

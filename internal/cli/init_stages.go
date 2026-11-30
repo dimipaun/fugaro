@@ -673,10 +673,10 @@ func convergeSection(o *initOptions) string {
 // with the world already what it derives, and it is drawn unchanged rather
 // than left silent.
 //
-// The step runs with the run's own writer diverted, so the line it prints is
-// its own detail — whole in the log, its first clause on the brief screen, as
-// every other step's reason is (report.Short) — and a step that printed none
-// ends unchanged. A warning is not a change: these steps warn when a write
+// The step runs with the run's own writer diverted, so the lines it printed
+// stand under its own line, whole as the step wrote them (report.Step.Wrote),
+// and a step that printed none ends unchanged. A warning is not a change: these
+// steps warn when a write
 // they meant to make did not land, and the object they could not write is
 // exactly what the run found, so a step that recorded one ends unchanged with
 // its warning printed where it always was.
@@ -707,12 +707,11 @@ func (e *initEngine) tailStep(name string, run func()) {
 		step.Unchanged("")
 		return
 	}
-	step.Changed(lines[0], lines[1:])
+	step.Wrote(lines)
 }
 
 // printedLines is what a tail step wrote on the run's writer, as the lines a
-// step line can carry: one per non-blank line, trimmed, so a step's detail is
-// its first sentence and the rest of it goes under as context.
+// step carries under it: one per non-blank line, trimmed.
 func printedLines(s string) []string {
 	var out []string
 	for _, l := range strings.Split(s, "\n") {

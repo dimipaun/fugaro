@@ -74,18 +74,21 @@ func TestConvergeFromNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	account := reportLines(out)
-	// Done and changed are the same tick to the reporter, so what says the
+	// The tick is the step that changed something (D3474): what says the
 	// installation changed is the tick over the one apply below.
 	if l := stepLineOf(account, initflow.Installation); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") {
 		t.Errorf("the installation is not a tick: %q\n%s", l, out)
 	}
-	if l := stepLineOf(account, initflow.Firebase); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Firebase)+" no budget database was created") {
-		t.Errorf("the Firebase stage is %q, want the one line of a no-flag run that may not create one\n%s", l, out)
+	// The two stages that reached their end without changing anything carry the
+	// unchanged mark and their own line all the same: the probe that found no
+	// budget database created none, and the preflight writes nothing.
+	if l := stepLineOf(account, initflow.Firebase); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Firebase)+" no budget database was created") {
+		t.Errorf("the Firebase stage is %q, want the unchanged line of a no-flag run that may not create one\n%s", l, out)
 	}
-	if l := stepLineOf(account, initflow.Preflight); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Preflight)) {
-		t.Errorf("the preflight is not a tick: %q\n%s", l, out)
+	if l := stepLineOf(account, initflow.Preflight); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Preflight)) {
+		t.Errorf("the preflight is not an unchanged step: %q\n%s", l, out)
 	}
-	if !slices.ContainsFunc(account, func(l string) bool { return strings.HasPrefix(l, "Done in ") }) {
+	if !slices.ContainsFunc(account, isClosingLine) {
 		t.Errorf("no Done closing line: nothing is left for the user\n%s", out)
 	}
 	if len(r.ran(t, "apply")) != 1 {

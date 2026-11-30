@@ -3022,8 +3022,10 @@ func TestUpdateTwiceLeavesTheRulesAndMarkerAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Rules)) {
-		t.Errorf("the rules stage is %q on the second update, want a tick:\n%s", l, out)
+	// The second run deploys nothing, so its rules stage ends unchanged rather
+	// than ticked (D3474) — and it still says so in a line of its own.
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Rules)) {
+		t.Errorf("the rules stage is %q on the second update, want the unchanged mark:\n%s", l, out)
 	}
 	if db.RulePuts() != puts {
 		t.Errorf("the second update deployed the rules again: %d deploy(s), was %d", db.RulePuts(), puts)
