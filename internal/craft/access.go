@@ -20,9 +20,11 @@ import (
 //
 // Every reader of the auth mode is moved to one question, and this is it: no
 // reader keeps a switch on four words. The types of the credential or of a
-// pool's members are config's own four (A2), so what a call is served by is
-// decided from the type and the serving path (config.CredentialServingPath) and
-// never from an auth word.
+// pool's members are config's own four (A2), so what a call goes out on is
+// decided from the type and from the half that walks the member
+// (config.PoolWalkPath — the serving path, config.CredentialServingPath, says
+// which half HOLDS it, which is a different question since KS11) and never from
+// an auth word.
 //
 // # The shape of the answer
 //
@@ -61,7 +63,7 @@ type Access struct {
 	// a credential's name, or a pool's.
 	Name string
 	// Members is the credential itself for a credential, and the pool's members
-	// for a pool, each with its type and the path that serves it. A member of a
+	// for a pool, each with its type and the path that walks it. A member of a
 	// type nothing serves carries an empty Path (config.PoolMembers) rather than
 	// being dropped: a caller that has to refuse it has the name to refuse it
 	// with.
