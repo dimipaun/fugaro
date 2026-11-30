@@ -93,6 +93,7 @@ import {
   HALT_BUSY_LINE,
   HALT_NOTHING_LINE,
   HALTED_LINE,
+  haltLineOf,
   MORE_BUTTON_CLASS,
   MORE_CLASS,
   MORE_ITEM_CLASS,
@@ -2283,6 +2284,37 @@ describe('the installation rail', () => {
     // The console cannot clear the switch it sets -- `budget resume` stays out
     // of reach (D3530) -- so the line is the whole of what an operator has.
     expect(HALTED_LINE).toContain('fugaro budget resume --all')
+  })
+
+  it('a halt this console did not read is never drawn as one', () => {
+    // The safety half of the line, and the reason the read is closed on the
+    // kind: `halted` is the one word that claims the kill switch is set, and
+    // every other answer -- Cancel, a second dialog, the CLI's refusal, a reply
+    // that is not C-HALT's outcome, a member the window does not carry -- has to
+    // answer something an operator can act on without being told the fleet
+    // stopped.
+    const answer = (data: unknown): unknown => ({ ok: true, data })
+    expect(haltLineOf(answer({ kind: 'cancelled', count: 3, error: null }))).toBe(HALT_NOTHING_LINE)
+    expect(haltLineOf(answer({ kind: 'busy', count: null, error: null }))).toBe(HALT_BUSY_LINE)
+    expect(haltLineOf(answer({ kind: 'refused', count: 3, error: 'the kill was refused' }))).toBe(
+      'the kill was refused',
+    )
+    // The console's refusal envelope is drawn as the CLI's own sentence.
+    expect(haltLineOf({ ok: false, reason: 'the CLI would not take this kill' })).toBe(
+      'the CLI would not take this kill',
+    )
+    for (const unknown of [
+      null,
+      {},
+      answer({ kind: 'killed', count: 1, error: null }),
+      answer({ kind: 'halted', count: 'three', error: null }),
+      answer({ kind: 'halted', count: 1 }),
+      answer('halted'),
+    ]) {
+      const line = haltLineOf(unknown)
+      expect(line, JSON.stringify(unknown)).not.toBe(HALTED_LINE)
+      expect(line.length).toBeGreaterThan(0)
+    }
   })
 
   it('fills the fleet gauge from the Live total, and from the budget read', async () => {

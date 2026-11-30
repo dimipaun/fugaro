@@ -2336,12 +2336,12 @@ export const HALTED_LINE = `Halted. Resume with ${HALT_RESUME_COMMAND}`
 export const HALT_NOTHING_LINE = 'Nothing was halted.'
 export const HALT_BUSY_LINE = 'A halt is already being asked about.'
 
-/** HALT_UNREADABLE is the console's sentence for a halt answer it will not read
- * as one, on `READ_UNREADABLE`'s terms: a member the bridge does not carry, a
- * reply that is not this console's envelope, or an outcome kind outside
- * `HALT_OUTCOME_KINDS`. A line is never drawn from a halt this console did not
- * read -- claiming one that did not happen is the one thing this control must
- * not do. */
+/** HALT_UNREADABLE is the console's sentence for an answer that is this
+ * console's envelope but not an outcome: an outcome kind outside
+ * `HALT_OUTCOME_KINDS`, a missing `kind`, or a `count`/`error` of the wrong
+ * shape. A reply that is no envelope at all is `READ_UNREADABLE`'s, one layer
+ * out. A line is never drawn from a halt this console did not read -- claiming
+ * one that did not happen is the one thing this control must not do. */
 export const HALT_UNREADABLE = 'the console could not read the answer to this halt'
 
 /** GAUGE_WIDTH and GAUGE_HEIGHT are the gauge's drawn size in CSS pixels, and
@@ -2647,7 +2647,7 @@ function stringOrNull(value: unknown): string | null | undefined {
  * know is ignored (CLAUDE.md), while the one field that decides whether a line
  * claims a halt is checked against the contract's own list.
  */
-export function haltOutcome(data: unknown): HaltOutcome | null {
+function haltOutcome(data: unknown): HaltOutcome | null {
   const value =
     typeof data === 'object' && data !== null && !Array.isArray(data)
       ? (data as Record<string, unknown>)
