@@ -268,7 +268,7 @@ func TestGrantRulesNameOnlyKnownTypesAndRoles(t *testing.T) {
 			// added the hop's account, P5 the public mobile service's; both of
 			// those accounts' allUsers bindings are deliberately not a kind —
 			// cover.go's toVoice and toMobile say why).
-			if w == 0 || w&^(toPeople|toAccounts|toDeployer|toCredentials|toCoordinator|toVerifier|toCatalogCheck|toMCP|toIntake|toReports|toLicence|toOrchestrator|toVoice|toBuildIdentity|toMobile) != 0 {
+			if w == 0 || w&^(toPeople|toAccounts|toDeployer|toCredentials|toCoordinator|toVerifier|toCatalogCheck|toMCP|toIntake|toReports|toLicence|toOrchestrator|toVoice|toBuildIdentity|toMobile|toProfileJob) != 0 {
 				t.Errorf("%s %s: bad principal kinds %d", typ, key, w)
 			}
 			if id, ok := strings.CutPrefix(key, customKey); ok {
