@@ -155,6 +155,26 @@ const (
 // this module's; these are the defaults a caller that names no policy gets.
 var FrontAgentDefaultCostlyModes = []string{"pro", "critical"}
 
+// FrontAgentSystemPrompt and FrontAgentReplySchema are the session's standing
+// instruction and the shape it answers in: the module's contract as words and as
+// JSON. They live here, beside the turn, and not with the host that passes them
+// (P5.4.5), because neither is a sentence a command says to a person — the
+// system prompt is what the model is told and the schema is the shape of the
+// reply record the turn above reads — and internal/cli's laconic census holds
+// every string bound in that package to the one-line bound a message gets.
+//
+// The prompt names the one thing a brief must carry, the `# Task:` first line a
+// run is titled by, and the schema is the two fields a turn's answer has: what
+// the agent says to the person, and the brief it has shaped or null while it has
+// none.
+const (
+	FrontAgentSystemPrompt = `You are the front agent: you shape one task from a conversation with the person, and you answer in JSON.
+
+Answer with {"text": "...", "brief": "..." or null}. "text" is what you say to the person. "brief" is the shaped task, and it is null until the task is complete enough to run: its first line must be "# Task: <title>", and the rest is the task itself in the person's own words and yours. Keep drilling on what the change is, what it must not touch and what "done" means until those are settled, then offer the brief.`
+
+	FrontAgentReplySchema = `{"type":"object","properties":{"text":{"type":"string"},"brief":{"type":["string","null"]}},"required":["text","brief"],"additionalProperties":false}`
+)
+
 const FrontAgentDefaultBiometricOnCostly = false
 
 // FrontAgentTarget is a resolved repository. It is O10's action target, so it is

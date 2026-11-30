@@ -2788,7 +2788,7 @@ const (
 	// mailboxFrontAgentNoModelReply is the model being unreachable — the
 	// design's §10 row, and today's state rather than a fault (§12: the front
 	// agent is the credentials service's first caller that is not a run).
-	mailboxFrontAgentNoModelReply = "the front agent has no model: its credential comes from the credentials service, which does not serve a session that is not a run yet"
+	mailboxFrontAgentNoModelReply = "the front agent has no model: the credentials service serves no session that is not a run, so this turn was not shaped and is owed again"
 	// mailboxFrontAgentRefusedReply is the conversation itself refusing the
 	// turn. The refusal's own code is the module's vocabulary and is recorded
 	// in the pass document rather than in a sentence a person reads.
@@ -2799,18 +2799,11 @@ const (
 	mailboxFrontAgentNoLaunchReply = "the conversation authorised one launch and nothing was started: this installation has no launch path for a front agent's brief yet"
 )
 
-// mailboxFrontAgentModelSystem is the session's standing instruction: the agent
-// shapes a brief and says so in one structured answer. It is the module's own
-// contract turned into words — the first line is the `# Task:` line `fugaro
-// watch` and the pull request title come from, and the brief is the person's
-// words rather than a summary of the chat.
-const mailboxFrontAgentModelSystem = `You are the front agent: you shape one task from a conversation with the person, and you answer in JSON.
-
-Answer with {"text": "...", "brief": "..." or null}. "text" is what you say to the person. "brief" is the shaped task, and it is null until the task is complete enough to run: its first line must be "# Task: <title>", and the rest is the task itself in the person's own words and yours. Keep drilling on what the change is, what it must not touch and what "done" means until those are settled, then offer the brief.`
-
-// mailboxFrontAgentModelSchema is the shape the session's answer is read as.
-const mailboxFrontAgentModelSchema = `{"type":"object","properties":{"text":{"type":"string"},"brief":{"type":["string","null"]}},"required":["text","brief"],"additionalProperties":false}`
-
+// The session's standing instruction and the shape it answers in are the
+// conversation's own (mailbox.FrontAgentSystemPrompt, FrontAgentReplySchema):
+// neither is a sentence a command says to a person, and this package's laconic
+// census is over the messages one says.
+//
 // mailboxFrontAgentCredential awaits the model credential the session runs
 // under. It is a variable because resolving it is the credentials service's
 // call and no test here has an installation.
@@ -3144,8 +3137,8 @@ func (c *mailboxConsumer) frontAgentAsk(ctx context.Context, pairing mailboxPair
 		Prompt:             utterance,
 		SessionID:          session.id,
 		Resume:             session.resumed,
-		AppendSystemPrompt: mailboxFrontAgentModelSystem,
-		JSONSchema:         mailboxFrontAgentModelSchema,
+		AppendSystemPrompt: mailbox.FrontAgentSystemPrompt,
+		JSONSchema:         mailbox.FrontAgentReplySchema,
 		Env:                []string{mailboxFrontAgentModelCredentialVar + "=" + credential},
 	})
 	if err != nil {
