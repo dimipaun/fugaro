@@ -1,28 +1,40 @@
 package cli
 
-// The launcher's own Google ID token (A3, D902): the identity a launch with no
-// checkout of the repository presents to the installation's credentials
-// service, which verifies it against the installation's own people list and
-// mints a read-only GitHub installation token for one repository. The launcher
-// holds no App key and reads no environment variable (spec.md §5).
+// A person's own Google ID token: the identity every command a person runs
+// presents to the installation's credentials service (A3, D902), which verifies
+// it against the installation's own people list and mints a read-only GitHub
+// installation token for one repository. The launcher holds no App key
+// (spec.md §5).
 //
-// It is the coordinator's own mint respelled (ee/coordinator/cli,
-// coordinatorPersonIdentity) rather than shared with it: that package imports
-// this one, so this one cannot import it back, and internal/eeboundary's
-// boundary test is what holds the core to that (reconciliation F13). What it
-// runs and how it runs it — the argv, gcloud's own listing of the active
-// account, the refusals — are that function's, restated here for this
-// launcher's subject; the process seams it runs through are the ones this
-// package already has for the same binary and the same rule (reviewverify.go's
-// reviewGcloud*), because a second copy of "run gcloud with its stderr
-// captured" would be a second place that could leak a child process's words
-// into an error about a credential.
+// ONE mint serves every caller — the launch with no checkout (personIDToken),
+// the read mint and the launcher's asks (serviceReadIdentity, slipIdentity,
+// launchIdentity), a workspace's grant (personGrantIdentity) and the
+// coordinator's own person calls (ee/coordinator/cli's coordinatorPersonIdentity,
+// which delegates here: that package imports this one and never the reverse,
+// internal/eeboundary's boundary test, reconciliation F13). What a caller
+// differs in is the `what` a refusal is written for.
+//
+// It mints from the person's Application Default Credentials first, and falls
+// back to `gcloud auth print-identity-token` — which resolves gcloud's own
+// LOGIN and never the ADC — for every machine the exchange cannot serve
+// (personIdentity). The process seams are this package's own for gcloud
+// (reviewverify.go's reviewGcloud*): a second way to run one would be a second
+// place a child process's words could reach an error about a credential.
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/credsvc"
 )
 
 // personIdentityArgs is the argv the mint is run with: the account is the
@@ -112,44 +124,320 @@ func personGcloudAccount(ctx context.Context) (personGcloudConfig, error) {
 	return cfg, nil
 }
 
-// personIDToken mints the caller's own Google ID token for the installation's
-// credentials service at url, with `gcloud auth print-identity-token`: the
-// identity the service's person class verifies, and the same credential every
-// other command a person runs reaches the project with.
+// personMint is one person's own Google ID token for the installation's
+// credentials service at a URL: the identity that service's person class
+// verifies, and the same credential every other command a person runs reaches
+// the project with.
+type personMint struct {
+	// Token is the token to present.
+	Token string
+	// Gcloud mints the token this path presented before a person's Application
+	// Default Credentials could (personGcloudIdentity), and it is nil when
+	// Token already came from gcloud.
+	//
+	// It is the version skew and nothing else: a service deployed before the
+	// ADC audience was added refuses the token ADC mints (`credsvc: the
+	// caller's ID token is for another audience`), and CLAUDE.md's rule that a
+	// writer never judges a reader's release means this release names no
+	// version and refuses nothing — it presents the token that service does
+	// admit, once, and the person is asked to run nothing.
+	Gcloud func(ctx context.Context) (string, error)
+}
+
+// personIdentity mints the caller's own Google ID token for the installation's
+// credentials service at url, from the person's own credentials. It is the ONE
+// person mint: the launch outside a repository's checkout (personIDToken), the
+// read mint and the launcher's asks (serviceReadIdentity, slipIdentity,
+// launchIdentity), a workspace's grant (personGrantIdentity) and the
+// coordinator's own person calls (ee/coordinator/cli) all reach the service
+// with what this answers, and what each of them differs in is the `what` a
+// refusal is written for.
 //
-// It runs gcloud rather than calling an id-token library because the Google
-// client libraries cannot mint one from a person's own credential at all: their
-// id-token sources handle a service account, an impersonated account and the
-// metadata server, and refuse an authorized-user credential by name. A person's
-// own ADC is exactly that credential, and print-identity-token is the supported
-// way to turn it into an ID token — gcloud resolves it from the person's own
-// gcloud login or their ADC, and no variable of Fugaro's decides which.
+// It mints from the person's APPLICATION DEFAULT CREDENTIALS first, because
+// those are what a person's other commands reach Google with and they are
+// refreshed on their own: a gcloud LOGIN and an ADC expire separately, so a
+// machine whose Workspace session was re-authenticated holds fresh ADC and an
+// expired gcloud login, and a mint that read the login would send the person
+// through `gcloud auth login` every day. `gcloud auth
+// print-identity-token` resolves the LOGIN and not the ADC (verified
+// 2026-11-30: with fresh ADC and an expired login it fails with
+// "Reauthentication failed"), which is what this changes.
 //
-// It is a package variable so that a test replaces it: no test mints a real
-// credential, and no value this returns or refuses with reaches an error, a log
-// line or an output — the checks below are the ones the service applies to a
-// presented token (one clean header value, bounded), and the refusals are
-// sentences written here.
-var personIDToken = func(ctx context.Context, url string) (string, error) {
-	if _, err := reviewGcloudLookPath(reviewGcloudBin); err != nil {
-		return "", userErr("a launch outside a repository's checkout reads its fugaro.yaml with a token the installation's credentials service mints for you, and the %s command that mints one is not on PATH: install the Google Cloud CLI (https://cloud.google.com/sdk/docs/install) and run `%s auth login`", reviewGcloudBin, reviewGcloudBin)
-	}
+// The exchange is the ADC file's own refresh token, and the audience of the
+// ID token it answers is the ADC client's id and not this service's URL
+// (credsvc.ADCAudience, which the two people classes admit). A machine with no
+// ADC, and one whose ADC is a service account's, an impersonated account's or
+// an external account's, take the gcloud mint instead — that is the old path
+// word for word, its argv is chosen from the account gcloud would mint as, and
+// nothing that worked before stops working.
+func personIdentity(ctx context.Context, url, what string) (personMint, error) {
 	cctx, cancel := context.WithTimeout(ctx, reviewIdentityTimeout)
 	defer cancel()
-	cfg, err := personGcloudAccount(cctx)
+	if doc := personADCDocument(); len(doc) != 0 {
+		if tok, ok := personADCExchange(cctx, doc); ok {
+			return personMint{Token: tok, Gcloud: func(ctx context.Context) (string, error) {
+				return personGcloudIdentity(ctx, url, what)
+			}}, nil
+		}
+	}
+	tok, err := personGcloudIdentity(cctx, url, what)
+	if err != nil {
+		return personMint{}, err
+	}
+	return personMint{Token: tok}, nil
+}
+
+// personGcloudIdentity mints the person's token with `gcloud auth
+// print-identity-token`: the fallback, and the whole of what this mint was
+// before ADC could answer.
+//
+// The argv depends on the account gcloud would mint as (personIdentityArgs): a
+// person's own user account mints the plain token — gcloud refuses
+// --audiences outright for one ("Invalid account type for --audiences.
+// Requires valid service account"), and the audience it does mint, gcloud's own
+// client id, is the second one the people classes admit — while a service
+// account, or an identity gcloud is impersonating, mints for this service's own
+// URL. Which of the two it is comes from gcloud's own listing
+// (personGcloudAccount), never from the refusal of an attempted mint.
+//
+// Every refusal names the fix that answers ALL of them, which is the ADC login:
+// it is what the mint reads first, and a person who runs it needs no gcloud
+// login at all. No refusal carries a value: the token is a credential, and
+// gcloud's own words are another writer's.
+func personGcloudIdentity(ctx context.Context, url, what string) (string, error) {
+	if _, err := reviewGcloudLookPath(reviewGcloudBin); err != nil {
+		return "", userErr("%s with a token the installation's credentials service mints for you, and the %s command that mints one is not on PATH: install the Google Cloud CLI (https://cloud.google.com/sdk/docs/install) and run `%s auth application-default login`", what, reviewGcloudBin, reviewGcloudBin)
+	}
+	cfg, err := personGcloudAccount(ctx)
 	if err == nil && !cfg.loggedIn() {
 		err = errors.New("gcloud names no active account")
 	}
 	if err != nil {
-		return "", userErr("a launch outside a repository's checkout reads its fugaro.yaml with a token the installation's credentials service mints for you, and this machine has no Google account for %s to mint one with: run `%s auth login` and try again", reviewGcloudBin, reviewGcloudBin)
+		return "", userErr("%s with a token the installation's credentials service mints for you, and this machine has no Google account for %s to mint one with and no Application Default Credentials: run `%s auth application-default login` and try again", what, reviewGcloudBin, reviewGcloudBin)
 	}
-	out, err := reviewGcloudRun(cctx, personIdentityArgs(url, cfg)...)
+	out, err := reviewGcloudRun(ctx, personIdentityArgs(url, cfg)...)
 	if err != nil {
-		return "", userErr("your own Google ID token could not be minted for the installation's credentials service: run `%s auth login`, or `%s auth application-default login`, and try again", reviewGcloudBin, reviewGcloudBin)
+		return "", userErr("%s with a token the installation's credentials service mints for you, and your own Google ID token could not be minted: run `%s auth application-default login` and try again", what, reviewGcloudBin)
 	}
 	tok := strings.TrimSpace(string(out))
 	if tok == "" || len(tok) > reviewIdentityMaxBytes || !reviewPrintableToken(tok) {
-		return "", userErr("`%s auth print-identity-token` answered with no usable identity token: run `%s auth login` and try again", reviewGcloudBin, reviewGcloudBin)
+		return "", userErr("%s with a token the installation's credentials service mints for you, and `%s auth print-identity-token` answered with no usable identity token: run `%s auth application-default login` and try again", what, reviewGcloudBin, reviewGcloudBin)
 	}
 	return tok, nil
+}
+
+// personMintFunc adapts a person mint to the identity function a credentials
+// service client asks for: the mint's own answer the FIRST time it is asked,
+// and the gcloud mint every time after it (personMint.Gcloud), which is what a
+// client that asks twice is for — github.ServiceReadTokens.mint retries a read
+// once when the service answers its identity refusal, so a service deployed
+// before the ADC audience was added still mints the person a token.
+//
+// The mint itself is asked lazily and once: a caller that never reads a
+// repository mints nothing, and two repositories share one answer.
+func personMintFunc(mint func(ctx context.Context) (personMint, error)) func(context.Context) (string, error) {
+	var mu sync.Mutex
+	var first *personMint
+	return func(ctx context.Context) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if first == nil {
+			m, err := mint(ctx)
+			if err != nil {
+				return "", err
+			}
+			first = &m
+			return m.Token, nil
+		}
+		if first.Gcloud == nil {
+			return first.Token, nil
+		}
+		return first.Gcloud(ctx)
+	}
+}
+
+// personMintDo makes one call to the credentials service with a person's own
+// identity, and makes it ONCE MORE with the gcloud-minted token when the
+// service answers its identity refusal to a token ADC minted (personMint).
+//
+// Only that answer is retried, and it is the service's own decision: 403 is
+// `credsvc: the caller's ID token is for another audience` or a caller its
+// lists do not hold, and a second token of the SAME account is the one thing
+// that can differ there. A 5xx, an unreachable service or a body that could not
+// be read is not retried — the call is not made twice for those, and a retry
+// nothing answered is the caller's business (askRetry's rule). An alternate
+// mint that fails leaves the service's OWN answer standing, which is the answer
+// the caller already knows how to read.
+func personMintDo(ctx context.Context, m personMint, call func(ctx context.Context, token string) (*http.Response, error)) (*http.Response, error) {
+	resp, err := call(ctx, m.Token)
+	if err != nil || m.Gcloud == nil || resp.StatusCode != credsvc.StatusUnverified {
+		return resp, err
+	}
+	alt, err := m.Gcloud(ctx)
+	if err != nil {
+		return resp, nil
+	}
+	resp.Body.Close()
+	return call(ctx, alt)
+}
+
+// The Application Default Credentials the mint reads: the one file the Google
+// libraries themselves would use, in their own order — GOOGLE_APPLICATION_
+// CREDENTIALS first, then gcloud's own directory (CLOUDSDK_CONFIG, else
+// ~/.config/gcloud) and the file `gcloud auth application-default login`
+// writes there.
+const (
+	personADCPathEnv   = "GOOGLE_APPLICATION_CREDENTIALS"
+	personADCConfigEnv = "CLOUDSDK_CONFIG"
+	personADCFileName  = "application_default_credentials.json"
+	// personADCMaxBytes bounds the ADC document and the token endpoint's
+	// answer: both are a few hundred bytes, and neither is read unbounded.
+	personADCMaxBytes = 1 << 20
+	// personADCTokenURL is Google's OAuth 2.0 token endpoint, and
+	// personADCTimeout bounds one exchange. Both are literals and not variables
+	// of Fugaro's: an environment variable that moved either would be a value
+	// deciding where a person's refresh token is sent.
+	personADCTokenURL = "https://oauth2.googleapis.com/token"
+	personADCTimeout  = 10 * time.Second
+	// personADCAuthorizedUser is the ADC type of a person's own login, which is
+	// the one type the exchange below answers: a service account's, an
+	// impersonated account's and an external account's ADC take the gcloud
+	// mint, which reads the account and chooses the argv for it.
+	personADCAuthorizedUser = "authorized_user"
+)
+
+// personADCClient is the client the exchange is made with: it never follows a
+// redirect, because the request's body is the person's REFRESH TOKEN and a
+// followed 307 or 308 would carry it to whatever host the Location named
+// (slipClient's rule, for a longer-lived credential than that call's token).
+var personADCClient = &http.Client{
+	Timeout:       personADCTimeout,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// personADCDocument reads the ADC document this machine's Google libraries
+// would use, or nil when it has none. A path that cannot be read, an
+// unreadable file and a directory are all the same answer: this machine has no
+// ADC, and the gcloud mint is the fallback.
+//
+// It is a package variable so that a test replaces it: no test reads the
+// machine it runs on, and no ADC document — a refresh token and a client
+// secret — reaches an error, a log line or an output.
+var personADCDocument = func() []byte {
+	path := os.Getenv(personADCPathEnv)
+	if path == "" {
+		dir := os.Getenv(personADCConfigEnv)
+		if dir == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil
+			}
+			dir = filepath.Join(home, ".config", "gcloud")
+		}
+		path = filepath.Join(dir, personADCFileName)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	doc, err := io.ReadAll(io.LimitReader(f, personADCMaxBytes))
+	if err != nil {
+		return nil
+	}
+	return doc
+}
+
+// personADCExchange exchanges an authorized-user ADC document for a Google ID
+// token, and reports whether it could. It answers the ADC login's own id_token,
+// whose audience is that login's client id — the audience the two people
+// classes admit beside this service's URL and gcloud's (credsvc.ADCAudience),
+// because the ADC login's scope list already carries `openid` and
+// `userinfo.email`, which is what the email claim the service looks a caller up
+// by is minted from.
+//
+// A document that is not an authorized user's, an exchange the endpoint
+// refuses, an answer that could not be read and one with no usable token are
+// ALL the same answer: this machine's ADC cannot mint one, and the gcloud mint
+// is the fallback. That is why it is a bool and not an error — there is one
+// thing a caller does about any of them, and a reason would be a place a
+// refresh token, a client secret or Google's own words about them could reach.
+//
+// It is a package variable so that a test replaces it: no test exchanges a real
+// credential.
+var personADCExchange = func(ctx context.Context, doc []byte) (string, bool) {
+	var adc struct {
+		Type         string `json:"type"`
+		ClientID     string `json:"client_id"`
+		ClientSecret string `json:"client_secret"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := json.Unmarshal(doc, &adc); err != nil {
+		return "", false
+	}
+	if adc.Type != personADCAuthorizedUser || adc.ClientID == "" || adc.ClientSecret == "" || adc.RefreshToken == "" {
+		return "", false
+	}
+	// The form is built from the document's OWN values, and neither of the two
+	// literals of a person's login appears in this source, a fixture or a log.
+	form := url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {adc.ClientID},
+		"client_secret": {adc.ClientSecret},
+		"refresh_token": {adc.RefreshToken},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, personADCTokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", false
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := personADCClient.Do(req)
+	if err != nil {
+		return "", false
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, personADCMaxBytes))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		return "", false
+	}
+	var out struct {
+		IDToken string `json:"id_token"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", false
+	}
+	tok := strings.TrimSpace(out.IDToken)
+	if tok == "" || len(tok) > reviewIdentityMaxBytes || !reviewPrintableToken(tok) {
+		return "", false
+	}
+	return tok, true
+}
+
+// PersonMint is personMint, exported for the coordinator's own person calls
+// (ee/coordinator/cli): the two halves of the mint are what a caller presents
+// and what it presents when the service refuses it, and a package outside this
+// one holds the seam a test replaces.
+type PersonMint = personMint
+
+// PersonIdentityMint mints a person's own Google ID token for the installation's
+// credentials service at url, exactly as this package's own commands do
+// (personIdentity), and PersonMintFunc adapts the answer to the identity
+// function a credentials service client asks for.
+func PersonIdentityMint(ctx context.Context, url, what string) (PersonMint, error) {
+	return personIdentity(ctx, url, what)
+}
+
+// PersonMintFunc is personMintFunc for the callers outside this package.
+func PersonMintFunc(mint func(ctx context.Context) (PersonMint, error)) func(context.Context) (string, error) {
+	return personMintFunc(mint)
+}
+
+// personIDToken mints the launcher's own Google ID token for the installation's
+// credentials service at url (personIdentity), which is how a launch outside a
+// repository's checkout reads that repository's fugaro.yaml.
+//
+// It is a package variable so that a test replaces it: no test mints a real
+// credential.
+var personIDToken = func(ctx context.Context, url string) (personMint, error) {
+	return personIdentity(ctx, url, "a launch outside a repository's checkout reads its fugaro.yaml")
 }

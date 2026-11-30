@@ -206,56 +206,18 @@ func impersonateVerifier(ctx context.Context, ts oauth2.TokenSource, account str
 // which is the caller's sentence and not this one's -- a refusal has to read as
 // the work it stopped.
 //
-// It is the PLAIN mint, whose audience is gcloud's own client id
-// (credsvc.GcloudAudience), and that audience is the whole of the reason: the
-// service's read mints admit it and admit no other for this class, and a USER
-// account is the only account that can mint it -- gcloud refuses --audiences
-// for one ("Invalid account type for --audiences. Requires valid service
-// account"). A user account is what this caller is: the people the service
-// looks a caller up in are the installation's operators, who are people, and
-// the class refuses a service account by name.
-//
-// It runs gcloud rather than a client library because the Google libraries
-// cannot mint an ID token from a person's own credential at all: their
-// id-token sources handle a service account, an impersonated account and the
-// metadata server, and refuse an authorized-user credential by name. A
-// person's own ADC is exactly that credential, and print-identity-token is the
-// supported way to turn it into an ID token -- from the person's own gcloud
-// login or from their ADC, and no variable of Fugaro's decides which.
+// It is the person's own mint (personIdentity, personid.go), and what that
+// admits is the point: this caller is a person — the people the service looks a
+// caller up in are the installation's operators — and the service's read mint
+// verifies a token minted from the person's OWN credentials, the ADC login and
+// nothing else of Fugaro's (the false reading that gcloud resolves an ID token
+// out of a person's ADC is what personIdentity replaces).
 //
 // It is a package variable so a test replaces it: no test mints a real
 // credential, and no value this returns or refuses with reaches an error, a
 // log line or an output.
-var serviceReadIdentity = func(ctx context.Context, serviceURL, what string) (string, error) {
+var serviceReadIdentity = func(ctx context.Context, serviceURL, what string) (personMint, error) {
 	return personIdentity(ctx, serviceURL, what)
-}
-
-// personIdentity is the mint both callers of the service present: the read
-// above, and the launch that asks for a run's slip (internal/cli/run.go,
-// slipIdentity). what names the work the token is minted FOR, which is the
-// whole of what the two differ in — the identity is the same one, in the same
-// way, for the same reason, and a refusal has to read as the work it stopped.
-//
-// The mint is the coordinator's own small mint respelled
-// (ee/coordinator/cli, coordinatorPersonIdentity) rather than shared with it:
-// that package imports this one, so this one cannot import it back, and the
-// alternative -- lifting the mint into internal/ -- is a change to files the
-// read's own task did not hold.
-func personIdentity(ctx context.Context, serviceURL, what string) (string, error) {
-	if _, err := reviewGcloudLookPath(reviewGcloudBin); err != nil {
-		return "", userErr("%s with a token the installation's credentials service mints for you, and the service verifies you by your own Google ID token: the %s command that mints one is not on PATH. Install the Google Cloud CLI (https://cloud.google.com/sdk/docs/install) and run `%s auth login`", what, reviewGcloudBin, reviewGcloudBin)
-	}
-	cctx, cancel := context.WithTimeout(ctx, reviewIdentityTimeout)
-	defer cancel()
-	out, err := reviewGcloudRun(cctx, "auth", "print-identity-token", "--quiet")
-	if err != nil {
-		return "", userErr("your own Google ID token could not be minted for the installation's credentials service at %s, and %s with a token the service mints for you: run `%s auth login`, or `%s auth application-default login`, and try again", safetext.Field(serviceURL), what, reviewGcloudBin, reviewGcloudBin)
-	}
-	tok := strings.TrimSpace(string(out))
-	if tok == "" || len(tok) > reviewIdentityMaxBytes || !reviewPrintableToken(tok) {
-		return "", userErr("`%s auth print-identity-token` answered with no usable identity token: run `%s auth login` and try again", reviewGcloudBin, reviewGcloudBin)
-	}
-	return tok, nil
 }
 
 const (
@@ -370,7 +332,7 @@ func serviceReadProvider(ctx context.Context, env *cloudEnv, kind, repo, what st
 	if !ok {
 		return nil, userErr("%s from %s, which is not a repository in owner/name form", what, pluginwire.Printable(repo))
 	}
-	identity := func(ctx context.Context) (string, error) { return serviceReadIdentity(ctx, serviceURL, what) }
+	identity := personMintFunc(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, serviceURL, what) })
 	switch kind {
 	case gitprov.KindGitHub:
 		appID := ""

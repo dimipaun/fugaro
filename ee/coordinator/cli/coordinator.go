@@ -4,7 +4,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"crypto/rsa"
 	"encoding/json"
@@ -15,7 +14,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -1332,9 +1330,14 @@ func (m coordinatorReadMint) githubSource() func(string) gitprov.TokenSource {
 func coordinatorPersonMint(lc *localcfg.Config) coordinatorReadMint {
 	url := coordinatorReadServiceURL(lc)
 	return coordinatorReadMint{
-		url:      url,
-		identity: func(ctx context.Context) (string, error) { return coordinatorPersonIdentity(ctx, url) },
-		appID:    coordinatorAppID(lc),
+		url: url,
+		// The mint's second answer is the gcloud token (fcli.PersonMint): the
+		// read mint asks a second time for one when the service refuses the ADC
+		// token, which is what a service one release behind does.
+		identity: fcli.PersonMintFunc(func(ctx context.Context) (fcli.PersonMint, error) {
+			return coordinatorPersonIdentity(ctx, url)
+		}),
+		appID: coordinatorAppID(lc),
 	}
 }
 
@@ -1403,174 +1406,27 @@ func coordinatorAppID(lc *localcfg.Config) func(repo string) string {
 	}
 }
 
-// coordinatorGcloudBin is the binary a person's own Google ID token is minted
-// with, and coordinatorIdentityArgs is the argv it is run with: the account is
-// the person's own (no --account), and --quiet is passed so that nothing gcloud
-// would ask can hold a read.
-//
-// The flags are not constants, and they are properties of the ACCOUNT rather
-// than preferences. gcloud refuses --audiences outright for a user account
-// ("Invalid account type for --audiences. Requires valid service account"), so
-// a person's own login can only mint the plain token — the one whose audience
-// is gcloud's own client id, which is the second audience the credentials
-// service's person class admits (credsvc.GcloudAudience). A service account, or
-// an identity gcloud is impersonating, keeps the audience form: that token
-// names the credentials service's URL, which is what the service's own audience
-// check wants (credsvc.AuthConfig.Audience). An IMPERSONATED identity needs
-// --include-email as well, and a user account or a logged-in service account
-// must not be given it (coordinatorGcloudConfig.impersonated). Which of the
-// three the account is comes from gcloud's own listing
-// (coordinatorGcloudAccount), never from the refusal of an attempted mint —
-// that would mean asking for a credential the account cannot have.
-const coordinatorGcloudBin = "gcloud"
+// coordinatorPersonWhat names the work the mint is FOR, which is a refusal's
+// own subject: this package mints a person's token for a read through the
+// installation's credentials service and for nothing else.
+const coordinatorPersonWhat = "a read through the installation's credentials service presents your own Google ID token"
 
-func coordinatorIdentityArgs(url string, cfg coordinatorGcloudConfig) []string {
-	args := []string{"auth", "print-identity-token"}
-	if cfg.serviceAccount() {
-		args = append(args, "--audiences="+url)
-	}
-	if cfg.impersonated() {
-		args = append(args, "--include-email")
-	}
-	return append(args, "--quiet")
-}
-
-// coordinatorGcloudConfigArgs reads the ACTIVE account out of gcloud's own
-// configuration. `config list` rather than `auth list` because one call answers
-// both halves of the question — which account is active, and whether gcloud
-// would mint as an account it is impersonating instead — and because it prints
-// an empty object rather than failing when nothing is configured, which is the
-// state the refusal below names the fix for.
-func coordinatorGcloudConfigArgs() []string {
-	return []string{"config", "list", "--format=json"}
-}
-
-// coordinatorGcloudConfig is the part of that listing this mint reads. Both
-// fields are gcloud's own statement about the credential it would mint with,
-// and it is the address that decides the argv: a user account is what cannot
-// take --audiences.
-type coordinatorGcloudConfig struct {
-	Core struct {
-		Account string `json:"account"`
-	} `json:"core"`
-	Auth struct {
-		ImpersonateServiceAccount string `json:"impersonate_service_account"`
-	} `json:"auth"`
-}
-
-// serviceAccount reports whether gcloud would mint as a service account:
-// either the active account is one or gcloud is impersonating one.
-func (c coordinatorGcloudConfig) serviceAccount() bool {
-	return c.impersonated() ||
-		strings.HasSuffix(strings.ToLower(c.Core.Account), ".gserviceaccount.com")
-}
-
-// impersonated reports whether gcloud would mint as an account it is
-// IMPERSONATING rather than as the one logged in, and it is the argv's other
-// half. An impersonated mint goes through the IAM elevation call, whose
-// include-email input defaults OFF, so without --include-email the token
-// carries no email claim at all — and the email claim is the one the service
-// looks a caller up by, so the token would be refused before its class could be
-// read. gcloud refuses the flag for every other kind of credential ("Invalid
-// account type for --include-email. Requires an impersonate service account"),
-// so it is passed for this one and no other: a user account's own token and a
-// logged-in service account's both carry the claim already.
-func (c coordinatorGcloudConfig) impersonated() bool {
-	return c.Auth.ImpersonateServiceAccount != ""
-}
-
-// loggedIn reports whether gcloud names a credential to mint with at all.
-func (c coordinatorGcloudConfig) loggedIn() bool {
-	return c.Core.Account != "" || c.Auth.ImpersonateServiceAccount != ""
-}
-
-// coordinatorGcloudAccount runs the listing. A listing that cannot be read is
-// not distinguished from one that names nothing: both mean this machine has no
-// credential to mint the person's token with, and both take the same refusal.
-func coordinatorGcloudAccount(ctx context.Context) (coordinatorGcloudConfig, error) {
-	out, err := coordinatorGcloudRun(ctx, coordinatorGcloudConfigArgs()...)
-	if err != nil {
-		return coordinatorGcloudConfig{}, err
-	}
-	var cfg coordinatorGcloudConfig
-	if err := json.Unmarshal(out, &cfg); err != nil {
-		return coordinatorGcloudConfig{}, err
-	}
-	return cfg, nil
-}
-
-// coordinatorIdentityTimeout bounds the whole mint: gcloud is a local process
-// that answers in a second when it answers at all, and a read must not hold on
-// one that does not.
-const coordinatorIdentityTimeout = 30 * time.Second
-
-// coordinatorGcloudLookPath and coordinatorGcloudRun are the two seams the mint
-// is run through — the shape internal/billing's own gcloud fallback uses — so
-// that a test drives the real function with no binary and no credential. The
-// real ones are exec.LookPath and a child process whose stderr is CAPTURED and
-// dropped: this command's subject is a credential, and a refusal that quoted a
-// child process's own words would be another writer's value reaching an error,
-// which is the rule this whole path keeps.
-var (
-	coordinatorGcloudLookPath = exec.LookPath
-	coordinatorGcloudRun      = func(ctx context.Context, args ...string) ([]byte, error) {
-		cmd := exec.CommandContext(ctx, coordinatorGcloudBin, args...)
-		// A leaked descendant holding the output pipe must not hold us.
-		cmd.WaitDelay = 5 * time.Second
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		return cmd.Output()
-	}
-)
-
-// coordinatorPersonIdentity mints the caller's own Google ID token for the
-// credentials service at url, with `gcloud auth print-identity-token`: the
-// identity the service's person class verifies (BB4, G4), and the same
-// credential every other command a person runs reaches the project with.
-//
-// It runs gcloud rather than calling an id-token library because the Google
-// client libraries cannot mint one from a person's own credential at all: their
-// id-token sources handle a service account, an impersonated account and the
-// metadata server, and refuse an authorized-user credential by name
-// (google.golang.org/api/idtoken's tokenSourceFromBytes, and
-// cloud.google.com/go/auth's own id-token credentials with it). A person's own
-// ADC is exactly that credential, and print-identity-token is the supported way
-// to turn it into an ID token — gcloud resolves it from the person's own
-// gcloud login or their ADC, and no variable of Fugaro's decides which.
+// coordinatorPersonIdentity is the person's own Google ID token for the
+// installation's credentials service at url: the identity the service's person
+// class verifies (BB4, G4), minted with the ONE person mint the CLI itself uses
+// (internal/cli's PersonIdentityMint, personid.go) — from the person's own
+// Application Default Credentials first, and with `gcloud auth
+// print-identity-token` for a machine the exchange cannot serve. It is a second
+// copy of that mint no longer: `gcloud auth print-identity-token` resolves the
+// person's gcloud LOGIN and not their ADC, so a machine whose Workspace session
+// was re-authenticated holds one and not the other, and two spellings of the
+// same mint were two answers to which credential a read presents.
 //
 // It is a package variable so that a test replaces it: no test mints a real
 // credential, and no value this returns or refuses with reaches an error, a log
-// line or an output — the checks below are the ones the service applies to a
-// presented token (one clean header value, bounded), and the refusals are
-// sentences written here.
-//
-// The argv it runs depends on the account (coordinatorIdentityArgs): a person's
-// own user account mints the plain token, and a service account or an
-// impersonated identity the one for the service's URL. gcloud names neither
-// account, the refusal is the one that says what to do about it — `gcloud auth
-// login` — rather than a mint that fails for a reason the person cannot see.
-var coordinatorPersonIdentity = func(ctx context.Context, url string) (string, error) {
-	if _, err := coordinatorGcloudLookPath(coordinatorGcloudBin); err != nil {
-		return "", fcli.UserErr("a read through the installation's credentials service presents your own Google ID token, and the %s command that mints one is not on PATH: install the Google Cloud CLI (https://cloud.google.com/sdk/docs/install) and run `%s auth login`", coordinatorGcloudBin, coordinatorGcloudBin)
-	}
-	cctx, cancel := context.WithTimeout(ctx, coordinatorIdentityTimeout)
-	defer cancel()
-	cfg, err := coordinatorGcloudAccount(cctx)
-	if err == nil && !cfg.loggedIn() {
-		err = errors.New("gcloud names no active account")
-	}
-	if err != nil {
-		return "", fcli.UserErr("a read through the installation's credentials service presents your own Google ID token, and this machine has no Google account for %s to mint one with: run `%s auth login` and try again", coordinatorGcloudBin, coordinatorGcloudBin)
-	}
-	out, err := coordinatorGcloudRun(cctx, coordinatorIdentityArgs(url, cfg)...)
-	if err != nil {
-		return "", fcli.UserErr("your own Google ID token could not be minted for the installation's credentials service: run `%s auth login`, or `%s auth application-default login`, and try again", coordinatorGcloudBin, coordinatorGcloudBin)
-	}
-	tok := strings.TrimSpace(string(out))
-	if tok == "" || len(tok) > coordinatorIdentityMaxBytes || !coordinatorPrintableToken(tok) {
-		return "", fcli.UserErr("`%s auth print-identity-token` answered with no usable identity token: run `%s auth login` and try again", coordinatorGcloudBin, coordinatorGcloudBin)
-	}
-	return tok, nil
+// line or an output.
+var coordinatorPersonIdentity = func(ctx context.Context, url string) (fcli.PersonMint, error) {
+	return fcli.PersonIdentityMint(ctx, url, coordinatorPersonWhat)
 }
 
 // The metadata server's own endpoint for the coordinator job's identity, the

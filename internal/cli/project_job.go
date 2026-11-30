@@ -898,13 +898,15 @@ func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) (
 	if err := refuseKeyReadInAgent(os.Getenv, launchReadCommand, launchServiceReadWhat); err != nil {
 		return nil, err
 	}
-	// The identity is minted for the service's own URL, which is the audience
-	// its person class admits (a user account's plain token is the other), and
-	// it is minted per call and cached nowhere: a Google ID token lives an
-	// hour, and this read is one call.
+	// The identity is the person's own mint (personIDToken, personid.go), and
+	// the token the read route admits is the one its person class verifies: the
+	// ADC-minted token this release presents, or, for an installation whose
+	// service is a release behind, the gcloud one — the read mint asks a second
+	// time for that one when the service answers its identity refusal
+	// (personMintFunc, internal/gitprov/github's ServiceReadTokens.mint).
 	ts := (&github.ServiceReadTokens{
 		URL:     url,
-		IDToken: func(ctx context.Context) (string, error) { return personIDToken(ctx, url) },
+		IDToken: personMintFunc(func(ctx context.Context) (personMint, error) { return personIDToken(ctx, url) }),
 		HTTP:    githubAPIClient,
 	}).Repo(repo, appID)
 	// The API root and the client are the package's own seams (githubAPIURL,
