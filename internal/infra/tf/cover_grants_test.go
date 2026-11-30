@@ -3299,3 +3299,84 @@ func TestBuildIdentityOpenIDTokenIsOnItselfAlone(t *testing.T) {
 		})
 	}
 }
+
+// TestProfileJobAccountIsItsOwnPrincipalKind holds the one account every
+// profile job runs as (design docs/job-model/spec.md item 5, plan task J2a) to
+// the shape the sibling own-kind accounts have: a kind of its own, one pinned
+// cell, and every other role of the tree refused.
+//
+// The pin matters more here than for any of them. A profile job serves every
+// repository its profile admits, so this account is the installation's widest
+// principal by construction, and the only thing keeping it narrow is that no
+// toAccounts row accepts it: as one of FugaroAccounts, the runs bucket's write
+// and every project role a job account holds would be covered silently, which
+// is exactly what item 5 withholds from it.
+func TestProfileJobAccountIsItsOwnPrincipalKind(t *testing.T) {
+	const member = "serviceAccount:" + ProfileJobAccountID + "@proj-1.iam.gserviceaccount.com"
+	const bucketName = "fugaro-runs-proj-1"
+	if slices.Contains(FugaroAccounts, ProfileJobAccountID) {
+		t.Errorf("the profile jobs' account is one of FugaroAccounts, so every toAccounts row accepts it — the runs bucket's write, the coordinator's and the job accounts' project roles — on the one account every repository's job runs as (design docs/job-model/spec.md item 5)")
+	}
+
+	want := []string{
+		"google_cloud_run_v2_service_iam_member|roles/run.invoker",
+	}
+	var got []string
+	for typ, row := range grantRules {
+		for key, w := range row {
+			if w&toProfileJob != 0 {
+				got = append(got, typ+"|"+key)
+			}
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("the cells carrying toProfileJob are %v, want exactly %v: item 5 gives the account the credentials service's invoker bit and nothing else — no secret grant and no bucket grant — and a cell beside it is a reach the design has not priced", got, want)
+	}
+
+	for _, tc := range []struct {
+		what    string
+		typ     string
+		after   map[string]any
+		unknown map[string]any
+		covered bool
+	}{
+		{"the credentials service's invoker, as the installation root writes it", "google_cloud_run_v2_service_iam_member",
+			map[string]any{"member": member, "role": "roles/run.invoker", "project": "proj-1"}, map[string]any{}, true},
+
+		// The three reaches item 5 names as withheld. The write is the one a
+		// toAccounts row would have covered: the run opens the bucket on a
+		// token of its own, after it has claimed its identity, and never
+		// through this account (contract-run-scope.md, "The storage answer").
+		{"the runs bucket's write, which a job account holds and this one does not", "google_storage_bucket_iam_member",
+			map[string]any{"member": member, "role": "roles/storage.objectUser", "bucket": bucketName}, map[string]any{}, false},
+		{"the runs bucket's read", "google_storage_bucket_iam_member",
+			map[string]any{"member": member, "role": "roles/storage.objectViewer", "bucket": bucketName}, map[string]any{}, false},
+		{"the project-wide secret accessor", "google_project_iam_member",
+			map[string]any{"member": member, "role": "roles/secretmanager.secretAccessor", "project": "proj-1"}, map[string]any{}, false},
+
+		// The roles of the accounts beside it, each of which has a cell of its
+		// own: none of them is this account's, and a row that carried two kinds
+		// would have admitted the grant to both.
+		{"the job runner's role, which the resident orchestrator holds", "google_cloud_run_v2_job_iam_member",
+			map[string]any{"member": member, "role": customKey + "fugaroJobRunner"}, map[string]any{}, false},
+		{"the launcher's project role, which the operators hold", "google_project_iam_member",
+			map[string]any{"member": member, "role": "projects/proj-1/roles/fugaroLauncher", "project": "proj-1"}, map[string]any{}, false},
+		{"the credential minter's role, which the credentials service holds", "google_service_account_iam_member",
+			map[string]any{"member": member, "role": customKey + "fugaroTokenMinter"}, map[string]any{}, false},
+
+		// And the account's own address, in a project that is not this
+		// installation's: the kind is the account IN the installation's
+		// project, so a lookalike elsewhere is a stranger.
+		{"the same address in another project's installation", "google_cloud_run_v2_service_iam_member",
+			map[string]any{"member": "serviceAccount:" + ProfileJobAccountID + "@fp-2.iam.gserviceaccount.com", "role": "roles/run.invoker", "project": "proj-1"}, map[string]any{}, false},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			ch := rc(tc.typ, tc.after, tc.unknown, "create")
+			if got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{ch}}, nil); (len(got) == 0) != tc.covered {
+				t.Fatalf("NotCovered = %q, covered want %v", got, tc.covered)
+			}
+		})
+	}
+}
