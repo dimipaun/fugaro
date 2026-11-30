@@ -68,7 +68,10 @@ func TestInitRepoAloneIsBehindTheHostileGate(t *testing.T) {
 		"--json":                   {args: []string{"--json"}, wants: []string{"needs your own opt-in", "host evil.example is not a provider's own"}},
 		"a coding agent's session": {args: []string{}, env: "CLAUDECODE", tty: true, wants: []string{"needs your own opt-in"}},
 		"a person at the terminal, nothing typed": {stdin: "yes\n", tty: true},
-		"--onboard-repo, an agent":                {args: []string{"--onboard-repo", "acme/hostile"}, env: "CLAUDECODE", tty: true, wants: []string{"--onboard-repo opts a repository in to cloud changes and is not accepted in a coding agent's session"}},
+		// The session is no longer refused by the flag itself (D3425): what
+		// this row reads is the hostile gate's own refusal, the same one the
+		// rows above it read, which is the flag's own answer here.
+		"--onboard-repo, an agent": {args: []string{"--onboard-repo", "acme/hostile"}, env: "CLAUDECODE", tty: true, wants: []string{"needs your own opt-in", "host evil.example is not a provider's own"}},
 		"--onboard-repo, wrong repo":              {args: []string{"--onboard-repo", "acme/else"}, wants: []string{"--onboard-repo acme/else does not name this checkout's origin repository (acme/hostile)"}},
 	} {
 		t.Run(name, func(t *testing.T) {
