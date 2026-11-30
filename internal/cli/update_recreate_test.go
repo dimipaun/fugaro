@@ -87,19 +87,22 @@ func TestPreviousReleaseConvergesOnARecreatedRegistry(t *testing.T) {
 	r, built, reg := recreatedRegistryRig(t)
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", repoPluginPinCheckID})
+	// The terminal cuts a stage's own line at one line's width, so a stage's
+	// detail is read where it is written whole: the run's log.
+	all := out + newestLog(t, "update")
 
 	if got := strings.Join(*built, ","); got != "server" {
 		t.Fatalf("one fugaro update rebuilt %q, want the entry whose image the recreated registry lost: a previous-release installation reaches this release with the one command alone, and the rebuild belongs to the same run that re-pins the base (D3456, the HARD RULE)", got)
 	}
 	if reg.lost("server") {
-		t.Errorf("the update ended with an empty registry: `server`'s image is still not in it:\n%s", out)
+		t.Errorf("the update ended with an empty registry: `server`'s image is still not in it:\n%s", all)
 	}
-	if want := "rebuilt 1 catalog image(s) FROM this release's base image: server"; !strings.Contains(out, want) {
-		t.Errorf("the run does not say it rebuilt the entry:\n%s\nwant %q in it", out, want)
+	if want := "rebuilt 1 catalog image(s) FROM this release's base image: server"; !strings.Contains(all, want) {
+		t.Errorf("the run does not say it rebuilt the entry:\n%s\nwant %q in it", all, want)
 	}
 	for _, unwanted := range []string{"not covered", "left for you", "a later update rebuilds it"} {
-		if strings.Contains(out, unwanted) {
-			t.Errorf("the run says %q, so the rebuild is a step a second `fugaro update` would have to take:\n%s", unwanted, out)
+		if strings.Contains(all, unwanted) {
+			t.Errorf("the run says %q, so the rebuild is a step a second `fugaro update` would have to take:\n%s", unwanted, all)
 		}
 	}
 }
