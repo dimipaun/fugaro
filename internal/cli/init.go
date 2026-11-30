@@ -1068,9 +1068,10 @@ type initRun struct {
 	// retireWholeRoot makes retirePlan's plan the destruction of the ROOT
 	// itself rather than the set difference of one configuration change (M2,
 	// D2303): every address the state holds goes, so the plan is a destroy
-	// plan (tf.PlanDestroy) and the registry's lifecycle.prevent_destroy is
-	// lifted from the workdir's copy of the module for that one plan and
-	// apply (infra.LiftRegistryPreventDestroy). It is set only by
+	// plan (tf.PlanDestroy), and a workdir copy of the module that still
+	// carries the registry's lifecycle.prevent_destroy has it lifted for that
+	// one plan and apply (infra.LiftRegistryPreventDestroy; the tree itself
+	// ships none since DG3, D3430). It is set only by
 	// retireSharedRoot, which is the one caller that retires a root whole.
 	retireWholeRoot bool
 }

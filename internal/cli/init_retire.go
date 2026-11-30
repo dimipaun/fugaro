@@ -466,10 +466,12 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	//    A whole root's retirement plans the destruction of everything the
 	//    state holds (M2): an ordinary plan of this root would CREATE the jobs
 	//    the repository no longer wants, because the module a migrated
-	//    repository's spec still feeds declares them. The registry's own
-	//    prevent_destroy is lifted first, for this plan and this apply alone --
-	//    Terraform reads the block from the CONFIGURATION, so a destroy plan of
-	//    a tree that still carries it aborts (infra.LiftRegistryPreventDestroy).
+	//    repository's spec still feeds declares them. Nothing has to be lifted
+	//    out of the module for that plan: the registry carries no
+	//    lifecycle.prevent_destroy since DG3 (D3430), and
+	//    infra.LiftRegistryPreventDestroy answers for a copy that still
+	//    carries one -- Terraform reads the block from the CONFIGURATION, so a
+	//    destroy plan of a tree that carries it aborts.
 	var changed bool
 	if r.retireWholeRoot {
 		if err := infra.LiftRegistryPreventDestroy(wd); err != nil {
@@ -601,9 +603,10 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 // declares its workflows, and an ordinary plan of that root would CREATE the
 // jobs the repository no longer wants. What says which addresses go is the
 // state alone (infra.RootRetirements), and what removes them is a destroy plan
-// (tf.PlanDestroy) behind the retirement's own typed confirmations, with the
-// registry's lifecycle.prevent_destroy lifted from the workdir's copy of the
-// module for that one plan and apply (infra.LiftRegistryPreventDestroy).
+// (tf.PlanDestroy) behind the retirement's own typed confirmations, and the
+// module's registry carries no lifecycle.prevent_destroy to stand in that
+// plan's way (DG3, D3430) -- a workdir copy that still carries one has it
+// lifted for that one plan and apply (infra.LiftRegistryPreventDestroy).
 //
 // It runs inside `fugaro update` and asks its confirmations there: CLAUDE.md's
 // HARD RULE is that the one documented command is the whole upgrade, and the
@@ -1275,9 +1278,10 @@ func collapseSpace(s string) string { return strings.Join(strings.Fields(s), " "
 // retire, and it is the same route the two protected addresses get (review
 // round 2, I-B; below). "Take the lifecycle.prevent_destroy block out of the
 // module" used to be named here and is not advice a reader can follow: the
-// repo root's only two declarations of the block are the secret container and
-// the registry (modules/repo/secrets.tf:22, registry.tf:59) -- the block IS
-// fugaro's promise that it never deletes a secret or a secret version -- and
+// repo root's one remaining declaration of the block is the secret container
+// (modules/repo/secrets.tf:22) -- the block IS fugaro's promise that it never
+// deletes a secret or a secret version, and the registry's own left every
+// registry of the tree in ground-rules DG3 (D3430) -- and
 // the modules are embedded in the binary, so PrepareWorkdir rewrites the
 // workdir on the next run and an edit to it would be gone before the rerun.
 // Where the address cannot be read out of Terraform's text at all, the
@@ -1309,9 +1313,10 @@ func retireAborted(rets []infra.Retirement, addr, workdir string) error {
 // with what its state removal leaves behind: the repository's secret
 // container (one container holds every version, so deleting it deletes the
 // secret and its value) and its Artifact Registry repository (every image in
-// it). Both are the types whose module declaration carries the
+// it). The container is the type whose module declaration carries the
 // lifecycle.prevent_destroy that aborts the plan above
-// (deploy/terraform/gcp/modules/repo/secrets.tf, registry.tf).
+// (deploy/terraform/gcp/modules/repo/secrets.tf); the registry's carried one
+// until ground-rules DG3 took it off every registry of the tree (D3430).
 //
 // The match is on the type with its trailing dot, so
 // `google_secret_manager_secret.this` is one and
