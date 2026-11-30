@@ -137,6 +137,7 @@ import {
   SUMMARY_SINCE_WINDOWS,
   isNeverReachable,
 } from './ipc'
+import { FLEET_HALT_OPERATION, HALT_REASON } from '../shared/halt'
 import type { ArgumentKind, OperationName, ValidatedArgument, ValidatedArguments } from './ipc'
 import type { SpawnLogWriter } from './spawnlog'
 // The WSL seam, and the one import that closes a cycle: `wsl.ts` imports this
@@ -588,6 +589,14 @@ export const SPAWN_FLAGS: readonly string[] = Object.freeze([
   '--plan-only',
   '--answers-file',
   '--events',
+  // The fleet halt's own (the console-fixes plan's RH, D3530), and the halt's
+  // argv is its only user: the word is emitted with `HALT_REASON` behind it by
+  // the row's own `reasonFlag`, so no argument and no later edit to a row can
+  // put another sentence there. The pair is the halt's whole argv on the kill
+  // side -- `budget kill --all --reason <the halt's own sentence>` -- and it is
+  // the one argv of this table that records *why*, which is why the word is
+  // held to the row rather than admitted as a flag the surface may fix.
+  '--reason',
 ])
 
 /** DEFAULT_BACKOFF is the CLI's own stream backoff (`backMin`/`backMax`,
@@ -969,6 +978,18 @@ export interface SpawnCommand {
    * stop -- the CLI refuses one -- so the table cannot build one either.
    */
   readonly expectFlag?: string
+  /**
+   * `reasonFlag` is the flag the fleet halt's **reason** is emitted under, and
+   * it too is present on exactly one row (`fleet.halt`). It is a column for
+   * `runIdFlag`'s reason: no field of the operation's schema names a reason --
+   * the operation takes no argument at all -- and the sentence recorded for the
+   * halt is `src/shared/halt.ts`'s `HALT_REASON`, the frozen contract's own
+   * word, so it is emitted from `argvFor` itself and never from `args`. A caller
+   * cannot spell it: the halt's argv is the one argv of the allow-list that says
+   * *who* asked and why, and a renderer that could write that sentence could
+   * write one the operator never saw.
+   */
+  readonly reasonFlag?: string
 }
 
 /**
@@ -1953,6 +1974,35 @@ export const SPAWN_COMMANDS: readonly SpawnCommand[] = Object.freeze([
     args: [],
     dirFlag: false,
   },
+  {
+    // **The fleet halt, and the one row of this table that is a kill** (the
+    // console-fixes plan's RH, D3530; the frozen contract is
+    // `docs/console-fixes-late-nov/contract-halt.md`). The words are the
+    // command's path and its one scope word: `--all` is the whole project --
+    // "fleet" is every run of the installation's project, never one repository
+    // -- and the two other scopes of `budget kill` are on the never table as
+    // argv rows, so this row cannot grow one.
+    //
+    // **The reason is a column rather than a word here** (`reasonFlag` above):
+    // the sentence recorded for the halt is `src/shared/halt.ts`'s `HALT_REASON`,
+    // frozen with the contract and emitted by `argvFor`, so no argument, no
+    // schema key and no later edit to this row can put another one on the wire.
+    // The row is the design's allow-list row for the halt -- `budget kill --all
+    // --reason <the halt's own sentence>` -- and the count the dialog states is
+    // the existing `budget.show` row's `--all` read, which needs no row of its
+    // own.
+    //
+    // **No argument at all**: the project is `takesProject`'s (main's own read of
+    // the active installation), the reason is the column's, and the operation's
+    // schema is empty -- so nothing a renderer sends reaches this child, and the
+    // argv it is granted is exactly the one the contract froze.
+    operation: 'fleet.halt',
+    words: ['budget', 'kill', '--all'],
+    takesProject: true,
+    args: [],
+    dirFlag: false,
+    reasonFlag: '--reason',
+  },
 ] as const satisfies readonly SpawnCommand[])
 
 /**
@@ -2754,6 +2804,19 @@ export function argvFor(
     refused(`${operation} takes no move: only the record's own row carries one`)
   }
 
+  // The halt's reason, emitted from this module's own constant after the row's
+  // words and before the installation's flags -- the order the design's
+  // allow-list row writes, `budget kill --all --reason <the halt's own sentence>
+  // --project <name>`. It is the one word of any argv this module builds that
+  // says *why* the child was run, and it is a constant of the frozen contract
+  // (`HALT_REASON`, `src/shared/halt.ts`) rather than a fact of a plan: no
+  // caller, argument or later edit to a row can spell another one, which is what
+  // keeps the sentence an operator reads in `budget show` afterwards the one the
+  // window showed.
+  if (row.reasonFlag !== undefined) {
+    argv.push(row.reasonFlag, HALT_REASON)
+  }
+
   if (row.layerFlag !== undefined) {
     const edit = context.settingsEdit
     if (edit === undefined) {
@@ -3316,6 +3379,19 @@ export function assertSpawnSurface(rows: readonly SpawnCommand[]): void {
       }
       if (!SPAWN_FLAGS.includes(row.runIdFlag)) {
         refused(`${row.operation} would emit ${row.runIdFlag}, which is not a flag this console may spawn`)
+      }
+    }
+    // The halt's reason column, held the same way: it belongs to the fleet
+    // halt's row and to no other, and its flag is one this module may spawn. The
+    // row is the allow-list's one kill, so a second row carrying this column
+    // would be a second command line that records a sentence of its own about
+    // why it ran -- which is the thing the contract froze to one word.
+    if (row.reasonFlag !== undefined) {
+      if (row.operation !== FLEET_HALT_OPERATION) {
+        refused(`${row.operation} carries a reason flag: only the fleet halt's own row has one`)
+      }
+      if (!SPAWN_FLAGS.includes(row.reasonFlag)) {
+        refused(`${row.operation} would emit ${row.reasonFlag}, which is not a flag this console may spawn`)
       }
     }
     // The layer column and the terminated value, held the same way: both belong
