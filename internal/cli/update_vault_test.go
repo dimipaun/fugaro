@@ -8,6 +8,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
@@ -69,7 +70,7 @@ func vaultFlipRig(t *testing.T, addr string) *initRig {
 	t.Helper()
 	r, db := proxiedDropRig(t)
 	// The rows below are about the path an installation that is NOT managed
-	// takes: the guard's own refusal is the one that names --allow-delete, and in
+	// takes: the guard's own refusal is the one that names no address to pass, and in
 	// a managed project the gate answers first with its own sentence and no flag
 	// (D1012).
 	r.unmarkedInstallation(t)
@@ -164,8 +165,8 @@ func TestUpdateConvergesTheVaultFlipOnAProjectThatIsNotManaged(t *testing.T) {
 		if n := len(r.ran(t, "apply")); n != 0 {
 			t.Errorf("the run applied the repository's root %d time(s) after refusing: %q", n, r.calls(t))
 		}
-		if !strings.Contains(text, other) || !strings.Contains(text, "--allow-delete") {
-			t.Errorf("the refusal does not name %s and the flag that admits it, so a reader cannot tell what stopped the run:\n%s", other, text)
+		if !strings.Contains(text, other) || !strings.Contains(text, tf.IrreplaceableAdvice) {
+			t.Errorf("the refusal does not name %s and why update refuses it, so a reader cannot tell what stopped the run:\n%s", other, text)
 		}
 	})
 }
