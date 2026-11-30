@@ -95,9 +95,12 @@ func TestSetupInstallsInAManagedProjectWithoutAPrompt(t *testing.T) {
 	}
 }
 
-// TestSetupNeverInstallsUnderAnAgentMarker: an agent session's setup runs to
-// completion and writes no unit, and the step is the one that says why — the
-// marker's own sentence, which is what an agent reads and passes on.
+// TestSetupNeverInstallsUnderAnAgentMarker: a coding agent's session's setup
+// runs to completion and writes no unit. The step reads no marker of its own
+// any more (D3425): a unit is written only in a run a person is at
+// (initflow.PersonAtTheTerminal), so the session is skipped by the line every
+// run nobody is at leaves — what writes a unit, and the command that writes one
+// by hand.
 func TestSetupNeverInstallsUnderAnAgentMarker(t *testing.T) {
 	unitHome(t)
 	f := fakeUnitService(t)
@@ -108,8 +111,8 @@ func TestSetupNeverInstallsUnderAnAgentMarker(t *testing.T) {
 	if got := stateOf(res, initflow.Unit); got != initflow.Skipped {
 		t.Fatalf("the step is %s, want skipped:\n%+v", got, res.Stages)
 	}
-	if d := res.Stages[0].Detail; !strings.Contains(d, "CLAUDECODE") {
-		t.Errorf("the skip does not carry the marker's own sentence: %q", d)
+	if d := res.Stages[0].Detail; !strings.Contains(d, "nobody at it") || !strings.Contains(d, "orchestrator install") {
+		t.Errorf("the skip is not the line a run nobody is at leaves: %q", d)
 	}
 	if askedSomething(out) {
 		t.Errorf("an agent's run asked a question:\n%s", out)
