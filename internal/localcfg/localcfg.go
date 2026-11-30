@@ -2973,19 +2973,19 @@ func Parse(data []byte) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("local config: %w", err)
 	}
-	// The two folds read the version from `top`, the document as it was
+	// A fact the `batch:` block no longer carries is dropped before the strict
+	// decode, so a block an un-updated machine still holds loads (R21, BR23).
+	folded, err = foldRetiredBatchFacts(folded)
+	if err != nil {
+		return nil, err
+	}
+	// The version folds read the version from `top`, the document as it was
 	// written, and not from each other's output: one document's version is one
 	// fact, and it is what tells every shape in it from the shape this release
 	// writes.
 	folded, err = foldLegacyMemberAccounts(folded, top)
 	if err != nil {
 		return nil, fmt.Errorf("local config: %w", err)
-	}
-	// A fact the `batch:` block no longer carries is dropped before the strict
-	// decode, so a block an un-updated machine still holds loads (R21, BR23).
-	folded, err = foldRetiredBatchFacts(folded)
-	if err != nil {
-		return nil, err
 	}
 	var c Config
 	dec := yaml.NewDecoder(bytes.NewReader(folded))
