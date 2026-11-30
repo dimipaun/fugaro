@@ -1886,7 +1886,7 @@ func TestTheFirebaseProjectDefaultNamesTheIdAndNotTheStage(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v:\n%s", err, out)
 			}
-			if l := stepLineOf(reportLines(out), initflow.Firebase); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Firebase)+" no budget database was created") {
+			if l := stepLineOf(reportLines(out), initflow.Firebase); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Firebase)+" no budget database was created") {
 				t.Errorf("with %s the Firebase stage is %q, want the no-flag arm's one line: the default names which project a backend would use, it does not ask for one\n%s", name, l, out)
 			}
 			for _, c := range r.calls(t) {

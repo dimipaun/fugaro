@@ -338,11 +338,13 @@ func TestFirebaseRunsThroughTheLoop(t *testing.T) {
 	if l := stepLineOf(account, initflow.Installation); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Installation)) {
 		t.Errorf("installation is not skipped: %q\n%s", l, out)
 	}
+	// The Firebase stage applies here, so it keeps the tick; the preflight never
+	// writes anything and carries the unchanged mark instead (D3474).
 	if l := stepLineOf(account, initflow.Firebase); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Firebase)) {
 		t.Errorf("firebase is not a tick: %q\n%s", l, out)
 	}
-	if l := stepLineOf(account, initflow.Preflight); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Preflight)) {
-		t.Errorf("preflight is not a tick: %q\n%s", l, out)
+	if l := stepLineOf(account, initflow.Preflight); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Preflight)) {
+		t.Errorf("preflight is not an unchanged step: %q\n%s", l, out)
 	}
 	if got := r.applies(t); !slices.Equal(got, []string{"installation", "firebase", "installation"}) {
 		t.Errorf("applies %v", got)
