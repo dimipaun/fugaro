@@ -1701,10 +1701,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// rather than to the route.
 		//
 		// The review class reaches this endpoint too, and what it is served
-		// here is the class's own decision (mintPermissions, D1065): CSR1's
-		// read-only set, never the run's write set over the repository the
-		// review is about. The pairing above already refused a review identity
-		// of any other shape, so a coding run launched into the review job never
+		// here is the run's own claim set's decision (mintPermissions, D1065 as
+		// F6 amends it): CSR1's read-only set for a claim set whose purpose is
+		// `review`, never the run's write set over the repository the review is
+		// about. The pairing above already refused a review identity of any
+		// other shape, so a coding run launched into the review job never
 		// reaches a mint at all.
 		s.mint(ctx, w, r, id)
 		return
@@ -1722,8 +1723,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// of the endpoint rather than a check on a field (docs/git-providers.md),
 		// and a repository list on that body would take that away. Here the
 		// caller does name repositories, and that is admissible only because
-		// naming one is not being served one: the run identity's own claim is the
-		// boundary, read before the policy and long before the key
+		// naming one is not being served one: the run's claim set's context list
+		// is the boundary, read before the policy and long before the key
 		// (admitContextRepos), so an agent calling this service with the job's
 		// identity gains nothing beyond its launch.
 		//
