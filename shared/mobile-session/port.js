@@ -9,8 +9,9 @@
 // `mobile/src/session/index.js`; J2's running-jobs view, J3's confirmation
 // policy, J4's verbs, X1's transcript, Z1's gauge and J5b's message signing are
 // written against it, which is why the plan breaks M3's edge to each of them
-// into this task; `./stub.js` is the fixed fake those surfaces mount on until
-// I2 deletes it.
+// into this task. C2 shipped a fixed fake beside it for those surfaces to mount
+// first; I2 deleted it, and `mobile/src/session/fake.js` -- M3's own class over
+// a variable store and a deterministic key -- is what a surface test mounts now.
 //
 // **What the port is not.** It is a shape and a validator, not an
 // implementation: no transport, no refresh loop, no clock, no store, no key and

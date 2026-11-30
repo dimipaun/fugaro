@@ -9,8 +9,9 @@
 // react-native's primitives, exactly as `src/app/root.js` is drawn. Everything
 // else here is the vocabulary those two answer in.
 //
-// **The one transcript is here too** (X1, D2788). The app builds it once with
-// `createTranscript` -- over C2's session port, if it has one -- and hands it to
+// **The one transcript is here too** (X1, D2788; on the real session since I2).
+// The app builds it once with `createTranscript` -- over the paired project's
+// own session, which is M3's -- and hands it to
 // both views: the voice screen records the owner's spoken words in it, the text
 // screen draws it through its `conversation` prop, and the mailbox's outbox
 // reaches it through `transcriptSpeaker`, wrapped around the client's speaker
