@@ -3450,6 +3450,12 @@ func TestUpdateConvergesTheMountsFromThePreviousRelease(t *testing.T) {
 		// under this workdir: the bridge's `anthropic`, on which the job mounts
 		// the provider key its routed calls no longer need.
 		seedRepoRootVars(t, slug, `{"repo":{"model_secrets_served":"`+config.ModelSecretServedAnthropic+`"}}`)
+		// A service at the release that reads provider entries, and a
+		// database carrying the installation's mark: without the first the
+		// fact is held off by its release gate, without the second the update
+		// leaves the workflow secrets mounted.
+		seedInstallationTfvars(t, &initEngine{lc: &localcfg.Config{GCPProject: initProject}}, credentialsImageAt(providerEntriesSince))
+		r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
 		t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "api-key", "aurora", "")))
 		out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
 		if err != nil {
