@@ -2968,13 +2968,13 @@ func TestRepoAddressesMatchTheMixedGolden(t *testing.T) {
 // TestRepoAddressesMatchTheMixedServedGolden pins the SWITCHED mixed
 // repository's address set against a real plan: the state
 // TestRepoAddressesMatchTheMixedGolden cannot see, because that fixture plans
-// with the credentials service off. The flip's two halves are both in the
-// addresses, and this is what holds the module's sa.tf to Go's drop: the
-// coder job keeps no accessor on either Claude credential
-// (is_run_model_secret), and the stage account's job keeps the one on the
-// account's own token (is_stage_account_token) while losing the Anthropic
-// key's — the exemption the module cannot derive from its inputs and Go
-// therefore passes down as stage_account.
+// with the credentials service off. The drop's two halves are both in the
+// addresses, and this is what holds the module's sa.tf to Go's drop: the coder
+// job keeps no accessor on either Claude credential
+// (is_run_model_secret), and neither does the stage account's job — from KS13
+// the service serves a mixed repository's stage token too, so the exemption
+// the module still carries for an older tfvars' `anthropic` arm is not reached
+// by this root's plan (R10).
 func TestRepoAddressesMatchTheMixedServedGolden(t *testing.T) {
 	const (
 		account = "bmb"
@@ -2983,8 +2983,8 @@ func TestRepoAddressesMatchTheMixedServedGolden(t *testing.T) {
 		coder   = `module.repo.module.workflow["web"].`
 	)
 	spec := repoRootFixtureSpec(t, "repo_root_mixed_served")
-	if spec.ModelSecretsServed != config.ModelSecretServedAnthropic {
-		t.Fatalf("the fixture plans model_secrets_served = %q, want %q: the golden would pin the unswitched state", spec.ModelSecretsServed, config.ModelSecretServedAnthropic)
+	if spec.ModelSecretsServed != config.ModelSecretServedAll {
+		t.Fatalf("the fixture plans model_secrets_served = %q, want %q: the golden would pin the unswitched state", spec.ModelSecretsServed, config.ModelSecretServedAll)
 	}
 	want := addressesGolden(t, "repo_root_mixed_served")
 	if len(want) == 0 {
@@ -2995,46 +2995,42 @@ func TestRepoAddressesMatchTheMixedServedGolden(t *testing.T) {
 		t.Errorf("Addresses() differs from repo_root_mixed_served_addresses.golden:\nmissing: %v\nunexpected: %v",
 			missingFrom(want, got), missingFrom(got, want))
 	}
-	if a := stages + `google_secret_manager_secret_iam_member.job["` + token + `"]`; !slices.Contains(want, a) {
-		t.Errorf("the switched plan does not hold %s: the account's own job still mounts its token, so it keeps the accessor beside it (C1.20)", a)
+	if a := stages + `google_secret_manager_secret_iam_member.job["` + token + `"]`; slices.Contains(want, a) {
+		t.Errorf("the switched plan holds %s: the account's own job mounts no model credential any more, so it keeps no accessor beside one (KS13, C1.20)", a)
 	}
 	for _, a := range want {
 		if !strings.Contains(a, ".google_secret_manager_secret_iam_member.job[") {
 			continue
 		}
-		if strings.HasPrefix(a, coder) && (strings.Contains(a, "claude-oauth-token") || strings.Contains(a, "anthropic-api-key")) {
-			t.Errorf("the coder's own job keeps an accessor on a Claude credential: %s", a)
-		}
-		if strings.HasPrefix(a, stages) && strings.Contains(a, "anthropic-api-key") {
-			t.Errorf("the stage account's job keeps the accessor on the Anthropic key: %s", a)
+		if (strings.HasPrefix(a, coder) || strings.HasPrefix(a, stages)) &&
+			(strings.Contains(a, "claude-oauth-token") || strings.Contains(a, "anthropic-api-key")) {
+			t.Errorf("a switched job keeps an accessor on a Claude credential: %s", a)
 		}
 	}
 }
 
-// TestSwitchedMixedRepositoryKeepsItsStageAccountToken is B2.7's flip on the
-// one repository that mixes credentials (B0's ruling of 2026-11-04,
-// docs/mixed-credentials/spec.md §11): switched ON, an api-key repository
-// with a stage account gives up the two Claude mounts of its CODER job, and
-// the account's own variant job gives up its Anthropic key while keeping the
-// account's OAuth token.
+// TestSwitchedMixedRepositoryLosesItsStageAccountMounts is KS13's reversal of
+// B2.7's one exception, on the one repository that mixes credentials (B0's
+// ruling of 2026-11-04, docs/mixed-credentials/spec.md §11): switched ON, an
+// api-key repository with a stage account gives up EVERY model mount of BOTH
+// jobs — the account's own variant included, whose OAuth token the bridge's
+// `anthropic` arm used to leave with the job.
 //
-// That token is the STAGE's credential, not the run's: `review`,
-// `adversarial` and `triage` go out on that job and the RUNNER hands the
-// account's token straight to Anthropic, so the run's gateway never sees those
-// calls and the credentials service has no call of theirs to serve. Taking the
-// mount would leave the stage reading a variable nothing mounted and halt
-// every run of such a repository at its review stage — the failure the mixed
-// account's own job exists to avoid — which is why the exemption is Go's
-// (dropModelMounts' anthropic arm) AND the module's (sa.tf's
-// is_stage_account_token): the mount and the account's accessor are one rule,
-// because a job whose account keeps an accessor its container no longer mounts
-// is a job Cloud Run refuses to create (C1.20).
+// That mount is the STAGE's credential, and the bridge left it because the
+// run's gateway never saw a stage call: the RUNNER handed the account's token
+// straight to Anthropic. Release B serves the stage account's token too — R12's
+// second fact is the record that the service selects that account like any
+// named account (KS19, F31) — so the runner holds no token for it and the mount
+// goes with the rest; `WorkflowSpec.StageAccount` stays on the job because a
+// tfvars an earlier release wrote still reads it (sa.tf's
+// is_stage_account_token), while a root planned now answers `all` and the
+// module's `all` arm exempts nothing.
 //
 // It is the test the mixed fixture could not be: repoRootFixtures'
 // repo_root_mixed plans with the credentials service OFF, so
 // TestRepoAddressesMatchTheMixedGolden pins the token's accessor only in the
 // state where nothing drops, and nothing pinned the switched one.
-func TestSwitchedMixedRepositoryKeepsItsStageAccountToken(t *testing.T) {
+func TestSwitchedMixedRepositoryLosesItsStageAccountMounts(t *testing.T) {
 	const (
 		account = "bmb"
 		token   = "claude-oauth-token-" + account
@@ -3048,8 +3044,8 @@ func TestSwitchedMixedRepositoryKeepsItsStageAccountToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	on := repoRootServed(t, agent, repoRootMixedLC, config.BudgetEnforce)
-	if on.ModelSecretsServed != config.ModelSecretServedAnthropic {
-		t.Fatalf("the switched mixed repository plans model_secrets_served = %q, want %q: the test would be vacuous", on.ModelSecretsServed, config.ModelSecretServedAnthropic)
+	if on.ModelSecretsServed != config.ModelSecretServedAll {
+		t.Fatalf("the switched mixed repository plans model_secrets_served = %q, want %q: the test would be vacuous", on.ModelSecretsServed, config.ModelSecretServedAll)
 	}
 	for _, key := range []string{stages, coder} {
 		if _, ok := on.Workflows[key]; !ok {
@@ -3057,22 +3053,24 @@ func TestSwitchedMixedRepositoryKeepsItsStageAccountToken(t *testing.T) {
 		}
 	}
 	if !on.Workflows[stages].StageAccount {
-		t.Errorf("the %s job's StageAccount is false: it is the mixed stage account's own variant job, and the module reads exactly that field to leave the stage's token where the flip takes the run's mounts away (sa.tf's is_stage_account_token)", stages)
+		t.Errorf("the %s job's StageAccount is false: it is still the mixed stage account's own variant job, and the module reads exactly that field for the tfvars an earlier release wrote (sa.tf's is_stage_account_token)", stages)
 	}
 	if on.Workflows[coder].StageAccount {
-		t.Errorf("the %s job's StageAccount is true: only the stage account's own variant job is exempt from the drop", coder)
+		t.Errorf("the %s job's StageAccount is true: only the stage account's own variant job is marked", coder)
 	}
-	// The account's job: the Anthropic key is the RUN's credential and goes,
-	// the account's own token is the STAGE's and stays, and a provider key was
-	// never in any arm's reach (R6, D1634).
-	want := append(withoutClaudeMounts(modelMountsOf(off.Workflows[stages])), "CLAUDE_CODE_OAUTH_TOKEN="+token)
-	slices.Sort(want)
-	if got := modelMountsOf(on.Workflows[stages]); !slices.Equal(got, want) {
-		t.Errorf("the switched repository's %s job mounts %v, want %v: the service serves it the Anthropic key, while the account's token is what its stages read straight from the job (B0's mix, D2072, R6)", stages, got, want)
+	// Both jobs: every model mount is gone, the account's own token and the
+	// Anthropic key on the stage variant included.
+	for _, key := range []string{stages, coder} {
+		offMounts := modelMountsOf(off.Workflows[key])
+		if len(offMounts) == 0 {
+			t.Fatalf("the %s job mounts no model credential with no service at all: the assertion below would pass vacuously", key)
+		}
+		if got, want := modelMountsOf(on.Workflows[key]), withoutModelMounts(offMounts); !slices.Equal(got, want) {
+			t.Errorf("the switched repository's %s job mounts %v, want %v: the service serves every model credential of this repository, the stage account's own token included (KS13, R10)", key, got, want)
+		}
 	}
-	// The coder's job: both Claude credentials are the run's, so both go.
-	if got, want := modelMountsOf(on.Workflows[coder]), withoutClaudeMounts(modelMountsOf(off.Workflows[coder])); !slices.Equal(got, want) {
-		t.Errorf("the switched repository's %s job mounts %v, want %v: the service serves it both Claude credentials, so those two mounts go and every other one stays (D2072)", coder, got, want)
+	if got := on.Workflows[stages].Env[runner.SecretEnvsVar]; strings.Contains(got, "CLAUDE_CODE_OAUTH_TOKEN") {
+		t.Errorf("the %s job's %s = %q still names the account's token: its mount is gone, so the runner has nothing to redact (KS13)", stages, runner.SecretEnvsVar, got)
 	}
 	// The redaction list follows the mounts, and a mounted credential left off
 	// it is one the runner would print.
@@ -3081,16 +3079,10 @@ func TestSwitchedMixedRepositoryKeepsItsStageAccountToken(t *testing.T) {
 			t.Errorf("the %s job's %s = %q, want %q: the list follows the mounts it has left", key, runner.SecretEnvsVar, got, want)
 		}
 	}
-	if got := on.Workflows[stages].Env[runner.SecretEnvsVar]; !strings.Contains(got, "CLAUDE_CODE_OAUTH_TOKEN") {
-		t.Errorf("the %s job's %s = %q does not name the account's token: that job still mounts it, so the runner has to redact it", stages, runner.SecretEnvsVar, got)
-	}
-	if got := on.Workflows[coder].Env[runner.SecretEnvsVar]; strings.Contains(got, "CLAUDE_CODE_OAUTH_TOKEN") || strings.Contains(got, "ANTHROPIC_API_KEY") {
-		t.Errorf("the %s job's %s = %q still names a Claude credential: both of its mounts are gone (D2072)", coder, runner.SecretEnvsVar, got)
-	}
 	// The containers do not move — a dropped one carries prevent_destroy and
-	// would plan a destruction — and the accessors follow the mounts: the
-	// account's job keeps its grant on the token, and no job keeps one on the
-	// Anthropic key (the module's half of the same rule, C1.20).
+	// would plan a destruction — and the accessors follow the mounts: no job of
+	// this repository keeps a grant on a Claude credential, the stage account's
+	// own variant included (the module's half of the same rule, C1.20).
 	if !maps.Equal(off.Secrets, on.Secrets) {
 		t.Errorf("the secret containers moved with the switch: %v, want %v", on.Secrets, off.Secrets)
 	}
@@ -3098,19 +3090,16 @@ func TestSwitchedMixedRepositoryKeepsItsStageAccountToken(t *testing.T) {
 	if len(addrs) == 0 {
 		t.Fatal("the switched spec produces no address at all: the test would be vacuous")
 	}
-	if a := `module.repo.module.workflow["` + stages + `"].google_secret_manager_secret_iam_member.job["` + token + `"]`; !slices.Contains(addrs, a) {
-		t.Errorf("the switched plan does not hold %s: the account's own job must keep its accessor on the token it still mounts (C1.20)", a)
+	if a := `module.repo.module.workflow["` + stages + `"].google_secret_manager_secret_iam_member.job["` + token + `"]`; slices.Contains(addrs, a) {
+		t.Errorf("the switched plan still holds %s: the account's own job mounts no model credential any more, so it keeps no accessor beside one (KS13, C1.20)", a)
 	}
 	// The job's own grant, and not the container's the root declares or the
 	// operators' pair: those are the root's for every repository and move with
 	// nothing here.
 	const jobGrant = ".google_secret_manager_secret_iam_member.job["
 	for _, a := range addrs {
-		if strings.Contains(a, jobGrant) && strings.Contains(a, "anthropic-api-key") {
-			t.Errorf("the switched plan still holds %s: the service serves the Anthropic key to every job of this repository, so no account keeps an accessor on it (D2072, C1.20)", a)
-		}
-		if strings.Contains(a, jobGrant) && strings.Contains(a, "claude-oauth-token") && !strings.Contains(a, stages) {
-			t.Errorf("the switched plan holds %s: only the stage account's own job keeps an accessor on a Claude OAuth token (B0's mix)", a)
+		if strings.Contains(a, jobGrant) && (strings.Contains(a, "anthropic-api-key") || strings.Contains(a, "claude-oauth-token")) {
+			t.Errorf("the switched plan still holds %s: the service serves every model credential to this repository's jobs, so no account keeps an accessor on one (KS13, C1.20)", a)
 		}
 	}
 }
@@ -3946,6 +3935,22 @@ func withoutClaudeMounts(mounts []string) []string {
 	return out
 }
 
+// withoutModelMounts is mounts with every model credential taken out — the two
+// Claude names and every provider key — which is what a switched repository's
+// job mounts from KS13 on: the `all` arm behind an auth in
+// config.ServiceServedAuths, where before it the two Claude names alone went
+// (withoutClaudeMounts, the bridge's `anthropic` arm).
+func withoutModelMounts(mounts []string) []string {
+	var out []string
+	for _, m := range mounts {
+		if env, _, _ := strings.Cut(m, "="); config.IsModelSecretEnv(env) {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
 // TestServesAPIKeyAndOAuthInEveryMode is B2.3's own answer (D2071, F30) with the
 // mode dropped out of it (AB15, D3009): an `api-key` or `oauth` repository of an
 // installation whose block is there and whose record vouches for the bundle is
@@ -3961,10 +3966,10 @@ func withoutClaudeMounts(mounts []string) []string {
 //
 // The spec half is what the switch's answer buys a repository root: the
 // installation's block (the job's invoker grant and the address its launches
-// are handed) and the second step of D2072, which this release carries — a
-// model_secrets_served of `anthropic`, so the module drops the two Claude
-// accessors and the job gives up those two mounts while every provider key it
-// mounts stays (B2.7).
+// are handed) and the third step of D2072, which KS13 carries — a
+// model_secrets_served of `all`, so the module drops every model accessor and
+// the job gives up every model mount, because the service holds an entry for
+// every provider the repository's config names (R5, R10).
 func TestServesAPIKeyAndOAuthInEveryMode(t *testing.T) {
 	for _, auth := range []string{config.AuthAPIKey, config.AuthOAuth} {
 		if !CredentialsServiceServes(true, true, auth) {
@@ -4004,11 +4009,11 @@ func TestServesAPIKeyAndOAuthInEveryMode(t *testing.T) {
 				}) {
 					t.Errorf("the switched repository's jobs carry no invoker grant on the service: %v", addrs)
 				}
-				// D2072's second step, B2.7's flip: the address is handed out AND the
-				// two Claude mounts go, because this auth is in the flip list from
-				// the release that carries it.
-				if on.ModelSecretsServed != config.ModelSecretServedAnthropic {
-					t.Errorf("the switched %s repository's root plans model_secrets_served = %q, want %q: the service serves this auth's model calls, so the two Claude mounts go and a provider's key stays (D2072, R6)", tc.name, on.ModelSecretsServed, config.ModelSecretServedAnthropic)
+				// D2072's third step, KS13: the address is handed out AND every
+				// model mount goes, because this auth is in the list from the
+				// release that serves every provider entry it needs.
+				if on.ModelSecretsServed != config.ModelSecretServedAll {
+					t.Errorf("the switched %s repository's root plans model_secrets_served = %q, want %q: the service serves this auth's model calls whole, so no mount of its stays (KS13, R10)", tc.name, on.ModelSecretsServed, config.ModelSecretServedAll)
 				}
 				var checked, dropped int
 				for key, ws := range on.Workflows {
@@ -4017,52 +4022,57 @@ func TestServesAPIKeyAndOAuthInEveryMode(t *testing.T) {
 						continue
 					}
 					checked++
-					if kept, had := claudeMountsOf(modelMountsOf(ws)), claudeMountsOf(modelMountsOf(offWS)); len(kept) != 0 || len(had) == 0 {
-						t.Errorf("the switched repository's %s job still mounts %v, and with no service at all it mounted %v: the two Claude mounts must be gone from the flipped job and present in the unserved one (D2072, G17)", key, kept, had)
+					if kept, had := modelMountsOf(ws), modelMountsOf(offWS); len(kept) != 0 || len(had) == 0 {
+						t.Errorf("the switched repository's %s job still mounts %v, and with no service at all it mounted %v: every model mount must be gone from the served job and present in the unserved one (KS13, G17)", key, kept, had)
 					} else {
 						dropped++
 					}
-					if got, want := modelMountsOf(ws), withoutClaudeMounts(modelMountsOf(offWS)); !slices.Equal(got, want) {
-						t.Errorf("the switched repository's %s job mounts %v, want %v, what it mounted with no service at all minus the two Claude credentials: the flip takes those two away and nothing else (D2072, R6)", key, got, want)
+					if got, want := modelMountsOf(ws), withoutModelMounts(modelMountsOf(offWS)); !slices.Equal(got, want) {
+						t.Errorf("the switched repository's %s job mounts %v, want %v, what it mounted with no service at all minus every model credential: the drop takes those away and nothing else (KS13, R10)", key, got, want)
 					}
 				}
 				if checked == 0 || dropped == 0 {
-					t.Fatalf("%d shared workflows and %d of them dropped a Claude mount: the mount assertions above passed vacuously", checked, dropped)
+					t.Fatalf("%d shared workflows and %d of them dropped a model mount: the mount assertions above passed vacuously", checked, dropped)
 				}
 			}
 		})
 	}
 }
 
-// TestFilledServiceServedAuthsDropsTheAnthropicMountsOnly is D2072's SECOND
-// step pinned where it holds: B2.7's flip list is filled, so an `api-key` or
-// `oauth` repository that IS on the switch plans `model_secrets_served =
-// anthropic` and its job gives up the two Claude mounts — and nothing else.
+// TestFilledServiceServedAuthsDropsEveryModelMount is R10 pinned where it
+// holds (KS13, D2975 reversing D1634): an `api-key` or `oauth` repository that
+// IS on the switch plans `model_secrets_served = all` and its job gives up
+// every model mount — the two Claude credentials and every provider key — and
+// nothing else.
 //
-// It was written red: with `config.ServiceServedAuths` still empty, the first
-// assertion below fails and every mount is still there, which is the state
-// B2.3 shipped and the reason this test exists rather than a comment.
+// It was D2072's SECOND step before KS13 and is its third: B2.7's flip list
+// filled, the arm answered `anthropic` and only the two Claude mounts went,
+// because a provider call was still forwarded on the key the job mounts. R12's
+// fact is what the release that drops the provider's mount is gated on — a
+// repository is on the switch only where the bundle holds an entry for every
+// provider its config names, so there is no call of its left to fall back on a
+// mount (R5, R10).
 //
 // The premise is asserted rather than assumed, and on the real list rather than
-// on a fixture's copy of it: the flip list is the release's own value, so a
-// list that lost a name would fail here and not in a place nobody reads. The
+// on a fixture's copy of it: the list is the release's own value, so a name
+// missing from it would fail here and not in a place nobody reads. The
 // services served are read through ModelSecretsServed, the one function both
 // the root's tfvars and Readiness' mount drop call.
-func TestFilledServiceServedAuthsDropsTheAnthropicMountsOnly(t *testing.T) {
+func TestFilledServiceServedAuthsDropsEveryModelMount(t *testing.T) {
 	for _, auth := range []string{config.AuthAPIKey, config.AuthOAuth} {
 		if !slices.Contains(config.ServiceServedAuths, auth) {
-			t.Fatalf("config.ServiceServedAuths is %v and does not carry %q: B2.7's flip is what makes a switched %s repository give up its two Claude mounts (D2072, G17)", config.ServiceServedAuths, auth, auth)
+			t.Fatalf("config.ServiceServedAuths is %v and does not carry %q: the list is what makes a switched %s repository give up its model mounts (D2072, KS13)", config.ServiceServedAuths, auth, auth)
 		}
-		if got := ModelSecretsServed(ChainPlan{}, true, auth); got != config.ModelSecretServedAnthropic {
-			t.Errorf("ModelSecretsServed(serving, %q) = %q, want %q: a switched repository of an auth in the flip list reaches the service for the Anthropic key and the OAuth token, so those two mounts go (D2072)", auth, got, config.ModelSecretServedAnthropic)
+		if got := ModelSecretsServed(ChainPlan{}, true, auth); got != config.ModelSecretServedAll {
+			t.Errorf("ModelSecretsServed(serving, %q) = %q, want %q: a switched repository of an auth in the list reaches the service for every model credential its calls need, so no mount of its stays (R5, R10)", auth, got, config.ModelSecretServedAll)
 		}
 		if got := ModelSecretsServed(ChainPlan{}, false, auth); got != config.ModelSecretServedNone {
-			t.Errorf("ModelSecretsServed(held off, %q) = %q, want %q: a repository the switch holds off keeps every mount, whatever the flip list says", auth, got, config.ModelSecretServedNone)
+			t.Errorf("ModelSecretsServed(held off, %q) = %q, want %q: a repository the switch holds off keeps every mount, whatever the list says", auth, got, config.ModelSecretServedNone)
 		}
 	}
-	// And through the spec: the switched root names the anthropic arm, its job
-	// loses the two Claude mounts, it keeps its containers, and the redaction
-	// list follows the mounts it has left.
+	// And through the spec: the switched root names the `all` arm, its job
+	// loses every model mount, it keeps its containers and its other mounts,
+	// and the redaction list follows the mounts it has left.
 	offIn := repoRootInputs(t, repoRootOAuthAgent)
 	offIn.LC = parseLC(t, repoRootLC)
 	off, err := Repo(offIn)
@@ -4073,15 +4083,15 @@ func TestFilledServiceServedAuthsDropsTheAnthropicMountsOnly(t *testing.T) {
 	if on.Installation.CredentialsService == nil {
 		t.Fatal("the fixture is not on the switch: nothing below would be about a switched repository")
 	}
-	if on.ModelSecretsServed != config.ModelSecretServedAnthropic {
-		t.Errorf("the switched repository's root plans model_secrets_served = %q, want %q: the flip is why its job drops the mounts (D2072)", on.ModelSecretsServed, config.ModelSecretServedAnthropic)
+	if on.ModelSecretsServed != config.ModelSecretServedAll {
+		t.Errorf("the switched repository's root plans model_secrets_served = %q, want %q: the arm is why its job drops the mounts (KS13, R10)", on.ModelSecretsServed, config.ModelSecretServedAll)
 	}
 	offMounts := modelMountsOf(off.Workflows["web"])
-	if len(claudeMountsOf(offMounts)) == 0 {
-		t.Fatalf("the fixture mounts neither Claude credential with no service at all (%v): the test would be vacuous", offMounts)
+	if len(offMounts) == 0 {
+		t.Fatalf("the fixture mounts no model credential with no service at all (%v): the test would be vacuous", offMounts)
 	}
-	if got, want := modelMountsOf(on.Workflows["web"]), withoutClaudeMounts(offMounts); !slices.Equal(got, want) {
-		t.Errorf("the switched repository's web job mounts %v, want %v: the service serves it both Claude credentials, so those two mounts go and every other one stays (D2072, R6)", got, want)
+	if got, want := modelMountsOf(on.Workflows["web"]), withoutModelMounts(offMounts); !slices.Equal(got, want) {
+		t.Errorf("the switched repository's web job mounts %v, want %v: the service serves it every model credential, so those mounts go and every other one stays (R5, R10)", got, want)
 	}
 	if !maps.Equal(off.Secrets, on.Secrets) {
 		t.Errorf("the secret containers moved with the switch: %v, want %v — a container carries prevent_destroy, so a dropped one plans a destruction and is reported as retired", on.Secrets, off.Secrets)
@@ -4091,12 +4101,13 @@ func TestFilledServiceServedAuthsDropsTheAnthropicMountsOnly(t *testing.T) {
 	}
 }
 
-// TestFilledServiceServedAuthsKeepsProviderKeys is R6 on the flipped side
-// (D1634): a provider's key is spent on a route the credentials service
-// FORWARDS rather than attaches, so its mount is the run's own and no arm of
-// the flip list takes it away. Losing it would leave the run with no way to
-// reach the provider whose model it was told to use.
-func TestFilledServiceServedAuthsKeepsProviderKeys(t *testing.T) {
+// TestFilledServiceServedAuthsDropsProviderKeysToo is KS13's reversal of R6's
+// flipped side (D2975 reversing D1634): a provider's key is one of the model
+// credentials an `api-key` repository's switched job stops mounting, because
+// the release that drops it is reached only by a repository whose bundle holds
+// an entry for that provider (R12, R10). Keeping it would leave the job a copy
+// of a key the service already holds, which is exactly what release B removes.
+func TestFilledServiceServedAuthsDropsProviderKeysToo(t *testing.T) {
 	const apiKeyAgent = `agent: { auth: api-key }`
 	offIn := repoRootInputs(t, apiKeyAgent)
 	offIn.LC = parseLC(t, repoRootAPIKeyLC)
@@ -4110,19 +4121,18 @@ func TestFilledServiceServedAuthsKeepsProviderKeys(t *testing.T) {
 	}
 
 	on := repoRootServed(t, apiKeyAgent, repoRootAPIKeyLC, config.BudgetEnforce)
-	if on.ModelSecretsServed != config.ModelSecretServedAnthropic {
-		t.Fatalf("the switched api-key repository's root plans model_secrets_served = %q, want %q: nothing below would be about a flipped job (D2072)", on.ModelSecretsServed, config.ModelSecretServedAnthropic)
+	if on.ModelSecretsServed != config.ModelSecretServedAll {
+		t.Fatalf("the switched api-key repository's root plans model_secrets_served = %q, want %q: nothing below would be about a dropped job (KS13)", on.ModelSecretsServed, config.ModelSecretServedAll)
 	}
 	got := modelMountsOf(on.Workflows["web"])
 	for _, m := range got {
 		env, _, _ := strings.Cut(m, "=")
-		if config.IsProviderKeyEnv(env) {
-			continue
+		if config.IsModelSecretEnv(env) {
+			t.Errorf("the switched repository's web job still mounts %s (%v): the service serves it every model credential, the provider's key included (R5, R10)", m, got)
 		}
-		t.Errorf("the flipped repository's web job still mounts %s (%v): the service serves it both Claude credentials, so every other model mount is gone (D2072)", m, got)
 	}
-	if !slices.Contains(got, "FUGARO_PROVIDER_KEY_OPENROUTER_API_KEY=openrouter-api-key") {
-		t.Errorf("the flipped repository's web job mounts %v, and the provider's key is missing: the service forwards that key rather than attaching it, so its mount is the run's own and the flip never takes it (R6, D1634)", got)
+	if slices.Contains(got, "FUGARO_PROVIDER_KEY_OPENROUTER_API_KEY=openrouter-api-key") {
+		t.Errorf("the switched repository's web job mounts %v, and the provider's key is among them: the service holds that entry, so the job mounts none (R5, R10, D2975)", got)
 	}
 	// The provider's key is not a credential of the service's, at any auth: a
 	// vertex repository's calls are the project's own GCP service.
@@ -4183,8 +4193,8 @@ func TestOwnRemovalsAllowDeleteAdmitsTheModelDrop(t *testing.T) {
 	if oauth.Installation.CredentialsService == nil {
 		t.Fatal("the fixture is not on the switch: nothing below would be about a switched repository")
 	}
-	if oauth.ModelSecretsServed != config.ModelSecretServedAnthropic {
-		t.Fatalf("the switched oauth repository's root plans model_secrets_served = %q, want %q: this is the arm the allowance is gated on (D2072)", oauth.ModelSecretsServed, config.ModelSecretServedAnthropic)
+	if oauth.ModelSecretsServed != config.ModelSecretServedAll {
+		t.Fatalf("the switched oauth repository's root plans model_secrets_served = %q, want %q: the model arm the allowance is gated on (KS13)", oauth.ModelSecretsServed, config.ModelSecretServedAll)
 	}
 	for _, variant := range []string{"web", "web_bmb"} {
 		if _, deployed := oauth.Workflows[variant]; !deployed {
@@ -4231,28 +4241,38 @@ func TestOwnRemovalsAllowDeleteAdmitsTheModelDrop(t *testing.T) {
 	// model drop left behind is not a licence to delete the mounts that stayed,
 	// and the provider's key is the one of those an api-key repository has.
 	apiKey := repoRootServed(t, `agent: { auth: api-key }`, repoRootAPIKeyLC, config.BudgetEnforce)
-	if apiKey.ModelSecretsServed != config.ModelSecretServedAnthropic {
-		t.Fatalf("the switched api-key repository's root plans model_secrets_served = %q, want %q", apiKey.ModelSecretsServed, config.ModelSecretServedAnthropic)
+	if apiKey.ModelSecretsServed != config.ModelSecretServedAll {
+		t.Fatalf("the switched api-key repository's root plans model_secrets_served = %q, want %q", apiKey.ModelSecretsServed, config.ModelSecretServedAll)
 	}
 	paidKey := jobAddr("web", config.AnthropicSecret)
 	provider := jobAddr("web", "openrouter-api-key")
 	mounted := jobAddr("web", "github-app-key")
-	for _, addr := range []string{provider, mounted} {
+	for _, addr := range []string{mounted} {
 		if !slices.Contains(apiKey.Addresses(), addr) {
 			t.Fatalf("this tree's spec produces no %s, so the row about a name the job still mounts would pass for the wrong reason", addr)
 		}
 	}
-	// The mixed stage account is the arm's one exception (B0,
-	// docs/mixed-credentials/spec.md §11): its own job keeps the account's
-	// token — and its accessor, which sa.tf exempts by the same field — so a
-	// plan deleting that address is not the flip's and stops the run.
+	if slices.Contains(apiKey.Addresses(), provider) {
+		t.Fatalf("the switched api-key repository's spec produces %s: the provider's key is one of the mounts the model drop takes now, so it is no name the job still mounts (KS13, R10)", provider)
+	}
+	if slices.Contains(apiKey.Addresses(), paidKey) {
+		t.Fatalf("the switched api-key repository's spec still produces %s: the row about the paid key's own accessor is about one this spec stopped producing (KS13)", paidKey)
+	}
+	// The mixed stage account was the bridge's one exception (B0,
+	// docs/mixed-credentials/spec.md §11): its own job kept the account's token
+	// — and its accessor, which sa.tf exempts by the same field. KS13 serves
+	// that token too, so the mixed fixture's stage variant is an ordinary row
+	// of the drop's own diff now, and its accessor is admitted like the rest.
 	mixed := repoRootServed(t, `agent: { auth: api-key }`, repoRootMixedLC, config.BudgetEnforce)
 	stageToken := jobAddr("web_bmb", config.ClaudeAccountSecret("bmb"))
 	if _, deployed := mixed.Workflows["web_bmb"]; !deployed {
 		t.Fatal("the mixed fixture deploys no web_bmb variant: the row below would be about a job this root never makes")
 	}
 	if !mixed.Workflows["web_bmb"].StageAccount {
-		t.Fatal("the mixed fixture's web_bmb job is not the stage account's: nothing below would be about the arm's one exception")
+		t.Fatal("the mixed fixture's web_bmb job is not the stage account's: nothing below would be about the job the bridge exempted")
+	}
+	if slices.Contains(mixed.Addresses(), stageToken) {
+		t.Fatalf("the switched mixed fixture's spec produces %s: the stage account's token is one of the mounts the model drop takes now, so nothing keeps an accessor on it (KS13, R10)", stageToken)
 	}
 	goneVariant := jobAddr("gone", config.ClaudeOAuthToken)
 	otherModule := strings.Replace(paidKey, "module.repo.", "module.installation.", 1)
@@ -4265,10 +4285,10 @@ func TestOwnRemovalsAllowDeleteAdmitsTheModelDrop(t *testing.T) {
 	}{
 		{"the paid key's accessor this spec stopped producing", planDeleting(paidKey), apiKey, paidKey, true},
 		{"the account's token of a deployed variant", planDeleting(jobAddr("web_bmb", config.ClaudeAccountSecret("bmb"))), oauth, jobAddr("web_bmb", config.ClaudeAccountSecret("bmb")), true},
-		{"a name the job still mounts", planDeleting(provider), apiKey, provider, false},
+		{"a name the job still mounts", planDeleting(mounted), apiKey, mounted, false},
 		{"the fetched class's own accessor, which the same update takes", planDeleting(fetched), oauth, fetched, true},
 		{"the coder job of a repository with a mixed stage account", planDeleting(paidKey), mixed, paidKey, true},
-		{"a stage account's token, which the arm never takes", planDeleting(stageToken), mixed, stageToken, false},
+		{"a stage account's token, which the model drop takes with the rest", planDeleting(stageToken), mixed, stageToken, true},
 		{"a variant the configuration no longer deploys", planDeleting(goneVariant), oauth, goneVariant, false},
 		{"the same address created, not deleted", &tf.Plan{ResourceChanges: []tf.ResourceChange{change(paidKey, "create")}}, apiKey, paidKey, false},
 		{"an address outside the repository root's module", planDeleting(otherModule), apiKey, otherModule, false},
@@ -4281,18 +4301,16 @@ func TestOwnRemovalsAllowDeleteAdmitsTheModelDrop(t *testing.T) {
 
 	// The arm's own gate, and it is the field the module keys its own drop on
 	// (RepoSpec.ModelSecretsServed, modules/workflow/sa.tf's job_secret_names):
-	// a root whose arm is not `anthropic` admits nothing, whatever its mounts
-	// happen to say. The two arms below answer none by the same route — a root
-	// the switch holds off (`none`, D2071) and the cascade (`all`) both keep or
-	// mount nothing, so nothing is in the difference and the filter alone would
-	// answer the same — which is exactly why the gate is stated here rather
-	// than left to the filter: it is what makes this list's answer about the
-	// one arm whose drop is the model flip's, and it is what keeps a fourth arm
-	// from inheriting an allowance nobody decided for it.
+	// a root whose arm is `none` admits nothing, whatever its mounts happen to
+	// say (D2071). The cascade answers none by the same route — its own mounts
+	// carry no model credential at all, so nothing is in the difference and the
+	// filter alone would answer the same — which is exactly why the gate is
+	// stated here rather than left to the filter: it is what makes this list's
+	// answer about the arms whose drop is the model flip's.
 	otherArm := oauth
 	otherArm.ModelSecretsServed = config.ModelSecretServedNone
 	if got := OwnRemovalsAllowDelete(planDeleting(modelOwn[0]), otherArm); len(got) != 0 {
-		t.Errorf("the allow-list for a root whose arm is %q = %v, want none: the filter reads a difference only the model drop of the anthropic arm makes, and a list that admitted the same address for another arm's root would be one judging a plan it has no answer about", config.ModelSecretServedNone, got)
+		t.Errorf("the allow-list for a root whose arm is %q = %v, want none: the filter reads a difference only the model drop's own arms make, and a list that admitted the same address for a root the switch holds off would be one judging a plan it has no answer about", config.ModelSecretServedNone, got)
 	}
 	// A repository the switch holds off: Readiness plans model_secrets_served =
 	// none, its job keeps every mount and every accessor, so a delete of this
@@ -4989,10 +5007,9 @@ const proxiedLocalEntry = "project_secrets:\n  bitbucket-token:\n    allow_data_
 
 // proxiedProviderEntry is repoRootAPIKeyLC's block for the sandbox: one model
 // provider allowed to send this repository's code, so an `api-key` job mounts
-// its key beside the model credentials. Its own key is the one name of such a
-// job the credentials service does not hold (R6, D1634), which is what the
-// proxied flip's negative row needs now that B3.8's flip fetches a workflow's
-// own secrets.
+// its key beside the model credentials. From KS13 that mount goes with the rest
+// for a repository the switch serves (R10), which is the row the proxied flip
+// and the model drop meet on.
 const proxiedProviderEntry = `providers:
   openrouter:
     kind: anthropic-compat
@@ -5473,20 +5490,20 @@ func TestTheFlipConvergesThroughTheUpdatesOwnRetirement(t *testing.T) {
 // managed project (issue #2166's review).
 //
 // The rows are the filter's whole surface. The address this spec stopped
-// producing is admitted; a name the service does not hold, a variant the
-// configuration has left (that retirement IS what --retire is for), a create
-// rather than a delete, and an address outside the repository root's module
-// are not. The two clauses after the table are the guard's own inputs: a spec
-// that drops nothing admits nothing, and neither does a plan the run could not
-// read.
+// producing is admitted; a variant the configuration has left (that retirement
+// IS what --retire is for), a create rather than a delete, and an address
+// outside the repository root's module are not. The two clauses after the table
+// are the guard's own inputs: a spec that drops nothing admits nothing, and
+// neither does a plan the run could not read.
 //
 // The fixture is the sandbox as an `api-key` repository with one provider
-// allowed to send its code, which is what gives the kept row an address to be
-// about: B3.8's flip fetches the workflow's OWN secret (sandbox-probe, so its
-// accessor is one this tree no longer produces either), and the two model
-// credentials go with the arm, so a PROVIDER's key — mounted for a run whose
-// route forwards the value rather than attaching it (R6, D1634) — is the one
-// name of this job the credentials service does not hold.
+// allowed to send its code. It used to carry the table's one negative row — a
+// name the credentials service does not hold, the provider's key, which B2.7's
+// bridge left the job mounting — and KS13 took that row away with the mount:
+// the service holds an entry for every provider R12 names, so after this
+// release there is no name such a job still mounts that is not the service's
+// (R5, R10). What the row is now is the other direction of the same rule: the
+// provider's key is one of the accessors the model drop takes.
 func TestOwnRemovalsAllowDeleteAdmitsTheProxiedTokenDrop(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+proxiedLocalEntry+proxiedProviderEntry)
 	in.Cfg.Agent.Auth = config.AuthAPIKey
@@ -5505,9 +5522,9 @@ func TestOwnRemovalsAllowDeleteAdmitsTheProxiedTokenDrop(t *testing.T) {
 	if produced := spec.Addresses(); slices.Contains(produced, bitbucketTokenAccessor) {
 		t.Fatalf("this tree's spec still produces %s, so the positive row below would admit an address the plan has no reason to delete", bitbucketTokenAccessor)
 	}
-	kept := `module.repo.module.workflow["web"].google_secret_manager_secret_iam_member.job["openrouter-api-key"]`
-	if !slices.Contains(spec.Addresses(), kept) {
-		t.Fatal("the fixture's web workflow produces no accessor for the provider key, so the row about a name the service does not hold would pass for the wrong reason")
+	providerKey := `module.repo.module.workflow["web"].google_secret_manager_secret_iam_member.job["openrouter-api-key"]`
+	if slices.Contains(spec.Addresses(), providerKey) {
+		t.Fatalf("the fixture's web workflow still produces an accessor for the provider key, so the row below would admit an address the plan has no reason to delete")
 	}
 	gone := strings.Replace(bitbucketTokenAccessor, `module.workflow["web"]`, `module.workflow["gone"]`, 1)
 	installation := strings.Replace(bitbucketTokenAccessor, "module.repo.", "module.installation.", 1)
@@ -5518,7 +5535,7 @@ func TestOwnRemovalsAllowDeleteAdmitsTheProxiedTokenDrop(t *testing.T) {
 		want bool
 	}{
 		{"the accessor this spec stopped producing", planDeleting(bitbucketTokenAccessor), bitbucketTokenAccessor, true},
-		{"a name the credentials service does not hold", planDeleting(kept), kept, false},
+		{"the provider key's accessor, which the model drop takes too", planDeleting(providerKey), providerKey, true},
 		{"a variant the configuration no longer deploys", planDeleting(gone), gone, false},
 		{"the same address created, not deleted", &tf.Plan{ResourceChanges: []tf.ResourceChange{change(bitbucketTokenAccessor, "create")}}, bitbucketTokenAccessor, false},
 		{"an address outside the repository root's module", planDeleting(installation), installation, false},

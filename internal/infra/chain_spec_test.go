@@ -171,12 +171,11 @@ func mountKindsOf(mounts []string) (claude, provider, other []string) {
 // credential at all and is told about the service, whatever its agent.auth says
 // (the fixture's is `api-key`, whose own arm mounts the Anthropic key and the
 // provider's key); a repository the table's sources are not admitted to is
-// served nothing, so its mounts are exactly the bridge's; and the control — the
-// same repository with no table — is the release-1 bridge unchanged:
-// `anthropic`, the two Claude mounts gone and the provider's key kept. The
-// bridge's answer is the one the middle value keeps its meaning for (O7: the
-// flip list is not retired here), so a spec that answered `all` for every
-// repository would pass the first case and fail the last.
+// served the same as the bridge — nothing about the job is planned from a chain
+// that does not reach it; and the control, the same repository with no table at
+// all, is the release-1 bridge, which since KS13 answers `all` for an auth in
+// the list too (R10): the two arms agree on the mounts, and the table is what
+// puts a repository on the service for the chains its file does not name.
 func TestSpecFromTheTable(t *testing.T) {
 	served := repoRootServed(t, chainAPIKeyAgent, chainTableLC, config.BudgetObserve)
 	if got := served.ModelSecretsServed; got != config.ModelSecretServedAll {
@@ -205,15 +204,17 @@ func TestSpecFromTheTable(t *testing.T) {
 	}
 
 	// And the release-1 bridge itself, which the table replaces one repository
-	// at a time and does not yet retire (O7): `anthropic` for an api-key
-	// repository the switch admits, so the two Claude mounts go and the
-	// provider's key stays for the route that forwards it (R6, D1634).
-	if got := bridge.ModelSecretsServed; got != config.ModelSecretServedAnthropic {
-		t.Errorf("a repository with no table plans model_secrets_served = %q, want %q: agent.auth is still the answer there, and retiring it is the owner's go (O7)", got, config.ModelSecretServedAnthropic)
+	// at a time and does not yet retire (O7). KS13 is what made the two arms
+	// one for an api-key repository: the bridge planned `anthropic` and kept
+	// the provider's key for the route that forwards it until R10 widened
+	// `ready` to R12's fact in full, so a repository the table does not place
+	// is `all` now, exactly like the one it does.
+	if got := bridge.ModelSecretsServed; got != config.ModelSecretServedAll {
+		t.Errorf("a repository with no table plans model_secrets_served = %q, want %q: agent.auth is still the answer there (O7), and since KS13 an auth in the list answers `all`, because the service holds every entry R12 requires (R5, R10)", got, config.ModelSecretServedAll)
 	}
 	claude, provider, other := mountKindsOf(modelMountsOf(bridge.Workflows["web"]))
-	if len(claude) > 0 || len(provider) == 0 || len(other) > 0 {
-		t.Errorf("the bridge's job mounts %v (claude %v, providers %v, other %v), want the provider keys alone: ModelSecretServedAnthropic is the two Claude credentials and no provider key", modelMountsOf(bridge.Workflows["web"]), claude, provider, other)
+	if len(claude) > 0 || len(provider) > 0 || len(other) > 0 {
+		t.Errorf("the bridge's job mounts %v (claude %v, providers %v, other %v), want none: the service serves this repository every model credential its calls name, the provider's key included (KS13, R10)", modelMountsOf(bridge.Workflows["web"]), claude, provider, other)
 	}
 
 	// A `vertex` repository is the case agent.auth cannot answer at all: the

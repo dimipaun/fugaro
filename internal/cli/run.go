@@ -2761,6 +2761,15 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	if err := env.serviceAuthGate(ctx, slug, spec, kind, clone, warn); err != nil {
 		return config.Inputs{}, err
 	}
+	// The provider keys' gate (KS13, R12, release A): the drop takes every
+	// model mount off a ready repository's job, the provider's included, so a
+	// run whose job carries R12's fact has to be launched on an image whose
+	// runner knows the fact and the service's provider route behind it. Judged
+	// beside the model credential's gate and likewise not at all for a launch
+	// the fact is not on for.
+	if err := env.providerServedGate(ctx, slug, spec, kind, clone, warn); err != nil {
+		return config.Inputs{}, err
+	}
 	// The table's own gate (R22): a run of a repository whose project publishes
 	// a routing table, whose models the table does not all route, has no source
 	// to be served from — it is refused here, before the claim and before the

@@ -319,12 +319,14 @@ func TestUpdateConvergesARootAppliedBeforeTheFlip(t *testing.T) {
 	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
 	credentialsOutputs(t, r)
 	putSwitchBundle(t, r.initRig, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
-	// The published node the switch's fourth condition reads for an `api-key`
-	// repository: the mode has to be one the gateway exists in (D2071), and a
-	// node is only read at all behind the rules marker the same deploy writes
+	// The published node this repository is served under: a node that publishes
+	// an allow-list, which is R12's third condition and — from KS13 — one of the
+	// switch's own (credentialsBundleServes), so a node publishing none would
+	// leave this repository held off and the root planning `none` again. A node
+	// is only read at all behind the rules marker the same deploy writes
 	// (projectpolicy.Read).
 	r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	r.db.Set(projectpolicy.PathShared(), currentPolicyNode())
+	r.db.Set(projectpolicy.PathShared(), currentPolicyNodeServing())
 	// The state the previous release left: the root it applied planned `none`
 	// for this repository (config.ServiceServedAuths was empty), so its job
 	// mounts the Anthropic key still.
@@ -338,8 +340,8 @@ func TestUpdateConvergesARootAppliedBeforeTheFlip(t *testing.T) {
 	if _, present := repoCredentialsServiceFact(t, slug); !present {
 		t.Fatalf("the repository root's tfvars carry no installation.credentials_service: an api-key repository on a project whose mode is enforce, whose bundle holds the Anthropic key, is switched — the plan has to grant its job roles/run.invoker and drop the mounts, and the switch is what the model_secrets_served answer below is read on (D2071, D2072)")
 	}
-	if got := repoModelSecretsFact(t, slug); got != config.ModelSecretServedAnthropic {
-		t.Fatalf("the repository root's tfvars plan model_secrets_served = %q, want %q: the installation is switched, the bundle holds the Anthropic key and the published mode is enforce, so the flip answers `anthropic` for this api-key repository — that is the mount drop, and the installation converges with this one command or it does not converge at all (D2072, G17)", got, config.ModelSecretServedAnthropic)
+	if got := repoModelSecretsFact(t, slug); got != config.ModelSecretServedAll {
+		t.Fatalf("the repository root's tfvars plan model_secrets_served = %q, want %q: the installation is switched, the bundle holds the Anthropic key and the project publishes an allow-list, so the flip answers `all` for this api-key repository — from KS13 a served repository keeps no model mount at all, the stage account's own included (R10) — and that is the mount drop, which the installation reaches with this one command or it does not converge at all (D2072, G17)", got, config.ModelSecretServedAll)
 	}
 	// And the converged installation is the fixed point: a second run of the
 	// same command writes the same document.
