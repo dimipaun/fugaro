@@ -691,12 +691,11 @@ func keyCredentialMounts(t *testing.T, lc *localcfg.Config, repo string) []infra
 	return mounts
 }
 
-// keyCredentialProviderLocal is the runner-path half of the test below: the
-// provider a runner-path key credential is paired with — named after the
-// credential it serves, which is the pairing internal/infra's runnerKeyCredential
-// reads (config.CredentialSecret(provider) is the credential's derived name) —
-// its own secret under the conventional spelling, and the account bound to the
-// cloud fixture's one repository.
+// keyCredentialProviderLocal is the provider half of the test below: the entry
+// a key credential is paired with — named after the credential it serves, which
+// is the pairing a routed call reads (C1's entry is derived from the provider's
+// name) — its own secret under the conventional spelling, and the account bound
+// to the cloud fixture's one repository.
 const keyCredentialProviderLocal = `providers:
   team-or:
     kind: anthropic-compat
@@ -711,20 +710,20 @@ claude_accounts:
   team-or: { allow_data_to: [acme/app] }
 `
 
-// TestKeyCredentialReachesItsServingHalf is MC23's red step (D1670) as KS2
-// leaves it. The value of a key credential reaches the half of a run that
+// TestKeyCredentialReachesItsServingHalf is MC23's red step (D1670) as KS2 and
+// KS11 leave it. The value of a key credential reaches the half of a run that
 // serves its type, and the two halves are two documents: the bundle the
 // credentials service reads — one MODEL entry per credential for a
 // service-served type, at the tier the service offers it by, and one C1 entry
-// per repository for a runner-path type (D1670 reversed) — and the job's own
-// mounts, which internal/infra builds from the installation's config.
+// per repository for a provider key, which is service-served too since KS11
+// (D1670 reversed) — and the job's own mounts, which internal/infra builds from
+// the installation's config.
 //
-// The mounts are the release-A leftover KS2 did not touch: a repository whose
-// config still pairs a provider with a key credential gets the credential's own
-// container mounted, and since KS2 no writer gives that container a version —
-// dropping the mount is the release that retires the containers (KS13-KS16,
-// D3012). The assertion below is internal/infra's rule read as it is, so the
-// task that drops the mounts is the one that changes it.
+// The mounts are what KS11 changed for this type: the credential's own derived
+// container is no longer mounted anywhere, because its value belongs to the
+// bundle the service reads, and what a job still carries is the provider
+// entry's own secret under the provider's variable (R1, F29). The assertion
+// below is internal/infra's rule read as it is.
 func TestKeyCredentialReachesItsServingHalf(t *testing.T) {
 	t.Run("a service-served credential is a model entry of the bundle", func(t *testing.T) {
 		// The skew fake with nothing deployed and no pin: this installation has
@@ -766,7 +765,7 @@ func TestKeyCredentialReachesItsServingHalf(t *testing.T) {
 		}
 	})
 
-	t.Run("a runner-path credential is entered in the bundle", func(t *testing.T) {
+	t.Run("a provider credential is entered in the bundle and mounted nowhere", func(t *testing.T) {
 		// The skew fake with nothing deployed and no pin: this installation has
 		// no credentials service yet, which is the state the entry is written in
 		// (the guard's own test is what an OLDER deployed service answers).
@@ -781,7 +780,7 @@ func TestKeyCredentialReachesItsServingHalf(t *testing.T) {
 		// served from since KS2 (D1670 reversed).
 		out, errOut, err := executeStdin(t, value+"\n", "creds", "set", config.CredentialSecret("team-or"))
 		if err != nil {
-			t.Fatalf("the bundle refused a runner-path credential's key: %v\n%s", err, errOut)
+			t.Fatalf("the bundle refused a provider credential's key: %v\n%s", err, errOut)
 		}
 		entry := bundleEntry(t, f.Secrets, f.id, appSlug, "team-or")
 		if entry.Value() != value {
@@ -808,20 +807,28 @@ func TestKeyCredentialReachesItsServingHalf(t *testing.T) {
 				AllowDataTo: []string{"acme/app"},
 			}},
 		}
-		want := infra.SecretMount{Logical: config.CredentialSecret("team-or"), Env: lc.Providers["team-or"].SecretEnv()}
-		if got := keyCredentialMounts(t, lc, "acme/app"); !slices.Contains(got, want) {
-			t.Errorf("the job's mounts are %v, want %v among them: this is internal/infra's own rule and the release-A mount KS2 left in place, not the half a key is entered by", got, want)
+		// The credential's own derived container is mounted nowhere since KS11:
+		// the service holds the value, so the derived name is not a job's mount
+		// at all — the release-A mount KS2 left in place is gone.
+		self := infra.SecretMount{Logical: config.CredentialSecret("team-or"), Env: lc.Providers["team-or"].SecretEnv()}
+		if got := keyCredentialMounts(t, lc, "acme/app"); slices.Contains(got, self) {
+			t.Errorf("the job mounts %v among %v: a provider key's value is the bundle's since KS11, so no credential's derived container is mounted", self, got)
 		}
-		// The credential's own bound decides as well: a repository
-		// claude_accounts.team-or.allow_data_to does not name gets the
-		// provider's own secret mounted as before and no credential key.
+		// What a job still carries is the provider entry's own secret under the
+		// provider's own variable (R1), and the credential's bound decides
+		// whether it does: a repository claude_accounts.team-or.allow_data_to
+		// does not name gets neither.
+		want := infra.SecretMount{Logical: lc.Providers["team-or"].Secret, Env: lc.Providers["team-or"].SecretEnv()}
+		if got := keyCredentialMounts(t, lc, "acme/app"); !slices.Contains(got, want) {
+			t.Errorf("the job's mounts are %v, want the provider's own secret %v among them", got, want)
+		}
 		if got := keyCredentialMounts(t, lc, "acme/other"); slices.Contains(got, want) {
-			t.Errorf("a repository the credential does not admit mounts its key: %v", got)
+			t.Errorf("a repository the credential does not admit mounts the provider's secret: %v", got)
 		}
 		// And a service-served credential is never a job's mount: the
 		// credentials service serves it out of the bundle.
 		lc.Credentials = []config.Credential{{Name: "team-or", Type: config.CredentialTypeAnthropic}}
-		if got := keyCredentialMounts(t, lc, "acme/app"); slices.Contains(got, want) {
+		if got := keyCredentialMounts(t, lc, "acme/app"); slices.Contains(got, self) {
 			t.Errorf("a service-served credential is mounted into the job: %v", got)
 		}
 	})
