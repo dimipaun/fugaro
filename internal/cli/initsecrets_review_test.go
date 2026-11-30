@@ -153,12 +153,14 @@ func TestSecretManagerRefusalIsNeedsYou(t *testing.T) {
 	}
 }
 
-// With a coding agent's environment present the stage never prompts and
-// never reads the terminal; it leaves the commands with the reason. The
+// With a coding agent's environment present the stage never prompts, never
+// reads the terminal, and does not stop the run: it skips with the one line
+// that names what is missing and the command that stores each (D3425, AG2b),
+// which is what a session is given in place of a step it cannot take. The
 // markers a coding agent's own processes set are written by hand here and are
 // the five below: the sixth, CLAUDE_CODE_SSE_PORT, is the IDE extension's and
-// is not one of them where a terminal is there, which is its own case at the
-// end of this test.
+// counts only where no terminal is there, which is its own case at the end of
+// this test.
 func TestAgentEnvNeverPrompts(t *testing.T) {
 	for _, marker := range []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_REMOTE", "CURSOR_AGENT", "AI_AGENT"} {
 		t.Run(marker, func(t *testing.T) {
@@ -169,23 +171,19 @@ func TestAgentEnvNeverPrompts(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 			before := queued(t, f)
 			res, err := r.run(t)
-			if err != nil || stateOf(res, "secrets") != initflow.NeedsYou || r.store.setCalls() != 0 || strings.Contains(r.errOut.String(), "hidden") {
+			if err != nil || stateOf(res, "secrets") != initflow.Skipped || len(res.Left) != 0 || r.store.setCalls() != 0 || strings.Contains(r.errOut.String(), "hidden") {
 				t.Fatalf("%v, %+v, stderr %q", err, res.Stages, r.errOut.String())
 			}
-			if !strings.Contains(res.Left[0].Text, "not through a coding agent") {
-				t.Errorf("left = %q", res.Left[0].Text)
-			}
-			detail := ""
-			for _, st := range res.Stages {
-				if st.Name == "secrets" {
-					detail = st.Detail
+			detail := stageDetailOf(res, "secrets")
+			for _, want := range []string{"bitbucket-token", "in your own terminal, run:", "fugaro secrets set bitbucket-token"} {
+				if !strings.Contains(detail, want) {
+					t.Errorf("detail = %q, want %q", detail, want)
 				}
 			}
-			if !strings.Contains(detail, "run fugaro secrets set in your own terminal window") {
-				t.Errorf("detail = %q", detail)
-			}
-			if strings.Contains(detail, "unset") {
-				t.Errorf("no agent-set marker carries the unset hint: %s: %q", marker, detail)
+			// The marker is not named: what a person does about the line is the
+			// same whatever the session was recognised by (AG2b).
+			if strings.Contains(detail, marker) {
+				t.Errorf("the skip names the marker this session was recognised by: %q", detail)
 			}
 			if queued(t, f) != before || before == 0 {
 				t.Error("the terminal was read")
@@ -194,28 +192,38 @@ func TestAgentEnvNeverPrompts(t *testing.T) {
 	}
 
 	// The IDE extension sets its one marker in a person's own terminal as
-	// well, so what it refuses is a run with no terminal — and only that
-	// refusal says how to get past it, in words no agent could take as a
-	// recipe for the other markers.
+	// well, so it is a marker only where no terminal is there: that run skips
+	// like the five above, and a run with the terminal on its stdin is told
+	// nothing of it — the stage asks the person at that terminal for the value.
 	t.Run("CLAUDE_CODE_SSE_PORT with no terminal", func(t *testing.T) {
 		r := newSecretsRig(t, bitbucketOrigin, strings.NewReader(""))
 		t.Setenv("CLAUDE_CODE_SSE_PORT", "1")
 		res, err := r.run(t)
-		if err != nil || stateOf(res, "secrets") != initflow.NeedsYou || r.store.setCalls() != 0 || strings.Contains(r.errOut.String(), "hidden") {
+		if err != nil || stateOf(res, "secrets") != initflow.Skipped || len(res.Left) != 0 || r.store.setCalls() != 0 || strings.Contains(r.errOut.String(), "hidden") {
 			t.Fatalf("%v, %+v, stderr %q", err, res.Stages, r.errOut.String())
 		}
-		if !strings.Contains(res.Left[0].Text, "not through a coding agent") {
-			t.Errorf("left = %q", res.Left[0].Text)
+		detail := stageDetailOf(res, "secrets")
+		if !strings.Contains(detail, "in your own terminal, run:") || !strings.Contains(detail, "fugaro secrets set") {
+			t.Errorf("detail = %q", detail)
 		}
-		detail := ""
-		for _, st := range res.Stages {
-			if st.Name == "secrets" {
-				detail = st.Detail
-			}
+	})
+
+	t.Run("CLAUDE_CODE_SSE_PORT at a terminal", func(t *testing.T) {
+		f := newTTY(t)
+		r := newSecretsRig(t, bitbucketOrigin, f.tty)
+		t.Setenv("CLAUDE_CODE_SSE_PORT", "1")
+		// The stage's own Check, never the loop: what the marker's absence
+		// buys here is that this run may ask the person at this terminal for
+		// the value, and a run through the loop would put that prompt on it.
+		st, err := r.stage.Check(context.Background())
+		if err != nil || st.State != initflow.Todo {
+			t.Fatalf("the IDE marker with a terminal on stdin is %v, %+v: a person is at it, so the stage asks", err, st)
 		}
-		if !strings.Contains(detail, "run fugaro secrets set in your own terminal window") || !strings.Contains(detail, "unset") ||
-			!strings.Contains(detail, "if this is your own IDE terminal") {
-			t.Errorf("the IDE marker's refusal does not say how to get past it: %q", detail)
+		if !strings.Contains(st.Detail, "hidden prompt") {
+			t.Errorf("detail = %q", st.Detail)
+		}
+		if r.store.setCalls() != 0 || len(r.store.secrets) != 0 {
+			t.Errorf("a value was stored before the person typed one: %v", r.store.secrets)
 		}
 	})
 }
