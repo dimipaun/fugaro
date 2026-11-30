@@ -13,8 +13,9 @@
 // `{answer: 'submit', value}` is the entry form's OK, carrying the value the
 // operator typed or `null` for the reset. There is no read of the CLI, no spawn,
 // no `openExternal`, no `installation.*` row and no channel of the dashboard's:
-// the window shows the task -- or the form -- and asks one question at a time,
-// and everything else it might want is something it must not have.
+// the window shows the task -- or the form, or how many runs the fleet halt would
+// stop (HM2) -- and asks one question at a time, and everything else it might
+// want is something it must not have.
 //
 // It is a third preload rather than a second document on one of the others for
 // the reason `src/preload/installations.ts` gives: the dashboard's preload
