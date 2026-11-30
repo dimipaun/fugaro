@@ -1097,7 +1097,11 @@ func (w *pauseWorld) recordPauseFixtures(t *testing.T, slug string, rec *runstor
 	// reader is asked about a commit.
 	out := *rec
 	shift := pauseFixtureInstant.Sub(out.StartedAt)
-	at := func(tm time.Time) time.Time { return tm.Add(shift) }
+	// Truncated to the second: the fixture is read by a person and compared by
+	// a golden, and the sub-second part of a run that lives a moment is a figure
+	// neither is asked about — it would only make the reset the run was given
+	// read as 12:59:59 instead of the hour it was told.
+	at := func(tm time.Time) time.Time { return tm.Add(shift).UTC().Truncate(time.Second) }
 	out.StartedAt = at(out.StartedAt)
 	out.Reason, out.StartSHA, out.PushedHead = "", "", ""
 	if tm := out.FinishedAt; tm != nil {
@@ -1112,7 +1116,12 @@ func (w *pauseWorld) recordPauseFixtures(t *testing.T, slug string, rec *runstor
 	for i := range out.Stages {
 		out.Stages[i].StartedAt = at(out.Stages[i].StartedAt)
 	}
-	node.ResumeAt = at(time.UnixMilli(node.ResumeAt)).UnixMilli()
+	// The reset the service chose is exactly the hour the run was told about
+	// (`w.markNames(..., time.Hour)`), placed on the fixture's clock: the
+	// interval is the run's own and only the instant it starts from is the
+	// fixture's.
+	node.ResumeAt = pauseFixtureInstant.
+		Add(time.UnixMilli(node.ResumeAt).Sub(rec.StartedAt).Round(time.Second)).UnixMilli()
 
 	repo := chainCanonical(t, chainProviderA, chainAppRepo)
 	title := "Add the thing"
@@ -1132,7 +1141,8 @@ func (w *pauseWorld) recordPauseFixtures(t *testing.T, slug string, rec *runstor
 	unread.Run, unread.Title = "20261130-113000-1f22", "a pause whose node the reader could not reach"
 	unread.ResumedBy, unread.ResumeAt = "", 0
 	unknown := row
-	unknown.Run, unknown.Title, unknown.Stage, unknown.Paused = "20261130-112000-6b40", "a status this build has never been taught", "quarantined", false
+	unknown.Run, unknown.Title, unknown.Stage = "20261130-112000-6b40", "a status this build has never been taught", "quarantined"
+	unknown.Paused, unknown.ResumeAt, unknown.ResumedBy = false, 0, ""
 
 	counted := budget.Micros(leafInt(w.f.db.Value(budget.PathRun(slug, pauseRunID) + "/reserved")))
 	spent := budget.Micros(leafInt(w.f.db.Value(budget.PathRun(slug, pauseRunID) + "/spent")))
@@ -1180,7 +1190,9 @@ func (w *pauseWorld) recordPauseFixtures(t *testing.T, slug string, rec *runstor
 			"the database answers with nothing (null): the first is what the credentials service wrote " +
 			"at paused/<slug>/<run>, the second is a run that never paused. `record` is the paused run's " +
 			"own result.json, whose stages[].fallback and cost.fallback_usd are C1's members -- the record " +
-			"is the runs bucket's and the phone cannot read it, so the test reads it here and nowhere else.",
+			"is the runs bucket's and the phone cannot read it, so the test reads it here and nowhere else. " +
+			"The reason, the start sha and the pushed head are dropped: each carries a wall-clock instant or a " +
+			"commit of the recording run, so no two recordings of one test are the same bytes with them in.",
 		RecordedAt: pauseFixtureInstant.Format(time.RFC3339),
 		Project:    w.lc.Name,
 		Slug:       slug,

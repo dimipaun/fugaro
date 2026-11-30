@@ -1,5 +1,5 @@
 {
-  "note": "A paused run that fell back, recorded by I2's end-to-end test (docs/model-credentials-routing, contract-pause.md C3 and contract-table.md C1). `nodes` is a value per path the way fixtures/nodes.js records one, including the paths the database answers with nothing (null): the first is what the credentials service wrote at paused/\u003cslug\u003e/\u003crun\u003e, the second is a run that never paused. `record` is the paused run's own result.json, whose stages[].fallback and cost.fallback_usd are C1's members -- the record is the runs bucket's and the phone cannot read it, so the test reads it here and nowhere else.",
+  "note": "A paused run that fell back, recorded by I2's end-to-end test (docs/model-credentials-routing, contract-pause.md C3 and contract-table.md C1). `nodes` is a value per path the way fixtures/nodes.js records one, including the paths the database answers with nothing (null): the first is what the credentials service wrote at paused/\u003cslug\u003e/\u003crun\u003e, the second is a run that never paused. `record` is the paused run's own result.json, whose stages[].fallback and cost.fallback_usd are C1's members -- the record is the runs bucket's and the phone cannot read it, so the test reads it here and nowhere else. The reason, the start sha and the pushed head are dropped: each carries a wall-clock instant or a commit of the recording run, so no two recordings of one test are the same bytes with them in.",
   "recorded_at": "2026-11-30T12:00:00Z",
   "project": "aurora",
   "slug": "acme-app-dc4d4e59e884fc44",
@@ -9,7 +9,7 @@
     "paused/acme-app-dc4d4e59e884fc44/20261130-120000-9a11": {
       "launcher": "104329501182774832335",
       "pool": "cascade",
-      "resume_at": 1796043599999,
+      "resume_at": 1796043600000,
       "chain": "20261130-120000-9a11",
       "paused_seconds": 3600
     }
