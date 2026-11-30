@@ -103,8 +103,8 @@ func fixtureCustomToken(t *testing.T) string {
 		"uid": runScopeFixtureRun,
 		"claims": map[string]any{
 			"fs": runScopeFixtureSlug, "fr": runScopeFixtureRun,
-			"fp": "aurora", "rb": "fixture-person",
-			"branch": "fugaro/" + runScopeFixtureRun,
+			"fp": "aurora", "rb": "fixture-person", "fx": runScopeFixtureFX,
+			"fb": "fugaro/" + runScopeFixtureRun,
 		},
 	})
 }
@@ -143,8 +143,8 @@ func runScopeWorld(t *testing.T, answer func(w http.ResponseWriter, r *http.Requ
 				"exp": time.Now().Add(time.Hour).Unix(),
 				"sub": runScopeFixtureRun, "user_id": runScopeFixtureRun,
 				"fs": runScopeFixtureSlug, "fr": runScopeFixtureRun,
-				"fp": "aurora", "rb": "fixture-person",
-				"branch": "fugaro/" + runScopeFixtureRun,
+				"fp": "aurora", "rb": "fixture-person", "fx": runScopeFixtureFX,
+				"fb": "fugaro/" + runScopeFixtureRun,
 			}),
 			"refreshToken": "fixture-refresh-0a1b2c3d",
 			"expiresIn":    "3600",
@@ -274,3 +274,7 @@ func readDir(t *testing.T, dir string) ([]string, error) {
 	}
 	return out, nil
 }
+
+// runScopeFixtureFX is read once: the custom token and the ID token it is
+// exchanged for must carry the same fx, or the runner refuses the identity.
+var runScopeFixtureFX = time.Now().Add(time.Hour).UnixMilli()
