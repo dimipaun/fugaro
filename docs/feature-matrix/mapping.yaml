@@ -346,6 +346,14 @@ excluded:
     reason: "This matrix's own spec: internal, and excluded from its own rows (R4)."
   - spec: ground-rules
     reason: "Cross-cutting rules (an agent's commands, step output, the versioned loader, the version stamp) applied across features that ship already, not a capability of its own."
+  - spec: in-run-targeted-verify
+    reason: "Internal: how a run measures and scopes its own verify, with nothing a user configures."
+  - spec: console-fixes-late-nov
+    reason: "Fixes to the console's existing windows and dialogs, not a capability of their own."
+  - spec: job-model
+    reason: "Plumbing under the shared jobs already mapped: which job a run targets and what it may reach, with no user-facing surface of its own."
+  - spec: update-overhaul
+    reason: "Makes the existing update faster and quieter, not a capability of its own."
   - spec: gitlab-support
     reason: "Parked by the owner and not built: GitLab support waits on a named need, with no plan, no reconciliation and no code."
   - spec: go-to-market
