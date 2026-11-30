@@ -260,6 +260,13 @@ func (e *initEngine) options() initflow.Options {
 		// it only in a coding agent's session, so a person's run never reads a
 		// mark on account of this line.
 		ManagedGate: e.managedStage,
+		// A run that holds the project's update lease asks before every stage
+		// whether it still does (UP1b, D3478): the Terraform commands of the
+		// stages are guarded too (init.Terraform's tf.Guard), and this is the
+		// boundary between them — a stage whose first act is not a Terraform
+		// command, or a root that does no Terraform at all, would otherwise go
+		// on inside a project the run no longer holds.
+		StageGate: func(ctx context.Context, _ string) error { return r.leaseHeld(ctx) },
 	}
 	// The event feed (setup_events.go): a run told to write one hands the loop
 	// the three moments a consumer renders — a stage reached, a stage settled,
