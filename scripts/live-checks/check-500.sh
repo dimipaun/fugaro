@@ -41,7 +41,7 @@
 #     (`setup.bake_repos`, and the sandbox on a mapped entry), because a project
 #     that bakes nothing has nothing to show here;
 #   * the warning a repository whose own `image:` block is ignored gets
-#     (D1900): `fugaro update --repo <the stale checkout> --plan-only` prints
+#     (D1900): `fugaro update --plan-only`, run in the stale checkout, prints
 #     one `warning:` line per ignored key, and the line names the entry that
 #     decides the job instead. **`--plan-only` creates and changes nothing.**
 #
@@ -748,16 +748,16 @@ step_stale() {
     unmeasured stale-warning "--stale-repo carries no fugaro.yaml: $STALE_REPO is not the checkout of a repository with its own image: block to read. Point --stale-repo at one, or leave it unset to use the sandbox checkout"
     return 0
   fi
-  say "reading the warning: fugaro update --repo ${STALE_REPO} --plan-only (prints the plan and creates nothing)"
-  run_bounded "$UPDATE_TIMEOUT" stale "$STALE_REPO" "$FUGARO_BIN" update --repo "$STALE_REPO" --plan-only
+  say "reading the warning: fugaro update --plan-only in ${STALE_REPO} (prints the plan and creates nothing)"
+  run_bounded "$UPDATE_TIMEOUT" stale "$STALE_REPO" "$FUGARO_BIN" update --plan-only
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
-    unmeasured stale-warning "fugaro update --repo ${STALE_REPO} --plan-only did not finish inside ${UPDATE_TIMEOUT}s and was ended: it plans by reading the project, and this is a longer look than a check should take. Its output is in $SCRATCH/stale.out and $SCRATCH/stale.err"
+    unmeasured stale-warning "fugaro update --plan-only in ${STALE_REPO} did not finish inside ${UPDATE_TIMEOUT}s and was ended: it plans by reading the project, and this is a longer look than a check should take. Its output is in $SCRATCH/stale.out and $SCRATCH/stale.err"
     return 0
   fi
   local text
   text=$(cat "$SCRATCH/stale.out" "$SCRATCH/stale.err" 2>/dev/null || true)
   if ! printf '%s\n' "$text" | grep -q 'is ignored'; then
-    fact stale-warning FAIL "fugaro update --repo ${STALE_REPO} --plan-only printed no 'is ignored' warning (exit ${BOUNDED_STATUS}) for a repository whose own image: block the project's default entry ${DEFAULT_ENTRY} overrides: D1900's whole point is that the key is dropped and the person is told which entry decides the job instead, and a silent drop is the one outcome nobody can act on. What it printed is in $SCRATCH/stale.out and $SCRATCH/stale.err"
+    fact stale-warning FAIL "fugaro update --plan-only in ${STALE_REPO} printed no 'is ignored' warning (exit ${BOUNDED_STATUS}) for a repository whose own image: block the project's default entry ${DEFAULT_ENTRY} overrides: D1900's whole point is that the key is dropped and the person is told which entry decides the job instead, and a silent drop is the one outcome nobody can act on. What it printed is in $SCRATCH/stale.out and $SCRATCH/stale.err"
     return 0
   fi
   if ! printf '%s\n' "$text" | grep -q 'D1900'; then
@@ -822,7 +822,7 @@ plan() {
   fi
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX}${RECIPE:+ --recipe ${RECIPE}} --json \"${TASK}\" — one sandbox run, followed with fugaro runs ls --json until it is terminal"
   say "  [read] gcloud storage cat gs://fugaro-runs-<the project>/runs/<the repository's slug>/<run>/result.json — the record, and its image.baked_commit"
-  say "  [network, read, creates nothing] fugaro update --repo ${STALE_REPO} --plan-only — D1900's 'is ignored' warning for the stale image: block"
+  say "  [network, read, creates nothing] fugaro update --plan-only in ${STALE_REPO} — D1900's 'is ignored' warning for the stale image: block"
   fact stale-warning INFO "planned: a real run measures this row; --dry-run did not"
   fact builds INFO "planned: a real run measures this row; --dry-run did not"
   fact digests INFO "planned: a real run measures this row; --dry-run did not"

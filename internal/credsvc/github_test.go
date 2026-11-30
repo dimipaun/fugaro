@@ -1465,19 +1465,20 @@ const testProfileJob = "fugaro-p-profile-one-implement"
 // identity, which is what a test of this contract needs: the service's real
 // source (I-RS) reads the claims off the identity, so a fixture that answered
 // per identity could not tell a claim set's repository from the identity's, and
-// that difference is the whole of what these tests ask. StorageToken is the
-// stub's own answer: this file is about the git half of the contract.
+// that difference is the whole of what these tests ask. StorageToken serves no
+// token: this file is about the git half of the contract.
 type claimsSource struct{ scope identitywire.RunScope }
 
 func (c claimsSource) RunScope(Identity) identitywire.RunScope { return c.scope }
 
 func (c claimsSource) StorageToken(context.Context, identitywire.RunScope) (identitywire.StorageTokenAnswer, error) {
-	return identitywire.StorageTokenAnswer{}, ErrRunScopeUnserved
+	return identitywire.StorageTokenAnswer{}, ErrStorageTokenUnavailable
 }
 
 // withClaims serves one claim set for the rest of the test, and puts the
-// deployment's own source back afterwards: the stub, whose zero answer is the
-// release-behind path every other test in this package runs on.
+// deployment's own source back afterwards: the real one, whose zero answer for an
+// identity that names no claims is the release-behind path every other test in
+// this package runs on.
 func withClaims(t *testing.T, scope identitywire.RunScope) {
 	t.Helper()
 	prev := runScopeSource

@@ -48,16 +48,16 @@ func TestTheSwitchNoLongerReadsTheMode(t *testing.T) {
 					t.Errorf("with the published mode %q the repository root carries no credentials service, want the block: the mode is not a condition of the switch, so a repository whose auth the service serves and whose bundle the record vouches for is served whatever the node says (AB15, D3009)", mode)
 					continue
 				}
-				if on.ModelSecretsServed != config.ModelSecretServedAnthropic {
-					t.Errorf("with the published mode %q the root plans model_secrets_served = %q, want %q: the job's two Claude mounts go with the block (D2072)", mode, on.ModelSecretsServed, config.ModelSecretServedAnthropic)
+				if on.ModelSecretsServed != config.ModelSecretServedAll {
+					t.Errorf("with the published mode %q the root plans model_secrets_served = %q, want %q: a switched repository's job keeps no model mount at all, the stage account's own included (KS13, R10)", mode, on.ModelSecretsServed, config.ModelSecretServedAll)
 				}
 				for key, offWS := range off.Workflows {
-					got, want := modelMountsOf(on.Workflows[key]), withoutClaudeMounts(modelMountsOf(offWS))
-					if len(claudeMountsOf(modelMountsOf(offWS))) == 0 {
-						t.Fatalf("the %s job mounts no Claude credential with no service at all (%v): the assertion below would pass vacuously", key, got)
+					got, want := modelMountsOf(on.Workflows[key]), withoutModelMounts(modelMountsOf(offWS))
+					if len(modelMountsOf(offWS)) == 0 {
+						t.Fatalf("the %s job mounts no model credential with no service at all (%v): the assertion below would pass vacuously", key, got)
 					}
 					if !slices.Equal(got, want) {
-						t.Errorf("with the published mode %q the %s job mounts %v, want %v: a switched repository gives up the two Claude mounts and keeps every other one (D2072, R6)", mode, key, got, want)
+						t.Errorf("with the published mode %q the %s job mounts %v, want %v: a switched repository gives up every model mount and keeps every other one (D2072, R10, KS13)", mode, key, got, want)
 					}
 				}
 				if !slices.ContainsFunc(on.Addresses(), func(a string) bool {

@@ -1984,13 +1984,16 @@ checkouts included: `plan status` is one of the console's reads
 **What it reads is bounded by the checkout's plans, not by the repository's
 history.** The runs come from the run index (C-INDEX: the collection the
 history job's fold writes, one document per run), and the read asks it one
-question per plan task of the checkout's plans, plus one per pull request the
-runs those questions answered carry — the second pass is how a follow-up, which
+question per plan of the checkout's plans, plus one per pull request the runs
+those questions answered carry — the second pass is how a follow-up, which
 records no `plan_task` of its own, is joined (rule iii below). **No listing of
-the runs bucket is made at all**, so a plan of four tasks asks four questions
-however much history the repository has, and a run older than the bucket's own
-life cycle still joins as long as the index holds it. The estimate's history is
-the summary document's own table, so it is one read rather than a scan (F15).
+the runs bucket is made at all**, so a plan of four hundred tasks asks one
+question however much history the repository has, and a run older than the
+bucket's own life cycle still joins as long as the index holds it. Where the
+per-plan index is not built yet — an installation that has not run `fugaro
+update` since the query landed — the read falls back to one question per plan
+task and says so in a warning. The estimate's history is the summary
+document's own table, so it is one read rather than a scan (F15).
 What is scoped is the merge lookup below: it spawns the operator's `gh`, one
 spawn per distinct pull request, and it is asked only about the pull requests
 of the runs that **join at least one plan here**, at most **32** per

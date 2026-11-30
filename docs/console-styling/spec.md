@@ -213,17 +213,19 @@ redesign step 1). The entry draws the body's two children, in this order, all fr
 `test/e2e/entry.spec.ts`:
 `expect(shape.bodyChildren).toEqual(['console-header', 'console-page'])`
 in an `ok` run. The header holds the wordmark, the installation switcher, the navigation, the
-fleet gauge and Halt fleet; the switcher's menu holds the installation line and the rail's tree
+fleet gauge and the More menu, whose one item is Halt fleet; the switcher's menu holds the
+installation line and the rail's tree
 (§4.1), and the page holds the panel. **A third child precedes these two whenever the mode is
 not `ok`**: `startConsole` appends the version-skew notice to the same mount first (§2.8,
 §2.14, §4.1), and in **refused** mode it is the whole document.
 
 | Region | Element and hooks | What it holds |
 |---|---|---|
-| Header | `header.console-header` → `button.console-wordmark` (an `svg` and `span.console-wordmark-name`), `div.console-switcher`, `nav.console-views`, `div.console-gauge`, `button.console-halt` | the redesign's one header row on `--bg-header`, wrapping on a narrow window. The wordmark goes to Live |
+| Header | `header.console-header` → `button.console-wordmark` (an `svg` and `span.console-wordmark-name`), `div.console-switcher`, `nav.console-views`, `div.console-gauge`, `div.console-more` | the redesign's one header row on `--bg-header`, wrapping on a narrow window. The wordmark goes to Live |
 | Installation switcher | `div.console-switcher` → `button.console-switcher-button` (`span.console-switcher-dot` with `data-state` and `role="img"`, `span.console-switcher-name`, `span.console-switcher-version`; `aria-haspopup`, `aria-expanded`, `aria-controls`), `div.console-switcher-menu` (`hidden` while folded) → `section.console-installation`, `aside.console-rail` | the installation the console reads, its CLI version and mode, and the status dot carrying the open row's rail word. The menu holds the installation line (the CLI's full path) and the rail's tree; Escape and a click outside fold it |
 | Fleet gauge | `div.console-gauge` (`role="group"`) → `span.console-gauge-label`, `span.console-gauge-notional`, `svg.console-gauge-bar` (`rect.console-gauge-track`, `rect.console-gauge-fill`), `span.console-gauge-cap` | GLOBAL, today's notional spend, the counted dollars against the global daily cap as the fill's `width` attribute (no notional segment: notional counts toward no cap), and the cap. `n/a` until a read lands, and when the mode withholds caps |
-| Halt fleet | `button.console-halt` with `aria-disabled="true"` | drawn as designed and not performed (`src/renderer/writes.ts`): no listener, no IPC, no spawn entry. The console's one approved write is launch-from-console |
+| More menu | `div.console-more` → `button.console-more-button` (an `aria-hidden` burger `svg` and the word More; `aria-haspopup`, `aria-expanded`, `aria-controls`), `div.console-more-menu` (`hidden` while folded), `span.console-more-outcome` (`aria-live="polite"`) | the header's one disclosure, built like the switcher's: Escape and a click outside fold it, and choosing an item folds it. The outcome span is the header's, not the menu's, because choosing puts the menu away. **Not drawn at all when the mode withholds the kill controls** (§2.14): its one item is the halt, and a More button with an empty menu is a control that does nothing |
+| Halt fleet | `button.console-more-item`, the menu's one item, held to the danger colour | the console's one kill and the header's one write: a real button calling `fleet.halt` (`src/shared/halt.ts`), which halts every repository the budget database knows. Drawn `disabledWrite` with `aria-disabled="true"`, no listener and the role's own sentence, when `roles.can('manage-project')` refuses it. Choosing it writes one line into `span.console-more-outcome`: after a halt, `Halted. Resume with fugaro budget resume --all` (the resume command is named because `budget resume` is not reachable from here) |
 | Installation rail | `aside.console-rail` → `div.console-rail-head` (`p.console-rail-title`), `div.console-rail-list` → one `button.console-rail-row` per installation it draws (`div.console-rail-nameline` → `span.console-rail-name` and, for an installation with an issue, `span.console-rail-warning` with `role="img"` and an `aria-label`; `span.console-rail-project`, `span.console-rail-state` with `data-state`, `span.console-rail-spend`), `p.console-rail-empty` (the line drawn, unhidden, when the rail has no row), `div.console-rail-add` → `button.console-rail-add` and, when the rail has a row, `button.console-rail-add-project`, `p.console-rail-hint`; the ARIA is `role="tablist"` on the list, `role="tab"` and `aria-selected` on its rows | the rail's tree, drawn inside the switcher's menu (§4.1): the header row, one tab per row, **one row per installation the CLI listed or this console holds, readable or not** (§4.1, owner's design ruling of 2026-10-25), the add row and the hint. **Fifteen hooks on sixteen elements** — `console-rail-add` names the foot row and its button both, and `console-rail-add-project` is the foot's second door (the console-improvements plan, task SW3c) — and a rule selects no other. `data-state` on the state span is the word it already draws, repeated as the tone's hook |
 | Installation line | `section.console-installation`, `data-installation`, `data-mode` | `data-installation="chosen"` with `p.installation-project`, `p.installation-binary`, `p.installation-version` and `data-mode`; `data-installation="none"` with `p.installation-none`; `data-installation="unreadable"` with `p.installation-unreadable`; and `p.installation-store-refusal` |
 | Navigation | `nav.console-views` → one `button.console-view` per view | `type="button"`, at least 44 px tall (the redesign draws links; the renderer writes no `href`, so they stay buttons), `data-view="live\|graph\|spend\|projects\|coordinator"`, `aria-current="page"` on the view on screen and on no other, label as text |
@@ -2518,7 +2520,7 @@ The entry appends up to **three** children to `document.body`, which is the moun
 │ section.console-skew (section.notice)              reduced mode only     │
 │   and button.console-reduced-chip, in the header below                    │
 ├──────────────────────────────────────────────────────────────────────────┤
-│ header.console-header   wordmark · switcher · nav · gauge · Halt fleet   │
+│ header.console-header   wordmark · switcher · nav · gauge · More menu    │
 ├──────────────────────────────────────────────────────────────────────────┤
 │ main.console-page                                                        │
 │   div.console-panel   the page container, max-width --page-max           │
@@ -2641,9 +2643,10 @@ aside.console-rail                        the rail's tree, inside the switcher's
   tool-owned paths (and symlinks into them) refused in the main process as well as left off the
   screen, and the folder the file manager opens is computed from the console's own record.
   Nothing on the rail writes to the cloud or to the CLI's configuration. **Halt fleet**, in
-  the header, is drawn as the redesign draws it and performs nothing: `aria-disabled`, the
-  title "Not available in this release", and no listener, IPC channel or spawn entry behind it
-  (`src/renderer/writes.ts`; owner's ruling of 2026-10-28).
+  the header's More menu, **is** the console's one kill (D3544, D3548): the item calls
+  `fleet.halt`, and the line beside the menu says what happened and names the command that
+  clears the switch. It is withheld in the reduced mode like every kill control, and refused
+  by role where the role cannot manage the project (`src/renderer/writes.ts`).
 - **The keyboard** — the detail is [§4.3](#43-keyboard-and-focus): the rail's list is **a
   tablist in its own right**, `div.console-rail-list` with `role="tablist"` and one
   `role="tab"` row each; it uses a **roving `tabindex`** (the selected row is `0`, the rest
@@ -2718,7 +2721,8 @@ which §6.1 rule 1 forbids more strongly than any layout does.
   writes is a style, so the CSP and `ElementLike` are untouched.
 - **The focus order is the DOM order.** A tab through the chrome goes: the wordmark, the
   switcher's button — and, while its menu is open, the menu's rows (one stop) and its add
-  row — then the five nav buttons, the gauge's group, Halt fleet, and the page's own controls
+  row — then the five nav buttons, the gauge's group, the More menu's button (and, while its
+  menu is open, its one item), and the page's own controls
   in the order the screen draws them. The shortcut keys exist so that `Ctrl`/`Cmd` + digit
   reaches the first three rows (§4.1) without opening the menu or walking the tab order.
 - **A skipped-by-default DOM stays skipped**: the console has no skip link and does not

@@ -172,28 +172,14 @@ runs)
   cat "$f"
   ;;
 update)
-  # The check runs the installation's own update and then one `--repo` per
-  # checkout, and the two answer differently, so the fake tells them apart by the
-  # flag rather than by position.
-  repo=no
-  for a in "$@"; do
-    if [ "$a" = --repo ]; then repo=yes; fi
-  done
-  if [ "$repo" = yes ]; then
-    status=$(cat "$dir/update-repo-status-$name" 2>/dev/null || printf 0)
-    if [ "$status" != 0 ]; then
-      printf 'fake fugaro: the repository update was refused\n' >&2
-      exit "$status"
-    fi
-    cat "$dir/update-repo-$name.out" 2>/dev/null || true
-  else
-    status=$(cat "$dir/update-status" 2>/dev/null || printf 0)
-    if [ "$status" != 0 ]; then
-      printf 'fake fugaro: the update was refused\n' >&2
-      exit "$status"
-    fi
-    cat "$dir/update.out"
+  # One plain `fugaro update` is the whole migration, so a case fails it by
+  # writing `update-status`.
+  status=$(cat "$dir/update-status" 2>/dev/null || printf 0)
+  if [ "$status" != 0 ]; then
+    printf 'fake fugaro: the update was refused\n' >&2
+    exit "$status"
   fi
+  cat "$dir/update.out"
   ;;
 *)
   printf 'fake fugaro: unexpected verb %s\n' "${1:-<none>}" >&2
@@ -517,11 +503,6 @@ case_dir() { # case_dir <name>
     printf 'fugaro update: acme/cascade-app crafts: code -> cascade-pool\n'
     printf 'fugaro update: acme/vertex-app crafts: code -> vertex\n'
   } >"$answers/update.out"
-  local n
-  for n in key cascade vertex; do
-    printf 'fugaro update: acme/%s-app re-applied\n' "$n" >"$answers/update-repo-$n.out"
-  done
-  printf 'fugaro update: acme/oauth-app re-applied\n' >"$answers/update-repo-oauth.out"
   log_json "$answers/log.json" \
     "$OID_INFLIGHT|credsvc: audit|ok" \
     "$OID_OAUTH|credsvc: audit|ok" \
@@ -606,13 +587,14 @@ test_the_happy_path() {
   expect_contains "$(cat "$CALLS")" "X-Fugaro-Run-Identity: fake810-idtoken" "the hand-built call presents the run's identity"
   expect_contains "$(cat "$CALLS")" "Authorization: Bearer fake810-job-token" "the hand-built call presents the job's own token"
   expect_contains "$(cat "$answers/log-filter")" "$OID_OAUTH" "the audit row read the run's own lines"
-  # Five runs, five updates: the in-flight one, four after the update, the
-  # installation's own update and one per repository.
+  # Five runs, one update: the in-flight one, four after the update, and the
+  # project owner's single `fugaro update`, which converges all four
+  # repositories.
   local launches updates
   launches=$(grep -c '^fugaro run ' "$CALLS" || true)
   updates=$(grep -c '^fugaro update ' "$CALLS" || true)
   [ "$launches" = 5 ] || fail "the happy path: expected 5 launches, saw $launches"
-  [ "$updates" = 5 ] || fail "the happy path: expected 5 updates, saw $updates"
+  [ "$updates" = 1 ] || fail "the happy path: expected one update, saw $updates"
   expect_not_contains "$out" "UNVERIFIED" "the happy path"
   expect_not_contains "$out" "|FAIL|" "the happy path"
 }
@@ -721,15 +703,6 @@ test_an_update_that_fails_stops_the_check() {
   run810
   expect_status "$status" 2 "an update that fails"
   expect_row "$out" update FAIL "an update that fails"
-}
-
-test_a_repository_update_that_fails_stops_the_check() {
-  case_dir repo_update_fails
-  printf 1 >"$answers/update-repo-status-cascade"
-  run810
-  expect_status "$status" 2 "a repository update that fails"
-  expect_row "$out" update FAIL "a repository update that fails"
-  expect_contains "$out" "acme/cascade-app" "a repository update that fails"
 }
 
 test_a_record_that_names_the_wrong_credential_is_a_finding() {
@@ -1036,7 +1009,6 @@ t test_an_installation_already_migrated_stops_the_check
 t test_a_creds_node_that_cannot_be_read_stops_the_check
 t test_a_repository_with_no_old_record_stops_the_check
 t test_an_update_that_fails_stops_the_check
-t test_a_repository_update_that_fails_stops_the_check
 t test_a_record_that_names_the_wrong_credential_is_a_finding
 t test_a_subscription_record_that_names_vertex_is_a_finding
 t test_a_record_the_update_never_wrote_is_a_finding

@@ -43,6 +43,7 @@ import {
   launchRepoArgument,
   recordedBaseBranch,
 } from './launchrules'
+import type { HaltQuestion } from '../shared/halt'
 import { launchSupported, licenceKeySupported } from '../shared/version'
 
 /**
@@ -357,25 +358,47 @@ export interface SettingsConfirmView extends SettingsView {
 }
 
 /**
+ * HaltView is the fleet halt's question (console-fixes-late-nov plan, HM2;
+ * D3532): the project the halt lands in, and how many runs the dialog counted in
+ * flight -- or `null`, which the window draws as a count it could not read and
+ * still offers Halt for. It is `HaltQuestion`, the contract's own two facts
+ * (`src/shared/halt.ts`, read by `HaltConfirmer`), plus the union's
+ * discriminant, so the window and the seam that opens it cannot disagree about
+ * what was counted.
+ *
+ * The two facts are main's own: the project is the active installation main
+ * resolved, and the count is the length of `budget show --all --json`'s top-level
+ * `running` array, read by `src/main/halt.ts` before this view exists. The window
+ * names neither.
+ */
+export interface HaltView extends HaltQuestion {
+  readonly kind: 'halt'
+}
+
+/**
  * ConfirmSubject is what one confirmation window is opened for, and there are
- * exactly six: a launch (`ConfirmView`, rule 11's window), a settings edit's
+ * exactly seven: a launch (`ConfirmView`, rule 11's window), a settings edit's
  * confirmation (`SettingsConfirmView`, rule 12's), a settings edit's **entry
  * form** (`SettingsEntryView`, SU1's first phase of D2902's one modal, which is
  * the same window before any dry run exists), a **first setup** (`SetupView`,
  * SW3a: the answers main parsed, their digest, both command lines and the four
  * sentences of what a yes does), a **models write** (`ModelsAddView`, MW1: the
  * CLI's own plan document, its digest and the exact argv the confirmed write
- * spawns) and an **image write** (`ImageAddView`, MW2: the same shape one command
+ * spawns), an **image write** (`ImageAddView`, MW2: the same shape one command
  * over -- the entry the add would write, the steps it owes, the document's digest
- * and the exact argv the confirmed write spawns). The union is a discriminant
+ * and the exact argv the confirmed write spawns) and the **fleet halt**
+ * (`HaltView`, HM2: how many runs in flight the halt would stop, and the project
+ * it lands in). The union is a discriminant
  * rather than a guess, so neither the window nor the document it serves can
  * mistake one for the other -- which is the property that matters, because the
- * six questions have different gates: a launch's yes spawns a run, a widening's
+ * seven questions have different gates: a launch's yes spawns a run, a widening's
  * yes needs the tick as well (`CONFIRM_TICK_NEEDED`, which the settings edit and
  * the models write are the two of), the entry form's answer is a value the main
- * process then runs a dry run over, and a setup's yes is the go for a run whose
+ * process then runs a dry run over, a setup's yes is the go for a run whose
  * answers the main process already holds -- it spawns nothing by itself, and it
- * is never a consent the CLI accepts (`wizardrun.ts`).
+ * is never a consent the CLI accepts (`wizardrun.ts`) -- and the halt's yes is
+ * the kill switch set for the whole project, which is why its window is the one
+ * that counts before it asks (`src/main/halt.ts`).
  */
 export type ConfirmSubject =
   | ConfirmView
@@ -384,6 +407,7 @@ export type ConfirmSubject =
   | SetupView
   | ModelsAddView
   | ImageAddView
+  | HaltView
 
 /**
  * LaunchConfirmer is the seam the confirmation window fills: `confirm.ts`'s

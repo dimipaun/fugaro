@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
@@ -23,10 +24,10 @@ import (
 // that token is in hand, and the job's own credentials open nothing.
 
 // storageTokenPathFixture is the route the run asks its storage token at, as
-// RS3 mounts it (credsvc.StorageTokenPath). It is spelled here because the
-// service half does not exist yet: the constant lands in internal/credsvc with
-// the route, and this spelling and the runner's own go with that rebase.
-const storageTokenPathFixture = "/v1/run/storage-token"
+// RS3 mounts it — the service's own constant, which the runner reads too (I-RS,
+// internal/runner's storageTokenPath): a run that asked anywhere else would find
+// every ask answered 404 and would open its bucket with the job's credentials.
+const storageTokenPathFixture = credsvc.StorageTokenPath
 
 // runScopeFixture is one run's names and the slug its storage boundary is cut
 // to. The slug is what task.Slug computes for the fixture repository, so the

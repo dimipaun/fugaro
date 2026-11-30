@@ -20,13 +20,16 @@ package cli
 // until its own date fell out of that window (TestNoFixedRunIDsInRecencyTests).
 
 import (
+	"io"
 	"strings"
 	"testing"
 	"time"
 
 	"gocloud.dev/blob/memblob"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -51,7 +54,10 @@ func stampLaunchFixture(t *testing.T) *cloudFixture {
 	publishedLayer(t, f, testProjectLayer)
 	layerCheckout(t, f, minimalAnchored)
 	registerOtherLocally(t, f)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, releaseSeal)
+	// A release this launcher may start a task on: at or above the runner floor
+	// (selfupgrade.MinRunner, D3467), which a build record's base_ref is judged
+	// against at every launch.
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, releasePolicy)
 	return f
 }
 
@@ -170,6 +176,10 @@ func TestRepeatIgnoresStamp(t *testing.T) {
 	b := memblob.OpenBucket(nil)
 	defer b.Close()
 	s := runstore.Open(b, appSlug, wallRunID(t, -time.Hour, "d44d"))
+	// The installation the launch is gated against: a bucket of its own and no
+	// project behind it, so no build record is read and the runner floor is
+	// not judged (D3467). What this case is about is the stamp alone.
+	env := &cloudEnv{lc: &localcfg.Config{}, bucket: blobx.Wrap(b)}
 	// A launch's spec as its own caller builds it: no stamp of its own, and the
 	// one createTask adds.
 	stored := func() *task.Spec {
@@ -178,12 +188,12 @@ func TestRepeatIgnoresStamp(t *testing.T) {
 	}
 
 	useVersion(t, "0.128.0")
-	if err := createTask(ctx, s, stored()); err != nil {
+	if err := createTask(ctx, env, s, stored(), io.Discard); err != nil {
 		t.Fatalf("the first launch was refused: %v", err)
 	}
 
 	useVersion(t, "0.129.0")
-	if err := createTask(ctx, s, stored()); err != nil {
+	if err := createTask(ctx, env, s, stored(), io.Discard); err != nil {
 		t.Fatalf("a repeated --run-id launched from another release was refused as a different task: %v", err)
 	}
 	have, err := s.ReadTask(ctx)
@@ -198,7 +208,7 @@ func TestRepeatIgnoresStamp(t *testing.T) {
 	// carrying a different request is refused.
 	other := stored()
 	other.Task, other.Title = "Something else", "Something else"
-	if err := createTask(ctx, s, other); err == nil || !strings.Contains(err.Error(), "different task") {
+	if err := createTask(ctx, env, s, other, io.Discard); err == nil || !strings.Contains(err.Error(), "different task") {
 		t.Fatalf("a repeated --run-id carrying another task: err = %v, want the different-task refusal", err)
 	}
 }

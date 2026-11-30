@@ -93,11 +93,13 @@ func withFacts(providerKeys, stageAccount bool) func(*localcfg.Repo) {
 // nowhere in the job, which is the red step: a repository whose bundle holds
 // every provider entry had a job with no such entry.
 //
-// The switch is asserted on every arm, and the provider mount on one: an
-// api-key repository keeps the provider key it mounts even when the fact is on
-// (R6, D1634). The fact is what the run's gateway reads to route the call to
-// the service; the mount is what the call falls back on, and neither replaces
-// the other in this release.
+// The switch is asserted on every arm, and the provider mount on one: from
+// KS13 an api-key repository whose record carries the provider-keys fact has no
+// provider mount left, because the same record is what widened the switch's
+// `ready` to R12's fact in full (R10). The fact is still what the run's gateway
+// reads to route the call to the service; the mount that a routed call used to
+// fall back on is gone, and the release that took it is reached only by a
+// repository whose bundle holds an entry for every provider (R5, R12).
 func TestTheJobCarriesTheFactFromTheRecord(t *testing.T) {
 	on := servedFactsRig(t, withFacts(true, true))
 	if on.Installation.CredentialsService == nil {
@@ -110,12 +112,14 @@ func TestTheJobCarriesTheFactFromTheRecord(t *testing.T) {
 	if got := ws.Env[config.StageAccountServedEnv]; got != config.ServedValue {
 		t.Errorf("the record says this repository's stage account is served and the job carries %s=%q, want %q: the runner then keeps a token for an account the service selects, the second credential it has to stop holding (KS10, R12, F44)", config.StageAccountServedEnv, got, config.ServedValue)
 	}
-	// The premise the fact is read on: a provider key is deliberately NOT one
-	// of the mounts the switch takes away (B2.7, R6, D1634), so an api-key run
-	// whose routed call the service refuses is one that still works on its own
-	// key.
-	if env := config.ProviderKeyEnv("openrouter-api-key"); ws.SecretEnv[env] == "" {
-		t.Errorf("the job mounts no provider key (%v) while the fact is on: the service forwards a routed call on the key it holds, and the mount is what the call falls back on (R6, D1634)", ws.SecretEnv)
+	// The premise the fact is read on: the provider key is one of the mounts
+	// the switch takes away now (KS13, R10), because the fact is the same
+	// record the switch's `ready` is — so a run whose routed call the service
+	// refuses has no key of its own to fall back on, and R5 is why the release
+	// that does this is reached only by a repository whose bundle holds the
+	// entry.
+	if env := config.ProviderKeyEnv("openrouter-api-key"); ws.SecretEnv[env] != "" {
+		t.Errorf("the job mounts %s=%q while the fact is on: the service holds that entry, so the job mounts no model credential (KS13, R10)", env, ws.SecretEnv[env])
 	}
 
 	// Recorded off — the same repository after an edit that took the key out of

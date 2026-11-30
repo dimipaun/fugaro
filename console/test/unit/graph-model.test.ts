@@ -621,6 +621,27 @@ describe('the graph model', () => {
     expect(text(none)).toBe('')
   })
 
+  it('draws no window card for a task of a full document', () => {
+    // The window's two fields are the window's (GW3): a plan document's read is
+    // about tasks, and every node it draws is one -- `page` and `expand` null, so
+    // nothing here is a control that reads a page, and no id begins with `#` (the
+    // window cards' own first character, `WINDOW_DONE_ID`/`WINDOW_MORE_PREFIX`,
+    // which no task id's grammar admits).
+    const whole = model(null)
+    let seen = 0
+    for (const column of whole.columns) {
+      for (const plan of column.plans) {
+        for (const node of plan.nodes) {
+          seen += 1
+          expect(node.page, node.id).toBeNull()
+          expect(node.expand, node.id).toBeNull()
+          expect(node.id.startsWith('#'), node.id).toBe(false)
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(0)
+  })
+
   it('narrows to one stream, and falls back to All for a tab the document does not carry', () => {
     const only = model(STREAM)
     expect(only.columns.map((column) => column.stream)).toEqual([STREAM])

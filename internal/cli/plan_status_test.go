@@ -219,6 +219,29 @@ func TestArtifactCountCap(t *testing.T) {
 	}
 }
 
+// TestPlanStatusArtifactCap: the walk reads a checkout's plans up to 512 of
+// them, which is the bound D3542 sets -- a repository adds roughly one plan
+// graph a day, and a read that refused the docs tree it holds is worse than one
+// that costs a little more (F10). Mutation caught: the cap left at the 64 it
+// was, which fails on a repository that has already passed it.
+func TestPlanStatusArtifactCap(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 512 {
+		writeCheckoutFile(t, dir, filepath.Join("docs", fmt.Sprintf("p%03d.graph.json", i)), "{}")
+	}
+	got, err := planArtifacts(filepath.Join(dir, "docs"))
+	if err != nil {
+		t.Fatalf("512 artifacts: %v, want them read", err)
+	}
+	if len(got) != 512 {
+		t.Fatalf("512 artifacts: %d read, want 512", len(got))
+	}
+	writeCheckoutFile(t, dir, "docs/one-too-many.graph.json", "{}")
+	if _, err := planArtifacts(filepath.Join(dir, "docs")); err == nil {
+		t.Error("513 artifacts: no refusal, want the read stopped at the cap")
+	}
+}
+
 // TestCheckoutConfined (GV2.1's probe, run here because this is the walk it
 // probes): a symlink under docs/ ends the read instead of being followed, and a
 // docs/ that is itself a link out of the checkout is refused. Mutation caught:

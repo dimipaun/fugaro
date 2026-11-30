@@ -21,9 +21,9 @@
 // will meet, through the code that will draw it.
 //
 // **Two halves of RB4, and both are here.** The first is the header's own
-// control, which must be *unchanged* when nothing answered: with no role read,
-// `can` allows every action and `disabledWrite` draws `WRITE_UNAVAILABLE`, which
-// is the sentence every write control has carried since the redesign. The second
+// control, which nothing answered for: with no role read, `can` allows every
+// action, so the More menu's Halt fleet is drawn as the live button it is
+// (HM1, D3544) and carries none of the refusal's marks. The second
 // is a role that was read: a viewer's controls are disabled with a tooltip
 // naming the role they need and the viewer's own, an operator's two run actions
 // are left to this release's sentence and only the admin's are refused, and a
@@ -162,13 +162,13 @@ function bundle(body: string): string {
 /**
  * Control is one write control this console draws, named as RB4's table names
  * the thing it does: the control's own class and label as its screen draws them
- * (`entry.ts`'s Halt fleet, and the four in `screens/`), and the action the
+ * (`entry.ts`'s Halt fleet, and the three in `screens/`), and the action the
  * table is keyed by.
  *
  * The labels are placed here as strings rather than imported: this spec draws
  * them through `disabledWrite` itself, because the screens do not pass a
  * decision to it yet -- MW1, MW2 and MWR are the tasks that do, from the gate
- * this one produces -- so importing four screen modules would put their own
+ * this one produces -- so importing three screen modules would put their own
  * drawings in the registry to assert something about a call they do not make.
  * The drawing below is the same call they will make, with the same strings.
  *
@@ -189,10 +189,9 @@ const CONTROLS: readonly Control[] = Object.freeze([
   Object.freeze({ className: 'live-reap', label: 'Reap', action: 'cancel' }),
   // The Projects screen's kill switch for one repository (`ActionManageRepo`).
   Object.freeze({ className: 'projects-kill-action', label: 'Kill', action: 'manage-repo' }),
-  // The Live screen's Halt project and the header's Halt fleet: project-level
-  // writes (`ActionManageProject`), held only at project scope.
-  Object.freeze({ className: 'live-halt', label: 'Halt project', action: 'manage-project' }),
-  Object.freeze({ className: 'console-halt', label: 'Halt fleet', action: 'manage-project' }),
+  // The header's Halt fleet, the More menu's one item: a project-level write
+  // (`ActionManageProject`), held only at project scope.
+  Object.freeze({ className: 'console-more-item', label: 'Halt fleet', action: 'manage-project' }),
 ])
 
 /** A_VERSION is the version line every read below is planned against, and
@@ -274,10 +273,12 @@ function anEnvelope(document: Record<string, unknown>): string {
 const A_REFUSAL = JSON.stringify({ ok: false, reason: 'the fugaro binary refused this read' })
 
 /** HEADER_HALT_SELECTOR is the header's own Halt fleet control as the entry
- * draws it: the shell's `header` is a direct child of `body`, and the control is
- * one of its own children -- so the selector cannot reach the probe section this
- * spec mounts, which draws a control with the same class. */
-const HEADER_HALT_SELECTOR = 'body > header > .console-halt'
+ * draws it: the More menu's one item, inside the shell's `header`, which is a
+ * direct child of `body` -- so the selector cannot reach the probe section this
+ * spec mounts, which draws a control with the same class. The menu is `hidden`
+ * while folded and the item is inside it, which is why the reader asks for an
+ * attached node rather than a visible one. */
+const HEADER_HALT_SELECTOR = 'body > header .console-more-item'
 
 /** Drawn is one control as the document holds it, before the class the case
  * looked it up by is put back on it (`Probe`). */
@@ -304,8 +305,9 @@ interface Mounted {
   readonly gateRole: string | null
   readonly gateScope: string | null
   readonly probes: readonly Probe[]
-  /** headerHalt is the app's own header control, which this spec looks up by
-   * its class rather than drawing, so it carries no `className` of its own. */
+  /** headerHalt is the app's own header control -- the More menu's item -- which
+   * this spec looks up in the header rather than drawing, so it carries no
+   * `className` of its own. */
   readonly headerHalt: Drawn | null
 }
 
@@ -420,19 +422,17 @@ test.describe('the role-gated write controls', () => {
     expect(WHOAMI_CLI_FLOOR).toBeNull()
   })
 
-  test('the header’s own Halt fleet is drawn as it always was, because nothing answered', async () => {
-    // The real app, its real header, its real control. No role was read (the
-    // floor is unset above), so `can` allowed the action and the control carries
-    // this release's own sentence: RB4 changes nothing about a console that
-    // cannot read a role, and a disabled control here is the redesign's refusal
-    // and not the caller's.
+  test('the header’s own Halt fleet is live, because nothing answered', async () => {
+    // The real app, its real header, its real control: the More menu's one
+    // item, drawn by the entry. No role was read (the floor is unset above), so
+    // `can` allowed the action and the item is the console's one kill (D3544):
+    // nothing about it is refused, and it carries none of the refusal's marks.
     const { headerHalt, drew } = await mounted(page, [])
     expect(drew).toBe(0)
     expect(headerHalt).not.toBeNull()
     expect(headerHalt?.tag).toBe('button')
-    expect(headerHalt?.ariaDisabled).toBe('true')
-    expect(headerHalt?.title).toBe(WRITE_UNAVAILABLE)
-    expect(headerHalt?.ariaLabel).toBe(`Halt fleet: ${WRITE_UNAVAILABLE.toLowerCase()}`)
+    expect(headerHalt?.ariaDisabled).toBeNull()
+    expect(headerHalt?.title).toBeNull()
     expect(headerHalt?.text).toBe('Halt fleet')
   })
 
@@ -464,15 +464,12 @@ test.describe('the role-gated write controls', () => {
     expect(at('projects-kill-action').title).toBe(
       theReason('Kill', 'needs the admin role and your role is viewer at project scope'),
     )
-    expect(at('live-halt').title).toBe(
-      theReason('Halt project', 'needs the admin role at project scope and your role is viewer at project scope'),
-    )
-    expect(at('console-halt').title).toBe(
+    expect(at('console-more-item').title).toBe(
       theReason('Halt fleet', 'needs the admin role at project scope and your role is viewer at project scope'),
     )
     // The accessible name carries the same sentence, because a tooltip is not
     // what a screen reader announces.
-    expect(at('console-halt').ariaLabel).toBe(
+    expect(at('console-more-item').ariaLabel).toBe(
       `Halt fleet: needs the admin role at project scope and your role is viewer at project scope`,
     )
   })
@@ -489,7 +486,7 @@ test.describe('the role-gated write controls', () => {
     expect(titleOf('projects-kill-action')).toBe(
       theReason('Kill', 'needs the admin role and your role is operator at project scope'),
     )
-    expect(titleOf('console-halt')).toBe(
+    expect(titleOf('console-more-item')).toBe(
       theReason('Halt fleet', 'needs the admin role at project scope and your role is operator at project scope'),
     )
   })
@@ -514,7 +511,7 @@ test.describe('the role-gated write controls', () => {
       drawn.find((probe) => probe.className === className)?.title ?? null
     expect(titleOf('projects-kill-action')).toBe(WRITE_UNAVAILABLE)
     expect(titleOf('run-retry')).toBe(WRITE_UNAVAILABLE)
-    expect(titleOf('console-halt')).toBe(
+    expect(titleOf('console-more-item')).toBe(
       theReason('Halt fleet', 'needs the admin role at project scope and your role is admin at every repository'),
     )
   })
@@ -540,10 +537,10 @@ test.describe('the role-gated write controls', () => {
   test('and the drawing has teeth: the same reader finds the header’s control the app drew', async () => {
     // The check on the check, as in `skew.spec.ts`: the assertions above are
     // readings of a mounted section, and a reader that found nothing would pass
-    // them in silence. The app's own header carries a control of the same class,
-    // drawn by the entry rather than by this spec, and it is found here.
+    // them in silence. The app's own header carries the More menu's item, drawn
+    // by the entry rather than by this spec, and it is found here.
     const { headerHalt } = await mounted(page, [])
     expect(headerHalt?.text).toBe('Halt fleet')
-    expect(headerHalt?.title).toBe(WRITE_UNAVAILABLE)
+    expect(headerHalt?.title).toBeNull()
   })
 })

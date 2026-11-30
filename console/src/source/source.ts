@@ -1136,4 +1136,9 @@ export type CliBackedHandlers = Omit<
   | 'models.add'
   | 'image.add.plan'
   | 'image.add'
+  // The fleet halt (the console-fixes plan's RH, D3530) is omitted for the
+  // settings write's reason: what it needs is the confirmation window and a
+  // spawner of main's own, not a read of the active installation's source, and
+  // `index.ts` joins it over this surface.
+  | 'fleet.halt'
 >

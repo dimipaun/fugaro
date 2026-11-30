@@ -84,6 +84,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/credsvc/bundle_workspace.go":     "the pool's forge entries: the kind a shared entry is read as, and the accessor of the bundle that holds that kind's credential (WS15)",
 	"internal/credsvc/github.go":               "the credentials service's admission of a GitHub provider",
 	"internal/credsvc/githubread.go":           "the credentials service's GitHub read mint",
+	"internal/credsvc/server.go":               "the forge a run-scope claim set names, read off the deployment's own repository table (serverRunScope.forge): the provider segment of the canonical name that table holds, answered as the contract's own forge spelling (C-RS, I-RS)",
 	"internal/credsvc/scope_workspace.go":      "the workspace's shared pool read for the Bitbucket tokens it declares: the node's own list is the store the scope serves a member's git credential from, while the model and GitHub entries are the cascade's and the mint's",
 	"internal/credsvc/workflowsecrets.go":      "the code host a repository's own fugaro.yaml is read through for a workflow's secrets (UO7, D3459): the GitHub App mint, or the bundle's own Bitbucket token",
 	"internal/gitprov/gitprov.go":              "KindForHost and KindForURL's host table",

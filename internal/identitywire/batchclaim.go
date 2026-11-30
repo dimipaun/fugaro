@@ -73,10 +73,13 @@ func (n JobName) Valid() bool { return validBatchJobNameRE.MatchString(string(n)
 // its ticket, and what tells the service which VM is claiming.
 //
 // The full format is the whole point of the read and not a detail of it (U2):
-// the token's own claims carry the instance's id, name, project and zone, and
-// that is the fact the link to the job is made of. The value is a credential of
-// the VM, so it is treated as a secret everywhere: it reaches no log line, no
-// error, no audit line and no record, exactly as the ticket does (R7).
+// the token's SIGNED claims carry the instance's id, name, project and zone
+// (D3101), and those claims are what the link to the job rests on — the read of
+// the instance's own object is the link's cross-check and never its anchor,
+// because a launcher and a hand-made VM can write every one of its fields
+// (Check 830, U1). The value is a credential of the VM, so it is treated as a
+// secret everywhere: it reaches no log line, no error, no audit line and no
+// record, exactly as the ticket does (R7).
 //
 // It is empty for a Cloud Run launch, whose claim is the body it always was.
 type Attestation string
@@ -201,13 +204,19 @@ const (
 // identity is signed rather than before a seal key is released, and answered
 // from the same fact (Check 830, U1, R4).
 //
-// **What the link's implementation needs from the installation is named by
-// Check 830 and not by this contract.** The read that says which job a VM
-// belongs to (its permission in the credentials service account's custom role)
-// and the shape of the answer are the owner's measurement (R4, D3102 as
-// amended, O1); nothing in this tree may guess either. Until the link exists
-// the field that holds it (internal/credsvc's IdentityConfig.VMIdentity) is
-// nil, and a record that names a job is served nothing.
+// **What the link rests on is the identity token's signed claims, and the read
+// of the instance is a cross-check on them** (U1, U2, O1, D3101; Check 830, as
+// the owner settled it on 2026-11-29). The claims carry the instance's id, name,
+// project and zone (U2), and THEY say which VM is claiming — never a field of
+// the instance's own object, which a launcher and a hand-made VM can both write
+// (`u1-handmade` measured a plain Compute Engine VM carrying every one of them).
+// The `compute.instances.get` read, of the instance the token names, is that
+// cross-check and never the anchor: a forged field on another instance decides
+// nothing. How the claims are held to the job is this interface's implementation
+// (BR3), and the job's own read is `batch.jobs.get` (D3102 as amended). Until
+// the link exists the field that holds it (internal/credsvc's
+// IdentityConfig.VMIdentity) is nil, and a record that names a job is served
+// nothing.
 //
 // VMsJob answers false — and no error — for a VM that is no Batch job's, for a
 // job that has finished, for a job created outside the bound of recordedAt

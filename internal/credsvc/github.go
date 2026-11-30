@@ -350,7 +350,67 @@ func (s *Server) callScope(ctx context.Context, w http.ResponseWriter, id Identi
 		s.refuseClaims(ctx, w, id, path, fmt.Errorf("%w: %w", ErrUnverified, err))
 		return identitywire.RunScope{}, false
 	}
+	if err := s.profileJobScope(ctx, id, scope, claimed); err != nil {
+		// The profile-job class's own gate, and it is the same vocabulary: a
+		// call of that class whose claim set is absent, or whose named job is
+		// not the one the policy maps its repository to, is a fact about the
+		// identity and is refused as one.
+		s.refuseClaims(ctx, w, id, path, err)
+		return identitywire.RunScope{}, false
+	}
 	return scope, true
+}
+
+// profileJobScope is the profile-job class's gate on the claim set, and it is
+// the class's whole boundary: one account serves every profile job of an
+// installation (spec item 5), so the account says "a profile job called" and
+// nothing more (F25) — which repository, which workflow and which job the run
+// is are its IDENTITY's, and a call of this class that carries no claim set is
+// served NOTHING rather than served by the release-behind path (callScope).
+// That is deliberate and it is the one class the path does not cover: a profile
+// job's account names no repository, so there is no row a claim set could be
+// completed from, and completing one from the identity's slug alone would serve
+// whatever repository a run identity happened to name.
+//
+// The two gates are the claim set's own shape (scopeError, above) and RS1's
+// mapping: the job the run names must be a (profile, entry) the published policy
+// gives this repository — the same check the ticket route makes before it issues
+// the identity that carries the name (profileJobAccountAdmitted), made again on
+// the call because the name is what the service acts on here. It stops an honest
+// launcher's mistake and is a fence on nobody: the launcher wrote the name and
+// signed it (RunScope.Job's own words).
+//
+// Every other class returns nil immediately: their reach is paired by the table
+// their account names (the per-repository and shared classes) or by the review
+// activation (the review class), and the release-behind path is theirs.
+func (s *Server) profileJobScope(ctx context.Context, id Identity, scope identitywire.RunScope, claimed bool) error {
+	if id.JobClass != ClassProfileJob {
+		return nil
+	}
+	if !claimed {
+		return fmt.Errorf("%w: a run on a profile job is served by its claim set alone, and this identity carries none", ErrUnverified)
+	}
+	canonical, ok := installationRepos(s)[scope.Repo]
+	if !ok || canonical == "" {
+		return fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
+	}
+	reader := scopeOfCall(ctx, s).Policy()
+	if reader == nil {
+		return fmt.Errorf("%w: the project's policy could not be read, so the profile job's mapping could not be checked", ErrUnavailable)
+	}
+	p, found, err := reader.Shared(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: the project's policy could not be read, so the profile job's mapping could not be checked", ErrUnavailable)
+	}
+	if !found {
+		return fmt.Errorf("%w: no policy is published, so no profile job of this installation serves the run's repository", ErrUnverified)
+	}
+	for _, pair := range profileJobsFor(p, canonical) {
+		if ProfileJobName(pair.Profile, pair.Entry) == scope.Job {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: the profile job the run's claim set names is not one the published policy maps its repository to", ErrUnverified)
 }
 
 // scopeError holds a claim set to the shape it has to have to serve the call at

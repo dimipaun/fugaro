@@ -76,12 +76,12 @@ expect_nothing_read() { # log what
   done
 }
 
-# expect_no_update LOG what: the check never drove `fugaro update --repo`, so the
+# expect_no_update LOG what: the check never drove `fugaro update`, so the
 # repository's own root was never retired — a row above the retirement stopped the
 # chain.
 expect_no_update() { # log what
   case "$1" in
-  *"fugaro update --repo"*) fail "$2: it drove the update before it should have: $(printf '%s' "$1" | grep -F "fugaro update --repo" | head -c 400)" ;;
+  *"fugaro update "*) fail "$2: it drove the update before it should have: $(printf '%s' "$1" | grep -F "fugaro update " | head -c 400)" ;;
   esac
 }
 # expect_no_launch LOG what: the check launched no run.
@@ -396,7 +396,7 @@ test_the_happy_path() {
   expect_contains "$(cat "$CALLS")" "fugaro doctor --json" "the happy path: the doctor was read"
   expect_contains "$(cat "$CALLS")" "fugaro project policy show --project $install --json" "the happy path: the policy was read"
   expect_contains "$(cat "$CALLS")" "gcloud run jobs list --project=$project --region=$region --format=json" "the happy path: the job list was read"
-  expect_contains "$(cat "$CALLS")" "fugaro update --repo --project $install $sub" "the happy path: the update was run on the checkout"
+  expect_contains "$(cat "$CALLS")" "fugaro update --project $install" "the happy path: the update was run"
   expect_contains "$(cat "$CALLS")" "fugaro run --repo $repo --project $install" "the happy path: the run was launched on the repository"
   expect_contains "$(cat "$CALLS")" "fugaro runs ls --repo $repo --project $install --no-cache --json" "the happy path: the listing was polled"
   local lists updates launches

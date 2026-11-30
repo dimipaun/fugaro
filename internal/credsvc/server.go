@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -1258,6 +1259,13 @@ func NewServer(cfg Config) (*Server, error) {
 	// process that built two servers would have the later one's lookup answer
 	// for both: no deployment does, and a test builds one per fixture.
 	LauncherPools = launcherPools{s: s}
+	// The run-scope source (C-RS, I-RS): the real one, in place of the stub C-RS
+	// shipped — the claim set a verified run identity carries and the storage
+	// token the boundary is cut down to. It is assigned here and not in an init
+	// for the launcher pool's reason: every answer it gives is read off THIS
+	// deployment's tables (the repository table above all), and a process builds
+	// one server for the installation or the workspace it serves (Config).
+	runScopeSource = serverRunScope{s: s}
 	return s, nil
 }
 
@@ -2794,4 +2802,173 @@ func slipRequiresSlip(name string) bool {
 		return true
 	}
 	return strings.HasPrefix(name, secretname.UserPrefix) || strings.HasPrefix(name, secretname.ProjectPrefix)
+}
+
+// RunScopeSource is the service's half of the run-scope contract
+// (identitywire.RunScope): the claim set one verified run identity carries, and
+// the storage token its bucket access is cut down to. Both are answered against
+// the identity and the service's own tables and never against anything a job
+// holds.
+//
+// It is one interface and not two functions because the two answers are one
+// subject read twice: what the identity claims (RunScope) is what the storage
+// token's boundary is derived from, so a deployment that could answer one and
+// not the other would be a service whose git tokens and bucket access disagree
+// about which repository a run is.
+//
+// What is declared here and not in a file of its own is the seam every reader of
+// the claim set takes its answer from (github.go's callScope is the one read;
+// the mint, the context mint, the Bitbucket proxy, the workflow secrets and the
+// storage route all reach it through that): C-RS shipped it beside the stub that
+// stood in for it, and I-RS is the task that deletes the stub, so the interface
+// and the real source are one file's.
+//
+// It is a package-level seam rather than a field of the Server because that is
+// what its consumers were written against (RS1, RS2a, RS2b, RS3 and RS6 all read
+// `runScopeSource`), and it is assigned by NewServer exactly as the launcher's
+// pool is (chain.go's LauncherPools) and for its reason: a process builds one
+// server for the installation or the workspace it serves, so a process that
+// built two would have the later one's source answer for both — no deployment
+// does, and a test builds one per fixture.
+type RunScopeSource interface {
+	// RunScope answers the claim set the verified run identity carries (RS1,
+	// RS7). The zero RunScope is the fail-closed answer: a reader that finds it
+	// refuses nothing and falls back to the identity's own row (callScope), so
+	// an identity whose claims are absent is served the release-behind answer
+	// rather than served its own repository by default.
+	RunScope(Identity) identitywire.RunScope
+	// StorageToken answers the run's downscoped storage token and the prefixes
+	// it reaches (RS3), or an error that is the SERVICE's failure — a boundary
+	// that could not be drawn — and never a decision about the caller.
+	StorageToken(context.Context, identitywire.RunScope) (identitywire.StorageTokenAnswer, error)
+}
+
+// serverRunScope is the source a deployment serves with: the claim set a
+// verified run identity carries, and the storage token the service mints for it
+// (C-RS, I-RS).
+//
+// It decides nothing of its own: every answer is read off the identity the
+// service verified (the fw, fpu and fpj claims RS7 mints) and off the
+// deployment's own tables, which is the whole point of the contract — the
+// service used to answer a run by the job account it called from, and a profile
+// job's account names no repository, no workflow and no forge at all.
+type serverRunScope struct{ s *Server }
+
+// The source is a source: a compile-time check, so a change to the interface
+// fails here rather than in the five routes that read it.
+var _ RunScopeSource = serverRunScope{}
+
+// runScopeSource is the source this process answers with. It is assigned in
+// NewServer and never read before one exists: a service that serves no call has
+// no source, and every reader of it (callScope, workflowOf) runs past
+// ServeHTTP's verification.
+var runScopeSource RunScopeSource
+
+// RunScope answers the claim set the identity carries, or the ZERO claim set
+// where it carries none — and the two are different facts with different
+// answers, which is the whole of this method.
+//
+// An identity that carries all three of RS7's claims (the workflow, the purpose
+// and the profile job) is answered its claim set: the repository is the
+// identity's own slug, the forge comes from the deployment's table for it, the
+// context repositories are the fcr claim's, and the workflow, the purpose and
+// the job are the identity's.
+//
+// An identity that carries NONE of them is answered the zero scope, and that is
+// the release-behind path rather than an empty answer: callScope reads the zero
+// scope as "this launcher named no claim set" and answers the call from the
+// calling job account's own row, which is exactly what every call of the release
+// behind was served before the claims existed (D3602, the update's in-flight
+// rule).
+//
+// An identity that carries SOME of them is answered the zero scope too, and
+// that is the one place this method is deliberately lossy: RunScope.Validate
+// refuses a claim set that names some fields and not the others, so answering
+// the partial set would refuse every call of every launch that names a workflow
+// and a purpose but no profile job — which is every launch of THIS release
+// until J3 targets a profile job — where answering the zero scope serves them
+// exactly as the release behind is served. Neither is a guess: nothing is
+// completed from the identity's slug, and the day a launcher names all three the
+// full claim set is what the service answers by.
+//
+// The forge is read off the deployment's table and never off the claim, because
+// a forge is not a claim: what a claim set could say about it is what a caller
+// typed, and the table's canonical `provider/owner/name` is the installation's
+// own word (F5). A repository the table does not hold — or one whose provider
+// this contract has no forge for — answers the empty forge, which Validate
+// refuses, and the refusal is the mint's and the proxy's own (mintWrongForge):
+// a repository no table holds is one this service cannot choose a credential
+// for.
+func (src serverRunScope) RunScope(id Identity) identitywire.RunScope {
+	if id.Workflow == "" || id.Purpose == "" || id.ProfileJob == "" {
+		return identitywire.RunScope{}
+	}
+	return identitywire.RunScope{
+		Repo:         id.Slug,
+		Forge:        src.forge(id.Slug),
+		Workflow:     id.Workflow,
+		ContextRepos: id.ContextRepos,
+		Purpose:      identitywire.Purpose(id.Purpose),
+		// The Claude account is left absent, and absent is the honest answer
+		// for every launcher of this release: the claim is the launcher's word
+		// about which of a repository's accounts the run goes out on
+		// (model-credentials-routing), no launcher names one yet, and
+		// identitywire's own field documents the absence as a value rather
+		// than a wrong answer.
+		Job: id.ProfileJob,
+	}
+}
+
+// forge answers the forge one repository lives on, out of the deployment's own
+// table: the provider segment of the canonical `provider/owner/name` every row
+// is keyed by (config.Providers' two spellings, C-RS's two forges).
+func (src serverRunScope) forge(slug string) identitywire.Forge {
+	canonical, ok := installationRepos(src.s)[slug]
+	if !ok {
+		return ""
+	}
+	provider, _, ok := strings.Cut(canonical, "/")
+	if !ok {
+		return ""
+	}
+	switch provider {
+	case gitprov.KindGitHub:
+		return identitywire.ForgeGitHub
+	case gitprov.KindBitbucket:
+		return identitywire.ForgeBitbucket
+	}
+	return ""
+}
+
+// StorageToken mints the run's downscoped storage token over the repository its
+// claim set names, and answers the prefixes it reaches — the contract's own
+// derivation of them (identitywire.StoragePrefixes), which is the list the
+// runner holds the answer to (RS4).
+//
+// Every failure here is the SERVICE's: no bucket is configured over, the claim
+// set names no repository, the credentials account's own token could not be
+// read, or the security token service refused the exchange. None of them is a
+// decision about the caller, which is why the route answers all of them as a
+// fault a run halts on (ErrStorageTokenUnavailable) and never as a refusal the
+// run could act on by asking again with something else.
+func (src serverRunScope) StorageToken(ctx context.Context, scope identitywire.RunScope) (identitywire.StorageTokenAnswer, error) {
+	bucket := src.s.cfg.RunsBucket
+	if bucket == "" {
+		return identitywire.StorageTokenAnswer{}, fmt.Errorf("%w: %s", ErrStorageTokenUnavailable, storageNoBucket)
+	}
+	if scope.Repo == "" {
+		return identitywire.StorageTokenAnswer{}, fmt.Errorf("%w: %s", ErrStorageTokenUnavailable, storageNoCallerSlug)
+	}
+	tok, err := src.s.mintStorageToken(ctx, bucket, scope.Repo)
+	if err != nil {
+		return identitywire.StorageTokenAnswer{}, err
+	}
+	if tok == nil || tok.AccessToken == "" {
+		return identitywire.StorageTokenAnswer{}, ErrStorageTokenUnavailable
+	}
+	return identitywire.StorageTokenAnswer{
+		Token:     tok.AccessToken,
+		ExpiresAt: tok.Expiry,
+		Prefixes:  identitywire.StoragePrefixes(scope.Repo),
+	}, nil
 }

@@ -740,9 +740,9 @@ expect_seed_argv() { # dir what checkout
   seed=$(grep '^update .*--config-only' "$dir/fugaro.log" 2>/dev/null || true)
   [ "$seed" = "update --gcp-project sandbox-p --region us-east5 --name sandbox --config-only" ] \
     || fail "$what: the seed ran as '${seed:-nothing at all}', want exactly 'update --gcp-project sandbox-p --region us-east5 --name sandbox --config-only': the seed WRITES the scratch home's local config, the CLI confirms that write at a real terminal (init.go's writeLocalConfig -> confirmOrdinary), and no flag stands in for the person — the check runs at the owner's terminal, so the seed inherits it"
-  plan=$(grep '^update --repo .*--plan-only' "$dir/fugaro.log" 2>/dev/null || true)
-  [ "$plan" = "update --repo $checkout --plan-only" ] \
-    || fail "$what: the plan ran as '${plan:-nothing at all}', want exactly 'update --repo $checkout --plan-only': --plan-only creates nothing so it confirms nothing, and the plan has to be about the allow-listed checkout rather than the directory the check was launched from"
+  plan=$(grep '^update .*--plan-only' "$dir/fugaro.log" 2>/dev/null || true)
+  [ "$plan" = "update --plan-only" ] \
+    || fail "$what: the plan ran as '${plan:-nothing at all}', want exactly 'update --plan-only': --plan-only creates nothing so it confirms nothing, and it is run in the allow-listed checkout (which the log's own (in …) records) rather than in the directory the check was launched from"
 }
 
 # expect_runs_polled DIR WHAT LAUNCHES — how the check read each run's row.
@@ -1218,9 +1218,9 @@ test_second_machine() {
   # gone with the rest of the scratch directory.
   expect_absent "$log" "home/.config/gcloud" \
     "the second machine: a gcloud config inside the scratch home"
-  # `update --repo` is a bool whose positional PATH defaults to the current
-  # directory: the plan has to be about the allow-listed checkout, not about
-  # whatever directory the check was launched from.
+  # The plan is taken in the allow-listed checkout's own directory — the hint
+  # plain `update` reads — not in whatever directory the check was launched
+  # from.
   expect_contains "$log" "plan-cwd=$work/second-machine/checkout-a" \
     "the second machine: the plan's own directory"
 
@@ -1349,7 +1349,7 @@ test_xtrace_is_refused() {
 # that dropped the whole line would leave the owner a row saying nothing about
 # what failed).
 test_a_credential_a_command_said_never_reaches_the_block() {
-  # The run-log path: `fugaro update --repo` fails and its last line says a
+  # The run-log path: `fugaro update` fails and its last line says a
   # Bearer value and a refresh_token, which last_line reads into the update row.
   RUN180_MODE=update-leaks
   run180 leaks-update

@@ -10,8 +10,9 @@ id by the registration) and **R20** (a roster service account's run attests exac
 does), with **D3108** (the launcher registers the job it wrapped for, and a re-created job is
 refused by its id), **D3114** (a record that names a job and carries no attestation is refused),
 **D3123** (the caller classes) and **D3102** as amended (the service's reads) behind the rules.
-**U1**, **O1** and **Check 830** are the one fact it names and does not answer: which Google-made
-fact links a VM to its job, and the read that answers it, are the owner's measurement
+**U1**, **O1** and **Check 830** are the one fact it states instead of naming: which Google-made
+fact links a VM to its job, and which read cross-checks it, are the owner's settlement of
+2026-11-29 after Check 830's runs, and the link's own section below carries it
 ([reconciliation.md](reconciliation.md)).
 
 The Go is `internal/identitywire/batchclaim.go` (the attestation's shape, the registration route
@@ -63,10 +64,17 @@ The claim's wire is the merged C1 of the launcher plan (`internal/identitywire/w
   served only to a VM of it (D3114). Whether the project holds such a job is a read and never a
   parse.
 - **The attestation is the VM's identity token, whole, in the metadata server's full format**
-  (U2). The full format is the point of the read: its claims carry the instance's id, name, project
-  and zone, which is the fact the link is made of. It is a credential of the VM and is treated as a
-  secret everywhere (R7): it reaches no log line, no error, no audit line and no record — `Record`
-  keeps no copy of it, exactly as it keeps no copy of the ticket or the nonce.
+  (U2). The full format is the point of the read: its **signed** claims carry the instance's id,
+  name, project and zone (D3101), which is the fact the link is made of. It is a credential of the
+  VM and is treated as a secret everywhere (R7): it reaches no log line, no error, no audit line and
+  no record — `Record` keeps no copy of it, exactly as it keeps no copy of the ticket or the nonce.
+- **What a Batch job carries is the one-time ticket, and no other thing of a launch's is ever a
+  job variable** (D3115, LM19 re-cut; Check 830's `u3-marker` finding, accepted). A job's variables
+  are published — Cloud Logging, the instance's metadata and the `CreateJob` audit record all carry
+  them — and that is accepted because a printed ticket is worth nothing without the recorded job's
+  own VM, which is the only VM the claim is served to (the link, below). The attestation is never a
+  variable, and no key and no wrapped blob ever is: the ticket is the only thing of a Batch launch's
+  that rides as one.
 - **The record's `job` is written with the ticket, and it is not immutable while the ticket is
   unclaimed**: the record's own caller may ask again before the claim, and that ask replaces the
   ticket **and the job together**, in the sweep's one write — R6's
@@ -151,9 +159,17 @@ VMsJob(ctx context.Context, attestation Attestation, job JobName, jobID string, 
   about a caller, and the route answers each its own refusal. **A read that failed is the error
   arm**, and an unreadable state is not an answer — a run refused for the wrong reason is a run
   nobody can debug.
-- **What the link's implementation reads is named by Check 830 and not guessed here** (U1, O1,
-  D3102 as amended). The permission that read needs, and the shape of its answer, are the owner's
-  measurement; nothing in this tree may assume either.
+- **The link rests on the token's signed claims, and the read of the instance is a cross-check on
+  them** (U1, U2, O1, D3101; Check 830, as the owner settled it on 2026-11-29). What says which VM
+  is claiming is the identity token's **signed** claims — `instance_id`, `instance_name`,
+  `project_id` and `zone` (U2) — and never a field of the instance's own object, which a launcher
+  and a hand-made VM can both write: Check 830's `u1-handmade` finding measured a plain Compute
+  Engine VM carrying every one of them (`labels.batch-job-uid`, `labels.batch-job-id`,
+  `metadata.items.cloudbatch-job-uid`, `name`, `selfLink`, `disks[0].source`). The
+  `compute.instances.get` read — of the instance the token names — is a **cross-check** and never
+  the anchor: what it reads is held against the claims, so a field a launcher wrote on another
+  instance decides nothing. How the claims are held to the job is the link's implementation (BR3),
+  and the job's own read is `batch.jobs.get` (D3102 as amended).
 - **The bound is stated, once, in this contract**: `ClaimBound` (15 minutes) is the longest a
   launcher may take between the ticket ask and the create, and `ClaimClockTolerance` (2 minutes) is
   the slack either side of it — the record's time is this service's clock and the creation time is
@@ -209,5 +225,5 @@ setting the input at deploy.
   before signing. It stores no attestation and no ticket.
 - **The link** (BR3): it is asked one question about one VM and one job, it answers false for every
   VM that is not that job's, and it answers an error only when the read failed. It is told the
-  bound and the tolerance; it is told nothing about which Google-made fact it must read, because
-  Check 830 names that.
+  bound and the tolerance, and it is told what it rests on: the identity token's signed claims,
+  with the read of the instance as their cross-check (the link's own section above, D3101).

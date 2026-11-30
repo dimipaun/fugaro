@@ -70,7 +70,7 @@ import { LayoutClient } from '../graph/layout-client'
 import type { LayoutGraph, LayoutRequest, Positions, RouteSection, WorkerLike } from '../graph/layout-client'
 import { WORKER_URL } from '../graph/layout-client'
 import { GraphLayout, edgeKey, nodeKey } from '../graph/layout'
-import { STATE_WORDS, buildGraphModel, buildScopeModel } from '../graph/model'
+import { STATE_WORDS, buildGraphModel, buildScopeModel, buildWindowModel } from '../graph/model'
 import { GRAPH_SCOPE_FROM_PLAN } from '../graph/model'
 import type {
   GraphColumn,
@@ -81,7 +81,10 @@ import type {
   GraphTab,
   GraphTabOption,
   StateWord,
+  WindowExpand,
+  WindowPage,
 } from '../graph/model'
+import type { PlanWindowDocument } from '../../shared/planwindow'
 import type { ScopeBox, ScopeLane, ScopeModel, ScopeNeed, ScopeNode, ScopeRelease, ScopeSource } from '../graph/model'
 import { MOVE_OPEN_CLASS, MOVE_OPEN_LABEL, moveSheet } from '../graph/move'
 import type { MoveSheet, MoveTarget } from '../graph/move'
@@ -273,6 +276,17 @@ export const GRAPH_RUN_OPENS = 'opens this task’s run'
  * holds the three equal. */
 export const GRAPH_PR_NO_LINK_REASON =
   'this CLI does not say which provider this run’s repository is on, so the console will not build a link from it'
+
+/** GRAPH_WINDOW_OPENS is what a window card's gesture does. The card's own title
+ * states the count it carries ("7 done", "+4 more"), so the sentence has only to
+ * say what pressing it reads -- one sentence for both cards, because the title is
+ * what tells them apart. */
+export const GRAPH_WINDOW_OPENS = 'reads the next page of this plan’s hidden work'
+
+/** GRAPH_WINDOW_READ is the sentence of a card whose every page has been read:
+ * it is still drawn -- the count and the cut are the plan's own facts -- and it
+ * is no longer a control, which is a thing a reader has to be told. */
+export const GRAPH_WINDOW_READ = 'every page behind this card has been read'
 
 /** GRAPH_CANVAS_LABEL is the canvas's accessible name: the picture is not the
  * only drawing of this model, and the name says which one this is. */
@@ -703,8 +717,18 @@ export interface RunDoor {
 /** doorFor is the suffix join with the sentence a reader is owed. A node with no
  * run at all is `GRAPH_NO_RUN`; a suffix no run ends with is
  * `GRAPH_NO_RUN_LISTED`; a suffix two runs end with is `GRAPH_RUN_AMBIGUOUS` and
- * is never resolved to one of them. */
+ * is never resolved to one of them.
+ *
+ * **A window card's door is its page and not a run** (GW3): the plan's "N done"
+ * and "+N more" cards are not tasks (`graph/model.ts`'s `GraphNode.page`), so the
+ * suffix join has nothing to read, and what the card's gesture is worth is the
+ * next page behind it -- `GRAPH_WINDOW_OPENS` while one is left and
+ * `GRAPH_WINDOW_READ` once there is none. Both are this file's own sentences, and
+ * a card never carries a run id. */
 export function doorFor(node: GraphNode, runs: readonly string[]): RunDoor {
+  if (node.page !== null) {
+    return { run: null, because: node.expand === null ? GRAPH_WINDOW_READ : GRAPH_WINDOW_OPENS }
+  }
   const suffix = node.run.ok ? node.run.text : ''
   if (suffix === '') return { run: null, because: GRAPH_NO_RUN }
   const matches = matchesFor(suffix, runs)
@@ -1246,7 +1270,8 @@ function header(factory: ScreenFactory, picture: GraphPicture): ScreenElement {
   // stylesheet lays the four out as one line.
   const toolbar = cell(element, factory, 'div', 'graph-toolbar')
   toolbar.append(scopeControl(factory, picture.state))
-  toolbar.append(filter(factory, picture))
+  const streams = filter(factory, picture)
+  if (streams !== null) toolbar.append(streams)
   const actions = cell(toolbar, factory, 'div', 'graph-actions')
   const view = cell(actions, factory, 'button', 'graph-view')
   view.setAttribute('type', 'button')
@@ -1338,8 +1363,14 @@ function appendNotice(parent: ScreenElement, factory: ScreenFactory, notice: str
  * they were -- Left and Right, Home and End, each activating what it moves to --
  * because a chosen stream *is* the graph that is drawn: there is no second key to
  * press and no panel to wait for.
+ *
+ * **It answers nothing at all where there are no tabs** (GW3): a window drawing
+ * is one column per plan and has no streams, and a control with no option in it
+ * is a control that does nothing. Every `plan status --json` model has tabs (All
+ * is always one of them), so the full document's toolbar is what it always was.
  */
-function filter(factory: ScreenFactory, picture: GraphPicture): ScreenElement {
+function filter(factory: ScreenFactory, picture: GraphPicture): ScreenElement | null {
+  if (picture.model.tabs.length === 0) return null
   return streamFilter(factory, picture.model.tabs, picture.model.tab)
 }
 
@@ -1608,13 +1639,19 @@ function nodeOf(plan: GraphPlan, id: string): GraphNode | null {
 /** selectedTask is the task the state names, with the plan and the column it was
  * drawn from: the panel's own lookup, and `null` while nothing is selected and
  * for a key this model no longer holds (a read can drop the task a selection was
- * made on). */
+ * made on).
+ *
+ * **A window's own card is not a task and is not found here** (GW3): the panel is
+ * a panel about a task -- its run, what it waits on, what it unblocks -- and none
+ * of those is a fact about the plan's "N done" count or a "+N more" cut, whose
+ * gesture is the page behind them rather than a selection. */
 function selectedTask(picture: GraphPicture): { plan: GraphPlan; column: GraphColumn; node: GraphNode } | null {
   const selected = picture.state.selected
   if (selected === null) return null
   for (const column of picture.model.columns) {
     for (const plan of column.plans) {
       for (const node of plan.nodes) {
+        if (node.page !== null) continue
         if (nodeKey(plan.id, node.id) === selected) return { plan, column, node }
       }
     }
@@ -1952,10 +1989,17 @@ function cardTitle(node: GraphNode): string {
  * design's §5.1 rule 2 and gap 7 leave the console no URL to build, so the pull
  * request is a number and its reason.
  *
+ * **A window's own two cards are drawn by this same function** (GW3): their
+ * title is the count they state ("7 done", "+4 more"), they have no words and no
+ * run, and they carry `data-page` (which of the two they are) and `data-expand`
+ * (whether a page is still left behind them) beside the hooks above. That is the
+ * point of drawing them as nodes at all -- they are placed by the engine with the
+ * tasks they belong to -- and it is why one function draws both.
+ *
  * Its `role` is what the keyboard does with it, and nothing else: where there is
- * a run to open, Enter and Space open it and the card is a `button`; where there
- * is not, the arrow keys move over it and no key does anything, and a `button`
- * there would promise a reader a control that is not one.
+ * a run or a page to open, Enter and Space open it and the card is a `button`;
+ * where there is not, the arrow keys move over it and no key does anything, and a
+ * `button` there would promise a reader a control that is not one.
  */
 function nodeCard(
   factory: GraphFactory,
@@ -1967,6 +2011,12 @@ function nodeCard(
 ): ScreenElement {
   const key = nodeKey(plan.id, node.id)
   const door = doorFor(node, picture.runs)
+  // What the gesture is worth: a task's card opens the run its suffix resolved
+  // to, and a window card opens the page behind it (`doorFor` answers for both,
+  // and the two never both apply -- a task's `expand` is null and a card's `run`
+  // is empty).
+  const opens = door.run !== null || node.expand !== null
+  const expandable = node.expand !== null
   const selected = key === picture.state.selected
   // The roving `tabindex` is the drawing's own stop (`doorStop`) and not the
   // selection, which keeps its own attribute below.
@@ -1980,8 +2030,12 @@ function nodeCard(
   // else to select (design section 2.11's attribute table).
   group.setAttribute('data-critical', node.critical ? 'true' : 'false')
   group.setAttribute('tabindex', stopHere ? '0' : '-1')
-  group.setAttribute('role', door.run !== null ? 'button' : 'group')
+  group.setAttribute('role', opens ? 'button' : 'group')
   group.setAttribute('aria-label', cardLabel(node))
+  if (node.page !== null) {
+    group.setAttribute('data-page', node.page)
+    group.setAttribute('data-expand', expandable ? 'true' : 'false')
+  }
   shift(group, rect.x, rect.y)
   if (door.run !== null) group.setAttribute('data-run-id', door.run)
   else group.append(tooltip(factory, door.because))
@@ -2212,7 +2266,12 @@ function listRelease(factory: ScreenFactory, release: GraphRelease): ScreenEleme
 
 /** listRow is one task's row: its title, its words, its mark, its pull request
  * number and its run. It carries the same facts the card does, and the title
- * whole -- the card is where a title is cut, and the list is where it is not. */
+ * whole -- the card is where a title is cut, and the list is where it is not.
+ *
+ * A window card's row is the same door drawn as a row (GW3): its title is the
+ * count it states, and `data-page`/`data-expand` say which card it is and whether
+ * a page is left behind it -- so the list is the canvas's equal, as it is for
+ * every other node. */
 function listRow(
   factory: ScreenFactory,
   picture: GraphPicture,
@@ -2222,6 +2281,7 @@ function listRow(
 ): ScreenElement {
   const key = nodeKey(plan.id, node.id)
   const door = doorFor(node, picture.runs)
+  const expandable = node.expand !== null
   const selected = key === picture.state.selected
   // The roving `tabindex` is the drawing's own stop (`doorStop`), as it is on a
   // card: a row and a card are the same door drawn twice.
@@ -2236,6 +2296,10 @@ function listRow(
   // in -- the same fact the card carries as a `<title>` child.
   row.setAttribute('title', door.because)
   if (door.run !== null) row.setAttribute('data-run-id', door.run)
+  if (node.page !== null) {
+    row.setAttribute('data-page', node.page)
+    row.setAttribute('data-expand', expandable ? 'true' : 'false')
+  }
   drawn(row, factory, 'span', node.title, 'graph-row-title')
   row.append(words(row, factory, node))
   if (node.mark.ok && node.mark.text !== '') drawn(row, factory, 'span', node.mark, 'graph-row-mark')
@@ -2727,6 +2791,12 @@ export class GraphScreen {
   private scopeView: GraphView | null = null
   private runs: readonly string[] = []
   private feed: readonly RunView[] = []
+  /** window and pages are the other document this screen can hold (GW3): the
+   * `plan status --window` read when the graph's first paint is a window, and the
+   * pages expanded from it. `document` above is `null` while they are set, and the
+   * two are alternatives rather than layers -- a read answers with one of them. */
+  private window: PlanWindowDocument | null = null
+  private pages: readonly WindowPage[] = []
   private model: GraphModel | null = null
   private positions: Positions | null = null
   /** notice is the sentence a **chosen** scope was refused with (T3), drawn
@@ -2778,10 +2848,91 @@ export class GraphScreen {
   async load(document: PlanStatusView, runs: readonly string[], notice: string | null = null): Promise<ScreenElement | null> {
     this.state = { ...this.state, scope: GRAPH_SCOPE_PLAN }
     this.document = document
+    this.window = null
+    this.pages = []
     this.runs = runs
     this.feed = []
     this.drawnStages = ''
     this.notice = notice
+    return this.build()
+  }
+
+  /**
+   * loadWindow takes the window read (`plan status --window`) and answers the
+   * drawing it makes (GW3).
+   *
+   * **It is `load`'s twin for the other document**, and the two are separate
+   * doors for the reason `load` and `loadScope` are: each carries the read its own
+   * answer came from. What the window has is the plan scope's whole picture -- one
+   * column per plan, one "N done" card, one "+N more" per cut point -- and what it
+   * has not is everything the chrome is drawn from: the streams, the release boxes
+   * and chips, the estimates and the run list. Those stay the full document's
+   * (C-WINDOW, "What the document does not carry"), which the entry reads behind
+   * this one (I-WINDOW).
+   *
+   * **The pages already expanded go with the window they were read for.** A read
+   * that answers with a different window is a new picture, and a page of the old
+   * one is a node of a graph the reader is no longer looking at.
+   *
+   * The **tab** is deliberately not reset: the window has no streams to narrow to
+   * and the model ignores it, and a reader who switches back to the full document
+   * finds the stream they had chosen.
+   */
+  async loadWindow(window: PlanWindowDocument, notice: string | null = null): Promise<ScreenElement | null> {
+    this.state = { ...this.state, scope: GRAPH_SCOPE_PLAN }
+    this.window = window
+    this.pages = []
+    this.document = null
+    this.feed = []
+    this.drawnStages = ''
+    this.notice = notice
+    return this.build()
+  }
+
+  /**
+   * expandRequest is the request that reads the page behind the card `key` names,
+   * or `null` when that key is not a card with a page left behind it (GW3).
+   *
+   * **It answers the contract's own shape and spawns nothing.** This screen draws
+   * and the entry reads -- the rule the whole file keeps ("it reads, and it draws,
+   * and the entry wires") -- so the entry hands this value to the preload and
+   * hands the answer to `loadPage`. The value is the one the model wrote into the
+   * card (`GraphNode.expand`), so what the preload is asked is what the contract
+   * admits: `planWindowRequestProblem` is the same module's check of it (RW).
+   */
+  expandRequest(key: string): WindowExpand | null {
+    const model = this.model
+    if (model === null) return null
+    for (const column of model.columns) {
+      for (const plan of column.plans) {
+        for (const node of plan.nodes) {
+          if (nodeKey(plan.id, node.id) === key) return node.expand
+        }
+      }
+    }
+    return null
+  }
+
+  /**
+   * loadPage takes one answer to an `expand` read and answers the drawing it
+   * makes, with that page's nodes added (GW3).
+   *
+   * **It is `decorateMerges`'s shape for the window.** The document is one the
+   * screen has already drawn and what it answers is the same picture with more of
+   * one plan in it -- so this is `build`'s path and not `redraw`'s, and the layout
+   * cache is what makes it free: the expanded plan's column hash changed and every
+   * other plan's was reused, which is the acceptance "expanding adds the page's
+   * nodes without redrawing the rest".
+   *
+   * A page for a plan this window does not carry answers the drawing in hand
+   * rather than nothing: the ask was about a picture the reader has replaced, and
+   * the picture in hand is still the one to draw.
+   */
+  async loadPage(request: WindowExpand, page: PlanWindowDocument): Promise<ScreenElement | null> {
+    if (this.window === null) return null
+    const answered = page.plans.find((plan) => plan.plan === request.expand)
+    if (answered === undefined) return this.redraw()
+    this.pages = [...this.pages, { plan: request.expand, node: request.node ?? null, page: answered }]
     return this.build()
   }
 
@@ -2870,6 +3021,8 @@ export class GraphScreen {
    */
   decorateMerges(document: PlanStatusView, notice: string | null = null): Promise<ScreenElement | null> {
     this.document = document
+    this.window = null
+    this.pages = []
     this.notice = notice
     return this.build()
   }
@@ -2886,6 +3039,9 @@ export class GraphScreen {
    * every stage in a frame that is installation-wide.
    */
   async frame(feed: readonly RunView[]): Promise<ScreenElement | null> {
+    // A window drawing takes no frame (GW3): a window node carries no stage to
+    // take from one (`graph/model.ts`'s `windowNode`), so a frame that changed
+    // nothing the drawing shows is answered as it is.
     if (this.document === null) return null
     const key = drawnStages(this.document, feed)
     if (key === this.drawnStages) return null
@@ -2991,6 +3147,8 @@ export class GraphScreen {
    */
   forget(): void {
     this.document = null
+    this.window = null
+    this.pages = []
     this.scope = null
     this.scopeView = null
     this.model = null
@@ -3010,8 +3168,9 @@ export class GraphScreen {
   }
 
   private async build(): Promise<ScreenElement | null> {
-    if (this.disposed || this.document === null) return null
-    const built = buildGraphModel({ document: withFeedStages(this.document, this.feed), tab: this.state.tab })
+    if (this.disposed) return null
+    const built = this.builtModel()
+    if (built === null) return null
     const model = this.deps.costWithheld === true ? estimateCostsWithheld(built) : built
     const ticket = (this.asked += 1)
     let positions: Positions
@@ -3028,6 +3187,17 @@ export class GraphScreen {
     this.model = model
     this.positions = positions
     return this.redraw()
+  }
+
+  /** builtModel is the model the document in hand makes: the plan document's,
+   * with the live feed's stages folded in, or -- where the screen holds a window
+   * instead (GW3) -- the window's with the pages expanded from it. `null` means
+   * the screen holds no document at all: nothing has been read yet, or a refusal
+   * took what it held down. */
+  private builtModel(): GraphModel | null {
+    if (this.window !== null) return buildWindowModel({ window: this.window, pages: this.pages })
+    if (this.document === null) return null
+    return buildGraphModel({ document: withFeedStages(this.document, this.feed), tab: this.state.tab })
   }
 }
 

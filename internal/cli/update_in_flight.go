@@ -44,7 +44,12 @@ import (
 // can take — naming a step, rather than either claiming a safety that is not
 // there or dropping the claim: the budget mode's raise to enforce, which a
 // session re-reads on every lease and every report while the policy node is read
-// once (`Session.readConfig`); the policy node itself, which a project routed
+// once (`Session.readConfig`); the model mounts this release's repository stage
+// takes off the job of a repository the switch serves (KS13, R10), which a run
+// that is WORKING never reads — its execution keeps the environment it started
+// with — and which a PAUSED run meets where the orchestrator resumes its chain
+// on that rewritten job, its model keys coming from the service from then on;
+// the policy node itself, which a project routed
 // through the credentials cascade re-reads on EVERY model call
 // (`internal/credsvc`), so a run in flight is held to the node this update
 // publishes from its next call; the Bitbucket tokens that node's write carries,
@@ -172,7 +177,7 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	// reporter's stream, which is the terminal under --verbose as well as the
 	// log, and would print the note twice there).
 	w := loggedOut(r.w, r.repLog)
-	if steps := e.inFlightSteps(ctx, db); len(steps) > 0 {
+	if steps := e.inFlightSteps(ctx, db, paused); len(steps) > 0 {
 		fmt.Fprintf(w, "%s, and these steps can still reach them:\n", note)
 		for _, s := range steps {
 			fmt.Fprintf(w, "  %s\n", s.line)
@@ -381,7 +386,12 @@ type inFlightStep struct {
 // than the whole of its decision (see budgetModeBindsRuns): the note errs
 // towards naming a step that may end up doing nothing instead of claiming the
 // update cannot reach a run when it can.
-func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client) []inFlightStep {
+//
+// paused is the count's own reading of the suspended chains, which the door made
+// over the same database and the same bucket a moment ago (announceRunsInFlight):
+// one step's question is about those runs and no others, and it is the same read
+// rather than a second one.
+func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused int) []inFlightStep {
 	var steps []inFlightStep
 	// isManaged rather than managed: the package of the same name is read below,
 	// for the two versions the creation fact's step names.
@@ -389,6 +399,10 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client) []inFli
 	if e.budgetModeBindsRuns(ctx, db, isManaged) {
 		steps = append(steps, inFlightStep{
 			line: fmt.Sprintf("budget mode: a run meets the raise to %s at its next lease", budget.ModeEnforce)})
+	}
+	if e.mountsDropReachesPausedRuns(paused) {
+		steps = append(steps, inFlightStep{
+			line: "model mounts: a paused run resumes without them, its keys served by the service"})
 	}
 	if e.policyReadsLive(ctx, db) {
 		steps = append(steps, inFlightStep{
@@ -447,6 +461,38 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client) []inFli
 			line: "shared jobs: a job no profile names is deleted; a run's job is kept"})
 	}
 	return steps
+}
+
+// mountsDropReachesPausedRuns is whether this release's repository stage can
+// take the model mounts off a job a run in flight will run on again (KS13, R10):
+// the mounts a repository the credentials service serves gives up — its provider
+// keys, its model key and the stage account's token, infra.ModelSecretsServed's
+// `all` — come off the job that stage applies, and the only run in flight that
+// reads a rewritten job is the PAUSED one: a working execution keeps the
+// environment it started with, while a suspended chain has ended its execution
+// and released its lease (R12) and the orchestrator brings it back by starting a
+// NEW execution on that job. The mount a fresh execution does not have is what
+// this line is about, and the run is not left without a key: the service serves
+// the keys it no longer carries.
+//
+// The question is the stage's own and not the whole of its decision, on
+// budgetModeBindsRuns' rule: the mounts come off where infra's plan answers
+// `all` for the repository, which is the switch as the record carries it
+// (localcfg.Repo.CredentialsServiceOn), and the entry the root is applied FOR is
+// the checkout's, which nothing read here names. So a project with ANY entry
+// switched on answers true over a paused run, and the note errs towards a line
+// about a drop that may touch no paused run rather than towards silence over one
+// it does.
+func (e *initEngine) mountsDropReachesPausedRuns(paused int) bool {
+	if paused == 0 || e.lc == nil {
+		return false
+	}
+	for _, entry := range e.lc.Repos {
+		if entry.CredentialsServiceOn() {
+			return true
+		}
+	}
+	return false
 }
 
 // managedProjectRead is r.gateUnderway's answer, or the read the gate's own line

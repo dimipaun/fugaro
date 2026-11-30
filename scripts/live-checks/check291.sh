@@ -4,7 +4,7 @@
 # It settles the live half of task IE4 of the image-ENV work
 # (docs/image-env/implementation-plan.md §6; the reconciliation's D1371, D1372,
 # D1375 and D1381; issue #1755): a catalog entry whose Dockerfile sets an
-# ordinary marker and one reserved name, the stamp `fugaro update --repo` writes
+# ordinary marker and one reserved name, the stamp `fugaro update` writes
 # on the job and `fugaro doctor --all` reads back, and one trivial run reading
 # the marker present and the reserved name absent out of a command the run ran
 # through `fugaro verify`. It does NOT read D1370's other half — the same
@@ -942,7 +942,7 @@ step_workflow() {
 # what this check spends, and the model money is the part no reading is worth
 # without your word.
 step_consent() {
-  local bound="one catalog entry published and built (one Cloud Build) on $INSTALLATION, two fugaro update --repo convergences of $REPO, one trivial run of $REPO on $WORKFLOW (model spend), and the branch and pull request that run opens — the Restore closes it, deletes its branch and takes the commits back"
+  local bound="one catalog entry published and built (one Cloud Build) on $INSTALLATION, two fugaro update convergences of $REPO, one trivial run of $REPO on $WORKFLOW (model spend), and the branch and pull request that run opens — the Restore closes it, deletes its branch and takes the commits back"
   if [ "$YES" != yes ]; then
     owner "Check 291 spends: $bound."
     owner "Nothing has been created yet. Run it again with --yes to consent, or --dry-run to read the plan and call nothing at all."
@@ -1022,10 +1022,10 @@ step_stamp() {
     fact stamp FAIL "the commit or the push of image_name: $ENTRY did not succeed"
     stop "the commit or the push of the image_name: edit did not succeed (git's own words are above): the run reads the configuration off the remote, so nothing below would read what this step wrote"
   fi
-  owner "next: fugaro update --repo $REPO converges the repository's resources, which is what writes the stamp on its workflow job."
-  if ! run_loud fugaro update --repo "$REPO"; then
-    fact stamp FAIL "fugaro update --repo $REPO did not exit 0, so the job was not converged from the configuration that names $ENTRY"
-    stop "fugaro update --repo $REPO failed (its last lines are above). The run below would then land on a job that still carries the previous image, so nothing would be read about the stamp"
+  owner "next: fugaro update converges the repository's resources, which is what writes the stamp on its workflow job."
+  if ! run_loud fugaro update; then
+    fact stamp FAIL "fugaro update did not exit 0, so the job was not converged from the configuration that names $ENTRY"
+    stop "fugaro update failed (its last lines are above). The run below would then land on a job that still carries the previous image, so nothing would be read about the stamp"
   fi
   read_doctor
   JOB=""
@@ -1107,9 +1107,9 @@ step_reserved() {
 # step_converged: the same converge again, which redeploys the job from the
 # deployment's own environment and so takes the hand-set name off it.
 step_converged() {
-  if ! run_loud fugaro update --repo "$REPO"; then
-    fact converged FAIL "the second fugaro update --repo $REPO did not exit 0"
-    stop "the second fugaro update --repo $REPO failed (its last lines are above), so the reserved name set on $JOB by hand was not converged away. Take it off yourself with 'gcloud run jobs update $JOB --project $GCP_PROJECT --region $REGION --remove-env-vars $RESERVED_NAME'"
+  if ! run_loud fugaro update; then
+    fact converged FAIL "the second fugaro update did not exit 0"
+    stop "the second fugaro update failed (its last lines are above), so the reserved name set on $JOB by hand was not converged away. Take it off yourself with 'gcloud run jobs update $JOB --project $GCP_PROJECT --region $REGION --remove-env-vars $RESERVED_NAME'"
   fi
   read_doctor
   local drops
@@ -1231,10 +1231,10 @@ restore_run() {
   # 2. The convergence that redeploys the job from the restored configuration —
   #    which is also what takes a name step 3 set by hand off the job.
   if [ "$YAML_CHANGED" = yes ]; then
-    if fugaro update --repo "$REPO" >"$SCRATCH/restore.update" 2>&1; then
-      detail="$detail; fugaro update --repo $REPO converged the job from the restored configuration"
+    if fugaro update >"$SCRATCH/restore.update" 2>&1; then
+      detail="$detail; fugaro update converged the job from the restored configuration"
     else
-      RESTORE_FAIL="$RESTORE_FAIL run 'fugaro update --repo $REPO' (its output is in $SCRATCH/restore.update);"
+      RESTORE_FAIL="$RESTORE_FAIL run 'fugaro update' (its output is in $SCRATCH/restore.update);"
     fi
   fi
   # 3. The catalog entry itself, then the publish that takes it off the project.
@@ -1324,11 +1324,11 @@ print_plan() {
   printf '     fugaro update                            # publishes the catalog; its confirmations are YOURS\n' >&$out
   printf '  3. edit %s/fugaro.yaml: %s gets image_name: %s\n' "$CHECKOUT" "$WORKFLOW" "$ENTRY" >&$out
   printf '     git commit + git push origin %s\n' "${BRANCH:-<branch>}" >&$out
-  printf '     fugaro update --repo %s             # writes the stamp on the workflow job\n' "$REPO" >&$out
+  printf '     fugaro update                            # writes the stamp on the workflow job\n' >&$out
   printf '     fugaro doctor --all                      # the job line must name %s, drops none, no value\n' "$ENTRY" >&$out
   printf '     gcloud run jobs update <job> --project %s --region %s --update-env-vars %s=%s\n' "${GCP_PROJECT:-<the GCP project fugaro doctor --json names>}" "$REGION" "$RESERVED_NAME" "$RESERVED_VALUE" >&$out
   printf '     fugaro doctor --all                      # the line must name %s among the dropped names\n' "$RESERVED_NAME" >&$out
-  printf '     fugaro update --repo %s             # converges the hand-set name away again\n' "$REPO" >&$out
+  printf '     fugaro update                            # converges the hand-set name away again\n' >&$out
   printf '  4. edit %s/fugaro.yaml: %s gets a commands.test printing presence and never a value\n' "$CHECKOUT" "$WORKFLOW" >&$out
   printf '     git commit + git push origin %s\n' "${BRANCH:-<branch>}" >&$out
   printf '     fugaro run --workflow %s --json %s\n' "$WORKFLOW" "'<the trivial task: CHECK291.md, then fugaro verify test>'" >&$out
@@ -1337,7 +1337,7 @@ print_plan() {
   printf '     read: marker: present, reserved: absent, and example.invalid NOWHERE\n' >&$out
   printf '  5. Restore (always, from the exit trap):\n' >&$out
   printf '     put %s/fugaro.yaml back byte-for-byte\n' "$CHECKOUT" >&$out
-  printf '     git commit + git push origin %s ; fugaro update --repo %s\n' "${BRANCH:-<branch>}" "$REPO" >&$out
+  printf '     git commit + git push origin %s ; fugaro update\n' "${BRANCH:-<branch>}" >&$out
   printf '     fugaro image rm %s ; fugaro update\n' "$ENTRY" >&$out
   printf '     gh pr close fugaro/<run> --delete-branch (the one run), read back CLOSED and the branch gone\n' >&$out
   printf '     fugaro doctor --all                      # no stamp for %s and no hand-set %s\n' "$ENTRY" "$RESERVED_NAME" >&$out

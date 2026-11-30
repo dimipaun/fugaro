@@ -1724,3 +1724,42 @@ func TestUpdateNamesTheStepsThatReachAPersonalRun(t *testing.T) {
 		}
 	})
 }
+
+// TestGuardSkipsRootWithJobInFlight: D3450 on the guard's own path, which is
+// the one the class rule and the plan share. A plan that removes a job an
+// execution is still running on is neither admitted nor refused (deleting the
+// job kills that run, and a run is a person's work): the root's apply is
+// skipped with one line naming the job, the removal is left for a later update,
+// and a root the plan does not hold applies as it always did.
+//
+// The fixture is the standalone --repo door at a terminal.
+func TestGuardSkipsRootWithJobInFlight(t *testing.T) {
+	const job = "fugaro-acme-sandbox-app"
+	r := repoOutputRig(t)
+	// The repository root's plan removes the job a run is executing on: a
+	// delete of a google_cloud_run_v2_job whose own view names it, which is
+	// what planJobRemovals reads the fact from (the account the job runs as
+	// goes with it and is not this test's subject).
+	r.setPlanAt(t, "repo", planChange{"address": `module.repo.module.workflow["app"].google_cloud_run_v2_job.this[0]`,
+		"type": "google_cloud_run_v2_job",
+		"change": map[string]any{"actions": []string{"delete"},
+			"before": map[string]any{"name": job}, "after": map[string]any{}}})
+	r.script["plan"] = map[string]any{"exit": 2}
+	r.save(t)
+	// The execution: created and never finished, which is what a run in flight
+	// looks like to infra.JobInFlight's read.
+	r.run.Project, r.run.Region = "proj-1234", "us-east5"
+	r.run.SetJob(job, nil, "")
+	r.run.Start(job)
+
+	_, _, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	if err != nil {
+		t.Fatalf("exit %d, err %v", ExitCode(err), err)
+	}
+	if applies := r.applies(t); slices.Contains(applies, "repo") {
+		t.Errorf("applies = %v, want no apply of the repository root: a plan that removes a job with a run on it is left for a later update", applies)
+	}
+	if !r.run.HasJob(job) || len(r.run.JobDeletes()) != 0 {
+		t.Errorf("the job with the run on it is gone: has %v, deleted %v", r.run.HasJob(job), r.run.JobDeletes())
+	}
+}

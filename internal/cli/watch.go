@@ -41,6 +41,14 @@ const (
 	degradedSince = 24 * time.Hour
 )
 
+// watchIntervalFloor is the least --interval accepts above its 0 sentinel: a
+// screen, a stream or a listing that redraws faster than this asks more of the
+// project's database and its runs bucket than a picture is worth (D3541). A
+// var, not a const, so a test that drives a frame on its own clock lifts it
+// rather than wait out a person's floor — the seam queuedNextPoll is. 0 stays
+// the sentinel for the defaults.
+var watchIntervalFloor = 5 * time.Second
+
 // prStateOnceWait is how long one --once snapshot waits for the ready list's
 // pull request states before printing without them. The live screen never
 // waits: it draws from the cache (internal/watch PRState). A var, not a const,
@@ -222,7 +230,7 @@ func newWatchCmd() *cobra.Command {
 	f.BoolVar(&o.once, "once", false, "print one snapshot and exit (with --json or plain text)")
 	f.BoolVar(&o.plain, "plain", false, "print text frames instead of the interactive screen")
 	f.BoolVar(&o.poll, "poll", false, "read by polling instead of streaming (for proxies that buffer)")
-	f.DurationVar(&o.interval, "interval", 0, "the least time between plain frames (default 10s) and the polling period (default 5s)")
+	f.DurationVar(&o.interval, "interval", 0, "the least time between plain frames (default 10s) and the polling period (default 5s); never below 5s")
 	f.BoolVar(&o.ascii, "ascii", false, "use ASCII instead of ⚠ ▓░ ▸")
 	f.BoolVar(&o.noClr, "no-color", false, "no colour (NO_COLOR and TERM=dumb do the same)")
 	f.BoolVar(&o.all, "all", false, "show every finished run, not just the ones that finished within --keep")
@@ -238,8 +246,11 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if o.interval < 0 {
-		return userErr("--interval must be positive")
+	// 0 is the flag's unset sentinel (the defaults above); anything below the
+	// floor names it rather than the value's sign, so one refusal covers a
+	// negative and a sub-floor value alike.
+	if o.interval != 0 && o.interval < watchIntervalFloor {
+		return userErr("--interval %s: use at least %s", o.interval, watchIntervalFloor)
 	}
 	var err error
 	if o.repo, err = repoArg(ctx, o.cloud, o.repo); err != nil {
