@@ -499,7 +499,7 @@ project)
         case "$1" in
         --via) via=$2; shift 2 ;;
         --models) models+=("$2"); shift 2 ;;
-        --project) shift 2 ;;
+        --project) printf 'fugaro: unknown flag: --project\n' >&2; exit 1 ;;
         *) shift ;;
         esac
       done
