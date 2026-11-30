@@ -169,6 +169,11 @@ type e2eOutside struct {
 	// answers is what the fake says to a call, keyed by the party's host. A
 	// host with no answer is a 404, which is a call this test did not expect.
 	answers map[string]func(*http.Request, []byte) e2eAnswer
+	// allowed is the hosts beyond the three parties below that THIS side's
+	// service may reach, which only the tests that serve a call no party
+	// stands in for add to (GV4's Vertex publisher, whose host is the
+	// region's and so cannot be a constant here).
+	allowed map[string]bool
 
 	mu    sync.Mutex
 	calls []e2eCall
@@ -187,7 +192,7 @@ const (
 
 func newE2EOutside(t *testing.T, name string) *e2eOutside {
 	t.Helper()
-	o := &e2eOutside{name: name, answers: map[string]func(*http.Request, []byte) e2eAnswer{}}
+	o := &e2eOutside{name: name, answers: map[string]func(*http.Request, []byte) e2eAnswer{}, allowed: map[string]bool{}}
 	o.srv = httptest.NewServer(http.HandlerFunc(o.serve))
 	t.Cleanup(o.srv.Close)
 	return o
@@ -222,6 +227,25 @@ func (o *e2eOutside) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(a.status)
 	_, _ = w.Write(a.body)
+}
+
+// allow adds a host beyond the three parties this side's service may reach: a
+// destination a test serves itself, whose address no constant here can hold
+// (GV4's regional Vertex host). It is the only way past the transport's list,
+// so a test that forgot it fails with the sentence the transport writes rather
+// than reaching the network.
+func (o *e2eOutside) allow(t *testing.T, host string) {
+	t.Helper()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.allowed[host] = true
+}
+
+// reaches reports whether a host is one this side's service may be sent to.
+func (o *e2eOutside) reaches(host string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.allowed[host]
 }
 
 // answer sets what this side's fake says to one party.
@@ -264,7 +288,9 @@ func (h e2eTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch host {
 	case e2eAnthropicHost, e2eBitbucketHost, e2eBitbucketAPI, e2eGitHubHost:
 	default:
-		return nil, fmt.Errorf("a service reached %s, and a credentials service reaches Anthropic, Bitbucket and GitHub alone", r.URL)
+		if !h.out.reaches(host) {
+			return nil, fmt.Errorf("a service reached %s, and a credentials service reaches Anthropic, Bitbucket and GitHub alone", r.URL)
+		}
 	}
 	c := r.Clone(r.Context())
 	c.URL.Scheme, c.URL.Host = h.base.Scheme, h.base.Host
