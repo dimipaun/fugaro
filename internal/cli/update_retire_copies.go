@@ -130,7 +130,7 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 		deletable[cp.ID] = true
 	}
 	var retired []infra.ProjectCopy
-	seen, marked, deleted, kept := 0, 0, 0, 0
+	seen, marked, deleted, kept, later := 0, 0, 0, 0, 0
 	for _, cp := range copies {
 		info, found, err := svc.Container(ctx, cp.ID)
 		if err != nil {
@@ -168,10 +168,12 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 		retired = append(retired, cp)
 		if !deletable[cp.ID] {
 			kept++
+			later++
 			continue
 		}
 		if err := svc.Delete(ctx, cp.ID); err != nil {
 			r.warn(fmt.Sprintf("workflow secret %s: its retired project copy could not be deleted (%s); a later update retries", cp.Name, safetext.FieldErr(err)))
+			later++
 			continue
 		}
 		deleted++
@@ -179,6 +181,10 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 	if seen > 0 {
 		fmt.Fprintf(r.w, "retired workflow-secret copies: %d marked, %d deleted (%d left alive)\n", marked, deleted, kept)
 	}
+	// A copy this run could not take down is a change left for a later update,
+	// and this run writes no fingerprint over one: the next run would skip the
+	// installation root before reaching this step (D3456).
+	r.rootDeferred = r.rootDeferred || later > 0
 	return retired
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // acmeSlug is the storage slug of the test repository acme/app under the
@@ -228,9 +229,10 @@ func TestFlakyRerunIsReady(t *testing.T) {
 	if len(r.rec.Verify) == 0 {
 		t.Fatalf("record has no verify entries: %+v", r.rec)
 	}
-	last := r.rec.Verify[len(r.rec.Verify)-1]
-	if !last.Rerun || !slices.Equal(last.Flaky, []string{"pkg.Suite.beta"}) {
-		t.Fatalf("last verify = %+v", last)
+	// The runner's own final verify (scope run) follows the agent's rerun.
+	i := slices.IndexFunc(r.rec.Verify, func(v verify.Record) bool { return v.Rerun })
+	if i < 0 || !slices.Equal(r.rec.Verify[i].Flaky, []string{"pkg.Suite.beta"}) {
+		t.Fatalf("verify entries = %+v", r.rec.Verify)
 	}
 }
 

@@ -3,17 +3,23 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
@@ -266,11 +272,101 @@ func catalogEntryNames(entries []catalogStaleEntry) []string {
 }
 
 // catalogBuildResult is one entry's rebuild attempt: the error it ended on,
-// and what its nested run printed, which the stage writes out only for a build
-// that failed.
+// what its nested run printed, which the stage writes out only for a build
+// that failed, and whether another update's build of the entry is what
+// rebuilt it (UP2, D3465).
 type catalogBuildResult struct {
 	err error
 	out bytes.Buffer
+	// rebuiltElsewhere is set when this run waited on the entry's build lease
+	// until the holder's build wrote the entry's record: this run submitted
+	// nothing, and the entry is rebuilt.
+	rebuiltElsewhere bool
+}
+
+// catalogLeasePoll is how often a run waiting on another update's lease looks
+// again. It is a var so a test does not wait a real interval out.
+var catalogLeasePoll = 3 * time.Second
+
+// catalogLeaseLine is how often a run that is still waiting on another
+// update's build says so, so a step that takes minutes does not read as hung.
+var catalogLeaseLine = time.Minute
+
+// catalogLeaseHolder names this machine in the leases it takes: the host and
+// the process, which is what a person reading the bucket wants to see.
+func catalogLeaseHolder() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "an unnamed machine"
+	}
+	return fmt.Sprintf("%s (pid %d)", host, os.Getpid())
+}
+
+// openCatalogLeaseBucket opens the bucket the catalog build leases live in:
+// the installation's state bucket, the one place in the cloud only operators
+// may write (F31), so no job, build or catalog-check account can plant a
+// lease that makes an update skip a build it should have submitted. It is nil
+// and no error when there is nothing to open — a project that names no state
+// bucket, and a machine whose endpoints are fakes, which must not be sent to
+// a real bucket (the rule staleCatalog reads records by). Tests replace it.
+var openCatalogLeaseBucket = func(ctx context.Context, lc *localcfg.Config) (*blobx.Bucket, error) {
+	name := lc.Terraform.StateBucket
+	if name == "" || fakeEndpointsOnGS(lc, "gs://"+name) {
+		return nil, nil
+	}
+	return blobx.Open(ctx, "gs://"+name)
+}
+
+// catalogLeaseEnv is what a rebuild needs beyond its entry: the store the
+// leases are taken in, the bucket the entries' build records are read from —
+// the record is how a waiting run sees the holder's build land (below) — and
+// the two opened buckets, to close.
+type catalogLeaseEnv struct {
+	store   imagecheck.LeaseStore
+	records *blobx.Bucket
+	lease   *blobx.Bucket
+}
+
+func (e catalogLeaseEnv) close() {
+	if e.lease != nil {
+		_ = e.lease.Close()
+	}
+	if e.records != nil {
+		_ = e.records.Close()
+	}
+}
+
+// catalogLeases opens the leases' store and the records bucket for this
+// run's rebuilds, and is empty when this machine takes no lease: no state
+// bucket, or a coding agent's session outside a managed gate, which writes
+// nothing to the cloud it is not admitted for (the rule every other write
+// this run makes follows, writeAdminList's). An empty environment costs the
+// lease and nothing else: the rebuilds go on, and the lease is a guard
+// against a second build, never a reason this run builds nothing.
+func (s *imagesStage) catalogLeases(ctx context.Context) catalogLeaseEnv {
+	r := s.e.r
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
+		return catalogLeaseEnv{}
+	}
+	b, err := openCatalogLeaseBucket(ctx, s.e.lc)
+	if err != nil {
+		r.warn(fmt.Sprintf("no catalog build lease (%s), so this run may build an entry another update is building too", oneLine(err.Error())))
+		return catalogLeaseEnv{}
+	}
+	if b == nil {
+		return catalogLeaseEnv{}
+	}
+	env := catalogLeaseEnv{store: b, lease: b}
+	if rb, err := openRecordBucket(ctx, recordReadURL(s.e.lc)); err != nil {
+		// The record is how a waiting run sees another update's build land.
+		// Without it the wait still ends — on the holder's lease going, on
+		// its build failing, or on the timeout — so this is said and the
+		// rebuilds go on.
+		r.warn(fmt.Sprintf("the catalog build records cannot be read (%s), so a run waiting on another update's build of an entry watches its lease alone", oneLine(err.Error())))
+	} else {
+		env.records = rb
+	}
+	return env
 }
 
 // rebuildCatalog runs the entries' rebuilds, four at a time, and returns one
@@ -286,6 +382,11 @@ type catalogBuildResult struct {
 // Every one of them is waited for: an entry is in this set because its image
 // is on a base the launcher may refuse, and the run that hands it out before
 // the rebuild returned would hand out the image it is replacing (D3446).
+//
+// Each entry's build is taken under that entry's own lease (UP2, D3465), so
+// two of the operator's machines reaching the same project — the case this
+// stage cannot see from here, and the one a lock on this machine cannot
+// cover — submit one Cloud Build between them rather than two.
 //
 // --json is NOT handed on, and that is the one flag this call must not carry:
 // it becomes the nested build's own Conditions.JSON, which takes the session
@@ -316,6 +417,8 @@ func (s *imagesStage) rebuildCatalog(ctx context.Context, entries []catalogStale
 		sub.SetContext(ctx)
 		subs[i] = sub
 	}
+	env := s.catalogLeases(ctx)
+	defer env.close()
 	slots := make(chan struct{}, catalogRebuildAtOnce)
 	var wg sync.WaitGroup
 	for i, se := range entries {
@@ -324,11 +427,186 @@ func (s *imagesStage) rebuildCatalog(ctx context.Context, entries []catalogStale
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			res[i].err = catalogRebuild(subs[i], se.entry.Name, imageBuildOptions{cloud: r.o.cloud})
+			s.rebuildCatalogEntry(ctx, subs[i], se, &res[i], env)
 		}()
 	}
 	wg.Wait()
 	return res
+}
+
+// rebuildCatalogEntry rebuilds one entry under its build lease (UP2, D3465):
+// the lease is taken before the submission, named with the Cloud Build's ID
+// once the submission is out, and released only once the build this run
+// submitted has ended — failed or not — and never while it runs, so a run
+// that exits leaves the lease standing for the next machine to wait out or
+// take over rather than leaving an entry nobody may build.
+//
+// A lease another machine holds does not stop this run: the entry is on a
+// base the launcher may refuse, so this run waits for that machine's build —
+// saying so, and saying it again while it waits — and builds the entry
+// itself when the holder's build ended in a failure or the lease outlived its
+// build. It is what a waiting run watches that is the point: the entry's own
+// build record, which the holder's build writes, so the wait ends on the
+// fact that the entry is rebuilt and not on a claim about it.
+func (s *imagesStage) rebuildCatalogEntry(ctx context.Context, sub *cobra.Command, se catalogStaleEntry, res *catalogBuildResult, env catalogLeaseEnv) {
+	name := se.entry.Name
+	o := imageBuildOptions{cloud: s.e.r.o.cloud}
+	if env.store == nil {
+		res.err = catalogRebuild(sub, name, o)
+		return
+	}
+	key, err := imagecheck.LeaseKey(name)
+	if err != nil {
+		res.err = userErr("%s: %v", pluginwire.Printable(name), err)
+		return
+	}
+	hold, err := imagecheck.TakeLease(ctx, env.store, imagecheck.NewLease(name, catalogLeaseHolder(), time.Now()))
+	switch {
+	case errors.Is(err, imagecheck.ErrLeaseHeld):
+		taken, rebuilt, err := s.waitForCatalogHolder(ctx, env, se, key)
+		if err != nil {
+			// A lease this run cannot read or write is the lease's failure and
+			// not the update's: the build goes on without it, as it does on a
+			// machine that has no lease at all.
+			s.e.r.warn(fmt.Sprintf("%s: the build lease could not be read (%s); building it without one", pluginwire.Printable(name), oneLine(err.Error())))
+			res.err = catalogRebuild(sub, name, o)
+			return
+		}
+		if rebuilt {
+			res.rebuiltElsewhere = true
+			return
+		}
+		hold = taken
+	case err != nil:
+		s.e.r.warn(fmt.Sprintf("%s: no build lease (%s), so another update may build this entry too", pluginwire.Printable(name), oneLine(err.Error())))
+		res.err = catalogRebuild(sub, name, o)
+		return
+	}
+	// The build is named in the lease as soon as it is out, so a machine
+	// waiting on this entry can tell a build that is running from a lease
+	// whose holder is gone (rebuildCatalogEntry's own rule, and the reason the
+	// callback is set here and not on the build).
+	o.submitted = func(id string) {
+		next, err := hold.NameBuild(ctx, env.store, id)
+		if err != nil {
+			s.e.r.warn(fmt.Sprintf("%s: the build lease does not name Cloud Build %s (%s): another update may build this entry too", pluginwire.Printable(name), oneLine(id), oneLine(err.Error())))
+			return
+		}
+		hold = next
+	}
+	res.err = catalogRebuild(sub, name, o)
+	// Released only here, once the nested build has returned: this run's own
+	// build has ended, and releasing while it ran is a second machine building
+	// the same entry beside it.
+	if err := imagecheck.ReleaseLease(ctx, env.store, hold); err != nil && !errors.Is(err, imagecheck.ErrLeaseMoved) {
+		s.e.r.warn(fmt.Sprintf("%s: the build lease was not released (%s); it expires on its own", pluginwire.Printable(name), oneLine(err.Error())))
+	}
+}
+
+// waitForCatalogHolder waits for the update that holds the entry's lease. It
+// returns rebuilt true when that machine's build wrote the entry's record —
+// the entry is rebuilt, and this run submits nothing and leaves it to that
+// run, which is the whole point of the lease — and otherwise the lease this
+// run may build under, taken over from a holder whose build ended in a
+// failure or whose lease outlived its build.
+func (s *imagesStage) waitForCatalogHolder(ctx context.Context, env catalogLeaseEnv, se catalogStaleEntry, key string) (imagecheck.Held, bool, error) {
+	name := pluginwire.Printable(se.entry.Name)
+	w := s.e.r.w
+	wait := imagecheck.LeaseWait{}
+	since, next := time.Time{}, time.Time{}
+	// takeOver takes the lease this run just read, and reports false when
+	// another machine got there first: the wait then goes on rather than
+	// fighting over it.
+	takeOver := func(held imagecheck.Held, now time.Time) (imagecheck.Held, bool, error) {
+		taken, err := imagecheck.TakeOverLease(ctx, env.store, imagecheck.NewLease(se.entry.Name, catalogLeaseHolder(), now), held)
+		switch {
+		case errors.Is(err, imagecheck.ErrLeaseMoved):
+			return imagecheck.Held{}, false, nil
+		case err != nil:
+			return imagecheck.Held{}, false, err
+		}
+		return taken, true, nil
+	}
+	for {
+		now := time.Now()
+		held, ok, err := imagecheck.ReadLease(ctx, env.store, key)
+		if err != nil {
+			return imagecheck.Held{}, false, err
+		}
+		// The record the holder's build writes is the fact this wait ends on,
+		// and it is read whatever the lease says: a holder that released the
+		// lease a moment before is a build that has just landed, and building
+		// the entry again on the lease's absence would be the second build the
+		// lease exists to prevent. A machine that cannot read the records waits
+		// on the lease alone.
+		if env.records != nil {
+			if rec, err := catalogEntryRecord(ctx, env.records, []string{se.repo.Slug}, se.entry.Name); err == nil && rec != nil && !catalogRecordStale(rec) {
+				return imagecheck.Held{}, true, nil
+			}
+		}
+		if !ok {
+			taken, err := imagecheck.TakeLease(ctx, env.store, imagecheck.NewLease(se.entry.Name, catalogLeaseHolder(), now))
+			switch {
+			case err == nil:
+				return taken, false, nil
+			case !errors.Is(err, imagecheck.ErrLeaseHeld):
+				return imagecheck.Held{}, false, err
+			}
+		} else {
+			wait.Observe(held.Generation, now)
+			switch {
+			case since.IsZero():
+				since, next = now, now.Add(catalogLeaseLine)
+				fmt.Fprintf(w, "  %s: another update is building it%s; waiting for that build\n", name, catalogBuildPhrase(held.Lease.BuildID))
+			case now.After(next):
+				next = now.Add(catalogLeaseLine)
+				fmt.Fprintf(w, "  still waiting for another update's build of %s%s\n", name, catalogBuildPhrase(held.Lease.BuildID))
+			}
+			// A build that ended in a failure may be built again here, and it
+			// is Cloud Build's own answer about the build the lease names —
+			// never the silence of a holder that is gone, which is what the
+			// lease's own timeout is for.
+			if (held.Lease.BuildID != "" && s.catalogHolderBuildFailed(ctx, held.Lease.BuildID)) || wait.Expired(now) {
+				taken, takenOver, err := takeOver(held, now)
+				if err != nil {
+					return imagecheck.Held{}, false, err
+				}
+				if takenOver {
+					return taken, false, nil
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return imagecheck.Held{}, false, ctx.Err()
+		case <-time.After(catalogLeasePoll):
+		}
+	}
+}
+
+// catalogHolderBuildFailed asks Cloud Build whether the build another
+// machine's lease names ended in a failure. A status this machine cannot read
+// is not a failed build: the wait goes on, and the lease's own timeout is
+// what ends a wait on a machine that is gone.
+func (s *imagesStage) catalogHolderBuildFailed(ctx context.Context, id string) bool {
+	b, err := newCloudBuilder(ctx, s.e.lc)
+	if err != nil {
+		return false
+	}
+	status, err := b.Status(ctx, id)
+	if err != nil {
+		return false
+	}
+	return gcp.TerminalStatus(status) && status != "SUCCESS"
+}
+
+// catalogBuildPhrase names the build a waited-on lease holds, empty when the
+// holder has not submitted yet.
+func catalogBuildPhrase(id string) string {
+	if id == "" {
+		return ""
+	}
+	return " (Cloud Build " + oneLine(id) + ")"
 }
 
 // catalogOutcome is the images stage's catalog half, run once the base these
@@ -371,7 +649,7 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		}
 		eager = append(eager, se)
 	}
-	var built []string
+	var built, byOther []string
 	for i, res := range s.rebuildCatalog(ctx, eager) {
 		if res.err != nil {
 			// The nested run's own account is what says why, in as much detail
@@ -379,9 +657,13 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 			_, _ = errw.Write(res.out.Bytes())
 			return initflow.Outcome{}, userErr("%s: the rebuild from this release's base image did not finish (%s); run %s again", pluginwire.Printable(eager[i].entry.Name), oneLine(res.err.Error()), selfCommand()+" update")
 		}
+		if res.rebuiltElsewhere {
+			byOther = append(byOther, pluginwire.Printable(eager[i].entry.Name))
+			continue
+		}
 		built = append(built, pluginwire.Printable(eager[i].entry.Name))
 	}
-	parts = append(parts, reportCatalogBuilds(w, built, missed)...)
+	parts = append(parts, reportCatalogBuilds(w, built, byOther, missed)...)
 	if set.unread != "" {
 		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
 	}
@@ -389,18 +671,26 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	if detail == "" {
 		detail = "No changes"
 	}
-	changed := out.Changed || len(built) > 0
+	changed := out.Changed || len(built) > 0 || len(byOther) > 0
 	return initflow.Outcome{Changed: changed, Detail: detail, Left: catalogLeftFor(missed)}, nil
 }
 
 // reportCatalogBuilds prints what a run's catalog rebuilds came to — the ones
-// it rebuilt and waited for, and one line per entry it did not rebuild — and
-// returns the parts of the stage's own line.
-func reportCatalogBuilds(w io.Writer, built []string, missed []catalogLeft) []string {
+// it rebuilt and waited for, the ones another update's build rebuilt while
+// this run waited on their lease, and one line per entry it did not rebuild —
+// and returns the parts of the stage's own line.
+func reportCatalogBuilds(w io.Writer, built, byOther []string, missed []catalogLeft) []string {
 	var parts []string
 	if len(built) > 0 {
 		fmt.Fprintf(w, "  rebuilt %d catalog image(s) FROM this release's base image: %s\n", len(built), strings.Join(built, ", "))
 		parts = append(parts, fmt.Sprintf("%d catalog image(s) rebuilt FROM this release's base image (%s)", len(built), strings.Join(built, ", ")))
+	}
+	if len(byOther) > 0 {
+		for _, name := range byOther {
+			fmt.Fprintf(w, "  %s: rebuilt by another update's build; this run left it to that run\n", name)
+		}
+		fmt.Fprintf(w, "  rebuilt by another update: %d catalog image(s)\n", len(byOther))
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) rebuilt by another update (%s)", len(byOther), strings.Join(byOther, ", ")))
 	}
 	if len(missed) > 0 {
 		for _, m := range missed {

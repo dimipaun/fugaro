@@ -52,6 +52,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/budget/token"
 )
 
 // Purpose is what a run is for (spec item 7): it codes, or it reviews. It is a
@@ -66,12 +68,12 @@ const (
 	// branch and opens a pull request, so its git token is the write set
 	// (github.RunTokenPermissions) and it is served the workflow secrets its
 	// workflow declares.
-	PurposeCode Purpose = "code"
+	PurposeCode Purpose = token.PurposeCode
 	// PurposeReview is a review run: it reads the pull requests it was asked
 	// about and writes nothing, so its git token is the read-only set
 	// (github.ReviewTokenPermissions) and it is refused the write set the very
 	// repository it reviews would need.
-	PurposeReview Purpose = "review"
+	PurposeReview Purpose = token.PurposeReview
 )
 
 // Valid reports whether this is a purpose of the contract. A run codes or

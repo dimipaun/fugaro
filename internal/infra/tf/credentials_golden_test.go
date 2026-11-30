@@ -34,7 +34,15 @@ type credentialsFixture struct {
 	FugaroProject string `json:"fugaro_project"`
 	Project       string `json:"project"`
 	Region        string `json:"region"`
-	Credentials   struct {
+	// RunsBucket is the installation's own, not the service's: the module
+	// renders the bucket's name into the service's environment
+	// (FUGARO_RUNS_BUCKET, RS3, D3601) because the storage token route
+	// downscopes the account's token over this bucket's four roots for the
+	// run's own repository. It is the bucket's NAME and not a credential, and
+	// this test reads it back from the fixture so a module rendering another
+	// bucket — or taking it from a source — fails here.
+	RunsBucket  string `json:"runs_bucket"`
+	Credentials struct {
 		AccountID       string `json:"account_id"`
 		Service         string `json:"service"`
 		Image           string `json:"image"`
@@ -250,6 +258,7 @@ func TestGoldenCredentialsServiceCarriesItsNames(t *testing.T) {
 		"FUGARO_FIREBASE_PROJECT":        c.FirebaseProject,
 		"FUGARO_CREDENTIALS_SERVICE_URL": c.URL,
 		"FUGARO_JOB_ACCOUNTS":            string(jobAccounts),
+		"FUGARO_RUNS_BUCKET":             f.RunsBucket,
 		"FUGARO_REVIEW_JOB_ACCOUNTS":     string(review),
 		"FUGARO_SHARED_JOB_ACCOUNTS":     string(shared),
 		"FUGARO_VERIFIER_ACCOUNTS":       string(verifiers),

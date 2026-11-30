@@ -37,10 +37,46 @@ test time were in when the alarm fired, and two of the largest had grown since t
 above (`TestReleaseGateRequiresTheConsoleCheck` 13.7 s → 42.5 s,
 `TestLiveInitCensusMatchesTheFrozenList` 7.1 s → 19.6 s).
 
-The half therefore carries **`-timeout 20m`** in `fugaro.yaml` from then on: the bound moves
-and the selection does not, so the tests that run are the same ones and the step still lands
-inside the 20 minutes it targets. Nothing in the tables above changed, and the options below
-are still the owner's to pick.
+The half therefore carries a raised `-timeout` in `fugaro.yaml` from then on — **`20m`**
+from 2026-11-20, **`24m`** since 2026-11-29 (below): the bound moves and the selection does
+not, so the tests that run are the same ones and the step still lands inside the 20 minutes
+it targets. Nothing in the tables above changed, and the options below are still the owner's
+to pick.
+
+### 2026-11-29: the cli halves are serial and the compile is capped
+
+The probe of 2026-11-28 (run 38ff; F6 and D3502 of
+`docs/in-run-targeted-verify/reconciliation.md`) ran a documents-only change out of memory in
+the 8Gi job even on one compile of `internal/cli`, so `fugaro.yaml` changed twice: the two
+`internal/cli` invocations no longer overlap — the update half runs, then the rest half,
+whose compile is the test binary the first half just built — and each of the three
+invocations carries `-p 2`, with `GOGC=50` and `GOMAXPROCS=2` in the command's environment.
+The tree invocation still runs beside whichever cli half is going. Nothing selects
+differently: the same packages and the same 7166 cli tests run, so every table above still
+describes what runs, and only how much memory it takes at once changed.
+
+**The peak after the change is owed, and it is an owner-run measurement.** It is a run of
+this repository against a documents-only change — the change that reaches `internal/cli` and
+little else — read out of the `peak memory:` line the command prints at its own end and the
+cgroup's `oom_kill` count beside it. The second row below is filled by that run; a row with
+no figure is not a measurement.
+
+| change | invocations at once | peak of the 8192 MiB | `oom_kill` |
+| --- | --- | --- | --- |
+| a documents-only change, before (2026-11-17, three invocations at once) | 3 | 7663 MiB | 2 |
+| a documents-only change, after, owner-run | 2 | owed | owed |
+
+What the caps are worth, measured on 2026-11-29 in the 8Gi worker this task's run (run 2817)
+got, on `internal/cli`'s test compile with everything else cached and nothing else going: with
+`GOGC=50 GOMAXPROCS=2 -p 2` it finished in 111 s and one process peaked at 4011 MiB, the
+container's whole process tree at 4394 MiB; the same compile with the defaults — `GOGC=100`,
+`GOMAXPROCS` from the cgroup, `-p` = the cores — was OOM-killed in the same container. That is
+one compile and not the row above: the row is a whole step's peak on a documents-only change,
+and it is still the owner's to fill.
+
+The caps buy headroom with wall, and `timeouts.verify: 25m` is the wall the step has to stay
+inside: the tree invocation beside the update half, then the rest half with its own `24m`
+bound.
 
 ## The two packages that are the step
 

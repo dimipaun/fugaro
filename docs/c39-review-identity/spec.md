@@ -191,7 +191,10 @@ from a request field:
   launched into the review job from being served the read-only set (it is **refused**, not downgraded);
 - **`fpr` present and non-empty** — the identity names the pull requests it reviews
   (`token.go:116`, at most `token.MaxPRs` = 4). This is what distinguishes a review identity from an
-  artifact identity, which pushes nothing and writes no pull request either.
+  artifact identity, which pushes nothing and writes no pull request either. It is asked where a
+  verdict is signed (the sign route), not at the pairing: a read-only run that reviews no pull request
+  (the cloud diagnosis, an artifact) is served the class's reads and the read-only set, and is refused
+  a signature.
 
 A review call whose run identity carries an `fb`, or a `fpr` that is present but empty, is refused with a
 typed refusal naming the claim that failed and never its value. The refusal vocabulary is the one the

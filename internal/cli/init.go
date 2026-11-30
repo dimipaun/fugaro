@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -1045,6 +1047,28 @@ type initRun struct {
 	// unsetOrchestratorBlock).
 	rootPlanEmpty bool
 	rootApplied   bool
+	// rootSkipped is whether the last install-root call found its inputs equal
+	// to a stored fingerprint and planned nothing at all (D3464). It is that
+	// call's own outcome beside the pair above, and what the stage says
+	// "unchanged" for.
+	rootSkipped bool
+	// rootDeferred is whether this install-root call left a change for a later
+	// update: a retired project job or a retired project copy that could not be
+	// taken down (D3450, D3456). Nothing may be recorded as settled then — a
+	// fingerprint written here would make the next run skip past the step that
+	// finishes the retirement — so this call writes none (settleRootFingerprint).
+	rootDeferred bool
+	// rootTFVars is, per root, the digest of the tfvars this run last computed a
+	// fingerprint from. A stage that plans the same root again inside one run
+	// reads it to say WHICH input moved rather than planning it blind (D3477):
+	// a different digest is the tfvars a step between wrote, an equal one is the
+	// tree or the release.
+	rootTFVars map[string]string
+	// tfBin and tfVersion are the terraform on PATH and its own version, read
+	// once per run: the version is one of a fingerprint's inputs (NU1), and a
+	// plan made by another one is not the plan a fingerprint stands for.
+	tfBin     string
+	tfVersion string
 	// The retirement (init_retire.go): what the run read before its first
 	// plan -- the state's addresses, the retirement set of design §3.1a and
 	// the notes Orphans returned -- and whether its flow ran and applied, so
@@ -1068,9 +1092,10 @@ type initRun struct {
 	// retireWholeRoot makes retirePlan's plan the destruction of the ROOT
 	// itself rather than the set difference of one configuration change (M2,
 	// D2303): every address the state holds goes, so the plan is a destroy
-	// plan (tf.PlanDestroy) and the registry's lifecycle.prevent_destroy is
-	// lifted from the workdir's copy of the module for that one plan and
-	// apply (infra.LiftRegistryPreventDestroy). It is set only by
+	// plan (tf.PlanDestroy), and a workdir copy of the module that still
+	// carries the registry's lifecycle.prevent_destroy has it lifted for that
+	// one plan and apply (infra.LiftRegistryPreventDestroy; the tree itself
+	// ships none since DG3, D3430). It is set only by
 	// retireSharedRoot, which is the one caller that retires a root whole.
 	retireWholeRoot bool
 }
@@ -1902,6 +1927,7 @@ func (r *initRun) checkEnv(lc *localcfg.Config) (string, error) {
 	if err != nil {
 		return "", userErr("%s needs terraform (>= 1.9, < 2) on PATH: %v", r.o.doorProgram(), err)
 	}
+	r.tfBin = bin
 	for _, w := range lc.Warnings() {
 		r.warn(w)
 	}
@@ -3769,6 +3795,160 @@ func prepare(wd *infra.Workdir, spec infra.InstallationSpec, im infra.Imports, v
 	return backend, nil
 }
 
+// rootFingerprints is the store a run reads and writes root fingerprints with.
+// A test replaces it for a stored fingerprint whose age the fake bucket cannot
+// express: every object it holds was written now, and a fingerprint's age is
+// the object's own server time (NU1).
+var rootFingerprints = func(c *infra.Clients, bucket string) infra.FingerprintStore {
+	return infra.NewFingerprintStore(c.Storage, bucket)
+}
+
+// terraformVersion is the terraform on PATH's own version, probed once per run.
+// It is one of the inputs a fingerprint covers (NU1): a plan made by another
+// binary is not the plan a stored fingerprint stands for.
+func (r *initRun) terraformVersion() (string, error) {
+	if r.tfVersion != "" {
+		return r.tfVersion, nil
+	}
+	bin := r.tfBin
+	if bin == "" {
+		var err error
+		if bin, err = exec.LookPath("terraform"); err != nil {
+			return "", userErr("%s needs terraform (>= 1.9, < 2) on PATH: %v", r.o.doorProgram(), err)
+		}
+	}
+	ver, err := tf.ProbeVersion(bin)
+	if err != nil {
+		return "", userErr("%v", err)
+	}
+	r.tfVersion = ver
+	return ver, nil
+}
+
+// rootFingerprint is the installation root's fingerprint as this run's own
+// inputs stand in wd: the tfvars prepare has just written, the embedded tree of
+// the root, this release and the terraform on PATH. Two machines holding the
+// same of all four compute the same hash, and any one of them moving changes it
+// (NU1's ComputeFingerprint).
+func (r *initRun) rootFingerprint(wd *infra.Workdir, tfvars []byte) (infra.Fingerprint, error) {
+	ver, err := r.terraformVersion()
+	if err != nil {
+		return infra.Fingerprint{}, err
+	}
+	dir := "gcp/roots/" + filepath.Base(wd.Root)
+	hash, err := infra.ComputeFingerprint(infra.FingerprintInputs{
+		Tree: terraform.FS, Dir: dir, Tfvars: tfvars,
+		Release: Version, TerraformVersion: ver,
+	})
+	if err != nil {
+		return infra.Fingerprint{}, fmt.Errorf("computing the fingerprint of %s: %w", dir, err)
+	}
+	return infra.Fingerprint{Root: infra.StatePrefixInstallation, Hash: hash}, nil
+}
+
+// rootUnchanged reports whether this run may skip the installation root's plan
+// altogether: the stored fingerprint hashes to the same as this run's inputs,
+// is under 24 hours old by the object's own server time, and names a state
+// generation that has not moved since (NU1's store answers all three).
+//
+// It renders no plan and runs no init; the outputs the stored fingerprint was
+// written with come back with it, which is what the steps after the plan read
+// (F29). A read that failed or a store this run has no client for is not a
+// match: planning a root that did not need it is cheap, skipping one that did
+// is not.
+//
+// The tfvars digest is kept either way, so the NEXT plan of this same root in
+// this same run can say which input moved (rootMovedInput).
+func (r *initRun) rootUnchanged(ctx context.Context, c *infra.Clients, bucket string, wd *infra.Workdir) (infra.Fingerprint, bool) {
+	vars, err := wd.Vars()
+	if err != nil {
+		return infra.Fingerprint{}, false
+	}
+	fp, err := r.rootFingerprint(wd, vars)
+	if err != nil {
+		return infra.Fingerprint{}, false
+	}
+	// Read before the record moves: this is what a stage between two plans of
+	// this root in one run is asked about (D3477).
+	moved := r.rootMovedInput(fp.Root, vars)
+	r.noteRootTFVars(fp.Root, vars)
+	if c == nil || c.Storage == nil {
+		return infra.Fingerprint{}, false
+	}
+	store := rootFingerprints(c, bucket)
+	stored, updated, ok, err := store.Read(ctx, fp.Root)
+	if err == nil && ok && stored.Hash == fp.Hash && !infra.FingerprintStale(updated, time.Now()) {
+		return stored, true
+	}
+	if moved != "" {
+		// A stage between moved one of the root's inputs, so the plan this run
+		// made of it is stale: it is planned once more, and the log names what
+		// moved (D3477).
+		fmt.Fprintf(r.w, "the installation root's %s moved since this run planned it: planning it once more\n", moved)
+	}
+	return infra.Fingerprint{}, false
+}
+
+// noteRootTFVars records this run's tfvars digest for root.
+func (r *initRun) noteRootTFVars(root string, vars []byte) {
+	if r.rootTFVars == nil {
+		r.rootTFVars = map[string]string{}
+	}
+	r.rootTFVars[root] = fmt.Sprintf("%x", sha256.Sum256(vars))
+}
+
+// rootMovedInput names the input of root that moved since this run last computed
+// its fingerprint, or "" when this run has computed none before (an ordinary
+// upgrade: the stored fingerprint differs because the release did, and there is
+// nothing between two steps of one run to name).
+func (r *initRun) rootMovedInput(root string, vars []byte) string {
+	prev, ok := r.rootTFVars[root]
+	if !ok {
+		return ""
+	}
+	if prev != fmt.Sprintf("%x", sha256.Sum256(vars)) {
+		return infra.VarsFile
+	}
+	return "the embedded tree or this release"
+}
+
+// settleRootFingerprint writes the installation root's fingerprint once the
+// root has really converged: after a clean apply or a plan that found nothing
+// to change, and never on a plan-only run, one whose apply was refused,
+// declined or stopped, or one that left a change for a later update (D3464,
+// D3450, D3456).
+//
+// Where the run may write the cloud at all is the same rule every other writer
+// of this run follows: outside a coding agent's session always, inside one only
+// under the managed gate, exactly as writeAdminList does (D1016). A write that
+// fails is said and no more: a fingerprint is what makes the next run fast, and
+// never a reason for this one to stop converging.
+func (r *initRun) settleRootFingerprint(ctx context.Context, c *infra.Clients, bucket string, wd *infra.Workdir, raw map[string]json.RawMessage) {
+	if c == nil || c.Storage == nil || r.o.planOnly || r.rootDeferred || !(r.rootApplied || r.rootPlanEmpty) {
+		return
+	}
+	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" && !r.gateUnderway() {
+		return
+	}
+	vars, err := wd.Vars()
+	if err != nil {
+		return
+	}
+	fp, err := r.rootFingerprint(wd, vars)
+	if err != nil {
+		fmt.Fprintf(r.stageDetail(), "the installation's fingerprint was not written: %v\n", err)
+		return
+	}
+	doc, err := json.Marshal(raw)
+	if err != nil {
+		return
+	}
+	fp.Outputs = doc
+	if err := rootFingerprints(c, bucket).Write(ctx, fp); err != nil {
+		fmt.Fprintf(r.stageDetail(), "the installation's fingerprint was not written: %v\n", err)
+	}
+}
+
 // install stands up or re-converges the installation: discovery, the state
 // bucket, the runs bucket's viewers, then plan, guard, confirm and apply,
 // and the local config.
@@ -3807,6 +3987,11 @@ func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *i
 // fugaro update --firebase-project runs it twice more, as the first and third of its
 // applies.
 func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) (outs infra.InstallationOutputs, stop bool, err error) {
+	// This call's own outcome, cleared before it speaks: every reader of the
+	// pair (update_orchestrator.go's orchestratorApplied) asks about THIS call,
+	// and a value left over from the stage before it would answer for a plan
+	// that stage made.
+	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred = false, false, false, false
 	// The project's schedules, read before anything of this run is planned or
 	// applied: see publishedJobsPaused, which is the half of the setting the
 	// local layer file cannot answer where this run's layer stage will not keep
@@ -3963,6 +4148,27 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 				fmt.Fprintf(r.w, "removed project Viewers' read access to gs://%s\n", spec.StateBucket)
 			}
 		}
+	}
+
+	// 4b. The fingerprint, after the tfvars prepare has just written and before
+	// any init or plan: a root whose inputs did not move is not planned at all
+	// (D3464). A stored fingerprint under 24 hours old, whose state has not
+	// moved since and which hashes to this run's own inputs, means the last
+	// converged run planned with exactly these bytes, so this one has nothing
+	// to find; the outputs it was written with are what the steps after the
+	// plan read (F29), and the run says "unchanged" rather than "No changes"
+	// because it truly planned nothing.
+	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok {
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(stored.Outputs, &raw); err != nil {
+			return outs, false, remote(fmt.Errorf("reading the cached installation outputs: %w", err))
+		}
+		if outs, err = infra.DecodeOutputs(raw); err != nil {
+			return outs, false, remote(err)
+		}
+		r.rootPlanEmpty, r.rootSkipped = true, true
+		r.res.Changes = &infra.PlanCounts{}
+		return outs, false, nil
 	}
 
 	// 5. Plan, show, guard, summary.
@@ -4170,6 +4376,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if outs, err = infra.DecodeOutputs(raw); err != nil {
 		return outs, false, remote(err)
 	}
+	r.settleRootFingerprint(ctx, c, spec.StateBucket, wd, raw)
 	return outs, false, nil
 }
 
@@ -5901,7 +6108,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
 			return err
 		}
-		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, rootOpts); err != nil {
+		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, rootOpts, r.o.retire); err != nil {
 			return err
 		}
 		if !embedded {
@@ -6981,6 +7188,10 @@ func cloneWorkflowNames(ws map[string]infra.WorkflowSpec) []string {
 type cloudBuilder interface {
 	Submit(ctx context.Context, s gcp.BuildSpec) (gcp.BuildResult, error)
 	Wait(ctx context.Context, id string, poll time.Duration) (gcp.BuildResult, error)
+	// Status reads one build's status without waiting for it. A catalog build
+	// lease names the build its holder submitted, and a machine waiting on the
+	// lease asks this whether that build is still running (UP2, D3465).
+	Status(ctx context.Context, id string) (string, error)
 }
 
 var newCloudBuilder = func(ctx context.Context, lc *localcfg.Config) (cloudBuilder, error) {

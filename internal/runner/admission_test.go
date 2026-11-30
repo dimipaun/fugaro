@@ -787,10 +787,12 @@ func TestRunnerChecksBeforeTheTokenAndTheLease(t *testing.T) {
 		refusedAdmission(t, b, rec, err, "github/acme/app", "fugaro project repos add")
 	})
 	t.Run("a project job", func(t *testing.T) {
-		b := projectRun(t, projectJobOf(), "enforce", "50", projectPolicyFor(`["github/acme/*"]`, `["github/other/*"]`))
+		job := projectJobOf()
+		job.profile = "restricted"
+		b := projectRun(t, job, "enforce", "50", projectPolicyNamed(job.profile, `["github/acme/*"]`, `["github/other/*"]`))
 		projectHost(t, b)
 		rec, err := b.run(t)
-		refusedAdmission(t, b, rec, err, "github/acme/app", "standard", "github/other/*", "never widen")
+		refusedAdmission(t, b, rec, err, "github/acme/app", "restricted", "github/other/*", "never widen")
 	})
 }
 

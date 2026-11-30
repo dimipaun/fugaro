@@ -139,6 +139,14 @@ const (
 	// registers these patterns and is why this label is not a claim that no
 	// command ever will.
 	reasonModelRouting = "a key of the local config's `model_routing` block: `fugaro update`'s migration writes a project's first table (MG2) and `fugaro routing set` edits one after that (RT5), and no settings command writes an entry"
+
+	// IM7 of docs/job-model/: the workflow-to-entry map. `fugaro update`'s
+	// migration writes it, one entry per workflow that carries an image
+	// definition of its own, and the profile-job launcher reads the published
+	// node rather than this file — so no settings command writes an entry, and
+	// none writes the row (the refusal a hand edit would need is the map's own
+	// reader, which names the entry it does not find).
+	reasonWorkflowImages = "`fugaro update` writes it as it maps each workflow with an image definition onto a catalog entry (IM7): no settings command writes an entry"
 )
 
 // settingsLabelRows is the table: every row this file answers for. It is
@@ -223,6 +231,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"terraform.registry_cleanup", labelPlumbing, reasonTerraform},
 	{"terraform.state_bucket", labelPlumbing, reasonTerraform},
 	{"user", labelFile, "the person the installation belongs to, stated in the local config: no command writes it"},
+	{"workflow_images", labelPlumbing, reasonWorkflowImages},
 	{"gcp_project", labelPlumbing, "`fugaro project repos add` writes the line into an existing fugaro.yaml in the repository's own checkout: the repository file's own GCP project"},
 	{"profile", labelFile, "the profile the repository file selects: `fugaro config init --profile` writes it when it creates the file, and no command sets it afterwards"},
 	{"project", labelFile, "the repository file's project name: `fugaro config init` writes it when it creates the file, and no command sets it afterwards"},

@@ -96,12 +96,15 @@ workflows:
       # and release tests -- runs here, so a change to scripts/ still runs its package's
       # tests; a change to scripts/live-checks is what CI's runners are for.
       # internal/cli is the longest package here, past the 15m cap one `go test` puts on
-      # every package it builds, so it runs as two invocations at once, cut by the first
-      # letter of the test name. `^TestU` is its update and upgrade tests: nine of them wait
+      # every package it builds, so it runs as two invocations, one after the other, cut by
+      # the first letter of the test name. Their compiles are the step's memory peak: a
+      # probe of 2026-11-28 ran the 8Gi job out of memory over that compile (D3502,
+      # docs/in-run-targeted-verify/), so the two no longer run at once and every call is
+      # capped (below). `^TestU` is its update and upgrade tests: nine of them wait
       # out a 30s or 60s deadline while they share a test binary with the rest of the
-      # package, and alone they are under a minute. `^Test[^U]` is everything else, and the
-      # two no longer keep that half inside 15m: on 2026-11-20, beside the other two
-      # invocations, it ran to its own cap with TestWriterConformanceTheOwnerWritesTheKey --
+      # package, and alone they are under a minute. `^Test[^U]` is everything else, and it
+      # no longer fits 15m: on 2026-11-20, beside the two other invocations, it ran to its
+      # own cap with TestWriterConformanceTheOwnerWritesTheKey --
       # the package's second-to-last test file -- still going, where
       # docs/test-time/measurement.md had measured the same half at 563 s alone on
       # 2026-11-17. So that half carries -timeout 24m: it is a bound and not a target, and
@@ -144,6 +147,15 @@ workflows:
           w() { shift 2; "$@"; }
           json=
         fi
+        # What the compile may take, because the compile is this step's memory peak and the
+        # job has 8Gi (docs/test-time/measurement.md): GOGC sizes a shorter GC cycle for
+        # every go process below -- the two `go run`s and each test binary included -- and
+        # GOMAXPROCS is how many of its own threads one of them may run at once, which is
+        # what a compiler's heap is built out of. The -p 2 on each call below caps how many
+        # packages one invocation builds at once. The three trade wall for headroom, and a
+        # killed compile costs the whole step.
+        export GOGC=50
+        export GOMAXPROCS=2
         # What this change can reach (scripts/ci-affected): the working tree's diff against
         # the commit below, mapped through the reverse import graph and the committed read
         # map. The packages it names are what runs; an empty answer is the whole tree, which
@@ -187,21 +199,24 @@ workflows:
           case " $sel " in *" ./internal/cli "*) cli=1 ;; *) cli= ;; esac
           pkgs=$(printf '%s\n' $sel | grep -v '^\./internal/cli$')
         fi
-        # One invocation per family, at once: the tree without internal/cli (with the
-        # live-check bash tests skipped), and internal/cli in the two halves the comment
-        # above describes -- and only where the change reaches them. The cli package is
+        # One invocation per family: the tree without internal/cli (with the live-check bash
+        # tests skipped) starts first and runs beside whichever cli half is going, and the
+        # two cli halves run one after the other, because their compiles together are the
+        # peak above. A half is only run where the change reaches it. The cli package is
         # still the whole package when it runs: the split is the 15m cap one `go test` puts
         # on a package, and narrowing inside it by name is what flakes the update tests.
+        # The second half compiles nothing -- it runs the test binary the first half built --
+        # so the package's compile is paid once, by the update half, and the rest half is its
+        # 563 s of tests, where alone it took 1203 s building the binary itself
+        # (docs/test-time/measurement.md). Both stay inside the 25m `timeouts.verify`.
         pids=
         if [ -n "$pkgs" ]; then
-          w --junitfile reports/tree.xml go test $json -timeout 15m -skip '^TestLiveCheckScripts$' $pkgs &
+          w --junitfile reports/tree.xml go test $json -timeout 15m -p 2 -skip '^TestLiveCheckScripts$' $pkgs &
           pids="$pids $!"
         fi
         if [ -n "$cli" ]; then
-          w --junitfile reports/cli-update.xml go test $json -timeout 15m -run '^TestU' ./internal/cli/ &
-          pids="$pids $!"
-          w --junitfile reports/cli-rest.xml go test $json -timeout 24m -run '^Test[^U]' ./internal/cli/ &
-          pids="$pids $!"
+          w --junitfile reports/cli-update.xml go test $json -timeout 15m -p 2 -run '^TestU' ./internal/cli/ || rc=$?
+          w --junitfile reports/cli-rest.xml go test $json -timeout 24m -p 2 -run '^Test[^U]' ./internal/cli/ || rc=$?
         fi
         for pid in $pids; do wait "$pid" || rc=$?; done
         # The container's high-water memory since it started, the agent and the build cache

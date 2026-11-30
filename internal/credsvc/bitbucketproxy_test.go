@@ -49,6 +49,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitproxy"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -2165,6 +2166,21 @@ func TestReviewCallerFetchesItsRepositoryThroughTheBitbucketProxy(t *testing.T) 
 	s.noTokenAnywhere(t, token, string(ans))
 }
 
+// TestReadOnlyRunWithNoPullRequestFetchesThroughTheBitbucketProxy is the
+// troubleshoot diagnosis's clone: a run of the review class that reviews no
+// pull request (an empty fpr) is served the repository's fetch, and its
+// identity stays read-only.
+func TestReadOnlyRunWithNoPullRequestFetchesThroughTheBitbucketProxy(t *testing.T) {
+	s, up, _ := proxyReviewSvc(t)
+	up.answerWith(http.StatusOK, "001e# service=git-upload-pack\n0000")
+	fetch := proxyPath(proxyGitPath("info/refs") + "?service=git-upload-pack")
+	resp, ans := s.proxyCallAs(t, http.MethodGet, fetch, nil,
+		s.runToken(func(c map[string]any) { c["fpr"] = []int{} }), s.reviewJobToken(), s.job)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the fetch answered %d, want 200 (%s)", resp.StatusCode, ans)
+	}
+}
+
 // TestReviewCallerReadsItsPullRequestThroughTheBitbucketProxy: the reads a
 // review is made of — the pull request it reviews, that pull request's comments
 // and the commit under review — are forwarded with the bundle's token as a REST
@@ -2345,9 +2361,9 @@ func TestReviewCallerIsRefusedAnotherRepositoryThroughTheBitbucketProxy(t *testi
 // TestReviewCallerWithoutAPairedIdentityIsRefused: every call of this route is
 // made by a caller the pairing placed in one repository, and each way of not
 // being that caller is a refusal here — a run identity the installation's table
-// does not hold, one whose repository does not admit the review account, one
-// that names no pull request and one that carries a branch (the shape of a
-// coding run launched into the review job). All four are refused before the
+// does not hold, one whose repository does not admit the review account and one
+// that carries a branch (the shape of a
+// coding run launched into the review job). All three are refused before the
 // route is reached, so bitbucket.org sees nothing and the one line each writes
 // is the audited refusal itself.
 func TestReviewCallerWithoutAPairedIdentityIsRefused(t *testing.T) {
@@ -2369,11 +2385,6 @@ func TestReviewCallerWithoutAPairedIdentityIsRefused(t *testing.T) {
 				s.policy.admissions[bitbucketSlug(t, testBitbucketRepo)] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount))
 			},
 			runTok: func(s *svc) string { return s.reviewRunToken() },
-			jobTok: func(s *svc) string { return s.reviewJobToken() },
-		},
-		{
-			name:   "a run identity that names no pull request",
-			runTok: func(s *svc) string { return s.runToken(func(c map[string]any) { c["fpr"] = []int{} }) },
 			jobTok: func(s *svc) string { return s.reviewJobToken() },
 		},
 		{
@@ -2708,6 +2719,157 @@ func TestBitbucketProxyPerRepoPairingUnchanged(t *testing.T) {
 		proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonOtherRepository)
 		if n := up.count(); n != 0 {
 			t.Fatalf("the upstream saw %d calls, and a repository the job account is not bound to forwards nothing: %+v", n, up.calls())
+		}
+	})
+}
+
+// ---------------------------------------------------------------------------
+// The run's claims (RS2b, D3601)
+// ---------------------------------------------------------------------------
+
+// withRunScope answers C-RS's run-scope source out of the claim set a test
+// names, in place of the stub, for the length of that test.
+//
+// The source is a package variable the contract declares and I-RS fills with
+// the real one, so a side written against the contract answers it for its own
+// tests: the stub's answer is the zero scope, which is the claims no launcher
+// has minted yet, and only a test that HAS a claim set can ask what this route
+// does with one. What answered before is restored on cleanup, because the
+// variable is the package's.
+func withRunScope(t *testing.T, claims identitywire.RunScope) {
+	t.Helper()
+	before := runScopeSource
+	runScopeSource = claimedRunScope{claims: claims}
+	t.Cleanup(func() { runScopeSource = before })
+}
+
+// claimedRunScope is one claim set for every caller — this route must read the
+// claims an identity carries and never the caller they came from — with C-RS's
+// stub as its storage half: a test of this route's scope has no boundary to
+// draw, and the stub is what this build answers a storage token with until
+// I-RS.
+type claimedRunScope struct {
+	stubRunScopeSource
+	claims identitywire.RunScope
+}
+
+func (c claimedRunScope) RunScope(Identity) identitywire.RunScope { return c.claims }
+
+// repoClaimSet is a whole claim set naming one repository: the claim this route
+// is scoped by (repo) beside the four C-RS's Validate requires of any scope a
+// reader may act on, so a fixture is a claim set a launcher could have written
+// and not one this route reads for a field of it.
+func repoClaimSet(repo string) identitywire.RunScope {
+	return identitywire.RunScope{
+		Repo:     repo,
+		Forge:    identitywire.ForgeBitbucket,
+		Workflow: "coding",
+		Purpose:  identitywire.PurposeCode,
+		Job:      "fugaro-p-default-bitbucket",
+	}
+}
+
+// TestBitbucketScopeFromClaims is this task's red step, and it is RS2b's whole
+// acceptance: a proxied RUN's call is scoped by the repository its claim set
+// names (C-RS's `repo`, read through the run-scope source that contract
+// declares) and never by the calling job account's pairing.
+//
+// The class the cases are read against is the SHARED one, and deliberately: a
+// shared project job's account names no repository of its own (G21, F40), so
+// the repository a call is served for is the run's own and the pairing is
+// nothing but a resolution of it — which is the shape every profile job has
+// once the switch is on.
+//
+// Four cases, and the first is the failure the red step names: the claims name
+// the profile's OTHER repository, so the call is served for it (the fetch
+// reaches bitbucket.org on that repository's path, and the audit line names it)
+// where the pairing the front door made answered the repository the run
+// identity's slug named and refused everything else. The second is the other
+// half of what the same claims decide (C-RS: purpose decides whether the run
+// may write at all): a review run reaches the same repository as a reader, on a
+// job whose class says nothing about it.
+func TestBitbucketScopeFromClaims(t *testing.T) {
+	t.Run("the claims' repository is the scope", func(t *testing.T) {
+		s, up, token := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
+		up.answerWith(http.StatusOK, "001e# service=git-upload-pack\n0000")
+		sibling := bitbucketSlug(t, proxySiblingRepo)
+		withRunScope(t, repoClaimSet(sibling))
+
+		resp, ans := s.proxySharedCall(t, http.MethodGet,
+			proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, s.slug)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the fetch answered %d, want 200 (%s)", resp.StatusCode, ans)
+		}
+		if want := "/" + proxySiblingRepo + ".git/info/refs"; up.only(t).path != want {
+			t.Errorf("the fetch's upstream path = %q, want %q", up.only(t).path, want)
+		}
+		// The run identity these calls carry names the fixture's repository
+		// (proxySharedCall's slug) and the claims name the sibling, so a line
+		// naming the identity's repository would be this route reporting a
+		// repository the call was not served for.
+		line := s.onlyAuditLine(t)
+		if line["repository"] != sibling || line["caller"] != testSharedSA {
+			t.Errorf("the audit line = %v, want the claims' repository %q called by %q", line, sibling, testSharedSA)
+		}
+		s.noTokenAnywhere(t, token, string(ans))
+	})
+
+	t.Run("a review run's push is refused for its purpose alone", func(t *testing.T) {
+		s, up, token := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
+		sibling := bitbucketSlug(t, proxySiblingRepo)
+		claims := repoClaimSet(sibling)
+		claims.Purpose = identitywire.PurposeReview
+		withRunScope(t, claims)
+
+		// The push is the very ref a coding run of this repository may move,
+		// and the caller is a SHARED profile job: its class is the coding one
+		// (sharedCodingProfile), so a read-only answer here is the claims' own
+		// and nothing else — a profile job's account speaks for every run on
+		// it, which is why the purpose has to.
+		body := proxyUpdateRequest("refs/heads/" + s.proxyBranch())
+		resp, ans := s.proxySharedCall(t, http.MethodPost,
+			proxyPath(proxySiblingRepo+".git/git-receive-pack"), []byte(body+"PACK"), s.slug)
+		proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonReadOnly)
+		if n := up.count(); n != 0 {
+			t.Fatalf("the upstream saw %d calls, and a review run's push forwards no byte: %+v", n, up.calls())
+		}
+		line := s.onlyAuditLine(t)
+		if line["repository"] != sibling || line["purpose"] != PurposeGit {
+			t.Errorf("the audit line = %v, want the claims' repository %q under the git purpose", line, sibling)
+		}
+		s.noTokenAnywhere(t, token, string(ans))
+	})
+
+	t.Run("a claim set this deployment does not serve is refused", func(t *testing.T) {
+		s, up, _ := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
+		// The claims name a repository of the fixture's workspace that no table
+		// of this installation holds, and the CALL names the fixture's own: the
+		// refusal is the claims' and not the request's, which is what tells a
+		// claim set this deployment cannot honour from the pairing it used to
+		// fall back to.
+		withRunScope(t, repoClaimSet(bitbucketSlug(t, testWorkspace+"/repo-c")))
+
+		resp, ans := s.proxySharedCall(t, http.MethodGet,
+			proxyPath(proxyGitPath("info/refs")+"?service=git-upload-pack"), nil, s.slug)
+		proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonOtherRepository)
+		if n := up.count(); n != 0 {
+			t.Fatalf("the upstream saw %d calls, and a claim set this deployment cannot serve forwards nothing: %+v", n, up.calls())
+		}
+		s.onlyAuditLine(t)
+	})
+
+	t.Run("a caller whose identity carries no claims keeps the pairing", func(t *testing.T) {
+		s, up, _ := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
+
+		// The stub answers the zero scope — the claims no launcher has minted
+		// yet, which is every job of the release behind — so the repository the
+		// pairing resolved is the whole of what the call may reach, whatever the
+		// profile admits.
+		resp, ans := s.proxySharedCall(t, http.MethodGet,
+			proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, s.slug)
+		proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonOtherRepository)
+		if n := up.count(); n != 0 {
+			t.Fatalf("the upstream saw %d calls, and a repository outside the pairing forwards nothing: %+v", n, up.calls())
 		}
 	})
 }

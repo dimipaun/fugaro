@@ -45,11 +45,16 @@ import { CLI_VERSION_BUILT_AGAINST, classifyCliVersion } from '../../src/shared/
 import type { ManageRow } from '../../src/renderer/manage/types'
 
 /** POOLS_DOC is `test/fixtures/accounts-pool-ls.json`: one `accounts pool ls
- * --json` answer, invented from the structs rather than recorded, and the three
- * cases the kind's columns turn on -- the project's shared pool with two members
- * (one available and counted, one exhausted with a reset and no headroom), a
- * person's own pool whose config names no rule, and a service account's pool
- * whose member the service counts nothing for. */
+ * --json` answer, recorded. I1's end-to-end test (`internal/cli/
+ * chain_end_to_end_test.go`) writes it with the command's own writer
+ * (`internal/cli/accounts_pool.go`'s `writeAccountsPoolLsJSON`) from the fixture
+ * installation the update migrated and the run it then makes: the shared pool
+ * the migration wrote, with the one account in it, exhausted by the usage limit
+ * that run met, carrying the reset the answer named and the usage the service
+ * counted. The cases one hermetic run cannot produce -- a person's own pool
+ * whose config names no rule, a service account's pool whose member the service
+ * counts nothing for, a pool with no member at all -- are written inline below,
+ * over the same `onePool` shape this file already reads them through. */
 const POOLS_DOC: unknown = JSON.parse(readFileSync(join('test', 'fixtures', 'accounts-pool-ls.json'), 'utf8'))
 
 /** NOT_DRAWN is a run planted under every key of the document below that is not
@@ -130,46 +135,71 @@ describe('the pools kind', () => {
 
 describe('the listing', () => {
   it('draws one row per member of every pool the document lists', () => {
-    expect(rowsOf().map((each) => [each.cells.pool, each.cells.member])).toEqual([
-      ['launcher', 'fugaro-launcher-primary'],
-      ['launcher', 'fugaro-launcher-secondary'],
-      ['ana', 'ana-claude-max'],
-      ['ci', 'ci-team'],
-    ])
+    // The recorded document is one pool of one member: the fixture
+    // installation's own shared pool, and the account the migration put in it.
+    expect(rowsOf().map((each) => [each.cells.pool, each.cells.member])).toEqual([['cascade', 'ada']])
   })
 
-  it('draws the project’s own pool with its owner, its rule and its figures', () => {
-    expect(row('launcher/fugaro-launcher-primary').cells).toEqual({
-      pool: 'launcher',
-      owner: 'project example-project',
-      rule: 'ordered',
-      member: 'fugaro-launcher-primary',
-      state: 'available',
-      nextReset: '',
-      usage: '128 calls, 4,820,000 tokens',
-      headroom: '42.0%',
+  it('draws the pool with its owner, its rule and its figures', () => {
+    expect(row('cascade/ada').cells).toEqual({
+      pool: 'cascade',
+      owner: 'project aurora',
+      rule: '',
+      member: 'ada',
+      state: 'exhausted',
+      nextReset: '2026-11-29 13:00Z',
+      usage: '2 calls, 2,400,014 tokens',
+      headroom: UNAVAILABLE_MARK,
     })
   })
 
   it('repeats a pool’s own facts on each of its members’ rows', () => {
-    expect(cellsOf(row('launcher/fugaro-launcher-primary')).slice(0, 3)).toEqual(
-      cellsOf(row('launcher/fugaro-launcher-secondary')).slice(0, 3),
+    const rows = rowsOf(
+      onePool({
+        name: 'p',
+        rule: 'ordered',
+        principal: { kind: 'project', id: 'example-project' },
+        members: [{ name: 'a' }, { name: 'b' }],
+      }),
     )
+    expect(cellsOf(rows[0] as ManageRow).slice(0, 3)).toEqual(cellsOf(rows[1] as ManageRow).slice(0, 3))
   })
 
   it('draws a member’s exhaustion with the instant it lapses, and nothing where it is held by nothing', () => {
-    expect(row('launcher/fugaro-launcher-secondary').cells.state).toBe('exhausted')
-    expect(row('launcher/fugaro-launcher-secondary').cells.nextReset).toBe('2026-11-22 18:30Z')
-    expect(row('launcher/fugaro-launcher-primary').cells.nextReset).toBe('')
+    const recorded = row('cascade/ada')
+    expect(recorded.cells.state).toBe('exhausted')
+    expect(recorded.cells.nextReset).toBe('2026-11-29 13:00Z')
+    const rows = rowsOf(
+      onePool({ name: 'p', members: [{ name: 'free' }, { name: 'held', state: 'exhausted' }] }),
+    )
+    expect(rows.map((each) => each.cells.nextReset)).toEqual(['', ''])
   })
 
   it('draws a member with no headroom as no figure rather than as a full one', () => {
-    expect(row('launcher/fugaro-launcher-secondary').cells.headroom).toBe(UNAVAILABLE_MARK)
-    expect(row('launcher/fugaro-launcher-secondary').cells.usage).toBe('41 calls, 1,500,000 tokens')
+    // The recorded member is exhausted and the document carries no headroom for
+    // it -- the contract's own "never guessed" -- so the cell is the mark and
+    // never a zero.
+    expect(row('cascade/ada').cells.headroom).toBe(UNAVAILABLE_MARK)
+    expect(row('cascade/ada').cells.usage).toBe('2 calls, 2,400,014 tokens')
   })
 
   it('draws a person’s pool as whose it is, and the rule its config names nowhere as none', () => {
-    expect(row('ana/ana-claude-max').cells).toEqual({
+    const rows = rowsOf(
+      onePool({
+        name: 'ana',
+        principal: { kind: 'person', id: '104293871120293847' },
+        members: [
+          {
+            name: 'ana-claude-max',
+            state: 'backed off',
+            next_reset: '2026-11-22T13:45:00Z',
+            usage: { calls: 3, tokens: 90_000 },
+            headroom: 0.8,
+          },
+        ],
+      }),
+    )
+    expect(rows[0]?.cells).toEqual({
       pool: 'ana',
       owner: 'person 104293871120293847',
       rule: '',
@@ -182,7 +212,15 @@ describe('the listing', () => {
   })
 
   it('draws a service account’s pool, and a member nothing is counted for with no figures at all', () => {
-    expect(row('ci/ci-team').cells).toEqual({
+    const rows = rowsOf(
+      onePool({
+        name: 'ci',
+        rule: 'round-robin',
+        principal: { kind: 'service-account', id: 'fugaro-ci@example-project.iam.gserviceaccount.com' },
+        members: [{ name: 'ci-team', state: 'broken' }],
+      }),
+    )
+    expect(rows[0]?.cells).toEqual({
       pool: 'ci',
       owner: 'service-account fugaro-ci@example-project.iam.gserviceaccount.com',
       rule: 'round-robin',

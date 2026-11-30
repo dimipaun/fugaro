@@ -145,8 +145,8 @@ run "bucket_is_marked" {
   assert {
     condition = anytrue([for r in google_storage_bucket.runs.lifecycle_rule :
       one(r.action).type == "Delete" && one(r.condition).days_since_noncurrent_time == 7 &&
-    one(r.condition).matches_prefix == tolist(["runs/", "cache/", "locks/", "tokens/", "issues/", "reports/"])])
-    error_message = "a noncurrent version under any prefix the rules above empty — runs/, cache/, locks/, tokens/, issues/ or reports/ — must be purged after 7 days, or the versioned bucket grows for ever; fugaro/ and builds/ must have no such rule, since the audit record and a build record are never purged"
+    one(r.condition).matches_prefix == tolist(["runs/", "cache/", "cache2/", "locks/", "tokens/", "issues/", "reports/"])])
+    error_message = "a noncurrent version under any prefix the rules above empty — runs/, cache/, cache2/, locks/, tokens/, issues/ or reports/ — must be purged after 7 days, or the versioned bucket grows for ever; fugaro/ and builds/ must have no such rule, since the audit record and a build record are never purged"
   }
   assert {
     condition = anytrue([for r in google_storage_bucket.runs.lifecycle_rule :
@@ -155,13 +155,13 @@ run "bucket_is_marked" {
   }
   assert {
     condition = anytrue([for r in google_storage_bucket.runs.lifecycle_rule :
-    one(r.action).type == "Delete" && one(r.condition).days_since_custom_time == 30 && one(r.condition).matches_prefix == tolist(["cache/"])])
-    error_message = "cache/ must be deleted 30 days after its custom time"
+    one(r.action).type == "Delete" && one(r.condition).days_since_custom_time == 30 && one(r.condition).matches_prefix == tolist(["cache/", "cache2/"])])
+    error_message = "both cache roots must be deleted 30 days after their custom time: cache2/ is the run-scope plan's (D3601) and RS4 writes it, so a rule naming only cache/ would leave the new root growing for ever"
   }
   assert {
     condition = anytrue([for r in google_storage_bucket.runs.lifecycle_rule :
-    one(r.action).type == "Delete" && one(r.condition).age == 180 && one(r.condition).matches_prefix == tolist(["cache/"])])
-    error_message = "cache/ must be deleted 180 days after creation"
+    one(r.action).type == "Delete" && one(r.condition).age == 180 && one(r.condition).matches_prefix == tolist(["cache/", "cache2/"])])
+    error_message = "both cache roots must be deleted 180 days after creation, for the same reason the custom-time rule covers them"
   }
   assert {
     condition = alltrue([for r in google_storage_bucket.runs.lifecycle_rule :
@@ -2706,7 +2706,34 @@ run "credentials_service_on" {
       for k, g in google_storage_bucket_iam_member.runs : k
       if g.member == google_service_account.credentials[0].member
     ]) == 0
-    error_message = "the service's account must hold nothing on the runs bucket"
+    error_message = "the service's account must hold nothing in the runs bucket's per-member grants: its one reach there is the single credentials_runs grant below, under the four run roots and no repository"
+  }
+  # The service's reach in the runs bucket (RS3, D3601, D3613): objectAdmin on
+  # THIS installation's bucket, conditioned to the four run roots and nothing
+  # else. The account is the identity the storage token route mints a run's
+  # downscoped token FROM — a Credential Access Boundary token is a subset of
+  # its subject's — so the condition is what keeps an account that holds every
+  # model credential off the bucket's root, where fugaro/managed.json and the
+  # delete list live (SECURITY.md:56). The four roots are the run's own data
+  # plus the two the run-scope plan adds (runs/, locks/, tokens/, cache2/, the
+  # prefixes the storage answer promises); cache/ is absent because it is the
+  # old cache root every job's own grants already cover. It names no
+  # repository: the account serves every repository, and the per-repository
+  # cut is the boundary token's own. Each root is named TWICE — the object name
+  # and the list prefix — because a LIST names no object and GCS matches
+  # storage.googleapis.com/objectListPrefix instead: with the object-name half
+  # alone the account could read a run's objects and never LIST them, and the
+  # run's boundary token, the intersection of this grant with the route's own
+  # condition, would inherit exactly that.
+  assert {
+    condition = (length(google_storage_bucket_iam_member.credentials_runs) == 1 &&
+      google_storage_bucket_iam_member.credentials_runs[0].bucket == "fugaro-runs-proj-1234" &&
+      google_storage_bucket_iam_member.credentials_runs[0].role == "roles/storage.objectAdmin" &&
+      google_storage_bucket_iam_member.credentials_runs[0].member == google_service_account.credentials[0].member &&
+      length(google_storage_bucket_iam_member.credentials_runs[0].condition) == 1 &&
+      google_storage_bucket_iam_member.credentials_runs[0].condition[0].expression ==
+    "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('runs/') || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/locks/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('locks/') || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('tokens/') || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/cache2/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('cache2/')")
+    error_message = "the service's account holds one objectAdmin grant on the installation's runs bucket, conditioned to exactly the four run roots (runs/, locks/, tokens/, cache2/) and no repository, each named as an object name AND as the list prefix a LIST carries: the per-run narrowing is the boundary token's, the condition is what keeps the account off the bucket's root, and an object-name half without the list half is a run that reads its objects and lists nothing"
   }
   # The database role (ledger #903). The service reads the run's outcome, the
   # stop switches, the policy and its own creds/ state out of the installation's
@@ -2787,7 +2814,7 @@ run "credentials_service_on" {
   # below, which names none, is where the entry carries the installation's own
   # verifier account alone (CSR14 — the entry is rendered in every state of the
   # list, and an absent member is the state the account is the default in).
-  # Three of the eleven are rendered only from what this file's own variables
+  # Three of the twelve are rendered only from what this file's own variables
   # name: the verifier list (C3.9g1) and, since BB4, the read mint's admitted
   # people — the operators among the installation's user: members, as the bare
   # addresses a Google ID token's email claim carries, which is what the
@@ -2828,6 +2855,7 @@ run "credentials_service_on" {
       FUGARO_FIREBASE_PROJECT        = "aurora-fp"
       FUGARO_CREDENTIALS_SERVICE_URL = "https://fugaro-credentials-123456789012.us-east5.run.app"
       FUGARO_JOB_ACCOUNTS            = "[{\"provider\":\"github\",\"repo\":\"acme/webapp\",\"workflow\":\"web\"}]"
+      FUGARO_RUNS_BUCKET             = "fugaro-runs-proj-1234"
       FUGARO_REVIEW_JOB_ACCOUNTS     = "[{\"account\":\"default\",\"profile\":\"standard\",\"provider\":\"github\"},{\"account\":\"acme-personal\",\"profile\":\"standard\",\"provider\":\"github\"}]"
       FUGARO_SHARED_JOB_ACCOUNTS     = "[{\"account\":\"\",\"profile\":\"standard\",\"provider\":\"github\",\"repos\":[\"github/acme/webapp\",\"github/acme/api\"]},{\"account\":\"acme-personal\",\"profile\":\"standard\",\"provider\":\"github\",\"repos\":[\"github/acme/webapp\"]}]"
       FUGARO_VERIFIER_ACCOUNTS       = "[\"person-1@example.com\",\"fugaro-coordinator@proj-1234.iam.gserviceaccount.com\"]"
@@ -3176,8 +3204,8 @@ run "credentials_service_first_apply_has_no_audience_yet" {
     error_message = "the placeholder must not look like a Cloud Run URL: a run.app-shaped audience would be a guess at another service's name"
   }
   assert {
-    condition     = length(google_cloud_run_v2_service.credentials[0].template[0].containers[0].env) == 10
-    error_message = "the unset case sets the same ten names, the audience, the verifier entry and the build class's entry among them: a name the module drops is a service the process refuses by a different message, and the verifier entry and the build entry are rendered in every state of the list (CSR14)"
+    condition     = length(google_cloud_run_v2_service.credentials[0].template[0].containers[0].env) == 11
+    error_message = "the unset case sets the same eleven names, the audience, the verifier entry and the build class's entry among them: a name the module drops is a service the process refuses by a different message, and the verifier entry and the build entry are rendered in every state of the list (CSR14)"
   }
   # This run names no review job account, and the entry is not rendered at
   # all: the process reads the absence as an empty review set and admits no

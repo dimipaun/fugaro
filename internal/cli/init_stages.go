@@ -1118,6 +1118,10 @@ type engineStage struct {
 	did     func() string
 	applied bool
 	changes *infra.PlanCounts
+	// unchanged is whether the stage's engine found the root's inputs equal to
+	// a stored fingerprint and planned nothing at all (D3464): the stage's own
+	// line says so rather than "No changes", which is a plan that really ran.
+	unchanged bool
 	// declined, when set and non-empty, is the one line a stage that did
 	// nothing this run says instead of "No changes": why the step is left as it
 	// is. It is the Firebase stage's, whose no-flag arm may reach its steps and
@@ -1158,15 +1162,20 @@ func (s *engineStage) with(ctx context.Context, env initflow.Env, planOnly bool)
 	o.yes = env.Yes
 	o.planOnly = o.planOnly || planOnly
 	res := &s.e.r.res
+	// The installation root's own answer, cleared before this stage's run: a
+	// stage that never reaches that root has nothing to repeat, and the value
+	// the stage before it left would make it say "unchanged" about a root it
+	// never planned (D3464).
+	s.e.r.rootSkipped = false
 	if !s.isolate {
 		err := s.run(ctx)
-		s.applied, s.changes = res.Applied, res.Changes
+		s.applied, s.changes, s.unchanged = res.Applied, res.Changes, s.e.r.rootSkipped
 		return err
 	}
 	prevApplied, prevChanges := res.Applied, res.Changes
 	res.Applied, res.Changes = false, nil
 	err := s.run(ctx)
-	s.applied, s.changes = res.Applied, res.Changes
+	s.applied, s.changes, s.unchanged = res.Applied, res.Changes, s.e.r.rootSkipped
 	res.Applied = res.Applied || prevApplied
 	if res.Changes == nil {
 		res.Changes = prevChanges
@@ -1177,6 +1186,9 @@ func (s *engineStage) with(ctx context.Context, env initflow.Env, planOnly bool)
 func (s *engineStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan, error) {
 	if err := s.with(ctx, env, true); err != nil {
 		return initflow.Plan{}, err
+	}
+	if s.unchanged {
+		return initflow.Plan{NothingToDo: true, Detail: "unchanged: nothing it plans with has moved"}, nil
 	}
 	return s.e.planned(s.changes), nil
 }
@@ -1197,6 +1209,8 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 	// would never be the one the stage says.
 	case s.declined != nil && s.declined() != "":
 		return initflow.Outcome{Detail: s.declined()}, nil
+	case !s.applied && s.unchanged:
+		return initflow.Outcome{Detail: "unchanged: nothing it plans with has moved"}, nil
 	case !s.applied && s.did != nil && s.did() != "":
 		return initflow.Outcome{Changed: true, Detail: s.did()}, nil
 	case !s.applied:

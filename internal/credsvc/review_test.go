@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -949,30 +950,18 @@ func TestReviewIdentityWithABranchIsRefused(t *testing.T) {
 	}
 }
 
-// TestReviewIdentityWithAnEmptyPRListIsRefused: an artifact run pushes nothing
-// and writes no pull request either, so the empty fpr is what tells it from a
-// review — and an fpr that is present and empty is a shape the claim reader
-// admits, which is why the rule is checked here and not there. It is the same
-// refusal as the branch's, answered the same way and recorded the same way.
-func TestReviewIdentityWithAnEmptyPRListIsRefused(t *testing.T) {
+// TestReadOnlyRunWithNoPullRequestIsServedTheModelPath: a diagnosis or an
+// artifact run is launched into the review job (the class marker) and pushes
+// nothing and reviews no pull request, so its fpr is present and empty. The
+// claim rule that refuses a branch does not ask for a pull request: a run that
+// writes nothing is served what the class serves, and the pull request is the
+// sign route's own condition (TestSignRouteRefusesAReadOnlyRunWithNoPullRequest).
+func TestReadOnlyRunWithNoPullRequestIsServedTheModelPath(t *testing.T) {
 	s := newReviewSvc(t)
 	resp, body := s.callTokens(t, callBody("review-no-prs"),
 		s.reviewRunToken(func(c map[string]any) { c["fpr"] = []any{} }), s.reviewJobToken(), s.job)
-	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-	}
-	got := refusal(t, resp.StatusCode, body)
-	if got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-	}
-	if !strings.Contains(got.Message, "pull request") {
-		t.Errorf("the refusal is %q, want it to name the claim that failed", got.Message)
-	}
-	if n := s.up.Count(); n != 0 {
-		t.Errorf("the upstream saw %d requests, want none", n)
-	}
-	if lines := auditLines(t, s.audit); len(lines) != 1 {
-		t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+	if resp.StatusCode == StatusUnverified {
+		t.Fatalf("a read-only run with no pull request was refused as unverified: %s", body)
 	}
 }
 
@@ -1179,7 +1168,10 @@ func TestReviewMintRefusesARunIdentityWithABranch(t *testing.T) {
 		{"a review identity carrying a branch", shape},
 		{"a class this service does not mint for", Identity{Slug: s.slug, Run: s.run, JobAccount: testSharedSA}},
 	} {
-		perms, err := mintPermissions(tc.id)
+		// The claim set is the one the release behind's identity carries
+		// (identityScope): the chooser reads its purpose from there, which is
+		// what tells this identity's class from its run's purpose.
+		perms, err := mintPermissions(tc.id, s.server.identityScope(tc.id))
 		if err == nil {
 			t.Errorf("mintPermissions served the set %v to %s", perms, tc.name)
 			continue
@@ -1193,34 +1185,107 @@ func TestReviewMintRefusesARunIdentityWithABranch(t *testing.T) {
 	}
 }
 
-// TestReviewMintRefusesARunIdentityWithNoPullRequests: an artifact run pushes
-// nothing and writes no pull request either, so the empty fpr is what tells it
-// from a review — and an fpr that is present and empty is a shape the claim
-// reader admits, which is why the rule is asked at the pairing and not read off
-// the claim. It is the branch's refusal in every other respect.
-func TestReviewMintRefusesARunIdentityWithNoPullRequests(t *testing.T) {
+// TestReadOnlyMintServesTheReadOnlySetToARunWithNoPullRequests: a diagnosis or
+// an artifact run pushes nothing and reviews no pull request, so its fpr is
+// present and empty. It is served the read-only set and never the write set:
+// the claim rule refuses a branch, and the pull request is not what makes a
+// run read-only.
+func TestReadOnlyMintServesTheReadOnlySetToARunWithNoPullRequests(t *testing.T) {
 	s, gh := reviewMintSvc(t)
 	resp, body := s.mintTokens(t, mintBody(testAppID),
 		s.reviewRunToken(func(c map[string]any) { c["fpr"] = []any{} }), s.reviewJobToken(), s.job)
-	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the answer is %d, want 200: %s", resp.StatusCode, body)
 	}
-	got := refusal(t, resp.StatusCode, body)
-	if got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+	_, mint := gh.both(t)
+	var sent struct {
+		Permissions map[string]string `json:"permissions"`
 	}
-	if !strings.Contains(got.Message, "pull request") {
-		t.Errorf("the refusal is %q, want it to name the claim that failed", got.Message)
+	if err := json.Unmarshal([]byte(mint.body), &sent); err != nil {
+		t.Fatalf("the mint's body is not the JSON this test reads: %v (%s)", err, mint.body)
 	}
-	if n := gh.count(); n != 0 {
-		t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
+	if !maps.Equal(sent.Permissions, github.ReviewTokenPermissions()) {
+		t.Errorf("the mint asked for %v, want the read-only set %v", sent.Permissions, github.ReviewTokenPermissions())
 	}
-	if n := s.src.readCount(); n != 0 {
-		t.Errorf("the bundle was read %d times, want none: the claim rule comes before it", n)
+}
+
+// TestReviewClaimGetsReadOnly: the permission set a mint is issued with is the
+// run's CLAIM SET's purpose and not the class of the account it claims from
+// (F6, D1065 as this task amends it). A review is a run launched on an ordinary
+// job whose identity says `review` (spec item 7), so it is the purpose that has
+// to decide — and the class is what bounds the answer, in both directions.
+//
+// The first half is the whole point: a run of a per-repository job — the
+// account an ordinary coding run claims from, which the pairing honours by the
+// comparison it always made — whose claim set says `review` is served CSR1's
+// read-only set. Before this task the class decided, so this run got the write
+// set of the repository it is reviewing, which is the one reach O1 exists to
+// keep a review from holding. The set is read off the bytes the service sent
+// GitHub and compared against BOTH sets, because a comparison of one with
+// itself would pass on the day the two spellings became one.
+//
+// The second half is the other direction: a review job's account — the one
+// variant that exists to hold no write reach — whose claim set says `code` is
+// refused rather than handed the run's write set. A coding run is not launched
+// into the review job, and a claim of its own is not what earns the write set
+// the class exists to not have.
+func TestReviewClaimGetsReadOnly(t *testing.T) {
+	run := github.RunTokenPermissions()
+	if review := github.ReviewTokenPermissions(); maps.Equal(run, review) {
+		t.Fatalf("the run's set and the review class's read-only set are the same map (%v): the two sets are what this test holds apart", run)
 	}
-	if lines := mintAuditLines(t, s); len(lines) != 1 {
-		t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
-	}
+
+	t.Run("a coding job's run whose claim set says review gets the read-only set", func(t *testing.T) {
+		s, gh := mintSvc(t, nil)
+		withClaims(t, testClaimSet(s.slug, func(sc *identitywire.RunScope) {
+			sc.Purpose = identitywire.PurposeReview
+		}))
+		// The identity is shaped like a review's — it pushes nothing and names
+		// a pull request — and it is a per-repository job's run, which is the
+		// shape the class alone could not tell from a coding run's.
+		ident := s.runToken(func(c map[string]any) { c["fpr"] = []any{7} })
+		resp, body := s.mintTokens(t, mintBody(testAppID), ident, s.jobToken(), s.job)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the answer is %d, want 200: a claim set whose purpose is review is a review: %s", resp.StatusCode, body)
+		}
+		if ans := mintAnswer(t, body); ans.Repository != testRepo {
+			t.Errorf("the answer's repository is %q, want the claim set's own %q", ans.Repository, testRepo)
+		}
+		_, mint := gh.both(t)
+		var sent struct {
+			Permissions map[string]string `json:"permissions"`
+		}
+		if err := json.Unmarshal([]byte(mint.body), &sent); err != nil {
+			t.Fatalf("the mint's body is not the JSON this test reads: %v (%s)", err, mint.body)
+		}
+		if !maps.Equal(sent.Permissions, github.ReviewTokenPermissions()) {
+			t.Errorf("the mint asked GitHub for %v, want the review claim set's read-only set %v", sent.Permissions, github.ReviewTokenPermissions())
+		}
+		if maps.Equal(sent.Permissions, github.RunTokenPermissions()) {
+			t.Errorf("the mint asked GitHub for the run's write set %v: a review run holds the write reach O1 exists to keep from it", sent.Permissions)
+		}
+	})
+
+	t.Run("a review job's run whose claim set says code is refused", func(t *testing.T) {
+		s, gh := reviewMintSvc(t)
+		withClaims(t, testClaimSet(s.slug))
+		resp, body := s.mintTokens(t, mintBody(testAppID), s.reviewRunToken(), s.reviewJobToken(), s.job)
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: the review class is never handed the write set: %s", resp.StatusCode, StatusUnverified, body)
+		}
+		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
+		}
+		if n := s.src.readCount(); n != 0 {
+			t.Errorf("the bundle was read %d times, want none: the claim set comes before it", n)
+		}
+		if lines := mintAuditLines(t, s); len(lines) != 1 {
+			t.Errorf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+		}
+	})
 }
 
 // TestReviewMintRefusesARepositoryTheAccountIsNotAdmittedFor: D1064's third
@@ -1367,17 +1432,6 @@ func TestMintRefusalsAreAuditedAndCarryNoToken(t *testing.T) {
 				s, gh := reviewMintSvc(t)
 				resp, body := s.mintTokens(t, mintBody(testAppID),
 					s.reviewRunToken(func(c map[string]any) { c["fb"] = "fugaro/" + s.run }), s.reviewJobToken(), s.job)
-				return s, gh, resp, body
-			},
-		},
-		{
-			name:    "a review identity naming no pull request",
-			status:  StatusUnverified,
-			errType: ErrorUnverifiedRunIdentity,
-			call: func(t *testing.T) (*svc, *ghFake, *http.Response, []byte) {
-				s, gh := reviewMintSvc(t)
-				resp, body := s.mintTokens(t, mintBody(testAppID),
-					s.reviewRunToken(func(c map[string]any) { c["fpr"] = []any{} }), s.reviewJobToken(), s.job)
 				return s, gh, resp, body
 			},
 		},

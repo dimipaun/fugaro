@@ -31,6 +31,13 @@ const (
 	// so a test can aim each gate separately.
 	planBucket = "module.managed.google_storage_bucket.data"
 	planVM     = "module.managed.google_compute_instance.vm"
+	// planJob is a resource the managed cover admits and whose removal DG1a's
+	// class calls recreatable, so a test can reach the rules below rule 1 with
+	// the guard admitting the removal.
+	planJob = "module.managed.google_cloud_run_v2_job.this"
+	// planAccount is the service account a managed job runs as, whose removal
+	// D3450 defers while an execution is in flight on that job.
+	planAccount = "module.managed.google_service_account.run"
 )
 
 // admitAll is a cover that admits everything and that the owner's delete list
@@ -40,13 +47,23 @@ const (
 // tf.ManagedCover, which judges the resource (managedCover below) — and its
 // WithDeleteEntries records the list Gate handed it, so a test can see the
 // wiring.
-type admitAll struct{ deletes *[]tf.DeleteEntry }
+type admitAll struct {
+	deletes *[]tf.DeleteEntry
+	facts   *tf.RemovalFacts
+}
 
 func (admitAll) NotCovered(*tf.Plan, []tf.ImportKey) []string { return nil }
 
 func (a admitAll) WithDeleteEntries(allowDelete []tf.DeleteEntry) tf.Deletable {
 	if a.deletes != nil {
 		*a.deletes = slices.Clone(allowDelete)
+	}
+	return a
+}
+
+func (a admitAll) WithRemovalFacts(facts tf.RemovalFacts) tf.Deletable {
+	if a.facts != nil {
+		*a.facts = facts
 	}
 	return a
 }
@@ -72,6 +89,8 @@ func (refusesWhole) NotCovered(*tf.Plan, []tf.ImportKey) []string {
 }
 
 func (refusesWhole) WithDeleteEntries([]tf.DeleteEntry) tf.Deletable { return refusesWhole{} }
+
+func (refusesWhole) WithRemovalFacts(tf.RemovalFacts) tf.Deletable { return refusesWhole{} }
 
 // cover is the scope-and-attribute gate of the managed project the tests judge
 // for: the installation's tf.Cover with the inputs the review would have
@@ -165,6 +184,21 @@ func bucket(addr string) map[string]any {
 // judgement, so `fugaro update`'s plan is admitted with the finding recorded.
 func vm(addr string) map[string]any {
 	return change(addr, "google_compute_instance", []string{"create"}, map[string]any{})
+}
+
+// managedJobBefore is the before view of a Cloud Run job as the managed
+// allowlist admits one: a name under the managed prefix and the account a
+// managed run runs as, which is what the cover's resource chain reads. A Cloud
+// Run job's removal is recreatable (D3430), so a removal built here is one rule
+// 1 admits and the rules below it are reached — which is why the fixtures of
+// those rules are jobs and not buckets, whose removal rule 1 refuses.
+func managedJobBefore() map[string]any {
+	return map[string]any{
+		"name": tf.ManagedPrefix + "job",
+		"uid":  "1234567890",
+		"template": []any{map[string]any{"template": []any{map[string]any{
+			"service_account": tf.ManagedPrefix + "run@" + gcpProject + ".iam.gserviceaccount.com"}}}},
+	}
 }
 
 var (
@@ -680,177 +714,66 @@ func TestPlanRefusalsReadACoverItemsContentWhole(t *testing.T) {
 	}
 }
 
-// The entries rule's refusal is rendered whole, and this is the test that pins
-// it: a guard item is "<address> (<actions>): <why>", and the why this rule
-// writes — the list's own entry and the object the plan removes, each in
-// parentheses (tf.Approves) — ends in a ")" of its own. Reading the two shapes
-// apart by the item's LAST character instead took the actions as the why and
-// cut that closing parenthesis off with them: the verdict carried a Why
-// starting "delete): " and losing the sentence's end, while the address beside
-// it was right, so nothing else failed. Both gates' copies are pinned here,
-// and the why is read back from tf.Approves rather than spelled out, so this
-// test and the rule cannot drift.
-func TestGateRendersTheEntriesRefusalWhole(t *testing.T) {
-	const addr = "module.managed.google_storage_bucket.fmgd_data"
+// The removal rule's refusal is rendered whole in both halves, and this is the
+// test that pins it: rule 1 (removalRefusal) is ONE rule the guard and the cover
+// both read, and each writes it in the item shape it has always written — the
+// guard "<address> (<actions>): <why>", the cover "<address> (<why>)", with the
+// actions inside the cover's own wrapper — so a reader of either reads one
+// sentence about one change. Both copies are pinned here, and the why is read
+// out of the verdict's own items rather than spelled out, so this test and the
+// rule cannot drift.
+//
+// What the sentence may not name is a step past the refusal (D3427): no entry of
+// any list admits an irreplaceable removal and a recreatable one needs none, so
+// a refusal that offered the owner's delete list would offer one that does not
+// work. The owner's own entry for exactly the object the plan removes is carried
+// here too: the answer is the same with it as without it.
+func TestGateRendersTheRemovalRulesRefusalWhole(t *testing.T) {
 	r := newRig(t)
-	// The plan removes an object the owner's entry is not about: the entry
-	// names the address for the object that is gone.
-	r.managedShow(t, deleted(addr, "google_storage_bucket", map[string]any{"name": "fmgd-other", "id": "fmgd-other", "time_created": bucketCreated}))
-	stale := entry(addr, "type=google_storage_bucket project="+gcpProject+" name=fmgd-gone id=fmgd-gone")
-	v := gate(t, r, spec(t, r, managedCover(), stale))
-	if v.OK {
-		t.Fatal("a removal the owner's entry is not about was admitted")
-	}
-	plan := r.plan(t)
-	var rc tf.ResourceChange
-	for i := range plan.ResourceChanges {
-		if plan.ResourceChanges[i].Address == addr {
-			rc = plan.ResourceChanges[i]
-		}
-	}
-	if rc.Address == "" {
-		t.Fatalf("the rig's plan carries no change at %s", addr)
-	}
-	if ok, why := tf.Approves([]tf.DeleteEntry{stale}, rc); ok || why == "" {
-		t.Fatalf("tf.Approves(%v) = %v, %q, want a refusal with its own sentence", stale, ok, why)
-	}
-	_, why := tf.Approves([]tf.DeleteEntry{stale}, rc)
-	for gate, want := range map[string]string{
-		guardGate: "delete: " + why,
-		coverGate: "actions delete: " + why,
+	r.managedShow(t, deleted(planBucket, "google_storage_bucket",
+		map[string]any{"name": "fmgd-data", "id": "fmgd-data", "time_created": bucketCreated}))
+	const want = "an irreplaceable removal: an apply cannot put it back"
+	for name, allow := range map[string][]tf.DeleteEntry{
+		"no entry at all":  nil,
+		"the entry for it": {r.approving(t, planBucket)},
 	} {
-		ref, ok := findRefusal(v.Refusals, gate, addr)
-		if !ok {
-			t.Fatalf("the %s refused %s with no refusal at its address: %+v", gate, addr, v.Refusals)
-		}
-		if ref.Why != want {
-			t.Errorf("the %s refusal for %s carries\n%q\nwant\n%q", gate, addr, ref.Why, want)
-		}
-		if !strings.HasSuffix(ref.Why, ")") {
-			t.Errorf("the %s refusal for %s lost the sentence's closing parenthesis: %q", gate, addr, ref.Why)
-		}
-		if strings.Contains(ref.Why, "delete): ") {
-			t.Errorf("the %s refusal for %s carries the actions as its why: %q", gate, addr, ref.Why)
-		}
-	}
-	// The address is one a new entry would admit, so the advice stands.
-	if !slices.Contains(v.Listable, addr) {
-		t.Errorf("Listable %v does not name %s, whose refusal a new entry would clear", v.Listable, addr)
-	}
-}
-
-// TestGateRefusesARemovalTheRuleCannotIdentify: a before view of a type the
-// provider gives a per-instance value to, without that value, is not a state
-// terraform writes — and the rule refuses it however the owner's list is
-// written, because the name such a view carries is known not to be enough to
-// tell one instance of it from the next (tf.Identifies). The refusal says
-// which value is missing rather than that the plan names nothing, and the
-// address is not offered as listable: no entry can be matched against that
-// view, so sending the owner to record one would lead nowhere.
-func TestGateRefusesARemovalTheRuleCannotIdentify(t *testing.T) {
-	const addr = "module.managed.google_storage_bucket.fmgd_data"
-	r := newRig(t)
-	before := map[string]any{"name": "fmgd-data", "id": "fmgd-data", "project": gcpProject}
-	r.managedShow(t, removing(addr, "google_storage_bucket", []string{"delete"}, before, nil))
-	// The owner's list names the address, and its entry is the strongest one
-	// the view could support: the type, the project, the name and the id are
-	// all exactly what the plan shows.
-	listed := entry(addr, "type=google_storage_bucket project="+gcpProject+" name=fmgd-data id=fmgd-data")
-	v := gate(t, r, spec(t, r, managedCover(), listed))
-	if v.OK {
-		t.Fatal("a removal whose before view carries no per-instance value was admitted")
-	}
-	ref, ok := findRefusal(v.Refusals, guardGate, addr)
-	if !ok {
-		t.Fatalf("the guard refused with no refusal at %s: %+v", addr, v.Refusals)
-	}
-	if !strings.Contains(ref.Why, "carries no time_created") {
-		t.Errorf("the guard's refusal is %q, want it to name the missing time_created", ref.Why)
-	}
-	if slices.Contains(v.Listable, addr) {
-		t.Errorf("Listable %v names %s, which no entry can be matched against", v.Listable, addr)
-	}
-}
-
-// The identity a refusal prints is the identity an entry has to hold, however
-// long it is. The removal rules print it for the owner to copy into fugaro
-// allow-delete, the entry they record is matched against the plan's own
-// identity byte for byte (tf.DeleteEntry, tf.Approves) — and a why rendered
-// through safetext.Field is cut at FieldMax, which for this sentence falls in
-// the middle of the identity: the entries rule names every entry the list holds
-// at the address BEFORE the object the plan removes (tf.Approves), so the
-// identity sits at the sentence's end and past rune 512. What the owner would
-// copy then is a prefix, the entry would match nothing, and every later apply
-// would refuse the same removal with the same sentence: a loop that cannot
-// close. The bound is refusalWhyMax instead, which is the parts' bound and not
-// a bound on the identity, and this test walks the whole way the owner does —
-// the verdict's refusal, the text the apply returns, and the identity read back
-// out of it into an entry that approves.
-func TestTheIdentityARefusalPrintsIsOneAnEntryCanHold(t *testing.T) {
-	const addr = "module.managed.google_storage_bucket.fmgd_data"
-	long := strings.Repeat("n", 300)
-	r := newRig(t)
-	r.managedShow(t, deleted(addr, "google_storage_bucket", map[string]any{
-		"name": long, "id": long, "project": gcpProject, "time_created": bucketCreated}))
-	// The entry names the address for another object, which is the refusal that
-	// prints what the plan removes beside what the list holds.
-	stale := entry(addr, "type=google_storage_bucket project="+gcpProject+" name=fmgd-gone id=fmgd-gone")
-	v := gate(t, r, spec(t, r, managedCover(), stale))
-	if v.OK {
-		t.Fatal("a removal the owner's entry is not about was admitted")
-	}
-	var rc tf.ResourceChange
-	for _, c := range r.plan(t).ResourceChanges {
-		if c.Address == addr {
-			rc = c
-		}
-	}
-	if rc.Address == "" {
-		t.Fatalf("the rig's plan carries no change at %s", addr)
-	}
-	want := tf.RemovedIdentity(rc).String()
-	// The fixture has to be an identity Field would change, or the test proves
-	// nothing about the renderers below: one Field leaves alone reads the same
-	// either way.
-	if safetext.Field(want) == want {
-		t.Fatalf("the fixture's identity of %d runes is one safetext.Field leaves alone", utf8.RuneCountInString(want))
-	}
-	for _, gate := range []string{guardGate, coverGate} {
-		ref, ok := findRefusal(v.Refusals, gate, addr)
-		if !ok {
-			t.Fatalf("the %s refused %s with no refusal at its address: %+v", gate, addr, v.Refusals)
-		}
-		if !strings.Contains(ref.Why, want) {
-			t.Errorf("the %s refusal for %s does not carry the identity whole:\n%q\nwant it to hold\n%q", gate, addr, ref.Why, want)
-		}
-		if strings.Contains(ref.Why, "…") {
-			t.Errorf("the %s refusal for %s is cut: %q", gate, addr, ref.Why)
-		}
-	}
-	// What the apply returns is the text a person reads, and the identity it
-	// carries is the one the owner pastes back.
-	msg := (&RefusedError{Verdict: v}).Error()
-	if !strings.Contains(msg, want) {
-		t.Errorf("the refusal the apply returns does not carry the identity whole:\n%s\nwant it to hold\n%s", msg, want)
-	}
-	// The owner copies the printed text out of the sentence, so what the copy
-	// holds is the identity AND the sentence's own closing bracket, and nothing
-	// else: the command that records it takes that one bracket off (internal/cli's
-	// approveArgument, TestAllowDeleteCommandTakesTheSentenceBracketOffAPaste),
-	// which is only a rule it can have because an identity holds no parenthesis
-	// of its own (tf.identityValue). Read any deeper into the sentence — or with
-	// the bracket left on — and the entry that comes out matches nothing, which
-	// is the loop that cannot close.
-	i := strings.LastIndex(msg, "and the plan removes ")
-	if i < 0 {
-		t.Fatalf("the refusal names no object:\n%s", msg)
-	}
-	copied := msg[i+len("and the plan removes "):]
-	if copied != want+")" {
-		t.Errorf("the refusal's copy is\n%q\nwant the plan's identity %q followed by the sentence's own bracket", copied, want)
-	}
-	if ok, why := tf.Approves([]tf.DeleteEntry{{Address: addr, Before: want}}, rc); !ok {
-		t.Errorf("the identity a refusal printed approves nothing (%s), so the loop the delete list works by cannot close", why)
+		t.Run(name, func(t *testing.T) {
+			v := gate(t, r, spec(t, r, managedCover(), allow...))
+			if v.OK {
+				t.Fatal("an irreplaceable removal was admitted")
+			}
+			for gate, why := range map[string]string{
+				guardGate: "delete: " + want,
+				coverGate: "actions delete: " + want,
+			} {
+				ref, ok := findRefusal(v.Refusals, gate, planBucket)
+				if !ok {
+					t.Fatalf("the %s refused %s with no refusal at its address: %+v", gate, planBucket, v.Refusals)
+				}
+				if ref.Why != why {
+					t.Errorf("the %s refusal for %s carries\n%q\nwant\n%q", gate, planBucket, ref.Why, why)
+				}
+			}
+			// What a person reads: the address and the sentence, and nothing
+			// that reads as a way past it.
+			msg := (&RefusedError{Verdict: v}).Error()
+			for _, said := range []string{planBucket, want} {
+				if !strings.Contains(msg, said) {
+					t.Errorf("the refusal does not say %q:\n%s", said, msg)
+				}
+			}
+			noFlagName(t, msg)
+			for _, never := range []string{"allow-delete", "the delete list", "Name an address"} {
+				if strings.Contains(msg, never) {
+					t.Errorf("the refusal names %q, which is a step that does not clear it:\n%s", never, msg)
+				}
+			}
+			// Nothing is offered as listable either: no entry admits this
+			// removal, so there is no address an approval could reach.
+			if len(v.Listable) != 0 {
+				t.Errorf("Listable %v, want it empty: no entry admits an irreplaceable removal", v.Listable)
+			}
+		})
 	}
 }
 
@@ -922,7 +845,7 @@ func findRefusal(rs []Refusal, gate, address string) (Refusal, bool) {
 func TestGateGuardErrorWithEmptyMessageIsNotOK(t *testing.T) {
 	for _, msg := range []string{"", "  \n "} {
 		old := guardManaged
-		guardManaged = func(*tf.Plan, []tf.DeleteEntry, []string) ([]string, []string) {
+		guardManaged = func(*tf.Plan, tf.RemovalFacts, []string) ([]string, []string) {
 			return []string{msg}, nil
 		}
 		r := newRig(t)
@@ -940,13 +863,16 @@ func TestGateGuardErrorWithEmptyMessageIsNotOK(t *testing.T) {
 // judges no delete at all — the shape a cover would have to have for the
 // address alone to decide, and the fail-closed case the wiring exists for —
 // must not have a listed delete admitted through it: the resource is never
-// read, and an address on the owner's list is not a judgement of it. Before
-// the rule, this verdict is OK.
+// read, and an address on the owner's list is not a judgement of it.
+//
+// The removal is a recreatable one — a Cloud Run job (D3430) — so rule 1 admits
+// it and the unjudging cover's answer is the plan's only refusal; a type rule 1
+// refuses would be refused by both halves for a reason of its own, which is not
+// the rule here (TestGateRendersTheRemovalRulesRefusalWhole).
 func TestGateRefusesAListedDeleteTheCoverDoesNotJudge(t *testing.T) {
 	r := newRig(t)
-	r.show(t, removing(planBucket, "google_storage_bucket", []string{"delete"},
-		map[string]any{"name": "fugaro-runs-" + gcpProject, "id": "bucket-0001", "time_created": bucketCreated}, nil))
-	v := gate(t, r, spec(t, r, judgesNothing{}, r.approving(t, planBucket)))
+	r.show(t, removing(planJob, "google_cloud_run_v2_job", []string{"delete"}, managedJobBefore(), nil))
+	v := gate(t, r, spec(t, r, judgesNothing{}, r.approving(t, planJob)))
 	if v.OK {
 		t.Fatal("a delete of an address on the owner's list was admitted by a cover that judges no delete")
 	}
@@ -954,29 +880,28 @@ func TestGateRefusesAListedDeleteTheCoverDoesNotJudge(t *testing.T) {
 		t.Fatalf("refusals %v, want the cover's one", v.Refusals)
 	}
 	got := v.Refusals[0]
-	if got.Gate != coverGate || got.Address != planBucket || !strings.Contains(got.Why, "not judged") {
-		t.Errorf("refusal %+v, want the cover's refusal of %s saying the resource was not judged", got, planBucket)
+	if got.Gate != coverGate || got.Address != planJob || !strings.Contains(got.Why, "not judged") {
+		t.Errorf("refusal %+v, want the cover's refusal of %s saying the resource was not judged", got, planJob)
 	}
-	// And only a listed address is that case: the same unjudging cover with an
-	// address that is not on the list leaves the guard's own refusal as the
-	// only one, which is the rule the guard was already making.
-	if v := gate(t, r, spec(t, r, judgesNothing{})); len(v.Refusals) != 1 || v.Refusals[0].Gate != guardGate {
-		t.Errorf("refusals %v, want the guard's one refusal for an address that is not listed", v.Refusals)
+	// The list is what the unjudging cover cannot be told, and not what refuses
+	// this removal: rule 1 admits a recreatable one, so with no address on the
+	// list the same cover has nothing to refuse and the plan passes.
+	if v := gate(t, r, spec(t, r, judgesNothing{})); !v.OK || len(v.Refusals) != 0 {
+		t.Errorf("refusals %v, want none: a recreatable removal needs no entry (D3427)", v.Refusals)
 	}
 }
 
 // A replace is a delete here as it is everywhere else in the rule: the remove
-// half of either of terraform's two orders is what the list is read for, so a
-// cover that judges nothing refuses a listed replace exactly as it refuses a
-// listed destroy — the created half being read elsewhere is not the point.
+// half of either of terraform's two orders is what rule 1 reads, so a cover
+// that judges nothing refuses a listed replace exactly as it refuses a listed
+// destroy — the created half being read elsewhere is not the point.
 func TestGateRefusesAListedReplaceTheCoverDoesNotJudge(t *testing.T) {
 	for _, order := range [][]string{{"delete", "create"}, {"create", "delete"}} {
 		t.Run(strings.Join(order, ","), func(t *testing.T) {
 			r := newRig(t)
-			r.show(t, removing(planBucket, "google_storage_bucket", order,
-				map[string]any{"name": "fugaro-runs-" + gcpProject, "id": "bucket-0001", "time_created": bucketCreated},
-				map[string]any{"name": "fugaro-runs-" + gcpProject}))
-			v := gate(t, r, spec(t, r, judgesNothing{}, r.approving(t, planBucket)))
+			r.show(t, removing(planJob, "google_cloud_run_v2_job", order, managedJobBefore(),
+				map[string]any{"name": tf.ManagedPrefix + "job"}))
+			v := gate(t, r, spec(t, r, judgesNothing{}, r.approving(t, planJob)))
 			if v.OK {
 				t.Fatal("a replace of an address on the owner's list was admitted by a cover that judges no delete")
 			}
@@ -984,88 +909,63 @@ func TestGateRefusesAListedReplaceTheCoverDoesNotJudge(t *testing.T) {
 				t.Fatalf("refusals %v, want the cover's one", v.Refusals)
 			}
 			got := v.Refusals[0]
-			if got.Gate != coverGate || got.Address != planBucket || !strings.Contains(got.Why, "not judged") {
-				t.Errorf("refusal %+v, want the cover's refusal of %s saying the resource was not judged", got, planBucket)
+			if got.Gate != coverGate || got.Address != planJob || !strings.Contains(got.Why, "not judged") {
+				t.Errorf("refusal %+v, want the cover's refusal of %s saying the resource was not judged", got, planJob)
 			}
 		})
 	}
 }
 
-// Gate hands the cover the same list it hands the guard, so the two cannot be
-// given different ones — which is how a delete could be admitted by the list
-// one of them was told and refused by the other's.
-func TestGateHandsTheCoverTheSameDeleteListAsTheGuard(t *testing.T) {
-	var covered, guarded []tf.DeleteEntry
+// Gate hands the cover the same facts it hands the guard, so the two cannot be
+// given different ones — which is how a removal could be refused by one of them
+// and admitted by the other (tf's TestCoverAndGuardAgree pins the rule; this
+// pins the wiring).
+func TestGateHandsTheCoverTheSameRemovalFactsAsTheGuard(t *testing.T) {
+	var covered, guarded tf.RemovalFacts
 	old := guardManaged
-	guardManaged = func(_ *tf.Plan, allowDelete []tf.DeleteEntry, _ []string) ([]string, []string) {
-		guarded = slices.Clone(allowDelete)
+	guardManaged = func(_ *tf.Plan, facts tf.RemovalFacts, _ []string) ([]string, []string) {
+		guarded = facts
 		return nil, nil
 	}
 	t.Cleanup(func() { guardManaged = old })
 	r := newRig(t)
-	r.show(t, removing(planBucket, "google_storage_bucket", []string{"delete"},
-		map[string]any{"name": "fugaro-runs-" + gcpProject, "id": "bucket-0001", "time_created": bucketCreated}, nil))
-	approved := r.approving(t, planBucket)
-	if v := gate(t, r, spec(t, r, admitAll{deletes: &covered}, approved)); !v.OK {
-		t.Fatalf("a listed delete both gates admit is refused: %v", v.Refusals)
+	r.show(t, removing(planJob, "google_cloud_run_v2_job", []string{"delete"},
+		map[string]any{"name": "fmgd-job", "id": "fmgd-job"}, nil))
+	facts := tf.RemovalFacts{People: []string{"user:owner@example.com"}, InFlight: []tf.InFlightJob{{Name: "fmgd-job"}}}
+	s := spec(t, r, admitAll{facts: &covered})
+	s.Removal = facts
+	if v := gate(t, r, s); !v.OK {
+		t.Fatalf("a recreatable delete both gates admit is refused: %v", v.Refusals)
 	}
-	if !slices.Equal(guarded, []tf.DeleteEntry{approved}) {
-		t.Errorf("the guard was handed %v, want the spec's own list", guarded)
+	if !slices.Equal(guarded.People, facts.People) || !slices.Equal(guarded.InFlight, facts.InFlight) {
+		t.Errorf("the guard was handed %+v, want the spec's own facts", guarded)
 	}
-	if !slices.Equal(covered, guarded) {
-		t.Errorf("the guard was handed %v and the cover %v, want the same list", guarded, covered)
+	if !slices.Equal(covered.People, guarded.People) || !slices.Equal(covered.InFlight, guarded.InFlight) {
+		t.Errorf("the guard was handed %+v and the cover %+v, want the same facts", guarded, covered)
 	}
 }
 
-// The delete rule through Gate with the real managed cover: a listed delete of a
-// resource the managed allowlist admits is admitted, and the same listed
-// address admits nothing whose resource is not one a managed plan may carry.
-func TestGateAdmitsAListedDeleteOnlyInsideTheManagedAllowlist(t *testing.T) {
-	const addr = "module.managed.google_storage_bucket.fmgd_data"
-	allowed := func() map[string]any {
-		return deleted(addr, "google_storage_bucket", map[string]any{"name": "fmgd-data", "time_created": bucketCreated})
-	}
+// Rule 1 admits a recreatable removal and does not end the walk: the resource
+// the removal takes away is judged by the allowlist exactly as a create is, so
+// a job whose name is outside the managed prefix is refused by the resource
+// rules although its removal needs no entry at all (D3427).
+func TestGateJudgesARecreatableRemovalOnItsResource(t *testing.T) {
 	r := newRig(t)
-	r.managedShow(t, allowed())
-	if v := gate(t, r, spec(t, r, managedCover(), r.approving(t, addr))); !v.OK {
-		t.Errorf("a listed delete of a resource the allowlist admits is refused: %v", v.Refusals)
+	r.managedShow(t, deleted(planJob, "google_cloud_run_v2_job", managedJobBefore()))
+	if v := gate(t, r, spec(t, r, managedCover())); !v.OK {
+		t.Errorf("a recreatable removal of a resource the allowlist admits is refused: %v", v.Refusals)
 	}
-	// The resource judged although the address is listed: the plan's own
-	// bucket carries the prefix, this one is Fugaro's state bucket.
-	r.managedShow(t, deleted(addr, "google_storage_bucket", map[string]any{"name": "fugaro-tfstate-" + gcpProject, "time_created": bucketCreated}))
-	v := gate(t, r, spec(t, r, managedCover(), r.approving(t, addr)))
+	// The resource is read although rule 1 admitted its removal: this job's
+	// name does not carry the managed prefix.
+	outside := managedJobBefore()
+	outside["name"] = "fugaro-job"
+	r.managedShow(t, deleted(planJob, "google_cloud_run_v2_job", outside))
+	v := gate(t, r, spec(t, r, managedCover()))
 	if v.OK {
-		t.Fatal("a listed delete of a resource outside the managed prefix was admitted")
+		t.Fatal("a recreatable removal of a resource outside the managed prefix was admitted")
 	}
 	if len(v.Refusals) != 1 || v.Refusals[0].Gate != coverGate || !strings.Contains(v.Refusals[0].Why, "outside the managed prefix") {
-		t.Errorf("refusals %v, want the cover's prefix refusal of %s", v.Refusals, addr)
-	}
-	// And a resource whose type the allowlist does not carry: the address is
-	// listed, so the guard admits it and the cover's own rule is the refusal.
-	r.managedShow(t, deleted(addr, "google_compute_instance", map[string]any{"name": "fmgd-data", "time_created": bucketCreated}))
-	v = gate(t, r, spec(t, r, managedCover(), r.approving(t, addr)))
-	if v.OK {
-		t.Fatal("a listed delete of a type outside the managed allowlist was admitted")
-	}
-	if len(v.Refusals) != 1 || v.Refusals[0].Gate != coverGate || !strings.Contains(v.Refusals[0].Why, "outside the managed project's allowlist") {
-		t.Errorf("refusals %v, want the cover's type refusal of %s", v.Refusals, addr)
-	}
-	// The other half: the resource is the plan's own and the address is not on
-	// the list, which is the guard's refusal to make and the verdict names it.
-	r.managedShow(t, allowed())
-	v = gate(t, r, spec(t, r, managedCover()))
-	if v.OK {
-		t.Fatal("a delete with an empty list was admitted")
-	}
-	guarded := false
-	for _, ref := range v.Refusals {
-		guarded = guarded || (ref.Gate == guardGate && ref.Address == addr && strings.Contains(ref.Why, "delete"))
-	}
-	if !guarded {
-		t.Errorf("refusals %v, want the guard's refusal of %s with its actions", v.Refusals, addr)
-	}
-	if v := gate(t, r, spec(t, r, managedCover(), entry("module.managed.google_storage_bucket.other", "type=google_storage_bucket id=other"))); v.OK {
-		t.Error("a delete of an address not listed was admitted")
+		t.Errorf("refusals %v, want the cover's prefix refusal of %s", v.Refusals, planJob)
 	}
 }
 
@@ -1118,11 +1018,14 @@ func TestGateAdmitsAnUpgradesOwnReplaceAndJudgesItsCreate(t *testing.T) {
 // launcher-does-not-mint switch is turned off reach the managed gate the same
 // way the launcher upgrade's replaces do: infra.IdentityAllowDelete names them
 // out of THIS plan and they go through Spec.Upgrade, where GuardManaged admits
-// a delete whose address it was given (LM20, F25). An IAM member is a type
-// D1551 does not protect, so without the address the gate takes the removal as
-// a content warning (D1545) — the address is what turns a warning into an
-// admission with nothing left for the owner to decide, which is the whole point
-// of naming it (CLAUDE.md's HARD RULE about `fugaro update`).
+// a delete whose address it was given (LM20, F25). Rule 1 refuses one of them
+// on its own — the people's row names a member no roster records (D3430) — so
+// the address is the whole of what makes THAT one this binary's own removal,
+// and without it the switch-off plan is stopped (CLAUDE.md's HARD RULE about
+// `fugaro update`). The orchestrator's row needs no address: it grants one of
+// Fugaro's OWN accounts (tf.OrchestratorAccountID, the account the installation
+// module creates for the resident orchestrator), so its class is recreatable
+// and rule 1 admits it either way.
 func TestManagedGuardAdmitsTheMinterRowDeletes(t *testing.T) {
 	const peopleRow = `module.firebase.google_service_account_iam_member.minter["user:launcher@example.com"]`
 	const orchestratorRow = "module.installation.google_service_account_iam_member.orchestrator_token_minter[0]"
@@ -1134,7 +1037,7 @@ func TestManagedGuardAdmitsTheMinterRowDeletes(t *testing.T) {
 	r := newRig(t)
 	r.managedShow(t,
 		minterRow(peopleRow, "user:launcher@example.com"),
-		minterRow(orchestratorRow, "serviceAccount:fugaro-orchestrator@"+gcpProject+".iam.gserviceaccount.com"))
+		minterRow(orchestratorRow, "serviceAccount:"+tf.OrchestratorAccountID+"@"+gcpProject+".iam.gserviceaccount.com"))
 	// The plan the switch-off stage plans: the same two deletes with
 	// people_minter = false in the plan's own variables, which is the whole of
 	// what makes them this binary's own removals rather than a roster that
@@ -1168,156 +1071,62 @@ func TestManagedGuardAdmitsTheMinterRowDeletes(t *testing.T) {
 	if len(v.Warnings) != 0 {
 		t.Fatalf("the minter rows' own deletes are warned about rather than admitted: %v", v.Warnings)
 	}
-	// The same plan with no address named: the gate WARNS about the removal,
-	// which is the state the list clears — so the admission above is the list
-	// and not a plan that was going to pass anyway.
+	// The same plan with no address named: rule 1 judges each removal by what
+	// it deletes (D3430), and the two rows part there — the people's names a
+	// person the roster does not record, which is membership and irreplaceable,
+	// and the orchestrator's is a binding this installation's own module wrote
+	// on an account of Fugaro's, which is recreatable. That is what the address
+	// list is for, and it is the whole of what it is for: the removal the SAME
+	// update writes again is admitted because the caller read both halves of
+	// that change, not because anything approves it (F25).
 	v = gate(t, r, spec(t, r, managedCover()))
-	if len(v.Warnings) == 0 {
-		t.Fatal("the minter row delete carries no warning without the list")
-	}
-}
-
-// The rule Task 6.3 exists for, at the managed Gate: an approval is of the
-// object the owner was shown, not a standing permission to delete whatever is
-// at the address later. The plan removes the object the entry was given for
-// and the removal is admitted; the same address carrying ANOTHER object — a
-// bucket under another name, which is what a state rebuilt from a backup or a
-// `state mv` leaves there — is an object the entry is not about, and both
-// halves of the gate refuse it, naming the object the plan removes, which is
-// what the owner needs to approve the deletion they now mean.
-//
-// The identity is the one the provider really writes for this type — for a
-// bucket `id` IS the name, so the two views differ in both — rather than an
-// id a fixture invents to make the rule look stronger than it is: a same-NAMED
-// re-creation of a bucket carries the same identity and is still approved,
-// which is the residual §6 item 5 and internal/infra/tf/identity.go record and
-// TestAnEntryApprovesASameNamedObjectReCreatedAtTheAddress pins.
-func TestGateRefusesARemovalAtAnAddressApprovedForAnotherObject(t *testing.T) {
-	const addr = "module.managed.google_storage_bucket.fmgd_data"
-	r := newRig(t)
-	r.managedShow(t, deleted(addr, "google_storage_bucket", map[string]any{"name": "fmgd-data", "id": "fmgd-data", "time_created": bucketCreated}))
-	approved := r.approving(t, addr)
-	if v := gate(t, r, spec(t, r, managedCover(), approved)); !v.OK {
-		t.Fatalf("the removal the owner's entry was given for is refused: %v", v.Refusals)
-	}
-	// The address now carries another object: a bucket under another name,
-	// whose identity the entry does not hold. The entry is about the object
-	// that is gone, so it approves nothing.
-	r.managedShow(t, deleted(addr, "google_storage_bucket", map[string]any{"name": "fmgd-other", "id": "fmgd-other", "time_created": bucketCreated}))
-	v := gate(t, r, spec(t, r, managedCover(), approved))
 	if v.OK {
-		t.Fatal("the entry approved a removal of an object it was not given for")
+		t.Fatal("a grant to a person no roster records was admitted without the upgrade's own address list")
 	}
-	if len(v.Refusals) == 0 {
-		t.Fatal("the refused removal carried no refusal")
+	if _, ok := findRefusal(v.Refusals, guardGate, peopleRow); !ok {
+		t.Errorf("refusals %+v, want the guard's refusal of %s for the class of the grant it removes", v.Refusals, peopleRow)
 	}
-	named := false
-	for _, ref := range v.Refusals {
-		if ref.Address == addr && strings.Contains(ref.Why, "another object") {
-			named = true
-		}
-	}
-	if !named {
-		t.Errorf("refusals %v, want one refusing %s for another object", v.Refusals, addr)
-	}
-	// The person who can change the answer is the owner, and the refusal says
-	// what they would approve: the identity the plan removes, which is the
-	// object now at the address and not the one the entry holds.
-	if v := gate(t, r, spec(t, r, managedCover(), r.approving(t, addr))); !v.OK {
-		t.Errorf("the entry for the object the plan removes is refused: %v", v.Refusals)
+	if _, ok := findRefusal(v.Refusals, guardGate, orchestratorRow); ok {
+		t.Errorf("refusals %+v, want no refusal of %s: a grant to one of Fugaro's own accounts is recreatable by class", v.Refusals, orchestratorRow)
 	}
 }
 
-// TestGateWarnsARemovalAtAnAddressApprovedForAnotherObject is the same removal
-// at the verdict, on a type D1551 leaves to D1545: the delete rule's own
-// sentence — here an entry bound to another object — is recorded and warned and
-// OK stays true, so the apply goes on with the warning in the record. The guard
-// refused it whatever the type was, which put the one sentence in Refusals AND
-// in Warnings (the cover routes it as content) and left OK false, so the plan
-// was stopped for a removal D1545 says the gate records instead — and the
-// stopped plan is the one a session would then hand back with --allow-delete,
-// the flag this rule exists to answer rather than to force.
-func TestGateWarnsARemovalAtAnAddressApprovedForAnotherObject(t *testing.T) {
-	const addr = "module.managed.google_cloud_run_v2_job.fmgd_job"
-	// Fail loudly if the fixture stops being the case it is about: a type D1551
-	// protects refuses the removal itself, and would refuse this one for a
-	// reason of its own rather than for the rule below.
-	if tf.RefusesRemovalType("google_cloud_run_v2_job") {
-		t.Fatal("google_cloud_run_v2_job refuses its own removal now: pick a type D1551 leaves to D1545")
-	}
-	// The job view is one the managed cover admits — a prefixed name and a
-	// managed account of this project — so the removal meets the delete rule
-	// and nothing else.
-	r := newRig(t)
-	// The uid is the per-instance value the delete rule binds an entry to for
-	// this type (tf.removalInstanceAttributes): a view without it identifies
-	// nothing, which is the rule's OTHER sentence and not this test's.
-	r.managedShow(t, deleted(addr, "google_cloud_run_v2_job", map[string]any{
-		"name": tf.ManagedPrefix + "job",
-		"uid":  "1234567890",
-		"template": []any{map[string]any{"template": []any{map[string]any{
-			"service_account": tf.ManagedPrefix + "run@" + gcpProject + ".iam.gserviceaccount.com"}}}},
-	}))
-	// The identity the plan removes, read off the plan: the entry below has to
-	// be about another object, and spelling the identity out would stop being
-	// one if the encoding moved.
-	var want string
-	for _, c := range r.plan(t).ResourceChanges {
-		if c.Address == addr {
-			want = tf.RemovedIdentity(c).String()
-		}
-	}
-	if want == "" {
-		t.Fatalf("the rig's plan carries no change at %s", addr)
-	}
-	// The entry names the address and another object, so the removal is one no
-	// list approves and the delete rule has its own sentence about it.
-	v := gate(t, r, spec(t, r, managedCover(), entry(addr, "type=google_cloud_run_v2_job name=fmgd-other")))
-	if len(v.Refusals) != 0 || !v.OK {
-		t.Fatalf("a removal of a classified, non-data-bearing type gives refusals %v, OK %v: D1545 records and warns it", v.Refusals, v.OK)
-	}
-	warned := false
-	for _, w := range v.Warnings {
-		if w.Address == addr && strings.Contains(w.Why, "another object") {
-			warned = true
-		}
-	}
-	if !warned {
-		t.Errorf("warnings %v, want the delete rule's own sentence about %s", v.Warnings, addr)
-	}
-	// And the warning prints the identity the entry has to hold, which is what
-	// the owner answers it with (fugaro allow-delete) — the loop this sentence
-	// exists to close, and it does not close if the sentence is gone.
-	if !slices.ContainsFunc(v.Warnings, func(w Refusal) bool { return strings.Contains(w.Why, want) }) {
-		t.Errorf("warnings %v, want the identity the plan removes (%q) printed", v.Warnings, want)
-	}
-}
-
-// TestGateListsAWarnedRemovalTheOwnerCouldApprove is the same verdict read the
-// other way, and it is what the caller that refuses a warned removal needs: the
-// warning above is a REFUSAL for `fugaro managed apply` — the one command the
-// gate stands in for that writes no audit record (D1011, apply.go's
-// gateAndApply) — and that refusal ends with the one thing its reader can act
-// on, the owner's own list. Listable is where the advice reads it, so the field
-// is filled from the delete rule's answer whether the rule refused or warned
-// (Gate), and this removal is one a new entry would admit: a warning-only
-// verdict that left it empty would refuse the plan and tell its reader nothing
-// about the command that clears it.
-func TestGateListsAWarnedRemovalTheOwnerCouldApprove(t *testing.T) {
-	const addr = "module.managed.google_cloud_run_v2_job.fmgd_job"
-	r := newRig(t)
-	r.managedShow(t, deleted(addr, "google_cloud_run_v2_job", map[string]any{
-		"name": tf.ManagedPrefix + "job",
-		"uid":  "1234567890",
-		"template": []any{map[string]any{"template": []any{map[string]any{
-			"service_account": tf.ManagedPrefix + "run@" + gcpProject + ".iam.gserviceaccount.com"}}}},
-	}))
-	v := gate(t, r, spec(t, r, managedCover(), entry(addr, "type=google_cloud_run_v2_job name=fmgd-other")))
-	if len(v.Refusals) != 0 || !v.OK {
-		t.Fatalf("a removal of a classified, non-data-bearing type gives refusals %v, OK %v: D1545 records and warns it", v.Refusals, v.OK)
-	}
-	if !slices.Contains(v.Listable, addr) {
-		t.Errorf("Listable = %v, want %s: the removal is one a new entry would admit, and the caller that refuses the warned ones reads the list for the advice its refusal ends with", v.Listable, addr)
+// D3450 at the gate, and the second half of the rule DG1a carries: a
+// recreatable removal of a job an execution is running on, or of the account
+// that job runs as, is left for a later update — one line, in both halves, the
+// same fact whole-root retirement defers on (F38/F42) — rather than refused for
+// ever or applied under a running execution.
+func TestGateDefersARecreatableRemovalWhileARunIsExecuting(t *testing.T) {
+	const account = tf.ManagedPrefix + "run"
+	const line = "a run is executing on " + tf.ManagedPrefix + "job, and a later update removes it once that run has finished"
+	facts := tf.RemovalFacts{InFlight: []tf.InFlightJob{{Name: tf.ManagedPrefix + "job", Account: account}}}
+	for name, tc := range map[string]struct {
+		addr   string
+		change map[string]any
+	}{
+		"the job itself": {planJob, deleted(planJob, "google_cloud_run_v2_job", managedJobBefore())},
+		"the account it runs as": {planAccount, deleted(planAccount, "google_service_account",
+			map[string]any{"account_id": account})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.managedShow(t, tc.change)
+			s := spec(t, r, managedCover())
+			s.Removal = facts
+			v := gate(t, r, s)
+			if v.OK {
+				t.Fatal("a removal a run is executing under was admitted")
+			}
+			for _, gate := range []string{guardGate, coverGate} {
+				ref, ok := findRefusal(v.Refusals, gate, tc.addr)
+				if !ok {
+					t.Fatalf("the %s refused %s with no refusal at its address: %+v", gate, tc.addr, v.Refusals)
+				}
+				if !strings.Contains(ref.Why, line) {
+					t.Errorf("the %s refusal for %s is %q, want it to leave the removal to a later update", gate, tc.addr, ref.Why)
+				}
+			}
+		})
 	}
 }
 
@@ -1408,23 +1217,39 @@ func TestGateManagedCoverReceivesSpecImports(t *testing.T) {
 	}
 }
 
-// An address on the owner's AllowDelete list is admitted for a delete only
-// because the cover the test hands Gate admits the resource too; one not on
-// the list is refused, and an empty list refuses every delete. What makes a
-// listed delete of a resource the allowlist refuses fail is
-// TestGateAdmitsAListedDeleteOnlyInsideTheManagedAllowlist.
-func TestGateAdmitsADeleteOnlyForAListedAddress(t *testing.T) {
+// D3427's other direction at the gate: a recreatable removal is admitted with
+// nothing in the owner's list at all. The list is not read for it, so an entry
+// bound to another object neither refuses the removal nor admits one the class
+// refuses — and the one removal-shaped content finding the walk still writes,
+// an action_reason the rule does not know (D1545), is recorded and warned while
+// the plan goes on.
+func TestGateAdmitsARecreatableDeleteWithNoList(t *testing.T) {
 	r := newRig(t)
-	r.show(t, removing(planBucket, "google_storage_bucket", []string{"delete"},
-		map[string]any{"name": "fugaro-runs-" + gcpProject, "id": "bucket-0001", "time_created": bucketCreated}, nil))
-	if v := gate(t, r, spec(t, r, admitAll{}, r.approving(t, planBucket))); !v.OK {
-		t.Errorf("a delete of a listed address was refused: %v", v.Refusals)
+	r.managedShow(t, deleted(planJob, "google_cloud_run_v2_job", managedJobBefore()))
+	for name, allow := range map[string][]tf.DeleteEntry{
+		"no entry at all":             nil,
+		"an entry for another object": {entry(planJob, "type=google_cloud_run_v2_job name=fmgd-other")},
+		"the entry for it":            {r.approving(t, planJob)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := gate(t, r, spec(t, r, managedCover(), allow...))
+			if !v.OK || len(v.Refusals) != 0 {
+				t.Fatalf("refusals %v, want a recreatable removal admitted: no entry admits one and none is needed", v.Refusals)
+			}
+			if len(v.Warnings) != 0 {
+				t.Errorf("warnings %v, want none: nothing about this removal is a content finding", v.Warnings)
+			}
+		})
 	}
-	if v := gate(t, r, spec(t, r, admitAll{}, entry("module.managed.google_storage_bucket.other", "type=google_storage_bucket id=other"))); v.OK {
-		t.Error("a delete of an address not listed was admitted")
+	odd := deleted(planJob, "google_cloud_run_v2_job", managedJobBefore())
+	odd["action_reason"] = "delete_because_something_newer"
+	r.managedShow(t, odd)
+	v := gate(t, r, spec(t, r, managedCover()))
+	if !v.OK || len(v.Refusals) != 0 {
+		t.Fatalf("refusals %v, want the removal admitted: the reason beside it is content", v.Refusals)
 	}
-	if v := gate(t, r, spec(t, r, admitAll{})); v.OK {
-		t.Error("a delete with an empty list was admitted")
+	if len(v.Warnings) != 1 || v.Warnings[0].Gate != coverGate || !strings.Contains(v.Warnings[0].Why, "action_reason") {
+		t.Errorf("warnings %+v, want the cover's one action_reason finding for %s", v.Warnings, planJob)
 	}
 }
 
@@ -1548,7 +1373,7 @@ func TestGateCarriesAFlagOnlyFindingWithoutRefusing(t *testing.T) {
 // argument at all; this holds the source.
 func TestGateGuardCarriesNoAdviceOfItsOwn(t *testing.T) {
 	p := &tf.Plan{ResourceChanges: []tf.ResourceChange{{Address: planBucket, Change: tf.Change{Actions: []string{"delete"}}}}}
-	refused, _ := guardManaged(p, nil, nil)
+	refused, _ := guardManaged(p, tf.RemovalFacts{}, nil)
 	if len(refused) == 0 {
 		t.Fatal("the guard admitted an unlisted delete")
 	}

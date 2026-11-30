@@ -882,7 +882,7 @@ executions_since() { # executions_since FILE SINCE_EPOCH [JOB]
   else
     gcloud run jobs executions list "${common[@]}" >"$file" 2>"$file.err" || return 1
   fi
-  python3 - "$file" "$since" "$EXECUTIONS_LIMIT" <<'PY' 2>>"$file.err" || return 1
+  python3 - "$file" "$since" "$EXECUTIONS_LIMIT" "$job" <<'PY' 2>>"$file.err" || return 1
 import datetime, json, re, sys
 
 STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$")
@@ -897,7 +897,11 @@ def epoch(stamp):
     return datetime.datetime.fromisoformat(iso).timestamp()
 
 
-path, since, limit = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+path, since, limit, job = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+# The project's own scheduled jobs (the history sweep and the reaper) run on
+# their own clock and after an update, whatever this check does: a read of the
+# whole project leaves them out, and a read of one named job is unaffected.
+SCHEDULED = ("fugarohist-", "fugaroreap-")
 try:
     rows = json.load(open(path))
 except Exception as exc:
@@ -923,7 +927,7 @@ for older, newer in zip(seen, seen[1:]):
     if newer[0] > older[0]:
         print("gcloud answered these executions oldest last and not newest first, so the window's edge is not on this page", file=sys.stderr)
         raise SystemExit(1)
-inside = [name for when, name in seen if when >= since]
+inside = [name for when, name in seen if when >= since and (job or not name.startswith(SCHEDULED))]
 print("read=%d" % len(seen))
 print("count=%d" % len(inside))
 print("exact=%s" % ("no" if len(seen) >= limit and len(inside) == len(seen) else "yes"))
@@ -1392,6 +1396,11 @@ step_unavailable_tier() {
     ;;
   esac
   case "$reason" in
+  *"installation's marker"*"$UNREACHABLE"* | *"$UNREACHABLE"*"installation's marker"*)
+    # The pre-flight reads the project's own marker first and refuses a config
+    # that names another project: the project moved, the reads never happen.
+    LEVER=a
+    ;;
   "the cloud diagnosis is not available: "*". The evidence follows."*)
     case "$reason" in
     *"credentials service"* | *"credentials_service"*) LEVER=b ;;

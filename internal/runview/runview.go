@@ -52,6 +52,16 @@ const DerivedPreempted = "preempted"
 // run's own work is known: the record it would have said it with never came.
 const ReasonPreempted = "the Batch job was preempted: its Spot VM was reclaimed before the run finalized"
 
+// DerivedStale is the read side's derivation for a run the run index still
+// carries as active and that cannot still be going: its run ID is older than
+// the longest a run may be live (backend.ActiveSince, D3540), so the entry is
+// what the index last wrote about the run and not a run in flight. The status
+// stays `running` -- the index's own word, and the vocabulary every reader
+// switches on -- and the derivation says what the read side made of it, so a
+// page keeps the entry (D3203) without its start pulling the reads behind it
+// back through history (F27). Nothing writes it back.
+const DerivedStale = "stale"
+
 // StaleDraftAfter is how long past its last status update a running first
 // run with no recorded deadline may go before its draft is called stale.
 // Stages and verifies run for many minutes and the limits are configurable,
@@ -67,6 +77,13 @@ type Input struct {
 	Exec         *backend.Execution
 	CancelMarker bool
 	Claim        *runstore.Claim // the "launching" marker, if any
+	// StaleActive is whether the run index still carries the run as active and
+	// its run ID is older than the longest a run may be live, which is a fact
+	// only an index-answered listing can have (the window reads the runs of a
+	// window, and the entry it would read is the run's own record): the row is
+	// then the index's word marked stale, and no execution of it is followed
+	// (DerivedStale).
+	StaleActive bool
 	// Problem, when set, is why the run's objects can't be followed; the
 	// row is then StatusError with Problem as its reason.
 	Problem string
@@ -127,13 +144,16 @@ type Row struct {
 	// Derived field beside it is a derivation and says so.
 	FailureClass failure.Class `json:"failure_class,omitempty"`
 	// Derived, when set, is the read side's own reading of a run the run's
-	// record never settled: today the one value is DerivedPreempted, for a run
-	// whose Cloud Batch job ended FAILED because its Spot VM was reclaimed.
+	// record never settled: DerivedPreempted, for a run whose Cloud Batch job
+	// ended FAILED because its Spot VM was reclaimed, and DerivedStale, for a
+	// run the index still carries as active past the longest a run may be
+	// live.
 	// It is a *derivation* and says so by being its own field: Status stays the
-	// vocabulary every reader already switches on (`failed` here), and a
-	// consumer that does not know this field loses the decoration, not the
-	// status. Nothing writes it back to the runs bucket, and nothing acts on
-	// it — a row whose record is not final is derived anew on every read.
+	// vocabulary every reader already switches on (`failed` for a preemption,
+	// `running` for a stale entry), and a consumer that does not know this field
+	// loses the decoration, not the status. Nothing writes it back to the runs
+	// bucket, and nothing acts on it — a row whose record is not final is
+	// derived anew on every read.
 	Derived string `json:"derived,omitempty"`
 	// Halt is why a halted run was halted.
 	Halt        *runstore.Halt `json:"halt,omitempty"`
@@ -770,6 +790,13 @@ func Join(in Input, prices PriceBook, now time.Time) Row {
 	switch {
 	case r != nil && r.Status != runstore.StatusRunning:
 		row.Status = string(r.Status)
+	case in.StaleActive:
+		// The index still carries the run as active and no run minted that
+		// long ago can be: its word is kept, because the index is where this
+		// row is from, and it is marked stale rather than joined with an
+		// execution -- the reader follows none of such a run, and an absence
+		// is not a fault (F27).
+		row.Status, row.Derived = string(runstore.StatusRunning), DerivedStale
 	case unstarted && in.CancelMarker:
 		row.Status, row.Reason = string(runstore.StatusCancelled), "cancelled before launch"
 	case unstarted && in.Claim != nil && now.Sub(in.Claim.At) < runstore.ClaimTTL:

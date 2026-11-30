@@ -35,6 +35,59 @@ func DefaultProfileNameFor(provider string, first bool) string {
 	return DefaultProfileName + "-" + provider
 }
 
+// IsDefaultProfileName reports whether name is a default profile name of
+// provider: DefaultProfileName, or DefaultProfileName-<provider> for the
+// provider it serves. A profile of another name is the operator's.
+func IsDefaultProfileName(name, provider string) bool {
+	return name == DefaultProfileName || (provider != "" && name == DefaultProfileName+"-"+provider)
+}
+
+// DerivedProfileScope reports whether this profile's own allow_repos is a list
+// the writer derived rather than a scope the operator wrote: a default profile
+// name, holding a list, whose list no rule of the node requires.
+//
+// UO2 (D3421) reads such a list as a record and not as a gate. The project's
+// default profile of each provider is written with the repositories the config
+// listed the day it was written, and it is never rewritten (an existing
+// profile is the operator's, R1), so reading it as a gate keeps every
+// repository enrolled since on a per-repository job for ever — the state
+// `fugaro update` is not allowed to leave a project in. What decides is the
+// project's own allow_repos, the enrolment of record (publishAllowRepos keeps
+// it, and `fugaro project repos add` publishes it): one list serves every
+// shared job of the project. It is read where the verdict is — Admits, and
+// ProfileAllowRepos for the callers that derive from it (credsvc's shared-job
+// rows) — and never written into a node, so the published document still says
+// what the operator's file says and the managed scope guardrail still reads
+// it.
+//
+// Two rules do require a profile to state a list, and there the list is the
+// operator's scope after all — so those profiles keep gating on it, here and
+// everywhere else: a profile naming claude_accounts writes the repositories it
+// serves exactly, and every account it names must cover them (D3,
+// validProfileAccounts); and a profile mounting the Bitbucket credential
+// writes them exactly, and the token's own block must cover them
+// (validBitbucketProfile). Reading either as derived would admit a repository
+// the profile's own credential does not reach.
+func DerivedProfileScope(name string, pr Profile) bool {
+	if len(pr.AllowRepos) == 0 || !IsDefaultProfileName(name, pr.Provider) {
+		return false
+	}
+	return len(pr.ClaudeAccounts) == 0 && !slices.Contains(pr.Secrets, config.BitbucketSecret)
+}
+
+// ProfileToAdd is the default profile a project that serves nothing to a
+// repository's provider has yet to define: DefaultProfileName when the
+// project defines no default profile at all, and otherwise the provider's own
+// default name. It is the profile the one line UO2 prints for such a
+// repository names (D3458), computed here because the writer's naming rule is
+// this file's (DefaultProfileNameFor).
+func ProfileToAdd(profiles map[string]Profile, provider string) string {
+	if _, ok := profiles[DefaultProfileName]; !ok {
+		return DefaultProfileName
+	}
+	return DefaultProfileNameFor(provider, false)
+}
+
 // Profile is one project job's shape (design §4.1): the unit shared by every
 // repository admitted to it. Cloud Run cannot vary the image, the service
 // account, cpu, memory or the task timeout per execution, so a profile names
@@ -134,12 +187,16 @@ func (p *Policy) ProfileFor(name string) (Profile, error) {
 // It answers one question a caller may legitimately ask: what does this
 // profile name, for a message or a listing. Whether a repository is admitted
 // is Admits'.
+// A derived list is not one of those answers: for the project's default
+// profile, what the profile admits through is the project's enrolment
+// (DerivedProfileScope, UO2/D3421), and the list the writer left there is a
+// record of the day it was written.
 func (p *Policy) ProfileAllowRepos(profile string) ([]string, error) {
 	pr, err := p.ProfileFor(profile)
 	if err != nil {
 		return nil, err
 	}
-	if len(pr.AllowRepos) > 0 {
+	if len(pr.AllowRepos) > 0 && !DerivedProfileScope(profile, pr) {
 		return pr.AllowRepos, nil
 	}
 	return p.AllowRepos, nil
@@ -159,9 +216,13 @@ func (p *Policy) ProfileAllowRepos(profile string) ([]string, error) {
 //   - the project's allow_repos: "there is never a state in which a shared job
 //     serves a repository that has not been allowed" (§4.3). A profile's list
 //     can only narrow the enrollment, never widen it, however it is spelled;
-//   - the profile's own allow_repos, when it names one (§4.1): a secret that
-//     must stay away from some repositories lives on a profile they are not
-//     allowed on, which is the whole meaning of a profile's list.
+//   - the profile's own allow_repos, when it names one (§4.1) and it is the
+//     operator's: a secret that must stay away from some repositories lives on
+//     a profile they are not allowed on, which is the whole meaning of a
+//     profile's list. A list the writer derived — the project's default profile
+//     of a provider, holding no account and no Bitbucket credential — is not
+//     this gate: it is the day the profile was written, and the project's own
+//     allow_repos is the list that decides (UO2, D3421; DerivedProfileScope).
 //
 // An undefined profile is an error, not a refusal: the caller reports it as
 // the fail-closed halt it is (ProfileFor), rather than as an unenrolled
@@ -205,7 +266,7 @@ func (p *Policy) Admits(profile, canonical string) (bool, error) {
 		return false, nil
 	}
 	list := p.AllowRepos
-	if len(pr.AllowRepos) > 0 {
+	if len(pr.AllowRepos) > 0 && !DerivedProfileScope(profile, pr) {
 		list = pr.AllowRepos
 	}
 	return AdmitRepo(p.AllowRepos, canonical) && AdmitRepo(list, canonical), nil

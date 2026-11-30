@@ -10,7 +10,7 @@ It is `fugaro/config.yaml` in `gs://fugaro-runs-<gcp-project>`. It holds the pro
 
 ## The `gcp_project:` line (**per repository**)
 
-The checkout's `fugaro.yaml` carries `gcp_project: <id>` next to `project:`. It is the trust anchor: the GCP project is never guessed. Without it a command refuses and says which line to add, and `fugaro update --anchor`, run in the checkout, writes it.
+The checkout's `fugaro.yaml` carries `gcp_project: <id>` next to `project:`. It is the trust anchor: the GCP project is never guessed. Without it a command refuses and says which line to add, and `fugaro project repos add <owner/name>`, run in the checkout, writes it.
 
 ## A local config on another machine (**per installation**)
 

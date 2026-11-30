@@ -251,6 +251,13 @@ var managedGrantRules = map[string]bool{
 // is Task 3.1's to refuse before init.
 type ManagedCover struct {
 	Cover
+	// Facts is what a removal this plan makes is judged with beside the plan:
+	// the roster of recorded member removals (D3454) and the jobs an execution
+	// is running on (D3450), handed over by WithRemovalFacts. Both halves of the
+	// gate hold the same value — managed.Spec carries it to the guard and to
+	// this cover — because two readings of one rule are two rules
+	// (TestCoverAndGuardAgree).
+	Facts RemovalFacts
 	// AllowDelete is the owner's delete list: the address and the identity of
 	// the object that was there when the owner approved it, handed over by
 	// WithDeleteEntries beside the plan — the same list tf.GuardEntries is
@@ -258,18 +265,25 @@ type ManagedCover struct {
 	// caller's slice, so a cover cannot edit the list the guard was given.
 	// Absent and empty are the same thing here: no delete and no replace at
 	// all.
+	//
+	// No rule below reads it since DG1a: a removal is judged by what it deletes
+	// (removalRefusal), and no entry admits one of either class. It is held
+	// because the gate hands the list to whichever cover judges, and it and
+	// WithDeleteEntries retire with the list itself (DG1b, DG1c).
 	AllowDelete []DeleteEntry
 }
 
-// Deletable is a cover that can be told the owner's delete list, and the one
-// thing a cover must be for a delete or a replace to be judged at all. The
-// list is an input of the gate beside the plan (design D72/D74), so
-// a cover that cannot be told it cannot judge a delete — and
-// managed.Spec.notCovered refuses a listed one rather than letting the address
-// alone admit a resource nothing read.
+// Deletable is a cover that can be told what a removal is judged with, and the
+// one thing a cover must be for a delete or a replace to be judged at all: the
+// facts D3430's class reads, which no plan carries (WithRemovalFacts), and the
+// owner's delete list, which the gate still hands it while the list exists
+// (WithDeleteEntries, D72/D74) — a cover that cannot be told them cannot judge
+// a delete, and managed.Spec.notCovered refuses a listed one rather than
+// letting the address alone admit a resource nothing read.
 type Deletable interface {
 	NotCovered(p *Plan, imports []ImportKey) []string
 	WithDeleteEntries(entries []DeleteEntry) Deletable
+	WithRemovalFacts(facts RemovalFacts) Deletable
 }
 
 // WithDeleteEntries is the managed cover with the owner's delete list, which
@@ -278,6 +292,15 @@ type Deletable interface {
 // can drift.
 func (c ManagedCover) WithDeleteEntries(entries []DeleteEntry) Deletable {
 	c.AllowDelete = slices.Clone(entries)
+	return c
+}
+
+// WithRemovalFacts is the managed cover with the two facts D3430's class reads
+// beside the plan, which is what a managed apply's gate hands it — the same
+// value it hands the guard (managed.Spec.Removal), through one call site, so
+// the two halves of the gate cannot be given different ones.
+func (c ManagedCover) WithRemovalFacts(facts RemovalFacts) Deletable {
+	c.Facts = facts
 	return c
 }
 
@@ -292,23 +315,23 @@ func (c ManagedCover) WithDeleteEntries(entries []DeleteEntry) Deletable {
 // account a resource names (managedBilling, read before the type rule so that
 // it is read at all) and the project it is in (managedProject).
 //
-// A delete and a replace are the one part of that walk the list
-// changes: an entry of the owner's list admits one only when it names the
-// address the change acts at and its Before is the identity of the object the
-// change removes (tf.Approves) — managedActions says which action sets they
-// are — and the resource is then judged by the same chain as a create, on the
-// view of it the change shows (removed says which), so a listed address whose
-// resource is not one a managed plan may carry is refused for the resource.
-// The list is what managed.Spec.notCovered hands this cover beside the plan,
-// through WithDeleteEntries, and the entries it holds are the ones the guard's
-// managed-apply caller is handed: tf.GuardEntries, matched the same way. It is
-// not the list tf.Guard takes, which is addresses alone — the sessions' own
-// --allow-delete flags (Guard's own doc) — and a cover that was handed none
-// admits no delete at all.
+// A delete and a replace are judged by rule 1 before the resource chain is
+// read: what the removal DELETES decides it (removalRefusal, D3427/D3430), and
+// a recreatable removal passes with no entry of any list while an
+// irreplaceable one is refused for the class alone — one sentence, naming no
+// flag — and ends the walk there. A recreatable removal of a job, or of the
+// service account a job runs as, is refused while an execution is in flight on
+// that job (D3450) and left to a later update. The two facts that rule reads
+// are what managed.Spec.notCovered hands this cover beside the plan, through
+// WithRemovalFacts, and they are the same value it hands the guard: two
+// readings of one rule are two rules. The owner's delete list is handed over
+// beside them (WithDeleteEntries) and no rule here reads it any more (DG1a).
+// Only a removal that is moved here from another address is refused besides,
+// and it is refused whatever its class (removesUnderAnotherAddress).
 //
 // The whole chain is read on the removed view, and the two lock rules with it
-// (managedBucketLock, managedObjectLock): a listed delete of a bucket or an
-// object whose retention is already locked is refused. The lock is then a fact
+// (managedBucketLock, managedObjectLock): a delete of a bucket or an object
+// whose retention is already locked is refused. The lock is then a fact
 // of the state in before rather than a setting the plan writes, which is not
 // what those rules were written about — they are about what a managed plan
 // locks — and the refusal is deliberate rather than incidental: a lock can
@@ -351,12 +374,12 @@ func (c ManagedCover) NotCovered(p *Plan, imports []ImportKey) []string {
 //
 // The content half is exactly three sites: the managed type table
 // (!managedTypes, managedTypeReason), the grant table (the *_iam_member arm,
-// managedGrant), and the delete rule's own reasons — an address the owner's
-// list does not name (notOnDeleteListReason), an action_reason the rule does
-// not know, and an entry that does not approve the object the plan removes —
-// which are content only for a type D1551 takes (a classified, non-data-bearing
-// one) and stay integrity refusals for a data-bearing or unclassified type
-// (RefusesRemovalType).
+// managedGrant), and the one removal reason that is not a refusal — an
+// action_reason the delete rule does not know, which is recorded and warned
+// because rule 1 admits the removal anyway. Rule 1's own refusals have no
+// content half: an irreplaceable removal is an integrity refusal whatever its
+// type is, and a recreatable one is admitted, so nothing stands between the
+// two.
 //
 // The type table's content arm does not end the chain: a type outside the
 // allowlist is warned about AND still judged by the rules below it
@@ -372,7 +395,7 @@ func (c ManagedCover) NotCoveredSplit(p *Plan, imports []ImportKey) (integrity, 
 // notCoveredSplit is the one walk behind NotCovered and NotCoveredSplit: it
 // fills all, the items in the order NotCovered has always written them, and
 // beside it the two halves D1545 splits them into. The two cover tables
-// (coverFinding.content) and the delete rule's reasons (addRemoval) are content;
+// (coverFinding.content) and the one action_reason warning are content;
 // everything else is integrity.
 func (c ManagedCover) notCoveredSplit(p *Plan, imports []ImportKey) (all, integrity, content []string) {
 	if p == nil {
@@ -390,23 +413,12 @@ func (c ManagedCover) notCoveredSplit(p *Plan, imports []ImportKey) (all, integr
 		addI(s)
 	}
 	declared := managedConfigResources(p.Configuration)
-	// The address is one Field, like every other value a plan wrote: an entry
-	// the owner's delete list approves carries it, so an address past
-	// safetext.FieldMax is printed cut and the entry recorded from it matches
-	// nothing — refused, not approved, the limit guard.go's addr records.
+	// The address is one Field, like every other value a plan wrote: an address
+	// past safetext.FieldMax is printed cut, so a person comparing what they
+	// read with the plan's own address sees the cut, which is the fail-closed
+	// direction and the one guard.go's addr records.
 	addIrc := func(rc ResourceChange, why string) { addI(safetext.Field(rc.Address) + " (" + why + ")") }
 	addCrc := func(rc ResourceChange, why string) { addC(safetext.Field(rc.Address) + " (" + why + ")") }
-	// addRemoval routes one of the delete rule's own reasons: content for a type
-	// D1551 takes (a classified, non-data-bearing one, which the gate now
-	// records and warns), and an integrity refusal for a data-bearing or
-	// unclassified type, whose removal the rule still stops.
-	addRemoval := func(rc ResourceChange, why string) {
-		if RefusesRemovalType(rc.Type) {
-			addIrc(rc, why)
-			return
-		}
-		addCrc(rc, why)
-	}
 	// addFinding routes a notCoveredResource reason by the classification the
 	// rule itself returned (coverFinding): the type table and the grant table
 	// are content, the rest integrity.
@@ -430,34 +442,22 @@ func (c ManagedCover) notCoveredSplit(p *Plan, imports []ImportKey) (all, integr
 			continue
 		}
 		// The actions, and then the resource. A delete, or a replace in either
-		// of terraform's two orders, is admitted only for an entry of the
-		// owner's list that names its address AND the identity of the object
-		// the change removes (D72/D74, plan Task 6.3) — the same list
-		// tf.GuardEntries is handed, compared the same way: no prefix, module
-		// or instance key stands in for an address, so a listed x[0] admits
-		// nothing of x[1], and an entry that names the address for another
-		// object admits nothing at all (tf.Approves). The list is not the
-		// decision about the resource: the resource is judged below exactly as
-		// a create is, and a resource that is not one a managed plan may carry
-		// is refused although its address is listed — otherwise the list would
-		// be a way past every rule about the resource, which is the failure
-		// this gate exists to avoid. The same holds for a removal the list does
-		// NOT admit, and for the reasons the delete rule refuses one with: their
-		// answer is about the removal — a refusal, or D1545's warning for a type
-		// D1551 takes — and the resource is judged underneath it all the same.
-		// Only ONE answer ends the walk here: an integrity removal
-		// (RefusesRemovalType's data-bearing or unclassified type), which refuses
-		// the change whatever else it does. A removal the list warned about does
-		// not, and neither does a destroy: a destroy has nothing in after for the
-		// created view's rules to read, but the resource it REMOVES is read all
-		// the same (removed, below), so a destroy whose object is in another
-		// project, outside the managed prefix, or of a dropped type is refused
-		// for that reason and not waved through on the removal's warning — which
-		// is the hole a warning that ended the walk would open, and the one the
-		// same walk's replace half closes for a replace.
-		// acts is one of managedActions' sets past the switch below, so a set
-		// that names "delete" is a destroy or a replace, and the two are told
-		// apart by how many actions it has.
+		// of terraform's two orders (managedActions says which sets they are),
+		// is judged by rule 1 first — what it DELETES (removalRefusal, D3427) —
+		// and one refusal ends the walk here: an irreplaceable object is one no
+		// apply puts back, and a recreatable one a run is executing on is left
+		// to a later update (D3450). A removal the rule admits goes on to the
+		// resource chain below, judged exactly as a create is — the resource it
+		// removes is not the decision about the resource, and a recreatable job
+		// in another project, outside the managed prefix or of a dropped type is
+		// refused for that reason. That is the same rule GuardManaged reads, in
+		// the same order, from the same facts (TestCoverAndGuardAgree), and the
+		// one answer the two owe each other is the one removal both refuse.
+		//
+		// A destroy and a replace are both read this way: a destroy has nothing
+		// in after for the created view's rules to read, but the resource it
+		// REMOVES is read all the same (removed, below), so nothing a destroy
+		// takes away goes unread.
 		removes := slices.Contains(acts, "delete")
 		destroy := slices.Equal(acts, []string{"delete"})
 		switch {
@@ -467,40 +467,26 @@ func (c ManagedCover) notCoveredSplit(p *Plan, imports []ImportKey) (all, integr
 		case !managedActions(acts):
 			addIrc(rc, "actions "+strings.Join(acts, ", "))
 			continue
-		case removes && !slices.ContainsFunc(c.AllowDelete, func(e DeleteEntry) bool { return e.Address == rc.Address }):
-			// The identity of the object the plan removes is printed beside
-			// the refusal, because the person who can approve it is the owner
-			// and this is where they read which object the entry must name
-			// (tf.RemoveIdentityText): without it the loop a refusal starts —
-			// the owner reads the address, runs fugaro allow-delete — has
-			// nothing to record but the address, which is no longer an
-			// approval.
-			addRemoval(rc, "actions "+strings.Join(acts, ", ")+": "+notOnDeleteListReason(rc))
-			if RefusesRemovalType(rc.Type) {
-				continue
-			}
-		// The list names an address, and the object a removal takes away is
-		// the one in before: with a moved block that object was at another
-		// address, so a listed address would admit the delete of an unlisted
-		// one. Refused, as tf.Guard refuses it (removesUnderAnotherAddress).
+		// The object a removal takes away is the one in before: with a moved
+		// block that object was at another address, so the address the change
+		// acts at is not the address of the object it removes. Refused, as
+		// tf.Guard refuses it (removesUnderAnotherAddress), and read before
+		// rule 1 so the two halves name one reason for one change.
 		case removes && removesUnderAnotherAddress(rc):
 			addIrc(rc, "actions "+strings.Join(acts, ", ")+": "+movedRemovalReason(rc))
 			continue
-		case removes && !managedRemovalReasons[rc.ActionReason]:
-			addRemoval(rc, "actions "+strings.Join(acts, ", ")+": action_reason "+rc.ActionReason+", which the managed delete rule does not know")
-			if RefusesRemovalType(rc.Type) {
+		case removes:
+			if why := removalRefusal(rc, c.Facts); why != "" {
+				addIrc(rc, "actions "+strings.Join(acts, ", ")+": "+why)
 				continue
 			}
-		// And the last of the list's own rules: the entry names the address,
-		// and it must name the object the plan removes as well — an approval
-		// that survived the delete it was given for, or a plan whose object
-		// was replaced under the address, is refused here (Task 6.3).
-		case removes:
-			if ok, why := Approves(c.AllowDelete, rc); !ok {
-				addRemoval(rc, "actions "+strings.Join(acts, ", ")+": "+why)
-				if RefusesRemovalType(rc.Type) {
-					continue
-				}
+			// Rule 1 admits the removal, and the action_reason beside it is one
+			// the managed delete rule does not know: an older or newer terraform
+			// that removed the address's configuration another way. Recorded and
+			// warned (D1545), and the resource is judged underneath it all the
+			// same.
+			if !managedRemovalReasons[rc.ActionReason] {
+				addCrc(rc, "actions "+strings.Join(acts, ", ")+": action_reason "+rc.ActionReason+", which the managed delete rule does not know")
 			}
 		}
 		if allOf(acts, "no-op", "read") && rc.Change.Importing == nil {
@@ -596,10 +582,10 @@ func removed(rc ResourceChange) ResourceChange {
 // content is true for the two cover tables alone — the managed type table
 // (!managedTypes, managedTypeReason) and the grant table (the *_iam_member arm,
 // managedGrant) — because those judge WHAT a plan contains, which D1545 leaves
-// to record-and-warn, and only while nothing is being removed: for a removal of
-// a data-bearing or unclassified type the two tables' reasons are integrity ones
-// that refuse (removalRefuses, D1551). Every other rule of the chain is an
-// integrity refusal.
+// to record-and-warn. The two are content for a removal as well, and that is
+// rule 1's doing rather than a loosening: a removal D1551 used to have kept
+// refused whatever the tables said is refused by rule 1 (D3427) before this
+// chain is reached. Every other rule of the chain is an integrity refusal.
 // Returning the classification beside the reason is what lets NotCoveredSplit
 // tell the two kinds apart without matching a reason against its own words, and
 // what keeps NotCovered's items in the order they have always been written. One
@@ -611,18 +597,18 @@ type coverFinding struct {
 	content bool
 }
 
-// removalRefuses is D1551's rule as the two cover tables read it: a delete or a
-// replace of a data-bearing or unclassified type refuses whatever reason is
-// being weighed, so the type table's and the grant table's own reasons — content
-// refusals for a create, which D1545 records and warns — are integrity ones for
-// such a removal and are kept as refusals.
+// removalRefuses is D1551's rule as a cover that reads a TYPE alone applies it:
+// a delete or a replace of a data-bearing type, or of one nobody has
+// classified, refuses whatever reason is otherwise being weighed, so such a
+// cover's own table reasons — content refusals for a create, which D1545
+// records and warns — are integrity ones for its removal and are kept as
+// refusals.
 //
-// It is why those two tables are content only while nothing is being removed. A
-// listed-and-approved delete of a dropped data-bearing type passes the delete
-// rule's own sites (the owner's entry approves the object), and the resource
-// chain is then read on its removed view — removed(rc) keeps the change's own
-// actions — so without this the type table would warn and the removal would
-// apply, which is the one case D1551 exists to keep refused.
+// The installation's own cover (cover.go) is the one reader since DG1a. The
+// managed cover judges a removal by D3430's class instead (removalRefusal), and
+// it is a per-change rule rather than a per-type one: it reads the member an
+// IAM grant names and the account a service account is, which a reader holding
+// a type alone cannot (RemovalClass).
 func removalRefuses(rc ResourceChange) bool {
 	return slices.Contains(rc.Change.Actions, "delete") && RefusesRemovalType(rc.Type)
 }
@@ -632,6 +618,9 @@ func removalRefuses(rc ResourceChange) bool {
 // create through, which a delete and both halves of a replace are judged by as
 // well. rc is either the change itself (the resource the plan creates, in
 // after) or removed(rc) (the resource it removes, in before).
+//
+// It is read for a removal only once rule 1 admitted it (notCoveredSplit), so
+// every finding here is about the resource rather than about what it deletes.
 //
 // It answers TWO findings in one case, and only one: when the type table fires
 // as CONTENT — a type outside the managed allowlist, which D1545 records and
@@ -644,9 +633,12 @@ func removalRefuses(rc ResourceChange) bool {
 // about and then applied. The type's own reason is written first, where the
 // chain has always written it, and the deeper one beside it.
 //
-// A type-table finding that is INTEGRITY — a removal of a data-bearing or
-// unclassified type (removalRefuses) — is the whole answer, because it refuses
-// the change for good whatever the rules below it would say.
+// Both of the two cover tables are content findings for a removal as well as
+// for a create, and that is rule 1's doing rather than a loosening of D1551: a
+// removal of a data-bearing or unclassified type — the case those two used to
+// have to keep refused whatever they said — is refused by rule 1 before this
+// chain is reached at all, so what is left here is a resource rule 1 admitted
+// and whose type the allowlist does not carry.
 func (c ManagedCover) notCoveredResource(rc ResourceChange, declared map[string]ConfigResource, imports []ImportKey) []coverFinding {
 	t := rc.Type
 	switch {
@@ -660,10 +652,7 @@ func (c ManagedCover) notCoveredResource(rc ResourceChange, declared map[string]
 		// (managedBilling).
 		return []coverFinding{{why: c.managedBilling(rc)}}
 	case !managedTypes[t]:
-		f := coverFinding{why: c.managedTypeReason(t), content: !removalRefuses(rc)}
-		if !f.content {
-			return []coverFinding{f}
-		}
+		f := coverFinding{why: c.managedTypeReason(t), content: true}
 		out := []coverFinding{f}
 		if deeper := c.notCoveredIntegrity(rc, declared, imports); deeper.why != "" {
 			out = append(out, deeper)
@@ -675,7 +664,7 @@ func (c ManagedCover) notCoveredResource(rc ResourceChange, declared map[string]
 	}
 	if strings.HasSuffix(t, "_iam_member") {
 		if why := c.managedGrant(rc); why != "" {
-			return []coverFinding{{why: why, content: !removalRefuses(rc)}}
+			return []coverFinding{{why: why, content: true}}
 		}
 	}
 	return nil

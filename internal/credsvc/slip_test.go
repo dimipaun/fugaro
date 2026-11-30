@@ -1424,6 +1424,7 @@ func TestServedRoutesCensus(t *testing.T) {
 		{http.MethodPost, PersonalPoolPath},
 		{http.MethodPost, PersonalPoolGetPath},
 		{http.MethodPost, WorkflowSecretsPath},
+		{http.MethodPost, StorageTokenPath},
 		{http.MethodPost, identitywire.TicketPath},
 		{http.MethodPost, identitywire.ClaimPath},
 		{http.MethodPost, identitywire.PairingPath},

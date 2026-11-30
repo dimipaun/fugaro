@@ -1635,6 +1635,9 @@
         "repo_images": {
           "default": "unset = none: no repository is mapped, and the catalog's default entry decides the image"
         },
+        "workflow_images": {
+          "default": "unset = none: no workflow is mapped, and each workflow's image is the one its repository's key or the catalog's default entry picks"
+        },
         "reports_commit.dir": {
           "default": "unset = docs/fugaro-reviews-mirror: a folder the report layout never writes, so a designated repository's own reports and the mirror cannot meet"
         },

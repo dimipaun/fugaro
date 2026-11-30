@@ -18,7 +18,7 @@ import (
 // nothing. A line that starts being recognised is the other: the plan's own
 // text, echoed whole up to refusalWhyMax.
 //
-// Mutation (drop the marker phrase from one of the four sentences, or widen the
+// Mutation (drop the marker phrase from one of the sentences, or widen the
 // predicate to every why of the two gates): the assertion for that sentence
 // fails.
 func TestRemovalRuleWhyRecognisesTheRemovalRulesSentences(t *testing.T) {
@@ -42,9 +42,6 @@ func TestRemovalRuleWhyRecognisesTheRemovalRulesSentences(t *testing.T) {
 	moved.Change.Before = map[string]any{"name": "fmgd-artifacts", "id": "moved-1"}
 	if why := movedRemovalReason(moved); !RemovalRuleWhy(why) {
 		t.Errorf("movedRemovalReason's sentence is not recognised as a removal rule's:\n%q", why)
-	}
-	if why := notOnDeleteListReason(listed); !RemovalRuleWhy(why) {
-		t.Errorf("the cover's address rule is not recognised as a removal rule's:\n%q", why)
 	}
 
 	// And the lines the same two gates write that are not those sentences: the

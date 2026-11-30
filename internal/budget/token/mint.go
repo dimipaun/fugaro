@@ -47,7 +47,7 @@ func Mint(ctx context.Context, signer Signer, c Claims) (string, error) {
 // MintAt is Mint with the clock given: iat is now and exp is now + Lifetime
 // (a retry mints a fresh token, with its own iat and exp).
 func MintAt(ctx context.Context, signer Signer, c Claims, now time.Time) (string, error) {
-	if err := c.validate(now); err != nil {
+	if err := c.ValidateAt(now); err != nil {
 		return "", err
 	}
 	// The identity provider refuses a custom token whose claims are over the
