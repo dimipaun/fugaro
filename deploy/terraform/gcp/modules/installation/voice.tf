@@ -22,16 +22,20 @@
 #
 # IT IS NOT A DATA-FREE REMOVAL ANY MORE (P5.3.5). The hop now owns one
 # container of its own — secrets.tf's provider-key container, created and
-# removed on the same local.voice_on as the resources below — and a secret is a
-# data-bearing type (D1551, internal/infra/tf's dataBearingTypes), so the plan
-# that removes the hop carries a delete the guard refuses until the address is
-# named on the command line. Terraform refuses one step earlier, and that
-# refusal answers to no flag: the container carries prevent_destroy, so with it
-# in state the plan fails whole ("Instance cannot be destroyed") and applies
-# nothing — the service, its account and their grants cannot be removed in that
-# plan either. Taking the hop out for good is therefore two owner steps, the
-# credentials bundle's order (credentials.tf and C1.22's runbook): forget the
-# container first, then an ordinary update with this switch written as null.
+# removed on the same local.voice_on as the resources below — and a secret's
+# removal is irreplaceable (D3430, internal/infra/tf's removalClasses), so no
+# plan of this program deletes it and no flag admits one (D3431). Terraform
+# refuses one step earlier, and that refusal answers to no flag either: the
+# container carries prevent_destroy, so with it in state the plan fails whole
+# ("Instance cannot be destroyed") and applies nothing — the service, its
+# account and their grants cannot be removed in that plan either. Taking the
+# hop out for good is therefore two owner steps, the credentials bundle's order
+# (credentials.tf and C1.22's runbook): forget the container and the public
+# invoker binding first, then an ordinary update with
+# this switch written as null. The binding is the second object of the removal
+# the update never takes away — a grant to allUsers is membership, which no
+# flag and no plan of this program deletes (D3430, D3431) — so the same state
+# rm takes it out of the plan, and the apply drops it with the service it is on.
 # There is no route through a code edit, and it would be self-defeating: the
 # workdir this file is read from is re-extracted on every run
 # (internal/infra/workdir.go), so an edit here is gone before the plan that

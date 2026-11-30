@@ -844,10 +844,10 @@ pf_job() {
   esac
   [ -n "$JOBSA" ] || preflight_block job \
     "the job $JOB names no service account, so there is no job account to impersonate" \
-    "fugaro update --repo"
+    "fugaro update"
   [ -n "$APPID" ] || preflight_block job \
     "the job $JOB carries no FUGARO_GITHUB_APP_ID, so this check cannot make a mint call the service would admit" \
-    "fugaro update --repo"
+    "fugaro update"
   [ -z "$JOBSA" ] || [ -z "$APPID" ] || preflight_note job \
     "the job is $JOB in $P/$REGION, running as $JOBSA and carrying FUGARO_GITHUB_APP_ID=$APPID"
 }
@@ -1070,7 +1070,7 @@ step_job() {
       stop "gcloud run jobs list did not answer for $P/$REGION: the check needs an account that may read Cloud Run there"
     fi
     answer=$(reader projectjob <"$SCRATCH/projectjobs.json") \
-      || stop "the sandbox repository $REPO ($REPO_COUNT of this installation's repositories have state) has no job of its own in $P/$REGION and this installation has no single shared project job either: a repository's jobs carry the label fugaro_repo=$LABEL and a shared project job carries fugaro_profile, and its repositories are set up ('fugaro setup --repo $REPO' in a checkout of it) and applied ('fugaro update --repo') first"
+      || stop "the sandbox repository $REPO ($REPO_COUNT of this installation's repositories have state) has no job of its own in $P/$REGION and this installation has no single shared project job either: a repository's jobs carry the label fugaro_repo=$LABEL and a shared project job carries fugaro_profile, and its repositories are set up ('fugaro setup --repo $REPO' in a checkout of it) and applied ('fugaro update') first"
     ;;
   1) ;;
   *)
@@ -1197,7 +1197,7 @@ step_job_env() {
   fi
   if [ -z "$CFG_URL" ]; then
     if [ "$url" = present ]; then
-      fact job-env FAIL "the config in force records no credentials service (credentials_service.url is absent), so the launch hands no job an address, and $jobsaid carries FUGARO_CREDENTIALS_SERVICE_URL: the variable is what opens the github provider keyless, so this job's runner mints at a service the config in force does not name, and the job and the record it is launched from have moved apart. Point FUGARO_CONFIG at the config this installation was applied with, or re-apply the root from the config in force ('fugaro update --repo' in a checkout of $REPO) so the job reads what the config records"
+      fact job-env FAIL "the config in force records no credentials service (credentials_service.url is absent), so the launch hands no job an address, and $jobsaid carries FUGARO_CREDENTIALS_SERVICE_URL: the variable is what opens the github provider keyless, so this job's runner mints at a service the config in force does not name, and the job and the record it is launched from have moved apart. Point FUGARO_CONFIG at the config this installation was applied with, or re-apply the root from the config in force ('fugaro update' in a checkout of $REPO) so the job reads what the config records"
     else
       fact job-env PASS "$jobsaid is not handed an address: the config in force records no credentials service (credentials_service.url is absent), so the launch hands no job one, and its environment does not carry FUGARO_CREDENTIALS_SERVICE_URL — byte for byte the job of a repository whose root has not been re-applied with the switch on. It reads the key (FUGARO_GITHUB_APP_PRIVATE_KEY is $appkey there) and mints in-job exactly as before"
     fi
@@ -1208,13 +1208,13 @@ step_job_env() {
     if [ "$url" = present ]; then
       fact job-env PASS "$jobsaid is the wiring: the config in force records this repository's root as applied with the credentials service on, and the job's environment carries FUGARO_CREDENTIALS_SERVICE_URL, so its runner opens the github provider keyless (FUGARO_GITHUB_APP_PRIVATE_KEY is $appkey in its environment)"
     else
-      fact job-env FAIL "the config in force records $REPO's root as applied with the credentials service on, and $jobsaid carries no FUGARO_CREDENTIALS_SERVICE_URL: a runner with no service to ask, which is a GitHub run that halts rather than one that falls back. Run 'fugaro update --repo' in a checkout of $REPO and re-apply its root"
+      fact job-env FAIL "the config in force records $REPO's root as applied with the credentials service on, and $jobsaid carries no FUGARO_CREDENTIALS_SERVICE_URL: a runner with no service to ask, which is a GitHub run that halts rather than one that falls back. Run 'fugaro update' in a checkout of $REPO and re-apply its root"
     fi
     shared_job_env_stop
     return 0
   fi
   if [ "$url" = present ]; then
-    fact job-env FAIL "the config in force records $REPO's root as NOT (yet) applied with the service on (credentials_service_ready reads $CFG_READY), and $jobsaid carries FUGARO_CREDENTIALS_SERVICE_URL: the variable is what opens the github provider keyless, so this job's runner mints at the service while the config in force — the one the launch reads — records the repository as not switched on. The job and the record it is launched from have moved apart: turn the switch on, or re-apply the root ('fugaro update --repo' in a checkout of $REPO) so the job reads what the config records"
+    fact job-env FAIL "the config in force records $REPO's root as NOT (yet) applied with the service on (credentials_service_ready reads $CFG_READY), and $jobsaid carries FUGARO_CREDENTIALS_SERVICE_URL: the variable is what opens the github provider keyless, so this job's runner mints at the service while the config in force — the one the launch reads — records the repository as not switched on. The job and the record it is launched from have moved apart: turn the switch on, or re-apply the root ('fugaro update' in a checkout of $REPO) so the job reads what the config records"
   else
     fact job-env PASS "$jobsaid does not carry FUGARO_CREDENTIALS_SERVICE_URL, while the config in force records this repository as NOT (yet) applied with the service on (credentials_service_ready reads $CFG_READY): byte for byte the job of a repository whose root has not been re-applied with the switch on — it reads the key (FUGARO_GITHUB_APP_PRIVATE_KEY is $appkey in its environment) and mints in-job exactly as before"
   fi

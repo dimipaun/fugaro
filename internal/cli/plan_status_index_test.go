@@ -4,12 +4,14 @@ package cli
 // reader they come through.
 //
 // IR2 turns `plan status` from a listing of the runs bucket into a join over
-// C-INDEX's Reader: one query per plan task of the checkout's plans, one per
-// pull request the runs of those tasks carry, and the estimate table off the
+// C-INDEX's Reader: one query per plan of the checkout's plans, one per pull
+// request the runs of those plans carry, and the estimate table off the
 // summary. Neither the bucket nor its ninety-day window is read at all any more
 // (D3205, F1), and the tests the task names are what pin that: the read joins a
 // run the bucket does not hold, it keeps its bounded merge lookups, and
-// --no-merges makes none.
+// --no-merges makes none. GW1b turns the per-task pass into one query per plan
+// (D3535) and keeps the per-task one as the fallback an installation whose
+// per-plan index is not built yet gets, with one warning.
 //
 // The fake is deliberately narrow. It answers the two questions the contract
 // has -- List and Summary -- it serves only the filters this read is allowed to
@@ -51,6 +53,11 @@ type planIndexFake struct {
 	// now is the summary's UpdatedAt and the clock the estimate table it
 	// answers with is stamped at.
 	now time.Time
+	// missingPlanIndex makes a per-plan query fail the way the database does
+	// before the composite index is built (GW1a's ErrIndexMissing), so the
+	// fallback is a test's to ask for rather than something only a real
+	// installation sees.
+	missingPlanIndex bool
 	// queries is every filter the read asked, in the order it asked them.
 	queries []runindex.Filter
 }
@@ -71,12 +78,18 @@ func (f *planIndexFake) List(_ context.Context, q runindex.Filter) (runindex.Pag
 		return runindex.Page{}, err
 	}
 	f.queries = append(f.queries, q)
+	if q.PlanPrefix != "" && f.missingPlanIndex {
+		return runindex.Page{}, fmt.Errorf("runindex: %w", runindex.ErrIndexMissing)
+	}
 	out := []runindex.Entry{}
 	for _, e := range f.entries {
 		if len(q.Slugs) > 0 && !indexHasSlug(q.Slugs, e.Slug) {
 			continue
 		}
 		if q.PlanTask != "" && e.PlanTask != q.PlanTask {
+			continue
+		}
+		if q.PlanPrefix != "" && indexPlanPart(e.PlanTask) != q.PlanPrefix {
 			continue
 		}
 		if q.PR != 0 && indexEntryPR(e) != q.PR {
@@ -93,18 +106,25 @@ func (f *planIndexFake) List(_ context.Context, q runindex.Filter) (runindex.Pag
 	return runindex.Page{Entries: out, IndexComplete: f.complete, FoldedThrough: f.folded}, nil
 }
 
-// allowed is the one filter plan status may ask with: the checkout's own
-// repository, and a plan task or a pull request. Everything else C-INDEX's
-// Filter carries belongs to another read, and a plan status that used one would
-// be listing rather than joining.
+// allowed is the filters plan status may ask with: the checkout's own
+// repository, and one plan, one plan task or one pull request. Everything else
+// C-INDEX's Filter carries belongs to another read, and a plan status that used
+// one would be listing rather than joining -- and one that named two of the
+// three at once would be a filter the index has no query for.
 func (f *planIndexFake) allowed(q runindex.Filter) error {
+	named := 0
+	for _, set := range []bool{q.PlanTask != "", q.PlanPrefix != "", q.PR != 0} {
+		if set {
+			named++
+		}
+	}
 	switch {
 	case len(q.Slugs) != 1:
 		return fmt.Errorf("the read asked the index about %d repositories, want the checkout's own alone: %+v", len(q.Slugs), q)
-	case q.PlanTask != "" && q.PR != 0:
-		return fmt.Errorf("the read asked the index for a plan task and a pull request at once: %+v", q)
-	case q.PlanTask == "" && q.PR == 0:
-		return fmt.Errorf("the read scanned the index with neither a plan task nor a pull request: %+v", q)
+	case named > 1:
+		return fmt.Errorf("the read asked the index for %d of a plan, a plan task and a pull request at once: %+v", named, q)
+	case named == 0:
+		return fmt.Errorf("the read scanned the index with no plan, plan task or pull request: %+v", q)
 	case !q.Since.IsZero() || len(q.States) > 0 || q.Mine != "" || q.Batch != "" || q.Active || q.Limit != 0 || q.After != "":
 		return fmt.Errorf("the read used a filter plan status has no business with: %+v", q)
 	}
@@ -225,6 +245,35 @@ func indexHasSlug(slugs []string, slug string) bool {
 		}
 	}
 	return false
+}
+
+// indexPlanPart is the plan a plan task belongs to: everything before its last
+// slash, which is the plan id a launcher writes as `<plan>/<task>` (the real
+// reader's planPartOf). It is spelled here for indexEntryPR's reason: the range
+// the read makes is answered by the contract and not by the code under test.
+func indexPlanPart(planTask string) string {
+	i := strings.LastIndex(planTask, "/")
+	if i < 0 {
+		return ""
+	}
+	return planTask[:i]
+}
+
+// withoutPlanIndex makes every per-plan query fail the way the database fails
+// one before the composite index that serves the range is built, so a test can
+// read the fallback an installation gets rather than the index itself.
+func (f *planIndexFake) withoutPlanIndex() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.missingPlanIndex = true
+}
+
+// planIndexQueries is every filter the read asked the index, in the order it
+// asked them, which is what the tests that count round trips read.
+func (f *planIndexFake) planIndexQueries() []runindex.Filter {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]runindex.Filter(nil), f.queries...)
 }
 
 // historyRecord is one run of the repository's own history as a record: the
@@ -436,5 +485,133 @@ func TestPlanStatusSaysIndexBuilding(t *testing.T) {
 	}
 	if !strings.Contains(human, "index: still building") {
 		t.Errorf("the human read does not say the index is still building:\n%s", human)
+	}
+}
+
+// statusGraphTasks is a graph of n tasks, one per node, for the tests that read
+// a plan at a size no hand-written fixture carries: what tells a per-plan read
+// from a per-task one is a plan whose task count is large enough to count.
+func statusGraphTasks(n int) string {
+	var b strings.Builder
+	b.WriteString(`{"schema_version": 2, "plan": "a large plan document", "stream": "cli", "nodes": [`)
+	for i := range n {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"id": %q, "title": "task %d", "run": null, "version": "0.12", "footprint": {"prediction": true, "paths": []}}`, taskName(i), i)
+	}
+	b.WriteString(`], "edges": []}`)
+	return b.String()
+}
+
+// taskName is the id of the i-th task of statusGraphTasks: letters, digits and
+// '-' are what a plan task element may hold (task.PlanTaskProblem), so these are
+// ids a launcher could have written and a run could claim.
+func taskName(i int) string { return fmt.Sprintf("T%04d", i) }
+
+// TestPlanStatusQueriesPerPlan: the runs of a plan come from the run index in
+// one query per plan, whatever the plan holds, plus one per distinct pull
+// request its runs carry -- so a plan of a thousand tasks costs what a plan of
+// ten does, and the read a console polls every minute is a handful of round
+// trips rather than a thousand (D3535, F7). Mutation caught: the per-task
+// fan-out this task replaced, which makes about 1,000 queries at 1,000 tasks.
+func TestPlanStatusQueriesPerPlan(t *testing.T) {
+	for _, tasks := range []int{10, 1000} {
+		t.Run(fmt.Sprintf("%d tasks", tasks), func(t *testing.T) {
+			planStatusRig(t, statusGraphTasks(tasks))
+			// Three of the plan's tasks have been worked on, each carrying a
+			// pull request of its own: the per-PR pass is three queries because
+			// three is how many distinct pull requests the entries name, and it
+			// does not grow with the plan either.
+			for i, pr := range []int{101, 102, 103} {
+				seedIndexRun(t, fmt.Sprintf("%s-%06d-b%03d", runDay(), 120000+i, i), "plan/"+taskName(i), &runstore.Record{
+					Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady,
+					PR: &runstore.PRRef{Number: pr, URL: fmt.Sprintf("https://github.com/acme/app/pull/%d", pr)},
+				})
+			}
+
+			// --no-merges: the queries counted here are the index's, and a read
+			// that spawns no gh spends nothing else on a plan this size.
+			got, _ := planStatusJSON(t, "--no-merges", "--all")
+			if got.Plans[0].Tasks != tasks {
+				t.Fatalf("the plan read %d tasks, want the %d the graph carries", got.Plans[0].Tasks, tasks)
+			}
+
+			byPlan, byTask, byPR := 0, 0, 0
+			queries := planIndexFakeFor(t).planIndexQueries()
+			for _, q := range queries {
+				switch {
+				case q.PlanPrefix != "":
+					byPlan++
+				case q.PlanTask != "":
+					byTask++
+				case q.PR != 0:
+					byPR++
+				}
+			}
+			if byPlan != 1 || byTask != 0 || byPR != 3 {
+				t.Errorf("the read made %d per-plan, %d per-task and %d per-pull-request queries, want 1, 0 and 3; it asked %+v",
+					byPlan, byTask, byPR, queries[:min(3, len(queries))])
+			}
+		})
+	}
+}
+
+// TestPlanStatusFallsBackWithoutTheIndex: an installation whose per-plan index
+// is not built yet is read with the per-task queries this command made before
+// D3535, and told once which command builds the index -- rather than printing a
+// plan whose runs are all missing, or failing the read. Mutation caught: failing
+// on ErrIndexMissing, reading on with an empty plan, and warning once per plan
+// instead of once.
+func TestPlanStatusFallsBackWithoutTheIndex(t *testing.T) {
+	mergedGH(t)
+	planStatusRig(t, statusGraph)
+	planIndexFakeFor(t).withoutPlanIndex()
+	seedIndexRun(t, runDay()+"-090000-abcd", "plan/B", &runstore.Record{
+		Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady,
+		PR: &runstore.PRRef{Number: 1, URL: "https://github.com/acme/app/pull/1"},
+	})
+
+	got, errOut := planStatusJSON(t, "--all")
+	state := map[string]plan.StateNode{}
+	for _, n := range got.Plans[0].Nodes {
+		state[n.ID] = n
+	}
+	if b := state["B"]; b.State != plan.StateDone || b.Run != "abcd" {
+		t.Errorf("B = %+v, want the task joined by the per-task query and done", b)
+	}
+
+	// One warning, once, in both places a warning of this read goes: stderr,
+	// and the document a screen draws.
+	const phrase = "not built yet"
+	if want := "warning: the per-plan index is not built yet; run fugaro update\n"; !strings.Contains(errOut, want) {
+		t.Errorf("stderr = %q, want the line %q", errOut, want)
+	}
+	if n := strings.Count(errOut, phrase); n != 1 {
+		t.Errorf("stderr names the missing index %d times, want once: %q", n, errOut)
+	}
+	said := 0
+	for _, w := range got.Warnings {
+		if strings.Contains(w, phrase) {
+			said++
+		}
+	}
+	if said != 1 {
+		t.Errorf("the document carries the missing-index warning %d times, want once: %q", said, got.Warnings)
+	}
+
+	// And what the fallback asked for is the per-task read: one prefix query
+	// that was refused, three tasks, and then the pull request they carried.
+	byPlan, byTask := 0, 0
+	for _, q := range planIndexFakeFor(t).planIndexQueries() {
+		if q.PlanPrefix != "" {
+			byPlan++
+		}
+		if q.PlanTask != "" {
+			byTask++
+		}
+	}
+	if byPlan != 1 || byTask != 3 {
+		t.Errorf("the read made %d per-plan and %d per-task queries, want 1 and 3", byPlan, byTask)
 	}
 }

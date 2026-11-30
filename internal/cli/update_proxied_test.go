@@ -47,9 +47,20 @@ func publishProxiedNode(t *testing.T, db *gcpfake.RTDB, proxy bool, repos ...str
 // publishProxiedNodeAt is publishProxiedNode with the node's version chosen:
 // the node the first `fugaro update` after a version bump reads is written one
 // version behind, which is what the converge test below starts from.
+//
+// The node carries an allow-list as well, because every rig below is about a
+// repository the credentials service really serves: since KS13 the switch's
+// readiness is R12's fact in full, and a project that publishes no
+// budget.allowed_models is served no routed call at all (F32), so a node
+// without one holds every repository off the switch — mounts kept, no drop, and
+// these tests would be reading a world the flip never touches.
 func publishProxiedNodeAt(t *testing.T, db *gcpfake.RTDB, version int, proxy bool, repos ...string) {
 	t.Helper()
-	node := map[string]any{"version": version, "allow_repos": []string{"bitbucket/acme/sandbox"}}
+	node := map[string]any{
+		"version":     version,
+		"allow_repos": []string{"bitbucket/acme/sandbox"},
+		"budget":      map[string]any{"mode": "observe", "allowed_models": []string{"claude-sonnet-5-5"}},
+	}
 	if len(repos) > 0 {
 		node["bitbucket_token"] = map[string]any{"allow_repos": repos, "proxy": proxy}
 	}

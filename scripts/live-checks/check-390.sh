@@ -730,7 +730,7 @@ step_jobs() {
   fi
   JOB_COUNT=$(field "$SCRATCH/jobs.txt" count)
   if [ "${JOB_COUNT:-0}" = 0 ]; then
-    unmeasured job "no job of ${REPO_NAME} was found in 'gcloud run jobs list' (matched by the job's own FUGARO_REMOTE and by its fugaro_repo label): either this checkout's repository is not deployed in this project, or its jobs carry neither. Run this check in a checkout of a repository this project onboards, and after 'fugaro update --repo' has deployed it"
+    unmeasured job "no job of ${REPO_NAME} was found in 'gcloud run jobs list' (matched by the job's own FUGARO_REMOTE and by its fugaro_repo label): either this checkout's repository is not deployed in this project, or its jobs carry neither. Run this check in a checkout of a repository this project onboards, and after 'fugaro update' has deployed it"
     return 0
   fi
   JOB_LINES=$(awk '{ printf "%s%s", (n++ ? "; " : ""), $0 }' "$SCRATCH/jobs.txt" | cut -c1-600)

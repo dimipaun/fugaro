@@ -961,7 +961,7 @@ test_happy_path() {
   expect_absent "$fugaro_calls" "fugaro models add" "the happy path: no command claims a Claude ID on a route (D785)"
   expect_contains "$fugaro_calls" "fugaro models provider set openrouter --allow-data-to edgeappinc/fugarosandbox" "the happy path: the safeguard is written through the CLI"
   expect_contains "$fugaro_calls" "fugaro project routing set claude --via direct" "the happy path: the direct half writes the inert switch"
-  expect_contains "$fugaro_calls" "fugaro update --repo . --project fugaro" "the happy path: the job's environment is put back"
+  expect_contains "$fugaro_calls" "fugaro update --project fugaro" "the happy path: the job's environment is put back"
   # The premise this check was rewritten for: NO job mounts a model key any
   # more, and this check moves no secret version to prove anything.
   expect_absent "$gcloud_calls" "secrets" "the happy path: no secret is read or moved"

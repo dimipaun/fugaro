@@ -701,7 +701,7 @@ func TestMarkedProjectReplacePlanAsksItsOwn(t *testing.T) {
 	addr := "module.installation.google_storage_bucket.runs"
 	r.setPlan(t, change(addr, "delete", "create"))
 	fakeTerminal(t)
-	out, _, err := executeStdin(t, "", "setup", "--allow-delete", addr)
+	out, _, err := executeStdin(t, "", "setup")
 	if got := len(r.ran(t, "apply")); got != 1 {
 		t.Fatalf("%d applies, want 1 (err %v)\n%s", got, err, out)
 	}

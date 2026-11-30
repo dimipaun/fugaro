@@ -1074,6 +1074,15 @@ const DESIGN_ARGV: readonly string[] = [
   // third write. It declares no argument at all, because the file it reads is
   // the one main held at plan time.
   'setup --answers-file - --events --json',
+  // The fleet halt (the console-fixes plan's RH, D3530), and the one argv here
+  // whose `--all` is a scope word: it is the command's whole subject rather than
+  // a filter a screen can turn off, which is why it sits in the command path and
+  // not in the flags the row fixes. The reason and the installation's project
+  // are not in this string for the reason no other row's arguments are: this
+  // list is each operation's command and the flags it fixes, and the design's
+  // own row carries the rest (`budget kill --all --reason <the halt's own
+  // sentence> --project <name> [--config <path>]`).
+  'budget kill --all',
 ]
 
 /** argvOf is an operation's command and the flags it fixes, as one string. */
@@ -2281,6 +2290,14 @@ const WELL_FORMED: Record<OperationName, Record<string, unknown>> = {
   // caller to spell -- the two project flags are main-process state like every
   // other read's -- which the pins below read back key by key.
   'orchestrator.map': {},
+  // The fleet halt (the console-fixes plan's RH, D3530): the empty
+  // payload, and it is the operation's whole argument schema rather than a
+  // convenience. The project the halt lands in is main's own read of the active
+  // installation, the reason is the contract's own word, and the count comes
+  // from the `budget.show` row -- so there is no key here to validate, and a
+  // payload that named a scope, a repository or a reason would be refused as an
+  // undeclared key (the pins below read that back).
+  'fleet.halt': {},
 }
 
 const RUN_ID = '20261016-121029-4a1b'
@@ -3754,7 +3771,7 @@ describe('the spend read’s arguments', () => {
  * table's order -- and it is the frozen list the plan asks for: it is spelled
  * here rather than read back from `EXPOSED_OPERATIONS`, because a test that
  * compared the table with itself would hold for a table that had just gained a
- * channel. The claim is "these fifty-three, and no others".
+ * channel. The claim is "these fifty-four, and no others".
  *
  * Task 2.4 asserted the twelve and said the spend controls widened nothing;
  * Task 3.3 added the thirteenth (`startup.compatibility` / `getCompatibility`,
@@ -4153,6 +4170,12 @@ const SHIPPED_SURFACE: readonly (readonly [string, string])[] = [
   // the row's own words and the installation's two -- and it is behind
   // `ORCHESTRATOR_MAP_CLI_FLOOR` (`src/shared/version.ts`), because the command
   // it spawns is registered from `ee/` and no release carries it yet.
+  // The fleet halt (the console-fixes plan's RH, D3530), appended for the reason
+  // every row above was: what the task added must be visible as a diff. It takes
+  // no argument -- the handler closes over no payload -- and it is the
+  // surface's one kill, which the never table's `budget kill` row excepts by
+  // this row's own name.
+  ['fleet.halt', 'haltFleet'],
 ]
 
 /**
@@ -4183,7 +4206,7 @@ export function surfaceOffences(proposed: readonly (readonly [string, string])[]
 }
 
 describe('the frozen list of operations the preload exposes', () => {
-  it('is exactly these fifty-three, with `spend.report` on `runReport`, the handshake on `getCompatibility` and the rail on `listInstallations`', () => {
+  it('is exactly these fifty-four, with `spend.report` on `runReport`, the handshake on `getCompatibility` and the rail on `listInstallations`', () => {
     expect(EXPOSED_OPERATIONS).toEqual(SHIPPED_SURFACE)
     expect(surfaceOffences(EXPOSED_OPERATIONS)).toEqual([])
     expect(Object.isFrozen(EXPOSED_OPERATIONS)).toBe(true)
@@ -4200,11 +4223,11 @@ describe('the frozen list of operations the preload exposes', () => {
     // unmutated surface is asserted clean first.
     expect(surfaceOffences(SHIPPED_SURFACE)).toEqual([])
 
-    // A fifty-fourth channel: what each task added must stay one row, and the
+    // A fifty-fifth channel: what each task added must stay one row, and the
     // next task that adds a read cannot do it quietly.
     const nextChannel = surfaceOffences([...SHIPPED_SURFACE, ['fleet.report', 'fleetReport']])
     expect(nextChannel).toContain('fleet.report: a channel this console does not ship')
-    expect(nextChannel).toContain('54 rows, and this console ships 53')
+    expect(nextChannel).toContain('55 rows, and this console ships 54')
 
     // A write verb, which the allow-list forbids outright: it is refused here
     // for the same reason, one step earlier than `assertReachableSurface`.
@@ -4218,7 +4241,7 @@ describe('the frozen list of operations the preload exposes', () => {
       SHIPPED_SURFACE.filter(([name]) => name !== 'startup.compatibility'),
     )
     expect(withoutTheNewRow).toContain('startup.compatibility: not on the surface at all')
-    expect(withoutTheNewRow).toContain('52 rows, and this console ships 53')
+    expect(withoutTheNewRow).toContain('53 rows, and this console ships 54')
     expect(
       surfaceOffences([
         ...SHIPPED_SURFACE.filter(([name]) => name !== 'startup.compatibility'),
@@ -4233,8 +4256,8 @@ describe('the frozen list of operations the preload exposes', () => {
     )
   })
 
-  it('is frozen, and hands the window a bridge with the fifty-three methods and nothing else', () => {
-    // The bridge the window is handed: the fifty-three methods and the names,
+  it('is frozen, and hands the window a bridge with the fifty-four methods and nothing else', () => {
+    // The bridge the window is handed: the fifty-four methods and the names,
     // with no `invoke`, no channel and no method of its own.
     const bridge = createConsoleBridge(fakeRenderer())
     expect(Object.keys(bridge).sort()).toEqual(
@@ -5182,6 +5205,12 @@ const THE_WITHHELD_OPERATIONS: readonly OperationName[] = [
   'spend.report',
   // ...and the stream form of the report, for the same reason (AL).
   'spend.stream',
+  // The fleet halt (the console-fixes plan's RH, D3530), and the reason the
+  // `kill` view is no longer empty: a kill switch is the one control a reduced
+  // console must not offer, and the surface's one kill is this operation. It is
+  // withheld at the handler, so no confirmation window is ever shown for a halt
+  // this console may not make.
+  'fleet.halt',
 ]
 
 /** theRest is every operation that is *not* withheld: the non-vacuity guard for
@@ -5260,10 +5289,11 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
     expect(Object.keys(REDUCED_VIEW_OPERATIONS).sort()).toEqual(['caps', 'kill', 'spend'])
     const named = REDUCED_VIEWS.flatMap((view) => REDUCED_VIEW_OPERATIONS[view])
     expect([...named].sort()).toEqual([...THE_WITHHELD_OPERATIONS].sort())
-    // `kill` is empty on purpose, and that is the assertion rather than a gap:
-    // the kill-switch controls are fields of the live feed (C10), so there is no
-    // operation to withhold and a later task that adds one has to say so here.
-    expect(REDUCED_VIEW_OPERATIONS.kill).toEqual([])
+    // `kill` names the fleet halt and nothing else: the kill-switch *controls*
+    // are fields of the live feed (C10) and no operation of theirs exists, but
+    // the surface's one kill is `fleet.halt` (the console-fixes plan's RH,
+    // D3530), and a reduced console withholds it with the view it acts on.
+    expect(REDUCED_VIEW_OPERATIONS.kill).toEqual(['fleet.halt'])
     // And the live feed is in none of the three lists: a reduced console still
     // draws its live view, kill-switch fields and all.
     expect(named).not.toContain('live.watch')
@@ -5297,7 +5327,7 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
 
   it('lets every other operation through, so a reduced console is still a console', async () => {
     const { bridge, reached } = reducedConsole(REDUCED_HANDSHAKE)
-    // The non-vacuity half: forty-four of the surface's fifty-three operations,
+    // The non-vacuity half: forty-four of the surface's fifty-four operations,
     // all of them reachable in a reduced mode (the handshake is the one the loop
     // skips and its own test covers; `installation.current`, Task 3.4b, is among
     // the nineteen, because a reduced console's header still names its

@@ -416,7 +416,7 @@ write_fake_curl() { # dir
 socket is opened.
 
 It answers the one GET the check makes — the installation's own Realtime
-Database, at the path `fugaro update --repo` writes a repository's
+Database, at the path `fugaro update` writes a repository's
 workflow-secrets record to (creds/workflowsecrets/<slug>) — out of the records
 the case names, and it refuses the GET the way the real database does when the
 node is not there (404). The record it hands back is READ by the check and
@@ -853,7 +853,7 @@ test_a_job_without_the_repo_label_leaves_the_record_unmeasured() {
   expect_status "$status" 2 "no label: the verdict"
   expect_contains "$out" "FACT record: INFO" "no label: the record row"
   expect_contains "$out" "carries its 'fugaro_repo' label" "no label: the reason"
-  expect_contains "$out" "fugaro update --repo" "no label: the fix"
+  expect_contains "$out" "run 'fugaro update', then this check again" "no label: the fix"
 }
 
 # The record is READ and never written, and it is read at the key `fugaro update
@@ -880,7 +880,7 @@ test_a_record_that_is_not_there_is_unmeasured() {
   expect_status "$status" 2 "no record: the verdict"
   expect_contains "$out" "FACT record: INFO" "no record: the row"
   expect_contains "$out" "the record is not there (HTTP 404)" "no record: the reason"
-  expect_contains "$out" "fugaro update --repo" "no record: the fix"
+  expect_contains "$out" '"fugaro update" has not run since' "no record: the fix"
   # Nothing is launched off a record nobody read: every run costs the sandbox
   # repository a commit and a pull request.
   local calls
@@ -977,7 +977,7 @@ test_a_job_that_still_hands_out_a_variable_is_a_failure() {
   expect_status "$status" 1 "still mounted: the verdict"
   expect_contains "$out" "FACT no-mounts: FAIL" "still mounted: the row"
   expect_contains "$out" "still hand a run a variable the flip takes away" "still mounted: the reason"
-  expect_contains "$out" "fugaro update --repo" "still mounted: the fix"
+  expect_contains "$out" "Run 'fugaro update', then this check again" "still mounted: the fix"
 }
 
 # A value a job carries as plain text is one a mount would never be seen to

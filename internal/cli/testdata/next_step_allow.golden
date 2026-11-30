@@ -121,6 +121,7 @@ pair.go	run fugaro update
 pair_invite.go	fugaro update, which writes it
 pair_invite.go	run fugaro update
 pair_invite.go	run.app): run fugaro update
+plan_status.go	run fugaro update
 project_cloneurl.go	fugaro update publishes it
 project_cloneurl.go	next: fugaro update
 project_cloneurl.go	run fugaro update

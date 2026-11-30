@@ -129,6 +129,7 @@ import { createSpawnLog, disabledSpawnLog } from '../../src/main/spawnlog'
 import type { SpawnLogWriter } from '../../src/main/spawnlog'
 import { PRODUCTION_KEYRING } from '../../src/main/licence'
 import { LICENCE_KEY_CLI_FLOOR, licenceKeySupported } from '../../src/shared/version'
+import { HALT_REASON } from '../../src/shared/halt'
 import { IMAGE_TAGS_MAX, IMAGE_TAG_RE, RUNS_LIST_MAX_LIMIT, validateArguments } from '../../src/main/ipc'
 import type { OperationName, ValidatedArguments } from '../../src/main/ipc'
 import { CliSource, LOG_WINDOW_MAX_ENTRIES, MAX_LIVE_FEEDS, createInstallationStore, parseLogEntries } from '../../src/source/cli'
@@ -200,7 +201,12 @@ const WINDOWS_PATH = 'C:\\Windows\\System32;C:\\Windows'
  * it reads, through the same cloud flags every project read here takes, so it is a
  * row of this list like every other project read -- and the one whose command no
  * release carries yet, which is why the read itself sits behind
- * `ORCHESTRATOR_MAP_CLI_FLOOR` (`src/shared/version.ts`).
+ * `ORCHESTRATOR_MAP_CLI_FLOOR` (`src/shared/version.ts`). The console-fixes
+ * plan's RH adds the last, the thirty-ninth, `fleet.halt`: `fugaro budget kill
+ * --all` halts every run of one project, so the installation it is aimed at is
+ * resolved from the same flags (`internal/cli/cloud.go:51`) -- and it is the one
+ * row of this list whose command destroys work rather than reading or writing
+ * configuration.
  *
  * **The wizard's two are not**, and that is the one place this list disagrees
  * with the CLI: `setup.plan` and `setup.apply` (ST2's wizard, `setup
@@ -284,6 +290,12 @@ const COMMANDS_TAKING_PROJECT: readonly OperationName[] = [
   // from the flags the row fixes, exactly as `image ls` and the models write do.
   'image.add.plan',
   'image.add',
+  // The fleet halt (the console-fixes plan's RH, D3530), the thirty-ninth:
+  // `fugaro budget kill --all` halts every run of the installation's project, so
+  // it resolves that installation through the same cloud flags every project
+  // read and write here takes -- and it is the one row of this list that is a
+  // kill rather than a read or a configuration write.
+  'fleet.halt',
 ]
 /** freshDirectory is a temporary directory this test owns, one per call. */
 function freshDirectory(prefix = 'fugaro-console-test-'): string {
@@ -622,7 +634,7 @@ describe('the spawn table and the argv it builds', () => {
     }).toThrow(/does not start with config list/)
   })
 
-  it('fixes the design allow-list exactly: forty-two argvs, twenty-nine commands, thirty-eight of them with --project', () => {
+  it('fixes the design allow-list exactly: forty-three argvs, thirty commands, thirty-nine of them with --project', () => {
     // The design's §5.1 rule 6 table is the whole allow-list, argv for argv:
     // the rail's read (`config list --json`, the case above) used to be the
     // picker's own row in a second table until the owner's ruling of 2026-10-25,
@@ -682,7 +694,14 @@ describe('the spawn table and the argv it builds', () => {
     // read, `apply --status --json`, whose `--status` is a word of the command
     // path and not a flag a caller controls -- the bare `apply` is the chain
     // that runs what is owed, and the word is the whole difference between the
-    // write and this read.
+    // write and this read. The console-fixes plan's RH added the last, the
+    // forty-third: the fleet halt, `budget kill --all`, the one row here that is
+    // a kill. Its argv continues with `--reason <the halt's own sentence>`,
+    // which is a column of the row rather than a word of its command path
+    // (`reasonFlag`), so the three words below are the words a caller can see --
+    // and the sentence itself is the contract's own
+    // (`src/shared/halt.ts`'s `HALT_REASON`), held by the metacharacter case
+    // further down.
     expect([...SPAWN_COMMANDS].map((row) => row.words.join(' '))).toEqual([
       'watch --json',
       'budget show --json',
@@ -803,9 +822,18 @@ describe('the spawn table and the argv it builds', () => {
       // difference between the plan and it.
       'setup --plan-only --answers-file - --events --json',
       'setup --answers-file - --events --json',
+      // The fleet halt (the console-fixes plan's RH, D3530): the whole project
+      // and nothing narrower -- `--all` is the installation's own scope word,
+      // and the two scopes that would name a repository or a workspace are
+      // never-table rows -- with the contract's reason in the column above and
+      // the installation's two project flags, which is what makes the halt the
+      // forty-third argv and the thirtieth command here.
+      'budget kill --all',
     ])
     // The rows that take the flag (addCloudFlags, internal/cli/cloud.go:51) are
-    // thirty-eight rows over twenty-nine commands -- the wizard's two rows are
+    // thirty-nine rows over thirty commands -- the fleet halt (RH) is the last
+    // of both, since `budget kill` is a command no other row here drives -- the
+    // wizard's two rows are
     // not among them, and that is the one place the console leaves a flag of a
     // command it drives alone: `setup` *has* `--project`, and passing it would
     // aim the run at the installation it exists to create
@@ -865,9 +893,12 @@ describe('the spawn table and the argv it builds', () => {
         // take no flag (the case below).
         'image ls',
         'recipes ls',
+        // The fleet halt (RH, D3530): the only kill in reach, and the only row
+        // here whose command is under the budget group.
+        'budget kill',
       ]),
     )
-    expect(SPAWN_COMMANDS.filter((row) => row.takesProject)).toHaveLength(38)
+    expect(SPAWN_COMMANDS.filter((row) => row.takesProject)).toHaveLength(39)
     // ...and the table's own flags agree with the list the tests above use.
     for (const row of SPAWN_COMMANDS) {
       expect(row.takesProject, row.operation).toBe(COMMANDS_TAKING_PROJECT.includes(row.operation))
@@ -2737,9 +2768,39 @@ describe('the spawn table and the argv it builds', () => {
     // The mutation this catches is the plan's own: a command built as a template
     // string (`fugaro watch --json --project ${project}` handed to a shell)
     // would carry a space and a whole command in one element.
+    //
+    // **The fleet halt's reason is the one element this test excuses**, and the
+    // exemption is written as the assertions below rather than as a `continue`
+    // (the console-fixes plan's RH, D3530): the halt's argv carries
+    // `src/shared/halt.ts`'s `HALT_REASON` -- `halted from the console`, the
+    // sentence `docs/console-fixes-late-nov/contract-halt.md` froze as the
+    // kill's own `--reason` -- and it is the one word of any argv this table
+    // builds that is a sentence rather than a token. Nothing a caller sends can
+    // reach it: it is a constant of the contract, emitted by `argvFor` from the
+    // row's `reasonFlag`, not an argument of any kind. The halt's *other* words
+    // are held to the rule like every other row's, and no other row may carry a
+    // reason at all.
+    //
+    // The WSL route refuses that word whatever this test says
+    // (`assertDistroWordsAreSafe`: a word that does not begin with `-` and
+    // carries a space is a shell metacharacter there, D3), so the halt fails
+    // closed inside a distribution until the contract's sentence is spelled as
+    // one word. The host route spawns with `shell: false` and an array argv,
+    // where the word is a word.
     for (const row of SPAWN_COMMANDS) {
       const argv = argvFor(row.operation, {}, contextFor(row.operation))
-      for (const element of argv) {
+      const isHalt = row.operation === 'fleet.halt'
+      const reasonAt = isHalt ? argv.indexOf('--reason') + 1 : -2
+      if (isHalt) {
+        expect(reasonAt, 'the halt’s argv carries --reason and its sentence').toBeGreaterThan(0)
+      } else {
+        expect(argv, `${row.operation} carries a reason`).not.toContain('--reason')
+      }
+      for (const [index, element] of argv.entries()) {
+        if (index === reasonAt) {
+          expect(element, 'the halt’s reason is the contract’s own sentence').toBe(HALT_REASON)
+          continue
+        }
         expect(element, `${row.operation}: ${element}`).not.toMatch(/[\s;&|`$(){}<>"'\\]/)
       }
       expect(['sh', '/bin/sh', 'bash', 'zsh']).not.toContain(argv[0])

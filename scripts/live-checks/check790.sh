@@ -34,11 +34,10 @@
 #               the PREVIOUS release, and on one already migrated every row below
 #               would be a row about nothing.
 #   in-flight   a run is launched BEFORE the update and its id recorded.
-#   update      `fugaro update` is run as the project owner, TWICE as the
-#               after-deploy steps name it: for the installation (which creates
-#               the database and migrates the config and the published policy)
-#               and for the repository (`--repo` in its checkout, which is what
-#               re-applies its job). Both commands must exit 0.
+#   update      `fugaro update` is run as the project owner, in the repository's
+#               checkout: that one command creates the database, migrates the
+#               config and the published policy, and converges every enrolled
+#               repository, this one's job included. It must exit 0.
 #   database    the same job, read back: it now carries FUGARO_RTDB_URL, and the
 #               update's own output named the database it created.
 #   in-flight-2 the run launched before the update is read until it ends: the
@@ -443,9 +442,9 @@ What it would do, in order:
                A premise that does not hold STOPS the check (exit 2), before any run is launched.
   in-flight    fugaro run --task-file <a task the check writes> --json   (in ${SANDBOX:-<sandbox>})
                -> the FIRST paid run, launched before the update.
-  update       fugaro update --project ${INSTALLATION:-<installation>}
-               fugaro update --repo --project ${INSTALLATION:-<installation>}   (in ${SANDBOX:-<sandbox>})
-               -> the project owner's upgrade and the repository's own re-apply; both must exit 0.
+  update       fugaro update --project ${INSTALLATION:-<installation>}   (in ${SANDBOX:-<sandbox>})
+               -> the project owner's upgrade: it converges every enrolled repository, this one
+               included. It must exit 0.
   database     the same job, read back: FUGARO_RTDB_URL must now be PRESENT, and the update's output
                must name the database it created.
   in-flight-2  fugaro runs ls --json, polled until the FIRST run's row is terminal: the rules
@@ -631,22 +630,17 @@ TASK
 }
 
 step_update() {
-  say "running the project owner's 'fugaro update' for ${INSTALLATION} (this is the upgrade)"
+  # One run is the whole upgrade: the installation's converge creates the
+  # database and migrates the config and the published policy, and the same
+  # `fugaro update` converges every enrolled repository, which is what puts the
+  # mode and the database in the job the rows below read (F20). The checkout the
+  # run is made in is the hint that names the project, not a second run.
+  say "running the project owner's 'fugaro update' for ${INSTALLATION} in ${SANDBOX} (this is the upgrade)"
   if ! (cd "$SANDBOX" && fugaro update --project "$INSTALLATION") >"$SCRATCH/update.out" 2>&1; then
     fact update FAIL "the project owner's 'fugaro update --project ${INSTALLATION}' did not exit 0: $(head -c 500 "$SCRATCH/update.out" 2>/dev/null). The whole upgrade is that one command, and a run that did not finish it leaves the installation where it was"
     stop "the owner's update failed — nothing below can be read"
   fi
-  # The installation's converge creates the database and migrates the config and
-  # the published policy; the REPOSITORY's own root is re-applied by the update
-  # run for that repository (`--repo`, in its checkout), which is what puts the
-  # mode and the database in the job the rows below read (F20, and the plan's
-  # after-deploy steps: once for the installation and once for each repository).
-  say "re-applying the repository's own root ('fugaro update --repo')"
-  if ! (cd "$SANDBOX" && fugaro update --repo --project "$INSTALLATION") >"$SCRATCH/update-repo.out" 2>&1; then
-    fact update FAIL "the project owner's 'fugaro update --repo --project ${INSTALLATION}', run in ${SANDBOX}, did not exit 0: $(head -c 500 "$SCRATCH/update-repo.out" 2>/dev/null). A repository's job is re-applied by the update run for that repository, and a run that did not finish it leaves the job without its mode and its database (F20)"
-    stop "the owner's repository update failed — the job's own rows cannot be read"
-  fi
-  fact update PASS "the project owner's 'fugaro update --project ${INSTALLATION}' and the repository's own 'fugaro update --repo' both exited 0"
+  fact update PASS "the project owner's 'fugaro update --project ${INSTALLATION}' exited 0, and that one command is the whole upgrade: every enrolled repository, this one's job included"
 }
 
 step_database() {
@@ -657,14 +651,14 @@ step_database() {
   }
   names=$(job_env "$SCRATCH/job-after.json")
   if ! printf '%s\n' "$names" | grep -q '^FUGARO_RTDB_URL='; then
-    fact database FAIL "the update exited 0 and the job '${JOB}' still carries no database address: the re-applied job is what gives a run its identity (an addressless job's launch is refused), so the upgrade has not reached this repository. Re-apply it with 'fugaro update' run for that repository and run this check again"
+    fact database FAIL "the update exited 0 and the job '${JOB}' still carries no database address: the re-applied job is what gives a run its identity (an addressless job's launch is refused), so the upgrade has not reached this repository. Run 'fugaro update' in the repository's checkout and run this check again"
     return 0
   fi
   if ! grep -qi 'database' "$SCRATCH/update.out"; then
     fact database UNVERIFIED "the job now carries the database address, but the update's own output does not name the database it created: the row that says WHICH database a run will spend against is not read here. Read the update's output yourself and record the URL in the register's section"
     return 0
   fi
-  fact database PASS "the project owner's update created the budget database and the repository's own 'fugaro update --repo' re-applied the job '${JOB}', which now carries FUGARO_RTDB_URL; the update's own output names the database it created"
+  fact database PASS "the project owner's 'fugaro update' created the budget database and re-applied the job '${JOB}', which now carries FUGARO_RTDB_URL; the update's own output names the database it created"
 }
 
 step_inflight_finished() {

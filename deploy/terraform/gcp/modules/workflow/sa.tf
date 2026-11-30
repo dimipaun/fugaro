@@ -213,17 +213,22 @@ locals {
   #     provider key, which is the state every switched repository was in
   #     before B2.3, and the arms a tfvars written then means by saying
   #     nothing (the variable's own default).
-  #   * `anthropic` — an `api-key` or `oauth` repository the switch admits
-  #     AND config.ServiceServedAuths carries (B2.3's switch, B2.7's flip):
-  #     the service serves its runs the Anthropic key or the account's token,
-  #     and it serves them NOTHING else — the run may still reach a provider of
-  #     its own on a FUGARO_PROVIDER_KEY_ the job mounts, so that accessor
-  #     stays with the job (R6, D1634). config.ServiceServedAuths is the list
-  #     that decides which auths get it, and a name in it is a name the
-  #     service's own cascade and pool serve a model call under. Its one
-  #     exception is a mixed stage account's own job, whose Claude OAuth mount
-  #     is the STAGE's credential and not the run's (is_run_model_secret,
-  #     is_stage_account_token): that mount, and only it, stays.
+  #   * `anthropic` — release A's bridge value for an `api-key` or `oauth`
+  #     repository the switch admits AND config.ServiceServedAuths carries
+  #     (B2.3's switch, B2.7's flip): the service serves its runs the Anthropic
+  #     key or the account's token, and it serves them NOTHING else, so the
+  #     provider key's accessor stays with the job, which may still reach a
+  #     provider of its own on a FUGARO_PROVIDER_KEY_. Release B (KS13) plans
+  #     no root with this arm any more — Go answers `all` there, because R10's
+  #     switch widened and the service serves every provider entry the
+  #     repository's config names (D2975) — so it is read only by a root whose
+  #     tfvars an earlier release wrote, and KS14 removes it with the variable.
+  #     config.ServiceServedAuths is the list that decides which auths get it,
+  #     and a name in it is a name the service's own cascade and pool serve a
+  #     model call under. Its one exception is a mixed stage account's own job,
+  #     whose Claude OAuth mount is the STAGE's credential and not the run's
+  #     (is_run_model_secret, is_stage_account_token): that mount, and only it,
+  #     stays.
   #   * `none` — a repository the switch holds off: every mount stays, and with
   #     it every accessor. That is an `api-key` or `oauth` repository on a
   #     project whose mode is off or whose root was applied while its record

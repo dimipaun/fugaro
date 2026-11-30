@@ -7,7 +7,7 @@
 # **G18**, **G19**, **F33**, **F4** and **R6**). The flip is in the release and
 # deployed, so this is ONE pass against the installation as it is now: no job of
 # a repository mounts a workflow secret, and the value a run uses is fetched
-# from the credentials service instead. Whether `fugaro update --repo` really
+# from the credentials service instead. Whether `fugaro update` really
 # wrote the service a record of the containers a run may fetch from, whether a
 # run of a job that mounts nothing still finishes with both values, and whether
 # a run is refused the workflow secret of another repository, are all answers of
@@ -478,7 +478,7 @@ def jobs_of(path, repo):
 
 
 def label_of(path, repo):
-    """The key `fugaro update --repo` writes this repository's
+    """The key `fugaro update` writes this repository's
     creds/workflowsecrets record under.
 
     The record is keyed by the repository's SLUG and never by its name: the slug
@@ -888,7 +888,7 @@ record_key() { # record_key REPO
 }
 
 # record_read SLUG OUT: the repository's workflow-secrets record, read from the
-# installation's own Realtime Database at the path `fugaro update --repo` writes
+# installation's own Realtime Database at the path `fugaro update` writes
 # it to (creds.PathWorkflowSecrets, D2073 (a)), keyed by the repository's SLUG
 # and not its name (record_key). It is READ and never written: the record is
 # what the service serves a run from, and a check that rewrote one and failed to
@@ -907,7 +907,7 @@ record_read() { # record_read SLUG OUT
   case "$code" in
   200) return 0 ;;
   404)
-    printf 'the record is not there (HTTP 404): this repository has no creds/workflowsecrets/%s node, which is the state of an installation whose "fugaro update --repo" has not run there since the release that writes one. Run it in that repository and this check again' "$slug"
+    printf 'the record is not there (HTTP 404): this repository has no creds/workflowsecrets/%s node, which is the state of an installation where "fugaro update" has not run since the release that writes one. Run 'fugaro update' and this check again' "$slug"
     return 1
     ;;
   000) printf 'the record could not be read: %s' "$(last_lines "$SCRATCH/rtdb.err")" ;;
@@ -950,7 +950,7 @@ step_jobs() {
 # one is read against.
 #
 # Four things are read off it and they are one fact: the node is there (a
-# repository whose `fugaro update --repo` predates the release that writes one
+# repository whose `fugaro update` predates the release that writes one
 # has none, and the service then serves its runs nothing — fail-closed, and a
 # state in which nothing else here can be measured); its shape is CLOSED,
 # because every member of it is a NAME and a member nobody here models is one
@@ -972,7 +972,7 @@ step_record() {
   fi
   key=$(record_key "$REPO")
   if [ -z "$key" ] || [ "$key" = "-" ]; then
-    unmeasured record "no job of ${REPO} in the installation's job list carries its 'fugaro_repo' label, which is the slug its creds/workflowsecrets record is keyed by (task.Slug: <readable>-<16 hex>), so the record cannot be read: run 'fugaro update --repo' in ${REPO}, then this check again"
+    unmeasured record "no job of ${REPO} in the installation's job list carries its 'fugaro_repo' label, which is the slug its creds/workflowsecrets record is keyed by (task.Slug: <readable>-<16 hex>), so the record cannot be read: run 'fugaro update', then this check again"
     RECORD_STOP=yes
     return 0
   fi
@@ -998,9 +998,9 @@ step_record() {
   REC_ID_TWO=$(record_env_id "$SCRATCH/wfs-$key.json" "$ENV_TWO")
   if [ -z "$REC_ID_ONE" ] || [ -z "$REC_ID_TWO" ]; then
     if [ -z "$REC_ID_ONE" ]; then
-      fact record FAIL "${REPO}'s record (creds/workflowsecrets/${key}) names no container for ${ENV_ONE} ($([ -n "$REC_ID_TWO" ] && echo "it does name ${REC_ID_TWO} for ${ENV_TWO}" || echo "it names neither ${ENV_ONE} nor ${ENV_TWO}")), and the sandbox workflow declares both. A name the record does not carry is one no run of this repository can fetch: 'fugaro update --repo' writes a row for every declared secret whose container its plan resolved, and a name it leaves out is one whose project-wide copy the operator's workflow_secrets allow-list does not admit to this repository (D1262, D2313). Read the allow-list in this machine's local config (workflow_secrets.<name>.allow_data_to must list ${REPO}) and run 'fugaro update --repo' in ${REPO} again"
+      fact record FAIL "${REPO}'s record (creds/workflowsecrets/${key}) names no container for ${ENV_ONE} ($([ -n "$REC_ID_TWO" ] && echo "it does name ${REC_ID_TWO} for ${ENV_TWO}" || echo "it names neither ${ENV_ONE} nor ${ENV_TWO}")), and the sandbox workflow declares both. A name the record does not carry is one no run of this repository can fetch: 'fugaro update' writes a row for every declared secret whose container its plan resolved, and a name it leaves out is one whose project-wide copy the operator's workflow_secrets allow-list does not admit to this repository (D1262, D2313). Read the allow-list in this machine's local config (workflow_secrets.<name>.allow_data_to must list ${REPO}) and run 'fugaro update' again"
     else
-      fact record FAIL "${REPO}'s record (creds/workflowsecrets/${key}) names ${REC_ID_ONE} for ${ENV_ONE} and no container for ${ENV_TWO}, and the sandbox workflow declares both. A name the record does not carry is one no run of this repository can fetch: 'fugaro update --repo' writes a row for every declared secret whose container its plan resolved, and a name it leaves out is one whose project-wide copy the operator's workflow_secrets allow-list does not admit to this repository (D1262, D2313). Read the allow-list in this machine's local config (workflow_secrets.<name>.allow_data_to must list ${REPO}) and run 'fugaro update --repo' in ${REPO} again"
+      fact record FAIL "${REPO}'s record (creds/workflowsecrets/${key}) names ${REC_ID_ONE} for ${ENV_ONE} and no container for ${ENV_TWO}, and the sandbox workflow declares both. A name the record does not carry is one no run of this repository can fetch: 'fugaro update' writes a row for every declared secret whose container its plan resolved, and a name it leaves out is one whose project-wide copy the operator's workflow_secrets allow-list does not admit to this repository (D1262, D2313). Read the allow-list in this machine's local config (workflow_secrets.<name>.allow_data_to must list ${REPO}) and run 'fugaro update' again"
     fi
     RECORD_STOP=yes
     return 0
@@ -1018,7 +1018,7 @@ step_record() {
     esac
   done
   if [ -n "$bad" ]; then
-    fact record FAIL "${REPO}'s record names a container that is not a project secret of this installation (${INSTALL}):${bad:0:400} A derived container is either a repository's own, 'fugaro-<readable slug>-<logical>-<16 hex>' (gcp.SecretID), or the installation's project-wide copy, 'fugaro-project-<installation>-<logical>-<16 hex>' (gcp.ProjectSecretID) — and the record may only ever name the second: a repository-level secret is accepted and ignored, so its own container is not one a fetch may read (D2313, internal/cli/update_workflowsecrets.go's workflowSecretMountID). Read the allow-list entry and 'fugaro update --repo' in ${REPO}, then this check again"
+    fact record FAIL "${REPO}'s record names a container that is not a project secret of this installation (${INSTALL}):${bad:0:400} A derived container is either a repository's own, 'fugaro-<readable slug>-<logical>-<16 hex>' (gcp.SecretID), or the installation's project-wide copy, 'fugaro-project-<installation>-<logical>-<16 hex>' (gcp.ProjectSecretID) — and the record may only ever name the second: a repository-level secret is accepted and ignored, so its own container is not one a fetch may read (D2313, internal/cli/update_workflowsecrets.go's workflowSecretMountID). Read the allow-list entry and run 'fugaro update', then this check again"
     RECORD_STOP=yes
     return 0
   fi
@@ -1053,11 +1053,11 @@ step_nomounts() {
   n=$(field_of jobs "$got")
   carried=$(field_of carried "$got")
   if [ "${n:-0}" -lt 1 ]; then
-    unmeasured no-mounts "no job of ${REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list', so there is no job whose mounts could be read: run 'fugaro update --repo' in ${REPO} and this check again"
+    unmeasured no-mounts "no job of ${REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list', so there is no job whose mounts could be read: run 'fugaro update' and this check again"
     return 0
   fi
   if [ "${carried:-0}" != 0 ]; then
-    fact no-mounts FAIL "${n} job(s) of ${REPO} carry its remote, and ${carried} of them still hand a run a variable the flip takes away: $(printf '%s\n' "$got" | grep -E '^(mount|present)=' | tr '\n' ' ' | sed 's/ *$//'). No job of a repository holds a workflow secret in any form — the mount goes with the class the service serves, and the value comes out of the record's container through the service instead. Run 'fugaro update' and 'fugaro update --repo' in ${REPO}, then this check again"
+    fact no-mounts FAIL "${n} job(s) of ${REPO} carry its remote, and ${carried} of them still hand a run a variable the flip takes away: $(printf '%s\n' "$got" | grep -E '^(mount|present)=' | tr '\n' ' ' | sed 's/ *$//'). No job of a repository holds a workflow secret in any form — the mount goes with the class the service serves, and the value comes out of the record's container through the service instead. Run 'fugaro update', then this check again"
     return 0
   fi
   fact no-mounts PASS "${n} job(s) of ${REPO} carry its remote and none of them hands a run ${ENV_ONE} or ${ENV_TWO} in any form. The address a run reaches the service at is not read here: it is a launch-time entry on the run's own execution and never on a job template, and the served row below reads a fetch that could only have been made with it"
@@ -1092,7 +1092,7 @@ step_served() {
       esac
     done
     if [ -n "$still" ]; then
-      fact served FAIL "the run (${RUN_ID}) of ${REPO} finished, and the execution it ran on (${EXEC_NAME}) still carries${still} — so the values it read came out of its own job and not from the service, and this row would be reading a mount as a fetch. An execution created by a job template the flip has not reached (the no-mounts row above says the same) is not the reading this row is about: re-apply ${REPO} ('fugaro update --repo'), launch the run again and read it"
+      fact served FAIL "the run (${RUN_ID}) of ${REPO} finished, and the execution it ran on (${EXEC_NAME}) still carries${still} — so the values it read came out of its own job and not from the service, and this row would be reading a mount as a fetch. An execution created by a job template the flip has not reached (the no-mounts row above says the same) is not the reading this row is about: run 'fugaro update', launch the run again and read it"
       return 0
     fi
   fi
@@ -1138,7 +1138,7 @@ step_other() {
   fi
   key=$(record_key "$OTHER_REPO")
   if [ -z "$key" ] || [ "$key" = "-" ]; then
-    unmeasured other "no job of ${OTHER_REPO} in the installation's job list carries its 'fugaro_repo' label, which is the slug its creds/workflowsecrets record is keyed by, so the second repository's record cannot be read: run 'fugaro update --repo' in ${OTHER_REPO}, then this check again"
+    unmeasured other "no job of ${OTHER_REPO} in the installation's job list carries its 'fugaro_repo' label, which is the slug its creds/workflowsecrets record is keyed by, so the second repository's record cannot be read: run 'fugaro update', then this check again"
     return 0
   fi
   if ! reason=$(record_read "$key" "$SCRATCH/wfs-$key.json"); then
@@ -1148,7 +1148,7 @@ step_other() {
   got=$(reader jobs "$SCRATCH/jobs.json" "$OTHER_REPO" "$ENV_ONE,$ENV_TWO")
   n=$(field_of jobs "$got")
   if [ "${n:-0}" -lt 1 ]; then
-    unmeasured other "no job of ${OTHER_REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list', so there is no job of it whose environment could be read: run 'fugaro update --repo' in ${OTHER_REPO} and this check again"
+    unmeasured other "no job of ${OTHER_REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list', so there is no job of it whose environment could be read: run 'fugaro update' and this check again"
     return 0
   fi
   names=$(reader wfs "$SCRATCH/wfs-$key.json")
@@ -1167,7 +1167,7 @@ step_other() {
     fi
   fi
   if [ -n "$bad" ]; then
-    fact other FAIL "${OTHER_REPO} is the second sandbox repository — the one the per-repository entry of the workflow_secrets allow-list does NOT list — and it is not refused ${REPO}'s own workflow secret:${bad:0:400} The service decides a call from the record of the repository the verified job account belongs to and from nothing else (G19: the call names one environment variable and no repository), so a repository whose record names another repository's container, or whose job is fed out of it, or which carries the variable at all, is a boundary that does not hold: remove the entry that admits it (this machine's local config, workflow_secrets.<name>.allow_data_to), run 'fugaro update --repo' in ${OTHER_REPO} and this check again"
+    fact other FAIL "${OTHER_REPO} is the second sandbox repository — the one the per-repository entry of the workflow_secrets allow-list does NOT list — and it is not refused ${REPO}'s own workflow secret:${bad:0:400} The service decides a call from the record of the repository the verified job account belongs to and from nothing else (G19: the call names one environment variable and no repository), so a repository whose record names another repository's container, or whose job is fed out of it, or which carries the variable at all, is a boundary that does not hold: remove the entry that admits it (this machine's local config, workflow_secrets.<name>.allow_data_to), run 'fugaro update' and this check again"
     return 0
   fi
   served=$(printf '%s\n' "$names" | sed -n "s/^workflow=[^|]*|$ENV_TWO|//p" | head -n 1)
@@ -1240,7 +1240,7 @@ env_of() { # env_of DOC_TEXT ENV
 print_plan() {
   say "dry run: NOTHING below was run, and no tool was called at all — not gcloud, not fugaro, not curl. A real run first checks that this is the fugaro-dev installation, that this is your own session (a coding agent's is refused) and that fugaro version is not a development build, then reads the installation's Realtime Database URL out of the local config, then:"
   say "  [network] gcloud run jobs list --project=${P} --region=${L} --format=json  (the installation's jobs: ${REPO}'s own 'fugaro_repo' label is the key its record is written under, and ${OTHER_REPO}'s and the job environments all come out of this one read)"
-  say "  [network, read only] gcloud auth print-access-token, then GET ${RTDB:-<budget.rtdb_url>}/creds/workflowsecrets/<slug>.json for each repository — the slug being that repository's own task slug ('<readable>-<16 hex>'), which the check reads off its jobs' 'fugaro_repo' label and never spells out of the repository's name — the record 'fugaro update --repo' writes; READ, never written, and this check narrows no record"
+  say "  [network, read only] gcloud auth print-access-token, then GET ${RTDB:-<budget.rtdb_url>}/creds/workflowsecrets/<slug>.json for each repository — the slug being that repository's own task slug ('<readable>-<16 hex>'), which the check reads off its jobs' 'fugaro_repo' label and never spells out of the repository's name — the record 'fugaro update' writes; READ, never written, and this check narrows no record"
   say "  [local] the record's shape: version and workflows, per entry env and id, and no key this release does not model (a member that could hold a value is a FAIL, G18)"
   say "  [local] its containers: a project container of this installation ('fugaro-project-<installation>-<name>-<16 hex>', the installation here being ${INSTALL:-unread}) for ${ENV_ONE} and for ${ENV_TWO}, and never a repository's own container (D2313)"
   say "  [local] no job of ${REPO} hands a run ${ENV_ONE} or ${ENV_TWO} in any form: the mount goes with the class the service serves, and the address a run reaches the service at is a launch-time entry on the run's own execution, never on a job template, so it is not read here"

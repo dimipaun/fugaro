@@ -1056,7 +1056,18 @@ func TestRemovalsKeepsTheAddressesTheApplyMustDelete(t *testing.T) {
 	if len(allow) != 11 {
 		t.Errorf("the guard's allow-list has %d addresses, want the 11 the apply deletes: %v", len(allow), allow)
 	}
-	if err := tf.Guard(&p, allow); err == nil || !strings.Contains(err.Error(), "google_service_account.build") {
+	// D3431: the class decides, and the retirement's own set is what the caller
+	// takes out of the plan before the class rule reads it. What the set does
+	// not name stays in the plan the guard reads — and is refused, because a
+	// change whose type the table does not classify is the fail-closed
+	// direction.
+	judged := tf.WithoutRemovals(&p, allow)
+	if !slices.ContainsFunc(judged.ResourceChanges, func(rc tf.ResourceChange) bool {
+		return rc.Address == "module.repo.google_service_account.build"
+	}) {
+		t.Error("the plan the guard reads no longer carries the delete the retirement's set does not name")
+	}
+	if err := tf.Guard(judged, tf.RemovalFacts{}); err == nil || !strings.Contains(err.Error(), "google_service_account.build") {
 		t.Errorf("the guard allowed a delete outside the retirement set: %v", err)
 	}
 }
@@ -1306,7 +1317,7 @@ func TestRetireAllowDeleteNeverAllowsAnUnnamedAddress(t *testing.T) {
 	if !slices.Equal(allow, want) {
 		t.Fatalf("allow = %q\nwant %q", allow, want)
 	}
-	if err := tf.Guard(p, allow); err == nil || !strings.Contains(err.Error(), extra) {
+	if err := tf.Guard(tf.WithoutRemovals(p, allow), tf.RemovalFacts{}); err == nil || !strings.Contains(err.Error(), extra) {
 		t.Errorf("the guard with the retirement's allow-list: %v", err)
 	}
 	// A plan with nothing of the retirement's in it allows nothing at all,
@@ -1356,7 +1367,7 @@ func TestRetireAllowDeleteNeverAllowsAKeptRow(t *testing.T) {
 	if !slices.Equal(allow, []string{svc}) {
 		t.Fatalf("allow = %q, want only the variant's service account", allow)
 	}
-	err := tf.Guard(p, allow)
+	err := tf.Guard(tf.WithoutRemovals(p, allow), tf.RemovalFacts{})
 	if err == nil {
 		t.Fatalf("the guard allowed the plan with no allow-list entry for the kept rows: %v", allow)
 	}
@@ -1393,7 +1404,7 @@ func TestRetireAllowDeleteAllowsTheReplacesTheTransitionNeeds(t *testing.T) {
 	// is allowed whatever the allow-list says. That last one is why the
 	// retirement's mechanic could be a removed block at all, and why it is
 	// not: state rm is the proven one (P3).
-	if err := tf.Guard(p, allow); err != nil {
+	if err := tf.Guard(tf.WithoutRemovals(p, allow), tf.RemovalFacts{}); err != nil {
 		t.Errorf("the guard refused the retirement's own plan: %v", err)
 	}
 	// The allow-list is the guard's, not the plan's: an address the plan

@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { PORT_CODES, SessionPortError } from '../../../shared/mobile-session/port.js';
-import { STUB_PROJECT_ID, stubSession } from '../../../shared/mobile-session/stub.js';
+import { FAKE_PROJECT_ID, pairedSession } from '../session/fake.js';
 import { GAUGE_CODES, GAUGE_REASONS, GAUGE_STATES, contextGauge, gaugeLabel, isGauge } from './index.js';
 
 /** A reading as `/context` reports one: the tokens used and the window. */
@@ -28,9 +28,9 @@ function reading(used, total) {
   return { used, total };
 }
 
-/** The gauge of a stub session, or a thrown refusal passed on. */
+/** The gauge of a fake session, or a thrown refusal passed on. */
 function gaugeOf(over = {}) {
-  return contextGauge({ session: stubSession(), ...over });
+  return contextGauge({ session: pairedSession(), ...over });
 }
 
 test('a gauge with no reading says unavailable, and says why', () => {
@@ -49,8 +49,8 @@ test('a gauge with no reading says unavailable, and says why', () => {
 
 test('the gauge names the session it measures', () => {
   const { gauge } = gaugeOf();
-  assert.equal(gauge.project_id, STUB_PROJECT_ID);
-  const other = contextGauge({ session: stubSession({ project_id: 'other-project' }) });
+  assert.equal(gauge.project_id, FAKE_PROJECT_ID);
+  const other = contextGauge({ session: pairedSession({ projectId: 'other-project' }) });
   assert.equal(other.gauge.project_id, 'other-project');
 });
 
@@ -114,14 +114,14 @@ test('a session that is not a port is refused with the port\'s own code', () => 
   // The port's own error and code, passed through unchanged: what is missing
   // from a half-built session (`missing-member`, not `not-a-session`) is the
   // port's judgement and not this module's to re-label.
-  for (const notASession of ['stub-project', null, []]) {
+  for (const notASession of [FAKE_PROJECT_ID, null, []]) {
     assert.throws(() => contextGauge({ session: notASession }), (error) => {
       assert.ok(error instanceof SessionPortError);
       assert.equal(error.code, PORT_CODES.NOT_A_SESSION);
       return true;
     });
   }
-  assert.throws(() => contextGauge({ session: { project_id: STUB_PROJECT_ID } }), (error) => {
+  assert.throws(() => contextGauge({ session: { project_id: FAKE_PROJECT_ID } }), (error) => {
     assert.equal(error.code, PORT_CODES.MISSING_MEMBER);
     return true;
   });

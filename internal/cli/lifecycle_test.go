@@ -34,6 +34,7 @@ func seedLost(t *testing.T, f *cloudFixture, id string) {
 
 // ls, ls --watch and cancel agree on a lost run: infra_error, settled.
 func TestLostRunIsInfraErrorEverywhere(t *testing.T) {
+	allowShortWatchInterval(t)
 	f := newCloudFixture(t)
 	id := time.Now().UTC().Format("20060102") + "-090000-aaaa"
 	seedLost(t, f, id)

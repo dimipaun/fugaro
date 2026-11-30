@@ -6,11 +6,13 @@ repository holds, the plan and this one. Where this page disagrees with the
 [plan](implementation-plan.md), the plan wins; where either disagrees with
 [reconciliation.md](reconciliation.md), the reconciliation wins.
 
-**Status: built; nothing consumes it yet.** The module, its stub and its test exist and pass, and
-no app surface reads them. C2 depends on nothing, so this is a contract rather than the first
-consumer's code -- which is the point of writing it first: a port drawn next to its implementation
-would carry whatever that implementation happened to expose, and J2, J3, J4, X1, Z1 and J5b would
-all inherit it.
+**Status: built, and every surface reads it.** The module and its test exist and pass. C2 depends on
+nothing, so this is a contract rather than the first consumer's code -- which is the point of writing
+it first: a port drawn next to its implementation would carry whatever that implementation happened
+to expose, and J2, J3, J4, X1, Z1 and J5b would all inherit it. C2 shipped a fixed fake beside it so
+those surfaces could be written before the app could pair a project; **I2 deleted the fake**, and
+every surface now mounts M3's own session (`mobile/src/session/fake.js` is the one a surface test
+mounts).
 
 ## What the port is
 
@@ -19,13 +21,12 @@ One paired project's session, as every surface in the app may see it. The module
 no transport, no refresh loop, no clock, no store, no key and no import at all, and the phone can
 load it because React Native's bundler resolves no `node:` builtin.
 
-The plan names these files rather than a module `index.js`: C2's file list is `port.js`, `stub.js`
-and `port.test.js`, so `port.js` is the one a consumer imports and the stub imports it too.
+The plan names these files rather than a module `index.js`: C2's file list is `port.js` and
+`port.test.js` (and `stub.js`, which I2 deleted), so `port.js` is the one a consumer imports.
 
 **M3 implements it** in `mobile/src/session/index.js`: the device key, the hourly refresh through
-the project, the rotating refresh token and the sign-out everywhere of D2783 and D2794.
-**`shared/mobile-session/stub.js` stands in for it** until then, and I2 deletes the stub once the
-surfaces mount the real session.
+the project, the rotating refresh token and the sign-out everywhere of D2783 and D2794. It is the
+only implementation, and I2 is the task that put every surface on it.
 
 What a surface may read, and nothing else -- an unknown member is refused, not ignored:
 
@@ -126,19 +127,14 @@ for it to travel.
 | `bad-listener` | a surface subscribed something that is not a listener (thrown by `on`) |
 | `signed-out` | a session was used after `signedOut` (rejected by `idToken` and `signMessage`) |
 
-## The stub, and its driver
+## The signed-out session, and how a test reaches it
 
-`stubSession()` returns a **fixed fake session**: the same project id, endpoint, role, policy values
-and token on every call, and a 64-byte signature that signs nothing and does not look at its input.
-`assertSessionPort` runs it, so a stub that drifts from the port fails at once rather than teaching
-three surfaces a shape M3 will not have. It touches no key, no store, no clock and no network, and
-it proves nothing about M3: a test that passes against it says a surface reads the port, not that a
-refresh or a signature is real.
-
-A surface subscribes to `signedOut` and stops, and a test has to be able to make that happen -- but
-the listener belongs to the surface, so the test cannot reach it. `stubSignOut(session)` is that
-seam: it fires the event once, and it refuses a session the stub did not build. It is not part of
-the port, no surface calls it, and it is deleted with the file.
+A surface subscribes to `signedOut` and stops, and the behaviour behind it belongs to M3's session
+and not to the port: after `signedOut`, `idToken()` and `signMessage(bytes)` refuse `signed-out`
+rather than return a stale credential, and the event fires once, because a signed-out session stays
+signed out. A test that has to make that happen signs the session out the way the app does --
+`signOutEverywhere`, which revokes the family at the project, forgets the token and the device key
+and fires the event -- so what a surface meets in a test is the refusal the app gives it.
 
 ## What reads this
 

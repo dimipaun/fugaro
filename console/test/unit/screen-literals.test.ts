@@ -793,13 +793,18 @@ const ATTRIBUTE_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entr
     "node.words[0] ?? ''": 'the node\'s first `StateWord`, the model\'s own vocabulary, as the `data-state` hook a rule colours; the empty string is a node the model gave no word, which is a state no colour applies to',
     'door.run': 'the run id this console\'s own run list resolved the node\'s suffix to (`doorFor`), which is what `data-run-id` carries and what the entry opens -- a node whose suffix no run ends with, or one two runs end with, carries no attribute at all',
     'door.because': { within: 'listRow', reason: '`doorFor`\'s own sentence for a gesture that opens nothing, in the `title` an HTML element keeps a tooltip in' },
+    'node.page': {
+      within: ['nodeCard', 'listRow'],
+      reason:
+        'which of the window\'s two cards a node is -- `WindowCardKind`, the closed two-word union `graph/model.ts` builds the "N done" and "+N more" cards with (GW3) -- written as `data-page` so a rule can tell a count from a cut from a task, and read back by nothing. The word is the **model\'s** and never a document\'s: the window document carries no such field (C-WINDOW), `buildWindowModel` is the only thing that sets one, and it is `null` on every task',
+    },
     why: {
       within: 'list',
       reason:
         '`withheldCost(plan.estimate)`, which answers `GRAPH_ESTIMATE_COST_HIDDEN_WORD` or `null`: a cost the **console itself** withheld (`estimateCostsWithheld`, the reduced mode) is `n/a` with the reason in the `title`, the rule `drawInto` keeps for a reading, and a range end the *document* left open answers `null` and gets no sentence from this file',
     },
-    "door.run !== null ? 'button' : 'group'":
-      'a card\'s role as one of two literals: where a run resolved the card is the `button` Enter and Space open, and where none did it is the `group` no key touches -- the same shape as `live.ts`\'s `repo.kill === null ? \'false\' : \'true\'`',
+    "opens ? 'button' : 'group'":
+      'a card\'s role as one of two literals: where a run resolved the card, or a window card has a page behind it still to read (GW3), it is the `button` Enter and Space open, and where neither did it is the `group` no key touches -- the same shape as `live.ts`\'s `repo.kill === null ? \'false\' : \'true\'`',
     'cardLabel(node)': {
       within: 'nodeCard',
       reason:
@@ -1541,6 +1546,7 @@ describe('a screen writes only its own vocabulary through literal', () => {
       '../../shared/launcher.ts',
       '../../shared/new-ops.ts',
       '../../shared/notice.ts',
+      '../../shared/planwindow.ts',
       '../../shared/replay.ts',
       '../../shared/rigor.ts',
       '../../shared/sanitize.ts',

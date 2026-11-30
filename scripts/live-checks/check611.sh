@@ -1058,7 +1058,7 @@ step_policy() {
     return 0
   fi
   if [ "$TOKEN_PROXY" != yes ] || [ "$TOKEN_ADMITS" != yes ]; then
-    fact policy FAIL "${REPO} is on no profile (which is this check's premise), and the published node does not broker its Bitbucket access: its bitbucket_token block reads proxy=${TOKEN_PROXY:-none} and allow_repos ${TOKEN_ADMITS:-no} for this repository. The implicit review-only job mounts no Bitbucket token at all, so the token it clones with can only come from the credentials service, and the service forwards it for a repository only where the node admits it with proxy: true — a review launched there would open the repository with no token and stop at its first git call, inside the container. Set proxy: true on the project_secrets.bitbucket-token entry covering ${REPO}, run 'fugaro project policy publish', then 'fugaro update --repo ${REPO}', and run this check again"
+    fact policy FAIL "${REPO} is on no profile (which is this check's premise), and the published node does not broker its Bitbucket access: its bitbucket_token block reads proxy=${TOKEN_PROXY:-none} and allow_repos ${TOKEN_ADMITS:-no} for this repository. The implicit review-only job mounts no Bitbucket token at all, so the token it clones with can only come from the credentials service, and the service forwards it for a repository only where the node admits it with proxy: true — a review launched there would open the repository with no token and stop at its first git call, inside the container. Set proxy: true on the project_secrets.bitbucket-token entry covering ${REPO}, run 'fugaro project policy publish', then 'fugaro update', and run this check again"
     POLICY_STOP=yes
     return 0
   fi

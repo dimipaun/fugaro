@@ -600,6 +600,13 @@ export const EXPOSED_OPERATIONS = Object.freeze([
   // paths (`src/main/spawn.ts`).
   ['image.add.plan', 'planImageAdd'],
   ['image.add', 'addImage'],
+  // **The fleet halt** (the console-fixes plan's RH, D3530), the More menu's one
+  // action and the surface's only kill: `haltFleet()` takes no argument and
+  // answers the outcome the menu's one line reads. It is appended here for the
+  // rows-above reason -- an operation and its member are one diff -- and it is
+  // inert until I-HALT lands the real factory: the stub behind it answers
+  // `cancelled` and spawns nothing.
+  ['fleet.halt', 'haltFleet'],
 ] as const) satisfies readonly (readonly [string, string])[]
 
 /**

@@ -28,7 +28,7 @@ func TestForgetAllowDelete(t *testing.T) {
 	if !slices.Equal(allow, want) {
 		t.Fatalf("allow = %q\nwant %q", allow, want)
 	}
-	if err := tf.Guard(p, allow); err == nil || !strings.Contains(err.Error(), "runsx") {
+	if err := tf.Guard(tf.WithoutRemovals(p, allow), tf.RemovalFacts{}); err == nil || !strings.Contains(err.Error(), "runsx") {
 		t.Fatalf("the guard with the rollback's allow-list: %v", err)
 	}
 	for _, a := range ForgetDeletes {

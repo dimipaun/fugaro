@@ -2996,8 +2996,11 @@ func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
 	if !strings.Contains(c.Problem, "acme/old") || !strings.Contains(c.Problem, "github-app-key") {
 		t.Fatalf("problem doesn't name the repository and the secret: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "fugaro update --repo") || !strings.Contains(c.Fix, "--allow-delete") {
-		t.Fatalf("fix doesn't name the follow-up command and its flag: %q", c.Fix)
+	if !strings.Contains(c.Fix, "fugaro update --repo") {
+		t.Fatalf("fix doesn't name the follow-up command: %q", c.Fix)
+	}
+	if strings.Contains(c.Fix, "--allow-delete") {
+		t.Fatalf("fix names --allow-delete, and the flag is gone (D3431): %q", c.Fix)
 	}
 	if strings.Contains(out, "project-value") {
 		t.Fatalf("a value leaked: %s", out)

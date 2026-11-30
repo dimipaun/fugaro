@@ -1375,9 +1375,10 @@ func TestManagedGuardRefusalNamesNoListAndNoFlag(t *testing.T) {
 	}
 }
 
-// The advice a guard refusal ends with is the caller's, and there is one
-// sentence per mode rather than a second refusal beside the first (Task 3.2):
-// the unmanaged sentence is today's, byte for byte, and the managed one is
+// The advice a guard refusal ends with is the caller's, and it is one sentence
+// per mode rather than a second refusal beside the first (Task 3.2): the
+// unmanaged one is tf.Guard's own, which names no flag because no flag admits
+// an irreplaceable removal (D3431), and the managed one is
 // managed.DeleteAdvice's — the single place a person reads what a managed
 // project's deletes need.
 func TestGuardAdviceIsTheCallersAndTheUnmanagedOneIsUnchanged(t *testing.T) {
@@ -1387,32 +1388,39 @@ func TestGuardAdviceIsTheCallersAndTheUnmanagedOneIsUnchanged(t *testing.T) {
 			Change: tf.Change{Actions: []string{"delete"}},
 		}}}
 	}
-	const want = "the plan would delete or replace 1 resource(s), or do something the guard doesn't know; nothing was applied. " +
-		"Name an address with --allow-delete only if deleting it is intended:\n  google_storage_bucket.a (delete)"
-	got := tf.Guard(plan(), nil)
+	got := tf.Guard(plan(), tf.RemovalFacts{})
 	if got == nil {
 		t.Fatal("tf.Guard admitted a delete")
 	}
-	if got.Error() != want {
-		t.Errorf("tf.Guard's refusal is\n%q\nwant\n%q", got.Error(), want)
+	// Two sentences and the plan's own line: what is refused and that nothing
+	// was applied, that `update` never deletes an irreplaceable resource, and
+	// the resource itself. What it does NOT carry is the delete list's advice.
+	for _, want := range []string{
+		"the plan would delete or replace 1 resource(s), or do something the guard doesn't know; nothing was applied",
+		"update never deletes an irreplaceable resource",
+		"google_storage_bucket.a (delete)",
+	} {
+		if !strings.Contains(got.Error(), want) {
+			t.Errorf("tf.Guard's refusal is\n%q\nwant it to say %q", got.Error(), want)
+		}
 	}
-	if !strings.Contains(got.Error(), tf.AllowDeleteAdvice) {
-		t.Errorf("tf.AllowDeleteAdvice is not the sentence tf.Guard ends its refusal with: %q", tf.AllowDeleteAdvice)
+	if strings.Contains(got.Error(), "--allow-delete") {
+		t.Errorf("tf.Guard's refusal names a flag, and no flag admits a removal of this class:\n%s", got.Error())
 	}
-	// The same function with this apply's own sentence: the plan's words are
+	// The entries guard with this apply's own sentence: the plan's words are
 	// unchanged and the advice is the managed one.
-	mine := tf.GuardWith(plan(), nil, DeleteAdvice(gcpProject))
+	mine := tf.GuardEntries(plan(), nil, DeleteAdvice(gcpProject))
 	if mine == nil {
-		t.Fatal("tf.GuardWith admitted a delete")
+		t.Fatal("tf.GuardEntries admitted a delete")
 	}
-	if strings.Contains(mine.Error(), "--allow-delete") || strings.Contains(mine.Error(), tf.AllowDeleteAdvice) {
+	if strings.Contains(mine.Error(), "--allow-delete") {
 		t.Errorf("the managed refusal carries the unmanaged advice:\n%s", mine.Error())
 	}
 	if !strings.Contains(mine.Error(), DeleteAdvice(gcpProject)) || !strings.Contains(mine.Error(), "google_storage_bucket.a (delete)") {
 		t.Errorf("the managed refusal is not the plan's words plus this apply's advice:\n%s", mine.Error())
 	}
 	// An empty advice is no advice: the refusal still says what it refused.
-	bare := tf.GuardWith(plan(), nil, "")
+	bare := tf.GuardEntries(plan(), nil, "")
 	if bare == nil || strings.Contains(bare.Error(), "--allow-delete") {
 		t.Fatalf("an empty advice: %v", bare)
 	}
