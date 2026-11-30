@@ -58,13 +58,10 @@ import (
 // ones the walk gathered for that pool.
 //
 // It is an interface and not a package-level function, and it lives in THIS
-// file rather than beside the rule that implements it, for one reason worth
-// writing down: the stub the sides are written against until PL3 lands
-// (poolrule_stub.go) is a file I1 DELETES, so nothing a side keeps may be
-// declared in it — a function or variable declared there would have to be moved
-// by the deletion rather than deleted. An interface and a stub TYPE are the two
-// halves that can live in different files: the type goes with the deletion, the
-// signature stays. It is the same arrangement the package already has for the
+// file rather than beside the rule that implements it, so that the signature
+// stays while the rule's own types change: the two halves live in different
+// files, and the rule (creds.PoolRule) is one implementation of it. It is the
+// same arrangement the package already has for the
 // route record (RouteReader in route.go, StubRoute in route_stub.go) and for a
 // member's switch (PersonSwitchReader in person.go, StubPersonSwitch in
 // person_stub.go).

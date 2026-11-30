@@ -1213,7 +1213,14 @@ func exhaustedAnswer(e serviceRefusal) (Exhausted, error) {
 // today, and its body is put back on the response for the relay to stream. A
 // refusal is never relayed: it is fugaro's own answer, it names the project's
 // credentials, and the agent has no business seeing the set of them (D143).
-func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needTier, servedRoute bool) (status int, done bool, tier string, probed []string) {
+// The last of its answers is the chain wire's own (chainwire.go): the source
+// that served the call, whether it was the chain's first, and the model that
+// served. It is zero for an answer that carries none, which is every answer of
+// a service built before this contract and of a service that was asked for
+// nothing. The caller holds it beside the call's own charge, and it is returned
+// rather than kept on the Server because a Server serves many calls at once: a
+// member of one call stored on the server is a member the next call reads.
+func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needTier, servedRoute bool) (status int, done bool, tier string, probed []string, chain ChainAnswer) {
 	// What this answer cleared, because an answer of the service's own is not
 	// always the service being back: a workspace's service that REFUSES a call
 	// as unable to read its roster answered and is still not serving this run,
@@ -1240,7 +1247,7 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 			// than a value the run records a guess from.
 			a, present, err := chainAnswerHeaders(resp.Header)
 			if err != nil {
-				return s.haltService(w, stateDetailUnreadable), true, "", nil
+				return s.haltService(w, stateDetailUnreadable), true, "", nil, ChainAnswer{}
 			}
 			if present {
 				// An answer of a service built before this contract carries
@@ -1248,17 +1255,18 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 				// stage header, and a service that does not read it answers in
 				// the shape it always did.
 				s.answerChain(a)
+				chain = a
 			}
 		}
 		if !needTier {
-			return resp.StatusCode, false, "", nil
+			return resp.StatusCode, false, "", nil, chain
 		}
 		tier, name, ok, err := credentialHeaders(resp.Header)
 		if err == nil && !ok {
 			err = errors.New("the answer carries no tier")
 		}
 		if err != nil {
-			return s.haltService(w, stateDetailUnreadable), true, "", nil
+			return s.haltService(w, stateDetailUnreadable), true, "", nil, ChainAnswer{}
 		}
 		owner, _, err := credentialOwner(resp.Header)
 		if err != nil {
@@ -1267,18 +1275,18 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 			// must not record a guess from: it halts like an answer whose
 			// tier cannot be read. An answer that carries no owner is the
 			// ordinary case and not an error.
-			return s.haltService(w, stateDetailUnreadable), true, "", nil
+			return s.haltService(w, stateDetailUnreadable), true, "", nil, ChainAnswer{}
 		}
 		sw, err := switchValue(resp.Header)
 		if err != nil {
-			return s.haltService(w, stateDetailUnreadable), true, "", nil
+			return s.haltService(w, stateDetailUnreadable), true, "", nil, ChainAnswer{}
 		}
 		if probed, err = probedTiers(resp.Header); err != nil {
 			// An answer whose probes cannot be read is a halt rather than a
 			// ledger input dropped: the call was made and somebody paid for
 			// it, and a run that cannot say so would report a spend it did
 			// not make.
-			return s.haltService(w, stateDetailUnreadable), true, "", nil
+			return s.haltService(w, stateDetailUnreadable), true, "", nil, ChainAnswer{}
 		}
 		a := ServiceAnswer{Tier: tier, Credential: name, CredentialOwner: owner, Switch: sw, Probed: probed}
 		if sw != "" {
@@ -1288,7 +1296,7 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 			a.SwitchCost = s.switchCost(tier)
 		}
 		s.answer(a)
-		return resp.StatusCode, false, tier, probed
+		return resp.StatusCode, false, tier, probed, chain
 	}
 	head, rerr := io.ReadAll(io.LimitReader(resp.Body, maxServiceRefusalBytes))
 	// Whatever this answer turns out to be, the reader above has consumed
@@ -1313,9 +1321,9 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		// the relay below writes a sentence of this gateway's and the type
 		// the status implies, so nothing of it is lost by handing it on.
 		if servedRoute {
-			return resp.StatusCode, false, "", nil
+			return resp.StatusCode, false, "", nil, chain
 		}
-		return haltOn(stateDetailUnreadable), true, "", nil
+		return haltOn(stateDetailUnreadable), true, "", nil, chain
 	}
 	e, ok, err := readServiceRefusal(resp.StatusCode, head)
 	if servedRoute && (!ok || err != nil) {
@@ -1328,7 +1336,7 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		// whose error is OpenRouter's own object is its moderation refusal,
 		// and a string error is its own text as well, and the mount path
 		// relays both without stopping the run.
-		return resp.StatusCode, false, "", nil
+		return resp.StatusCode, false, "", nil, chain
 	}
 	if !ok {
 		// Not this contract's refusal. A 401 or 403 that is not the model
@@ -1356,20 +1364,20 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 			// or the same job on the workspace's, where only the workspace
 			// owner's own `fugaro update` can grant it (R16).
 			if s.wsModel {
-				return haltOn(stateDetailUnadmittedWorkspace), true, "", nil
+				return haltOn(stateDetailUnadmittedWorkspace), true, "", nil, chain
 			}
-			return haltOn(stateDetailUnadmitted), true, "", nil
+			return haltOn(stateDetailUnadmitted), true, "", nil, chain
 		}
-		return resp.StatusCode, false, "", nil // a model error the service relayed
+		return resp.StatusCode, false, "", nil, chain // a model error the service relayed
 	}
 	if err != nil {
-		return haltOn(stateDetailUnreadable), true, "", nil
+		return haltOn(stateDetailUnreadable), true, "", nil, chain
 	}
 	switch e.Error {
 	case ErrorExhaustedUntil:
 		ex, err := exhaustedAnswer(e)
 		if err != nil {
-			return haltOn(stateDetailUnreadable), true, "", nil
+			return haltOn(stateDetailUnreadable), true, "", nil, chain
 		}
 		// The wait is not a halt: the runner decides what to do about it
 		// (C1.17), and until it does the call is answered retryably and
@@ -1378,7 +1386,7 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		s.answer(ServiceAnswer{Exhausted: &ex})
 		writeError(w, http.StatusServiceUnavailable, "api_error",
 			"fugaro: the credentials service has no credential available before "+ex.ResetAt.UTC().Format(time.RFC3339))
-		return http.StatusServiceUnavailable, true, "", nil
+		return http.StatusServiceUnavailable, true, "", nil, chain
 	case ErrorStateUnavailable:
 		if s.wsModel && s.workspaceSlipHeld() && wsRefusal == "" {
 			// R3, D2983: the workspace's service re-reads its roster on every
@@ -1408,9 +1416,9 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 			// named — would never be reached (noteUnreachable, R3).
 			s.keepUnreachable(outage)
 			s.workspaceUnavailable(w)
-			return http.StatusServiceUnavailable, true, "", nil
+			return http.StatusServiceUnavailable, true, "", nil, chain
 		}
-		return haltOn(refusalDetail(e.Error)), true, "", nil
+		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
 	case ErrorNoCandidateCredentials:
 		// The one refusal whose detail is built from the answer rather than
 		// from the type alone (noCredentialDetail): which of the filters
@@ -1421,7 +1429,7 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		// the agent cannot.
 		s.log.Warn("budget: the credentials service had no credential to offer a call",
 			"stage", s.stageName(), "tried", triedLog(e.Tried))
-		return haltOn(noCredentialDetail(e.Tried)), true, "", nil
+		return haltOn(noCredentialDetail(e.Tried)), true, "", nil, chain
 	case ErrorRequestRefused:
 		// The service's request check refused the call itself, and the one
 		// cause a forwarded call can really have is a project that publishes
@@ -1432,22 +1440,22 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		// running run. The detail says so, because the service's own sentence
 		// never reaches the agent (D143): without it the operator reads a
 		// detail about a broken service instead of the missing allow-list.
-		return haltOn(refusalDetail(e.Error)), true, "", nil
+		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
 	case ErrorSlipOwnerRemoved:
 		// D3146, R3: the workspace's scope, refusing a call under the slip of
 		// someone its roster no longer holds. The detail names the removal and
 		// the halt is the run's end — it moves to no other credential, which is
 		// the whole of what makes this a halt and not a switch.
-		return haltOn(refusalDetail(e.Error)), true, "", nil
+		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
 	case ErrorRepositoryNotListed:
 		// R19: the workspace's scope, refusing a repository its own record of
 		// the calling job account does not name. The detail names the
 		// workspace owner's own step, as the platform's 403 above does and for
 		// the same reason: nothing on this side of the workspace can add a
 		// repository to that list.
-		return haltOn(refusalDetail(e.Error)), true, "", nil
+		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
 	case ErrorUnverifiedRunIdentity, ErrorUnverifiedJobIdentity:
-		return haltOn(refusalDetail(e.Error)), true, "", nil
+		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
 	case ErrorProviderNotServed, ErrorProviderNotAllowed:
 		// The provider route's own two refusals (C1, KS5): the service holds
 		// no key for this repository and this provider, or the published
@@ -1456,7 +1464,7 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		// are served, so an absent key there is a snapshot of the
 		// installation and not a state a run papers over with a mounted key
 		// -- and there is none mounted for a served route in any case.
-		return haltOn(refusalDetail(e.Error)), true, "", nil
+		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
 	}
 	if servedRoute {
 		// A body that says it is a refusal and carries a type outside the
@@ -1465,13 +1473,13 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		// shape of its own — and it is relayed as the mount path relays one,
 		// which keeps the type it reads and writes a sentence of this
 		// gateway's in place of the body.
-		return resp.StatusCode, false, "", nil
+		return resp.StatusCode, false, "", nil, chain
 	}
 	// A refusal whose type this release does not know. It is the service's
 	// own answer and is not relayed, and the call cannot be accounted for
 	// either: stop rather than improvise (D143's posture). The type is from
 	// a closed set the service writes, and is not echoed into the detail.
-	return haltOn(stateDetailUnreadable), true, "", nil
+	return haltOn(stateDetailUnreadable), true, "", nil, chain
 }
 
 // replayBody is a response body whose first bytes were read and put back.

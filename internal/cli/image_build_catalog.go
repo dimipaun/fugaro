@@ -667,6 +667,13 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 		case err != nil:
 			return failStep(rep.rep, step, withLease(remote(err), lease.release(ctx)))
 		}
+		if o.submitted != nil {
+			// Before anything waits for the build: a machine waiting on the
+			// entry's lease reads this ID to ask whether the build it names is
+			// still running (UP2, D3465), and it is only useful while the
+			// build runs.
+			o.submitted(res.ID)
+		}
 		// The submission IS the write this build's record is about: once it is
 		// out the build happened and keeps billing, so the record is written
 		// whatever the wait after it did (D1014 on a write that cannot leave a

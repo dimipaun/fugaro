@@ -1068,9 +1068,10 @@ type initRun struct {
 	// retireWholeRoot makes retirePlan's plan the destruction of the ROOT
 	// itself rather than the set difference of one configuration change (M2,
 	// D2303): every address the state holds goes, so the plan is a destroy
-	// plan (tf.PlanDestroy) and the registry's lifecycle.prevent_destroy is
-	// lifted from the workdir's copy of the module for that one plan and
-	// apply (infra.LiftRegistryPreventDestroy). It is set only by
+	// plan (tf.PlanDestroy), and a workdir copy of the module that still
+	// carries the registry's lifecycle.prevent_destroy has it lifted for that
+	// one plan and apply (infra.LiftRegistryPreventDestroy; the tree itself
+	// ships none since DG3, D3430). It is set only by
 	// retireSharedRoot, which is the one caller that retires a root whole.
 	retireWholeRoot bool
 }
@@ -5901,7 +5902,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
 			return err
 		}
-		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, rootOpts); err != nil {
+		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, rootOpts, r.o.retire); err != nil {
 			return err
 		}
 		if !embedded {
@@ -6981,6 +6982,10 @@ func cloneWorkflowNames(ws map[string]infra.WorkflowSpec) []string {
 type cloudBuilder interface {
 	Submit(ctx context.Context, s gcp.BuildSpec) (gcp.BuildResult, error)
 	Wait(ctx context.Context, id string, poll time.Duration) (gcp.BuildResult, error)
+	// Status reads one build's status without waiting for it. A catalog build
+	// lease names the build its holder submitted, and a machine waiting on the
+	// lease asks this whether that build is still running (UP2, D3465).
+	Status(ctx context.Context, id string) (string, error)
 }
 
 var newCloudBuilder = func(ctx context.Context, lc *localcfg.Config) (cloudBuilder, error) {

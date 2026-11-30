@@ -87,6 +87,14 @@ type imageBuildOptions struct {
 	run                                 *stepRun
 	repo, workflow, base, tag, platform string
 	local, noSmoke, noWait, asJSON      bool
+	// submitted, when set, is called with the Cloud Build's ID as soon as the
+	// submission is out and before anything waits for it: `fugaro update`'s
+	// images stage holds the entry's build lease and names the build in it, so
+	// a machine waiting on the same entry can tell a build that is running
+	// from a lease whose holder is gone (UP2, D3465). It is best-effort — the
+	// build is out either way, and the build is what the caller asked for —
+	// and a caller that sets it reports a failure itself.
+	submitted func(buildID string)
 }
 
 // repoImagesDisabledNotice is what every command that builds a repository's

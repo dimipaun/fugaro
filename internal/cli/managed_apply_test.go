@@ -455,14 +455,19 @@ func TestManagedApplyRunsPastAnOpenGate(t *testing.T) {
 
 // TestManagedApplyAppliesAContentFindingAndRecordsIt is D1545's split as this
 // command answers it since the owner's ruling of 2026-11-11, which put
-// `fugaro managed apply` in the gate's set: a delete of a type D1551 does not
-// call data-bearing and no list of the owner's admits is a content finding, the
-// gate records it in Warnings rather than refusing on it, and the plan is
-// APPLIED with the finding printed to the session and written into the audit
-// record — the record `fugaro doctor` reads back. Before the ruling this command
-// folded the finding into the verdict's refusals (T9), because it wrote no
-// record and the ruling's other half — "records and warns (AuditRecord,
-// doctor)" — had nothing to stand on here.
+// `fugaro managed apply` in the gate's set: a plan bringing a type the managed
+// allowlist leaves out is a content finding, the gate records it in Warnings
+// rather than refusing on it, and the plan is APPLIED with the finding printed
+// to the session and written into the audit record — the record `fugaro doctor`
+// reads back. Before the ruling this command folded the finding into the
+// verdict's refusals (T9), because it wrote no record and the ruling's other
+// half — "records and warns (AuditRecord, doctor)" — had nothing to stand on
+// here.
+//
+// The finding is a CREATE since DG1a. A removal is no longer where a content
+// finding arrives: what it deletes decides it (rule 1, D3427/D3430) and a
+// recreatable one is admitted with nothing recorded at all, so the two cover
+// tables' own arm is what a plan brings — here a type the managed list drops.
 //
 // The record is read back through the parser a surface uses and not counted:
 // the verdict is what a reader acts on, and a run that wrote the findings into
@@ -477,28 +482,23 @@ func TestManagedApplyAppliesAContentFindingAndRecordsIt(t *testing.T) {
 	managedCleanInventory(t, r)
 	// The plan a managed cover can read — the configuration it reads the
 	// provisioners, providers and data sources of, and the provider's own
-	// project — whose one change is the removal of a Run job no entry of the
-	// owner's list approves (the rig's allow list holds nothing). That removal
-	// is the gate's content half because google_cloud_run_v2_job is classified
-	// and not data-bearing (D1551), so it is the finding the gate records and
-	// this command applies the plan with. The job the removal takes away is the
-	// managed project's own — its name carries the prefix and it runs as one of
-	// the project's managed accounts — because a delete is read as the resource
-	// it removes (removed), so a before view that was not this project's would
-	// be refused for that reason instead.
+	// project — whose one change creates a type the managed allowlist leaves
+	// out: google_logging_project_sink is on the installation's list and not on
+	// the managed one, so the type table is the content half the gate records
+	// and this command applies the plan with. A create carries no removal, so
+	// no class rule is read before it (D3427), and the change is named of this
+	// project's own so that nothing below the table refuses the resource itself.
 	b, err := json.Marshal(map[string]any{
 		"format_version": "1.2",
 		"configuration": map[string]any{"provider_config": map[string]any{"google": map[string]any{
 			"name": "google", "full_name": "registry.terraform.io/hashicorp/google",
 			"expressions": map[string]any{"project": map[string]any{"constant_value": initProject}}}}},
 		"resource_changes": []any{map[string]any{
-			"address": "module.managed.google_cloud_run_v2_job.worker", "mode": "managed",
-			"type": "google_cloud_run_v2_job", "name": "worker",
+			"address": "module.managed.google_logging_project_sink.audit", "mode": "managed",
+			"type": "google_logging_project_sink", "name": "audit",
 			"provider_name": "registry.terraform.io/hashicorp/google",
-			"change": map[string]any{"actions": []string{"delete"}, "before": map[string]any{
-				"name": tf.ManagedPrefix + "worker",
-				"template": []any{map[string]any{"template": []any{map[string]any{
-					"service_account": tf.ManagedPrefix + "worker@" + initProject + ".iam.gserviceaccount.com"}}}}}}}},
+			"change": map[string]any{"actions": []string{"create"}, "before": nil, "after": map[string]any{
+				"name": tf.ManagedPrefix + "audit"}}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -516,7 +516,7 @@ func TestManagedApplyAppliesAContentFindingAndRecordsIt(t *testing.T) {
 		// that applies the plan reads what left the cover tables while it is
 		// still doing it.
 		"the gate recorded the findings below",
-		"module.managed.google_cloud_run_v2_job.worker",
+		"module.managed.google_logging_project_sink.audit",
 		// And it was applied: the finding is a tripwire and not a fence (D1545).
 		"applied the saved plan of " + root,
 	} {
@@ -537,7 +537,7 @@ func TestManagedApplyAppliesAContentFindingAndRecordsIt(t *testing.T) {
 	if rec.Command != selfCommand()+" managed apply" {
 		t.Errorf("the record names the command %q, want %q", rec.Command, selfCommand()+" managed apply")
 	}
-	if !slices.ContainsFunc(rec.Warnings, func(w string) bool { return strings.Contains(w, "module.managed.google_cloud_run_v2_job.worker") }) {
+	if !slices.ContainsFunc(rec.Warnings, func(w string) bool { return strings.Contains(w, "module.managed.google_logging_project_sink.audit") }) {
 		t.Errorf("the record's warnings do not name the finding the session read: %v", rec.Warnings)
 	}
 	if len(rec.Rules) == 0 {
@@ -890,7 +890,7 @@ func TestManagedCoverIsTheConfigsOwnAllowlist(t *testing.T) {
 	if len(lc.Terraform.BudgetAdmins) != 1 {
 		t.Fatalf("the fixture's budget_admins did not load: %v", lc.Terraform.BudgetAdmins)
 	}
-	c := managedCover(lc, initRunsBucket)
+	c := managedCover(lc, initRunsBucket, tf.RemovalFacts{})
 	if !slicesEqual(c.Projects, []string{initProject}) {
 		t.Errorf("Cover.Projects = %v, want just this project", c.Projects)
 	}
@@ -922,7 +922,7 @@ func TestManagedCoverIsTheConfigsOwnAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	empty.ImageSource = ""
-	if got := managedCover(empty, initRunsBucket).Owner; got != "" {
+	if got := managedCover(empty, initRunsBucket, tf.RemovalFacts{}).Owner; got != "" {
 		t.Errorf("Cover.Owner = %q with no recorded image_source, want empty: an empty owner refuses every remote path", got)
 	}
 	if c.Registry == "" {

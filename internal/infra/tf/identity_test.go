@@ -1,7 +1,6 @@
 package tf
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -435,38 +434,6 @@ func TestGuardEntriesGivesAMovedRemovalTheMovedReason(t *testing.T) {
 	}
 }
 
-// TestListableEntriesIsWhatANewEntryWouldAdmit: the advice a refusal ends with
-// may name the owner's list only when the list could clear the refusal, and
-// under the entries rule that is a removal no entry approves whose object the
-// plan does identify — a mismatched entry included; a moved object, an unknown
-// action, and a before view that identifies nothing all not, because no entry
-// can be matched against the last one (an entry always carries its type, or
-// the per-instance value its type needs).
-func TestListableEntriesIsWhatANewEntryWouldAdmit(t *testing.T) {
-	own := removal("google_storage_bucket", bucketBefore("fmgd-b", "2026-01-02T03:04:05Z"))
-	other := removal("google_storage_bucket", bucketBefore("fmgd-other", "2026-06-07T08:09:10Z"))
-	moved := own
-	moved.PreviousAddress = "google_storage_bucket.old"
-	// A view with the name but not the per-instance value: nothing for an
-	// entry to be matched against.
-	weak := removal("google_storage_bucket", map[string]any{"name": "fmgd-b", "id": "fmgd-b"})
-	unknown := own
-	unknown.Change.Actions = []string{"delete", "obliterate"}
-	listed := own
-	listed.Address = "module.m.google_storage_bucket.listed"
-
-	entries := []DeleteEntry{ApprovalFor(own), ApprovalFor(listed)}
-	got := ListableEntries(&Plan{ResourceChanges: []ResourceChange{own, listed, other, moved, weak, unknown}}, entries)
-	// weak is not in the answer: its before view identifies nothing, so no
-	// entry could clear it, and the advice must not offer its address.
-	if want := []string{other.Address}; !slices.Equal(got, want) {
-		t.Errorf("ListableEntries = %v, want %v", got, want)
-	}
-	if ListableEntries(nil, entries) != nil {
-		t.Error("ListableEntries of no plan is not empty")
-	}
-}
-
 // TestTheRefusalsIdentityIsWhatTheOwnerPastes: the sentence an owner acts on
 // carries the identity of the object the plan removes, and it carries it as
 // the entry's own text — no quotation marks and no other mark of the
@@ -870,9 +837,12 @@ func TestAnIdentityTooLongToPrintIsRefused(t *testing.T) {
 	if printed := RemoveIdentityText(rc); strings.Contains(printed, strings.Repeat("x", 64)) {
 		t.Errorf("the sentence for an address the list does not name prints the identity it cannot print whole: %q", printed)
 	}
-	// And the address is not offered as one to approve: no entry can clear it.
-	if got := ListableEntries(&Plan{ResourceChanges: []ResourceChange{rc}}, nil); len(got) != 0 {
-		t.Errorf("ListableEntries offers %v, an address no entry can clear", got)
+	// And no entry can clear it: an entry always carries its type and the
+	// per-instance value its type needs, and a view of this one carries a
+	// value no printer of this program leaves whole (DG1a retired the advice
+	// that named such an address for its reader to approve).
+	if _, why := Approves([]DeleteEntry{{Address: rc.Address, Before: "type=" + rc.Type}}, rc); why == "" {
+		t.Error("an entry holding nothing but a type approved the removal")
 	}
 }
 

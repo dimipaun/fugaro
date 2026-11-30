@@ -312,8 +312,8 @@ func (r *sharedRetireRig) workdirFile(t *testing.T, name string) string {
 }
 
 // registryTF is the workdir's copy of the repository module's registry: the
-// one file LiftRegistryPreventDestroy rewrites, and the one PrepareWorkdir
-// writes back at the start of every run.
+// file the retirement's destroy plan reads, and the one PrepareWorkdir writes
+// back at the start of every run.
 func (r *sharedRetireRig) registryTF(t *testing.T) string {
 	t.Helper()
 	return r.workdirFile(t, filepath.Join("modules", "repo", "registry.tf"))
@@ -475,14 +475,15 @@ func TestUpdateRetiringARootLeavesItsSecretContainers(t *testing.T) {
 	}
 }
 
-// TestUpdateRetiringARootLiftsTheRegistryGuardForThatApplyOnly: the whole root
-// is destroyed, the registry with it (F18: a retired root that left its
-// registry behind would leave one per repository forever), and the module's
-// lifecycle.prevent_destroy is what stands in the way — lifted in the workdir's
-// copy of the module for this one apply, and read back by the next run, which
-// rewrites that copy from the binary (PrepareWorkdir).
-func TestUpdateRetiringARootLiftsTheRegistryGuardForThatApplyOnly(t *testing.T) {
-	const guard = "prevent_destroy"
+// TestUpdateRetiringARootDestroysTheRegistryWithItGuardless: the whole root is
+// destroyed, the registry with it (F18: a retired root that left its registry
+// behind would leave one per repository forever), and nothing in the module
+// stands in the destroy plan's way while it does — the registry carries no
+// lifecycle.prevent_destroy since ground-rules DG3 (D3430, an Artifact
+// Registry repository is recreatable), so the apply that deletes it is one the
+// configuration itself can make.
+func TestUpdateRetiringARootDestroysTheRegistryWithItGuardless(t *testing.T) {
+	const block = "prevent_destroy = true"
 	r := newSharedRetireRig(t, sharedRetireOpts{proxy: true, forget: true})
 	out, err := r.update(t)
 	if err != nil {
@@ -491,20 +492,18 @@ func TestUpdateRetiringARootLiftsTheRegistryGuardForThatApplyOnly(t *testing.T) 
 	if !strings.Contains(out, "the apply destroys its image registry and every image in it") {
 		t.Errorf("the retirement does not name the registry it destroys:\n%s", out)
 	}
-	// The retiring run wrote the module's own copy at its start (PrepareWorkdir)
-	// and lifted the block out of it for the plan and the apply, so the file left
-	// on disk is the lifted one — the only way a plan could carry the registry's
-	// delete at all.
+	// The retiring run wrote the module's own copy at its start (PrepareWorkdir):
+	// what that copy carries is what the destroy plan read, and a block there
+	// would abort the very plan that deletes the registry.
 	path := r.registryTF(t)
 	if b, err := os.ReadFile(path); err != nil {
 		t.Fatal(err)
-	} else if strings.Contains(string(b), guard) {
-		t.Errorf("%s still carries %s after the retiring apply, so the plan could not have destroyed the registry: the lift is the whole reason the apply can write that delete\ncalls:\n%s\nout:\n%s", path, guard, strings.Join(r.retireCalls(t), "\n"), out)
+	} else if strings.Contains(string(b), block) {
+		t.Errorf("%s carries %s, so the destroy plan of the retirement cannot write the registry's delete\ncalls:\n%s\nout:\n%s", path, block, strings.Join(r.retireCalls(t), "\n"), out)
 	}
-	// The next update of the same workdir reads the block back, because
-	// PrepareWorkdir writes the module from the binary at the start of every run:
-	// the lift is one apply's, never a change to fugaro's own tree. Nothing of
-	// the root is left to retire — the state object went with it — so this run
+	// The next update of the same workdir rewrites that copy from the binary
+	// (PrepareWorkdir), and it finds the same guardless module: nothing of the
+	// root is left to retire — the state object went with it — so this run
 	// reaches terraform not at all.
 	before := len(r.calls(t))
 	if out, err := r.update(t); err != nil {
@@ -512,8 +511,8 @@ func TestUpdateRetiringARootLiftsTheRegistryGuardForThatApplyOnly(t *testing.T) 
 	}
 	if b, err := os.ReadFile(path); err != nil {
 		t.Fatal(err)
-	} else if !strings.Contains(string(b), guard) {
-		t.Errorf("%s lost its %s for good: the guard is lifted in the workdir's copy for one apply, and PrepareWorkdir writes the module back on every run", path, guard)
+	} else if strings.Contains(string(b), block) {
+		t.Errorf("%s carries %s again, and the tree ships none (DG3, D3430)", path, block)
 	}
 	if calls := r.calls(t)[before:]; callsHave(calls, "plan") || callsHave(calls, "apply") || callsHave(calls, "state") {
 		t.Errorf("a run over a retired root reached terraform, and nothing of that repository is left to plan: %q", calls)
@@ -573,7 +572,7 @@ func TestUpdateDoesNotRetireBeforeThePrecondition(t *testing.T) {
 		e, out := stageEngine(t, "", nil)
 		lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: sharedRegion}
 		spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BitbucketProxied: true}
-		holds, err := e.r.rootRetireHolds(t.Context(), nil, lc, spec, nil)
+		holds, err := e.r.rootRetireHolds(t.Context(), nil, lc, spec, nil, true)
 		if err != nil {
 			t.Fatalf("the precondition's read failed: %v", err)
 		}

@@ -447,13 +447,16 @@ export const NON_TEXT_STRING_KEYS: readonly string[] = Object.freeze([
   // `at`, already below.
   'health',
   'status',
-  // `derived` is the read side's own derivation for a run whose record was
-  // never finalized (`runview.DerivedPreempted`, the CLI's 2026-10-21 ruling:
-  // a preempted Cloud Batch job is derived when the run is read and never
-  // written back). It sits beside `status` rather than replacing it -- the row
-  // reads `status: "failed"`, `derived: "preempted"` -- and it is an enum the
-  // CLI writes from its own one-entry table, the same kind of value `status`
-  // and `outcome` are. It is not drawn from free text and never sanitized.
+  // `derived` is the read side's own derivation for a row it ended itself:
+  // `runview.DerivedPreempted` for a run whose record was never finalized and
+  // whose Cloud Batch job the platform preempted (the CLI's 2026-10-21 ruling),
+  // and `runview.DerivedStale` for an entry the run index still carries as
+  // active past the longest a run may be live (D3540). Both are derived when
+  // the run is read and never written back. It sits beside `status` rather than
+  // replacing it -- the rows read `status: "failed"`, `derived: "preempted"`
+  // and `status: "running"`, `derived: "stale"` -- and it is an enum the CLI
+  // writes from its own table, the same kind of value `status` and `outcome`
+  // are. It is not drawn from free text and never sanitized.
   'derived',
   // `failure_class` is why a run did not end `succeeded`, and it is an enum of
   // the same kind: a name from `internal/failure`'s closed vocabulary, written
@@ -1388,7 +1391,10 @@ export const FINISHED_KEYS = [
  * **`derived` arrived with the read-side preemption derivation (2026-10-21)**,
  * between `reason` and `halt` in the struct, and it is written only on a row
  * whose status was derived while reading -- a run whose record was never
- * finalized and whose Cloud Batch job the platform preempted. It is the same
+ * finalized and whose Cloud Batch job the platform preempted (`preempted`, on a
+ * `failed` row). A second value arrived with the run index (D3540): `stale`, on
+ * a row the index still carries as active whose run id is older than
+ * `backend.ActiveSince`, whose `status` therefore stays `running`. It is the same
  * omission `title` and `launched_by` were: the decoder then refused a key the
  * shape did not list, so a `runs ls --json` document carrying one preempted run
  * would be refused whole as `runs[0].derived` until this list had the key. It

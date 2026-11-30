@@ -43,8 +43,10 @@ const (
 	// managed project's own retirement reaches beyond a job and an account.
 	retireMemberAddr = `module.repo.module.workflow["app_bmb"].google_secret_manager_secret_iam_member.job["claude-oauth-token-bmb"]`
 	// The repository's registry: the configuration still produces it, so it
-	// is never a retirement, and its module declaration carries the second
-	// lifecycle.prevent_destroy (modules/repo/registry.tf:59).
+	// is never a retirement. Its module declaration carried a
+	// lifecycle.prevent_destroy until ground-rules DG3 took it off every
+	// registry of the tree (D3430); what protects a retirement of the address
+	// is infra's own promise (infra.KeptRegistry).
 	retireRegistryAddr = `module.repo.google_artifact_registry_repository.images`
 	// retireBucketAddr is a repository bucket the configuration stopped
 	// producing: the data-holding case the ruling names, and the one address

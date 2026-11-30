@@ -10,14 +10,12 @@ package credsvc
 // rather than a check on something the caller sent:
 //
 //   - The repository is never the caller's to name. A mint call carries the
-//     App's ID and nothing else; the repository is the one the SCOPE's table
-//     pairs the calling job account with (Scope.Repos, C1) — the deployment's
-//     own table, derived from the job accounts it serves — and the pairing
-//     between the run identity and that account is the admission ServeHTTP
-//     already makes before any route is served (review finding N1: a run
-//     identity is honoured only by the job whose repository it belongs to). A
-//     run that asked for another repository has no field to ask in, and a job
-//     account bound to another repository never reaches this function.
+//     App's ID and nothing else; the repository is the one the run's CLAIM SET
+//     names (identitywire.RunScope.Repo, C-RS, F5), resolved through the
+//     SCOPE's table (Scope.Repos, C1) — the deployment's own table, derived
+//     from the job accounts it serves, so a claim no row holds is refused here
+//     and a caller gained nothing by the claim it wrote. A run that asked for
+//     another repository has no field to ask in.
 //   - The repository the table answers is held to the coverage this call's
 //     forge credentials reach (ForgeReader.Covers, R5, WS17): a workspace's
 //     owner declares the repositories its shared App key is spent on, and this
@@ -26,14 +24,14 @@ package credsvc
 //     its own pairing admitted; a workspace whose owner's declaration does not
 //     name the repository is refused before the bundle is read, so the key is
 //     never spent on it.
-//   - The permissions are the class's and this service adds none: a repository
-//     caller is issued github.RunTokenPermissions(), the exported spelling of
-//     the set internal/gitprov/github's own provider mints with, so the
-//     service's tokens and the in-job ones are the same reach — and a review
-//     caller, which the same file admits to this route, is issued CSR1's
-//     read-only set instead (mintPermissions, review.go; D883, D1065), because
-//     the run's set is the write set of the very repository the review is
-//     about.
+//   - The permissions are the CLAIM SET's and this service adds none
+//     (mintPermissions, review.go; D883, D1065, F6): a coding run is issued
+//     github.RunTokenPermissions(), the exported spelling of the set
+//     internal/gitprov/github's own provider mints with, so the service's
+//     tokens and the in-job ones are the same reach — and a review run, whose
+//     claim set says `review` and which the same file admits to this route, is
+//     issued CSR1's read-only set instead, because the run's set is the write
+//     set of the very repository the review is about.
 //   - The key that signs is the bundle's and nothing else. A bundle with no
 //     App key is a refusal (TestMintFailsClosedWithNoAppKeyInTheBundle) and
 //     never a fallback to the copy a job may still mount (D143).
@@ -91,6 +89,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -161,8 +160,9 @@ var (
 
 // MintRequest is the body of a mint call: the GitHub App's ID, and nothing
 // else. There is no repository field on purpose — the repository is the one the
-// scope pairs the calling job account with, and a body that names one is refused
-// by the strict decoder rather than ignored (Convention 6).
+// run's claim set names, resolved through the deployment's own table — and a
+// body that names one is refused by the strict decoder rather than ignored
+// (Convention 6).
 type MintRequest struct {
 	AppID string `json:"app_id"`
 }
@@ -302,27 +302,161 @@ func appKey(b *Bundle) (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
+// callScope answers the claim set this call is served under (C-RS), and it is
+// the one read of it in this service: the mint, the context mint and every
+// route written against this seam take their answer from here.
+//
+// Two claim sets can answer, and the order matters. The service's run-scope
+// source answers first, because that is the launcher's own claim set — the one
+// RS7 carries and RS1 admits — and it is the only answer that may narrow what a
+// run reaches.
+//
+// When the source answers NO claim set at all — the zero value, which is what
+// the stub answers until I-RS wires the real source, and what a launcher of the
+// release behind sends, its ticket holding no purpose, no workflow and no
+// profile job — the claim set is read off the verified identity itself: the
+// repository its slug names, the context repositories its fcr names, and the
+// purpose its job account's class carries. That is the release-behind
+// path and it is deliberate: the run-scope slice retires nothing, so a run of
+// the release behind keeps being served exactly what it was served before the
+// claims existed ("old job accounts keep working", implementation-plan §Slices),
+// and refusing it would halt every run in flight the moment the service is
+// updated (D3602, the update's in-flight rule). It is NOT a default: an identity
+// that carries neither is refused below, and a claim set that is present and
+// unreadable is refused too.
+//
+// The two claim sets are held to different shapes, and the difference is what
+// each can honestly answer. The launcher's own is the contract's and is held to
+// all of it (RunScope.Validate). The one read off the identity carries no
+// workflow and no profile job, because a launcher of the release behind names
+// neither — the workflow is RS6's claim and the job name RS1's — so what it is
+// held to is the one claim this route cannot do without: the repository
+// (scopeError).
+//
+// ok is false when the call was refused, already written and audited.
+func (s *Server) callScope(ctx context.Context, w http.ResponseWriter, id Identity, path string) (identitywire.RunScope, bool) {
+	scope := runScopeSource.RunScope(id)
+	claimed := !scopeAbsent(scope)
+	if !claimed {
+		scope = s.identityScope(id)
+	}
+	if err := scopeError(scope, claimed); err != nil {
+		// A claim set that is not one this contract can serve by — no repository,
+		// no forge, no workflow, no purpose, no job — is a fact about the run
+		// identity and not about the request, and it is answered with the pairing's
+		// vocabulary: no identity, no token (C-RS). It goes through refuseClaims,
+		// which is what an identity question of this service is answered with, so a
+		// run reads one refusal and needs no new case for a shape it has not met.
+		s.refuseClaims(ctx, w, id, path, fmt.Errorf("%w: %w", ErrUnverified, err))
+		return identitywire.RunScope{}, false
+	}
+	return scope, true
+}
+
+// scopeError holds a claim set to the shape it has to have to serve the call at
+// all, and which shape that is depends on where the claim set came from
+// (callScope): the launcher's own is the contract's and is held to all of it,
+// and the one read off an identity of the release behind is held to the claim
+// its caller's launcher could not name and this route cannot do without.
+func scopeError(scope identitywire.RunScope, claimed bool) error {
+	if claimed {
+		return scope.Validate()
+	}
+	if scope.Repo == "" {
+		// The identity named no repository, which is a run this service has
+		// nothing to serve: no repository to resolve, no token to scope and no
+		// boundary to draw. It is the same refusal the pairing makes one step
+		// earlier for every class, and it is made here too because a route that
+		// answered a scope with no repository would have to guess at one.
+		return errors.New("the run identity names no repository, and a run is served nothing without one")
+	}
+	return nil
+}
+
+// refuseClaims answers a refusal of the run's claim set: the request refusal
+// alone, with the purpose and the credential of the ROUTE that asked (routeAct,
+// the one rule), audited once through C1.13's auditor like every refusal past
+// verification.
+func (s *Server) refuseClaims(ctx context.Context, w http.ResponseWriter, id Identity, path string, err error) {
+	purpose, credential := routeAct(path)
+	s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity, err.Error())
+}
+
+// identityScope is the claim set the verified identity itself carries, and it
+// is read only where the service's source answers none (callScope).
+//
+// Every field is read from the identity the service verified and from the
+// deployment's own rows — never from anything a caller typed — and each is the
+// claim it stands for: the slug is the repository the run's ticket named, the
+// fcr claim is the context list the launch recorded, the class is the job
+// account's (the release behind decides a run's purpose by the account it
+// claims from, which is what F6 moves onto the claim), and the workflow is the
+// row the account is served by (which is what RS6 moves onto the claim). The
+// forge is GitHub because that is the forge this service's own table and the
+// mint's route speak; a repository of any other provider is refused by
+// mintRepository where its canonical name is read, exactly as it is today.
+func (s *Server) identityScope(id Identity) identitywire.RunScope {
+	purpose := identitywire.PurposeCode
+	if id.JobClass == ClassReview {
+		purpose = identitywire.PurposeReview
+	}
+	return identitywire.RunScope{
+		Repo:         id.Slug,
+		Forge:        identitywire.ForgeGitHub,
+		Workflow:     s.jobs[id.JobAccount].Workflow,
+		ContextRepos: id.ContextRepos,
+		Purpose:      purpose,
+		Job:          id.Job,
+	}
+}
+
+// scopeAbsent reports whether a run-scope source answered no claim set at all:
+// the zero identitywire.RunScope, field by field, because the type holds a
+// slice and cannot be compared to its zero value with ==.
+//
+// It is the distinction the whole release-behind path rests on, so it is a
+// comparison and never a validation: a claim set that names SOME of the fields
+// is a claim set this service read from a launcher that writes them, and an
+// unreadable one of those is refused rather than completed by a reader's guess
+// (RunScope.Validate's own rule).
+func scopeAbsent(s identitywire.RunScope) bool {
+	return s.Repo == "" && s.Forge == "" && s.Workflow == "" && s.ClaudeAccount == "" &&
+		s.Purpose == "" && s.Job == "" && len(s.ContextRepos) == 0
+}
+
 // mint answers one mint call. The caller has been verified and paired with a
-// repository before this is reached (ServeHTTP), so what is left is: choose the
-// permission set, read the body, ask the scope for the repository this token is
-// scoped to and hold it to the coverage, read the App key, mint, and answer.
+// repository before this is reached (ServeHTTP), so what is left is: read the
+// run's claim set, choose the permission set, read the body, resolve the
+// repository the token is scoped to and hold it to the coverage, read the App
+// key, mint, and answer.
 //
 // Every refusal of the mint's own is a state_unavailable refusal — the run
 // halts on it (D143) and never falls back to a key of its own — and every one,
-// the class's included, is audited through C1.13's auditor (auditMint), whether
-// the mint issued or refused, because a mint is one of the acts that file
-// exists to record. The class's refusal is the one that is not
-// state_unavailable: it is a fact about the run identity, and it is answered —
-// and recorded — with the pairing's own vocabulary.
+// the claim set's included, is audited through C1.13's auditor (auditMint),
+// whether the mint issued or refused, because a mint is one of the acts that
+// file exists to record. The claim set's refusals are the ones that are not
+// state_unavailable: they are facts about the run's claim set, and they are
+// answered — and recorded — with the pairing's own vocabulary.
 func (s *Server) mint(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity) {
-	// The set is chosen first because it is a fact about the identity and not
-	// about the request: a class this endpoint does not mint for, and a
-	// review-class caller the claim rule refuses, are answered before the body
-	// is read and long before the bundle is. The refusal goes through
-	// refusePairing — it is the pairing's question about the run identity, asked
-	// for this endpoint's second decision (D1065) — so it carries the vocabulary
-	// a pairing refusal already carries and no run needs a new case.
-	perms, err := mintPermissions(id)
+	// The claim set is read first, because everything this endpoint decides is
+	// read off it and nothing off the calling job: which repository the token is
+	// scoped to and on which forge (F5), and which permission set it carries
+	// (F6). A call whose claim set is not there — or names a field this contract
+	// has not — is answered nothing (C-RS: no identity, no token), and it is
+	// answered before the body is read and long before the bundle is.
+	scope, ok := s.callScope(ctx, w, id, MintPath)
+	if !ok {
+		return
+	}
+	// The set is chosen next because it is a fact about the claim set and not
+	// about the request: a claim set whose purpose this service mints no set
+	// for, and an account it does not mint an installation token for, are
+	// answered before the body is read and long before the bundle is. The
+	// refusal goes through refusePairing
+	// — it is the pairing's question about the run identity, asked for this
+	// endpoint's second decision (D1065) — so it carries the vocabulary a
+	// pairing refusal already carries and no run needs a new case.
+	perms, err := mintPermissions(id, scope)
 	if err != nil {
 		s.refusePairing(ctx, w, id, PurposeMint, config.GitHubAppKeySecret, err)
 		return
@@ -341,7 +475,7 @@ func (s *Server) mint(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	// refuses a repository the workspace owner's declaration does not name — so
 	// a repository this caller may not be served costs this service no read of
 	// the App key at all.
-	canonical, ok := s.admitMintRepository(ctx, w, id)
+	canonical, ok := s.admitMintRepository(ctx, w, id, scope)
 	if !ok {
 		return
 	}
@@ -395,33 +529,45 @@ func (s *Server) mint(ctx context.Context, w http.ResponseWriter, r *http.Reques
 }
 
 // admitMintRepository answers the canonical repository this call's installation
-// token is scoped to, and it is the whole of what the scope decides for a mint:
-// the name the calling job account is paired with in the scope's own table, held
-// to the coverage this call's forge credentials reach.
+// token is scoped to, and it is the whole of what the scope's table decides for
+// a mint: the repository the CLAIM SET names, resolved through the scope's own
+// table, held to the forge this route mints on and to the coverage this call's
+// forge credentials reach.
 //
 // ok is false when the call was refused, and that is the one answer a caller has
 // to act on by returning: every refusal here is already written, audited and
 // answered by the helper that chose it.
 //
-// **The pairing is read here and no longer passed in.** It is the same read
-// ServeHTTP made — the slug a run identity carries resolved through the
-// deployment's table (Scope.Repos, review finding N1) — and it is made again
-// because the table is the scope's and not the server's: a workspace's holds
-// the repositories of the CALLING job account and no other member's, and what
-// this endpoint mints must be scoped to one of those. Reading the row the
-// dispatcher resolved would be reading the server's table, which is the answer
-// this task put behind the scope.
-func (s *Server) admitMintRepository(ctx context.Context, w http.ResponseWriter, id Identity) (string, bool) {
+// **The claim set is read here and the pairing is not.** The key is
+// identitywire.RunScope.Repo — the run's own repository as its launcher's claim
+// set names it (C-RS, F5), which is the same string the identity's slug carries
+// on a launcher that writes both — and it is resolved through the deployment's
+// table (Scope.Repos, review finding N1) because the table is the scope's and
+// not the server's: a workspace's holds the repositories of the CALLING job
+// account and no other member's, and what this endpoint mints must be scoped to
+// one of those. A claim the table does not hold names no repository this
+// service serves, which is the one answer a mint may not guess at.
+func (s *Server) admitMintRepository(ctx context.Context, w http.ResponseWriter, id Identity, scope identitywire.RunScope) (string, bool) {
+	// The forge is the claim set's and is asked here, before the table and long
+	// before the bundle: this route mints GitHub installation tokens, and a
+	// claim set that names another forge is a call of a shape this route does
+	// not have — the repository's own credential is the one its forge is served
+	// by (F5, RS2b is the other route).
+	if scope.Forge != identitywire.ForgeGitHub {
+		s.refuseMint(ctx, w, id, mintWrongForge)
+		return "", false
+	}
 	sc := scopeOfCall(ctx, s)
-	canonical, paired := sc.Repos()[id.Slug]
+	canonical, paired := sc.Repos()[scope.Repo]
 	if !paired {
-		// Unreachable through ServeHTTP — the gate resolved this very table and
-		// refused an unpaired slug before it dispatched the route, with the
-		// sentence below — and kept rather than assumed: the alternative to
-		// refusing is minting for the zero repository, which is a token for a
-		// repository nobody named. The call reaching it is refused exactly as the
-		// gate refuses it, with the pairing's own vocabulary, so a reader of the
-		// line cannot tell the two apart and does not have to.
+		// Unreachable on a launcher whose claim set names the repository its
+		// identity does — the gate resolved this same table and refused an
+		// unpaired slug before it dispatched the route, with the sentence below —
+		// and kept rather than assumed: the alternative to refusing is minting
+		// for the zero repository, which is a token for a repository nobody
+		// named. The call reaching it is refused exactly as the gate refuses it,
+		// with the pairing's own vocabulary, so a reader of the line cannot tell
+		// the two apart and does not have to.
 		const message = "the run identity is not a run of the calling job's repository"
 		s.refuseCall(ctx, w, id, PurposeMint, config.GitHubAppKeySecret, "", StatusUnverified, ErrorUnverifiedRunIdentity, message)
 		return "", false
@@ -441,6 +587,12 @@ func (s *Server) admitMintRepository(ctx context.Context, w http.ResponseWriter,
 	}
 	return canonical, true
 }
+
+// mintWrongForge is the refusal of a claim set that names a forge this route
+// does not mint on. It names the field and never the value: a forge is read off
+// a caller's claim set, and the package's no-echo rule holds for it as it does
+// for the kid.
+const mintWrongForge = "the claim set names a forge this route does not mint on, and this route mints GitHub installation tokens"
 
 // mintCoverageUnreadable is what a mint is refused with when the coverage this
 // call's forge credentials reach could not be read.
@@ -669,11 +821,15 @@ func (a *contextAdmission) Error() string { return a.message }
 // them, and answers the first one that refuses.
 //
 // The CLAIM is read first, and it is the boundary: the repositories a run may
-// read are the ones the launcher signed into its identity (C5a), so a call
-// naming any other repository is refused by name before the policy is consulted
-// at all — an agent calling this service with the job's identity gains nothing
-// beyond its launch, and an operator reading the line reads a request that
-// asked for something it was never granted.
+// read are the ones its claim set names — the very list the launcher signed
+// into its identity (C5a), read off that claim set here rather than off the
+// identity's own fcr field, which is where F17 puts it — so a call naming any
+// other repository is refused by name before the policy is consulted at all: an
+// agent calling this service with the job's identity gains nothing beyond its
+// launch, and an operator reading the line reads a request that asked for
+// something it was never granted. The list only ever narrows what a caller may
+// ask for: the claim set is the reach, and the request is what the run wants of
+// it.
 //
 // The POLICY is read second and re-read on every call, because the claim is the
 // launch's answer and the policy is the project's: the launcher admits a
@@ -703,9 +859,9 @@ func (a *contextAdmission) Error() string { return a.message }
 // it here would refuse calls this service answers today, which is the half of
 // WS17's acceptance that binds. The claim and the member's policy are this
 // route's two fences, and a workspace's policy is the member's own.
-func (s *Server) admitContextRepos(ctx context.Context, sc Scope, id Identity, repos []string) error {
-	claimed := make(map[string]bool, len(id.ContextRepos))
-	for _, repo := range id.ContextRepos {
+func (s *Server) admitContextRepos(ctx context.Context, sc Scope, claims identitywire.RunScope, repos []string) error {
+	claimed := make(map[string]bool, len(claims.ContextRepos))
+	for _, repo := range claims.ContextRepos {
 		claimed[repo] = true
 	}
 	for _, repo := range repos {
@@ -749,16 +905,16 @@ func (s *Server) admitContextRepos(ctx context.Context, sc Scope, id Identity, r
 
 // contextTokens answers one context mint call (C5b, D613). The caller has been
 // verified and paired before this is reached (ServeHTTP), so what is left is:
-// read the body, hold the repositories to the run's own claim and to the
-// calling scope's policy, read the App key, mint one token per installation, and
-// answer.
+// read the run's claim set, read the body, hold the repositories to that claim
+// set's context list and to the calling scope's policy, read the App key, mint
+// one token per installation, and answer.
 //
-// The order is the boundary's and not an accident. The claim and the policy are
-// read before the bundle, so a call that may not be served reads no credential
-// at all; the policy is read before the key because it is what decides whether
-// there is a call to serve; and GitHub is asked last, so the two refusals a
-// caller causes itself are answered without this service having signed anything
-// at the App.
+// The order is the boundary's and not an accident. The claim set and the policy
+// are read before the bundle, so a call that may not be served reads no
+// credential at all; the policy is read before the key because it is what
+// decides whether there is a call to serve; and GitHub is asked last, so the two
+// refusals a caller causes itself are answered without this service having
+// signed anything at the App.
 //
 // What this route adds to the run's reach is one read-only token per installed
 // owner (github.ContextTokenPermissions), for repositories the launch recorded
@@ -766,12 +922,21 @@ func (s *Server) admitContextRepos(ctx context.Context, sc Scope, id Identity, r
 // holds its one bundle grant and mints from the App key it already holds
 // (TestCredentialsServiceGrantsAreTheOneBundle is unchanged).
 func (s *Server) contextTokens(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity) {
+	// The claim set is read first, for the mint's reason and one of its own: the
+	// list that decides which repositories this call may reach is the claim
+	// set's (F17), so a call whose claims are not there reads no policy and no
+	// bundle at all, and a call whose claims are reads them before its own body
+	// is trusted.
+	claims, ok := s.callScope(ctx, w, id, ContextTokenPath)
+	if !ok {
+		return
+	}
 	req, err := readContextTokenRequest(r)
 	if err != nil {
 		s.refuseContextTokens(ctx, w, id, StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
-	if err := s.admitContextRepos(ctx, scopeOfCall(ctx, s), id, req.Repositories); err != nil {
+	if err := s.admitContextRepos(ctx, scopeOfCall(ctx, s), claims, req.Repositories); err != nil {
 		var refused *contextAdmission
 		if errors.As(err, &refused) {
 			s.refuseContextTokens(ctx, w, id, refused.status, refused.typ, refused.message)

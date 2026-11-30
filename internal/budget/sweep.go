@@ -110,6 +110,14 @@ type Sweeper struct {
 	// JobOf names the Cloud Run job of a repository's workflow (gcp.JobName).
 	JobOf func(slug, workflow string) string
 	Now   func() time.Time
+	// Since bounds the execution listing: executions minted before it are not
+	// read (backend.ActiveSince, D3540). Only a non-terminal execution can
+	// keep an entry (liveExecutions), and a run minted before the bound has
+	// ended, so nothing older than it changes the pass -- what bounds the cost
+	// is the longest a run may be live and never the history retained. Every
+	// non-terminal use of Execs.List is this one; a use added later has to
+	// read inside the bound too (U4).
+	Since time.Time
 	// StaleAfter and UserMaxAge default to DefaultStaleAfter and
 	// DefaultUserMaxAge.
 	StaleAfter, UserMaxAge time.Duration
@@ -157,7 +165,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepReport, error) {
 		maxAge = DefaultUserMaxAge
 	}
 
-	execs, err := s.Execs.List(ctx, backend.ListFilter{})
+	execs, err := s.Execs.List(ctx, backend.ListFilter{Since: s.Since})
 	if err != nil {
 		return rep, fmt.Errorf("listing executions: %w", err)
 	}

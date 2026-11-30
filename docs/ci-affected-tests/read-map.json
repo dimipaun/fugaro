@@ -7989,6 +7989,7 @@
         "internal/cli/docs_mobile_orchestrator_test.go",
         "internal/cli/docs_mobile_plan_test.go",
         "internal/cli/docs_mobile_push_test.go",
+        "internal/cli/docs_no_anchor_flag_test.go",
         "internal/cli/docs_pr_state_test.go",
         "internal/cli/docs_release_notes_test.go",
         "internal/cli/docs_rigor_modes_test.go",
