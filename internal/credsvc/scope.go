@@ -7,6 +7,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -126,11 +127,16 @@ type Scope interface {
 	// No route reads it today; it is declared because R1 names it and because
 	// the scope is the only place that can name the right database.
 	Outcomes() OutcomeReader
-	// Repos is the repository table this call's pairing resolves through: the
-	// slug a run identity carries (task.Slug) to the canonical repository name
-	// the published policy speaks (projectpolicy.Canonical). A slug the table
-	// does not hold is refused at the pairing and never guessed from the slug's
-	// own text (D1066).
+	// Repos is the repository table this call's repository is resolved
+	// through: the slug a run identity carries (task.Slug) to the canonical
+	// repository name the published policy speaks (projectpolicy.Canonical). A
+	// slug the table does not hold is refused at the pairing and never guessed
+	// from the slug's own text (D1066).
+	//
+	// Two readers resolve through it, and they are one resolution: the pairing
+	// the route was admitted by, and the run's own claim set where a route is
+	// scoped by it instead (C-RS's `repo`, RS2b). A table that answered one and
+	// not the other would be a service whose two answers about one run disagree.
 	//
 	// **The table is the CALLER's, and that is a narrowing a workspace needs.**
 	// An installation's table is every repository it serves (RepositoryTableFor
@@ -485,3 +491,22 @@ var NewWorkspaceScopeResolver WorkspaceScopeResolverFunc
 // run posts no beat there, because a run that routed nothing to the workspace
 // has nothing to keep warm.
 const WorkspaceKeepWarmPath = "/v1/workspace/keep-warm"
+
+// claimedRepository answers the canonical repository a run's claim set names,
+// resolved through this call's own table (Repos) and never guessed from the
+// slug's own text (D1066).
+//
+// It is the one resolution of C-RS's `repo` claim, and it is here because the
+// table is here: the claim names a SLUG (task.Slug's form, the identity's own
+// fs) and every reader of it has to arrive at the same canonical name its
+// pairing arrives at — a route scoped by the claim and a route scoped by the
+// pairing that disagreed about one run would serve it one repository's
+// credential for another repository's traffic.
+//
+// A slug the table does not hold, and a row naming no repository, are both
+// false: a claim set this deployment cannot resolve is one no route serves, and
+// the refusal a caller reads is that route's own rather than a name built here.
+func claimedRepository(sc Scope, claims identitywire.RunScope) (string, bool) {
+	canonical, ok := sc.Repos()[claims.Repo]
+	return canonical, ok && canonical != ""
+}
