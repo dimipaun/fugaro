@@ -726,9 +726,13 @@ func (s *computeStage) prepare(ctx context.Context) error {
 		// gaining the grant) is what the roles' own rank says, and this stage
 		// never applies it on --yes: it prints the plan and asks for the
 		// project's name typed at a real terminal.
-		Launchers:          e.spec.Launchers,
-		Operators:          e.spec.Operators,
-		RunAccounts:        infra.RunAccounts(runAccounts, projectAccounts),
+		Launchers:   e.spec.Launchers,
+		Operators:   e.spec.Operators,
+		RunAccounts: infra.RunAccounts(runAccounts, projectAccounts),
+		// Which of those are the SHARED project job accounts (D3105): the ones
+		// the withdrawal R16 takes Batch back from, while a per-repository
+		// account keeps its own. It is one of the two lists RunAccounts unions.
+		ProjectJobAccounts: projectAccounts,
 		RegistryRepository: registryRepository(e.lc, outs),
 		BaseImage:          pin,
 		BaseProject:        "batch-custom-image",
