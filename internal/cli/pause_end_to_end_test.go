@@ -1015,7 +1015,7 @@ func leafInt(v any) int64 {
 // updatePauseFixtures rewrites testdata/pause_e2e/*.json from the run below, the
 // way -update-chain-fixtures rewrites I1's. The two documents are VS3's console
 // fixture and VS4's mobile one: both were invented before this test existed
-// (`console/test/unit/fixture.test.ts` says which of their rows are shapes the
+// (the console's own fixture test says which of their rows are shapes the
 // drawing turns on), and both are replaced by what this run records — the
 // console's copy by the feed `internal/watch`'s own writer produces over this
 // run's rows, and the mobile one by the service's own node for the pause beside
@@ -1062,8 +1062,8 @@ func pauseFixture(t *testing.T, name string, got []byte) {
 		t.Fatalf("the recorded document %s could not be read (%v): run this test with -update-pause-fixtures to record it", path, err)
 	}
 	if !bytes.Equal(want, got) {
-		t.Errorf("%s is not what this run records, so the console's and the mobile app's fixtures of the same names are stale: "+
-			"run this test with -update-pause-fixtures and copy the two documents into console/test/fixtures/ and mobile/src/feed/fixtures/", path)
+		t.Errorf("%s is not what this run records, so the desktop console's and the mobile app's fixtures of the same names are stale: "+
+			"run this test with -update-pause-fixtures and copy the two documents into their fixture directories", path)
 	}
 }
 
@@ -1074,7 +1074,7 @@ func pauseFixture(t *testing.T, name string, got []byte) {
 //
 // One row of the console's feed is recorded and three are not, and the three
 // are the shapes the paused drawing turns on and no single hermetic run can
-// produce at once (`console/test/unit/fixture.test.ts`): a pause still standing
+// produce at once (the console's own fixture test): a pause still standing
 // (no resumer), a paused row carrying neither the instant nor the resumer, and
 // a row whose status this console has never been taught. Their run ids and
 // titles are the invented ones the fixture already carried; every fact of the
