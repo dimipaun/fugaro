@@ -197,7 +197,7 @@ const providerServedSince = "0.30.0"
 // the fact's route is the whole of what a provider call travels on, so there is
 // no other way for an older image to be given a key.
 const (
-	providerServedSubject = "a run of a repository whose provider keys are brokered (the job mounts no provider credential, and the run asks the installation's credentials service for each provider's key)"
+	providerServedSubject = "a run of a repository whose provider keys are brokered (its job mounts no provider credential; the credentials service serves each key)"
 	providerServedKnows   = "the credentials service as the source of its provider keys (the entries its job no longer mounts)"
 )
 

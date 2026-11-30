@@ -171,6 +171,7 @@ run.go	run fugaro update
 run.go	run records would be refused (C1.17); re-run fugaro update
 run.go	run would halt instead of running (C1.17). Re-run fugaro update
 run.go	run would have nothing to fall back to (D143). Run fugaro update
+run_image_floor.go	run fugaro update
 runs_reports.go	run fugaro update
 secrets.go	next: fugaro update
 secrets_allow.go	next: fugaro update

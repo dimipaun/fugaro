@@ -147,7 +147,7 @@ flag_set() { # flag_set SUBCOMMAND...
     *) printf '%s' "--after --all --batch --config --debt --gcp-project --group-by --json --limit --mine --pr --project --region --repo --since --state --stream --watch" ;;
     esac
     ;;
-  update) printf '%s' "--admin --alert-email --allow-delete --allow-job-delete --anchor --answers-file --ask --bake-repos --base --base-image --billing-account --budget --budget-admin --budget-currency --budget-mode --check --check-github-app --config --config-only --coordinator --events --expect-digest --firebase-project --forget --gcp-project --github-app-id --image-source --json --location --name --no-build --no-log-isolation --onboard-repo --operator --plan-only --print-vars --project --publish-config --region --registry-cleanup --replace-image --repo --retire --rigor --runs-bucket --scheduler-region --state-bucket" ;;
+  update) printf '%s' "--admin --alert-email --allow-job-delete --anchor --answers-file --ask --bake-repos --base --base-image --billing-account --budget --budget-admin --budget-currency --budget-mode --check --check-github-app --config --config-only --coordinator --events --expect-digest --firebase-project --forget --gcp-project --github-app-id --image-source --json --location --name --no-build --no-log-isolation --onboard-repo --operator --plan-only --print-vars --project --publish-config --region --registry-cleanup --replace-image --repo --retire --rigor --runs-bucket --scheduler-region --state-bucket" ;;
   esac
 }
 
