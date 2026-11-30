@@ -1561,6 +1561,129 @@ func TestLaunchRefusesASwitchedAPIKeyRunOnAnOldImage(t *testing.T) {
 	}
 }
 
+// launchProviderRoute is the machine's own providers table with one route that
+// admits the fixture's repository: the set R12's fact is a universal over, and
+// what KS13's gate reads to know this repository really names a provider
+// credential (mixRoutes, the local config's table with the document's claims
+// over it). It claims no Claude ID of the repository's pins, so nothing about
+// KS20's refusal is in play here.
+const launchProviderRoute = "providers:\n  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n" +
+	"    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n" +
+	"    allow_data_to: [acme/app]\n"
+
+// markRepoProviderKeysServed writes R12's first fact on the fixture's own
+// repository, the way a project owner's `fugaro update --repo` leaves it
+// (KS19): the value internal/infra plans config.ProviderKeysServedEnv from, and
+// the one KS13's launch gate reads. It is markRepoCredentialsServiceReady's
+// shape with the fact beside the switch, and it appends, so a fixture may write
+// both.
+func markRepoProviderKeysServed(t *testing.T, f *cloudFixture) {
+	t.Helper()
+	path := os.Getenv("FUGARO_CONFIG")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const repo = "  acme/app: { provider: github, base_branch: main, workflows: [web]"
+	if !strings.Contains(string(data), repo) {
+		t.Fatalf("the fixture's local config no longer holds %q:\n%s", repo, data)
+	}
+	served := strings.Replace(string(data), repo, repo+", provider_keys_served: true", 1)
+	if err := os.WriteFile(path, []byte(served), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAnOlderImageIsRefusedAtLaunch is KS13's own gate (R5, R10, R12): a
+// repository whose job holds no provider key of its own — R12's first fact, on
+// the record a project owner's `fugaro update --repo` wrote (KS19) — is not
+// launched onto a job image whose runner predates the credentials service as
+// that key's source (providerServedSince, release A, KS5). The job such a run
+// starts mounts no model credential at all (KS13's drop), so a runner that does
+// not know the fact and the route behind it has nothing to make a provider call
+// with and no mount of its own to fall back on: it dies at the provider, with
+// the launch already paid for (R10).
+//
+// The judge is the one every *Since gate uses, against release A — the release
+// that carries the runner half, the fact's reader in internal/runner and the
+// gateway's provider route — and the rows are the gate's conditions taken one
+// at a time: a repository whose record carries the fact, whose machine names a
+// provider route for it and whose execution really is handed the service's
+// address is refused on the image below release A, while a record carrying no
+// fact (release A's own state, where every mount was still there), a repository
+// the machine names no provider route for (the universal's empty case, which
+// loses no mount), the repository's own switch off and an installation that
+// carries no service are admitted — none of them holds a mountless job, and
+// each is judged by every gate it always was (G9, G17).
+//
+// The admitted rows end at policyImageGate rather than at the launch, the way
+// TestLaunchRefusesASwitchedAPIKeyRunOnAnOldImage's do and for the same reason:
+// every node this reader reads is policy version 5 or later, whose release is
+// newer than the image those rows run on (the row on release A's own image,
+// which reaches the backend, holds the other end).
+func TestAnOlderImageIsRefusedAtLaunch(t *testing.T) {
+	const old = "ghcr.io/dimipaun/fugaro-base:0.29.5"
+	const atReleaseA = "ghcr.io/dimipaun/fugaro-base:" + providerServedSince
+	for _, tc := range []struct {
+		name      string
+		providers bool
+		base      string
+		block     string
+		fact      bool
+		ready     bool
+		refused   bool
+	}{
+		{"a brokered provider key on an image below release A", true, old, proxiedBlock, true, true, true},
+		{"the record carries no provider fact", true, old, proxiedBlock, false, true, false},
+		{"the machine names no provider route for the repository", false, old, proxiedBlock, true, true, false},
+		{"the repository's own switch is off", true, old, proxiedBlock, true, false, false},
+		{"the installation carries no credentials service", true, old, "", true, true, false},
+		{"the job image is release A's", true, atReleaseA, proxiedBlock, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLaunchBudget(t, "enforce")
+			if tc.block != "" {
+				f.appendConfig(t, tc.block)
+			}
+			if tc.providers {
+				f.appendConfig(t, launchProviderRoute)
+			}
+			publishPolicy(t, f, cascadePolicyWithMode("enforce"))
+			projectJobCheckoutYAML(t, apiKeyLaunchYAML)
+			if tc.ready {
+				markRepoCredentialsServiceReady(t, f.cloudFixture)
+			}
+			if tc.fact {
+				markRepoProviderKeysServed(t, f.cloudFixture)
+			}
+			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
+			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
+			switch {
+			case tc.refused && err == nil:
+				t.Fatal("a repository whose record says its provider keys are served was launched onto a job image whose runner cannot take a provider key from the credentials service: the job mounts none, so the run would die at its first provider call with no key of its own (KS13, R10, R12)")
+			case tc.refused:
+				for _, want := range []string{providerServedSince, "provider keys are brokered", "job mounts no provider credential", "fugaro update"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("the refusal does not name %q: %v", want, err)
+					}
+				}
+				if launchedAny(f) {
+					t.Error("the refused launch started an execution")
+				}
+				if storedTaskFor(t, f.cloudFixture, appSlug) {
+					t.Error("the refused launch stored a task")
+				}
+			case !tc.refused && err != nil && imageGateOnly(err, tc.base):
+				return
+			case !tc.refused && err != nil:
+				t.Fatalf("a launch this gate does not judge was refused: %v", err)
+			case !launchedAny(f):
+				t.Error("a launch this gate does not judge started no execution")
+			}
+		})
+	}
+}
+
 // vaultLaunchYAML is oauthLaunchYAML's shape with the one thing B3.8's gate
 // reads and no other launch test declares: a workflow whose own `secrets:`
 // names a value. The declaration is the whole of the worked half — the gate

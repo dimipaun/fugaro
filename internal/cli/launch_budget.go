@@ -918,6 +918,67 @@ func (e *cloudEnv) serviceAuthGate(ctx context.Context, slug string, spec *task.
 	return checkImageSince(ctx, e, slug, spec, kind, serviceAuthSince, subject, knows, "", warn)
 }
 
+// providerServedGate refuses a launch of a repository whose provider keys the
+// credentials service serves (R12's first fact, KS5, KS19) on a job image whose
+// runner predates the service as their source (providerServedSince, release A):
+// the job such a root deploys mounts no provider credential at all (KS13's
+// drop, R10), so a runner that does not know the fact and the route behind it
+// has nothing to make the call with, and no mount of its own to fall back on.
+//
+// The condition is the launch's own (switchedProviderKeys), read from the same
+// documents and the same functions the launch itself reads, exactly as
+// switchedServiceAuth is: the record `fugaro update` wrote on this repository
+// says its provider keys are served, this repository's own document names at
+// least one provider credential, and the execution really is handed the
+// service's address. It is judged beside the model credential's gate, from the
+// same build record and the same local config, and before the claim and the
+// task like every gate here. A launch the fact is not on for — no service
+// block, a record no update has written, a repository naming no provider, an
+// installation whose root was applied with the switch off — keeps every mount
+// and is judged by every gate it always was.
+func (e *cloudEnv) providerServedGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if !e.switchedProviderKeys(ctx, spec) {
+		return nil
+	}
+	if clone {
+		return checkCloneImageSince(e.lc, spec, providerServedSince, providerServedSubject, providerServedKnows, "", warn)
+	}
+	return checkImageSince(ctx, e, slug, spec, kind, providerServedSince, providerServedSubject, providerServedKnows, "", warn)
+}
+
+// switchedProviderKeys is whether the job this launch starts holds no provider
+// key of its own: R12's first fact as the record carries it
+// (localcfg.Repo.ProviderKeysServedOn, the value internal/infra plans
+// config.ProviderKeysServedEnv from), a repository whose own document names at
+// least one provider credential for it to be about, and an execution really
+// handed the service's address.
+//
+// The three are the launch's own reading and not a second predicate beside it:
+// the address is credentialsServiceLaunchEnv's answer, for switchedServiceAuth's
+// reason — internal/infra plans the fact only where the same record's switch is
+// on, so asking the function the launch asks keeps this gate from disagreeing
+// with the launch it judges — and the provider names are the set the fact is a
+// universal over, read the way the run reads them (mixRoutes, the local config's
+// table with the document's own claims over it). A repository naming no provider
+// has the fact on by the universal's empty case and loses no mount to it, so it
+// is not judged: the gate refuses what a launch really cannot do, never a launch
+// that would work.
+func (e *cloudEnv) switchedProviderKeys(ctx context.Context, spec *task.Spec) bool {
+	if e.lc == nil || e.lc.CredentialsService == nil {
+		return false
+	}
+	entry, ok := e.lc.RepoFor(spec.Repo)
+	if !ok || !entry.ProviderKeysServedOn() {
+		return false
+	}
+	cfg := launchFileConfig(ctx, e, spec)
+	if len(mixRoutes(e, spec.Repo, cfg)) == 0 {
+		return false
+	}
+	auth, deployed := e.repoServiceAuth(ctx, spec, io.Discard)
+	return len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), deployed, false)) > 0
+}
+
 // chainRoutingGate refuses a launch of a repository whose project publishes a
 // routing table where a model the run can call has no entry (R22, D3172): such
 // a run has no source to be served from at all, and it is refused here — before
