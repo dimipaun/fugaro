@@ -1350,7 +1350,7 @@ step_policy_switch() {
   [ -n "$said" ] || said="no problem line (the row is ok)"
   case "$state" in
   noservice)
-    fact proxied FAIL "the installation has no credentials service this check could read (doctor: ${said}), and proxy: true is INERT without one — nothing is served, a run of ${REPO} holds the Bitbucket token on its job, and every row below would measure the direct path instead of the proxy. Run 'fugaro update' — it deploys the service on every installation that can hold it — then make sure ${REPO} is on the switch (agent.auth: cascade, a model credential in the bundle, 'fugaro update --repo' for it) and run this check again"
+    fact proxied FAIL "the installation has no credentials service this check could read (doctor: ${said}), and proxy: true is INERT without one — nothing is served, a run of ${REPO} holds the Bitbucket token on its job, and every row below would measure the direct path instead of the proxy. Run 'fugaro update' — it deploys the service on every installation that can hold it — then make sure ${REPO} is on the switch (agent.auth: cascade, a model credential in the bundle, 'fugaro update') and run this check again"
     return 1
     ;;
   # The service is there and admits every job account, and it has nothing to
@@ -1411,7 +1411,7 @@ step_policy_switch() {
     return 0
     ;;
   off)
-    fact proxied FAIL "the credentials-service switch is OFF for ${REPO}: the published policy admits it with proxy: true, and that half is INERT — the Cloud Run service fugaro-credentials' own IAM policy does not grant roles/run.invoker to every account ${REPO}'s jobs run as (its ${jobs_n} job(s) run as ${accounts}; the policy grants nothing to: ${missing}), so the repository's own auth is not cascade (or its root was never re-applied with it): its job mounts the Bitbucket token and its runs push straight to Bitbucket, and not one of the rows below would be about the proxy. Set agent.auth: cascade for ${REPO} in its own fugaro.yaml, with a model credential in the service's bundle (fugaro creds set), run 'fugaro update --repo' for it, and run this check again. doctor's credentials-service-deployed line, for context: ${said}"
+    fact proxied FAIL "the credentials-service switch is OFF for ${REPO}: the published policy admits it with proxy: true, and that half is INERT — the Cloud Run service fugaro-credentials' own IAM policy does not grant roles/run.invoker to every account ${REPO}'s jobs run as (its ${jobs_n} job(s) run as ${accounts}; the policy grants nothing to: ${missing}), so the repository's own auth is not cascade (or its root was never re-applied with it): its job mounts the Bitbucket token and its runs push straight to Bitbucket, and not one of the rows below would be about the proxy. Set agent.auth: cascade for ${REPO} in its own fugaro.yaml, with a model credential in the service's bundle (fugaro creds set), run 'fugaro update', and run this check again. doctor's credentials-service-deployed line, for context: ${said}"
     return 1
     ;;
   # `unread` and anything else: the reading did not settle the switch, so it is

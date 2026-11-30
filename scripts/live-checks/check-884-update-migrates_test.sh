@@ -3,7 +3,7 @@
 # cloud, a project, an installation or a repository that matters: every case
 # builds REAL local git checkouts in a temporary directory and drives the check
 # against a fake `fugaro` on PATH whose answers the case owns — the
-# installation's own update, each checkout's `update --repo`, the published
+# installation's own update, each checkout's own update, the published
 # policy and every refusal. No case can spend anything or reach anything,
 # because the only thing that reaches the cloud is `fugaro`, and here that is a
 # script in $work.
@@ -71,9 +71,11 @@ printf 'fugaro %s (in %s)\n' "$*" "$PWD" >>"${FAKE884_LOG:?}"
 dir=${FAKE884_DIR:?}
 case "${1:-}" in
 update)
-  if printf '%s\n' "$*" | grep -q -- '--repo'; then
-    # The checkout is the last argument of `update --repo ... <path>`.
-    for last in "$@"; do path=$last; done
+  case "$PWD" in
+  "$(dirname "$dir")"/*)
+    # The source row runs the update INSIDE the checkout it reads, so the
+    # directory it was run in is the checkout: plain `update` takes no path.
+    path=$PWD
     name=$(basename "$path")
     status=$(cat "$dir/repoupdate-status-$name" 2>/dev/null || printf 0)
     # What the update said, and what it did to the checkout when the case says
@@ -94,7 +96,8 @@ update)
       exit "$status"
     fi
     exit 0
-  fi
+    ;;
+  esac
   status=$(cat "$dir/install-status" 2>/dev/null || printf 0)
   cat "$dir/install.out" 2>/dev/null || true
   if [ "$status" != 0 ]; then
@@ -214,7 +217,7 @@ test_the_happy_path() {
   updates=$(grep -c '^fugaro update ' "$CALLS" || true)
   [ "$updates" = 3 ] || fail "the happy path: expected 3 updates, saw $updates"
   expect_contains "$(cat "$CALLS")" "fugaro update --project test" "the update row ran the installation's update"
-  expect_contains "$(cat "$CALLS")" "--repo --project test $sub" "the source row updated the checkout it was pointed at"
+  expect_contains "$(cat "$CALLS")" "fugaro update --project test (in $sub)" "the source row updated the checkout it was pointed at"
   expect_contains "$(cat "$CALLS")" "fugaro project policy show --json --project test" "the policy row read the published policy"
 }
 
@@ -369,7 +372,7 @@ test_a_repository_update_that_leaves_a_step_for_you_is_unverified() {
   expect_contains "$out" "other-app (exit 1, 1 step(s) left for you)" "a repository update that leaves a step for you"
   expect_contains "$out" "the MIGRATION IS NOT MEASURED there" "a repository update that leaves a step for you"
   expect_contains "$out" "Every checkout it did finish, it left alone" "a repository update that leaves a step for you"
-  expect_contains "$out" "fugaro update --repo <checkout>' yourself" "a repository update that leaves a step for you"
+  expect_contains "$out" "Run 'fugaro update' yourself" "a repository update that leaves a step for you"
   expect_not_contains "$out" "|FAIL|" "a repository update that leaves a step for you"
 }
 

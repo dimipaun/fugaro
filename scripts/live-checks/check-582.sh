@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check 582 — the migration: `fugaro update --repo` enrols a repository on its
+# Check 582 — the migration: `fugaro update` enrols a repository on its
 # profile's shared job and retires the repository's whole per-repository root.
 #
 # Plan task M5 of docs/shared-jobs-default/implementation-plan.md writes this
@@ -9,7 +9,7 @@
 # job and takes the repository's per-repository Terraform root away with it — the
 # jobs deleted, the state object forgotten, nothing of it left to apply. Every
 # one of those is a fact about a live installation and a live project, so this
-# check drives the real `fugaro update --repo` against a SANDBOX repository and
+# check drives the real `fugaro update` against a SANDBOX repository and
 # reads back what the project holds before and after it.
 #
 # What it measures, one row per assertion:
@@ -38,7 +38,7 @@
 #     precondition — a Bitbucket repository whose token is not brokered holds the
 #     retirement back by name — so a proxy that is off is a FAIL here and an
 #     update that would leave the root standing;
-#   * the RETIREMENT: `fugaro update --repo <the checkout>` — the ONE documented
+#   * the RETIREMENT: `fugaro update`, run in the checkout — the ONE documented
 #     command (CLAUDE.md's HARD RULE) — exits 0, prints no hold note, and the
 #     repository's per-repository jobs the PREMISE named are GONE from the job
 #     list read after it. An update that prints the hold note (`…'s own root is
@@ -1000,8 +1000,8 @@ step_update() {
     RETIRED_STOP=yes
     return 0
   fi
-  say "running the update: fugaro update --repo --project ${INSTALL} ${SANDBOX} — it asks its own confirmations at this terminal"
-  run_bounded "$UPDATE_SECONDS" update "$FUGARO_BIN" update --repo --project "$INSTALL" "$SANDBOX"
+  say "running the update: fugaro update --project ${INSTALL} in ${SANDBOX} — it asks its own confirmations at this terminal"
+  run_bounded "$UPDATE_SECONDS" update "$FUGARO_BIN" update --project "$INSTALL"
   local out=$SCRATCH/update.out
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
     unmeasured retired "fugaro update did not answer inside ${UPDATE_SECONDS}s and was ended: it may or may not have retired ${REPO}'s root, so nothing about it is read. Its output is in $out and $SCRATCH/update.err — read 'gcloud run jobs list' yourself before running this check again"
@@ -1020,12 +1020,12 @@ step_update() {
   # owner can take exits non-zero and says what is left. That is not a refusal
   # either: the migration is unfinished, not broken.
   if grep -qE '[0-9]+ step\(s\) left for you' "$out" 2>/dev/null; then
-    unmeasured retired "the update left a step for you and did not finish (exit ${BOUNDED_STATUS}): '$(grep -m1 -E '[0-9]+ step\(s\) left for you' "$out" | redact | cut -c1-300)'. The retirement of ${REPO}'s root is not measured through an update that stopped: settle that step ('fugaro update --repo ${SANDBOX}' yourself, at a terminal) and run this check again"
+    unmeasured retired "the update left a step for you and did not finish (exit ${BOUNDED_STATUS}): '$(grep -m1 -E '[0-9]+ step\(s\) left for you' "$out" | redact | cut -c1-300)'. The retirement of ${REPO}'s root is not measured through an update that stopped: settle that step ('fugaro update' yourself, at a terminal) and run this check again"
     RETIRED_STOP=yes
     return 0
   fi
   if [ "$BOUNDED_STATUS" != 0 ]; then
-    fact retired FAIL "fugaro update --repo --project ${INSTALL} ${SANDBOX} exited ${BOUNDED_STATUS} and did not retire ${REPO}'s root: $(last_lines "$SCRATCH/update.err"). The whole upgrade is that one command (CLAUDE.md's HARD RULE), and this check measures the migration it makes — an update that fails is the finding. Its whole output is in $out and $SCRATCH/update.err"
+    fact retired FAIL "fugaro update --project ${INSTALL} exited ${BOUNDED_STATUS} and did not retire ${REPO}'s root: $(last_lines "$SCRATCH/update.err"). The whole upgrade is that one command (CLAUDE.md's HARD RULE), and this check measures the migration it makes — an update that fails is the finding. Its whole output is in $out and $SCRATCH/update.err"
     RETIRED_STOP=yes
     return 0
   fi
@@ -1043,12 +1043,12 @@ step_update() {
   after_jobs=$(printf '%s\n' "$after" | sed -n 's/^repo_names=//p')
   if [ -n "$after_jobs" ]; then
     left=$(printf '%s' "$after_jobs" | tr ',' ' ')
-    fact retired FAIL "the update exited 0 and ${REPO}'s own per-repository job(s) are STILL deployed — ${left} — while its root was supposed to be retired whole: every job carrying fugaro_repo=${REPO_LABEL} has to be gone from 'gcloud run jobs list' when the retirement is done (M2: the destroy plan, the state removal, the API deletes and the state object forgotten). A repository left with its own jobs is a repository that is not on the profile '${PROFILE}'s shared job — its runs would still land on a job the retirement claims to have taken away. Read 'fugaro update --repo ${SANDBOX}' and the update's own output in $SCRATCH/update.out"
+    fact retired FAIL "the update exited 0 and ${REPO}'s own per-repository job(s) are STILL deployed — ${left} — while its root was supposed to be retired whole: every job carrying fugaro_repo=${REPO_LABEL} has to be gone from 'gcloud run jobs list' when the retirement is done (M2: the destroy plan, the state removal, the API deletes and the state object forgotten). A repository left with its own jobs is a repository that is not on the profile '${PROFILE}'s shared job — its runs would still land on a job the retirement claims to have taken away. Read 'fugaro update' and the update's own output in $SCRATCH/update.out"
     RETIRED_STOP=yes
     return 0
   fi
   RETIRED_OK=yes
-  fact retired PASS "fugaro update --repo --project ${INSTALL} ${SANDBOX} exited 0 and ${REPO}'s whole per-repository root is RETIRED: its own job(s) — $(printf '%s' "$REPO_JOBS" | tr ',' ' ') — are gone from 'gcloud run jobs list' (read before and after the update, by the label fugaro_repo=${REPO_LABEL}), and the profile '${PROFILE}'s shared job(s) — $(printf '%s' "$SHARED_JOBS" | tr ',' ' ') — are what the repository has left to run on. The update is the one documented command and it made the whole migration"
+  fact retired PASS "fugaro update --project ${INSTALL} exited 0 and ${REPO}'s whole per-repository root is RETIRED: its own job(s) — $(printf '%s' "$REPO_JOBS" | tr ',' ' ') — are gone from 'gcloud run jobs list' (read before and after the update, by the label fugaro_repo=${REPO_LABEL}), and the profile '${PROFILE}'s shared job(s) — $(printf '%s' "$SHARED_JOBS" | tr ',' ' ') — are what the repository has left to run on. The update is the one documented command and it made the whole migration"
 }
 
 # step_run: the ONE run, after the migration. It has to end `succeeded`, to push
@@ -1158,7 +1158,7 @@ plan() {
   say "  [read] fugaro doctor --json in ${SANDBOX} — the installation and the project, which has to be the sandbox"
   say "  [read] fugaro project policy show --json — the ONE profile that admits the repository, and the published bitbucket_token node (proxy, allow_repos)"
   say "  [network, read-only] gcloud run jobs list — the repository's OWN per-repository jobs (fugaro_repo label), the profile's shared jobs, their image and their credentials-service switch"
-  say "  [network, DESTRUCTIVE] fugaro update --repo --project <the installation> ${SANDBOX} — the ONE documented command: it enrols the repository on the profile's shared job and RETIRES the repository's whole per-repository root (jobs deleted, state object forgotten, not undone), and it asks its own confirmations at this terminal"
+  say "  [network, DESTRUCTIVE] fugaro update --project <the installation> in ${SANDBOX} — the ONE documented command: it enrols the repository on the profile's shared job and RETIRES the repository's whole per-repository root (jobs deleted, state object forgotten, not undone), and it asks its own confirmations at this terminal"
   say "  [network, read-only] gcloud run jobs list — the same jobs again: the repository's own have to be gone"
   say "  [network, BILLABLE] ONE run of the repository: fugaro run --repo <the repository> — one commit, a push and a pull request, about 40 minutes, its model calls billed"
   say "  [read] fugaro runs ls --json — the run's own row, polled until it is terminal: status, pushed, the pull request, and the SHARED job its execution names"

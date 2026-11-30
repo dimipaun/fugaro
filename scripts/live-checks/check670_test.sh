@@ -193,7 +193,7 @@ leaves() {
   printf '%s\n' "it leaves, and nothing here touches: the provider's App installation (a person's, on the provider's side: removing it ends the App's access to every repository it serves); the built images (Fugaro never deletes an image, and \`fugaro image rm\` does not either); the secrets and their versions (a container is protected against deletion, and no command of Fugaro's deletes one); the run history in the runs bucket (it is deleted at its own expiry, never by this command); every pull request a run opened; the remote branch."
 }
 keeps() {
-  printf '%s\n' "it keeps the repository's Terraform state under gs://fugaro-runs-$project/tfstate/dimipaun-fugarosandbox/ and the repository root's own IAM members: both go with the sequence docs/how-to/offboarding.md lays out, and step 4 is \`fugaro update --repo --forget\`"
+  printf '%s\n' "it keeps the repository's Terraform state under gs://fugaro-runs-$project/tfstate/dimipaun-fugarosandbox/ and the repository root's own IAM members: both go with the sequence docs/how-to/offboarding.md lays out, and step 4 is \`fugaro update --forget\`"
 }
 warning() { printf '%s\n' "this removes github/$1 from the allow-list: its runs are refused from now on, and a run in flight keeps the policy until it finishes"; }
 inflight() {

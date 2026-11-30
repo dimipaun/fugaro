@@ -6,7 +6,7 @@
 # converges the installation — Terraform, the Firebase rules, the published
 # policy and the published layer, the job images and the local config — and a
 # second command, a deletion or a hand repair is a broken release. The same
-# release also reaches a repository: `fugaro update --repo <checkout>` converges
+# release also reaches a repository: `fugaro update`, run in a checkout, converges
 # the checkout (a workflow, a `fugaro.yaml` field), and the converge prints one
 # notice line per repository whose default branch still carries a value an older
 # release wrote — a plugin pin, `budget.mode: off` — naming the file and the
@@ -35,8 +35,8 @@
 #               the command refuses it by name. The row names which of the
 #               plan's new top-level keys the published policy carries.
 #   source      for each `--repo` checkout: its HEAD, its branch, its tree and
-#               every reference are recorded, `fugaro update --repo <checkout>`
-#               is run in it, and they are recorded again. Nothing may have
+#               every reference are recorded, `fugaro update` is run in it, and
+#               they are recorded again. Nothing may have
 #               moved: an update that commits, tags or rewrites anything in a
 #               repository moves a source the owner did not ask it to touch. A
 #               change in the WORKING TREE is not that — the update writes no
@@ -59,14 +59,15 @@
 #             --installation  the installation's Fugaro project name, the one
 #                             `fugaro update --project` takes.
 #             --repo          a checkout of a repository of that installation:
-#                             the check runs `fugaro update --repo` in it and
-#                             reads whether anything of its source moved. Give
+#                             the check runs `fugaro update` in it and reads
+#                             whether anything of its source moved. Give
 #                             it once per repository. It may be repeated.
 # Needs:      bash, mktemp, python3 (every document is read by one python3
 #             reader), git, fugaro. Nothing is installed and nothing is
 #             fetched. Run it from the directory where you would type `fugaro
-#             update`: the check runs that command with your cwd unchanged, and
-#             with its output captured so it never waits on you (Fugaro asks for
+#             update`: the check runs that command with your cwd unchanged — and,
+#             for each `--repo`, once more inside that checkout — and with its
+#             output captured so it never waits on you (Fugaro asks for
 #             nothing). A step only you can take is therefore LEFT, counted in
 #             the update row, and the row tells you to run that one command in
 #             your own terminal and run the check again.
@@ -202,7 +203,7 @@ Usage:
   bash scripts/live-checks/check-884-update-migrates.sh --help
 
 It runs the real `fugaro update --project <name>`, reads the published policy
-back, and runs `fugaro update --repo <checkout>` in each checkout, recording
+back, and runs `fugaro update` in each checkout, recording
 HEAD, the branch, the tree and every reference before and after. Every row it
 prints is one criterion of the register's Check 884; the last line of the block
 is the verdict and the exit status:
@@ -271,8 +272,8 @@ What it would do, in order:
                pair that did not converge). The row names which of model_routing and pause it carries.
   source       for each of the ${#REPOS[@]} checkout(s): record HEAD, the branch, HEAD's tree and every
                reference; run
-               fugaro update --repo --project ${INSTALLATION:-<installation>} <checkout>
-               in it; record them again
+               fugaro update --project ${INSTALLATION:-<installation>}   (in that checkout)
+               record them again
                -> nothing may have moved (a commit, a tag, a rewritten ref). A change in the WORKING TREE
                is not a source moving (the update writes no plugin pin any more: a leftover pin is a notice
                line, named in the update row): it is counted and named. A
@@ -589,7 +590,7 @@ step_policy() {
   fact policy PASS "the published policy decoded on this Fugaro and carries ${named}: the release that wrote the policy and the binary that reads it are one pair, and the row names what else it carries ($(printf '%s' "$keys" | tr '\n' ' ' | sed 's/ $//'))"
 }
 
-# step_source runs `fugaro update --repo` in every checkout and reads whether
+# step_source runs `fugaro update` in every checkout and reads whether
 # anything of its source moved. A change in the working tree is NOT that: the
 # update writes no plugin pin any more — a leftover pin and `budget.mode: off`
 # are notice lines the converge prints and the update row names (D3340, U6a) —
@@ -602,7 +603,7 @@ step_source() {
     safe=$(safe_name "$name")
     committed_state "$r" "$SCRATCH/before-$safe.txt"
     rc=0
-    fugaro update --repo --project "$INSTALLATION" "$r" >"$SCRATCH/repo-$safe.out" 2>&1 || rc=$?
+    ( cd "$r" && exec fugaro update --project "$INSTALLATION" ) >"$SCRATCH/repo-$safe.out" 2>&1 || rc=$?
     committed_state "$r" "$SCRATCH/after-$safe.txt"
     if [ "$rc" -ne 0 ]; then
       lf=$(left_for_you "$SCRATCH/repo-$safe.out" || true)
@@ -624,7 +625,7 @@ step_source() {
     fi
   done
   if [ "${#failed[@]}" -gt 0 ]; then
-    fact source FAIL "$(printf '%s; ' "${failed[@]}" | sed 's/; $//'): 'fugaro update --repo' did not exit 0 there, so whether the update moves a repository's source is NOT measured for it — an update that stopped is not an update that moved nothing"
+    fact source FAIL "$(printf '%s; ' "${failed[@]}" | sed 's/; $//'): 'fugaro update' did not exit 0 there, so whether the update moves a repository's source is NOT measured for it — an update that stopped is not an update that moved nothing"
     return 0
   fi
   if [ "${#moved[@]}" -gt 0 ]; then
@@ -633,18 +634,18 @@ step_source() {
       detail="${detail}${moved[$i]}: ${diffs[$i]}; "
       i=$((i + 1))
     done
-    fact source FAIL "'fugaro update --repo' moved a reference of $(printf '%s, ' "${moved[@]}" | sed 's/, $//') — ${detail%, }. A repository's source is the owner's: the update converges a workflow or a config field, offers a leftover plugin pin and `budget.mode: off` as notice LINES rather than as a diff (D3340, U6a), and commits nothing and rewrites no ref (CLAUDE.md's HARD RULE and the update's own design). A moved HEAD, branch or tag is a source that moved without the owner asking"
+    fact source FAIL "'fugaro update' moved a reference of $(printf '%s, ' "${moved[@]}" | sed 's/, $//') — ${detail%, }. A repository's source is the owner's: the update converges a workflow or a config field, offers a leftover plugin pin and `budget.mode: off` as notice LINES rather than as a diff (D3340, U6a), and commits nothing and rewrites no ref (CLAUDE.md's HARD RULE and the update's own design). A moved HEAD, branch or tag is a source that moved without the owner asking"
     return 0
   fi
   if [ "${#lefts[@]}" -gt 0 ]; then
-    fact source UNVERIFIED "'fugaro update --repo' exited 1 with a step only YOU can take left in $(printf '%s; ' "${lefts[@]}" | sed 's/; $//'), so its update did not finish, and a checkout whose update did not finish is one whose before/after state this check cannot read as 'nothing moved': the MIGRATION IS NOT MEASURED there. Every checkout it did finish, it left alone. Run 'fugaro update --repo <checkout>' yourself, in your own terminal, for each of those named above, answer what it asks, and run this check again — this check redirects the door's output so it can never wait for an answer, which is exactly why a step that needs a person is left rather than asked"
+    fact source UNVERIFIED "'fugaro update' exited 1 with a step only YOU can take left in $(printf '%s; ' "${lefts[@]}" | sed 's/; $//'), so its update did not finish, and a checkout whose update did not finish is one whose before/after state this check cannot read as 'nothing moved': the MIGRATION IS NOT MEASURED there. Every checkout it did finish, it left alone. Run 'fugaro update' yourself, in your own terminal, for each of those named above, answer what it asks, and run this check again — this check redirects the door's output so it can never wait for an answer, which is exactly why a step that needs a person is left rather than asked"
     return 0
   fi
   local extra=""
   if [ "${#lines[@]}" -gt 0 ]; then
     extra=". In the working tree it $(printf '%s; ' "${lines[@]}" | sed 's/; $//')"
   fi
-  fact source PASS "'fugaro update --repo' moved nothing in any of the ${#REPOS[@]} checkout(s): HEAD, the branch, HEAD's tree and every reference of each are identical before and after its update${extra}"
+  fact source PASS "'fugaro update' moved nothing in any of the ${#REPOS[@]} checkout(s): HEAD, the branch, HEAD's tree and every reference of each are identical before and after its update${extra}"
 }
 
 step_premise
