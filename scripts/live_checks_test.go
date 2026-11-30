@@ -677,6 +677,12 @@ import (
 // arrived through the `--config` file rather than a command line, and that no
 // value ever reached the call log, so a case says what the service served and
 // priced, what a job's account was refused, and what each finding is.
+// 886's are a fake `fugaro` (a table whose entry routes google/gemini-* to the
+// project's Vertex, an `enforce` project with a per-run cap, a launch the case
+// can refuse and a run listing that can be read while a run is still going) and
+// a fake `gcloud` serving the run's own record out of the runs bucket, so a case
+// says which source served the coder stage, how many model calls the stage made,
+// what it cost and whether the run stayed inside its own cap.
 // Check 680's fakes are a fake `fugaro`, a fake `gcloud` and a fake `git` over
 // the installation's own project config, written to hold STATE rather than
 // answer: the fake `fugaro` judges the very file the check doctors -- the base
@@ -947,6 +953,7 @@ var liveCheckScripts = []struct {
 	{"check-880-token-utilisation.sh", "check-880-token-utilisation_test.sh"},
 	{"check-881-chain-falls-through.sh", "check-881-chain-falls-through_test.sh"},
 	{"check-882-vertex-capped.sh", "check-882-vertex-capped_test.sh"},
+	{"check-886-gemini-on-vertex.sh", "check-886-gemini-on-vertex_test.sh"},
 	{"check680.sh", "check680_test.sh"},
 	{"check-883-pause-resume.sh", "check-883-pause-resume_test.sh"},
 	{"check-884-update-migrates.sh", "check-884-update-migrates_test.sh"},

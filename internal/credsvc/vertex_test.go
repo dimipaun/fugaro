@@ -5,15 +5,20 @@ package credsvc
 // publisher wire, the money it costs a run, and the marks and refusals it
 // leaves.
 //
-// The calls are driven at serveVertex and not through ServeHTTP, because the
-// source is not reachable through a request yet: the chain walk that picks a
-// source out of a table is CS1's, and until it exists the only caller of this
-// function is a test. Everything around it is the fixture's own — the service's
-// reader (readCall), its selector over the fixture's store, its meter over the
-// workspace's database — so what is exercised is the real path and a test. What
-// the walk will add, and what no test here asserts, is which source of a chain
-// is tried and what happens when none serves: that is CS1's, and
-// TestAVertexLimitMovesOn only pins the answer this source gives it.
+// The calls are driven at serveVertex and not through ServeHTTP, so that the
+// subject is the source itself: the translation, the publisher, the money, the
+// marks and the refusals, with nothing of the walk between the test and them.
+// The walk's own path to this function — a table whose entry names a Vertex
+// source, read and served through a request — is chain_vertex_test.go's, and
+// the two files are complementary: what no test here asserts is which source of
+// a chain is tried and what happens when none serves, which is that file's.
+// Everything around it is the fixture's own — the service's reader (readCall),
+// its selector over the fixture's store, its meter over the workspace's
+// database — so what is exercised is the real path and a test.
+//
+// TestAVertexLimitMovesOn is the one here that is about the walk's own answer:
+// it pins the row a limited Vertex source hands it, and the walk that acts on
+// that row is chain_test.go's.
 //
 // Nothing here is, or looks like, a credential: every value is built at run
 // time by fakeCred (Convention 2).
