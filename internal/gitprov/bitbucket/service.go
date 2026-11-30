@@ -242,38 +242,31 @@ func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (s
 	if err := checkServiceURL(s.URL); err != nil {
 		return "", time.Time{}, err
 	}
-	id, err := s.IDToken(ctx)
-	if err != nil {
-		return "", time.Time{}, fmt.Errorf("%w: the caller's identity token could not be minted: %v", ErrServiceReadIdentity, err)
-	}
-	if id == "" || !printableValue(id) {
-		return "", time.Time{}, fmt.Errorf("%w: the caller's identity token is not one header value", ErrServiceReadIdentity)
-	}
 	body, err := json.Marshal(serviceReadRequest{Repository: s.Repository})
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("%w: the read mint's request could not be built", ErrServiceRead)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(s.URL, "/")+ServiceReadPath, bytes.NewReader(body))
+	id, status, data, err := s.identifyAndAsk(ctx, body)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("%w: the read mint's request could not be built", ErrServiceRead)
+		return "", time.Time{}, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+id)
-	resp, err := serviceReadClient(s.HTTP).Do(req)
-	if err != nil {
-		return "", time.Time{}, fmt.Errorf("%w: the credentials service could not be reached", ErrServiceRead)
+	// A service deployed before the person's ADC audience existed answers the
+	// token ADC minted with its own identity refusal (403). The identity is asked
+	// for once more and the read is asked again with what it answers then: a
+	// person's mint answers the gcloud token on its second ask (internal/cli's
+	// personMintFunc), which is the token such a service admits, so an
+	// installation one release behind serves the read instead of refusing it.
+	// Only 403 and only once, so a service that means its refusal still refuses;
+	// and a second ask that fails leaves the first answer standing.
+	if status == http.StatusForbidden {
+		if again, aerr := s.IDToken(ctx); aerr == nil && again != "" && printableValue(again) && again != id {
+			if s2, d2, serr := s.ask(ctx, body, again); serr == nil {
+				status, data = s2, d2
+			}
+		}
 	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxServiceReadAnswerBytes+1))
-	if err != nil {
-		return "", time.Time{}, fmt.Errorf("%w: the service's answer could not be read", ErrServiceRead)
-	}
-	if len(data) > maxServiceReadAnswerBytes {
-		return "", time.Time{}, fmt.Errorf("%w: the service's answer is larger than a read mint's", ErrServiceRead)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", time.Time{}, fmt.Errorf("%w: the service answered %d%s", ErrServiceRead, resp.StatusCode, serviceReadRefusalCode(data))
+	if status != http.StatusOK {
+		return "", time.Time{}, fmt.Errorf("%w: the service answered %d%s", ErrServiceRead, status, serviceReadRefusalCode(data))
 	}
 	var ans serviceReadAnswer
 	if err := json.Unmarshal(data, &ans); err != nil {
@@ -293,6 +286,49 @@ func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (s
 		return "", time.Time{}, fmt.Errorf("%w: the token the service minted expires too soon to satisfy the requested %s validity", ErrServiceRead, minValid)
 	}
 	return ans.Token, ans.ExpiresAt, nil
+}
+
+// identifyAndAsk asks for the caller's identity token and makes one read mint
+// call with it, returning the token it used so a refusal can be answered with a
+// second identity.
+func (s *ServiceReadTokens) identifyAndAsk(ctx context.Context, body []byte) (string, int, []byte, error) {
+	id, err := s.IDToken(ctx)
+	if err != nil {
+		return "", 0, nil, fmt.Errorf("%w: the caller's identity token could not be minted: %v", ErrServiceReadIdentity, err)
+	}
+	if id == "" || !printableValue(id) {
+		return "", 0, nil, fmt.Errorf("%w: the caller's identity token is not one header value", ErrServiceReadIdentity)
+	}
+	status, data, err := s.ask(ctx, body, id)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	return id, status, data, nil
+}
+
+// ask makes one read mint call presenting one identity token and reads its
+// answer back, bounded.
+func (s *ServiceReadTokens) ask(ctx context.Context, body []byte, id string) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(s.URL, "/")+ServiceReadPath, bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, fmt.Errorf("%w: the read mint's request could not be built", ErrServiceRead)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+id)
+	resp, err := serviceReadClient(s.HTTP).Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("%w: the credentials service could not be reached", ErrServiceRead)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxServiceReadAnswerBytes+1))
+	if err != nil {
+		return 0, nil, fmt.Errorf("%w: the service's answer could not be read", ErrServiceRead)
+	}
+	if len(data) > maxServiceReadAnswerBytes {
+		return 0, nil, fmt.Errorf("%w: the service's answer is larger than a read mint's", ErrServiceRead)
+	}
+	return resp.StatusCode, data, nil
 }
 
 // checkServiceURL refuses a credentials service URL this code will not send a

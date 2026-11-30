@@ -246,6 +246,79 @@ func TestServiceReadTokensRepoIsAFreshCacheForOneRepository(t *testing.T) {
 	}
 }
 
+// TestServiceReadTokensAsksAgainWithTheSecondIdentity: a credentials service
+// deployed before the person's ADC audience existed answers the ADC-minted token
+// with its identity refusal (403), and the read is asked again with whatever the
+// identity answers the second time -- the gcloud token, for a person's mint --
+// so an installation one release behind serves the read instead of stranding the
+// person. A service that means its refusal still refuses, after that one ask.
+func TestServiceReadTokensAsksAgainWithTheSecondIdentity(t *testing.T) {
+	cases := []struct {
+		name   string
+		admits string // the identity the service admits; "" means it admits none
+		want   string
+	}{
+		{name: "the service one release behind", admits: "the-gcloud-token", want: "the-read-token"},
+		{name: "a service that means its refusal", admits: "", want: ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var asked []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				id := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				asked = append(asked, id)
+				if id != c.admits {
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte(`{"error":"caller_not_admitted","message":"refused"}`))
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"token":      "the-read-token",
+					"expires_at": time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339Nano),
+					"repository": testReadRepo,
+				})
+			}))
+			defer srv.Close()
+			// The identity is a person's mint: it answers the ADC token, then the
+			// gcloud token, and answers the same one from then on.
+			identities := []string{"the-adc-token", "the-gcloud-token"}
+			i := 0
+			s := &ServiceReadTokens{
+				URL:        srv.URL,
+				Repository: testReadRepo,
+				AppID:      testReadAppID,
+				IDToken: func(context.Context) (string, error) {
+					tok := identities[i]
+					if i < len(identities)-1 {
+						i++
+					}
+					return tok, nil
+				},
+				HTTP: srv.Client(),
+			}
+			tok, _, err := s.Token(context.Background(), time.Minute)
+			if c.want == "" {
+				if err == nil {
+					t.Fatal("a service that refused both identities returned no error")
+				}
+				if !strings.Contains(err.Error(), "caller_not_admitted") {
+					t.Errorf("the refusal does not name the service's error code: %v", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("Token: %v", err)
+				}
+				if tok != c.want {
+					t.Errorf("Token = %q, want %q", tok, c.want)
+				}
+			}
+			if want := []string{"the-adc-token", "the-gcloud-token"}; len(asked) != 2 || asked[0] != want[0] || asked[1] != want[1] {
+				t.Errorf("the service was asked with %q, want exactly the two identities %q", asked, want)
+			}
+		})
+	}
+}
+
 // TestServiceReadTokensRedacted: the service's answer is another writer's bytes,
 // and a refusal of it must carry none of them. The endpoint here is the case
 // that makes that concrete -- it prints the token back in the message beside the
