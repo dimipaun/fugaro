@@ -11927,7 +11927,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for watch |
-| `--interval` | duration | `0s` | no | the least time between plain frames (default 10s) and the polling period (default 5s) |
+| `--interval` | duration | `0s` | no | the least time between plain frames (default 10s) and the polling period (default 5s); never below 5s |
 | `--json` | bool | `false` | no | print one JSON document per change instead of a screen |
 | `--keep` | duration | `3m0s` | no | how long a finished run stays shown after it finishes, failed runs included and never for less (with --keep-count, whichever is stricter) |
 | `--keep-count` | int | `15` | no | how many finished runs stay shown, failed runs included (with --keep, whichever is stricter) |

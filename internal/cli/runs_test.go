@@ -250,6 +250,7 @@ func (w *afterWrites) Write(p []byte) (int, error) {
 // redraw is written, so exactly n redraws see the state before fn.
 func executeWatch(t *testing.T, n int, fn func()) (string, error) {
 	t.Helper()
+	allowShortWatchInterval(t)
 	cmd := NewRootCmd()
 	out := &afterWrites{n: n, fn: fn}
 	cmd.SetOut(out)
