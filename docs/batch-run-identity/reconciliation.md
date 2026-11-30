@@ -787,9 +787,9 @@ R13 is dropped with the key it was about.**
   schema and golden, the two `batch.seal_key.*` writer rows, and the contract document. The names
   that stay are the opt-in fact's, which BR23 keeps in the block's file (renamed from
   `batch_sealkey.go`), the deploy input's and the job-name shape's, which the re-cut C1 holds,
-  moved out of the wire it deletes. Until BR23 runs, the code is in the tree and no acceptance
-  depends on it; the plan states that rather than shipping a plan whose C1 and its own tree
-  disagree.
+  moved out of the wire it deletes. **BR23 has run, and the code is gone**; the two places that
+  name the retired key are BR16's block writer and BR23's own reader, and both spell it as the
+  text a config file carries rather than as a field of it.
 
 ## Open tensions
 

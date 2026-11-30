@@ -132,10 +132,11 @@ own, so **U2 and U3 are unmeasured**, and `u1-handmade` found that a hand-made V
 field the probe's VM carries, so **O1 is answered** (the link is a field of the instance's own
 object, read with `compute.instances.get`) and **R4 returns the design to the owner rather than to
 K1**; **U8 is 10 s**. The check now reads a second channel for U2 and U3 and captures what a run
-with no log line owes the reader, so the rerun answers them; **BR2, BR3, BR5, BR12, BR13 and BR23
+with no log line owes the reader, so the rerun answers them; **BR2, BR3, BR5, BR12 and BR13
 still wait on that result**, and BR3 and BR5 wait on O1's answer with it. No CLI release is cut
 between the merge of BR1, BR6, BR16, BR18 or
-BR22 and I1, BR23's retirement included. The merged files of the old carrier
+BR22 and I1. **BR23 has run**: the merged files of the old carrier
 (`internal/budget/token/wrap_contract.go`, `internal/credsvc/sealkey_wire.go`,
-`internal/credsvc/sealkey_stub.go`, `internal/localcfg/batch_sealkey.go`) are still in the tree, and
-no acceptance of this plan depends on them.
+`internal/credsvc/sealkey_stub.go`, `docs/batch-run-identity/contract-key-release.md`) and the
+block's key fact are gone, and the opt-in fact lives on in
+`internal/localcfg/batch.go` (renamed from `batch_sealkey.go`).
