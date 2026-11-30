@@ -50,7 +50,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/pricing"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/routing"
 )
 
@@ -140,7 +139,7 @@ func (s *Server) serveVertex(ctx context.Context, w http.ResponseWriter, id Iden
 	cred := creds.Credential{Name: name, Tier: creds.TierB}
 	tier := wireTier(cred.Tier)
 	canonical := scopeOfCall(ctx, s).Repos()[id.Slug]
-	if canonical == "" || !projectpolicy.AdmitRepo(src.Admit, canonical) {
+	if !sourceAdmits(src, canonical) {
 		return false, Tried{Name: name, Tier: tier, Reason: ReasonNotAdmitted}
 	}
 	project, location := os.Getenv(vertexProjectEnv), os.Getenv(vertexRegionEnv)

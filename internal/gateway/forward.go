@@ -779,6 +779,10 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 		reserved.pricedAs = pricedMax
 	}
 
+	// The chain's answer for this call (chainwire.go), read where the service's
+	// other answer headers are and handed below to the rate the call is priced
+	// at and to the charge the ledger settles.
+	var chain ChainAnswer
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	stop := context.AfterFunc(s.base, cancel) // Close cancels every call
@@ -871,9 +875,18 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 		// (withRoute, upstreamRequest), so its answer is the provider's --
 		// read as the service's it would halt the run for an answer that is
 		// exactly what R6/D1634 keep on the runner path.
-		st, done, served, probes := s.serviceAnswer(w, resp, rt.provider == nil, rt.provider != nil && rt.provider.Served)
+		st, done, served, probes, a := s.serviceAnswer(w, resp, rt.provider == nil, rt.provider != nil && rt.provider.Served)
+		chain = a
 		*tier = served // "" when the answer carried none, which is a halt or a relayed error
 		*probed = probes
+		// Which source served this call, whether it was the chain's first and
+		// which model served (chainwire.go): the step's record folds the flag
+		// over the whole stage (CS8), the ledger counts the fallback money by
+		// it (settle), and the amount is priced at the model it names
+		// (fromUsage). The reservation carries it from here, so every shape
+		// this call can settle in -- an unaccountable 2xx that settles at its
+		// reservation included -- is accounted on the source that served it.
+		reserved.chain = chain
 		if done {
 			*status = st
 			// A 2xx this gateway could not account by is a model answer the
@@ -967,11 +980,11 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 		s.logUsageUnparsed(p.model, rt.provider, "not_readable", nil)
 		o = reserved
 	case tee.sse && tee.complete && !tee.broken && !tee.acc.negative():
-		o = s.fromUsage(tee, p, rt.provider, w0, false)
+		o = s.fromUsage(tee, p, rt.provider, w0, false, chain)
 	case tee.sse && tee.started && !tee.broken && !tee.acc.negative():
-		o = s.fromUsage(tee, p, rt.provider, w0, true)
+		o = s.fromUsage(tee, p, rt.provider, w0, true, chain)
 	case !tee.sse && end.eof && tee.complete:
-		o = s.fromUsage(tee, p, rt.provider, w0, false)
+		o = s.fromUsage(tee, p, rt.provider, w0, false, chain)
 	default:
 		reserved.unparsed = true
 		reserved.errorType = tee.errorType
@@ -1184,12 +1197,26 @@ func (s *Server) logUsageUnparsed(model string, pr *Route, reason string, events
 // never priced lower than the pin: the dearer of the two rates per dimension,
 // or the table's maximum when the table doesn't know it. The route's fee is
 // added to every charge on it.
-func (s *Server) fromUsage(t *usageTee, p parsed, pr *Route, w pricing.Micros, partial bool) outcome {
-	serving := t.model
+func (s *Server) fromUsage(t *usageTee, p parsed, pr *Route, w pricing.Micros, partial bool, chain ChainAnswer) outcome {
+	// The model that served is the one the credentials service's answer named
+	// (C1's X-Fugaro-Model), and the rates below are that model's: a source
+	// entry may name a model (a written downgrade) and a route's own spelling
+	// differs from the canonical one (CS3), so a call priced at the name the
+	// agent asked for would charge one model's money for another model's work
+	// (ledger.go's servedModel says the same from the ledger's side, and
+	// Record and Charge must agree about which model a call is filed under).
+	// The response's own claim is the fallback for a call the service did not
+	// answer -- an ordinary route, a release-behind service -- and the pin the
+	// agent asked with when the response claims none either.
+	serving := chain.Model
+	if serving == "" {
+		serving = t.model
+	}
 	if serving == "" {
 		serving = p.model
 	}
 	o := outcome{servingModel: serving, pricedAs: pricedTable, errorType: t.errorType}
+	o.chain = chain
 	rates := s.o.Prices.Max()
 	mult := int64(1)
 	// lo and hi are the two ends of the row this call's band is taken from
@@ -1981,7 +2008,7 @@ func (s *Server) forwardFree(w http.ResponseWriter, r *http.Request, rt route) {
 		// answer is not asked for a tier -- but a refusal is the service's
 		// own answer here too, and is acted on rather than copied to the
 		// agent (D143). A model answer passed through.
-		if _, done, _, _ := s.serviceAnswer(w, resp, false, false); done {
+		if _, done, _, _, _ := s.serviceAnswer(w, resp, false, false); done {
 			return
 		}
 	}

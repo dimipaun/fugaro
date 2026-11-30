@@ -1249,8 +1249,8 @@ func NewServer(cfg Config) (*Server, error) {
 		}
 		s.shared[folded] = sa
 	}
-	// The launcher's pool (C2's lookup, PL4): the real one, in place of the stub
-	// launcherPool() answers while the seam is nil. It is assigned here and not
+	// The launcher's pool (C2's lookup, PL4): the real one, in place of the
+	// lookup a process that built no server holds. It is assigned here and not
 	// in an init because the lookup reads THIS deployment — the project, the
 	// published policy and the designation subtree are the Server's own — and a
 	// process builds one server for the installation or the workspace it serves

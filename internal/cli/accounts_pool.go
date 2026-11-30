@@ -255,7 +255,20 @@ func accountsPoolFiguresOf(ctx context.Context, lc *localcfg.Config, pools []con
 	if err != nil {
 		return nil, figuresUnread(err), nil
 	}
-	now := time.Now()
+	return poolFiguresFrom(marks, usage, leases, members, time.Now()), "", nil
+}
+
+// poolFiguresFrom is the derivation above, from the three records the read
+// gathered: the state a member's mark is in, the instant that mark — or its
+// earliest live lease — frees it, and the usage of the window the service
+// counted. A member no record names is available with nothing counted, which is
+// the word a member nothing holds has and not a zero.
+//
+// It is a function of its own because two readers work the document out from
+// one derivation: this command, and I1's end-to-end test, which records the
+// console's pools document (VS2) from the fixture installation's own database —
+// the same subtree and the same three records, read through the same store.
+func poolFiguresFrom(marks map[string]creds.Mark, usage map[string]creds.Usage, leases []creds.Lease, members []string, now time.Time) map[string]accountsPoolFigures {
 	out := make(map[string]accountsPoolFigures, len(members))
 	for _, name := range members {
 		f := accountsPoolFigures{state: creds.StateAvailable}
@@ -275,7 +288,7 @@ func accountsPoolFiguresOf(ctx context.Context, lc *localcfg.Config, pools []con
 		}
 		out[name] = f
 	}
-	return out, "", nil
+	return out
 }
 
 // earliestLeaseLapse is when a member's live leases lapse: the earliest of

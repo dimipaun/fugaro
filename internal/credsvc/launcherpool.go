@@ -6,8 +6,7 @@ package credsvc
 // decided per run, from the principal the run's SLIP carries and the pool its
 // launch named with `--pool` (D3176, D3180) — the principal this service
 // verified when it wrote the slip, and never anything the launch or the job
-// said about itself (R7). This file is that decision, in place of the stub
-// launcherpool_stub.go ships while the resolution is being built.
+// said about itself (R7). This file is that decision.
 //
 // Three documents meet here and each is answered by the part that owns it: the
 // published policy (is this project migrated at all, and what pools does it

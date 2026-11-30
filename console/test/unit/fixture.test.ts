@@ -663,42 +663,50 @@ describe('the committed synthetic fixture', () => {
       // answers with it yet: the view it is for is not built.
       'members.json',
       'members.json.license',
-      // `accounts-pool-ls.json` is the seventh invented document (the
-      // model-credentials-routing plan's VS2): one `accounts pool ls --json`
-      // document, written from the structs (`internal/routing/pools.go`'s
-      // `PoolListDoc`, which is C2's contract, and its prose
-      // `docs/model-credentials-routing/contract-pools.md`) so the Manage
-      // section's pools kind has a document to run over without a CLI. It is the
-      // fixture the task's own file list names, and it carries the three cases the
-      // kind's columns turn on: a shared pool of the project's with two members
-      // (one available and counted, one exhausted with a reset and no headroom,
-      // which is the figure the contract refuses to guess), a person's own pool
-      // whose rule the config names nowhere, and a service account's pool whose
-      // member the service counts nothing for. It is JSON and not `.ndjson`, so
-      // the sweep above never reads it, and no arm of the e2e stub answers with
-      // it: the console operation its kind names (`accounts.pools`) is not in the
-      // IPC allow-list yet -- the read belongs to the task that admits the
-      // operation, and `manage-pools.test.ts` and `manage.spec.ts` feed this
-      // document to the kind directly until it is.
+      // `accounts-pool-ls.json` is the seventh recorded document (the
+      // model-credentials-routing plan's VS2, and I1's own clause): one
+      // `accounts pool ls --json` document, written by that command's writer
+      // (`internal/cli/accounts_pool.go`'s `writeAccountsPoolLsJSON`) from the
+      // fixture installation I1's end-to-end test (`internal/cli/
+      // chain_end_to_end_test.go`) migrates with `update`, over the marks,
+      // usage and leases the fixture database holds after the run it makes. It
+      // is a copy of `internal/cli/testdata/chain_e2e/accounts-pool-ls.json`,
+      // which is the golden that test compares its own output against, so the
+      // two cannot drift without that test failing. It carries the fixture
+      // installation's own shared pool: the one account the migration put in
+      // it, exhausted by the usage limit the run met, with the reset the answer
+      // named and the usage the service counted -- and no headroom, which is
+      // the figure the contract refuses to guess. It is JSON and not `.ndjson`,
+      // so the sweep above never reads it, and no arm of the e2e stub answers
+      // with it: the console operation its kind names (`accounts.pools`) is not
+      // in the IPC allow-list yet -- the read belongs to the task that admits
+      // the operation, and `manage-pools.test.ts` and `manage.spec.ts` feed
+      // this document to the kind directly until it is.
       'accounts-pool-ls.json',
       'accounts-pool-ls.json.license',
-      // `run-fallback.json` is the eighth invented document (the
-      // model-credentials-routing plan's VS1): one `diagnose RUN --json`
-      // document, written from the structs (`internal/cli/diagnose.go`'s
-      // `Diagnosis`, which relays the record's own `stages` and `switches`, and
-      // `internal/runstore`'s `StageTiming`, `Switch` and `Cost`) rather than
-      // recorded, so the Run screen's source, fallback and switch drawing has a
-      // document to run over without a CLI. It is the fixture the task's own
-      // file list names, and it carries the four cases that drawing turns on: a
-      // stage a pool served that fell back (with the run's own `fallback_usd`
-      // beside it), a stage served by a kind that names nothing, a stage no
-      // service-answered call was made from at all (so it carries neither new
-      // member), and a switch log whose four entries are the four shapes of
-      // one -- a call that started on the credential that answered it (an empty
-      // `from`, which the service writes and this console draws as "started
-      // here"), a measured cache miss, none at all, and an unmeasured one, which
-      // is unknown rather than free. It is JSON and not `.ndjson`, so the sweep
-      // above never reads it, and no arm of the e2e stub answers with it:
+      // `run-fallback.json` is the eighth recorded document (the
+      // model-credentials-routing plan's VS1, and I1's own clause): one
+      // `diagnose RUN --json` document, written by that command's writer
+      // (`internal/cli/diagnose.go`'s `printDiagnosis`) from a run of the
+      // fixture installation I1's end-to-end test migrates with `update` -- the
+      // run's own gateway over that installation's credentials service, driven
+      // through three stages, so everything about the routing in it is the
+      // answer the run really got. It is a copy of
+      // `internal/cli/testdata/chain_e2e/run-fallback.json`, which is the
+      // golden that test compares its own output against. It carries the cases
+      // that drawing turns on: a stage the shared pool served (the chain's
+      // first source, so no fallback flag, and its dollars notional -- a
+      // subscription paid for them), a stage the paid key served after the
+      // pool's member met a usage limit (flagged, with the run's own
+      // `fallback_usd` beside it), a stage no service-answered call was made
+      // from at all (so it carries neither new member), and the run's switch
+      // log: the one move the service wrote, from the pool's member to the
+      // credential that answered, with its reason and the gateway's own
+      // cache-miss estimate beside it. The other three shapes of a switch row
+      // -- an empty `from`, a measured miss, an unmeasured one -- are written
+      // inline in `run-source.test.ts`, because one hermetic run cannot produce
+      // them together. It is JSON and not `.ndjson`, so the sweep above never
+      // reads it, and no arm of the e2e stub answers with it:
       // `run-source.test.ts` feeds this document to `buildRunModel` directly.
       'run-fallback.json',
       'run-fallback.json.license',
