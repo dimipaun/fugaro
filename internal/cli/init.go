@@ -689,6 +689,18 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 // and the after-write door — so a stage's lines are a stage's wherever they
 // were reported from.
 func (r *initRun) runStages(ctx context.Context, stages []initflow.Stage, o initflow.Options) (*initflow.Result, error) {
+	// The project's update lease, asked once more at the head of the loop for
+	// the one session that could not take it at the door: in a coding agent's
+	// session the lease is taken only under the managed gate, like every
+	// other cloud write of that session (D1016), and the gate is read by the
+	// converge just before the loop runs (gateRun). Every other run took the
+	// lease at the door already, and for them this is a no-op
+	// (holdUpdateLease).
+	if r.lc != nil {
+		if err := r.holdUpdateLease(ctx, r.lc); err != nil {
+			return nil, err
+		}
+	}
 	prev := r.inStages
 	r.inStages = true
 	defer func() { r.inStages = prev }()
@@ -756,6 +768,17 @@ type initRun struct {
 	// lines of the block it prints, so a CONFIRM block and a prompt are shown
 	// as one block rather than one line at a time.
 	questions int
+	// lc is the project config this run selected at its door, kept for the
+	// two readers after the door that need it: the lease the loop takes in a
+	// coding agent's session, and the run's own name for its project.
+	lc *localcfg.Config
+	// lease is the project's update lease while this run holds it
+	// (updatelease.go, UP1b): the one lock two MACHINES share, taken at the
+	// door beside the workdir locks and given back when the run ends. Nil is
+	// every run that takes none — a door that is not `update`, --print-vars,
+	// and a coding agent's session whose managed gate is shut — and a nil
+	// lease is what tells the guard (leaseHeld) that it has nothing to check.
+	lease *infra.UpdateLease
 	// gcpProject is the GCP project ID every Google call uses;
 	// projectName is the project's name, shown and typed to confirm; region is
 	// the region its Cloud Run jobs live in, which is what the in-flight read
@@ -1254,20 +1277,197 @@ func (r *initRun) asking(f func() error) error {
 	return f()
 }
 
-// lockWorkdirs takes the terraform workdirs of project for this run, and
-// returns the function that gives them back. A run that cannot have them is
-// refused here, in the one line that says which command is running, in which
-// project, and — when the holder's lock file named one — with which pid.
+// lockTheDoor takes this run's locks and returns the function that gives them
+// back: the project's update lease (D3465) first, then the workdir locks of
+// the Terraform roots this run will enter.
 //
-// Nothing waits: a second fugaro update on one installation is not a run to
-// queue behind the first, it is the run whose PrepareWorkdir rebuilds the
-// tree the first one's terraform is planning in.
+// The order is the lease first because it is the one lock another MACHINE
+// holds, so a second update that would wait either way waits on the thing it
+// can see across the network and before it has touched anything local. The
+// lease is taken under the door's own gate (holdUpdateLease).
+//
+// Every lock is taken here, at the door and nowhere else: a refusal raised
+// where a workdir is prepared — or by cancelling the context so the run stops
+// at once — is recorded as the failure of whatever stage the loop had reached,
+// preflight first, and the cause (a second converge) is then reported as that
+// stage's problem. Here it is one line and one exit code.
+func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(), error) {
+	if err := r.holdUpdateLease(ctx, lc); err != nil {
+		return nil, err
+	}
+	unlock, err := r.lockRoots(ctx, lc.GCPProject)
+	if err != nil {
+		r.releaseUpdateLease(ctx)
+		return nil, err
+	}
+	return func() { unlock(); r.releaseUpdateLease(ctx) }, nil
+}
+
+// lockRoots takes the workdir locks of the roots this run will enter.
+//
+// `fugaro update` waits for them (UP1b): two updates that hold different roots
+// do not touch each other's trees, so a second one is a queue to join rather
+// than a run to refuse, and it says so once a minute while it waits (D3436).
+// Every other caller of LockWorkdirs keeps its refusal — `setup`, the accounts
+// converges, the repository door, `apply` — because none of them is a second
+// update of the same installation: what they are refused by is another run
+// rebuilding a tree they are about to rebuild.
+func (r *initRun) lockRoots(ctx context.Context, project string) (func(), error) {
+	if r.o.doorName() != updateDoor.name {
+		return r.lockWorkdirs(project)
+	}
+	locks, err := infra.LockRoots(ctx, os.Getenv, project, updateRoots(r.o), r.o.doorProgram(), r.updateWaitLine)
+	if err != nil {
+		return nil, userErr("%v", err)
+	}
+	return func() { _ = locks.Release() }, nil
+}
+
+// lockWorkdirs takes the whole project's workdir lock for a door that is not
+// `update`, and returns the function that gives it back. A run that cannot
+// have it is refused here, in the one line that says which command is running,
+// in which project, and — when the holder's lock file named one — with which
+// pid (UP1b keeps this refusal for every caller but the second update).
+//
+// Nothing waits: a converge on one installation is not a run to queue behind
+// another, it is the run whose PrepareWorkdir rebuilds the tree the other
+// one's terraform is planning in.
 func (r *initRun) lockWorkdirs(project string) (func(), error) {
 	lock, err := infra.LockWorkdirs(os.Getenv, project, r.o.doorProgram())
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
 	return func() { _ = lock.Release() }, nil
+}
+
+// updateRoots is the Terraform root of every workdir an update may enter: the
+// installation's, the Firebase root's, the compute root's, the workspace's and
+// the repository checkouts' (RootLockDir names them). All five, always: the
+// stages this run applies are decided by what it finds — a project that
+// declares no workspace has no workspace stage — and a door that guessed from
+// the flags would lock a root it then enters anyway, which is the hole the
+// locks exist for. Sorted order is LockRoots' own (F37).
+func updateRoots(*initOptions) []string {
+	return []string{"compute", "firebase", "installation", "repo", "workspace"}
+}
+
+// updateWaitLine is what a waiting run says on its own stream while it waits
+// for another update's lock: a line, not a warning, and never on stdout, which
+// belongs to --json.
+func (r *initRun) updateWaitLine(line string) {
+	fmt.Fprintln(r.notes(), line)
+}
+
+// updateLeaseWait is what this door waits with while another update holds the
+// project's lease (D3465). It is a variable for the same reason
+// internal/report's spinInterval is one: a test can put the wait out of its
+// own way.
+var updateLeaseWait = infra.DefaultUpdateLeaseWait()
+
+// updateLeaseStateLockTimeout is Terraform's -lock-timeout while this run
+// holds the project's update lease: fifteen minutes rather than the sixty
+// seconds every other command uses. The lease says no other update of this
+// project is running anywhere, so a state lock still held is a run's own
+// terraform or a machine that died holding one, and neither clears in a
+// minute; the wait is not silent — tf.TF's lock-wait line says which state
+// lock Terraform is waiting for, so a person sees a run that is waiting
+// rather than a run that hung.
+const updateLeaseStateLockTimeout = 15 * time.Minute
+
+// holdUpdateLease takes the project's update lease for this run, waiting for
+// whoever holds it, and keeps it until releaseUpdateLease. It is asked at the
+// door (lockTheDoor) and again at the head of the stage loop, and it is a
+// no-op the second time: the lease is taken once.
+//
+// Whether this run takes one at all is the door's and the session's:
+//
+//   - a door that is not `update` has no lease of its own to take — the lease
+//     is a repeated update's, and `setup`, the accounts converges and the
+//     repository door keep the workdir lock's refusal;
+//   - --print-vars touches no cloud and writes nothing, and a lease is a cloud
+//     write;
+//   - in a coding agent's session, only under the managed gate, like every
+//     other cloud write of that session (D1016): the gate is read by the loop
+//     (gateRun), so an agent's update takes its lease at the head of the loop
+//     rather than at the door, and a session whose gate is shut takes none.
+//
+// A project with no state bucket at all has no installation: there is nothing
+// to serialise, and infra.AcquireUpdateLease says so without writing. Every
+// other failure to take one WARNS and carries on, because the alternative is
+// an update that will not move a project because a lock could not be written:
+// the workdir locks still hold on this machine, and the run's own steps report
+// what is really wrong with the bucket.
+func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) error {
+	if r.lease != nil || r.o.doorName() != updateDoor.name || r.o.printVars {
+		return nil
+	}
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
+		return nil
+	}
+	c, err := newInitClients(ctx, lc)
+	if err != nil {
+		r.warn(fmt.Sprintf("no update lease (%v); another update of this project is not waited for", err))
+		return nil
+	}
+	holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: r.o.doorProgram()}
+	lease, err := infra.AcquireUpdateLease(ctx, infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc)), lc.GCPProject, holder, updateLeaseWait, r.updateWaitLine)
+	switch {
+	case errors.Is(err, infra.ErrNoUpdateLease), err == nil && lease == nil:
+		return nil
+	case err != nil:
+		if _, busy := err.(*infra.UpdateLeaseBusyError); busy {
+			return userErr("%v", err)
+		}
+		r.warn(fmt.Sprintf("no update lease (%v); another update of this project is not waited for", err))
+		return nil
+	}
+	r.lease = lease
+	return nil
+}
+
+// releaseUpdateLease gives the project's update lease back, and is safe on a
+// run that never took one. A release that fails is not the run's failure: the
+// lease expires five minutes after its last renewal, so the worst it costs is
+// that wait, and a run that ended its work must not end in an error about a
+// lock.
+func (r *initRun) releaseUpdateLease(ctx context.Context) {
+	if r.lease == nil {
+		return
+	}
+	// The release outlives the run's own context: a run stopped by a timeout
+	// or by Ctrl-C is exactly the run whose lease the next one would otherwise
+	// wait five minutes for, and the delete carries the generation this run
+	// holds, so it can only ever delete its own lease.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	_ = r.lease.Release(rctx)
+	r.lease = nil
+}
+
+// leaseHeld is the run's guard on the lease: nil while this run holds it and
+// the lease is still its own, and the *infra.UpdateLeaseLostError naming the
+// new holder once it is not. It is asked before every Terraform command (the
+// guard tf.TF runs) and before every fingerprint write
+// (settleRootFingerprint), which is what makes a run that lost the lease
+// finish the command in hand and start nothing new (D3478).
+func (r *initRun) leaseHeld(ctx context.Context) error {
+	if r.lease == nil {
+		return nil
+	}
+	return r.lease.Held(ctx)
+}
+
+// hostName is this machine, as the update lease names its holder: the name a
+// person recognises the other update by when it is another machine. A machine
+// that cannot say its name says "another machine", which is still the answer
+// the reader needs — the pid beside it is this project's other update, not
+// this machine's.
+func hostName() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return ""
+	}
+	return host
 }
 
 // markTheUpdateReads makes this run's every read of a checkout's fugaro.yaml
@@ -1372,17 +1572,11 @@ func runInit(r *initRun) error {
 	}
 	r.setProject(lc)
 	// The project is known and this run has touched none of its workdirs yet:
-	// it takes them for itself here, before the first PrepareWorkdir, and
-	// keeps them until it ends (the kernel gives the lock back if it does
-	// not).
-	//
-	// Decided at the door, before the loop exists, and not in a stage: a
-	// refusal raised where a workdir is prepared — or by cancelling the
-	// context so the run stops at once — is recorded as the failure of
-	// whatever stage the loop had reached, preflight first, and the cause (a
-	// second converge on this machine) is then reported as that stage's
-	// problem. Here it is one line and one exit code.
-	unlock, err := r.lockWorkdirs(lc.GCPProject)
+	// it takes the project's update lease and its workdirs for itself here,
+	// before the first PrepareWorkdir, and keeps them until it ends (the
+	// kernel gives the locks back if it does not, and the lease expires five
+	// minutes after its last renewal).
+	unlock, err := r.lockTheDoor(cmd.Context(), lc)
 	if err != nil {
 		return err
 	}
@@ -1974,6 +2168,18 @@ func (r *initRun) terraform(bin, dir, root string) (*infra.Workdir, *tf.TF, erro
 		return nil, nil, userErr("%v", err)
 	}
 	t.Out = r.progress()
+	// Every Terraform command of a run that holds the project's update lease
+	// is run under it (D3478): the guard refuses to start one the lease is
+	// gone under — the command in hand finishes, and nothing new begins — and
+	// the state-lock timeout is the lease's own, with a liveness line while
+	// Terraform waits for a lock (UP1b). A run without the lease is every
+	// other command: the guard is nil, the timeout stays the default 60s, and
+	// no line is printed.
+	t.Guard = r.leaseHeld
+	if r.lease != nil {
+		t.LockTimeout = updateLeaseStateLockTimeout
+		t.LockWait = func(line string) { fmt.Fprintln(r.notes(), line) }
+	}
 	return wd, t, nil
 }
 
@@ -2510,6 +2716,7 @@ func (o *initOptions) creationBudgetAccount() string {
 // setProject records lc's project: its GCP ID for the Google calls, its
 // name for the account and the confirmations.
 func (r *initRun) setProject(lc *localcfg.Config) {
+	r.lc = lc
 	r.gcpProject, r.projectName, r.region = lc.GCPProject, lc.Name, lc.Region
 	r.res.Project, r.res.GCPProject = lc.Name, lc.GCPProject
 }
@@ -4079,6 +4286,15 @@ func (r *initRun) settleRootFingerprint(ctx context.Context, c *infra.Clients, b
 		return
 	}
 	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" && !r.gateUnderway() {
+		return
+	}
+	// And not a fingerprint of a run whose lease is somebody else's (UP1b):
+	// the record says "this root is converged and the next run may skip it",
+	// which is a claim only the update that holds the lease may write. It is
+	// checked here as well as before every command, because the apply that
+	// just finished is the command the lease was lost under (D3478).
+	if err := r.leaseHeld(ctx); err != nil {
+		fmt.Fprintf(r.stageDetail(), "the installation's fingerprint was not written: %v\n", err)
 		return
 	}
 	vars, err := wd.Vars()
