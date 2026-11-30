@@ -217,15 +217,12 @@ that run id, and `Page.Next` is the cursor the caller hands back as the next run
 id.
 
 Each row below is one composite index, and Firestore appends the document name
-to each as its final sort key **in the direction of the index's last field**.
-Every row that ends `updated_at` DESC therefore carries the name descending —
-the direction a page with no window ties on — and a read that *is* ordered by
-the name needs nothing declared where it filters by equality alone, because the
-automatic single-field index for that equality carries the name in the field's
-own direction (`runs stats --since` is one). A range is the one thing index
-merging cannot serve, so the plan's windowed page — the one read here that
-orders by the name over a range — is the one read whose name's direction is
-worth a row of its own.
+to each as its final sort key **in the direction of the index's last field** —
+the tiebreak a page with no window ties on. The list is exactly these rows: none
+is made a second time under the name's own order. The index's one range is the
+per-plan read (D3535), and the row that names the plan task serves it — the range
+is ordered first, as the service requires, and the repository equality is that
+row's first field — so U1 needs no new index and no new field.
 
 | Fields (in order) | The query it serves |
 | --- | --- |
@@ -234,7 +231,6 @@ worth a row of its own.
 | `slug` ASC, `status` ASC, `updated_at` DESC | a repository's runs in one state: `--state` |
 | `plan_task` ASC, `updated_at` DESC | one plan task's runs: `plan status`, `graph` |
 | `slug` ASC, `plan_task` ASC, `updated_at` DESC | a plan's runs in one repository: `plan status` |
-| `slug` ASC, `plan_task` ASC, `__name__` DESC | the same plan's runs under a window, ordered by the run id (D3535) |
 | `pr` ASC, `updated_at` DESC | one pull request's runs, unbounded by repository (D3204) |
 | `requested_by` ASC, `updated_at` DESC | one identity's runs, unbounded by repository |
 | `batch` ASC, `updated_at` DESC | one batch's runs, unbounded by repository |

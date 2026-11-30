@@ -18,7 +18,7 @@
 locals {
   # One entry per row of contract-index.md's table, in its order: the fields in
   # the order the query orders by them, each with the direction Firestore is
-  # asked for, and the run id last where the row names it.
+  # asked for, and the sort key last.
   run_index_indexes = {
     # one repository's runs, newest first: `runs ls`, `runs stats`.
     slug_updated_at = [
@@ -46,18 +46,6 @@ locals {
       { field_path = "slug", order = "ASCENDING" },
       { field_path = "plan_task", order = "ASCENDING" },
       { field_path = "updated_at", order = "DESCENDING" },
-    ]
-    # a plan's runs under a window, which are ordered by the run id (the
-    # document's own name) rather than by the sort key: `plan status` where the
-    # per-plan index is built. It is the per-plan row's other half, and it is
-    # the only row here that names `__name__` -- Firestore appends the name to
-    # every index in the direction of its last field, so the rows above carry
-    # it descending already, and this one, whose last field is ascending, has
-    # to say so.
-    slug_plan_task___name__ = [
-      { field_path = "slug", order = "ASCENDING" },
-      { field_path = "plan_task", order = "ASCENDING" },
-      { field_path = "__name__", order = "DESCENDING" },
     ]
     # one pull request's runs, unbounded by repository (D3204).
     pr_updated_at = [
@@ -103,7 +91,7 @@ locals {
 # answer in var.firestore_database_exists (internal/infra's FirestoreStep.
 # DatabaseExists), and it ensures that database as the LAST step of the stage
 # that applies this root (D3027). Without the gate, a fresh installation would
-# plan twelve creates against a database that does not exist yet — the create is
+# plan eleven creates against a database that does not exist yet — the create is
 # refused, the apply fails, the run never reaches the step that creates the
 # database, and every later update fails the same way: `fugaro update` could
 # never converge, which is the one thing it must always do. With it, such an
