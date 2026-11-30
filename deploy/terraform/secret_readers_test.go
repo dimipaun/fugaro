@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
 
@@ -2177,3 +2179,85 @@ locals {
   }
 }
 `
+
+// The one service account every profile job runs as (design
+// docs/job-model/spec.md item 5; plan task J2a). Its whole reach is the
+// credentials service's invoker bit: a run claims its identity before it reads
+// anything and then opens the bucket on a token of its own
+// (docs/job-model/contract-run-scope.md, "The storage answer"), so a secret
+// grant or a bucket grant on it would hand every repository a profile admits
+// the reach item 5 withholds.
+//
+// The scan is by ID, over the whole tree: the ID appears in the installation
+// root exactly twice — the account and the one grant that names it — and in no
+// other file, so a module that made a second account at this address, or gave
+// this one a second reach, fails here rather than reaching an installation.
+func TestSharedAccountHasNoGrants(t *testing.T) {
+	const root = "gcp/roots/installation/main.tf"
+	id := identitywire.ProfileJobAccountID
+	if tf.ProfileJobAccountID != id {
+		t.Errorf("internal/infra/tf spells the profile-job account %q and internal/identitywire %q: the root would create an account the credentials service does not admit", tf.ProfileJobAccountID, id)
+	}
+	const account = "google_service_account.profile_job"
+	const grant = "google_cloud_run_v2_service_iam_member.profile_job_invoker"
+	// The grant's member, the one spelling of the account's address in HCL: the
+	// root's project, never the Fugaro project name
+	// (identitywire.ProfileJobAccount).
+	member := `"serviceAccount:` + id + `@${var.project}.iam.gserviceaccount.com"`
+	want := []string{root + " " + grant, root + " " + account}
+
+	seen := map[string][]string{}
+	walk(t, func(path string, b []byte) {
+		if !strings.Contains(stripComments(string(b)), id) {
+			return
+		}
+		for _, blk := range resourceBlocks(t, path, b, "") {
+			if strings.Contains(blk.body, id) {
+				seen[path] = append(seen[path], blk.name)
+			}
+		}
+	})
+	var got []string
+	for path, names := range seen {
+		for _, name := range names {
+			got = append(got, path+" "+name)
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("the tree names the profile-job account in %q, want %q: one account serves every profile job, and its one grant is the credentials service's invoker bit", got, want)
+	}
+
+	src, err := fs.ReadFile(FS, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := resourceBlocks(t, root, src, "google_service_account")
+	if len(accounts) != 1 || firstAttr(accounts[0].body, "account_id") != strconv.Quote(id) {
+		t.Fatalf("%s: the account block is %+v, want one google_service_account with account_id %s", root, accounts, strconv.Quote(id))
+	}
+	if !hasAttr(accounts[0].body, "project", "var.project") {
+		t.Errorf("%s: %s is not in the root's project", root, accounts[0].name)
+	}
+	grants := resourceBlocks(t, root, src, "google_cloud_run_v2_service_iam_member")
+	if len(grants) != 1 || grants[0].name != grant {
+		t.Fatalf("%s: %+v, want the one %s", root, grants, grant)
+	}
+	body := grants[0].body
+	for attr, val := range map[string]string{
+		"role":   `"roles/run.invoker"`,
+		"name":   "var.credentials_service.service",
+		"member": member,
+		"count":  "var.credentials_service == null ? 0 : 1",
+	} {
+		if !hasAttr(body, attr, val) {
+			t.Errorf("%s: %s sets %s = %q, want %q", root, grant, attr, firstAttr(body, attr), val)
+		}
+	}
+	// An IAM condition would be a fence where the invoker bit is the whole of
+	// the grant (modules/project's own invoker member carries none), and the
+	// cover reads a conditioned grant as a narrower one.
+	if strings.Contains(body, "condition") {
+		t.Errorf("%s: %s carries a condition: the invoker bit on the credentials service is the whole of what the account holds", root, grant)
+	}
+}
