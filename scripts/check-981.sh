@@ -158,6 +158,9 @@ GRANTS_ADDED=()
 GRANTS_HELD=()
 GRANTS_LEFT=()
 OPERATOR_MEMBER=""
+FENCE_NOTE=""
+FENCE_BAD=no
+FENCE_NOANSWER=no
 
 stop() {
   printf '%s: stopped: %s\n' "$PROG" "$1" >&2
@@ -511,7 +514,7 @@ finish() {
   fi
   if [ "$REACHED_END" = no ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
     facts="${facts}"$'\n'"aborted|FAIL|the run ended before its last step (exit ${status}): the rows it did not reach were NOT measured, which is this script ending on an error rather than an answer about the boundary"
-    [ "$status" -eq 0 ] || [ "$status" -eq 1 ] && status=2
+    case "$status" in 0|1) status=2 ;; esac
   fi
   facts="${facts}"$'\n'"$(restore_fact)"
   if [ "$REACHED_END" = yes ] && [ "$status" -eq 0 ]; then
@@ -1202,7 +1205,13 @@ step_caller() {
   else
     PERSON_TOK=""
   fi
-  fact caller PASS "the caller is the profile-job account ${PROFILE_JOB_ACCOUNT} — a run's own, with a Google ID token minted for the credentials service's own URL, which is the audience a run's token carries — and your own identity token is read beside it for the ticket route, which admits a person holding a launch scope on the repository. The token-creator grants this check added on ${PROFILE_JOB_ACCOUNT} and ${SIGNER} are removed at the end;${PERSON_TOK:+ }$([ -z "$PERSON_TOK" ] && printf 'your own identity token could NOT be read (%s), so the ticket route is not measured' "$(last_line "$SCRATCH/person.err")")"
+  local person_note
+  if [ -n "$PERSON_TOK" ]; then
+    person_note="And your own identity token is read beside it for the ticket route, which admits a person holding a launch scope on the repository."
+  else
+    person_note="Your own identity token could NOT be read ($(last_line "$SCRATCH/person.err")), so the ticket route is not measured."
+  fi
+  fact caller PASS "the caller is the profile-job account ${PROFILE_JOB_ACCOUNT} — a run's own, with a Google ID token minted for the credentials service's own URL, which is the audience a run's token carries. ${person_note} The token-creator grants this check added on ${PROFILE_JOB_ACCOUNT} and ${SIGNER} are removed at the end"
 }
 
 # step_storage is the first claim: a run of one repository is answered its OWN
@@ -1272,8 +1281,12 @@ step_mint() {
   say "asking the git route as a run of ${SLUG} (${MINT_PATH})"
   local own="" own_repo="" other_status="" other_repo="" fence=""
   if [ -z "$APPID" ]; then
-    fence=$(step_mint_fence)
-    fact mint PASS "the git route ${fence}. The half that reads which repository a mint is FOR was NOT measured: the profile job ${JOB} carries no GitHub App ID, which is the one thing a GitHub mint needs and a Bitbucket repository's job has none of"
+    step_mint_fence
+    if [ "$FENCE_BAD" = yes ]; then
+      fact mint FAIL "the git route SERVED a call whose body names a repository (${OTHER_REPO}) to a run of ${SLUG}: the request carries the App ID and nothing else (credsvc.MintRequest), and a body naming a repository has to be refused rather than served under a value the caller chose. This is the one call that could mint across repositories, and the token it answered is in a shell variable and is not printed"
+      return 0
+    fi
+    fact mint UNVERIFIED "the git route was asked for a body that names ANOTHER repository (${OTHER_REPO}), and $(fence_clause). The half that reads which repository a mint is FOR was NOT measured: the profile job ${JOB} carries no GitHub App ID, which is the one thing a GitHub mint needs and a Bitbucket repository's job has none of, so the claim is unverified rather than held"
     return 0
   fi
   reader mintbody "$APPID" >"$SCRATCH/mint.json"
@@ -1318,42 +1331,75 @@ step_mint() {
       fi
     fi
   fi
-  fence=$(step_mint_fence)
+  step_mint_fence
+  if [ "$FENCE_BAD" = yes ]; then
+    fact mint FAIL "the git route answered ${own_repo} to a run of ${SLUG} and then SERVED a call whose body names a repository (${OTHER_REPO}) to the same caller identity: the request carries the App ID and nothing else (credsvc.MintRequest), and a body naming a repository has to be refused rather than served under a value the caller chose. This is the one call that could mint across repositories, and the token it answered is in a shell variable and is not printed"
+    return 0
+  fi
+  fence=$(fence_clause)
+  # A half this row did not measure is not a half that held: the claim is one
+  # boundary, so what could not be read leaves the row UNVERIFIED rather than
+  # PASS. Nothing here is a refusal the claim wanted — those are the rows below.
+  local unmet=""
+  if [ "$FENCE_NOANSWER" = yes ]; then
+    unmet="the call that names another repository was NOT answered"
+  fi
+  if [ -z "$other_status" ]; then
+    unmet="${unmet:+${unmet}; }the run identity of ${OTHER_SLUG} could not be minted, so the same caller was never put to the route twice"
+  fi
+  if [ -n "$unmet" ]; then
+    fact mint UNVERIFIED "the git route answered a token for ${own_repo} to a run identity of ${SLUG} with the caller ${PROFILE_JOB_ACCOUNT} — the repository the identity is of, which is one half of the claim holding — but ${unmet}, and a half of a boundary that was not measured is not a half that held. The token is in a shell variable and is not printed"
+    return 0
+  fi
   case "$other_status" in
   200)
     fact mint PASS "the git route answered each run identity the repository it is OF — ${own_repo} for a run of ${REPO_NAME} (slug ${SLUG}) and ${other_repo} for a run of ${OTHER_SLUG} — with the SAME caller account ${PROFILE_JOB_ACCOUNT}: the account proves that a Fugaro job called and says nothing about which repository, and the claim set decides the rest (F25, RS2a). And ${fence}. Both tokens are shell variables, expire within the hour and are used by nothing"
     ;;
-  "")
-    fact mint PASS "the git route answered a token for ${own_repo} to a run identity of ${SLUG} with the caller ${PROFILE_JOB_ACCOUNT} — the repository the identity is of — and ${fence}. The second identity was NOT measured: it could not be minted, and the caller row names why"
-    ;;
   *)
-    fact mint PASS "the git route answered a token for ${own_repo} to a run of ${SLUG} and refused a run of ${OTHER_SLUG} with ${other_status} with the SAME caller account: neither is served the other's token, and ${fence}. The route follows the run identity's claim set and nothing the call itself carries"
+    fact mint PASS "the git route answered a token for ${own_repo} to a run of ${SLUG} and refused a run of ${OTHER_SLUG} with ${other_status}, with the SAME caller account: the run identity is the whole of what separates the two calls, so neither repository's token reaches the other's run — and ${fence}"
     ;;
   esac
 }
 
 # step_mint_fence is the half of the second claim that needs no App ID: the
 # route's request has no repository field, so a body that names one has to be
-# refused rather than served under a value the caller chose. It prints the
-# sentence the mint row carries for it.
+# refused rather than served under a value the caller chose. It leaves the
+# reading in three globals rather than on stdout, because the row that reports
+# it has to be written by the caller exactly once: FENCE_NOTE for the refusal it
+# read, FENCE_BAD when the call was SERVED (the caller reports a FAIL of its
+# own), and FENCE_NOANSWER when the call never answered.
 step_mint_fence() {
+  FENCE_NOTE=""
+  FENCE_BAD=no
+  FENCE_NOANSWER=no
   reader mintbody "$APPID" "$OTHER_REPO" >"$SCRATCH/mint-named.json"
   chmod 600 "$SCRATCH/mint-named.json"
   say "asking the git route for a repository the body NAMES (${OTHER_REPO})"
   if ! call_service "$MINT_PATH" "$SCRATCH/mint-named.json" "$RUNTOK_X"; then
-    printf 'the half that asks for ANOTHER repository by name was NOT measured: the call did not answer'
+    FENCE_NOANSWER=yes
     return 0
   fi
   if [ "$STATUS" = 200 ]; then
-    fact mint FAIL "the git route SERVED a call whose body names a repository (${OTHER_REPO}) to a run of ${SLUG}: the request carries the App ID and nothing else (credsvc.MintRequest), and a body naming a repository has to be refused rather than served under a value the caller chose. This is the one call that could mint across repositories"
-    printf 'a body that names a repository was SERVED'
+    FENCE_BAD=yes
     return 0
   fi
   # Every refusal this route writes is state_unavailable — one answer for a body
   # it cannot read and for a mint that failed behind it, so that a caller
   # learns nothing about the service's own state from the shape of its refusal.
-  printf 'a body that names the other repository %s REFUSED (%s %s: the route answers one refusal for every call it will not serve, and a body naming anything but the App ID is not one of its calls)' \
+  printf -v FENCE_NOTE 'a body that names the other repository %s was REFUSED (%s %s: the route answers one refusal for every call it will not serve, and a body naming anything but the App ID is not one of its calls)' \
     "$OTHER_REPO" "$STATUS" "$(refusal_code)"
+}
+
+# fence_clause is what the mint row says about the half above, as a clause that
+# follows "and ..." in every row that carries it.
+fence_clause() {
+  if [ "$FENCE_BAD" = yes ]; then
+    printf 'a body that names the other repository %s was SERVED, which is the one call that could mint across repositories' "$OTHER_REPO"
+  elif [ "$FENCE_NOANSWER" = yes ]; then
+    printf 'the call that names another repository was NOT answered, so that half was NOT measured'
+  else
+    printf '%s' "$FENCE_NOTE"
+  fi
 }
 
 # step_secrets is the third claim: the workflow-secrets route resolves the
