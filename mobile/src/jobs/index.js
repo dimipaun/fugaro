@@ -29,8 +29,12 @@
 //     one.
 //   * **A run's own record.** The runs bucket still carries no read for a user
 //     claim, so nothing here names `runs/$slug/$run` or `agents/**`. What a
-//     running row reads is the one `outcomes` node J1 opened, and `running.js`
-//     is the only file `scope.test.js` allows that family in.
+//     running row reads is the one `outcomes` node J1 opened, and only the two
+//     files `scope.test.js` allows that family in compose it: `running.js`,
+//     which judges a reading, and `runs.js`, which builds the reading (I2).
+//   * **The fetch the read rides on, and the database URL.** `createRunsRead`
+//     takes both from the app -- the token comes from the session, and nothing
+//     here constructs a transport or holds a URL of its own.
 
 export {
   HEARTBEAT_STATES,
@@ -49,5 +53,9 @@ export { READ_STATES, heartbeatRow } from './heartbeat.js';
 export { JobList, createJobList, jobList } from './list.js';
 
 export { RUN_STATES, RUNNING_CODES, runningJobs } from './running.js';
+
+// The read `running.js` is handed (I2): the client the running-jobs view never
+// builds itself, over the paired projects' own sessions.
+export { RUNS_CODES, createRunsRead } from './runs.js';
 
 export { NO_REASON, NOT_SHOWN, SERIES, lines, text } from './lines.js';
