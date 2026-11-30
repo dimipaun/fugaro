@@ -286,6 +286,13 @@ type InstallationSpec struct {
 	// out — like ProjectJobs, and for the same reason — of an installation
 	// whose local config names no profile.
 	ProjectReviewJobs map[string]ProjectJob `json:"project_review_jobs,omitempty"`
+	// ProfileJobs are the jobs of the job model (design docs/job-model/spec.md
+	// items 2 and 5; plan task J2b): one Cloud Run job per (profile, catalog
+	// entry), all of them on the one profile-job service account the root
+	// creates, deployed by a module instance of its own. Left out — like the
+	// two sets above — of an installation whose local config names no profile
+	// (infra.ProfileJobs).
+	ProfileJobs map[string]ProfileJob `json:"profile_jobs,omitempty"`
 	// ManagedDeployerScoped is the module's managed_deployer_scoped: left out
 	// unless set, so an installation that does not opt in writes the same
 	// tfvars as before the variable existed and plans without the seven
@@ -2963,6 +2970,18 @@ func Installation(lc *localcfg.Config, o InstallOptions) (InstallationSpec, erro
 		return InstallationSpec{}, err
 	}
 	s.ProjectReviewJobs = review
+	// The job model's own jobs (J2b), beside the per-account ones they are to
+	// replace in release N+1 (J5): one job per (profile, catalog entry), on the
+	// one account the root creates. Nothing carries them — a profile job holds
+	// no App ID, no token and no mount, so there is nothing about it a config
+	// this run cannot stand behind could have moved — and nothing of the
+	// installation is asked for them beyond the bucket and the Vertex fact the
+	// environment already carries.
+	profileJobs, err := ProfileJobs(lc, bucket, s.EnableVertex)
+	if err != nil {
+		return InstallationSpec{}, err
+	}
+	s.ProfileJobs = profileJobs
 	s.ManagedDeployerScoped = o.ManagedDeployerScoped
 	cc, err := CatalogCheck(lc, bucket, jobPaused(o.CatalogCheckPaused, false), s.ProjectSecrets)
 	if err != nil {

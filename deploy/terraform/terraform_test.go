@@ -134,6 +134,12 @@ func TestEmbeddedTree(t *testing.T) {
 		"gcp/modules/project/job.tf",
 		"gcp/modules/project/iam.tf",
 		"gcp/modules/project/outputs.tf",
+		// The job model's own job (design docs/job-model/spec.md items 2 and
+		// 5; plan task J2b): one Cloud Run job per (profile, catalog entry),
+		// on the one account the installation root creates (J2a).
+		"gcp/modules/profilejob/versions.tf",
+		"gcp/modules/profilejob/variables.tf",
+		"gcp/modules/profilejob/job.tf",
 		"gcp/modules/repo/versions.tf",
 		"gcp/modules/repo/variables.tf",
 		"gcp/modules/repo/secrets.tf",

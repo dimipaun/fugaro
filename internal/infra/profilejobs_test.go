@@ -1,0 +1,248 @@
+package infra
+
+import (
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+)
+
+// profileJobsProfilesLCBlock is the two profiles the profile-job tests are
+// built with: one of the size a shared job is usually given and one heavier,
+// so a job's cpu and memory are told apart from another's.
+const profileJobsProfilesLCBlock = `profiles:
+  standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h }
+  heavy: { provider: github, cpu: 8, memory: 32Gi, timeout_class: 24h }
+`
+
+// profileJobsMappingLCBlock is the project layer's workflow-to-image mapping
+// (IM7, F29): the second entry the profile jobs exist for, beside the
+// catalog's default one. Its key is a repository and a workflow of the
+// project, its value a catalog entry's name.
+const profileJobsMappingLCBlock = `workflow_images:
+  github/acme/webapp/web: fast
+`
+
+// profileJobsCatalogLCBlock is the catalog the tests are built with: both
+// entries prebuilt (references this installation builds nothing from), so a
+// job of each is told apart by the reference its own entry carries.
+const profileJobsCatalogLCBlock = `image_catalog:
+  entries:
+    - name: base
+      default: true
+      source: { kind: image, image: ghcr.io/dimipaun/aurora-base:1.0 }
+    - name: fast
+      source: { kind: image, image: ghcr.io/dimipaun/aurora-fast:2.0 }
+`
+
+// profileJobEntryImages is what each entry's reference is, from the catalog
+// above: a job's image is the one its own entry names.
+var profileJobEntryImages = map[string]string{
+	"base": "ghcr.io/dimipaun/aurora-base:1.0",
+	"fast": "ghcr.io/dimipaun/aurora-fast:2.0",
+}
+
+// profileJobConfig is the config the tests below parse: the repository the
+// App-bearing configs record, the two profiles, the mapping and the catalog.
+func profileJobConfig(t *testing.T) string {
+	t.Helper()
+	return m4LocalConfig + projectJobRepoLC + m5Additions +
+		profileJobsProfilesLCBlock + profileJobsMappingLCBlock + profileJobsCatalogLCBlock
+}
+
+// TestOneJobPerProfileEntry: the installer deploys one job per (profile the
+// config declares) × (catalog entry the project's mapping names, plus the
+// catalog's default entry), on the job model's own shape — and the name, the
+// entry set and the environment are the ones the runner and the launcher
+// compute, so a name one side builds and the other does not cannot exist.
+//
+// What the job is NOT is half of the claim, and each absence is a decision the
+// spec states: no secret mount and no forge environment (items 2 and 5: a run
+// holds nothing, and its credentials come from the identity it claims), no
+// service account of its own (the one profile-job account is the root's), no
+// bucket condition, and no task timeout that could bound a run — the job's is
+// Cloud Run's maximum, and the run's own is written on the execution at launch
+// (item 6).
+func TestOneJobPerProfileEntry(t *testing.T) {
+	lc := parseLC(t, profileJobConfig(t))
+	jobs, err := ProfileJobs(lc, "fugaro-runs-proj-1234", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The entry set is the one function the runner places a run with: the
+	// deployer may not hold a second answer to which entries exist.
+	entries := (&projectpolicy.Policy{
+		WorkflowImages: projectpolicy.WorkflowImages(lc.WorkflowImages),
+	}).ProfileJobEntries()
+	if want := []string{config.DefaultCatalogEntry, "fast"}; !slices.Equal(entries, want) {
+		t.Fatalf("the entry set is %q, want %q: the mapping's entry beside the catalog's default", entries, want)
+	}
+	profiles := slices.Sorted(maps.Keys(lc.Profiles))
+	if len(jobs) != len(profiles)*len(entries) {
+		t.Fatalf("%d jobs, want one per (profile, entry): %d × %d = %d",
+			len(jobs), len(profiles), len(entries), len(profiles)*len(entries))
+	}
+
+	env := projectJobEnv(lc, "fugaro-runs-proj-1234", false)
+	for _, profile := range profiles {
+		pr := lc.Profiles[profile]
+		for _, entry := range entries {
+			name := gcp.ProfileJobName(profile, entry)
+			job, ok := jobs[name]
+			if !ok {
+				t.Errorf("no job named %s (gcp.ProfileJobName for (%s, %s)); the set is %v", name, profile, entry, slices.Sorted(maps.Keys(jobs)))
+				continue
+			}
+			if job.Profile != profile || job.Entry != entry || job.Job != name {
+				t.Errorf("%s is %+v; want the profile, the entry and the name it is keyed by", name, job)
+			}
+			if want := profileJobEntryImages[entry]; job.Image != want {
+				t.Errorf("%s runs %q, want %q: the reference its own catalog entry carries", name, job.Image, want)
+			}
+			if job.CPU != strconv.Itoa(pr.CPU) || job.Memory != pr.Memory {
+				t.Errorf("%s is %s/%s, want the profile's own %d/%s: a job is its profile's size",
+					name, job.CPU, job.Memory, pr.CPU, pr.Memory)
+			}
+			if want := int(gcp.MaxTaskTimeout / time.Second); job.TaskTimeoutS != want {
+				t.Errorf("%s has a task timeout of %ds, want Cloud Run's maximum, %ds: the run's own timeout is written on the execution at launch, so the job's must decide nothing",
+					name, job.TaskTimeoutS, want)
+			}
+			// The environment is the installation's own and nothing else: no
+			// GitHub App ID (a profile job carries no forge), no credentials
+			// service address, no redaction list for mounts it does not have,
+			// and no FUGARO_CREDENTIALS_SERVED — a run in a profile job is
+			// served by the name it is in, not by a variable (J1).
+			if !reflect.DeepEqual(job.Env, env) {
+				t.Errorf("%s carries %v, want the installation's own environment %v", name, job.Env, env)
+			}
+		}
+	}
+}
+
+// TestProfileJobEntriesWithNoCatalog: a project that publishes no catalog has
+// no entry to look a mapping's name up in, and nothing is refused for it: the
+// default entry's job runs the project's own image (the installation's base
+// image, which is what a job that names no entry runs today), and a mapped
+// entry's job runs the same one — the mapping is inert until the release that
+// requires every mapped entry's image to be built (J4).
+func TestProfileJobEntriesWithNoCatalog(t *testing.T) {
+	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+
+		profileJobsProfilesLCBlock+profileJobsMappingLCBlock)
+	jobs, err := ProfileJobs(lc, "fugaro-runs-proj-1234", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 4 {
+		t.Fatalf("%d jobs: %v", len(jobs), slices.Sorted(maps.Keys(jobs)))
+	}
+	base := lc.BaseImage(config.BaseKind)
+	for _, job := range jobs {
+		if job.Image != base {
+			t.Errorf("%s runs %q, want the installation's base image %q", job.Job, job.Image, base)
+		}
+	}
+}
+
+// TestProfileJobsNeedAProfile: an installation whose local config declares no
+// profile gets no profile job at all — the map is nil, the tfvars key is
+// absent and the root creates nothing, so the plan of an installation the job
+// model has not reached is unchanged. An entry alone is not a job: the entry
+// axis is multiplied by the profiles.
+func TestProfileJobsNeedAProfile(t *testing.T) {
+	lc := parseLC(t, m4LocalConfig+m5Additions+profileJobsMappingLCBlock+profileJobsCatalogLCBlock)
+	jobs, err := ProfileJobs(lc, "fugaro-runs-proj-1234", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 0 {
+		t.Fatalf("a config with no profile composed %v", slices.Sorted(maps.Keys(jobs)))
+	}
+	if jobs != nil {
+		t.Error("the set is an empty map rather than nil: the tfvars key would then be written")
+	}
+}
+
+// TestOldProjectJobsUnchanged: release N deploys the job model's jobs BESIDE
+// the per-account ones and changes nothing about them. The old sets are
+// composed by the old functions, the two sets share no name, and every field a
+// per-account job is deployed with is still there.
+//
+// The mapping is what the entry axis is built from, so a config that adds one
+// is the change that could move the old sets: this composes the same config
+// with and without it and holds every per-account job equal.
+func TestOldProjectJobsUnchanged(t *testing.T) {
+	const bucket = "fugaro-runs-proj-1234"
+	withMapping := parseLC(t, profileJobConfig(t))
+	withoutMapping := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+
+		profileJobsProfilesLCBlock+profileJobsCatalogLCBlock)
+
+	coding, err := ProjectJobs(withMapping, bucket, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := ProjectReviewJobs(withMapping, bucket, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bareCoding, err := ProjectJobs(withoutMapping, bucket, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bareReview, err := ProjectReviewJobs(withoutMapping, bucket, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(coding, bareCoding) {
+		t.Errorf("the project jobs moved with the workflow mapping:\n%+v\nwant\n%+v", coding, bareCoding)
+	}
+	if !reflect.DeepEqual(review, bareReview) {
+		t.Errorf("the review variants moved with the workflow mapping:\n%+v\nwant\n%+v", review, bareReview)
+	}
+	if len(coding) == 0 || len(review) == 0 {
+		t.Fatalf("the fixture deploys no per-account job (%d coding, %d review): this test would assert nothing", len(coding), len(review))
+	}
+
+	// And the spec the installation root is planned from carries the three
+	// sets: the two the release behind deploys, exactly as the old functions
+	// compose them, and the profile jobs beside them.
+	s, err := Installation(withMapping, InstallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(s.ProjectJobs, coding) {
+		t.Errorf("the installation's shared jobs are not the ones ProjectJobs composes:\n%+v\nwant\n%+v", s.ProjectJobs, coding)
+	}
+	if !reflect.DeepEqual(s.ProjectReviewJobs, review) {
+		t.Errorf("the installation's review variants are not the ones ProjectReviewJobs composes:\n%+v\nwant\n%+v", s.ProjectReviewJobs, review)
+	}
+	if len(s.ProfileJobs) == 0 {
+		t.Fatal("the installation carries no profile job: the profiles and the mapping are what J2b deploys")
+	}
+	for name, job := range s.ProfileJobs {
+		if other, clash := s.ProjectJobs[name]; clash {
+			t.Errorf("%s is both a project job (%s/%s) and the profile job of (%s, %s)",
+				name, other.Profile, other.Account, job.Profile, job.Entry)
+		}
+		if _, clash := s.ProjectReviewJobs[name]; clash {
+			t.Errorf("%s is both a review variant and the profile job of (%s, %s)", name, job.Profile, job.Entry)
+		}
+		if !strings.HasPrefix(name, "fugaro-p-") {
+			t.Errorf("%s is not a profile job name: they all start with \"fugaro-p-\" (gcp.ProfileJobName)", name)
+		}
+	}
+	// A per-account job keeps every field the release behind deploys it with:
+	// a profile job is a job BESIDE it and never a rewording of it.
+	for name, job := range s.ProjectJobs {
+		if job.SecretEnv == nil || job.ServiceAccount.AccountID == "" || job.BucketCondition.Expression == "" || job.Provider == "" {
+			t.Errorf("the project job %s lost a field release N deploys it with: %+v", name, job)
+		}
+	}
+}
