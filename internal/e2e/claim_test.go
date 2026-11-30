@@ -1,15 +1,16 @@
 package e2e
 
 // The installation's credentials service, as the hermetic runs here meet it:
-// a stand-in answering the one route a run of this release needs of it before
-// it has an identity — the claim (identitywire.ClaimPath) — with the identity
-// the launcher asked the service for. The real service mints that identity, so
-// a rig here mints it itself (the fake IAM signer) and hands it over the way
-// the service does: the ticket the launcher asked for comes back, the custom
-// token is the answer.
+// a stand-in answering the one route a run of this release needs of it for its
+// identity — the claim (identitywire.ClaimPath) — with the identity the launcher
+// asked the service for. The real service mints that identity, so a rig here
+// mints it itself (the fake IAM signer) and hands it over the way the service
+// does: the ticket the launcher asked for comes back, the custom token is the
+// answer.
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
@@ -38,29 +41,71 @@ func newClaimStandIn(t *testing.T) *claimStandIn {
 	t.Helper()
 	s := &claimStandIn{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path != identitywire.ClaimPath {
+		body, _ := io.ReadAll(req.Body)
+		rep, ok := s.reply(req.URL.Path, body)
+		if !ok {
 			http.Error(w, "this stand-in answers one route", http.StatusNotFound)
 			return
 		}
-		var ask identitywire.ClaimRequest
-		if err := json.NewDecoder(req.Body).Decode(&ask); err != nil {
-			http.Error(w, "the claim could not be read", http.StatusBadRequest)
-			return
+		for k, vs := range rep.Header {
+			for _, v := range vs {
+				w.Header().Add(k, v)
+			}
 		}
-		s.mu.Lock()
-		s.asks = append(s.asks, ask)
-		custom := s.custom
-		s.mu.Unlock()
-		if custom == "" {
-			http.Error(w, "no issuer", http.StatusServiceUnavailable)
-			return
+		status := rep.Status
+		if status == 0 {
+			status = http.StatusOK
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(identitywire.ClaimResponse{Token: custom, ExpiresAt: time.Now().Add(time.Hour)})
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, rep.Body)
 	}))
 	t.Cleanup(s.Close)
 	return s
 }
+
+// reply answers the one route of the installation's service a run reaches for
+// its identity: the claim, with the identity the launcher asked for. It reports
+// whether this was that route at all. It is the whole of the answer, on the wire
+// above and in the one host a switched repository's run reaches for both its
+// identity and its model calls (gateway's service upstream), which is the shape
+// internal/runner's own fixtures answer in.
+//
+// The storage route is answered as absent (404), which is the skew OpenRunBucket
+// reads (C-RS): a rig's bucket is a directory, and the run's own storage token
+// reaches only a gs:// one, so a rig whose service served this route would stop
+// the run at the token instead of running it -- the run opens its bucket on the
+// job's own credentials, which is what a hermetic rig can play.
+func (s *claimStandIn) reply(path string, body []byte) (anthropicfake.Reply, bool) {
+	switch path {
+	case identitywire.ClaimPath:
+		return s.claim(body), true
+	case credsvc.StorageTokenPath:
+		return anthropicfake.Reply{Status: http.StatusNotFound, Body: "this stand-in serves no storage route"}, true
+	}
+	return anthropicfake.Reply{}, false
+}
+
+// claim is the claim route's answer: the identity this stand-in was handed.
+func (s *claimStandIn) claim(body []byte) anthropicfake.Reply {
+	var ask identitywire.ClaimRequest
+	if err := json.Unmarshal(body, &ask); err != nil {
+		return anthropicfake.Reply{Status: http.StatusBadRequest, Body: "the claim could not be read"}
+	}
+	s.mu.Lock()
+	s.asks = append(s.asks, ask)
+	custom := s.custom
+	s.mu.Unlock()
+	if custom == "" {
+		return anthropicfake.Reply{Status: http.StatusServiceUnavailable, Body: "no issuer"}
+	}
+	b, err := json.Marshal(identitywire.ClaimResponse{Token: custom, ExpiresAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		return anthropicfake.Reply{Status: http.StatusInternalServerError, Body: "the answer could not be written"}
+	}
+	return anthropicfake.Reply{Header: http.Header{"Content-Type": {"application/json"}}, Body: string(b)}
+}
+
+func jsonHeader() http.Header { return http.Header{"Content-Type": {"application/json"}} }
 
 // identity is the custom token this stand-in answers a claim with, which a rig
 // mints once its signer is up.

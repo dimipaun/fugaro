@@ -530,6 +530,17 @@ func (r *run) takeBudgetToken(ctx context.Context) (string, error) {
 	if b.APIKey == "" {
 		return "", fmt.Errorf("the budget backend is configured (%s) but %s is not set", RTDBURLEnv, FirebaseAPIKeyEnv)
 	}
+	if custom := r.d.ClaimedIdentity; custom != "" {
+		// The claim this run's ticket was made for is already this process's:
+		// the bucket was opened on it before the store existed (OpenRunBucket),
+		// and a ticket is claimed once (LM2, R2), so bootstrap takes that
+		// identity rather than presenting the ticket again -- which the service
+		// refuses, the ticket being claimed for good. It is registered here
+		// because the run that claimed it was the bucket's own and this one has
+		// not seen the value.
+		r.addSecret(custom)
+		return custom, nil
+	}
 	if b.Ticket == "" {
 		return "", token.ErrNoToken
 	}

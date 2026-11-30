@@ -177,6 +177,16 @@ type Deps struct {
 	// stage runs (F33). Empty is a run that kept the image's own claude.
 	ClaudeDir string
 	ClaudeSum string
+	// ClaimedIdentity is the custom token the invocation that opened the runs
+	// bucket already claimed this run's ticket for (OpenRunBucket), when it
+	// opened the bucket on that identity's storage token. A ticket is claimed
+	// once (LM2, R2): the bucket is opened before the store exists, so the
+	// claim has to be made by whoever opens it, and this is the way the same
+	// identity reaches bootstrap rather than being claimed a second time --
+	// which the service refuses. Empty is a run whose bucket opened on the
+	// job's own credentials, and whose identity bootstrap therefore claims (or
+	// finds there is none to claim).
+	ClaimedIdentity string
 }
 
 type run struct {
@@ -914,11 +924,19 @@ type RunBucketConfig struct {
 }
 
 // OpenRunBucket opens the runs bucket this run reads task.json and everything
-// else with. On a job whose launch left an identity to claim — every profile
-// job, which holds no bucket grant at all (F18) — the run claims that identity
-// FIRST and then opens the bucket on the storage token cut down to its own
-// prefixes, so no read is ever made with the job's own credentials. It is the
-// order the acceptance turns on: the claim, then the token, then the bucket.
+// else with, and returns the custom token this run claimed for itself. On a job
+// whose launch left an identity to claim — every profile job, which holds no
+// bucket grant at all (F18) — the run claims that identity FIRST and then opens
+// the bucket on the storage token cut down to its own prefixes, so no read is
+// ever made with the job's own credentials. It is the order the acceptance
+// turns on: the claim, then the token, then the bucket.
+//
+// The custom token it returns is the run's identity and the whole of what the
+// caller passes on (Deps.ClaimedIdentity): a ticket is claimed once (LM2, R2)
+// and this claim is the run's own, so the bootstrap that follows takes its
+// identity from it rather than claiming the same ticket a second time — which
+// the service refuses. Empty means the launch left nothing to claim and the
+// bucket opens on the job's own credentials.
 //
 // Where there is nothing to claim (a local invocation, a launch of the release
 // behind) the bucket opens on the job's own credentials, which is what it did
@@ -932,16 +950,17 @@ type RunBucketConfig struct {
 //
 // Every error it returns is a sentence the caller prints; the run's own
 // identity and the token it is answered never reach one.
-func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, error) {
+func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, string, error) {
 	if cfg.Backend.Ticket == "" {
-		return blobx.Open(ctx, cfg.URL)
+		b, err := blobx.Open(ctx, cfg.URL)
+		return b, "", err
 	}
 	if cfg.Slug == "" || cfg.RunID == "" {
 		// A run's identity is for one repository and one run: the storage
 		// boundary is derived from the repository, and the exchange is checked
 		// against both, so a launch that named neither is a wiring fault and
 		// not a claim to make.
-		return nil, errors.New("this run was launched with an identity ticket and its repository and run id were not named, so there is no identity to claim: this is a wiring fault in the launch, and nothing was asked of the credentials service")
+		return nil, "", errors.New("this run was launched with an identity ticket and its repository and run id were not named, so there is no identity to claim: this is a wiring fault in the launch, and nothing was asked of the credentials service")
 	}
 	d := Deps{Env: cfg.Env, Backend: cfg.Backend, Execution: cfg.Execution, Log: cfg.Log, Now: cfg.Now}
 	if d.Log == nil {
@@ -957,19 +976,19 @@ func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, err
 		// installation has one, and a job that carries no address for it is a
 		// job deployed before the service did (U4): nothing to ask for the
 		// run's own storage token, and the job's credentials open nothing.
-		return nil, fmt.Errorf("this run was launched with an identity ticket (%s is set in the job's environment) and the job carries no %s, so the credentials service cannot be asked for the storage token this run's bucket access goes on, and the job's own credentials open nothing: run fugaro update for this repository, then %s", identitywire.TicketEnv, credentialsServiceURLEnv, claimAgain)
+		return nil, "", fmt.Errorf("this run was launched with an identity ticket (%s is set in the job's environment) and the job carries no %s, so the credentials service cannot be asked for the storage token this run's bucket access goes on, and the job's own credentials open nothing: run fugaro update for this repository, then %s", identitywire.TicketEnv, credentialsServiceURLEnv, claimAgain)
 	}
 	if err := checkSlipServiceURL(serviceURL); err != nil {
-		return nil, fmt.Errorf("this run's storage token was not asked for: %w. Run fugaro update for this repository, then %s", err, claimAgain)
+		return nil, "", fmt.Errorf("this run's storage token was not asked for: %w. Run fugaro update for this repository, then %s", err, claimAgain)
 	}
 	custom, err := r.claimBudgetIdentity(ctx, r.d.Backend.Ticket)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	r.addSecret(custom)
 	bcfg := r.budgetConfig()
 	if _, err := r.exchangeIdentity(ctx, &bcfg, custom); err != nil {
-		return nil, r.budgetIdentityError(err)
+		return nil, "", r.budgetIdentityError(err)
 	}
 	src := blobx.RunTokenSource(ctx, func(ctx context.Context) (string, time.Time, error) {
 		return r.storageToken(ctx, serviceURL)
@@ -980,11 +999,13 @@ func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, err
 		// and the fallback is taken before anything is read.
 		if errors.Is(err, errStorageRouteAbsent) {
 			r.d.Log.Info("this installation's credentials service does not serve the run's storage route, so the runs bucket opens on the job's own credentials")
-			return blobx.Open(ctx, cfg.URL)
+			b, oerr := blobx.Open(ctx, cfg.URL)
+			return b, custom, oerr
 		}
-		return nil, err
+		return nil, "", err
 	}
-	return blobx.OpenOnToken(ctx, cfg.URL, src)
+	b, err := blobx.OpenOnToken(ctx, cfg.URL, src)
+	return b, custom, err
 }
 
 // storageToken asks the credentials service for the storage token of this

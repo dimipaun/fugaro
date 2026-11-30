@@ -3,11 +3,13 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
@@ -75,9 +78,6 @@ type budgetRig struct {
 func e2eBudgetConfig(t *testing.T, auth string) string {
 	t.Helper()
 	cfg := testutil.FixtureFiles(t)["fugaro.yaml"]
-	if auth == "oauth" {
-		return strings.Replace(cfg, "auth: api-key", "auth: oauth", 1)
-	}
 	out := strings.Replace(cfg, "  review_rounds: 2\n", `  review_rounds: 2
   model: `+e2eSonnet+`
   models: { coder: `+e2eSonnet+`, reviewer: `+e2eSonnet+`, background: `+e2eHaiku+` }
@@ -85,6 +85,16 @@ func e2eBudgetConfig(t *testing.T, auth string) string {
 `, 1)
 	if out == cfg {
 		t.Fatal("fixture has no review_rounds line")
+	}
+	// The pins are the rig's whichever auth it runs: the service is this run's
+	// upstream either way (F30), so the gateway prices its calls and a model it
+	// cannot price stops the run at bootstrap.
+	if auth == "oauth" {
+		swapped := strings.Replace(out, "auth: api-key", "auth: oauth", 1)
+		if swapped == out {
+			t.Fatal("fixture has no auth line")
+		}
+		out = swapped
 	}
 	return out
 }
@@ -136,6 +146,28 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 	r.svc = newClaimStandIn(t)
 	r.svc.identity(tok)
 	meta := newMetadataStandIn(t)
+	// A switched repository's job reaches one host for both its identity and
+	// its model calls: the installation's credentials service holds the
+	// credential and is the run's upstream, so the fake that answers the script
+	// is the service, and its first arm is the claim.
+	answers := replies
+	var served int
+	var mu sync.Mutex
+	r.upstr.Script = nil
+	r.upstr.Func = func(req *http.Request, body []byte) anthropicfake.Reply {
+		if rep, ok := r.svc.reply(req.URL.Path, body); ok {
+			return rep
+		}
+		mu.Lock()
+		i := served
+		served++
+		mu.Unlock()
+		if i >= len(answers) {
+			t.Errorf("the credentials service was asked for something that is not a claim or a storage token: %s %s", req.Method, req.URL)
+			return anthropicfake.Reply{Status: http.StatusInternalServerError}
+		}
+		return e2eServed(auth, answers[i])
+	}
 
 	// The task and the project layer, as the launcher left them in the bucket
 	// before it started this execution: this run is a job of the installation,
@@ -169,10 +201,11 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 	args := []string{"exec", "--bucket", "file://" + r.bucket, "--run", e2eBudgetSlug + "/" + runID,
 		"--workdir", filepath.Join(tmp, "work"), "--remote", remote, "--state-dir", filepath.Join(tmp, "state"),
 		"--provider", "fake", "--provider-state", providerState, "--claude", r.claude, "--cancel-poll", "100ms",
-		"--budget-identity-url", r.itk.URL}
-	if auth != "oauth" {
-		args = append(args, "--gateway-upstream", up.URL, "--managed-settings", filepath.Join(managed, "managed-settings.json"))
-	}
+		"--budget-identity-url", r.itk.URL,
+		// The managed settings' real path is the image's, and this rig is not
+		// the image: the run writes them where the rig can read them, which the
+		// loopback service below is what lets it do.
+		"--managed-settings", filepath.Join(managed, "managed-settings.json")}
 	cmd := exec.CommandContext(ctx, fugaro, args...)
 	env := append([]string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
@@ -186,7 +219,10 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 		"FUGARO_PROJECT=aurora",
 		"FIXTURE_FAILS_FILE=" + filepath.Join(tmp, "fails"),
 		identitywire.TicketEnv + "=" + psTicketFixture,
-		"FUGARO_CREDENTIALS_SERVICE_URL=" + r.svc.URL,
+		// The service is the fake's own address: the address a run's model
+		// calls go to is the service's when the installation has one, so the
+		// claim and the calls are answered by the one host.
+		"FUGARO_CREDENTIALS_SERVICE_URL=" + up.URL,
 		"GCE_METADATA_HOST=" + meta,
 	}, budgetDB.Env()...)
 	if auth == "oauth" {
@@ -234,6 +270,29 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 		t.Fatal(err)
 	}
 	return r
+}
+
+// e2eServed is one scripted answer as the credentials service answers it: the
+// tier and the credential that answered beside the model's own body, which is
+// what decides that the call settles as money the run paid for. An answer that
+// already names a tier keeps it.
+// e2eServed marks one model answer as the credentials service's, with the tier
+// the credential that served it sits on: the installation's shared key for an
+// api-key repository (tier B, priced and counted against the caps) and its own
+// Claude account for an oauth one (tier A, whose dollars are notional, C1.16).
+func e2eServed(auth string, rep anthropicfake.Reply) anthropicfake.Reply {
+	if rep.Header == nil {
+		rep.Header = http.Header{}
+	}
+	if rep.Header.Get(gateway.HeaderTier) == "" {
+		tier, cred := gateway.TierB, "fixture-shared-b"
+		if auth == "oauth" {
+			tier, cred = gateway.TierA, "fixture-claude-account"
+		}
+		rep.Header.Set(gateway.HeaderTier, tier)
+		rep.Header.Set(gateway.HeaderCredential, cred)
+	}
+	return rep
 }
 
 func (r *budgetRig) num(path string) int64 {
@@ -316,20 +375,25 @@ func TestCloudBudgetKillMidRun(t *testing.T) {
 }
 
 func TestCloudBudgetOAuthNotional(t *testing.T) {
-	impl := `{"shell":"echo feature > feature.txt && git add -A && git commit -qm 'Add feature' && fugaro verify test; printf 'Add feature\\n\\nAdds feature.txt.\\n' > \"$FUGARO_STATE_DIR/pr.md\"","cost":1,` +
-		`"model_usage":{"` + e2eSonnet + `":{"inputTokens":1000,"outputTokens":500}}}`
-	r := runBudget(t, "oauth", "enforce", `{"calls":[`+impl+`,`+reviewShip+`]}`, nil)
+	// A run on the installation's own Claude account: it reaches the model
+	// through the credentials service like every switched run (F30), the
+	// service answers on its own subscription (tier A), and what such a call
+	// costs is notional -- recorded against the repository and spent against no
+	// cap (C1.16, D140).
+	impl := `{"shell":"echo feature > feature.txt && git add -A && git commit -qm 'Add feature' && fugaro verify test; printf 'Add feature\\n\\nAdds feature.txt.\\n' > \"$FUGARO_STATE_DIR/pr.md\"","api":[{"model":"` + e2eSonnet + `","max_tokens":4000}],"cost":1}`
+	r := runBudget(t, "oauth", "enforce", `{"calls":[`+impl+`,`+reviewShip+`]}`, nil,
+		anthropicfake.MessageOK(e2eSonnet, pricing.Usage{Output: 4000}))
 	if r.exit != 0 || r.rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("exit %d, record %+v", r.exit, r.rec)
 	}
 	day := budget.Day(time.Now())
-	if got := r.num(budget.PathRun(e2eBudgetSlug, runID) + "/notional"); got != 1_500_000 {
-		t.Fatalf("notional = %d", got)
+	if got := r.num(budget.PathRun(e2eBudgetSlug, runID) + "/notional"); got != 40_000 {
+		t.Fatalf("notional = %d, want the call's $0.04", got)
 	}
 	if got := r.num(budget.PathSpendGlobal(day) + "/counted"); got != 0 {
 		t.Fatalf("an oauth run counted %d against the caps", got)
 	}
-	if got := r.num(budget.PathByModel(day, e2eBudgetSlug, e2eSonnet) + "/in"); got != 1000 {
-		t.Fatalf("byModel in = %d", got)
+	if got := r.num(budget.PathByModel(day, e2eBudgetSlug, e2eSonnet) + "/out"); got != 4000 {
+		t.Fatalf("byModel out = %d", got)
 	}
 }
