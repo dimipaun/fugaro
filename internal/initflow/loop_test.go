@@ -158,10 +158,10 @@ func reporterMarks(t *testing.T) marks {
 	return marks{
 		done:      probe(func(s *report.Step) { s.Done("") }),
 		unchanged: probe(func(s *report.Step) { s.Unchanged("") }),
-		skipped: probe(func(s *report.Step) { s.Skipped("") }),
-		failed:  probe(func(s *report.Step) { s.Failed(errors.New("x"), nil) }),
-		left:    probe(func(s *report.Step) { s.Left("") }),
-		waiting: strings.Fields(strings.TrimSpace(w.String()))[0],
+		skipped:   probe(func(s *report.Step) { s.Skipped("") }),
+		failed:    probe(func(s *report.Step) { s.Failed(errors.New("x"), nil) }),
+		left:      probe(func(s *report.Step) { s.Left("") }),
+		waiting:   strings.Fields(strings.TrimSpace(w.String()))[0],
 	}
 }
 

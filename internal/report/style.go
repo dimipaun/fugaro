@@ -55,7 +55,7 @@ const (
 	// that did some.
 	colourUnchanged = termenv.ANSIColor(8)
 	colourFailed    = termenv.ANSIColor(1)
-	colourLeft    = termenv.ANSIColor(3)
+	colourLeft      = termenv.ANSIColor(3)
 	// colourHeader is one section's arrow, the blue a heading is drawn in.
 	colourHeader = termenv.ANSIColor(4)
 	// colourWarning is a line the run has to say but that is not a failure, and
