@@ -1333,7 +1333,7 @@ func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
 		return nil
 	}
 	if job.profileJob() {
-		return r.checkProjectJobServed(job)
+		return r.checkProjectJobServed(job, auth)
 	}
 	if job.Class == classReview {
 		// The review arm is asked before the policy is, because nothing it
@@ -1352,7 +1352,7 @@ func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
 		// (internal/infra's reviewVariant clones it), so a served profile's
 		// review job carries this fact too — an arm asked first would admit
 		// the very run the review arm exists to refuse.
-		return r.checkProjectJobServed(job)
+		return r.checkProjectJobServed(job, auth)
 	}
 	p, found, err := r.projectPolicy(ctx)
 	if err != nil {
@@ -1500,7 +1500,18 @@ func mountedModelEnv(env []string) bool {
 }
 
 // checkProjectJobServed is checkProjectJobAccount's arm for a job whose model
-// credentials the credentials service serves (projectJobServed).
+// credentials the credentials service serves: a per-account job whose container
+// the service serves (projectJobServed), and every profile job — a profile job
+// mounts no model credential and no Claude token at all (spec items 2 and 5),
+// so its run has nothing to authenticate a model call with either, every
+// credential of it is the service's, chosen per run from the run's own identity
+// (RS1, F4), and the account axis names no job for it.
+//
+// auth is the run's own configuration's auth, handed in by the caller
+// (checkProjectJobAccount's own argument) rather than read here: this arm is
+// asked before the run's configuration is resolved, so r.modelAuth answers ""
+// — and the two arms that ask it disagreeing about a run's model path is
+// exactly what this door exists to prevent.
 //
 // The coding arm's three rules are each refused for a reason that does not hold
 // here, and the first is what this arm exists for:
@@ -1535,12 +1546,40 @@ func mountedModelEnv(env []string) bool {
 // and the service serves no such credential (config.IsSharedJobServedModelEnv
 // holds a provider's key back for the same reason, and Vertex is not even a
 // key).
-func (r *run) checkProjectJobServed(job jobTriple) error {
-	if r.serviceModelPath() || r.modelAuth() == "vertex" {
+func (r *run) checkProjectJobServed(job jobTriple, auth string) error {
+	if r.servedModelPath(auth) || auth == "vertex" {
 		return nil
 	}
 	return fmt.Errorf("this run is in the project job %s, which the credentials service serves: its container mounts none of the model credentials that class covers, so a run of it reaches a model through the service or not at all, and this run's model path reaches neither — agent.auth is %q, and the execution's environment carries no %s for the service. The fix is the launcher's: a run on a served job is handed the service's address, and which profiles are served at all is the deployer's own answer for the profile (B5.7), read from the repositories' records and not from this run. The run stops before the agent starts rather than reaching its first model call with no credential",
-		job.name(), r.modelAuth(), credentialsServiceURLEnv)
+		job.name(), auth, credentialsServiceURLEnv)
+}
+
+// servedModelPath is serviceModelPath asked with the auth given rather than
+// read from the run's configuration: the same arms, at the one point where the
+// configuration is not resolved yet (checkProjectJobAccount is handed
+// cfg.Agent.Auth for that reason, and modelAuth answers "" before r.cfg is set).
+//
+// The two must answer one rule, and this is that rule written twice from one
+// sentence: a run's model calls reach the credentials service when its auth is
+// one the service serves and this job carries the service's URL (B2.2), when
+// its auth is the cascade (the service is the whole of that path), or when the
+// run is a review class run, whose path is spelled cascade (reviewClassRun) —
+// and never in a local invocation, which has no path to a private service
+// (D149).
+//
+// The cascade and the class are admitted without the URL on purpose, exactly as
+// serviceModelPath admits them: a job that carries none is a run the gateway
+// refuses with the refusal that names the missing address and the fix
+// (serviceUpstream), which is a better sentence than this door could write for
+// a run whose credential is not the file's at all.
+func (r *run) servedModelPath(auth string) bool {
+	if r.d.Local {
+		return false
+	}
+	if auth == config.AuthCascade || r.reviewClassRun() {
+		return true
+	}
+	return ServiceSwitchedAuth(auth) && envLookup(r.d.Env, credentialsServiceURLEnv) != ""
 }
 
 // allowReposSource is where an account's policy list is derived from at publish
