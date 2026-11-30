@@ -17,6 +17,12 @@ package cli
 // TestUnreadableBaseNotRebuilt), and a release exactly at the floor launches
 // (TestAtFloorLaunches): the floor is a minimum, not a target.
 //
+// Every case that wants the gate asked runs as a release (useVersion), because
+// the floor is asked of the stamp and a development build writes none (D3449,
+// TestDevBuildIsNotHeldToTheFloor). They run as the fixtures' own release
+// (stampRelease), so both sides read one release and a launch is refused
+// exactly when its task would ask an upgrade the image's runner cannot make.
+//
 // The base every case below is a release of its own, one below the floor
 // (belowFloorBase) or the floor itself (atFloorBase), so what a case measures
 // is the floor and never a neighbouring gate: every other *Since gate a launch
@@ -63,10 +69,10 @@ func noTaskFor(t *testing.T, f *cloudFixture, slug, runID string) bool {
 // TestBelowFloorRebuildsEagerly: a catalog entry whose record is current on
 // the epoch and recent, built FROM a base one release below the runner floor,
 // is an image every launch onto it has to refuse — so `fugaro update` rebuilds
-// it here and waits for it, exactly as it does for the entry whose epoch is
-// behind (D3467). Without the floor in catalogRecordStale this run rebuilds
-// nothing, says "No changes" over an entry no launch may start on, and the
-// person is left with a run that never gets past the launcher.
+// it here, through the same eager path the entry behind the epoch takes and
+// waits for it (D3467). Without the floor in catalogRecordStale this run
+// rebuilds nothing, says "No changes" over an entry no launch may start on,
+// and the person is left with a run that never gets past the launcher.
 func TestBelowFloorRebuildsEagerly(t *testing.T) {
 	below := catalogBuild{base: belowFloorBase(t), epoch: imagecheck.BaseEpoch}
 	_, built, _ := catalogStaleRig(t, below, thisReleaseBuild())
@@ -80,16 +86,8 @@ func TestBelowFloorRebuildsEagerly(t *testing.T) {
 		t.Errorf("the run rebuilt %q, want the entry below the floor (server): the epoch of its record is this release's, and only its base is behind", got)
 	}
 	all := out + errOut
-	for _, want := range []string{
-		// The rebuild, and the wait: an entry the launcher refuses is not
-		// something this run may submit and walk away from, and the plan line
-		// is where the wait is said.
-		"rebuilt 1 catalog image(s) FROM this release's base image: server",
-		"and waits for it (server)",
-	} {
-		if !strings.Contains(all, want) {
-			t.Errorf("the run does not say %q:\n%s", want, all)
-		}
+	if want := "rebuilt 1 catalog image(s) FROM this release's base image: server"; !strings.Contains(all, want) {
+		t.Errorf("the run does not say %q, so an entry every launch has to refuse is left behind in silence:\n%s", want, all)
 	}
 	if strings.Contains(all, "not covered") {
 		t.Errorf("a run that rebuilt the entry below the floor left a step behind:\n%s", all)
@@ -103,6 +101,7 @@ func TestBelowFloorRebuildsEagerly(t *testing.T) {
 // container that dies at bootstrap, which is the cost this gate exists to
 // stop paying.
 func TestLaunchRefusesBelowFloor(t *testing.T) {
+	useVersion(t, stampRelease)
 	f := stampLaunchFixture(t)
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, belowFloorBase(t))
 	run := wallRunID(t, -2*time.Hour, "f10a")
@@ -129,14 +128,45 @@ func TestLaunchRefusesBelowFloor(t *testing.T) {
 	}
 }
 
+// TestDevBuildIsNotHeldToTheFloor: the floor is the stamp's gate, so a
+// development build — which stamps nothing (D3449) — is not held to it. Its
+// task asks no upgrade, so no runner dies of one: the launch goes onto the same
+// image the refusal above stops, and the log says nothing, because there is
+// nothing to say (the fields an image's older runner cannot read are dropped by
+// the skew gates beside this one). This is the boundary of the refusal, and it
+// is deliberate: a gate that refused here would stop every developer launching
+// from a source build onto an installation whose images are older than 0.30.0.
+func TestDevBuildIsNotHeldToTheFloor(t *testing.T) {
+	if releaseVersion() != "" {
+		t.Fatalf("this build's version is %q, which releaseVersion reads as a release: the case below would be gated", Version)
+	}
+	f := stampLaunchFixture(t)
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, belowFloorBase(t))
+	run := wallRunID(t, -2*time.Hour, "f66f")
+
+	_, errOut, err := execute(t, "run", "--run-id", run, "A task")
+	if err != nil {
+		t.Fatalf("a development build's launch onto an image below the floor was refused (exit %d):\n%s", ExitCode(err), errOut)
+	}
+	if spec := readSpecOf(t, f, mustSlug("github", "acme/other"), run); spec.CLIVersion != "" {
+		t.Errorf("the stored task carries cli_version %q, want none: a development build stamps nothing (D3449), which is why the floor is not asked of it", spec.CLIVersion)
+	}
+	if strings.Contains(errOut, "too old to upgrade") || strings.Contains(errOut, "not checked") {
+		t.Errorf("the launch says something about a floor it does not ask:\n%s", errOut)
+	}
+}
+
 // TestEveryLauncherRefusesBelowFloor: the floor is judged in createTask, the
 // one place every launch path stores its task, so all five paths — the
 // command, a follow-up, a review, the orchestrator and a cloud diagnosis —
 // refuse the same image, and none of them leaves a task behind. A path that
 // stored its own task outside createTask would be the one hole in this, which
-// is the hole run_stamp_test.go's five paths watch for the stamp.
+// is the hole run_stamp_test.go's five paths watch for the stamp. Each path
+// runs as a release, the way run_stamp_test.go's does: the floor is asked of
+// the stamp, and a development build writes none (D3449).
 func TestEveryLauncherRefusesBelowFloor(t *testing.T) {
 	t.Run("run", func(t *testing.T) {
+		useVersion(t, stampRelease)
 		f := stampLaunchFixture(t)
 		slug := mustSlug("github", "acme/other")
 		writeBuildRecord(t, f, slug, config.ImplicitWorkflow, belowFloorBase(t))
@@ -146,6 +176,7 @@ func TestEveryLauncherRefusesBelowFloor(t *testing.T) {
 	})
 
 	t.Run("follow-up", func(t *testing.T) {
+		useVersion(t, stampRelease)
 		f := newCloudFixture(t)
 		seedRoot(t, f, rootID, time.Now().Add(-72*time.Hour))
 		writeBuildRecord(t, f, appSlug, "web", belowFloorBase(t))
@@ -154,15 +185,16 @@ func TestEveryLauncherRefusesBelowFloor(t *testing.T) {
 	})
 
 	t.Run("review", func(t *testing.T) {
-		f := newProjectJobFixture(t)
-		projectJobCheckout(t)
-		writeBuildRecord(t, f.cloudFixture, appSlug, "web", belowFloorBase(t))
+		useVersion(t, stampRelease)
+		f := newCloudFixture(t)
+		writeBuildRecord(t, f, appSlug, "web", belowFloorBase(t))
 		run := wallRunID(t, -time.Hour, "f22b")
 		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", run, "--recipe", "review-only", "--pr", "7")
-		refusedFloor(t, err, noTaskFor(t, f.cloudFixture, appSlug, run))
+		refusedFloor(t, err, noTaskFor(t, f, appSlug, run))
 	})
 
 	t.Run("orchestrator", func(t *testing.T) {
+		useVersion(t, stampRelease)
 		f := newLauncherFixture(t)
 		writeBuildRecord(t, f.cloudFixture, appSlug, "web", belowFloorBase(t))
 		run := wallRunID(t, -30*time.Minute, "f33c")
@@ -174,6 +206,7 @@ func TestEveryLauncherRefusesBelowFloor(t *testing.T) {
 	})
 
 	t.Run("troubleshoot", func(t *testing.T) {
+		useVersion(t, stampRelease)
 		f, job := tcLaunchFixture(t)
 		writeBuildRecord(t, f.cloudFixture, job.slug, job.spec.Workflow, belowFloorBase(t))
 		_, err := tcLaunch(t, job)
@@ -203,6 +236,7 @@ func refusedFloor(t *testing.T, err error, noTask bool) {
 // exactly at the floor would refuse the release the floor names, which is the
 // one release the upgrade path is written for.
 func TestAtFloorLaunches(t *testing.T) {
+	useVersion(t, stampRelease)
 	f := stampLaunchFixture(t)
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, atFloorBase())
 	run := wallRunID(t, -2*time.Hour, "f44d")
@@ -226,6 +260,7 @@ func TestAtFloorLaunches(t *testing.T) {
 // stop every installation building its own images, and the answer to whether
 // such an image can read a stamped task is not in the record at all.
 func TestUnreadableBaseNotRefused(t *testing.T) {
+	useVersion(t, stampRelease)
 	f := stampLaunchFixture(t)
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, devSealBase)
 	run := wallRunID(t, -2*time.Hour, "f55e")
@@ -263,8 +298,8 @@ func TestUnreadableBaseNotRebuilt(t *testing.T) {
 		t.Errorf("the run rebuilt %q, want nothing: nothing places the runner that image holds", *built)
 	}
 	all := out + errOut
-	if !strings.Contains(all, "1 catalog image(s) are on a base whose release cannot be read (server)") {
-		t.Errorf("the run does not say which entry it could not judge:\n%s", all)
+	if want := "server: built FROM a base whose release cannot be read"; !strings.Contains(all, want) {
+		t.Errorf("the run does not say %q, so the person is left to guess why the catalog was untouched:\n%s", want, all)
 	}
 	if strings.Contains(all, "not covered") {
 		t.Errorf("an entry nobody can judge was left as a step for the person:\n%s", all)

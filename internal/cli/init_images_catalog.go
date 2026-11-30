@@ -286,6 +286,17 @@ func catalogNotJudged(names []string) string {
 	return fmt.Sprintf("%d catalog image(s) are on a base whose release cannot be read (%s), so whether their runner can upgrade itself is not checked", len(names), strings.Join(names, ", "))
 }
 
+// reportNotJudged names the entries the floor was not judged for, one line
+// each, the way reportCatalogBuilds names the ones this run rebuilt or left:
+// the stage's own line is a reason the screen cuts at its first clause
+// (report.Short), so a fact carried only there is a fact nobody reading a run
+// sees.
+func reportNotJudged(w io.Writer, names []string) {
+	for _, name := range names {
+		fmt.Fprintf(w, "  %s: built FROM a base whose release cannot be read, so whether its runner can upgrade itself is not checked\n", name)
+	}
+}
+
 // uncertain reports whether the stage has a fact about a catalog it could not
 // judge: a record nobody read, or an entry on a base whose release cannot be
 // read. Both are reported and neither is work — a stage with one of them has
@@ -695,6 +706,7 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	}
 	parts = append(parts, reportCatalogBuilds(w, built, byOther, missed)...)
 	if len(set.notJudged) > 0 {
+		reportNotJudged(w, set.notJudged)
 		parts = append(parts, catalogNotJudged(set.notJudged))
 	}
 	if set.unread != "" {

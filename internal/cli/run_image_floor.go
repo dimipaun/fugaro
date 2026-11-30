@@ -40,14 +40,22 @@ func baseReleaseUnknown(baseRef string) string {
 }
 
 // refuseBelowRunnerFloor is the runner floor's check at launch, and createTask
-// makes it: every launch path stores its task there, and the task this
-// release's launcher writes carries the stamp its runner upgrades itself by
-// (VS2, VS5: task.Spec.CLIVersion and selfupgrade.Ensure), which a runner older
-// than selfupgrade.MinRunner refuses at bootstrap with a parse error (task.Parse
-// decodes with DisallowUnknownFields). A launch onto such an image is a
-// container paid for that dies before its first stage, so it is refused here
-// instead, in one line naming `fugaro update` (D3467) — the command whose images
+// makes it: every launch path stores its task there, and the launcher stamps
+// that task with the release it ran as (VS2, VS5: task.Spec.CLIVersion), which
+// a runner reads before anything else and upgrades itself in place to
+// (selfupgrade.Ensure). A runner older than selfupgrade.MinRunner cannot: it
+// refuses the whole stamped task at bootstrap (task.Parse decodes with
+// DisallowUnknownFields), which is D3448's window — a container paid for that
+// dies before its first stage. So a launch onto such an image is refused here
+// instead, in one line naming `fugaro update` (D3467), the command whose images
 // stage rebuilds the image and waits.
+//
+// The gate is asked exactly where the stamp is written, and that is why it is
+// here: a development build stamps nothing (D3449), so its task asks no upgrade
+// and dies of none — that run goes, and every field an image's older runner
+// cannot read is dropped by the skew gate beside this one (baseBranchSkew,
+// reviewSpecSkew). The stamp is the one field that cannot be dropped: dropping
+// it would run the task under a release the launcher did not choose, silently.
 //
 // Nothing is refused on what cannot be read: no build record, a record stating
 // no base, or a base that names no release is a job image whose runner the
@@ -61,6 +69,9 @@ func baseReleaseUnknown(baseRef string) string {
 // 0.30.0 floor themselves, judged on the ref they really run
 // (checkCloneImageSince's l8Since and checkSharedImageSince).
 func refuseBelowRunnerFloor(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, warn io.Writer) error {
+	if spec.CLIVersion == "" {
+		return nil
+	}
 	_, _, clone, shared, _, err := launchWorkflowShape(ctx, env, spec)
 	if err != nil || clone || shared {
 		return nil
