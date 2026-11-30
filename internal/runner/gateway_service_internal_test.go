@@ -73,8 +73,13 @@ func svcRun(t *testing.T, auth string, edit func(*run)) *run {
 		d: Deps{
 			Execution: svcExecution,
 			Env:       []string{},
-			Log:       slog.New(slog.DiscardHandler),
-			Now:       time.Now,
+			// A run's own state directory, which a job always has: an
+			// isolated run's gateway listens on a socket in it, and the
+			// agent reaches the gateway there rather than at the loopback
+			// address its namespace cannot see (RS5).
+			StateDir: t.TempDir(),
+			Log:      slog.New(slog.DiscardHandler),
+			Now:      time.Now,
 		},
 	}
 	if edit != nil {

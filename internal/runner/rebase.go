@@ -88,7 +88,7 @@ func (r *run) rebaseStep(ctx context.Context) {
 			"the branch is at %s after the rebase onto origin/%s (%s), which is not on the base: nothing was pushed", head, base, baseSHA), nil)
 		return
 	}
-	rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: verify.KindTest, Env: r.env})
+	rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: verify.KindTest, Fence: r.childFence(), Env: r.env})
 	if err != nil {
 		r.endRebase(ctx, runstore.StatusInfraError, failure.InfraError, fmt.Errorf("running the workflow's tests after the rebase: %w", err).Error(), nil)
 		return

@@ -320,10 +320,13 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 }
 
 // gatewayRouteVars are the variables GatewayVars routes Claude Code at the
-// gateway with: the address its calls go to and the credential it presents
-// there. A stage that runs on a Claude OAuth credential of its own carries
-// none of them (OAuthStageEnv), and its calls go to Anthropic's own endpoint.
-var gatewayRouteVars = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"}
+// gateway with: the address its calls go to, the credential it presents
+// there, and the unix socket a fenced agent reaches it over. A stage that
+// runs on a Claude OAuth credential of its own carries none of them
+// (OAuthStageEnv), and its calls go to Anthropic's own endpoint: a socket
+// left in its environment would route them at this run's gateway, which no
+// call of that stage's may be accounted for on.
+var gatewayRouteVars = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_UNIX_SOCKET"}
 
 // OAuthStageEnv returns the environment of a stage that runs on a Claude
 // OAuth credential of its own rather than on the run's gateway
@@ -364,8 +367,20 @@ func OAuthStageEnv(runEnv []string, token string) ([]string, error) {
 }
 
 // Gateway is where Claude Code sends its model calls instead of the
-// provider: the gateway's loopback URL and its per-run token.
-type Gateway struct{ BaseURL, Token string }
+// provider: the gateway's loopback URL, its per-run token, and — for a run
+// whose agent runs in a fence of its own — the unix socket it reaches the
+// gateway over.
+type Gateway struct {
+	BaseURL, Token string
+	// Socket is the path Claude Code connects to instead of the address
+	// above, for an agent in a fence: a namespace of its own has a loopback
+	// of its own, so the runner's loopback listener is on the other side of
+	// it and only a socket path reaches across (RS0's A3, D3601). BaseURL is
+	// still what Claude Code reads the request's URL and Host from.
+	// "" keeps Claude Code on the loopback address, which is a run that is
+	// not isolated.
+	Socket string
+}
 
 // CompressionProxy is the context-compression sidecar Claude Code's model
 // calls route through first, which chains them on to the gateway. It is a
@@ -391,6 +406,12 @@ func GatewayVars(auth string, g Gateway, parent map[string]string) (map[string]s
 	out := map[string]string{
 		"NO_PROXY": withLoopback(parent["NO_PROXY"]),
 		"no_proxy": withLoopback(parent["no_proxy"]),
+	}
+	if g.Socket != "" {
+		// The socket carries the call whatever the auth is: every arm below
+		// points Claude Code at the gateway, and a fenced one reaches it
+		// over the socket, not at the address the URL still says.
+		out["ANTHROPIC_UNIX_SOCKET"] = g.Socket
 	}
 	switch auth {
 	case "api-key", config.AuthCascade:

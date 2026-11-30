@@ -17,8 +17,13 @@ import (
 
 // Cmd describes a command to run.
 type Cmd struct {
-	Name   string
-	Args   []string
+	Name string
+	Args []string
+	// Fence, when set, is an argv prefix the command runs under (its own name
+	// and arguments follow it): what reads it decides what the command can
+	// reach, and a command that must not reach the runner's own network or
+	// environment carries one (internal/fence).
+	Fence  []string
 	Dir    string
 	Env    []string // nil means the current process environment
 	Stdin  io.Reader
@@ -58,7 +63,12 @@ func Run(ctx context.Context, c Cmd) (int, error) {
 	if grace == 0 {
 		grace = 10 * time.Second
 	}
-	cmd := exec.Command(c.Name, c.Args...)
+	name, args := c.Name, c.Args
+	if len(c.Fence) > 0 {
+		name = c.Fence[0]
+		args = append(append(append([]string{}, c.Fence[1:]...), c.Name), c.Args...)
+	}
+	cmd := exec.Command(name, args...)
 	cmd.Dir, cmd.Env, cmd.Stdin = c.Dir, c.Env, c.Stdin
 	setProcGroup(cmd)
 	cmd.WaitDelay = cmdWaitDelay
