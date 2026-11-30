@@ -638,6 +638,17 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// leaves its step owed — and it never touches a catalog build, which
 	// `update` does not run (D1577).
 	e.clearAnsweredSteps(res)
+	// The two writes below are the project's, and a run whose update lease is
+	// another machine's has none to make (UP1b, D3478): the stages' gate is
+	// behind it, and the last stage's own Terraform command may be the one it
+	// lost the lease under, so the check is asked once more here and the run
+	// carries on without them. Nothing is lost by skipping them — the migration
+	// record is one the next update writes (update_lift.go, D3305) and the
+	// routing table is one it migrates (update_routing_migrate.go).
+	if lost := e.r.leaseHeld(ctx); lost != nil {
+		fmt.Fprintln(e.r.notes(), lost)
+		return e.outcome(ctx, res, err)
+	}
 	// The migration records this run may write, and they are written HERE
 	// rather than by the stage that planned them: a record claims that a
 	// repository's migration has landed, and the layer half of it lands in the
