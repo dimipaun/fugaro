@@ -1711,9 +1711,14 @@ func TestUpdateManagedPluginStageAsksNothing(t *testing.T) {
 
 // The secrets stage is never admitted (§3.2), whatever the project is: a step
 // whose whole subject is a secret the user types has nothing a gate could read
-// — no plan, no digest, no rule — so the gate does not name it, and a coding
-// agent's session reads the route it always read. This is the gate's own
-// narrowing (D1011's never-list) and the reason the map has no entry for it.
+// — no plan, no digest, no rule — so the gate does not name it. This is the
+// gate's own narrowing (D1011's never-list) and the reason the map has no entry
+// for it.
+//
+// What a coding agent's session gets instead is the line the stage's own door
+// answers it with (D3425): the commands that store each missing name, and the
+// update going on past the stage — no step left for the owner, because nobody
+// was stopped on this one.
 func TestUpdateManagedNeverAdmitsTheSecretsStage(t *testing.T) {
 	if gatedStages[initflow.Secrets] {
 		t.Fatal("the gate names the secrets stage: a step whose document is a secret has nothing the gate could judge")
@@ -1734,11 +1739,11 @@ func TestUpdateManagedNeverAdmitsTheSecretsStage(t *testing.T) {
 	if spy.read || r.store.setCalls() != 0 {
 		t.Fatalf("the secrets stage read stdin (%v) or stored a secret (%d sets) with the gate open", spy.read, r.store.setCalls())
 	}
-	if stateOf(res, initflow.Secrets) != initflow.NeedsYou || len(res.Left) != 1 {
-		t.Fatalf("the secrets stage is %s with %d step(s) left, want the owner's own step", stateOf(res, initflow.Secrets), len(res.Left))
+	if stateOf(res, initflow.Secrets) != initflow.Skipped || len(res.Left) != 0 {
+		t.Fatalf("the secrets stage is %s with %d step(s) left, want the session skipped and nothing left", stateOf(res, initflow.Secrets), len(res.Left))
 	}
-	if !strings.Contains(resultJSON(t, res), "your own terminal") {
-		t.Errorf("the step left for the owner does not name the route a coding agent can take:\n%s", resultJSON(t, res))
+	if line := stageDetailOf(res, initflow.Secrets); !strings.Contains(line, "fugaro secrets set") {
+		t.Errorf("the session's skip names no command that stores the value: %q", line)
 	}
 	if len(r.store.secrets) != 0 {
 		t.Errorf("a secret was stored: %v", r.store.secrets)
