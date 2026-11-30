@@ -1727,6 +1727,10 @@ func TestTheImplicitReviewNameYieldsToAProfile(t *testing.T) {
 	const repo = "acme/app"
 	pr := profileOf("github")
 	pr.AllowRepos = []string{"github/acme/other"}
+	// A default profile's list is a record, not a gate (D3421), except where a
+	// rule makes it the operator's scope: mounting the Bitbucket credential is
+	// one, and it keeps this profile's own list the gate.
+	pr.Secrets = []string{config.BitbucketSecret}
 	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: pr})
 	p.AllowRepos = []string{"github/acme/*"}
 	job := implicitReviewJobName("github")

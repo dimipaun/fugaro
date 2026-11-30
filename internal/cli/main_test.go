@@ -163,6 +163,10 @@ func TestMain(m *testing.M) {
 	// while their configs carry fake endpoints, so they turn the skip off and
 	// the tests of the skip itself turn it on.
 	skipGSOnFakeEndpoints = false
+	// Tests with fake endpoints still carry a state bucket name, and the
+	// catalog lease would open it for real: no lease unless a test supplies
+	// its own bucket (newCatalogLeaseRig).
+	openCatalogLeaseBucket = func(context.Context, *localcfg.Config) (*blobx.Bucket, error) { return nil, nil }
 	// The update's per-repository job step (update_jobimages.go) reads every
 	// repository the local config lists through a git provider — a host no
 	// test means to reach, and one no test can: the fake endpoints a rig
