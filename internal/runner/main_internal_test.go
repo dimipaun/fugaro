@@ -11,6 +11,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// The runner is run end to end here on machines whose kernel refuses the
+	// fence; the tests of the fence itself turn it back on (isolation.go).
+	IsolationOff = true
 	dropInheritedGitConfig()
 	cleanup, err := testutil.PrepareFakeCommands()
 	if err != nil {
