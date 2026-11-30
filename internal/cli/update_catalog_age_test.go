@@ -39,11 +39,6 @@ func TestAgeAloneNotBuiltByUpdate(t *testing.T) {
 	rec := catalogRecordState("server", oldBuild())
 	dec := imagecheck.DecideCatalog(imagecheck.CatalogInputs{
 		Entry: "server", Record: &rec,
-		// This binary's epoch, as the nightly job's own caller states it
-		// (image_check_catalog.go): a caller that leaves it out states the
-		// zero epoch, which fires the base trigger and is not what this test
-		// is about.
-		Epoch:            rec.Epoch,
 		DefinitionSHA256: rec.DefinitionSHA256,
 		BaseRef:          rec.BaseRef, BaseDigest: rec.BaseDigest, Epoch: rec.Epoch,
 		MaxAge: config.DefaultMaxAge, Now: time.Now(),

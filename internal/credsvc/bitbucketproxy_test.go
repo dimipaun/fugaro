@@ -2745,11 +2745,11 @@ type claimedRunScope struct {
 
 func (c claimedRunScope) RunScope(Identity) identitywire.RunScope { return c.claims }
 
-// claimsScope is a whole claim set naming one repository: the claim this route
+// repoClaimSet is a whole claim set naming one repository: the claim this route
 // is scoped by (repo) beside the four C-RS's Validate requires of any scope a
 // reader may act on, so a fixture is a claim set a launcher could have written
 // and not one this route reads for a field of it.
-func claimsScope(repo string) identitywire.RunScope {
+func repoClaimSet(repo string) identitywire.RunScope {
 	return identitywire.RunScope{
 		Repo:     repo,
 		Forge:    identitywire.ForgeBitbucket,
@@ -2783,7 +2783,7 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 		s, up, token := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
 		up.answerWith(http.StatusOK, "001e# service=git-upload-pack\n0000")
 		sibling := bitbucketSlug(t, proxySiblingRepo)
-		withRunScope(t, claimsScope(sibling))
+		withRunScope(t, repoClaimSet(sibling))
 
 		resp, ans := s.proxySharedCall(t, http.MethodGet,
 			proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil, s.slug)
@@ -2807,7 +2807,7 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 	t.Run("a review run's push is refused for its purpose alone", func(t *testing.T) {
 		s, up, token := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
 		sibling := bitbucketSlug(t, proxySiblingRepo)
-		claims := claimsScope(sibling)
+		claims := repoClaimSet(sibling)
 		claims.Purpose = identitywire.PurposeReview
 		withRunScope(t, claims)
 
@@ -2837,7 +2837,7 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 		// refusal is the claims' and not the request's, which is what tells a
 		// claim set this deployment cannot honour from the pairing it used to
 		// fall back to.
-		withRunScope(t, claimsScope(bitbucketSlug(t, testWorkspace+"/repo-c")))
+		withRunScope(t, repoClaimSet(bitbucketSlug(t, testWorkspace+"/repo-c")))
 
 		resp, ans := s.proxySharedCall(t, http.MethodGet,
 			proxyPath(proxyGitPath("info/refs")+"?service=git-upload-pack"), nil, s.slug)
