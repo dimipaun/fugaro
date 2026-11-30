@@ -26,20 +26,19 @@ import (
 // A step of the policy chain may read nothing but the node (migrator's own
 // contract, internal/projectpolicy/migrate.go), so the answer has to be one both
 // documents can derive from themselves: the halves from the document's own
-// credential types (config.CredentialServingPath), the order from the pool's own
-// member order, and the craft's half from the craft's model over the document's
-// own routing switch and providers block. Where a document resolves nothing the
-// craft keeps the half the pool's FIRST member is on — the member the listed
-// order would have served first — which changes nothing about what that craft
-// was served by, and is a fact about the pool rather than a guess at a spending
-// or egress path.
+// credential types (config.PoolWalkPath, the half that WALKS a pool's list), the
+// order from the pool's own member order, and the craft's half from the craft's
+// model over the document's own routing switch and providers block. Where a
+// document resolves nothing the craft keeps the half the pool's FIRST member is
+// on — the member the listed order would have served first — which changes
+// nothing about what that craft was served by, and is a fact about the pool
+// rather than a guess at a spending or egress path.
 //
-// The halves are read LIVE off config.CredentialServingPath and not frozen at
-// the release that wrote this step, which is what makes the step follow KS11:
-// a provider member is the service's half since the flip (D1634 reversed by
-// D2975), so a version-8 node whose pool names a subscription and a provider
-// key no longer crosses at all — it converges by its number alone — and only a
-// pool that still names the built-in vertex is split.
+// The halves are config.PoolWalkPath's and not config.CredentialServingPath's,
+// and KS11 is why the two are separate questions: a model provider's key is the
+// credentials service's since the flip (D1634 reversed by D2975), while the
+// gateway still walks it as a pool member at the stage boundary (F24) — so the
+// walk a pool's order is about, and with it this rule, is where it was.
 
 // PoolSplit is one crossed pool's answer: the pool the document wrote, and the
 // pools that replace it, by the path that serves each.
@@ -225,22 +224,18 @@ func craftHalf(crafts config.Crafts, routing *config.Routing, providers map[stri
 	}
 	route, _, ok := config.RoutingClaudeFor(sw, model, providers)
 	if ok && (route != config.RouteDirect || isClaudeModel(model)) {
-		// Every Claude call this switch places is the credentials service's
-		// since KS11 (D1634 reversed by D2975), routed or direct: a routed one
-		// goes out through the service, which holds the provider's key and
-		// forwards the call to the provider's own address, and a direct one is
-		// Anthropic's own key, which the service served before the flip too. A
-		// routed CLAUDE model is the exception D150 keeps — that call waits for
-		// Check 50 and no route serves it yet — and the half its key would be
-		// served on is the service's, which is also the half its provider member
-		// is on now.
-		return config.CredentialPathCredsvc
+		if route == config.RouteDirect {
+			return config.CredentialPathCredsvc
+		}
+		return config.CredentialPathRunner
 	}
 	// A model of another kind is served by the provider entry that claims it,
-	// which is the same half for the same reason: the service serves a routed
-	// call from the entry the repository's own key is copied into.
+	// and a provider route is always the run's own gateway's member: the run
+	// names one provider per route (R1) and walks the member at the stage
+	// boundary, whatever half holds the key — which is why the pool halves are
+	// config.PoolWalkPath's answer and not the serving path's (F24, D1668).
 	if _, _, ok := config.ProviderFor(providers, model); ok {
-		return config.CredentialPathCredsvc
+		return config.CredentialPathRunner
 	}
 	return ""
 }

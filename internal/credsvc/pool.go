@@ -313,8 +313,6 @@ func memberClauses(pool config.Pool, p *projectpolicy.Policy, held map[string]cr
 			parts = append(parts, fmt.Sprintf("%s (%s)", m.Name, runnerPathWhy(m.Type)))
 		case m.Path == "":
 			parts = append(parts, fmt.Sprintf("%s (no path this release serves a credential of type %q on)", m.Name, m.Type))
-		case config.ProviderKeyCredentialType(m.Type):
-			parts = append(parts, fmt.Sprintf("%s (%s)", m.Name, providerMemberClause))
 		default:
 			if m.Type == config.CredentialTypeClaudeOAuth && !subscriptionSpread(p) {
 				parts = append(parts, fmt.Sprintf("%s (%s)", m.Name, poolSkipSubscription))
@@ -335,10 +333,18 @@ func memberClauses(pool config.Pool, p *projectpolicy.Policy, held map[string]cr
 
 // runnerPathWhy is why a member or an access of that credential type is not
 // this path's, in one clause: the same reason the runner's own pool walk states
-// from its side (F7, D1624). The built-in Vertex is the only one left — a
-// provider key is this service's since KS11 (D1634 reversed by D2975) — and the
-// parameter stays because the caller that asks holds the type, not the path.
-func runnerPathWhy(string) string {
+// from its side (F7, D1624).
+//
+// The type is read rather than assumed, because which half WALKS a pool is not
+// which half SERVES a credential (config.PoolWalkPath against
+// config.CredentialServingPath, KS11): a model provider's key is this service's
+// to hold and the run's own gateway's to walk, so a member of that type reaches
+// the runner arm of a pool's clause list and still has to be told it is a
+// provider's key rather than the built-in Vertex (F24, D1634 reversed by D2975).
+func runnerPathWhy(typ string) string {
+	if config.ProviderKeyCredentialType(typ) {
+		return providerMemberClause
+	}
 	return "the built-in Vertex credential, whose calls are the project's own GCP service and are served where the run authenticates as vertex"
 }
 

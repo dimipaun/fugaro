@@ -27,17 +27,13 @@ import (
 )
 
 // crossPathNode is a version-8 node carrying one pool whose two members are
-// served by different halves: the built-in vertex by the run's own gateway and
-// anthropic-y by the credentials service — the only crossing KS11 leaves
-// (D1634 reversed by D2975 moved a provider key onto the service's side, so a
-// pool naming one beside a subscription crosses no longer). The pool is written
-// with everything a pool can carry — a strategy, an owner and an allowed user —
-// and every craft names it, each resolving through its own model: the coder's
-// Claude ID goes direct, which is the service's half, and the review's DeepSeek
-// model is claimed by the openrouter entry, which is the service's half too now.
+// served by different halves: openrouter-x by the run's own gateway and
+// anthropic-y by the credentials service. The pool is written with everything a
+// pool can carry — a strategy, an owner and an allowed user — and both crafts
+// name it, each resolving to a different half.
 const crossPathNode = `{"version":8,` +
 	`"craft_credentials":[{"name":"openrouter-x","type":"openrouter"},{"name":"anthropic-y","type":"anthropic"}],` +
-	`"craft_pools":[{"name":"mixed","strategy":"round-robin","owner":"owner@example.com","allowed_users":["other@example.com"],"members":["vertex","anthropic-y"]}],` +
+	`"craft_pools":[{"name":"mixed","strategy":"round-robin","owner":"owner@example.com","allowed_users":["other@example.com"],"members":["openrouter-x","anthropic-y"]}],` +
 	`"crafts":{"coder":{"model":"claude-opus-5-5","access":"mixed"},"review":{"model":"deepseek/deepseek-v4-flash","access":"mixed"},"merge-judge":{"access":"mixed"}},` +
 	`"providers":{"openrouter":{"kind":"anthropic-compat","base_url":"https://openrouter.ai/api/v1","auth":"bearer","secret":"openrouter-key","models":["deepseek/*"]}},` +
 	`"budget":{"mode":"observe"},"allow_repos":["github/acme/*"]}`
@@ -57,7 +53,7 @@ func TestTheNodeRefusesACrossPathPool(t *testing.T) {
 	if !found {
 		t.Error("the node exists and cannot be used, so found must be true (fail closed)")
 	}
-	for _, want := range []string{"anthropic-y", "vertex", "name two pools, one per half"} {
+	for _, want := range []string{"openrouter-x", "anthropic-y", "name two pools, one per half"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal %q does not name %q: the operator has to be told which two members cross and what the fix is", err, want)
 		}
@@ -65,7 +61,7 @@ func TestTheNodeRefusesACrossPathPool(t *testing.T) {
 	// The two members are named in path order — the credentials service's
 	// first — so the sentence reads the same whichever way the pool listed
 	// them.
-	if got := err.Error(); strings.Index(got, "anthropic-y") > strings.Index(got, "vertex") {
+	if got := err.Error(); strings.Index(got, "anthropic-y") > strings.Index(got, "openrouter-x") {
 		t.Errorf("the refusal %q names the run's own gateway's member first, want the credentials service's member first", got)
 	}
 }
@@ -130,12 +126,11 @@ func TestTheSplitStepCarriesACrossPathNode(t *testing.T) {
 // TestTheNodeSplitKeepsEveryMemberAndItsOrder: each half holds the members that
 // half serves, in the order the pool listed them, and carries the pool's
 // strategy and its owner block — the split is a partition of the list and not a
-// rewrite of it. The halves are named for the half they are served by, and a
+// rewrite of it. The halves are named for the half they are served by, and the
 // craft that named the pool names the half its own model routes to: the coder's
 // Claude ID goes direct, which is the credentials service's half, and the
-// review's DeepSeek model is claimed by the openrouter entry, whose key is the
-// service's since KS11 (D1634 reversed by D2975) — so both of them land on the
-// service's half, which is what the flip changed for the routed one.
+// review's DeepSeek model is claimed by the openrouter entry, which is the
+// run's own gateway.
 func TestTheNodeSplitKeepsEveryMemberAndItsOrder(t *testing.T) {
 	migrated, _, err := Migrate([]byte(crossPathNode))
 	if err != nil {
@@ -170,7 +165,7 @@ func TestTheNodeSplitKeepsEveryMemberAndItsOrder(t *testing.T) {
 	if !slices.Equal(claude.members, []string{"anthropic-y"}) {
 		t.Errorf("mixed-claude.members = %v, want the credentials service's member alone", claude.members)
 	}
-	if !slices.Equal(provider.members, []string{"vertex"}) {
+	if !slices.Equal(provider.members, []string{"openrouter-x"}) {
 		t.Errorf("mixed-provider.members = %v, want the run's own gateway's member alone", provider.members)
 	}
 	for name, half := range map[string]struct {
@@ -186,8 +181,8 @@ func TestTheNodeSplitKeepsEveryMemberAndItsOrder(t *testing.T) {
 	if got := p.Crafts.Coder.Access; got != "mixed-claude" {
 		t.Errorf("crafts.coder.access = %q, want mixed-claude: a Claude ID goes direct, which is the credentials service's half", got)
 	}
-	if got := p.Crafts.Review.Access; got != "mixed-claude" {
-		t.Errorf("crafts.review.access = %q, want mixed-claude: the credentials service holds that provider's key since KS11, so the entry that claims that model is the service's half", got)
+	if got := p.Crafts.Review.Access; got != "mixed-provider" {
+		t.Errorf("crafts.review.access = %q, want mixed-provider: the openrouter entry claims that model, and a provider route is the run's own gateway", got)
 	}
 	// The step repoints every craft of the document that named the pool and not a
 	// fixed four: the merge judge sets no model and follows the coder's
@@ -209,8 +204,8 @@ func TestTheNodeSplitKeepsEveryMemberAndItsOrder(t *testing.T) {
 // pool and not a guess at a spending path.
 func TestTheNodeSplitNeedsNothingOutsideTheNode(t *testing.T) {
 	raw := `{"version":8,` +
-		`"craft_credentials":[{"name":"anthropic-y","type":"anthropic"}],` +
-		`"craft_pools":[{"name":"mixed","owner":"owner@example.com","members":["vertex","anthropic-y"]}],` +
+		`"craft_credentials":[{"name":"openrouter-x","type":"openrouter"},{"name":"anthropic-y","type":"anthropic"}],` +
+		`"craft_pools":[{"name":"mixed","owner":"owner@example.com","members":["openrouter-x","anthropic-y"]}],` +
 		`"crafts":{"coder":{"access":"mixed"}}}`
 
 	migrated, _, err := Migrate([]byte(raw))
@@ -230,7 +225,7 @@ func TestTheNodeSplitNeedsNothingOutsideTheNode(t *testing.T) {
 
 	// The other direction of the same rule: the first member is the credentials
 	// service's, so the craft that resolves nothing follows it there.
-	flipped := strings.Replace(raw, `"members":["vertex","anthropic-y"]`, `"members":["anthropic-y","vertex"]`, 1)
+	flipped := strings.Replace(raw, `"members":["openrouter-x","anthropic-y"]`, `"members":["anthropic-y","openrouter-x"]`, 1)
 	migrated, _, err = Migrate([]byte(flipped))
 	if err != nil {
 		t.Fatalf("Migrate = %v", err)
@@ -260,16 +255,15 @@ func TestTheNodeSplitNeedsNothingOutsideTheNode(t *testing.T) {
 
 // TestANodeWithNoCrossPathPoolOnlyMovesItsNumber: the step is not shape-free,
 // and that is a statement about the nodes it may rewrite rather than about
-// every node of its version. A node whose pools each name one half's members —
-// one pool of the service's, naming a provider key beside a subscription, and
-// one of the run's gateway's, naming the built-in vertex — comes back with its
-// version field alone rewritten and its craft_pools reported as kept — byte for
-// byte, which is what a caller that diffs the two documents reads.
+// every node of its version. A node whose pools each name one half's members
+// comes back with its version field alone rewritten and its craft_pools
+// reported as kept — byte for byte, which is what a caller that diffs the two
+// documents reads.
 func TestANodeWithNoCrossPathPoolOnlyMovesItsNumber(t *testing.T) {
 	const raw = `{"version":8,` +
 		`"craft_credentials":[{"name":"openrouter-x","type":"openrouter"},{"name":"anthropic-y","type":"anthropic"}],` +
-		`"craft_pools":[{"name":"subs","owner":"owner@example.com","members":["anthropic-y","openrouter-x"]},{"name":"provider","owner":"owner@example.com","members":["vertex"]}],` +
-		`"crafts":{"coder":{"model":"claude-opus-5-5","access":"subs"},"review":{"model":"deepseek/deepseek-v4-flash","access":"provider"}}}`
+		`"craft_pools":[{"name":"providers","owner":"owner@example.com","members":["openrouter-x"]},{"name":"subs","owner":"owner@example.com","members":["anthropic-y"]}],` +
+		`"crafts":{"coder":{"model":"claude-opus-5-5","access":"subs"},"review":{"model":"deepseek/deepseek-v4-flash","access":"providers"}}}`
 
 	migrated, changes, err := Migrate([]byte(raw))
 	if err != nil {

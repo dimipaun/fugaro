@@ -1080,10 +1080,17 @@ func TestKeyCredentialSinceIsNotAheadOfTheReleaseThatShipsIt(t *testing.T) {
 // so a read that listed the accounts alone left the block invisible and the
 // owner opening the file to find out which half has to hold a credential's
 // value.
+//
+// Both entries of the fixture answer the credentials service, and that is the
+// state of every credential a project may DEFINE since KS11 (D1634 reversed by
+// D2975): the run's own gateway is left the built-in vertex, which no block
+// defines. The field is still per entry and still read off the type — the
+// listing is not the place a rule is frozen, and the next type to be added may
+// answer the other half.
 func TestAccountsLsNamesTheServingPath(t *testing.T) {
 	f := newCloudFixture(t)
 	// One entry whose name is also a claude_accounts name — the state a key
-	// credential is declared in — and one of the other type, so both halves are
+	// credential is declared in — and one of the other type, so both types are
 	// read off one run.
 	f.appendConfig(t, claudeAccountsConfig+`credentials:
   - { name: acme-overflow, type: openrouter }
@@ -1099,7 +1106,7 @@ func TestAccountsLsNamesTheServingPath(t *testing.T) {
 	}
 	want := []accountsCredential{
 		{Name: "acme-key", Type: config.CredentialTypeAnthropic, ServingPath: config.CredentialPathCredsvc},
-		{Name: "acme-overflow", Type: config.CredentialTypeOpenRouter, ServingPath: config.CredentialPathRunner},
+		{Name: "acme-overflow", Type: config.CredentialTypeOpenRouter, ServingPath: config.CredentialPathCredsvc},
 	}
 	if !slices.Equal(doc.Credentials, want) {
 		t.Errorf("credentials = %+v, want %+v: each entry with its type and the half that serves it", doc.Credentials, want)
@@ -1115,7 +1122,7 @@ func TestAccountsLsNamesTheServingPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"acme-overflow (openrouter, served by a run's own gateway)",
+		"acme-overflow (openrouter, served by the credentials service)",
 		"acme-key (anthropic, served by the credentials service)",
 	} {
 		if !strings.Contains(text, want) {
@@ -1270,7 +1277,7 @@ func TestAccountsLsNamesTheServingPathBesideTheStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if got, want := lines[len(lines)-1], "acme-key (openrouter, served by a run's own gateway)"; got != want {
+	if got, want := lines[len(lines)-1], "acme-key (openrouter, served by the credentials service)"; got != want {
 		t.Fatalf("the last line reads %q, want %q:\n%s", got, want, out)
 	}
 	for _, line := range lines[:len(lines)-1] {

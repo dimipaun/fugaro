@@ -172,7 +172,7 @@ func TestAccountsLsLeavesAKeyCredentialOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	if got := []string{"default", "acme-personal", "acme-overflow (openrouter, served by a run's own gateway)"}; !slices.Equal(lines, got) {
+	if got := []string{"default", "acme-personal", "acme-overflow (openrouter, served by the credentials service)"}; !slices.Equal(lines, got) {
 		t.Errorf("the text output is %v, want %v: the account names alone, then the credential as what it is", lines, got)
 	}
 }

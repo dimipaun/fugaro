@@ -368,25 +368,28 @@ func stageAccountUnderOtherAuth(auth string, stages map[string]string, path stri
 	return ps
 }
 
-// The two paths a credential can be served by (F7), and the vocabulary the
-// whole plan speaks with: a pool's members are not a candidate list of one
-// selection, they are credentials each served by the half of a run that can
-// reach it. The credentials service holds every MODEL key — the Claude OAuth
-// and Anthropic-key members and, since KS11 (D1634 reversed by D2975), the
-// OpenRouter one, which it serves per repository out of the bundle and selects
-// among by tier — and a run's own gateway is left the built-in Vertex, whose
-// platform credential the job holds. It lives here, beside the mix rules,
-// because the readers that have to place a credential — a pool's own read, the
-// run's launch, the credentials service's own candidate list — must not answer
-// it differently.
+// The two paths of a run (F7), and the vocabulary the whole plan speaks with.
+// They are TWO questions and they coincide for every type but one: which path
+// SERVES a credential (CredentialServingPath) and which path WALKS a pool that
+// lists it (PoolWalkPath). The credentials service holds every MODEL key — the
+// Claude OAuth and Anthropic-key ones and, since KS11 (D1634 reversed by
+// D2975), the OpenRouter one, which it serves per repository out of the bundle
+// and selects among by tier — and a run's own gateway is left the built-in
+// Vertex, whose platform credential the job holds; the WALK of a pool is still
+// the gateway's where a provider key is a member, because the gateway names one
+// provider per route (R1) and chooses the member at the stage boundary (F24).
+// It lives here, beside the mix rules, because the readers that have to place a
+// credential — the run's launch, the credentials service's own candidate list —
+// must not answer it differently.
 const (
-	// CredentialPathCredsvc is the credentials service: OAuth before API key,
-	// tier order, one credential sticky per run (D154).
+	// CredentialPathCredsvc is the credentials service: every model key, OAuth
+	// before API key, tier order, one credential sticky per run (D154).
 	CredentialPathCredsvc = "credsvc"
-	// CredentialPathRunner is the run's own gateway, which is where a member
-	// whose credential the job holds is sent — the built-in Vertex, whose
-	// credential is the project's own GCP identity rather than a key: failover
-	// at a stage boundary, never by retrying a call (F20, D1634, D1635).
+	// CredentialPathRunner is the run's own gateway, which is where a credential
+	// whose value the job's own identity or provider route reaches is sent: the
+	// built-in Vertex (the project's own GCP identity rather than a key), and a
+	// model provider's key, which the gateway names one provider per route for
+	// (R1). Failover at a stage boundary, never by retrying a call (F20, D1635).
 	CredentialPathRunner = "runner"
 )
 
@@ -396,11 +399,13 @@ const (
 // the two that do not), and a type nothing places is "" rather than a guess:
 // the readers above place what they can and refuse the rest.
 //
-// A model provider's key is the service's since KS11 (D1634 reversed by
-// D2975): its value is entered into the bundle, one entry per repository
-// (D3008), and no job mounts it any more. That it is a PROVIDER's key rather
-// than Anthropic's own is a different question, and ProviderKeyCredentialType
-// is where it is answered.
+// The path that WALKS a pool's list is PoolWalkPath, and a model provider's key
+// is the one type where the two answers differ: the service holds that key
+// since KS11 (D1634 reversed by D2975) — its value is entered into the bundle,
+// one entry per repository (D3008), and no job mounts it any more — while the
+// gateway still walks it as a pool member, at a stage boundary (F24). That it
+// is a PROVIDER's key rather than Anthropic's own is a third question, and
+// ProviderKeyCredentialType is where it is answered.
 func CredentialServingPath(typ string) string {
 	switch typ {
 	case CredentialTypeClaudeOAuth, CredentialTypeAnthropic, CredentialTypeOpenRouter:
@@ -411,18 +416,23 @@ func CredentialServingPath(typ string) string {
 	return ""
 }
 
-// PoolServingPaths are the distinct paths the pool's members are served by, in
-// CredentialPathCredsvc and CredentialPathRunner order. creds is the
-// credentials block of the document the pool is written in; a member it does
-// not define is the built-in vertex, which no installation defines (D1624).
+// PoolServingPaths are the distinct paths the pool's members are WALKED by
+// (PoolWalkPath), in CredentialPathCredsvc and CredentialPathRunner order.
+// creds is the credentials block of the document the pool is written in; a
+// member it does not define is the built-in vertex, which no installation
+// defines (D1624).
 //
 // One path is a pool both halves of a run can walk as a list: the credentials
 // service's tier order, or the gateway's ordered members. Two of them are a
 // pool that can only fail over where the credential is chosen again — at a
 // stage boundary — because neither path can reach the other's members (F7,
-// D1634). A member of a type nothing serves contributes no path and is
+// D1668). A member of a type nothing serves contributes no path and is
 // reported by name, so a caller that must say which member it could not place
 // has the name to say it with.
+//
+// It is the WALK and not CredentialServingPath because what a pool's order
+// means is which mechanism walks the list: a provider key a pool lists is the
+// gateway's member although the service holds its value (PoolWalkPath).
 func PoolServingPaths(p Pool, creds []Credential) (paths, unplaced []string) {
 	seen := map[string]bool{}
 	for _, m := range PoolMembers(p, creds) {
@@ -441,15 +451,15 @@ func PoolServingPaths(p Pool, creds []Credential) (paths, unplaced []string) {
 }
 
 // PoolMember is one member of a pool as the reader that has to serve it needs
-// it: the credential's name, its type, and the path that serves it
-// (CredentialServingPath). The type is carried beside the path because the two
-// answer different questions — the path is which half of a run can reach the
-// member at all, the type is what that member says when it is spent (F5) and
-// which models it serves (F23).
+// it: the credential's name, its type, and the half of a run that WALKS it
+// (PoolWalkPath). The type is carried beside the path because the two answer
+// different questions — the path is which half of a run can reach the member at
+// all, the type is what that member says when it is spent (F5) and which models
+// it serves (F23).
 type PoolMember struct {
 	Name string
 	Type string
-	// Path is CredentialServingPath(Type), "" for a type neither path serves.
+	// Path is PoolWalkPath(Type), "" for a type neither path walks.
 	Path string
 }
 
@@ -474,9 +484,41 @@ func PoolMembers(p Pool, creds []Credential) []PoolMember {
 		if !ok {
 			typ = CredentialTypeVertex
 		}
-		out = append(out, PoolMember{Name: m, Type: typ, Path: CredentialServingPath(typ)})
+		out = append(out, PoolMember{Name: m, Type: typ, Path: PoolWalkPath(typ)})
 	}
 	return out
+}
+
+// PoolWalkPath is the half of a run that WALKS a pool listing a member of this
+// type — CredentialPathCredsvc, CredentialPathRunner or "" for a type no pool
+// walk takes: one list, walked by one mechanism, which is what makes a pool's
+// order mean something (D1668, D1632).
+//
+// It is not CredentialServingPath, and the one type they part on is why both
+// exist. A model provider's key is served by the credentials service since KS11
+// (D1634 reversed by D2975) — the service holds it in the bundle, one entry per
+// repository (D3008) — and the run still walks it: the gateway names one
+// provider per route (R1) and reaches that provider's entry for the repository
+// at the stage boundary, so which provider member a stage goes out on is chosen
+// in the run (F24). A pool that named a provider member therefore stays the
+// list the run's own gateway walks, whatever half holds the key, and only the
+// built-in Vertex keeps `CredentialServingPath`'s answer too — its credential
+// is the project's own GCP identity, held by nobody else (D498, A2).
+//
+// It is the question every reader that WALKS a pool has to answer, and it is
+// deliberately the answer it was before the flip: the crossing rule (D1668), the
+// split that converges it and the published node's read all keep their meaning,
+// so no node an installation already holds is refused by the flip — a pool the
+// docs recommend, a route with the built-in Vertex as its last fallback
+// (D1624), crosses nothing.
+func PoolWalkPath(typ string) string {
+	switch typ {
+	case CredentialTypeClaudeOAuth, CredentialTypeAnthropic:
+		return CredentialPathCredsvc
+	case CredentialTypeOpenRouter, CredentialTypeVertex:
+		return CredentialPathRunner
+	}
+	return ""
 }
 
 // PoolHasVertexMember is the name of the pool's Vertex member, "" when it has
