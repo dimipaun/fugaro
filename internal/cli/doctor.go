@@ -1859,12 +1859,12 @@ func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config,
 		slices.Sort(extra)
 		cmds := make([]string, len(extra))
 		for i, repo := range extra {
-			cmds[i] = "re-run " + selfCommand() + " update --repo in " + quoteWord(repo) + "'s checkout and pass --allow-delete"
+			cmds[i] = "re-run " + selfCommand() + " update --repo in " + quoteWord(repo) + "'s checkout"
 		}
 		out = append(out, doctorCheck{ID: "project-secret-extra-accessors", Severity: "warning",
 			Problem: fmt.Sprintf("project secret %s can still be read by %s, which its allow_data_to no longer lists: the grant stays live until each of those repositories is applied again",
 				pluginwire.Printable(name), strings.Join(printableNames(extra), ", ")),
-			Fix: strings.Join(cmds, ", ") + " for the address the plan's refusal names"})
+			Fix: strings.Join(cmds, ", ") + ": the grant to our own account is a removal the plan applies on its own"})
 	}
 	return out
 }

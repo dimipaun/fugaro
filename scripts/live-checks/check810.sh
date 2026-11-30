@@ -30,11 +30,11 @@
 #               installation at the PREVIOUS release.
 #   in-flight   a run of the subscription repository is launched BEFORE the
 #               update, and its id and slug recorded.
-#   update      `fugaro update` is run as the project owner, as the plan's
-#               after-deploy steps name it: once for the installation (which
-#               migrates the config and the published policy) and once for each
-#               of the four repositories (`--repo` in its checkout). All five
-#               must exit 0.
+#   update      `fugaro update` is run as the project owner, in the
+#               subscription repository's checkout: one run migrates the config
+#               and the published policy and converges all four repositories,
+#               so it is the run that writes their access records. It must
+#               exit 0.
 #   crafts      each of the four repositories' new record is read back from the
 #               database: it names the credential its old auth means, names
 #               `vertex` for the Vertex repository and never for the others, and
@@ -386,12 +386,12 @@ What it would do, in order:
   in-flight    fugaro run --task-file <a task the check writes> --json   (in ${OAUTH:-<oauth>})
                -> the FIRST paid run, launched before the update.
   update       fugaro update --project ${INSTALLATION:-<installation>}   (in ${OAUTH:-<oauth>})
-               fugaro update --repo --project ${INSTALLATION:-<installation>}   (in each of the four checkouts)
-               -> the project owner's upgrade and each repository's own re-apply; all five must exit 0.
+               -> the project owner's upgrade: it converges all four repositories and writes their
+               access records. It must exit 0.
   crafts       curl <rtdb>/creds.json
                -> each repository's access record must name the credential its old auth means, name 'vertex'
                for the Vertex repository and never for the others, and carry version 1.
-  says         the five updates' own output must name each repository and a credential its crafts resolve to.
+  says         the update's own output must name each repository and a credential its crafts resolve to.
   in-flight-2  fugaro runs ls --json, polled until the FIRST run's row is terminal: the migration must not
                have killed it (U5). Its own record is read out of the runs bucket for the basis the
                subscription repository's runs carried BEFORE the update.
@@ -513,7 +513,7 @@ finish() {
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
   if [ "$SCRATCH_REMOVED" = yes ]; then
-    facts="${facts}"$'\n'"restore|PASS|the scratch directory is gone (its documents: the four committed files' agent.auth, the database's creds node before and after, the five updates' own outputs, five runs' rows, the in-flight run's record and the four post-update runs' records, the service's own log lines, and the task files this check wrote). Nothing else was created: the identity the audit row minted is signed in as a run this check launched, whose Auth user that run's own launch already made, so no user was created and none was deleted. The five runs it launched are left to end on their own"
+    facts="${facts}"$'\n'"restore|PASS|the scratch directory is gone (its documents: the four committed files' agent.auth, the database's creds node before and after, the update's own output, five runs' rows, the in-flight run's record and the four post-update runs' records, the service's own log lines, and the task files this check wrote). Nothing else was created: the identity the audit row minted is signed in as a run this check launched, whose Auth user that run's own launch already made, so no user was created and none was deleted. The five runs it launched are left to end on their own"
   else
     facts="${facts}"$'\n'"restore|FAIL|the scratch directory is STILL THERE, at ${SCRATCH} — remove it yourself"
   fi
@@ -1096,21 +1096,11 @@ step_update() {
     stop "the owner's update failed — nothing below can be read"
   fi
   cp "$SCRATCH/update-installation.out" "$SCRATCH/update.out"
-  local key dir canonical auth failed=""
-  while IFS='|' read -r key dir canonical auth; do
-    [ -n "$key" ] || continue
-    say "re-applying ${canonical}'s own root ('fugaro update --repo', in ${dir})"
-    if ! (cd "$dir" && fugaro update --repo --project "$INSTALLATION") >"$SCRATCH/update-$key.out" 2>&1; then
-      failed="${failed}${failed:+, }${canonical}"
-    fi
-    printf '\n== %s (%s)\n' "$canonical" "$dir" >>"$SCRATCH/update.out"
-    cat "$SCRATCH/update-$key.out" >>"$SCRATCH/update.out"
-  done <"$REPOS"
-  if [ -n "$failed" ]; then
-    fact update FAIL "the project owner's 'fugaro update --repo --project ${INSTALLATION}' did not exit 0 in ${failed}: a repository's access record and its job are written by the update run for THAT repository, and a run that did not finish it leaves that repository without a record. Each run's own output is in the scratch directory's update-*.out"
-    stop "the owner's repository update failed — the records cannot be read"
-  fi
-  fact update PASS "the project owner's 'fugaro update --project ${INSTALLATION}' and each of the four repositories' own 'fugaro update --repo' exited 0"
+  # One run is the whole migration: the update converges every enrolled
+  # repository, so the four access records the rows below read are written by
+  # this run and not by one run per checkout. The checkout it is made in is the
+  # hint that names the project.
+  fact update PASS "the project owner's 'fugaro update --project ${INSTALLATION}' exited 0, and that one command is the whole migration: all four repositories, their access records included"
 }
 
 # step_crafts reads each repository's OLD record (creds/repoauth/<slug>, the

@@ -578,7 +578,7 @@ elif cmd == "launch":
             print("%s=%s" % (key, word(v, 120)))
 elif cmd == "slug":
     # argv: `gcloud run jobs list --format=json`'s file, a repository
-    # (owner/name). Prints the `fugaro_repo` label `fugaro update --repo` writes
+    # (owner/name). Prints the `fugaro_repo` label `fugaro update` writes
     # on a repository's jobs, which IS the repository's slug: the canonical
     # `owner/name` in lower case, every RUN of characters outside [a-z0-9]
     # replaced by one "-", trimmed, cut to 46 characters and trimmed again, then
@@ -1113,7 +1113,7 @@ step_jobs() {
     others="${others}${others:+, }${job} mounts ${cid} as ${var}"
   done < <(sed -n 's/^mount=//p' "$SCRATCH/mounts")
   if [ -n "$bad" ]; then
-    fact jobs FAIL "${jobs} deployed job(s), ${mounts} Secret Manager mount(s), and ${bad}. After the flip no run job mounts a workflow secret in any spelling — neither the delivery grammar's container nor the project copy a job mounted before it: the run fetches the value from the credentials service at bootstrap (G6, U4). A mount left behind is the flip not reached: run 'fugaro update --repo' for that repository, and 'fugaro doctor' lists any job that still mounts one"
+    fact jobs FAIL "${jobs} deployed job(s), ${mounts} Secret Manager mount(s), and ${bad}. After the flip no run job mounts a workflow secret in any spelling — neither the delivery grammar's container nor the project copy a job mounted before it: the run fetches the value from the credentials service at bootstrap (G6, U4). A mount left behind is the flip not reached: run 'fugaro update', and 'fugaro doctor' lists any job that still mounts one"
   elif [ -n "$others" ] && [ "$RECORD_OK" != yes ]; then
     unmeasured jobs "${jobs} deployed job(s) and ${mounts} Secret Manager mount(s): ${others}. The delivery grammar is also the one an admin-shared project credential uses (F10), the record that tells the two apart could not be read (see the record row), so whether any of those is a workflow secret is NOT settled here — read the record and run this check again"
   elif [ -n "$others" ]; then
@@ -1206,7 +1206,7 @@ step_run_verify() {
     # a hash this script cannot compute. Asking the bucket for a name-derived
     # path would read a prefix nobody writes and report the 404 as a record that
     # could not be read.
-    unmeasured run-verify "none of the installation's jobs carries a fugaro_repo label of ${REPO}, so the slug its runs are stored under cannot be read and its result.json cannot be addressed. Run 'fugaro update --repo' for that repository, or read that run's own record yourself"
+    unmeasured run-verify "none of the installation's jobs carries a fugaro_repo label of ${REPO}, so the slug its runs are stored under cannot be read and its result.json cannot be addressed. Run 'fugaro update', or read that run's own record yourself"
     return 0
   fi
   if ! gcloud storage cat "gs://${BUCKET}/runs/${slug}/${RUN_ONE_ID}/result.json" --quiet </dev/null \

@@ -63,6 +63,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -212,6 +213,28 @@ type Identity struct {
 	// repository and no profile, and a review job's row carries the value of
 	// the account axis its call is served by instead.
 	Profile string
+	// Workflow, Purpose and ProfileJob are the run-scope claim set the
+	// launcher's ticket minted into this identity (C-RS, RS7: the fw, fpu and
+	// fpj claims). They are the ONLY place the service can read what a run is
+	// for — a profile job carries no workflow and no repository in a table, and
+	// a job name is hashed and names nothing back — so the run-scope source
+	// answers out of these and out of nothing the calling account holds
+	// (runScope.go).
+	//
+	// All three are optional and are read as they stand: a launcher of the
+	// release behind mints none of them, and an identity that names none is
+	// served by the account's own row (callScope's release-behind path). A
+	// claim that is PRESENT and of a shape this contract does not have is
+	// refused rather than read as none, the rule fcr and fpr keep: the two
+	// answers differ, and the one a launcher meant is not this service's to
+	// guess.
+	Workflow string
+	// Purpose is whether the run codes or reviews (fpu).
+	Purpose string
+	// ProfileJob is the profile job the launcher landed the run on (fpj),
+	// `fugaro-p-<profile>-<entry>` — the launcher's word, which the pairing
+	// holds to the policy's own mapping (D3612).
+	ProfileJob string
 	// BuildID and BuildRepositories are what a BUILD's proxy call carries
 	// instead of the run identity above (B1, rule 9): the build id the call
 	// named and the repositories the pairing recorded for that id. A build is
@@ -625,6 +648,14 @@ type Authenticator struct {
 	// review job's row: the class is read from this map and the account name
 	// the pairing uses comes from the same row.
 	reviewAccounts map[string]ReviewJobAccount
+	// profileJobAccount is the one address every profile job of this
+	// installation runs as, in the spelling this configuration's own rows are
+	// spelled in, or "" where those rows agree on no project (C-RS's
+	// ProfileJobAccount, derived exactly as the ticket route derives the
+	// account it admits an ask's account by). A verified email that is it is
+	// of the profile-job class, and the class's whole reach is the run
+	// identity's claim set.
+	profileJobAccount string
 	// verifierAccounts maps a presented email, folded the same way, to the
 	// configured spelling of that verifier: the list the verify route's caller
 	// class is (C3.9f). It is read by VerifyVerifier and by nothing else — the
@@ -1074,6 +1105,36 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		}
 		repoBuilds[folded] = row
 	}
+	// The profile-job class's one account (spec item 5, C-RS): derived from the
+	// project the installation's own account rows are spelled in, exactly as
+	// the ticket route derives the account it admits an ask by (R4, F12), so a
+	// deployment cannot admit an account nobody deployed or refuse the one that
+	// exists. Rows that agree on no project leave it "", and no caller is then
+	// of the class.
+	profileJobAccount := ""
+	if project := accountProject(configuredJobAccountEmails(cfg)); project != "" {
+		profileJobAccount = ProfileJobAccount(project)
+	}
+	if profileJobAccount != "" {
+		// One caller, one class: the classes do not have the same routes — the
+		// profile-job class is served by the run's claim set alone, and a
+		// per-repository or review account of the same address would be a
+		// deployment that cannot say which it meant (verifyJob's own rule for
+		// the three tables).
+		folded, ok := foldEmail(profileJobAccount)
+		if !ok {
+			return nil, errors.New("credsvc: the profile-job account's address is not a printable ASCII email address")
+		}
+		if _, dup := accounts[folded]; dup {
+			return nil, errors.New("credsvc: the profile-job account is also one of the installation's job service accounts, so one caller would be two classes")
+		}
+		if _, dup := shared[folded]; dup {
+			return nil, errors.New("credsvc: the profile-job account is also a shared project job's service account, so one caller would be two classes")
+		}
+		if _, dup := review[folded]; dup {
+			return nil, errors.New("credsvc: the profile-job account is also one of the review job accounts, so one caller would be two classes")
+		}
+	}
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
@@ -1083,6 +1144,7 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		jobAccounts:             accounts,
 		sharedAccounts:          shared,
 		reviewAccounts:          review,
+		profileJobAccount:       profileJobAccount,
 		verifierAccounts:        verifiers,
 		personAccounts:          people,
 		launcherAccounts:        launchers,
@@ -1227,6 +1289,18 @@ func (a *Authenticator) verifyJob(ctx context.Context, tok string, now time.Time
 			return "", "", "", err
 		}
 		return ra.Email, "", ClassReview, nil
+	}
+	// The profile-job class is read last of the three, and the order is the
+	// narrowness of the routes the two others do not share: its ONE account is
+	// served by the run's claim set and nothing the account holds (F25), so a
+	// call of the class is admitted here and then bound by that claim set — the
+	// arms above are read first because an account a deployment put in two of
+	// the classes is refused rather than admitted as one of them.
+	if a.profileJobAccount != "" && folded == foldedAddress(a.profileJobAccount) {
+		if err := checkCallerToken(claims, now); err != nil {
+			return "", "", "", err
+		}
+		return a.profileJobAccount, "", ClassProfileJob, nil
 	}
 	account, ok := a.jobAccounts[folded]
 	if !ok {
@@ -1918,6 +1992,10 @@ func (a *Authenticator) verifyRun(ctx context.Context, tok string, now time.Time
 	if err != nil {
 		return Identity{}, err
 	}
+	workflow, purpose, profileJob, err := runScopeClaims(claims)
+	if err != nil {
+		return Identity{}, err
+	}
 	if err := a.checkLive(ctx, slug, run, now); err != nil {
 		return Identity{}, err
 	}
@@ -1930,7 +2008,59 @@ func (a *Authenticator) verifyRun(ctx context.Context, tok string, now time.Time
 		Branch:       branch,
 		PRs:          prs,
 		ContextRepos: contexts,
+		Workflow:     workflow,
+		Purpose:      purpose,
+		ProfileJob:   profileJob,
 	}, nil
+}
+
+// runScopeClaims reads the run-scope claim set off a verified run identity: the
+// workflow the run implements (fw), whether it codes or reviews (fpu), and the
+// profile job the launcher landed it on (fpj), all of them RS7's, which the
+// launcher's ticket mints.
+//
+// Every one of the three is optional and is read as it stands, because a
+// launcher of the release behind mints none of them: an identity that carries
+// none is served by the account's own row (callScope's release-behind path), and
+// a claim read as empty here never widens what that path already served. What is
+// NOT optional is the shape of a claim that IS present: fpu must be one of the
+// contract's two purposes and fpj a string, and either failing is a refusal of
+// the identity rather than a claim read as none — the rule contextRepoClaims
+// keeps for fcr, and for its reason: the two answers differ, and the one a
+// launcher meant is not this service's to guess. The workflow's name is held to
+// nothing here: whether a workflow exists is the repository's own record and not
+// something a signature could prove (RunScope.Validate's own limit).
+//
+// No value is repeated in a refusal. A purpose and a job name are read off a
+// caller's claim set, and the package's no-echo rule holds for them as it does
+// for the kid.
+func runScopeClaims(claims map[string]any) (workflow, purpose, profileJob string, err error) {
+	if raw, present := claims[token.ClaimWorkflow]; present {
+		wf, ok := raw.(string)
+		if !ok {
+			return "", "", "", fmt.Errorf("%w: the run identity's fw is not a workflow name", ErrUnverified)
+		}
+		workflow = wf
+	}
+	if raw, present := claims[token.ClaimPurpose]; present {
+		p, ok := raw.(string)
+		if !ok || !identitywire.Purpose(p).Valid() {
+			// A purpose this contract does not have — or one that is not a
+			// string at all — is refused: the purpose is what the git token's
+			// permission set is chosen by, and a reader's guess at which set it
+			// meant is exactly the widening C-RS exists to remove.
+			return "", "", "", fmt.Errorf("%w: the run identity's fpu is not a purpose this contract has (code or review)", ErrUnverified)
+		}
+		purpose = p
+	}
+	if raw, present := claims[token.ClaimProfileJob]; present {
+		job, ok := raw.(string)
+		if !ok {
+			return "", "", "", fmt.Errorf("%w: the run identity's fpj is not a job name", ErrUnverified)
+		}
+		profileJob = job
+	}
+	return workflow, purpose, profileJob, nil
 }
 
 // contextRepoClaims reads the context-repository claim (fcr, C5a) of a verified

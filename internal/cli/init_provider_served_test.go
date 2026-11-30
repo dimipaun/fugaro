@@ -203,11 +203,13 @@ func providerEntry(t *testing.T, provider string) string {
 // value the repository root's plan hands to its jobs — while the same run over
 // a bundle that holds none records that it is not.
 //
-// The switch is asserted on both arms, and that is F30's own half: it answers
-// the same `true` over either bundle, because what it reads is the model
-// credential the run's auth calls for and not a provider entry (the field above
-// it, localcfg.Repo.CredentialsServiceReady). The fact is a SECOND thing the
-// same run records, and the release that adds it turns no repository off.
+// The switch is asserted on both arms, and since KS13 the two do NOT answer the
+// same value: the bundle missing the provider entry is not ready, so this
+// repository is held off the switch and keeps every mount it has — which is
+// R10's whole point, a job whose routed call the service would refuse has to
+// keep the key its gateway falls back on. The fact is what the run's call
+// travels on where the switch IS on (F30, F31), and the release that widened
+// `ready` is why the two arms come apart.
 func TestTheFactIsRecordedWhenEveryProviderEntryIsThere(t *testing.T) {
 	entry := providerEntry(t, providerServedProvider)
 	r := providerServedRig(t, "", providerServedProviders, providerServedBundle(t, entry))
@@ -247,8 +249,11 @@ func TestTheFactIsRecordedWhenEveryProviderEntryIsThere(t *testing.T) {
 	if without.ProviderKeysServedOn() {
 		t.Errorf("the bundle holds no entry for %s, and the record says this repository's provider keys are served: the run's gateway would send a routed call to a service that answers the loader's refusal for the entry it does not hold (R12, F32)", providerServedProvider)
 	}
-	if !without.CredentialsServiceOn() {
-		t.Errorf("the switch is off for a repository whose bundle holds the Anthropic key, and the missing provider entry is not a condition of it: the switch is the address and the accessor, and the fact is what the call travels on (F30, F31)")
+	if without.CredentialsServiceOn() {
+		t.Errorf("the switch is on for a repository whose bundle holds no entry for %s: the service answers a routed call for that provider with the loader's refusal, and the job's own key is the only thing the gateway could fall back on — so `ready` requires every provider entry the config names and this repository keeps its mounts (KS13, R10, R12)", providerServedProvider)
+	}
+	if without.StageAccountServedOn() {
+		t.Errorf("the record says this repository's stage account is served while the switch is off for it: a fact is planned into a job only where the switch is on, and this one would name a service the run has no accessor for (KS19, F44)")
 	}
 
 	// And the universal's empty case, which is a reading of R12 and not an
@@ -435,17 +440,19 @@ func boolWord(v bool) string {
 	return "false"
 }
 
-// TestTheSwitchOfASwitchedRepositoryIsUnchanged is F30's own test: the release
-// that records R12's facts changes no repository's switch and no `ready`.
+// TestTheSwitchFollowsTheProviderEntries is KS13's own test at the writer, and
+// it is the test F30 used to be here, reversed: the release that made R12's
+// fact in full the switch's `ready` is the release where a bundle missing one
+// provider entry turns a repository off it.
 //
-// The two runs differ in one thing — the bundle holds the provider's entry or
-// it does not — and everything the entry carries must come out the same but for
-// the fact itself: the switch's value, and every other field of the repository
-// record, which is what makes this a change to the record's content rather than
-// to what the record decides. The provider fact IS asserted to move, so the
-// comparison cannot pass by the two entries being equal because neither run
-// looked at the bundle.
-func TestTheSwitchOfASwitchedRepositoryIsUnchanged(t *testing.T) {
+// That is R10 read from the writer's side: the service refuses a routed call
+// for a provider entry it does not hold, the gateway that reaches it falls back
+// on the key the job mounts (F26), and a job mounting nothing with the switch
+// on would fail the call instead. The two runs differ in one thing — the bundle
+// holds the provider's entry or it does not — and both the switch and the fact
+// come out with it, while every other member of the repository record is what
+// the same run wrote either way.
+func TestTheSwitchFollowsTheProviderEntries(t *testing.T) {
 	entry := providerEntry(t, providerServedProvider)
 	theLoaderReadsProviderEntries(t)
 
@@ -455,16 +462,20 @@ func TestTheSwitchOfASwitchedRepositoryIsUnchanged(t *testing.T) {
 		providerServedBundle(t)).initRig, providerServedPolicy(), config.BudgetObserve)
 
 	if !on.ProviderKeysServedOn() || off.ProviderKeysServedOn() {
-		t.Fatalf("the two runs' provider facts are %v and %v: this test needs the two bundles to come apart on the fact and nowhere else", on.ProviderKeysServedOn(), off.ProviderKeysServedOn())
+		t.Fatalf("the two runs' provider facts are %v and %v: this test needs the two bundles to come apart on the fact, and the fact is the switch's own `ready` from KS13 on", on.ProviderKeysServedOn(), off.ProviderKeysServedOn())
 	}
-	if !on.CredentialsServiceOn() || !off.CredentialsServiceOn() {
-		t.Fatalf("the switch came out %v and %v over two bundles that differ in one provider entry: a switched repository is not turned off by a fact, and no fact is a condition of the switch (F30)", on.CredentialsServiceOn(), off.CredentialsServiceOn())
+	if !on.CredentialsServiceOn() {
+		t.Fatalf("the switch came out off for a bundle holding every provider entry this repository's config names: the fixture is the KS13 state — the fact on and the switch with it — and the arms below would say nothing")
+	}
+	if off.CredentialsServiceOn() {
+		t.Errorf("the switch came out ON for a bundle that holds no entry for %s: the service answers a routed call for that provider with the loader's refusal, so this repository's job has to keep the key it mounts, and `ready` is R12's fact in full (KS13, R10, R12)", providerServedProvider)
 	}
 	a, b := on, off
+	a.CredentialsServiceReady, b.CredentialsServiceReady = nil, nil
 	a.ProviderKeysServed, b.ProviderKeysServed = nil, nil
 	a.StageAccountServed, b.StageAccountServed = nil, nil
 	if !reflect.DeepEqual(a, b) {
-		t.Errorf("the entry differs by more than the fact:\n%+v\n%+v\nThe record's other members are the switch's own — the grant, the workflows, the accounts, whatever the write after the apply fills in — and the fact is a value beside them (F31).", on, off)
+		t.Errorf("the entry differs by more than the switch and the facts:\n%+v\n%+v\nThe record's other members are what the same run wrote for both bundles — the provider, the workflows, the accounts, whatever the write after the apply fills in — and the switch is the one answer the provider entry moves (KS13).", on, off)
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -13,19 +12,18 @@ import (
 // The refusal a person reads when the guard stops a --repo run.
 //
 // Guard's own text is written for a reader who acts on an address: it prints
-// every refused change as "<address> (<actions>)", and in a project that is not
-// managed it adds a hint per delete naming the flag that would keep it. That is
-// the right text for --json, for a script, and for an owner recording an entry
-// in a delete list — and it is the wrong text for the person at the terminal
-// who ran `fugaro update --repo` and met, on 2026-11-24, two init banners,
-// Terraform's whole plan, a "Review these first" list of attribute paths, and a
-// refusal that ended by telling them to go and find the project's owner.
+// every refused change as "<address> (<actions>): <why>". That is the right
+// text for --json and for a script — and it is the wrong text for the person at
+// the terminal who ran `fugaro update --repo` and met, on 2026-11-24, two init
+// banners, Terraform's whole plan, a "Review these first" list of attribute
+// paths, and a refusal that ended by telling them to go and find the project's
+// owner.
 //
 // So the standalone door prints this instead, to the person at the terminal
 // alone: what the plan does in Fugaro's words, the count, five of the refused
-// addresses with the log holding every one of them, and the one command that
-// goes on — except in a managed project, where the block keeps Task 3.2's rule
-// and names no way past itself at all. A coding agent's session and a run with
+// addresses with the log holding every one of them, and, where the mode has
+// one, the one command that goes on — except in a managed project, where the
+// block keeps Task 3.2's rule and names no way past itself at all. A coding agent's session and a run with
 // no terminal keep Guard's own text (guard), which is what keeps --json byte
 // for byte the document it was.
 
@@ -35,21 +33,22 @@ import (
 const refusalShown = 5
 
 // guardRefusalBlock is this run's guard refusal as the person at the terminal
-// reads it. advice is the sentence the caller's mode ends a refusal with (the
-// managed one or Guard's own).
+// reads it: what the plan does in Fugaro's words, the count, five of the
+// refused addresses with the log holding every one of them, and — where this
+// mode may name one — the one command that goes on.
 //
-// namesFlags is whether this mode's refusal may name a way past itself: the
-// hints DeleteHints computes (what says which flag would keep a delete) and the
-// one command that goes on. A managed project's refusal names no flag at all
-// (Task 3.2's rule, and its test reads every "--" out of the text), and the
-// next command is a fugaro command line — so the managed modes print neither,
-// and their block ends at what it refused and whose decision it is.
+// It names no flag. --allow-delete is gone (D3431), and an irreplaceable
+// removal is refused for what it deletes rather than for want of an approval,
+// so a hint naming a flag would name a way past that does not work; the
+// sentence a mode ends its refusal with is the caller's (advice), and a managed
+// mode passes one that names nothing and namesNext=false with it, so its block
+// ends at what it refused and whose decision it is.
 //
 // It is built only where there is a log to keep the rest in (guard): a block
 // that pointed at nothing would be the same refusal with the addresses taken
 // away.
-func (r *initRun) guardRefusalBlock(plan *tf.Plan, allowDelete []string, advice string, namesFlags bool) string {
-	refused := tf.Refused(plan, allowDelete)
+func (r *initRun) guardRefusalBlock(plan *tf.Plan, facts tf.RemovalFacts, advice string, namesNext bool) string {
+	refused := tf.Refused(plan, facts)
 	var b strings.Builder
 	fmt.Fprintf(&b, "this run would delete or replace %d %s, and nothing was applied.\n",
 		len(refused), plural(len(refused), "resource", "resources"))
@@ -68,15 +67,10 @@ func (r *initRun) guardRefusalBlock(plan *tf.Plan, allowDelete []string, advice 
 			fmt.Fprintf(&b, "  +%d more, see %s\n", n, r.repLog.Path())
 		}
 	}
-	if namesFlags {
-		for _, h := range infra.DeleteHints(plan, allowDelete) {
-			fmt.Fprintf(&b, "hint: %s\n", h)
-		}
-	}
 	if advice != "" {
 		b.WriteString(advice + "\n")
 	}
-	if cmd := r.nextAfterRefusal(); namesFlags && cmd != "" {
+	if cmd := r.nextAfterRefusal(); namesNext && cmd != "" {
 		fmt.Fprintf(&b, "Next command:\n  %s\n", cmd)
 	}
 	return strings.TrimRight(b.String(), "\n")
@@ -105,15 +99,10 @@ func (r *initRun) nextAfterRefusal() string {
 // and it is what the owner read about their own project on 2026-11-24. The
 // owner is told the fact that is true of their own run instead, in the one
 // sentence a managed refusal is allowed (Task 3.2): nothing was applied and the
-// decision is the owner's. It names no flag, and with namesFlags false the
-// block names no way past itself at all, which is what the managed refusal says
-// in every project and at every call site.
-//
-// The way past a managed refusal that the text withholds is still the flag:
-// guard hands --allow-delete to tf.Guard in every project, managed or not, and
-// TestManagedInitApprovesExactlyWhatAnyInitApproves pins that meaning. What a
-// managed project changes is who may pass it: an agent's session is refused
-// whatever the address came from, which is why no managed refusal says it.
+// decision is the owner's. It names no flag — none admits an irreplaceable
+// removal any more (D3431) — and the block it ends names no way past itself at
+// all, which is what the managed refusal says in every project and at every
+// call site.
 const managedDeleteAdviceTerminal = "This is a managed project: deleting or replacing fugaro's own resources in it is its owner's decision, and nothing was applied."
 
 // managedReadFailedTerminal is the sentence the refusal above ends with when

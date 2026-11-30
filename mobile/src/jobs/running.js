@@ -146,6 +146,21 @@ function startedAt(run) {
   return new Date(ms).toISOString().slice(0, 19) === spelled ? ms : null;
 }
 
+/**
+ * The epoch day a run id names -- the tree's own `$day` key (`DayKey` in
+ * `internal/budget/model.go`) -- or `null` when the string is not a run id.
+ *
+ * It is the day the run **started in**, which is the day its outcome entry and
+ * its share of the day are written under, so it is the day the read composes
+ * its two paths from (`runs.js`, I2). Exported rather than copied there: a
+ * second reading of the id's shape is a second answer to which day a run is in,
+ * and the two would disagree the day one of them changed.
+ */
+export function runDay(run) {
+  const start = startedAt(run);
+  return start === null ? null : Math.floor(start / DAY_MS);
+}
+
 /** One row, frozen: the project, the run (or `null`), the state, the age and
  * the spend (a figure, or `null` when the read did not carry one). */
 function row(state, project, run, ageMs, spend) {

@@ -51,8 +51,9 @@ the Terraform state bucket first when it doesn't exist, and offers to remove
 project Viewers' read access to the runs bucket, each after its own
 confirmation. --plan-only applies nothing and confirms nothing: what the plan needs made first
 (the state bucket, the API) takes a person at the terminal, or the run stops
-and says so. A plan that would delete or replace anything is
-refused unless --allow-delete names the address.
+and says so. A plan that would delete or replace an irreplaceable
+resource is refused: what decides is what the change deletes, and nothing
+admits one.
 
 A new project config grants the operator and admin roles to you, the
 authenticated user (user:<your email> from the Application Default

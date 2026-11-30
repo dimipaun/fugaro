@@ -535,7 +535,7 @@ var (
 	// belongs here with the other owner-typed flags of init: what it applies is
 	// billable and permanent (a Cloud Build, a NAT, a custom role, a scheduled
 	// job), and a skill is not the place to hand an agent an apply of it.
-	forbiddenFlags = []string{"-y", "--yes", "--non-interactive", "--allow-delete", "--forget", "--allow-job-delete", "--no-budget-check", "--allow-fork",
+	forbiddenFlags = []string{"-y", "--yes", "--non-interactive", "--forget", "--allow-job-delete", "--no-budget-check", "--allow-fork",
 		"--onboard-repo", "--replace-image", "--create-project", "--link-billing", "--provision-batch"}
 	safetyFlags     = regexp.MustCompile(`(^|\s)(--no-verify|--no-gpg-sign|--no-smoke|--dangerously-skip-permissions|--force)(\s|=|$)`)
 	tokenCommands   = regexp.MustCompile(`print-access-token|print-identity-token|GOOGLE_IMPERSONATE_SERVICE_ACCOUNT|\bprintenv\b|\becho\s+"?\$\{?\w*(KEY|TOKEN|SECRET|PASSWORD)|(^|[\s;|&])env\s*[|>]|\bBearer\s+\$|/proc/[^\s]*environ|\bdeclare\s+-x\b`)
@@ -1356,7 +1356,6 @@ func multiLineCommands(f *skillFile) []string {
 func TestLintRejectsYesNearSetup(t *testing.T) {
 	expectViolation(t, demoTree(t, "```bash\nfugaro setup --yes\n```\n"), "a flag the agent must never pass")
 	expectViolation(t, demoTree(t, "Run `fugaro setup --repo --yes`.\n"), "a flag the agent must never pass")
-	expectViolation(t, demoTree(t, "Run `fugaro setup --allow-delete`.\n"), "a flag the agent must never pass")
 	expectViolation(t, demoTree(t, "```bash\ntime fugaro update --forget\n```\n"), "a flag the agent must never pass")
 	expectClean(t, demoTree(t, "Never run `fugaro setup --plan-only --provision-batch`.\n"))
 }

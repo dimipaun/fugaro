@@ -53,8 +53,14 @@ type Request struct {
 	StrictMCPConfig bool
 	Dir             string
 	Env             []string
-	Transcript      io.Writer // receives the raw stream-json lines
-	Stderr          io.Writer
+	// Fence, when set, is the argv prefix this session runs under, so that
+	// the process running repository-controlled code — the agent's own
+	// tools above all — cannot reach the job's identity or read the
+	// runner's environment (internal/fence). nil runs nothing between this
+	// process and the session: what a run that is not isolated does.
+	Fence      []string
+	Transcript io.Writer // receives the raw stream-json lines
+	Stderr     io.Writer
 	// Yield, when non-nil, asks Run to stop this stage at its next quiet
 	// point and return a yielded result rather than an error: the session
 	// is intact and the caller resumes it with the message that asked for
@@ -250,7 +256,7 @@ func (c Claude) Run(ctx context.Context, req Request) (Result, error) {
 	}
 
 	code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
-		Name: bin, Args: Args(req), Dir: req.Dir, Env: req.Env,
+		Name: bin, Args: Args(req), Fence: req.Fence, Dir: req.Dir, Env: req.Env,
 		Stdin: strings.NewReader(req.Prompt), Stdout: stdout, Stderr: errW, Grace: c.Grace,
 	})
 	pw.Close()

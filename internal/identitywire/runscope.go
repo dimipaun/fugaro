@@ -237,7 +237,15 @@ func ProfileJobAccount(project string) string {
 // reason: release N's job accounts keep their grant on `cache/`, so a cache an
 // old job can write is a cache a new run would trust — and the two are one
 // bucket, so the separation is the prefix and nothing else.
-const StorageCacheRoot = "run-cache/"
+//
+// Its name is `cache2/` and not the `run-cache/` this file first spelled,
+// because the root is not this contract's to choose: RS3's spike measured the
+// boundary against live GCS with `cache2/` (D3601, scripts/spike-run-scope.sh),
+// the installation's grant on the runs bucket is conditioned to it
+// (credentials.tf, internal/infra/tf.CredentialsRunsCondition) and the storage
+// route builds its boundary from this derivation. One spelling or a service
+// whose boundary reaches one root while the runner holds its answer to another.
+const StorageCacheRoot = "cache2/"
 
 // StoragePrefixes answers the object prefixes one repository's run is cut down
 // to: its own `runs/`, `locks/` and `tokens/`, and its own path under the

@@ -890,7 +890,7 @@ step_store() {
   fi
 }
 
-# D462's second half: with the name covered, `fugaro update --repo` asks
+# D462's second half: with the name covered, `fugaro update` asks
 # NOTHING. The reading is the transcript: the update must print no `fugaro
 # secrets set bitbucket-token` line and no "still missing" line for a repository
 # the allow-list covers. It runs at YOUR terminal, the way the rest of the check
@@ -900,7 +900,7 @@ update_one() { # update_one NAME PATH
   local name=$1 path=$2 rc=0 out="$SCRATCH/update.log"
   : >"$out"
   [ -d "$path/.git" ] || [ -f "$path/.git" ] || stop "the checkout ${path} for ${name} is not a git work tree: pass --repo ${name}=<path to the checkout> and run again"
-  ( cd "$path" && fugaro update --repo --project "$INSTALLATION" >"$out" 2>&1 ) || rc=$?
+  ( cd "$path" && fugaro update --project "$INSTALLATION" >"$out" 2>&1 ) || rc=$?
   # The two readings come before the exit code: a run that named a token to
   # store asked for it whatever it exited with.
   if grep -q 'secrets set bitbucket-token' "$out"; then
@@ -924,10 +924,10 @@ step_update() {
   b=$(update_one "$REPO_B" "$PATH_B")
   case "$a$b" in
   *FAILED* | *ASKED-FOR-A-TOKEN* | *MISSING*)
-    fact update FAIL "fugaro update --repo did not come out clean on both repositories: ${REPO_A} → $(printf '%s' "$a" | cut -c1-140), ${REPO_B} → $(printf '%s' "$b" | cut -c1-140). It has to ASK NOTHING for a repository the allow-list covers, and a run that names a token to store means the name is not covered (D462). This is the reading the whole project-wide store exists for"
+    fact update FAIL "fugaro update did not come out clean on both repositories: ${REPO_A} → $(printf '%s' "$a" | cut -c1-140), ${REPO_B} → $(printf '%s' "$b" | cut -c1-140). It has to ASK NOTHING for a repository the allow-list covers, and a run that names a token to store means the name is not covered (D462). This is the reading the whole project-wide store exists for"
     ;;
   *)
-    fact update PASS "fugaro update --repo ran to completion on both repositories with the project-wide token in place and named no missing secret and no 'fugaro secrets set bitbucket-token' line for either: with the name covered the update asks NOTHING, which is the second half of D462. Both ran at your own terminal, and neither asked it for anything"
+    fact update PASS "fugaro update ran to completion on both repositories with the project-wide token in place and named no missing secret and no 'fugaro secrets set bitbucket-token' line for either: with the name covered the update asks NOTHING, which is the second half of D462. Both ran at your own terminal, and neither asked it for anything"
     ;;
   esac
 }
@@ -1346,22 +1346,20 @@ step_second_machine() {
     fact second-machine UNVERIFIED "the second machine was NOT seeded (fugaro update --gcp-project ... --config-only exited ${rc}): $(last_line "$SCRATCH/second-seed.log"). U5 is NOT measured by this run, and the block's last line says so, so this settles nothing about the token either way. The seed is both a READ and a WRITE. The read takes the installation's outputs, and it needs the owner's own Application Default Credentials: this step hands them to it by path (${adc:-none was found in this environment}), and if yours are somewhere else, pass --gcloud-config <dir> or set CLOUDSDK_CONFIG or GOOGLE_APPLICATION_CREDENTIALS. The write is the scratch home's local config, which the CLI confirms at a real terminal: run the check in your own terminal window, and a refusal naming credentials or the state bucket is the read. Nothing was copied into the scratch home either way"
     return 0
   fi
-  # The paths the seeded machine is asked about are the two checkouts this run
-  # uses: `update --repo` is a BOOL, and the checkout it acts on is its
-  # positional PATH — whose default is the current directory, which here is
-  # wherever the owner launched the check. Without the path the plan would be
-  # taken against that directory rather than against an allow-listed checkout,
-  # and the reading below would be about the wrong repository.
+  # The path the seeded machine is asked about is one of the checkouts this run
+  # uses: the directory the plan is taken in is the hint plain `update` reads,
+  # so running it anywhere else would plan against another repository and the
+  # reading below would be about the wrong one.
   local rc2=0
-  ( cd "$PATH_A" && exec env "${env[@]}" fugaro update --repo "$PATH_A" --plan-only </dev/null ) \
+  ( cd "$PATH_A" && exec env "${env[@]}" fugaro update --plan-only </dev/null ) \
     >"$SCRATCH/second-plan.log" 2>&1 || rc2=$?
   local plan="$SCRATCH/second-plan.log"
   if grep -qE "secrets set bitbucket-token --repo|per-repository token|bitbucket-token.*--repo" "$plan"; then
-    fact second-machine PASS "a machine seeded from the shared config with fugaro update --gcp-project ... --config-only, holding no project_secrets.bitbucket-token entry, plans a PER-REPOSITORY token: 'fugaro update --repo <path> --plan-only' printed a fugaro secrets set bitbucket-token --repo line (D467's sentence is exactly this — copy the project_secrets entry to every operator machine, or that machine types a per-repository token). The whole machine was a scratch home inside this run's scratch directory"
+    fact second-machine PASS "a machine seeded from the shared config with fugaro update --gcp-project ... --config-only, holding no project_secrets.bitbucket-token entry, plans a PER-REPOSITORY token: 'fugaro update --plan-only', run in the checkout, printed a fugaro secrets set bitbucket-token --repo line (D467's sentence is exactly this — copy the project_secrets entry to every operator machine, or that machine types a per-repository token). The whole machine was a scratch home inside this run's scratch directory"
   elif [ "$rc2" -ne 0 ]; then
     fact second-machine UNVERIFIED "the plan did not run (exit ${rc2}): $(last_line "$plan"), so U5 stays UNVERIFIED"
   else
-    fact second-machine FAIL "the second machine's 'fugaro update --repo <path> --plan-only' planned NO per-repository token, and a machine seeded from the shared config must have no project_secrets.bitbucket-token entry: either the entry reached the shared config (which D467 says it must not) or the plan hides the prompt. $(last_line "$plan")"
+    fact second-machine FAIL "the second machine's 'fugaro update --plan-only', run in the checkout, planned NO per-repository token, and a machine seeded from the shared config must have no project_secrets.bitbucket-token entry: either the entry reached the shared config (which D467 says it must not) or the plan hides the prompt. $(last_line "$plan")"
   fi
 }
 
@@ -1471,7 +1469,7 @@ What the run will do, in this order:
   4. GET /2.0/user with the token (U2, U7);
   5. 'fugaro secrets set bitbucket-token --project-wide' with the token on stdin (the store, and
      the allow-list entry behind it) — a value write, which takes no --yes (D1171);
-  6. 'fugaro update --repo' in ${PATH_A} and ${PATH_B} at your terminal, expecting NO token line;
+  6. 'fugaro update' in ${PATH_A} and ${PATH_B} at your terminal, expecting NO token line;
   7. one run in ${REPO_A} and one in ${REPO_B} — each launch returns at once, so the check then
      polls 'fugaro runs ls' until that run reached a final status (up to ${RUN_SECONDS}s) rather
      than reading an in-flight row — then each pull request's author and an approve
@@ -1483,7 +1481,7 @@ What the run will do, in this order:
      value every ${ROTATION_POLL_SECONDS}s until Bitbucket refuses it (up to ${ROTATION_WAIT_SECONDS}s,
      then the rotation's row reads UNVERIFIED and no run is launched) — and one more run;
  11. a scratch home seeded with 'fugaro update --gcp-project ... --config-only', then
-     'fugaro update --repo --plan-only' there, expecting a per-repository token (U5, D467).
+     'fugaro update --plan-only' there, expecting a per-repository token (U5, D467).
      Both commands are given the owner's own Application Default Credentials by path
      (--gcloud-config, else GOOGLE_APPLICATION_CREDENTIALS, else CLOUDSDK_CONFIG, else
      $HOME/.config/gcloud); no credential is copied into the scratch home.

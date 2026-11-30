@@ -60,7 +60,7 @@
 # Creates:    three billable sandbox runs (two compared, one restore) and it
 #             writes real configuration: the operator's project config (the allow-list, the switch), the published policy node, the sandbox
 #             checkout's `fugaro.yaml` pin, and the repository's job
-#             environment through `fugaro update --repo .`. Every one of them is
+#             environment through `fugaro update`. Every one of them is
 #             put back by step 5 — the checkout's pin from HEAD, that file
 #             having been read with no uncommitted change in it before anything
 #             was written (a checkout whose `fugaro.yaml` is dirty is refused
@@ -849,7 +849,7 @@ step_state_before() {
   read_jobs jobs
   local job=$JOB_NAME envs=${JOB_ENVS:-unread}
   if [ -z "$job" ]; then
-    unmeasured state-before "no job of ${REPO} is in 'gcloud run jobs list' for ${GCP_PROJECT}: the job's environment is what prices the routed ID, and a repository with no job has none to read. Run 'fugaro update --repo .' in ${SANDBOX} once, then run this check"
+    unmeasured state-before "no job of ${REPO} is in 'gcloud run jobs list' for ${GCP_PROJECT}: the job's environment is what prices the routed ID, and a repository with no job has none to read. Run 'fugaro update' in ${SANDBOX} once, then run this check"
     PREMISES=no
     return 0
   fi
@@ -949,8 +949,8 @@ step_switch() {
     fact switch FAIL "with routing.claude.via written into ${SANDBOX}/fugaro.yaml, fugaro validate exited 0: a repository config decodes with KnownFields(true) (internal/config/config.go), so a key the repository's file has no shape for must be REFUSED and not ignored — that refusal is the half of D1a a reader is most likely to assume. What it printed is in $SCRATCH/validate-repo.out"
     return 0
   fi
-  say "reading the price half: fugaro budget prices, and the job's environment through fugaro update --repo ."
-  run_tee update-switch "$SANDBOX" "$FUGARO_BIN" update --repo . --project "$PROJECT" || true
+  say "reading the price half: fugaro budget prices, and the job's environment through fugaro update"
+  run_tee update-switch "$SANDBOX" "$FUGARO_BIN" update --project "$PROJECT" || true
   ENV_WRITTEN=yes
   run_bounded "$CLI_TIMEOUT" prices "$SANDBOX" "$FUGARO_BIN" budget prices --project "$PROJECT"
   local prices="unread"
@@ -959,7 +959,7 @@ step_switch() {
   read_jobs jobs-after-update
   job_envs=${JOB_ENVS:-}
   if ! printf '%s' "$job_envs" | grep -Fq 'FUGARO_MODEL_PRICES'; then
-    fact switch FAIL "the repository's job environment does not name FUGARO_MODEL_PRICES after 'fugaro update --repo .' (it names: ${job_envs:-unread}): the price of the ID the switch sends travels through the job's environment (internal/pricing/overrides.go, written at internal/infra/spec.go), so a routed run whose job carries no price table is charged from a fallback. Read $SCRATCH/update-switch.out for what the update said"
+    fact switch FAIL "the repository's job environment does not name FUGARO_MODEL_PRICES after 'fugaro update' (it names: ${job_envs:-unread}): the price of the ID the switch sends travels through the job's environment (internal/pricing/overrides.go, written at internal/infra/spec.go), so a routed run whose job carries no price table is charged from a fallback. Read $SCRATCH/update-switch.out for what the update said"
     return 0
   fi
   if ! printf '%s' "$prices" | grep -Fq -- "$CLAIM_ID"; then
@@ -1134,12 +1134,12 @@ step_restore() {
   esac
   notes="$notes $policy_line;"
   local ustatus=0
-  run_tee update-restore "$SANDBOX" "$FUGARO_BIN" update --repo . --project "$PROJECT" || ustatus=$?
+  run_tee update-restore "$SANDBOX" "$FUGARO_BIN" update --project "$PROJECT" || ustatus=$?
   if [ "$ustatus" = 0 ]; then
-    notes="$notes the repository's job environment was put back with 'fugaro update --repo .';"
+    notes="$notes the repository's job environment was put back with 'fugaro update';"
     ENV_WRITTEN=no
   else
-    notes="$notes 'fugaro update --repo .' exited ${ustatus}, so the job's environment still carries this check's price table;"
+    notes="$notes 'fugaro update' exited ${ustatus}, so the job's environment still carries this check's price table;"
   fi
   if [ "$CHECKOUT_TOUCHED" = yes ]; then
     git -C "$SANDBOX" checkout -- fugaro.yaml 2>/dev/null || true
@@ -1252,8 +1252,8 @@ restore_after_abort() {
     esac
   fi
   if [ "$ENV_WRITTEN" = yes ]; then
-    run_tee update-abort "$SANDBOX" "$FUGARO_BIN" update --repo . --project "$PROJECT" || true
-    notes="$notes the repository's job environment was put back with 'fugaro update --repo .' (its output is $SCRATCH/update-abort.out);"
+    run_tee update-abort "$SANDBOX" "$FUGARO_BIN" update --project "$PROJECT" || true
+    notes="$notes the repository's job environment was put back with 'fugaro update' (its output is $SCRATCH/update-abort.out);"
     ENV_WRITTEN=no
   fi
   if [ "$failed" = yes ]; then
@@ -1313,10 +1313,10 @@ plan() {
   say "CHECK 50 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [read] fugaro doctor --json in ${SANDBOX} — the installation, and the repository from the checkout's origin"
   say "  [read] fugaro project show --json, fugaro models ls --json, fugaro runs ls --all, the config's routing: block, the pins at HEAD and the job's environment names"
-  say "  [WRITES] the allow-list and the switch (the route must already claim ${CLAIM_ID}, by hand): fugaro models provider set ${ROUTE} --allow-data-to ${REPO:-<owner/name>}, fugaro project routing set claude --via ${ROUTE} --models ${PIN_ID}, then fugaro project policy publish and fugaro update --repo ."
+  say "  [WRITES] the allow-list and the switch (the route must already claim ${CLAIM_ID}, by hand): fugaro models provider set ${ROUTE} --allow-data-to ${REPO:-<owner/name>}, fugaro project routing set claude --via ${ROUTE} --models ${PIN_ID}, then fugaro project policy publish and fugaro update"
   say "  [network, BILLABLE] two runs of the committing task, one direct and one routed — the comparison, and THE NUMBER"
   say "  [read] gcloud logging read of each run's execution — the reviewer stage's model call lines; gcloud storage cat of each run's record"
-  say "  [WRITES] the restore: the operator's config from the copy, the policy from the recorded word, fugaro update --repo ., the checkout from HEAD, and one ordinary no-change run"
+  say "  [WRITES] the restore: the operator's config from the copy, the policy from the recorded word, fugaro update, the checkout from HEAD, and one ordinary no-change run"
   for key in installation state-before switch direct-run routed-run the-number restore; do
     fact "$key" INFO "planned: a real attempt measures this row; --dry-run did not"
   done

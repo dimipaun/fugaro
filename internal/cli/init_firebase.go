@@ -216,7 +216,13 @@ func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd 
 			return plan, err
 		}
 		if !gated {
-			if err := r.guard(ctx, c, plan, append(slices.Clone(r.o.allowDelete), identity...)); err != nil {
+			if err := r.guard(ctx, c, plan, identity); err != nil {
+				if _, deferred := r.guardDeferred(err); deferred {
+					// D3450: the Firebase root's plan removes a job a run is
+					// executing on, so its apply is left for a later update and
+					// the run goes on to the roots that are not held.
+					return plan, nil
+				}
 				return plan, err
 			}
 			if r.o.planOnly {

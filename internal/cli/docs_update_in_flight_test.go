@@ -61,3 +61,51 @@ func TestDocsUpdateInFlightInstallationRowCarriesTheOrchestrator(t *testing.T) {
 		t.Errorf("internal/infra/tfvars.go has no CarriedOrchestrator: %s's installation row says a block the installation holds is carried across an update, and a prepare that drops it hands Terraform the document of the account's and its five bindings' removal — which D1551 refuses for the identity", path)
 	}
 }
+
+// TestDocsUpdateInFlightRepositoryRowCarriesTheMountDrop (KS13, R10, R13): the
+// mounts release B takes off a served repository's job come off in the step the
+// table already has — the checkout's own Terraform root — so its row has to say
+// so, and has to say the half that matters for a run in flight: a working
+// execution keeps the environment it started with, and the run that meets the
+// rewritten job is the paused one the orchestrator resumes on it. A repository
+// the service does not serve keeps every mount (R13), which is the other half
+// of the claim, and the row is where a reader checks it.
+//
+// The two tfvars keys are read as the row spells them, because the row's claim
+// is about the plan: `model_secrets_served` is Go's answer for the repository
+// and `credentials_service_serves` is the switch, and a row that named the two
+// as one would hide the repository they come apart for (a `vertex` one, D3326).
+func TestDocsUpdateInFlightRepositoryRowCarriesTheMountDrop(t *testing.T) {
+	const path = "docs/design/update-in-flight.md"
+	doc := readDoc(t, path)
+	var row string
+	for _, line := range strings.Split(doc, "\n") {
+		if strings.HasPrefix(line, "| repository |") {
+			row = line
+			break
+		}
+	}
+	if row == "" {
+		t.Fatalf("%s has no `| repository |` row: the table is the audit of every update step, and the step KS13 takes the model mounts off in is gone", path)
+	}
+	for _, want := range []string{
+		"KS13", "R10", "R13", "model_secrets_served", "credentials_service_serves",
+		"ModelSecretsServed", "mountsDropReachesPausedRuns", "PAUSED", "keeps every mount",
+	} {
+		if !strings.Contains(row, want) {
+			t.Errorf("%s's repository row does not say %q: the mounts come off that step, and the row is where a reader learns which repository keeps them and which run in flight meets the drop\n\nrow: %s", path, want, row)
+		}
+	}
+
+	// The line the note prints for it is the step's own gate, so the two files
+	// have to name one another: a row about a drop the note never mentions is a
+	// reach the note's own contract ("the note names every one this run can
+	// take") does not carry.
+	src, err := os.ReadFile("../../internal/cli/update_in_flight.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "model mounts: a paused run resumes without them") {
+		t.Errorf("internal/cli/update_in_flight.go prints no line for the mount drop %s's repository row names: the note is one short line per step (KS13, R10)", path)
+	}
+}

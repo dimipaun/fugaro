@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -617,7 +618,7 @@ func TestCreateTaskRefusesASpecWithNoTitle(t *testing.T) {
 	defer b.Close()
 	spec := firstRunSpec(fuID)
 	spec.Task, spec.Title = "", ""
-	err = createTask(context.Background(), runstore.Open(b, appSlug, fuID), spec)
+	err = createTask(context.Background(), fileEnv(t, f), runstore.Open(b, appSlug, fuID), spec, io.Discard)
 	if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "--title") {
 		t.Fatalf("err = %v, want a refusal naming --title", err)
 	}

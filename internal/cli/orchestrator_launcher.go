@@ -795,7 +795,7 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 			return "", nil, err
 		}
 	}
-	if err := createTask(ctx, s, ts); err != nil {
+	if err := createTask(ctx, l.env, s, ts, l.stderr); err != nil {
 		return "", nil, err
 	}
 	return slug, ts, nil

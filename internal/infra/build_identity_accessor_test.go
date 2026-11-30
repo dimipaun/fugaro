@@ -2,7 +2,6 @@ package infra
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -32,10 +31,13 @@ func buildIdentityAccessorChange(addr string, actions ...string) tf.ResourceChan
 // TestBuildIdentityAccessorAllowDeleteNamesOnlyTheRemovedRows is IS8's own
 // claim about the ordinary project's path: the plan that lands the change
 // deletes every accessor the installation's state holds, and
-// BuildIdentityAccessorAllowDelete names exactly those, so the guard admits the
-// update's own removal (CLAUDE.md's HARD RULE: one `fugaro update`, no flag).
-// The red step: with no list the guard refuses the deletes, and with the list
-// it admits them.
+// BuildIdentityAccessorAllowDelete names exactly those, so the caller narrows
+// the plan by them before the class rule reads it (CLAUDE.md's HARD RULE: one
+// `fugaro update`, no flag).
+//
+// Every row here is a grant to Fugaro's own build-identity account, which D3430
+// calls recreatable, so the guard admits the whole plan with no list at all
+// (D3431) and the list's own job is the one DG1b/DG1c retire it with.
 func TestBuildIdentityAccessorAllowDeleteNamesOnlyTheRemovedRows(t *testing.T) {
 	plain, own := buildIdentityAccessorRow("acme/app"), buildIdentityAccessorRow("acme/app/own")
 	// A row whose name merely starts the same way: the bracket in the prefix
@@ -56,18 +58,21 @@ func TestBuildIdentityAccessorAllowDeleteNamesOnlyTheRemovedRows(t *testing.T) {
 	if got := BuildIdentityAccessorAllowDelete(plan); !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	// The guard refuses both rows the list withholds, so the list is what
-	// admits the update's own and not the shape of the addresses.
-	if err := tf.Guard(plan, nil); err == nil {
-		t.Fatal("the guard admitted the update's deletes with no list")
+	// The class decides, not the list: every row is a grant to Fugaro's own
+	// build-identity account, so the whole plan is admitted with no list and no
+	// flag (D3430, D3431), including the two addresses the list withholds.
+	if err := tf.Guard(plan, tf.RemovalFacts{}); err != nil {
+		t.Fatalf("the guard refused a plan of the update's own recreatable deletes: %v", err)
 	}
-	err := tf.Guard(plan, want)
-	if err == nil {
-		t.Fatal("the guard admitted a plan that deletes rows this list does not name")
-	}
-	for _, addr := range []string{neighbour, registry} {
-		if !strings.Contains(err.Error(), addr) {
-			t.Errorf("the refusal does not name %s, which the list withholds: %v", addr, err)
+	// And the list is still the update's own removal set and nothing else: the
+	// plan narrowed by it carries neither of the two rows it names as a
+	// removal.
+	judged := tf.WithoutRemovals(plan, want)
+	for _, addr := range want {
+		for _, rc := range judged.ResourceChanges {
+			if rc.Address == addr && slices.Contains(rc.Change.Actions, "delete") {
+				t.Errorf("the plan the guard reads still removes %s, which the list names", addr)
+			}
 		}
 	}
 	// The update's own deletes alone, which is what a converged installation's
@@ -76,7 +81,7 @@ func TestBuildIdentityAccessorAllowDeleteNamesOnlyTheRemovedRows(t *testing.T) {
 		buildIdentityAccessorChange(plain, "delete"),
 		buildIdentityAccessorChange(own, "delete"),
 	}}
-	if err := tf.Guard(only, BuildIdentityAccessorAllowDelete(only)); err != nil {
+	if err := tf.Guard(only, tf.RemovalFacts{}); err != nil {
 		t.Fatalf("the guard refused the update's own deletes: %v", err)
 	}
 	if got := BuildIdentityAccessorAllowDelete(nil); got != nil {

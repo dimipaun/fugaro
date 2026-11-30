@@ -755,7 +755,7 @@ test_a_record_that_goes_while_a_run_is_in_flight_is_a_finding() {
   run811
   expect_status "$status" 1 "a record that goes while a run is in flight"
   expect_row "$out" old-record FAIL "a record that goes while a run is in flight"
-  expect_contains "$out" "is GONE after 'fugaro update --repo' was run while the run" "a record that goes while a run is in flight"
+  expect_contains "$out" "is GONE after 'fugaro update' was run while the run" "a record that goes while a run is in flight"
 }
 
 test_a_job_that_still_carries_the_token_is_a_finding() {
@@ -874,7 +874,7 @@ test_a_record_that_stays_once_none_is_going_is_a_finding() {
   run811
   expect_status "$status" 1 "a record that stays"
   expect_row "$out" record-gone FAIL "a record that stays"
-  expect_contains "$out" "is STILL there after 'fugaro update --repo' was run with no run" "a record that stays"
+  expect_contains "$out" "is STILL there after 'fugaro update' was run with no run" "a record that stays"
 }
 
 test_another_run_going_leaves_the_deletion_unverified() {

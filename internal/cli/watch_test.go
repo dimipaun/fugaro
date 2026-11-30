@@ -384,3 +384,53 @@ func TestWatchTUIPassesTheRunFacts(t *testing.T) {
 		t.Fatalf("the screen's queued reader = %+v %q, want the deps' own", rows, note)
 	}
 }
+
+// allowShortWatchInterval lifts the --interval floor for a test that drives a
+// frame on its own clock rather than a person's: the floor is what keeps a
+// real screen, stream or listing from hammering the project's database and its
+// runs bucket (D3541), and a test that waits it out is a test of the clock.
+func allowShortWatchInterval(t *testing.T) {
+	t.Helper()
+	old := watchIntervalFloor
+	watchIntervalFloor = 0
+	t.Cleanup(func() { watchIntervalFloor = old })
+}
+
+// Both commands share one floor and each names it in one line. The red case is
+// a sub-floor value that used to be accepted: watch took any positive duration
+// (F28), and runs ls --watch refused only 0 and below.
+func TestWatchIntervalFloor(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"watch 1s", []string{"watch", "--interval", "1s"}},
+		{"watch 200ms", []string{"watch", "--interval", "200ms"}},
+		{"watch negative", []string{"watch", "--interval", "-1s"}},
+		{"runs ls --watch 1s", []string{"runs", "ls", "--watch", "--interval", "1s"}},
+		{"runs ls --watch 3s", []string{"runs", "ls", "--watch", "--interval", "3s"}},
+		{"runs ls --watch 0", []string{"runs", "ls", "--watch", "--interval", "0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			newCloudFixture(t)
+			_, _, err := execute(t, tc.args...)
+			if ExitCode(err) != ExitUserError {
+				t.Fatalf("%v = %v, want a user error", tc.args, err)
+			}
+			got := err.Error()
+			if !strings.Contains(got, "use at least 5s") {
+				t.Fatalf("refusal %q does not name the 5s floor", got)
+			}
+			if strings.Count(got, "\n") != 0 {
+				t.Fatalf("refusal is not one line: %q", got)
+			}
+		})
+	}
+	// 0 stays the flag's unset sentinel: it means the defaults (10s frames,
+	// 5s polling), not a refusal. --once keeps it from watching.
+	f := newBudgetFixture(t, "")
+	seedWatch(f, "fix the bug")
+	if _, _, err := execute(t, "watch", "--once", "--json", "--interval", "0"); err != nil {
+		t.Fatalf("watch --interval 0: %v", err)
+	}
+}

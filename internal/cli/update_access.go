@@ -196,7 +196,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		// The fold is made in memory and NOT written here (foldedNode): the
 		// node is a cloud write, and this step runs before the run's own
 		// confirmation and before the guard that may refuse its plan, so a run
-		// the user declines — or one --allow-delete stops — would have changed
+		// the user declines — or one the guard refuses — would have changed
 		// the installation's roles already, for a change it then never applies.
 		// The write is the installation root's, once the run is past both
 		// (landFlagLists); what this step needs the fold for is the SPEC its

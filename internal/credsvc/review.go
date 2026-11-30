@@ -81,6 +81,20 @@ const (
 	// below; until it lands, a review job reaches a model no differently from
 	// today.
 	ClassReview JobClass = "review"
+	// ClassProfileJob is the ONE service account every profile job of an
+	// installation runs as (spec item 5, C-RS's ProfileJobAccount, J2a): the
+	// class F4's and F25's whole point, because the account proves only that
+	// a profile job called and says nothing about which one (D3612). What the
+	// call may reach is therefore the run IDENTITY's claim set and nothing the
+	// account holds — its repository, its forge, its workflow, its purpose and
+	// the profile job the launcher named — so a call of this class is served
+	// only where its identity carries the claim set, and refused where it
+	// carries none (callScope).
+	//
+	// The class exists only where the account does: a deployment that names no
+	// project has no such account and no caller belongs to it (AuthConfig's
+	// own derivation).
+	ClassProfileJob JobClass = "profile"
 )
 
 // ReviewVariantSuffix marks the review-only variant of a project job on the
@@ -362,6 +376,12 @@ func ReadOnlyRunOf(id Identity) error {
 // `code` is refused with it, because a coding run is not launched into the
 // review job and the one variant that exists to hold no write reach (O1) is
 // never handed the write set by a claim of its own.
+//
+// The profile-job class mints the run's own set (I-RS, F5): its account carries
+// no repository, so the reach is the claim set's — a token scoped to the scope's
+// repository on the scope's forge — and the purpose the scope names still
+// chooses between the two sets above, so a review of that class is answered
+// read-only exactly as an ordinary job's review is.
 func mintPermissions(id Identity, scope identitywire.RunScope) (map[string]string, error) {
 	if scope.Purpose.ReadOnly() {
 		if err := ReadOnlyRunOf(id); err != nil {
@@ -370,7 +390,7 @@ func mintPermissions(id Identity, scope identitywire.RunScope) (map[string]strin
 		return github.ReviewTokenPermissions(), nil
 	}
 	switch id.JobClass {
-	case ClassRepository, ClassShared:
+	case ClassRepository, ClassShared, ClassProfileJob:
 		return github.RunTokenPermissions(), nil
 	}
 	return nil, fmt.Errorf("%w: the calling account is not one this service mints an installation token for", ErrUnverified)
@@ -524,6 +544,26 @@ func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 	}
 	if !admitted[reviewAccountName(shared, ra.Account)] {
 		return "", fmt.Errorf("%w: the calling account is not admitted to the run identity's repository", ErrUnverified)
+	}
+	return canonical, nil
+}
+
+// pairProfileJob is the profile-job class's pairing: the one check the class's
+// account permits, which is that the run identity's repository is one this
+// installation's table holds.
+//
+// It is pairReview's first step and nothing more, and the missing steps are the
+// class's whole design rather than an omission: a profile job's account names
+// no repository and no profile (spec item 5, D3612 — one account for every job),
+// so there is nothing of the account's to hold the identity to. What may be
+// reached is the identity's claim set, and that is checked where the claim set
+// is read (callScope): a call of this class carries no claim set and is served
+// nothing, which is the fail-closed answer for the class whose account proves
+// only that a profile job called.
+func (s *Server) pairProfileJob(id Identity) (string, error) {
+	canonical, ok := installationRepos(s)[id.Slug]
+	if !ok || canonical == "" {
+		return "", fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
 	}
 	return canonical, nil
 }

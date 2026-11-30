@@ -311,7 +311,10 @@ func TestWatchChildWritesTheDegradedRetryLineToStdout(t *testing.T) {
 		"repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
 
 	out := &lockedBuf{}
-	cmd, errOut := spawnWatch(t, dir, cfg, out, "--interval", "200ms")
+	// The floor's own value: a child process cannot see a test's lifted
+	// watchIntervalFloor, and the retry line this test waits for is printed on
+	// the first pass, before any wait (D3541).
+	cmd, errOut := spawnWatch(t, dir, cfg, out, "--interval", "5s")
 
 	deadline := time.Now().Add(30 * time.Second)
 	for !strings.Contains(out.String(), "run records unavailable (retrying):") && time.Now().Before(deadline) {

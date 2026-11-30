@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator/service"
 	"github.com/dimipaun/fugaro/internal/report"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -70,6 +71,7 @@ var repoSecretsOffShipped bool
 // traffic, which is all the fakes use, around any proxy). A test that
 // means to talk to GCS points its config's endpoints at a fake.
 func TestMain(m *testing.M) {
+	runner.IsolationOff = true // hermetic runs go end to end on kernels that refuse the fence (runner/isolation.go)
 	// The test binary's own flags are not a session's arguments. The commands
 	// that leave an audit trail take theirs from the process (managed_gate.go's
 	// Argv, os.Args[1:]), so a `-run` naming a shard's tests would put the whole

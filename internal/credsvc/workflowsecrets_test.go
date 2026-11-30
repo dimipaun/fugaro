@@ -462,25 +462,26 @@ func workflowAnswer(t *testing.T, body []byte) WorkflowSecretsResponse {
 }
 
 // claimsScope is the run-scope source a claims test installs (C-RS's seam,
-// RS6): one claim set, answered for every identity. It stands in for RS1's real
-// source, which is another task's — what this file holds is that the route READS
-// the seam, not how a deployment fills it — and its storage arm is the stub's
-// own refusal, because nothing here is about a storage token.
+// RS6): one claim set, answered for every identity. It stands in for a
+// deployment's own source — what this file holds is that the route READS the
+// seam, not how a deployment fills it — and its storage arm serves no token,
+// because nothing here is about one.
 //
 // It is a type and not a bare function because RunScopeSource is an interface
-// the sides implement; the zero scope is what the stub answers, and a test that
-// installs nothing is served that.
+// the sides implement; the deployment's real source answers the zero scope for
+// an identity that names no claim set, and a test that installs nothing is
+// served that.
 type claimsScope struct{ scope identitywire.RunScope }
 
 func (c claimsScope) RunScope(Identity) identitywire.RunScope { return c.scope }
 
 func (claimsScope) StorageToken(context.Context, identitywire.RunScope) (identitywire.StorageTokenAnswer, error) {
-	return identitywire.StorageTokenAnswer{}, ErrRunScopeUnserved
+	return identitywire.StorageTokenAnswer{}, ErrStorageTokenUnavailable
 }
 
-// withWorkflowClaims installs that source for one test and puts the stub back, because
+// withWorkflowClaims installs that source for one test and puts the deployment's own back, because
 // the source is the package's own and not the fixture's. Every other test in
-// this file is served the stub's zero scope, which is the release-behind
+// this file is served the real source's zero scope, which is the release-behind
 // identity a per-repository job account has: it carries no claim set, and the
 // account is then the whole answer.
 func withWorkflowClaims(t *testing.T, workflow string) {

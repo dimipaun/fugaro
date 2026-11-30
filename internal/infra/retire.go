@@ -916,12 +916,18 @@ func (spec RepoSpec) admitsAccessorDelete(addr string) bool {
 // plan's own deletes are judged as before: a name the service does not hold or
 // fetch, or one this job still mounts, is admitted by none of the three, so a
 // delete of it is the operator's own change (D2071, D2072, G17).
+//
+// The model drop's gate is every arm but `none`, because an arm that drops
+// mounts is the model flip's whether it drops the two Claude names or every
+// model credential (KS13 widened the second behind an auth in the list): the
+// filter below is what says whether THIS job mounted the name, and a root the
+// switch holds off plans no drop at all.
 func (spec RepoSpec) dropsJobAccessor(ws WorkflowSpec, key string) bool {
 	if spec.DropsBitbucketToken() &&
 		mountsServiceHeldSecret(ws, key, spec.BitbucketProxied, spec.ModelSecretsServed) {
 		return true
 	}
-	if spec.ModelSecretsServed == config.ModelSecretServedAnthropic && modelMountDropped(ws, key) {
+	if spec.ModelSecretsServed != config.ModelSecretServedNone && modelMountDropped(ws, key) {
 		return true
 	}
 	return config.VaultFetchesClass(config.VaultSecretClassWorkflow) &&

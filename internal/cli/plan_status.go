@@ -74,11 +74,12 @@ func newPlanStatusCmd() *cobra.Command {
 			"is a run of this checkout's own repository: a run of another repository\n" +
 			"naming the same task is ignored. The join is display-only — nothing here\n" +
 			"makes another plan's task ready.\n\n" +
-			"The runs come from the run index, one query per task of the plans here, so\n" +
-			"the read costs what the plans hold rather than what the repository's history\n" +
-			"holds, and a task's runs are listed however old they are. Only the runs that\n" +
-			"join a task of a plan here have their pull requests looked up, and one read\n" +
-			"asks about at most 32 pull requests, the newest runs' first.\n\n" +
+			"The runs come from the run index, one query per plan here, so the read costs\n" +
+			"what the plans hold rather than what the repository's history holds, and a\n" +
+			"task's runs are listed however old they are. Where the per-plan index is not\n" +
+			"built yet, the read falls back to one query per task and says so. Only the\n" +
+			"runs that join a task of a plan here have their pull requests looked up,\n" +
+			"and one read asks about at most 32 pull requests, the newest runs' first.\n\n" +
 			"Whether a pull request is merged is asked of your own gh, when it is\n" +
 			"installed, and only about a pull request of this checkout's own\n" +
 			"repository: a run that recorded another repository's pull request is not\n" +
@@ -121,10 +122,12 @@ type planStatusOptions struct {
 const (
 	planDocsDir     = "docs"
 	planStreamsPath = "docs/release-streams.yaml"
-	// planMaxArtifacts bounds one read. A repository with sixty-four plans is
+	// planMaxArtifacts bounds one read. A repository with five hundred plans is
 	// past what a screen draws, and the bound is what stops a checkout that
-	// fills docs/ with artifacts from being read without end.
-	planMaxArtifacts = 64
+	// fills docs/ with artifacts from being read without end (D3542: a plan
+	// costs one query, so the bound guards a runaway directory rather than a
+	// docs tree that grows a graph a day).
+	planMaxArtifacts = 512
 	// planMaxLookups bounds the gh processes one read spawns: one per distinct
 	// pull request, so a plan whose tasks carry many runs costs at most this
 	// many lookups, the newest runs' first.
@@ -297,12 +300,12 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 			return err
 		}
 		maxRunning = env.lc.MaxParallel
-		// The runs come from the index: one query per task of the plans this
-		// checkout holds, plus one per pull request the runs of those tasks
-		// carry, which is how a follow-up that was given no plan task of its
-		// own is joined (plan/state.go's rule iii). No listing of the runs
-		// bucket is made at all, so the read costs what the plans hold rather
-		// than what the repository's history holds (D3205, F1).
+		// The runs come from the index: one query per plan this checkout holds,
+		// plus one per pull request the runs of those plans carry, which is how
+		// a follow-up that was given no plan task of its own is joined
+		// (plan/state.go's rule iii). No listing of the runs bucket is made at
+		// all, so the read costs what the plans hold rather than what the
+		// repository's history holds (D3205, F1, D3535).
 		reader, err := runIndexReader(ctx, env)
 		if err != nil {
 			return err
@@ -312,7 +315,7 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 			return err
 		}
 		doc.IndexComplete, doc.FoldedThrough = sum.Complete, sum.FoldedThrough
-		entries, err := planIndexRuns(ctx, reader, plans, slug)
+		entries, err := planIndexRuns(ctx, reader, plans, slug, warn)
 		if err != nil {
 			return err
 		}
@@ -448,8 +451,21 @@ func planArtifacts(dir string) ([]string, error) {
 }
 
 // planIndexRuns asks the index for the runs of the plans this checkout holds:
-// one query per plan task, and then one per pull request the runs of those
-// tasks carry.
+// one query per plan, and then one per pull request the runs of those plans
+// carry.
+//
+// The first pass is one query per plan rather than one per plan task (D3535),
+// and that is the whole of what this read costs: a plan of a thousand tasks is
+// one round trip, not a thousand. The query answers the plan prefix, so a run
+// of a task the graph no longer carries is read too and joins nothing — the
+// join decides which tasks a plan holds (plan/state.go's rule i), and this read
+// only has to hand it every run that might.
+//
+// Where the per-plan index is not built yet the database refuses the range
+// (runindex.ErrIndexMissing), and the read falls back to the per-task queries
+// it used to make and says so once: a plan read short by an index nobody built
+// would show work as unstarted that is going, which is the one thing a reader
+// of the index may not do.
 //
 // The second pass is the join's rule for a follow-up (plan/state.go's rule
 // iii): a follow-up records no plan task of its own, so the only thing that
@@ -461,22 +477,8 @@ func planArtifacts(dir string) ([]string, error) {
 // Every query is scoped to the checkout's own repository, and the runs two
 // queries both answer with are read once: an entry is one run, and joining it
 // twice would count its cost twice.
-func planIndexRuns(ctx context.Context, reader runindex.Reader, plans []plan.PlanRef, slug string) ([]runindex.Entry, error) {
-	keys := []string{}
-	for _, p := range plans {
-		for _, n := range p.Doc.Nodes {
-			// A node whose id cannot be the half of a plan task a launcher
-			// writes was never launched under one, so no entry carries it and
-			// the query is not worth making (task.PlanTaskProblem is the one
-			// shape rule, applied by the launcher on write).
-			if key := p.ID + "/" + n.ID; task.PlanTaskProblem(key) == "" {
-				keys = append(keys, key)
-			}
-		}
-	}
-	entries, err := planIndexList(ctx, reader, keys, func(key string) runindex.Filter {
-		return runindex.Filter{Slugs: []string{slug}, PlanTask: key}
-	})
+func planIndexRuns(ctx context.Context, reader runindex.Reader, plans []plan.PlanRef, slug string, warn func(string)) ([]runindex.Entry, error) {
+	entries, err := planIndexByPlan(ctx, reader, plans, slug, warn)
 	if err != nil {
 		return nil, err
 	}
@@ -504,12 +506,60 @@ func planIndexRuns(ctx context.Context, reader runindex.Reader, plans []plan.Pla
 	return out, nil
 }
 
+// planIndexByPlan is the per-plan pass: one prefix query per plan, or, where
+// the index that serves the range is not built yet, one query per plan task
+// with a warning that the read is the expensive one.
+//
+// A plan none of whose tasks could be the half of a plan task a launcher writes
+// was never launched under one, so no entry carries it and the query is not
+// worth making (task.PlanTaskProblem is the one shape rule, applied by the
+// launcher on write). The check is over the plan's nodes and not over the plan
+// id alone, because a graph's task ids are what a run has to name to join it.
+func planIndexByPlan(ctx context.Context, reader runindex.Reader, plans []plan.PlanRef, slug string, warn func(string)) ([]runindex.Entry, error) {
+	prefixes := make([]string, 0, len(plans))
+	for _, p := range plans {
+		for _, n := range p.Doc.Nodes {
+			if task.PlanTaskProblem(p.ID+"/"+n.ID) == "" {
+				prefixes = append(prefixes, p.ID)
+				break
+			}
+		}
+	}
+	entries, err := planIndexList(ctx, reader, prefixes, func(id string) runindex.Filter {
+		return runindex.Filter{Slugs: []string{slug}, PlanPrefix: id}
+	})
+	if !errors.Is(err, runindex.ErrIndexMissing) {
+		return entries, err
+	}
+	warn("the per-plan index is not built yet; run fugaro update")
+	return planIndexByTask(ctx, reader, plans, slug)
+}
+
+// planIndexByTask is the read the per-plan pass falls back to: one query per
+// node of every plan, which is what a whole plan costs before the composite
+// index the range needs is built. It is the read this command made before
+// D3535, kept whole for the installation that has not run `fugaro update` yet.
+func planIndexByTask(ctx context.Context, reader runindex.Reader, plans []plan.PlanRef, slug string) ([]runindex.Entry, error) {
+	keys := []string{}
+	for _, p := range plans {
+		for _, n := range p.Doc.Nodes {
+			if key := p.ID + "/" + n.ID; task.PlanTaskProblem(key) == "" {
+				keys = append(keys, key)
+			}
+		}
+	}
+	return planIndexList(ctx, reader, keys, func(key string) runindex.Filter {
+		return runindex.Filter{Slugs: []string{slug}, PlanTask: key}
+	})
+}
+
 // planIndexList makes the queries one at a time and answers them in the order
 // the keys were given, so the join reads the same runs in the same order
 // whatever order the index answers in. One query is one page of the index (the
 // reader pages internally: Filter.Limit is 0, every match), and the queries are
 // made at planIndexWorkers at once, because each is a network round trip and
-// there are as many of them as the plans hold tasks.
+// there are as many of them as the read has plans and pull requests to ask
+// about — a handful, since D3535, where it used to be one per task.
 //
 // An error is returned as it is read: a join built from the queries that
 // happened to succeed would print a short list, which is the one thing a
@@ -753,9 +803,10 @@ func releaseLabel(r plan.StateRelease) string {
 }
 
 // planIndexWorkers is how many index queries one read makes at once. Each is a
-// network round trip of its own and there are as many of them as the plans hold
-// tasks, so they are made together; the width is this command's own rather than
-// a listing's, because it is one graph's join and not a scan.
+// network round trip of its own and there are as many of them as the read has
+// plans and pull requests to ask about, so they are made together; the width is
+// this command's own rather than a listing's, because it is one graph's join and
+// not a scan.
 const planIndexWorkers = 8
 
 // planIndexTable is the history the estimate is drawn from: the table the

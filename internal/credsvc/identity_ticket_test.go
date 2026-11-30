@@ -933,8 +933,8 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 	// is J2a's to create (and a test that pinned it nowhere could not see the
 	// two move apart), and the address is that ID at the installation's own
 	// project — the domain every account of this installation is spelled in.
-	if ProfileJobAccountID != "fugaro-pjobs" {
-		t.Errorf("the profile-job account's ID is %q, and J2a creates the account this service admits: the two spellings must be one", ProfileJobAccountID)
+	if ProfileJobAccountID != identitywire.ProfileJobAccountID {
+		t.Errorf("the profile-job account's ID is %q, and C-RS spells it %q: J2a creates the account both files name, so the two spellings must be one", ProfileJobAccountID, identitywire.ProfileJobAccountID)
 	}
 	if got, want := profileAccount(), ProfileJobAccountID+"@"+testFirebase+".iam.gserviceaccount.com"; got != want {
 		t.Errorf("the profile-job account's address is %q, want %q", got, want)

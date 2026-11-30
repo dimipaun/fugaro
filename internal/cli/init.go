@@ -136,7 +136,6 @@ type initOptions struct {
 	provisionBatch                      bool   // --provision-batch: provision the Batch backend's installation-level root (owner-run, typed confirmation)
 	coordinator                         bool   // --coordinator: opt the installation in to the coordinator's aggregation job (owner-run, at a terminal, and no flag stands in for one)
 	onboardRepo                         string // --onboard-repo owner/name: the explicit opt-in to onboard the checkout's repository
-	allowDelete                         []string
 	operatorsChanged, adminsChanged     bool
 	alertEmailChanged, baseImageChanged bool
 
@@ -644,7 +643,6 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 	f.BoolVar(&o.configOnly, "config-only", false, "only write the local config, from the installation's outputs (else the flags)")
 	f.BoolVar(&o.publishConfig, "publish-config", false, "publish the shared config to the runs bucket and stop ("+d.name+" does it after it writes the local config)")
 	f.BoolVar(&o.forget, "forget", false, "roll back: turn log isolation and registry cleanup off, then remove every address from Terraform's state. An installation that holds the managed deployer's fence has no rollback and this is refused there: the state removal would leave the seven scoped roles and their seven conditioned bindings live in the project, accounted for by nothing, and taking the project out of managed mode does not remove them (docs/managed-projects/spec.md §10.2, \"Rolling back\")")
-	f.StringArrayVar(&o.allowDelete, "allow-delete", nil, "a resource address the plan may delete or replace (repeatable)")
 	f.BoolVar(&o.provisionBatch, "provision-batch", false, "after the installation's ordinary steps, provision the Batch compute backend into a state of its own (design docs/compute-backend/spec.md §8.1 task 6): the Compute and Batch APIs, the run accounts' IAM, the launcher's, reaper's and preload accounts and roles, a Cloud NAT and router, and a preloaded boot image rebuilt on a schedule. It is money (a billable build, a NAT's hours) and permanent, so it takes a person at a real terminal; nothing runs it by default, and an installation reaches the backend only after this has run and `doctor` passes its gate. It excludes --repo and the flags that only read or only stop (--forget, --print-vars, --config-only, --publish-config)")
 	// The agent clause is about what leaves this machine, and about how far
 	// such a session actually gets: the writes on this machine's own files are
@@ -759,9 +757,11 @@ type initRun struct {
 	// as one block rather than one line at a time.
 	questions int
 	// gcpProject is the GCP project ID every Google call uses;
-	// projectName is the project's name, shown and typed to confirm.
-	gcpProject, projectName string
-	res                     initResult
+	// projectName is the project's name, shown and typed to confirm; region is
+	// the region its Cloud Run jobs live in, which is what the in-flight read
+	// asks about the job a plan removes (D3450).
+	gcpProject, projectName, region string
+	res                             initResult
 
 	// update --firebase-project: the Firebase root's outputs once known (the history
 	// job's environment), a change to the local config the run makes, the
@@ -1052,12 +1052,18 @@ type initRun struct {
 	// call's own outcome beside the pair above, and what the stage says
 	// "unchanged" for.
 	rootSkipped bool
-	// rootDeferred is whether this install-root call left a change for a later
+	// rootDeferred is whether this root's call left a change for a later
 	// update: a retired project job or a retired project copy that could not be
-	// taken down (D3450, D3456). Nothing may be recorded as settled then — a
-	// fingerprint written here would make the next run skip past the step that
-	// finishes the retirement — so this call writes none (settleRootFingerprint).
+	// taken down (D3450, D3456), or a plan the guard left because a run is
+	// executing on a job it removes (D3450). Nothing may be recorded as settled
+	// then — a fingerprint written here would make the next run skip past the
+	// step that finishes the removal — so this call writes none
+	// (settleRootFingerprint).
 	rootDeferred bool
+	// rootDeferredLine is the one line that call reports as the reason it
+	// changed nothing, "" when nothing was deferred: the job a run is executing
+	// on, which is what its reader has to wait for (initRun.guard).
+	rootDeferredLine string
 	// rootTFVars is, per root, the digest of the tfvars this run last computed a
 	// fingerprint from. A stage that plans the same root again inside one run
 	// reads it to say WHICH input moved rather than planning it blind (D3477):
@@ -2069,8 +2075,8 @@ func (r *initRun) accountWriter() io.Writer {
 // So no `module.` address, no attribute path and no resource type reaches the
 // terminal from a plan, in any state and refused or not: what a person reads
 // there names the thing ("the catalog check job's configuration changes"), and
-// the address they may need — --allow-delete takes one — is in the log beside
-// what refused it (the owner's feedback of 2026-11-09).
+// the address they may need is in the log beside what refused it (the owner's
+// feedback of 2026-11-09).
 //
 // A run with no log has nowhere to keep Terraform's own account: it could not
 // open one (CL3's OpenLog: a state directory that is a link, foreign-owned or
@@ -2121,7 +2127,7 @@ func (r *initRun) planBlock(plan *tf.Plan) {
 // the path of its log. The log is named because the plan's own account, every
 // `module.` address and attribute path, is in it and on no screen any more
 // (D3438): the person who wants to read the plan whole is sent to the file
-// that holds it, and --allow-delete takes the address it names from there.
+// that holds it.
 func (r *initRun) planOnlyLine(plan string) string {
 	line := "--plan-only: nothing applied; the plan is " + plan
 	if r.repLog != nil {
@@ -2329,9 +2335,6 @@ func (o *initOptions) check() error {
 			return err
 		}
 	}
-	if o.forget && len(o.allowDelete) > 0 {
-		return userErr("--forget allows exactly the log isolation's deletes; it takes no --allow-delete")
-	}
 	for _, v := range o.baseImages {
 		if _, _, err := localcfg.ParseBaseImageFlag(v); err != nil {
 			return userErr("%v", err)
@@ -2507,7 +2510,7 @@ func (o *initOptions) creationBudgetAccount() string {
 // setProject records lc's project: its GCP ID for the Google calls, its
 // name for the account and the confirmations.
 func (r *initRun) setProject(lc *localcfg.Config) {
-	r.gcpProject, r.projectName = lc.GCPProject, lc.Name
+	r.gcpProject, r.projectName, r.region = lc.GCPProject, lc.Name, lc.Region
 	r.res.Project, r.res.GCPProject = lc.Name, lc.GCPProject
 }
 
@@ -3333,70 +3336,216 @@ func (r *initRun) resourceManager(ctx context.Context, c *infra.Clients) error {
 	return remote(fmt.Errorf("%s was enabled in %s but still answers SERVICE_DISABLED: the enable is still propagating; rerun "+r.o.doorProgram()+" in a few minutes", infra.ServiceResourceManager, r.gcpProject))
 }
 
-// guard is tf.Guard at init's call sites, and the one place a managed
-// project's refusal TEXT differs from every other project's (Task 3.2 of
-// docs/managed-projects/implementation-plan.md).
+// guard is tf.Guard at init's call sites, plus the two things a plan needs
+// beside the class rule: the removals this step makes on purpose, and the jobs
+// an execution is in flight on.
 //
-// What it approves and refuses is tf.Guard's decision over allowDelete, the
-// list today's call site has always handed it (--allow-delete, plus what init
-// derives itself: the hardening addresses for the installation root, the log
-// isolation's own deletes for --forget), in every project, managed or not. The
-// owner's delete list (fugaro/allow-delete.json) is not read here and approves
-// nothing here: D72/D74 scope it to a managed apply of the project's
-// agent-authored root, and these are fugaro's own roots. A plan with no delete
-// is admitted without reading anything, as before.
+// own are the removals the calling step makes and admits: the addresses the
+// installation or repository root no longer declares and this run retires, the
+// launcher grants the hardening deletes and the upgrade re-creates, the
+// launcher-does-not-mint switch's own rows, and the log isolation's deletes for
+// --forget. Every one of them is a change the SAME step writes again or a
+// removal the command is the whole of, so they are not approvals of a class the
+// guard refuses — they are taken out of the plan the class rule reads
+// (tf.WithoutRemovals) and nothing else is. No flag reaches them any more:
+// --allow-delete is gone (D3431), and a plan's removals are judged by what they
+// delete (D3430). The lists themselves retire with the delete list (DG1b,
+// DG1c).
 //
-// Only the text of a refusal turns on the project, and the project is read
-// only once the plan is refused (managedProject). Outside a managed project it
-// is today's text, byte for byte: Guard's sentence naming --allow-delete, and a
-// hint for each refused delete that flags left out of this run would keep,
-// infra.DeleteHints' lines. In a managed project those are an instruction to
-// pass a flag, in text the coding agent's session it refuses reads, so neither
-// is printed: the refusal ends with initManagedDeleteAdvice, which names no
-// flag and sends the reader to the owner — and only when some refused change is
-// one an approval could admit (tf.Listable). A refusal made only of what no
-// approval clears (an object moved here from another address, an action the
-// guard does not know, a change with no actions) ends at what it refused.
-//
+// What it approves and refuses is therefore the class of every other removal,
+// in every project, managed or not. Only the TEXT of a refusal turns on the
+// project, and the project is read only once the plan is refused
+// (managedProject): in a managed project the refusal ends with
+// initManagedDeleteAdvice, which names no flag and sends the reader to the
+// owner, and outside one it is Guard's own sentence and DeleteHints' lines —
+// neither of which names a flag that admits the removal, because none does.
 // When whether the project is managed cannot be read, the refusal is neither
-// mode's advice: it says the read failed and names no way past it — never the
-// unmanaged text, whose flag is what the read exists to withhold.
+// mode's advice: it says the read failed and names no way past it.
 //
 // The standalone --repo door at a real terminal prints the block above
 // (guardRefusalBlock) in place of all of this, and holds every rule stated
-// here: the mode's own advice, and no flag on the managed modes' (the owner's
-// feedback of 2026-11-24, and the brief for it).
-func (r *initRun) guard(ctx context.Context, c *infra.Clients, plan *tf.Plan, allowDelete []string) error {
+// here (the owner's feedback of 2026-11-24, and the brief for it).
+//
+// A plan that removes a job, or the account a job runs as, while an execution
+// is in flight on that job is neither admitted nor refused: it is DEFERRED
+// (D3450). Nothing of that root is applied, the one line guard answers with
+// says which job the run is executing on, and the next update removes it once
+// that run has finished — the same answer whole-root retirement gives the same
+// fact (F38). The fact is read here, from the cloud and never from a plan: a
+// plan cannot know what is running.
+func (r *initRun) guard(ctx context.Context, c *infra.Clients, plan *tf.Plan, own []string) error {
 	if err := infra.RefuseProjectJobDeletes(plan); err != nil {
 		return userErr("%v", err)
 	}
-	err := tf.Guard(plan, allowDelete)
-	if err == nil {
+	judged := tf.WithoutRemovals(plan, own)
+	facts, err := r.removalFacts(ctx, c, judged)
+	if err != nil {
+		return err
+	}
+	if err := tf.Guard(judged, facts); err != nil {
+		return r.guardRefusal(ctx, c, judged, facts, err)
+	}
+	if deferred := tf.Deferred(judged, facts); len(deferred) > 0 {
+		// One line, and the root's apply is left for the update that runs once
+		// the execution has finished. The job is named rather than the address,
+		// because the job is what the reader has to wait for.
+		r.rootDeferred = true
+		r.rootDeferredLine = "nothing was applied: " + tf.InFlightReason(facts.InFlight[0])
+		return errRootDeferred
+	}
+	return nil
+}
+
+// errRootDeferred is initRun.guard's answer for the plan D3450 defers: this
+// root's apply is skipped and left for a later update, and the run goes on to
+// the roots that are not held. It is an error rather than a value so that a
+// caller which does not handle it fails the run instead of applying a root the
+// guard left for later, which is the fail-closed direction.
+var errRootDeferred = errors.New("this root's apply is left for a later update")
+
+// guardDeferred reports whether err is that deferral, and hands back the one
+// line the step reports as the reason it changed nothing.
+func (r *initRun) guardDeferred(err error) (string, bool) {
+	if !errors.Is(err, errRootDeferred) {
+		return "", false
+	}
+	return r.rootDeferredLine, true
+}
+
+// removalFacts reads the one fact about a removal no plan carries (D3450):
+// whether an execution is running on a job the plan removes, or on an account a
+// job the plan removes runs as. It is read once per plan, and only when the
+// plan removes a job or an account at all — every other plan is judged by the
+// class alone and makes no cloud call.
+//
+// A job's own service account is read off the plan rather than asked for: a job
+// that runs as an account the plan removes carries that account in its own
+// view, and a plan that removes an account without the job that runs as it is
+// one terraform refuses on its own. The account half is therefore the same read
+// as the job half, answered for the account by the job beside it.
+//
+// Whether the read answers fails closed (a read that could not be made defers
+// the root, exactly as a run in flight does): deleting a job kills the run
+// executing on it, and that is a person's work.
+func (r *initRun) removalFacts(ctx context.Context, c *infra.Clients, plan *tf.Plan) (tf.RemovalFacts, error) {
+	jobs := planJobRemovals(plan)
+	if len(jobs) == 0 {
+		return tf.RemovalFacts{}, nil
+	}
+	facts := tf.RemovalFacts{}
+	for _, j := range jobs {
+		busy, answered, warning := infra.JobInFlight(ctx, c, r.gcpProject, r.region, j.name)
+		if !answered {
+			return tf.RemovalFacts{}, remote(fmt.Errorf("whether an execution is running on job %s could not be read: %s; nothing was applied", safetext.Field(j.name), warning))
+		}
+		if busy {
+			facts.InFlight = append(facts.InFlight, tf.InFlightJob{Name: j.name, Account: j.account})
+		}
+	}
+	return facts, nil
+}
+
+// planJob holds the name of a Cloud Run job a plan removes and the service
+// account ID it runs as ("" when the plan does not carry one).
+type planJob struct {
+	name    string
+	account string
+}
+
+// planJobRemovals is the jobs a plan removes, by the name their own view
+// carries: a delete, or a replace in either order, of a
+// google_cloud_run_v2_job. A plan that removes the service account a job runs
+// as without removing the job names the account and no job, and it is the
+// job's own removal that says what that account is (the module writes the job's
+// account from the account's ID), so the account is read off the job beside it
+// and never guessed from the two names.
+func planJobRemovals(p *tf.Plan) []planJob {
+	if p == nil {
 		return nil
 	}
+	var out []planJob
+	for _, rc := range p.ResourceChanges {
+		if rc.Type != "google_cloud_run_v2_job" || !slices.Contains(rc.Change.Actions, "delete") {
+			continue
+		}
+		name := stringAttr(rc.Change.Before, "name")
+		if name == "" {
+			continue
+		}
+		out = append(out, planJob{name: name, account: jobAccountOf(rc.Change.Before)})
+	}
+	return out
+}
+
+// jobAccountOf is the service account ID a Cloud Run job's own view says it
+// runs as, read out of the nested template terraform reports it in: "" when the
+// view carries none, which leaves the account half of D3450 to the job.
+func jobAccountOf(view map[string]any) string {
+	tmpls, ok := view["template"].([]any)
+	if !ok || len(tmpls) == 0 {
+		return ""
+	}
+	outer, ok := tmpls[0].(map[string]any)
+	if !ok {
+		return ""
+	}
+	inner, ok := outer["template"].([]any)
+	if !ok || len(inner) == 0 {
+		return ""
+	}
+	body, ok := inner[0].(map[string]any)
+	if !ok {
+		return ""
+	}
+	email := stringAttr(body, "service_account")
+	id, _, found := strings.Cut(email, "@")
+	if !found {
+		return ""
+	}
+	return id
+}
+
+// stringAttr is a string attribute of a plan's own view, "" when it carries
+// none.
+func stringAttr(view map[string]any, key string) string {
+	s, _ := view[key].(string)
+	return s
+}
+
+// guardRefusal is the refusal text of a step whose plan the class rule would
+// not admit: the managed mode's sentence, the failed read's, or Guard's own
+// (guardRefusalBlock) for the standalone --repo door at a real terminal.
+func (r *initRun) guardRefusal(ctx context.Context, c *infra.Clients, plan *tf.Plan, facts tf.RemovalFacts, err error) error {
 	isManaged, readErr := r.managedProject(ctx, c)
 	switch {
 	case readErr != nil:
 		if r.refusalIsShort() {
-			return userErr("%s", r.guardRefusalBlock(plan, allowDelete, managedReadFailedTerminal, false))
+			return userErr("%s", r.guardRefusalBlock(plan, facts, managedReadFailedTerminal, false))
 		}
 		return userErr("%s\nwhether %s is a managed project could not be read (%s), so this refusal names no way past it: say which address is refused to the person who owns the project",
-			tf.GuardWith(plan, allowDelete, ""), safetext.Field(r.projectName), safetext.Field(readErr.Error()))
+			tf.Guard(plan, facts), safetext.Field(r.projectName), safetext.Field(readErr.Error()))
 	case isManaged:
 		if r.refusalIsShort() {
-			return userErr("%s", r.guardRefusalBlock(plan, allowDelete, managedDeleteAdviceTerminal, false))
+			return userErr("%s", r.guardRefusalBlock(plan, facts, managedDeleteAdviceTerminal, false))
 		}
-		advice := ""
-		if len(tf.Listable(plan, allowDelete)) > 0 {
-			advice = initManagedDeleteAdvice
+		// The managed sentence is written for a refusal about a removal — the
+		// one a decision of the owner's is about. A plan this version cannot
+		// read or an object moved here from another address is refused without
+		// it (Task 3.2's fifth finding): no decision reaches those changes.
+		if tf.RefusesAnIrreplaceableRemoval(plan, facts) {
+			return userErr("%s. %s", tf.Guard(plan, facts), initManagedDeleteAdvice)
 		}
-		return userErr("%s", tf.GuardWith(plan, allowDelete, advice))
+		return userErr("%s", tf.Guard(plan, facts))
 	}
 	if r.refusalIsShort() {
-		return userErr("%s", r.guardRefusalBlock(plan, allowDelete, tf.AllowDeleteAdvice, true))
+		return userErr("%s", r.guardRefusalBlock(plan, facts, tf.GuardRefusalAdvice(plan, facts), true))
 	}
+	// Outside a managed project the refusal keeps the hints that name the flags
+	// a run left out of the plan and would keep the resources with (an operator
+	// list, the alert's address, the budget's trio) — never a flag that admits
+	// the removal, because none does (D3431).
 	msg := err.Error()
-	for _, h := range infra.DeleteHints(plan, allowDelete) {
+	for _, h := range infra.DeleteHints(plan, nil) {
 		msg += "\nhint: " + h
 	}
 	return userErr("%s", msg)
@@ -3423,7 +3572,9 @@ var isManagedFact = managed.IsManaged
 // and it is read for both the same way, once.
 //
 // It fails closed: an error reading the fact is returned, never read as "not
-// managed", because not managed is the mode whose refusal names the flag; and
+// managed", because not managed is the mode whose refusal ends at Guard's own
+// sentence and the hints, and a session that could not read the fact would then
+// read a text naming the flags a managed project's owner keeps to themselves.
 // a run with no clients to read with is that error too. Only a managed answer
 // is kept for the rest of the run (r.managed): a run that created this
 // installation's project is managed from the moment its project stage created
@@ -3998,6 +4149,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// and a value left over from the stage before it would answer for a plan
 	// that stage made.
 	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred = false, false, false, false
+	r.rootDeferredLine = ""
 	// The project's schedules, read before anything of this run is planned or
 	// applied: see publishedJobsPaused, which is the half of the setting the
 	// local layer file cannot answer where this run's layer stage will not keep
@@ -4278,9 +4430,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// The launcher-does-not-mint switch turns off the minter rows this
 		// binary's own update removes once the credentials service signs as the
 		// runs' signer (LM14, R8); exactly those deletes are allowed, and named
-		// (LM20). Without the list the guard would refuse the update's own plan
-		// and point at --allow-delete, the step the hard rule about `fugaro
-		// update` forbids. It is the switch-off plan's own list and no other's:
+		// (LM20), so the plan the update runs is the one it meant and no more:
+		// it is the switch-off plan's own list and no other's:
 		// with the switch on, the same delete at the same address is a member
 		// dropped from the roster or an orchestrator turned off, and the guard
 		// keeps judging it as it always did. The Firebase root is not given this
@@ -4305,7 +4456,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// same set apart from the two lists above, because what admitted it has
 		// to read as the retirement it is.
 		retireAllowed := infra.RetireAllowDelete(plan, jobsRetired)
-		allowed := append(append(append(append(slices.Clone(r.o.allowDelete), hardening...), upgrade...), identity...), retireAllowed...)
+		allowed := append(append(append(slices.Clone(hardening), upgrade...), identity...), retireAllowed...)
 		counts := infra.CountPlan(plan)
 		// The managed gate judges the plan BEFORE the guard and the
 		// confirmation, and replaces both when it admits it (D1016,
@@ -4321,6 +4472,14 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 			r.res.Changes = &counts
 		} else {
 			if err := r.guard(ctx, c, plan, allowed); err != nil {
+				if _, deferred := r.guardDeferred(err); deferred {
+					// D3450: a job this plan removes has a run executing on it,
+					// so nothing of this root is applied and the next update
+					// makes the removal once that run has finished. The one
+					// line is the step's own (engineStage), and the fingerprint
+					// is withheld either way (settleRootFingerprint).
+					return plan, nil
+				}
 				return plan, err
 			}
 			fmt.Fprint(r.w, infra.HardeningBanner(hardening))
@@ -4440,8 +4599,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 // says it has a hop at all, and not the constant: the module's variable takes
 // any Cloud Run name, and the name is a force-new attribute of
 // google_cloud_run_v2_service, so composing the default would plan a replace of
-// a service that is named something else — a delete the guard refuses (tf.Guard
-// refuses every replace unless its address is named on --allow-delete), which
+// a service that is named something else — a replace of an irreplaceable
+// resource, which tf.Guard refuses and no flag admits (D3431), which
 // is the one documented command failing to converge on an installation nobody
 // asked it to change, this time on a machine that named its hop service. The
 // account's ID is the constant, and it can be: it is not a choice the module's
@@ -5594,8 +5753,8 @@ func (o *initOptions) checkRepo() error {
 	if n > 1 {
 		return userErr("--plan-only, --print-vars, --forget and --retire exclude one another")
 	}
-	if o.forget && (len(o.allowDelete) > 0 || o.allowJobDelete || o.noBuild || o.retire) {
-		return userErr("--forget only removes the repository from Terraform's state; it takes no --allow-delete, --allow-job-delete, --no-build or --retire")
+	if o.forget && (o.allowJobDelete || o.noBuild || o.retire) {
+		return userErr("--forget only removes the repository from Terraform's state; it takes no --allow-job-delete, --no-build or --retire")
 	}
 	if set := o.installationFlags(); len(set) > 0 {
 		return userErr("%s set(s) up the installation, not a repository: run fugaro setup with it, then fugaro update --repo", strings.Join(set, ", "))
@@ -7087,8 +7246,14 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 			// flag at all — which is what left the owner's run of
 			// 2026-11-27 holding a command its own guard refused. Every
 			// other change in this plan is judged exactly as it was.
-			allowed := append(slices.Clone(r.o.allowDelete), infra.OwnRemovalsAllowDelete(plan, spec)...)
+			allowed := infra.OwnRemovalsAllowDelete(plan, spec)
 			if err := r.guard(ctx, c, plan, allowed); err != nil {
+				if _, deferred := r.guardDeferred(err); deferred {
+					// D3450, at a repository root: nothing of it is applied and
+					// the next update removes the job once the run executing on
+					// it has finished.
+					return plan, nil
+				}
 				return plan, err
 			}
 			r.res.Changes = &counts

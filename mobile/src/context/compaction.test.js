@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { PORT_CODES, SessionPortError } from '../../../shared/mobile-session/port.js';
-import { STUB_COMPACTION_THRESHOLD, STUB_PROJECT_ID, stubSession } from '../../../shared/mobile-session/stub.js';
+import { FAKE_PROJECT_ID, pairedSession } from '../session/fake.js';
 import {
   AGENT_STATES,
   COMPACT_COMMAND,
@@ -38,7 +38,7 @@ import {
 
 /** Z1's gauge over a reading, which is what the automatic trigger reads. */
 function gaugeOf(used, total, over = {}) {
-  return contextGauge({ session: stubSession(over), reading: { used, total } }).gauge;
+  return contextGauge({ session: pairedSession(over), reading: { used, total } }).gauge;
 }
 
 /** An idle agent, which is the only state that permits a send. */
@@ -47,8 +47,8 @@ const IDLE = { agent: AGENT_STATES.IDLE };
 test('a send while the agent is busy is refused, for both triggers', () => {
   const busy = { agent: AGENT_STATES.BUSY };
   for (const [name, answer] of [
-    ['the button', compactButton({ session: stubSession(), ...busy })],
-    ['the automatic trigger', autoCompaction({ session: stubSession(), gauge: gaugeOf(190_000, 200_000), ...busy })],
+    ['the button', compactButton({ session: pairedSession(), ...busy })],
+    ['the automatic trigger', autoCompaction({ session: pairedSession(), gauge: gaugeOf(190_000, 200_000), ...busy })],
   ]) {
     assert.equal(answer.ok, false, `${name} sent to a busy agent`);
     assert.equal(answer.code, COMPACTION_CODES.AGENT_BUSY);
@@ -62,44 +62,44 @@ test('a send while the agent is busy is refused, for both triggers', () => {
 
 test('the agent\'s state must be read, and an unread one is refused', () => {
   for (const agent of [undefined, null, 'IDLE', 'working', '', true, 0]) {
-    const answer = compactButton({ session: stubSession(), agent });
+    const answer = compactButton({ session: pairedSession(), agent });
     assert.equal(answer.ok, false, `${JSON.stringify(agent)} was read as a state`);
     assert.equal(answer.code, COMPACTION_CODES.BAD_AGENT);
     assert.equal(answer.field, 'agent');
   }
   // Absence is never idle: a caller with no reading sends nothing.
-  assert.equal(autoCompaction({ session: stubSession(), gauge: gaugeOf(190_000, 200_000) }).code, COMPACTION_CODES.BAD_AGENT);
+  assert.equal(autoCompaction({ session: pairedSession(), gauge: gaugeOf(190_000, 200_000) }).code, COMPACTION_CODES.BAD_AGENT);
 });
 
 test('the button compacts for an idle agent, whatever the reading says', () => {
-  const { ok, compaction } = compactButton({ session: stubSession(), ...IDLE });
+  const { ok, compaction } = compactButton({ session: pairedSession(), ...IDLE });
   assert.equal(ok, true);
   assert.equal(compaction.state, COMPACTION_STATES.COMPACT);
   assert.equal(compaction.command, COMPACT_COMMAND);
   assert.equal(compaction.reason, null);
-  assert.equal(compaction.project_id, STUB_PROJECT_ID);
+  assert.equal(compaction.project_id, FAKE_PROJECT_ID);
   // The threshold is the project's, and the button does not consult it: a
   // session at 5% compacts when the person taps, and a project that set no
   // threshold compacts when they tap too.
-  assert.equal(compactButton({ session: stubSession({ policy: { compaction_threshold: 0.9 } }), ...IDLE }).compaction.command, COMPACT_COMMAND);
-  assert.equal(compactButton({ session: stubSession({ policy: { compaction_threshold: null } }), ...IDLE }).compaction.command, COMPACT_COMMAND);
+  assert.equal(compactButton({ session: pairedSession({ policy: { compact_threshold_percent: 90 } }), ...IDLE }).compaction.command, COMPACT_COMMAND);
+  assert.equal(compactButton({ session: pairedSession({ policy: { compact_threshold_percent: 0 } }), ...IDLE }).compaction.command, COMPACT_COMMAND);
 });
 
 test('the automatic trigger compacts a reading that reached the project\'s threshold', () => {
-  const at = autoCompaction({ session: stubSession(), gauge: gaugeOf(80_000, 200_000), ...IDLE });
+  const at = autoCompaction({ session: pairedSession(), gauge: gaugeOf(80_000, 200_000), ...IDLE });
   assert.equal(at.ok, true);
   assert.equal(at.compaction.state, COMPACTION_STATES.COMPACT);
   assert.equal(at.compaction.command, COMPACT_COMMAND);
   assert.equal(at.compaction.reason, null);
   // Over the threshold is over it, and the project's own value is what is
-  // compared: the stub's is 0.4.
-  assert.equal(STUB_COMPACTION_THRESHOLD, 0.4);
-  assert.equal(autoCompaction({ session: stubSession(), gauge: gaugeOf(200_000, 200_000), ...IDLE }).compaction.state, COMPACTION_STATES.COMPACT);
-  assert.equal(autoCompaction({ session: stubSession({ policy: { compaction_threshold: 0.01 } }), gauge: gaugeOf(2_000, 200_000), ...IDLE }).compaction.state, COMPACTION_STATES.COMPACT);
+  // compared: the fake project's is 0.4.
+  assert.equal(pairedSession().policy.compaction_threshold, 0.4);
+  assert.equal(autoCompaction({ session: pairedSession(), gauge: gaugeOf(200_000, 200_000), ...IDLE }).compaction.state, COMPACTION_STATES.COMPACT);
+  assert.equal(autoCompaction({ session: pairedSession({ policy: { compact_threshold_percent: 1 } }), gauge: gaugeOf(2_000, 200_000), ...IDLE }).compaction.state, COMPACTION_STATES.COMPACT);
 });
 
 test('a reading under the threshold holds, and the rounded percentage is not the reading', () => {
-  const under = autoCompaction({ session: stubSession(), gauge: gaugeOf(79_200, 200_000), ...IDLE });
+  const under = autoCompaction({ session: pairedSession(), gauge: gaugeOf(79_200, 200_000), ...IDLE });
   assert.equal(under.ok, true);
   assert.equal(under.compaction.state, COMPACTION_STATES.HOLD);
   assert.equal(under.compaction.command, null);
@@ -109,14 +109,14 @@ test('a reading under the threshold holds, and the rounded percentage is not the
   assert.equal(gaugeOf(79_200, 200_000).percent, 40);
   assert.equal(under.compaction.state, COMPACTION_STATES.HOLD);
   // One token under, and exactly at it.
-  assert.equal(autoCompaction({ session: stubSession(), gauge: gaugeOf(79_999, 200_000), ...IDLE }).compaction.reason, COMPACTION_REASONS.BELOW_THRESHOLD);
-  assert.equal(autoCompaction({ session: stubSession(), gauge: gaugeOf(80_000, 200_000), ...IDLE }).compaction.state, COMPACTION_STATES.COMPACT);
+  assert.equal(autoCompaction({ session: pairedSession(), gauge: gaugeOf(79_999, 200_000), ...IDLE }).compaction.reason, COMPACTION_REASONS.BELOW_THRESHOLD);
+  assert.equal(autoCompaction({ session: pairedSession(), gauge: gaugeOf(80_000, 200_000), ...IDLE }).compaction.state, COMPACTION_STATES.COMPACT);
   // An empty window is a reading and not a hole: nothing to compact.
-  assert.equal(autoCompaction({ session: stubSession(), gauge: gaugeOf(0, 200_000), ...IDLE }).compaction.reason, COMPACTION_REASONS.BELOW_THRESHOLD);
+  assert.equal(autoCompaction({ session: pairedSession(), gauge: gaugeOf(0, 200_000), ...IDLE }).compaction.reason, COMPACTION_REASONS.BELOW_THRESHOLD);
 });
 
 test('a project that set no threshold never compacts by itself', () => {
-  const session = stubSession({ policy: { compaction_threshold: null } });
+  const session = pairedSession({ policy: { compact_threshold_percent: 0 } });
   const full = autoCompaction({ session, gauge: gaugeOf(200_000, 200_000), ...IDLE });
   assert.equal(full.ok, true);
   assert.equal(full.compaction.state, COMPACTION_STATES.HOLD);
@@ -131,19 +131,19 @@ test('a project that set no threshold never compacts by itself', () => {
 
 test('no reading is a hold, and a gauge this module did not build is refused', () => {
   for (const none of [undefined, null]) {
-    const held = autoCompaction({ session: stubSession(), gauge: none, ...IDLE });
+    const held = autoCompaction({ session: pairedSession(), gauge: none, ...IDLE });
     assert.equal(held.ok, true, 'a caller with no reading is the state Z1 calls unavailable, not a defect');
     assert.equal(held.compaction.state, COMPACTION_STATES.HOLD);
     assert.equal(held.compaction.reason, COMPACTION_REASONS.NO_READING);
     assert.equal(held.compaction.command, null);
   }
   // Z1's own `unavailable` gauge is the same answer as no gauge at all.
-  const unavailable = contextGauge({ session: stubSession() }).gauge;
+  const unavailable = contextGauge({ session: pairedSession() }).gauge;
   assert.equal(unavailable.state, GAUGE_STATES.UNAVAILABLE);
-  assert.equal(autoCompaction({ session: stubSession(), gauge: unavailable, ...IDLE }).compaction.reason, COMPACTION_REASONS.NO_READING);
+  assert.equal(autoCompaction({ session: pairedSession(), gauge: unavailable, ...IDLE }).compaction.reason, COMPACTION_REASONS.NO_READING);
   // Present and unusable is a defect in the wiring: refused, never repaired.
   for (const bad of ['40%', { used: 1 }, 40, [], { ...gaugeOf(1, 2), percent: 99 }]) {
-    const answer = autoCompaction({ session: stubSession(), gauge: bad, ...IDLE });
+    const answer = autoCompaction({ session: pairedSession(), gauge: bad, ...IDLE });
     assert.equal(answer.ok, false, `${JSON.stringify(bad)} was read as a gauge`);
     assert.equal(answer.code, COMPACTION_CODES.BAD_GAUGE);
     assert.equal(answer.field, 'gauge');
@@ -151,14 +151,14 @@ test('no reading is a hold, and a gauge this module did not build is refused', (
 });
 
 test('a session that is not a port is refused with the port\'s own code', () => {
-  for (const notASession of ['stub-project', null, []]) {
+  for (const notASession of [FAKE_PROJECT_ID, null, []]) {
     assert.throws(() => compactButton({ session: notASession, ...IDLE }), (error) => {
       assert.ok(error instanceof SessionPortError);
       assert.equal(error.code, PORT_CODES.NOT_A_SESSION);
       return true;
     });
   }
-  assert.throws(() => autoCompaction({ session: { project_id: STUB_PROJECT_ID }, ...IDLE }), (error) => {
+  assert.throws(() => autoCompaction({ session: { project_id: FAKE_PROJECT_ID }, ...IDLE }), (error) => {
     assert.equal(error.code, PORT_CODES.MISSING_MEMBER);
     return true;
   });
@@ -166,26 +166,26 @@ test('a session that is not a port is refused with the port\'s own code', () => 
 
 test('the decision names the session it is about', () => {
   const other = autoCompaction({
-    session: stubSession({ project_id: 'other-project' }),
+    session: pairedSession({ projectId: 'other-project' }),
     gauge: gaugeOf(160_000, 200_000),
     ...IDLE,
   });
   assert.equal(other.compaction.project_id, 'other-project');
   assert.equal(other.compaction.state, COMPACTION_STATES.COMPACT);
-  assert.equal(compactButton({ session: stubSession({ project_id: 'other-project' }), ...IDLE }).compaction.project_id, 'other-project');
+  assert.equal(compactButton({ session: pairedSession({ projectId: 'other-project' }), ...IDLE }).compaction.project_id, 'other-project');
 });
 
 test('a decision is frozen, and its key set is the whole shape', () => {
-  const { compaction } = compactButton({ session: stubSession(), ...IDLE });
+  const { compaction } = compactButton({ session: pairedSession(), ...IDLE });
   assert.ok(Object.isFrozen(compaction));
   assert.deepEqual(Object.keys(compaction).sort(), ['command', 'project_id', 'reason', 'state']);
   assert.ok(isCompaction(compaction));
-  assert.ok(isCompaction(autoCompaction({ session: stubSession(), gauge: gaugeOf(1, 2), ...IDLE }).compaction));
+  assert.ok(isCompaction(autoCompaction({ session: pairedSession(), gauge: gaugeOf(1, 2), ...IDLE }).compaction));
 });
 
 test('compactionCommand refuses what this module did not build', () => {
-  const { compaction } = compactButton({ session: stubSession(), ...IDLE });
-  const held = autoCompaction({ session: stubSession(), gauge: gaugeOf(1, 10), ...IDLE }).compaction;
+  const { compaction } = compactButton({ session: pairedSession(), ...IDLE });
+  const held = autoCompaction({ session: pairedSession(), gauge: gaugeOf(1, 10), ...IDLE }).compaction;
   assert.equal(compactionCommand(compaction), COMPACT_COMMAND);
   assert.equal(compactionCommand(held), null);
   const cases = [

@@ -46,7 +46,7 @@
 // judges what the function returns. Nothing here decides what a running run is;
 // that is `running.js`'s, and this method is the wiring that hands it readings.
 
-import { assertSessionPort } from '../../../shared/mobile-session/port.js';
+import { SessionPortError, assertSessionPort } from '../../../shared/mobile-session/port.js';
 import { FeedReader, LIVENESS } from '../feed/index.js';
 import { LIST_CODES } from './fields.js';
 import { heartbeatRow } from './heartbeat.js';
@@ -310,6 +310,17 @@ export class JobList {
    * is neither is passed on and refused by `runningJobs`, because a value the
    * app did not build is a defect and not an outage.
    *
+   * **A session's own refusal is not an outage, and it stops the read** (I2).
+   * `readRuns` takes the token from `session.idToken()`, so a project that has
+   * signed out -- a refresh rotated out by another device, or `signOutEverywhere`
+   * -- refuses there, and that refusal is `SessionPortError` from the port and
+   * not a network answer. It is passed on rather than drawn: a screen that has
+   * signed out must stop, and a row saying this project is unreachable would put
+   * an outage on a project that had none and leave the screen reading on after
+   * its session ended. The same holds for a session whose own shape the port
+   * refuses, which is thrown by `assertSessionPort` above. Every other failure
+   * of the read is still the row.
+   *
    * With no reader there is nothing to read and the answer says so (`read:
    * false`), the way `poll()` answers `polled: false`: an empty list that meant
    * "nothing is running" and an empty list that meant "nobody looked" must not
@@ -324,8 +335,12 @@ export class JobList {
       let answer;
       try {
         answer = await this.#readRuns(session);
-      } catch {
-        // The read failed: the project is unreachable, and that is the row.
+      } catch (error) {
+        // The session ended: the port's refusal is the session's own answer and
+        // travels on, because a signed-out screen stops rather than accusing a
+        // project of an outage it did not have (I2). Anything else the read
+        // threw is the project being unreachable, and that is the row.
+        if (error instanceof SessionPortError) throw error;
         return Object.freeze({ project: session.project_id, reachable: false });
       }
       if (answer === null || typeof answer !== 'object' || Array.isArray(answer) || answer.ok === false) {

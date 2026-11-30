@@ -104,7 +104,7 @@ var flagHints = []struct {
 		"module.installation.google_artifact_registry_repository_iam_member.", "module.installation.google_service_account_iam_member."},
 		"operators' and admins' grants are declared by --operator and --admin (or terraform.operators and terraform.admins in the local config): pass every member again"},
 	{[]string{"module.firebase.google_project_iam_member.admin[", "module.firebase.google_project_iam_member.viewer[", "module.firebase.google_service_account_iam_member.minter["},
-		"the Firebase project's grants follow the GCP project's owners and editors (read from its IAM policy when init runs) and the operators, admins and budget admins you pass: a removed grant is a removed owner or editor, or a member left out of --operator, --admin or --budget-admin (terraform.budget_admins); pass them again, or name the address in --allow-delete if the removal is intended"},
+		"the Firebase project's grants follow the GCP project's owners and editors (read from its IAM policy when init runs) and the operators, admins and budget admins you pass: a removed grant is a removed owner or editor, or a member left out of --operator, --admin or --budget-admin (terraform.budget_admins); pass them again"},
 	{[]string{"module.installation.google_service_account.history", "module.installation.google_cloud_run_v2_job.history", "module.installation.google_cloud_scheduler_job.history_sweep", "module.installation.google_project_iam_member.history_launcher",
 		"module.installation.google_service_account.coordinator", "module.installation.google_cloud_run_v2_job.coordinator", "module.installation.google_cloud_scheduler_job.coordinator_sweep", "module.installation.google_secret_manager_secret_iam_member.coordinator_app_key", "module.installation.google_cloud_run_v2_job_iam_member.coordinator_runner"},
 		"the history account, job and sweep schedule are declared by fugaro update --firebase-project and by a project config that records budget.firebase_project, and the coordinator's account, job and schedule only once the owner has opted in (fugaro update --firebase-project <id> --coordinator, recorded as terraform.coordinator in the local config); run it that way"},
@@ -115,7 +115,10 @@ var flagHints = []struct {
 }
 
 // DeleteHints says, for the deletes in p that allowDelete doesn't name,
-// which flags would keep the resources a run left out.
+// which flags would keep the resources a run left out. No command passes a
+// list any more (D3431): the caller hands the plan it has already narrowed by
+// its own removals and nil here, so every delete that is left is one the reader
+// is told a flag of their own run would have kept.
 func DeleteHints(p *tf.Plan, allowDelete []string) []string {
 	seen := make([]bool, len(flagHints))
 	for _, rc := range p.ResourceChanges {

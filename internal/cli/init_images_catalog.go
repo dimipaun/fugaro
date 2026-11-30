@@ -147,6 +147,12 @@ type catalogStaleSet struct {
 	// than claiming either (the layer stage's rule for a bucket it cannot
 	// read). It never fails the update.
 	unread string
+	// notJudged are the entries whose record states no base at all, or one
+	// that names no release: nothing places the runner such an image holds, so
+	// the entry is neither stale on the floor's account nor refused at launch,
+	// and the stage names what it could not judge rather than claiming either
+	// (baseReleaseUnknown, D3467). It never fails the update.
+	notJudged []string
 }
 
 // any reports whether any entry is known to be stale.
@@ -199,6 +205,12 @@ func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
 				set.unread = oneLine(err.Error())
 				continue
 			}
+			if rec == nil {
+				continue
+			}
+			if baseReleaseUnknown(rec.BaseRef) != "" {
+				set.notJudged = append(set.notJudged, pluginwire.Printable(name))
+			}
 			switch {
 			case catalogRecordStale(rec):
 				set.entries = append(set.entries, catalogStaleEntry{entry: e, repo: rs})
@@ -231,17 +243,17 @@ func (s *imagesStage) buildable(ctx context.Context, se catalogStaleEntry) bool 
 // none at all — a record written before the field existed, which is stale too
 // (D3445) and is the one eager rebuild such an installation takes. A record
 // that is missing entirely is not stale: a build that has not happened is not a
-// stale image. What the record says it was built FROM names no release any
-// more — a release is not what makes an image stale.
+// stale image.
 //
-// The epoch is the whole of the rule, and the two things left out are left out
-// on purpose. Age is the nightly catalog check's trigger (D3468): an entry
-// whose only stale input is the date it was built is rebuilt there, and this
-// stage neither submits one nor waits on one. The runner floor joins the epoch
-// here when it exists (D3467, VI5): a launch onto an entry below it is refused
-// until `update` rebuilds it.
+// Two things are left out on purpose. Age is the nightly catalog check's
+// trigger (D3468): an entry whose only stale input is the date it was built is
+// rebuilt there, and this stage neither submits one nor waits on one. And a
+// base that names no release is not stale either: nothing places the runner
+// that image holds, so this stage neither rebuilds it nor refuses a launch onto
+// it — it says so (baseReleaseUnknown), the way every unreadable version is
+// carried past.
 func catalogRecordStale(rec *imagecheck.CatalogRecordState) bool {
-	return rec != nil && rec.Epoch != imagecheck.BaseEpoch
+	return rec != nil && (rec.Epoch != imagecheck.BaseEpoch || belowRunnerFloor(rec.BaseRef))
 }
 
 // catalogRegistryReader is the one read this stage makes of the cloud: whether
@@ -328,6 +340,9 @@ func (s *imagesStage) catalogPlanDetail(ctx context.Context, set catalogStaleSet
 	if names := catalogRecreatedNames(mine); len(names) > 0 {
 		parts = append(parts, fmt.Sprintf("the shared image registry no longer holds %s, so this run rebuilds them whatever their base", strings.Join(names, ", ")))
 	}
+	if len(set.notJudged) > 0 {
+		parts = append(parts, catalogNotJudged(set.notJudged))
+	}
 	if set.unread != "" {
 		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
 	}
@@ -346,6 +361,32 @@ func catalogRecreatedNames(entries []catalogStaleEntry) []string {
 	}
 	return out
 }
+
+// catalogNotJudged is the fact the stage's plan line and its outcome both
+// carry: entries whose record does not place the runner their image holds, so
+// the floor is not judged for them (baseReleaseUnknown, D3467). It is one
+// sentence in two places, so the two can never disagree about what the stage
+// left unjudged.
+func catalogNotJudged(names []string) string {
+	return fmt.Sprintf("%d catalog image(s) are on a base whose release cannot be read (%s), so whether their runner can upgrade itself is not checked", len(names), strings.Join(names, ", "))
+}
+
+// reportNotJudged names the entries the floor was not judged for, one line
+// each, the way reportCatalogBuilds names the ones this run rebuilt or left:
+// the stage's own line is a reason the screen cuts at its first clause
+// (report.Short), so a fact carried only there is a fact nobody reading a run
+// sees.
+func reportNotJudged(w io.Writer, names []string) {
+	for _, name := range names {
+		fmt.Fprintf(w, "  %s: built FROM a base whose release cannot be read, so whether its runner can upgrade itself is not checked\n", name)
+	}
+}
+
+// uncertain reports whether the stage has a fact about a catalog it could not
+// judge: a record nobody read, or an entry on a base whose release cannot be
+// read. Both are reported and neither is work — a stage with one of them has
+// nothing to rebuild — so they are counted apart from any().
+func (s catalogStaleSet) uncertain() bool { return s.unread != "" || len(s.notJudged) > 0 }
 
 // catalogEntryNames is entries' names as a plan or a line names them.
 func catalogEntryNames(entries []catalogStaleEntry) []string {
@@ -792,7 +833,7 @@ func (s *imagesStage) registryRecreation(ctx context.Context, eager []catalogSta
 // session the gate refuses builds nothing here either: it is left the command,
 // which is the same step a stale entry of another checkout is left.
 func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, out initflow.Outcome) (initflow.Outcome, error) {
-	if !set.any() && set.unread == "" {
+	if !set.any() && !set.uncertain() {
 		return out, nil
 	}
 	w, errw := s.e.r.w, s.e.r.cmd.ErrOrStderr()
@@ -829,6 +870,10 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		built = append(built, pluginwire.Printable(eager[i].entry.Name))
 	}
 	parts = append(parts, reportCatalogBuilds(w, built, byOther, missed)...)
+	if len(set.notJudged) > 0 {
+		reportNotJudged(w, set.notJudged)
+		parts = append(parts, catalogNotJudged(set.notJudged))
+	}
 	if set.unread != "" {
 		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
 	}

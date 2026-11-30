@@ -329,6 +329,7 @@ func TestWatchStreamRedrawsWhenAPRStateAnswerLands(t *testing.T) {
 	oldPoll := queuedNextPoll
 	queuedNextPoll = func() time.Duration { return 20 * time.Millisecond }
 	t.Cleanup(func() { queuedNextPoll = oldPoll })
+	allowShortWatchInterval(t)
 
 	cmd := NewRootCmd()
 	out := &lockedBuf{}
