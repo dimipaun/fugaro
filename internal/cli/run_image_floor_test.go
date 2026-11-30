@@ -13,9 +13,9 @@ package cli
 // createTask, which every launch path stores its task through
 // (TestLaunchRefusesBelowFloor, TestEveryLauncherRefusesBelowFloor). A base
 // that names no release at all is not judged either way — a dev build, a
-// hand-pushed image — and the log says so (TestUnreadableBaseNotRefused), and
-// a release exactly at the floor launches (TestAtFloorLaunches): the floor is
-// a minimum, not a target.
+// hand-pushed image — and says so in the log (TestUnreadableBaseNotRefused,
+// TestUnreadableBaseNotRebuilt), and a release exactly at the floor launches
+// (TestAtFloorLaunches): the floor is a minimum, not a target.
 //
 // The base every case below is a release of its own, one below the floor
 // (belowFloorBase) or the floor itself (atFloorBase), so what a case measures
@@ -239,5 +239,34 @@ func TestUnreadableBaseNotRefused(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "not a release image") || !strings.Contains(errOut, "not checked") {
 		t.Errorf("the launch says nothing about the floor it could not judge:\n%s", errOut)
+	}
+}
+
+// TestUnreadableBaseNotRebuilt is the same fact on `update`'s side, and the
+// other half of D3467: an entry whose record is current on the epoch and
+// recent, built FROM a base that names no release, is rebuilt by nobody and
+// refused to nobody — a nightly job's or the entry's own builder's business —
+// and the stage says which entry it could not judge rather than leaving the
+// person to guess why the catalog was untouched. Rebuilding it here would be a
+// billable build on no evidence, and refusing a launch onto it would stop every
+// installation that builds its own images.
+func TestUnreadableBaseNotRebuilt(t *testing.T) {
+	dev := catalogBuild{base: devSealBase, epoch: imagecheck.BaseEpoch}
+	_, built, _ := catalogStaleRig(t, dev, thisReleaseBuild())
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("an entry on a base that names no release failed the run (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+	}
+	if len(*built) != 0 {
+		t.Errorf("the run rebuilt %q, want nothing: nothing places the runner that image holds", *built)
+	}
+	all := out + errOut
+	if !strings.Contains(all, "1 catalog image(s) are on a base whose release cannot be read (server)") {
+		t.Errorf("the run does not say which entry it could not judge:\n%s", all)
+	}
+	if strings.Contains(all, "not covered") {
+		t.Errorf("an entry nobody can judge was left as a step for the person:\n%s", all)
 	}
 }

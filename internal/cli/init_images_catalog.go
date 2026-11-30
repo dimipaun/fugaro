@@ -123,6 +123,12 @@ type catalogStaleSet struct {
 	// than claiming either (the layer stage's rule for a bucket it cannot
 	// read). It never fails the update.
 	unread string
+	// notJudged are the entries whose record states no base at all, or one
+	// that names no release: nothing places the runner such an image holds, so
+	// the entry is neither stale on the floor's account nor refused at launch,
+	// and the stage names what it could not judge rather than claiming either
+	// (baseReleaseUnknown, D3467). It never fails the update.
+	notJudged []string
 }
 
 // any reports whether any entry is known to be stale.
@@ -178,8 +184,8 @@ func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
 			if rec == nil {
 				continue
 			}
-			if why := baseReleaseUnknown(rec.BaseRef); why != "" {
-				s.e.r.warn(fmt.Sprintf("%s: the build record %s, so this run cannot say whether its runner can upgrade itself", pluginwire.Printable(name), why))
+			if baseReleaseUnknown(rec.BaseRef) != "" {
+				set.notJudged = append(set.notJudged, pluginwire.Printable(name))
 			}
 			if !catalogRecordStale(rec) {
 				continue
@@ -262,11 +268,29 @@ func (s *imagesStage) catalogPlanDetail(ctx context.Context, set catalogStaleSet
 	if len(others) > 0 {
 		parts = append(parts, fmt.Sprintf("%d catalog image(s) are behind this release's base image and are built from another checkout: this run names each one and the command that rebuilds it", len(others)))
 	}
+	if len(set.notJudged) > 0 {
+		parts = append(parts, catalogNotJudged(set.notJudged))
+	}
 	if set.unread != "" {
 		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
 	}
 	return strings.Join(parts, "; ")
 }
+
+// catalogNotJudged is the fact the stage's plan line and its outcome both
+// carry: entries whose record does not place the runner their image holds, so
+// the floor is not judged for them (baseReleaseUnknown, D3467). It is one
+// sentence in two places, so the two can never disagree about what the stage
+// left unjudged.
+func catalogNotJudged(names []string) string {
+	return fmt.Sprintf("%d catalog image(s) are on a base whose release cannot be read (%s), so whether their runner can upgrade itself is not checked", len(names), strings.Join(names, ", "))
+}
+
+// uncertain reports whether the stage has a fact about a catalog it could not
+// judge: a record nobody read, or an entry on a base whose release cannot be
+// read. Both are reported and neither is work — a stage with one of them has
+// nothing to rebuild — so they are counted apart from any().
+func (s catalogStaleSet) uncertain() bool { return s.unread != "" || len(s.notJudged) > 0 }
 
 // catalogEntryNames is entries' names as a plan or a line names them.
 func catalogEntryNames(entries []catalogStaleEntry) []string {
@@ -638,7 +662,7 @@ func catalogBuildPhrase(id string) string {
 // session the gate refuses builds nothing here either: it is left the command,
 // which is the same step a stale entry of another checkout is left.
 func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, out initflow.Outcome) (initflow.Outcome, error) {
-	if !set.any() && set.unread == "" {
+	if !set.any() && !set.uncertain() {
 		return out, nil
 	}
 	w, errw := s.e.r.w, s.e.r.cmd.ErrOrStderr()
@@ -670,6 +694,9 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		built = append(built, pluginwire.Printable(eager[i].entry.Name))
 	}
 	parts = append(parts, reportCatalogBuilds(w, built, byOther, missed)...)
+	if len(set.notJudged) > 0 {
+		parts = append(parts, catalogNotJudged(set.notJudged))
+	}
 	if set.unread != "" {
 		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
 	}
