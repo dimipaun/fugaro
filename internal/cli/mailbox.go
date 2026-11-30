@@ -21,12 +21,14 @@ import (
 	"github.com/spf13/cobra"
 	"google.golang.org/api/option"
 
+	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/procgroup"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -243,6 +245,11 @@ const (
 	// handed to the orchestrator and no command ran — and "performed" would
 	// say the operator's phone asked for something this pass did for it.
 	mailboxOutcomeRegistered = "registered"
+	// mailboxOutcomeAuthorised is what `acted[]` reports for a front agent's
+	// "go" (P5.4.5): the conversation authorised exactly one launch, and the
+	// record this pass reports is that authorisation — the run itself is
+	// P5.4.6's, so "performed" would say this pass started something it did not.
+	mailboxOutcomeAuthorised = "authorised"
 )
 
 // mailboxPromptRequest is one question the orchestrator asks this consumer to
@@ -343,6 +350,12 @@ const (
 // pull request and the module reads nothing.
 const mailboxCodeHeadMoved = mailbox.Code("head-moved")
 
+// mailboxCodeFrontAgentNoModel is what a front agent turn that could not reach a
+// model is recorded with (P5.4.5). It is this file's own for the same reason the
+// code above is: the module's vocabulary has no word for a session that could
+// not be run, because the module runs nothing.
+const mailboxCodeFrontAgentNoModel = mailbox.Code("no-model")
+
 // errMailboxHeadMoved is how the merge's own read-back tells the runner that the
 // pull request moved: the code above is recorded for it rather than the generic
 // action-failed, because the operator's answer to the two is different — one is
@@ -376,7 +389,11 @@ var mailboxDestructiveFreeText = append(
 // and an empty list writes no `agents` field at all, which is the shape a
 // heartbeat had before this task.
 var mailboxAgents = func(context.Context, *mailboxConsumer, mailboxPairing) []mailbox.Agent {
-	return nil
+	// The front agent is advertised **last**: D163's default for a bare "talk
+	// to <agent>" is the consumer's first advertised agent, and the front agent
+	// is a second endpoint rather than the one that answers for everything the
+	// orchestrator used to (front-agent.md §13, Q8).
+	return []mailbox.Agent{{ID: mailboxFrontAgentID, Name: mailboxFrontAgentName}}
 }
 
 // mailboxHandOff is where the orchestrator attaches: the one call in this file
@@ -987,6 +1004,11 @@ type mailboxConsumer struct {
 	// env is the operator's cloud, opened on the first confirmed action that
 	// needs it and kept for the life of the consumer (cancelFromMailbox).
 	env *cloudEnv
+	// frontAgents holds the conversations this process hosts, one per mailbox
+	// and per agent, keyed by both (frontAgentSessionFor). It is this process's
+	// memory and nothing is stored beside it: the turns live in the mailbox and
+	// the model's own memory is the session (P5.4.5, Q4).
+	frontAgents map[string]*mailboxFrontAgentSession
 }
 
 // cloud is the environment this consumer's own commands run against: the
@@ -1594,6 +1616,22 @@ func (c *mailboxConsumer) run(ctx context.Context, pairing mailboxPairing, messa
 // refused as an action, because that is what it asked for — a pass whose only
 // reading was one of these is M12's exit 1.
 func (c *mailboxConsumer) runMessage(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, entry mailbox.LedgerEntry, pass *mailboxPass) error {
+	// A message that names the front agent is that conversation's turn and never
+	// the orchestrator's: the two are the same channel with different endpoints,
+	// and D161's `agent` field is what says which.
+	//
+	// **It is read before M6's fence, and that is not a hole in the fence.**
+	// What the fence keeps out of the orchestrator is destructive free text —
+	// a spoken word must not reach the process that runs commands — and the
+	// front agent's turn is read by P5.4.4's machine instead: it refuses a
+	// destructive utterance (`not-agent-text` for an app command, `not-understood`
+	// for a sentence the grammar does not know, `command-and-go` for one carrying
+	// the phrase beside a command) and it takes the **one** go its own fixed
+	// phrase spells. Reading the fence first would refuse the conversation's own
+	// "Fugaro, confirm", which is the utterance the whole task exists to read.
+	if mailboxFrontAgentAddresses(message) {
+		return c.frontAgentTurn(ctx, pairing, message, entry, pass)
+	}
 	if mailboxReadsAsDestructive(message.Text) {
 		pass.refuse(entry.ID, mailboxCodeActionRefused, true)
 		return nil
@@ -2701,4 +2739,456 @@ func writtenWord(l mailboxSweepLocal, dryRun bool) string {
 	default:
 		return " (nothing to let go of, so nothing was written)"
 	}
+}
+
+// ---------------------------------------------------------------------------
+// The front agent (P5.4.5)
+// ---------------------------------------------------------------------------
+
+// The front agent is the conversational endpoint in front of the orchestrator
+// (functional spec §3.1): it shapes a **brief** in a longer back-and-forth and,
+// on an explicit "go", the conversation authorises exactly one launch. It is a
+// second agent **behind this consumer** — the owner's answer to the design's Q1
+// (2026-11-30) — so it adds no service, no account and no Terraform, and it is
+// hosted by the session the laptop already runs (`internal/agent`'s
+// `--session-id`/`--resume`, reused rather than a second runner written here).
+//
+// Three things about it are load-bearing, and each is a rule rather than a
+// preference (docs/mobile/design/front-agent.md §4, §5, §8):
+//
+//  1. **It holds no mailbox key.** A turn reaches it only after this consumer
+//     verifies the MAC (P6.7) and it answers only through this consumer's own
+//     signer (`mailbox.WriteReply`): its mailbox identity is the consumer's, and
+//     a front agent with a pairing key of its own would be a second writer to
+//     the outbox and an amendment of that design.
+//  2. **It holds no model credential of its own.** The credential comes from the
+//     credentials service (Q2's answer, candidate (A)) and is resolved per turn;
+//     no secret is mounted for it and no interim secret is added. Where the
+//     service cannot serve a caller that is not a run — which is its state today
+//     — the turn fails with one line and the conversation hangs on nothing.
+//  3. **It starts no run.** A "go" produces the typed `launch` action the
+//     conversation authorised and nothing else; turning that action into
+//     `fugaro run` authority is P5.4.6's, and nothing in this file reaches the
+//     launch path.
+
+// mailboxFrontAgentID and mailboxFrontAgentName are the front agent's identity
+// as the heartbeat advertises it (D161): the id is what a message's `agent`
+// field carries and the name is what the phone reads out. The spoken name is
+// one of the plan's own open questions (Q8), so this is the single place it is
+// spelled.
+const (
+	mailboxFrontAgentID   = "front-agent"
+	mailboxFrontAgentName = "Front"
+)
+
+// The one line a turn answers with when it cannot be answered. Each names what
+// to do rather than what went wrong, and none of them asks a question: the
+// no-prompt policy has a turn fail with a sentence and never with a wait.
+const (
+	// mailboxFrontAgentNoModelReply is the model being unreachable — the
+	// design's §10 row, and today's state rather than a fault (§12: the front
+	// agent is the credentials service's first caller that is not a run).
+	mailboxFrontAgentNoModelReply = "the front agent has no model: its credential comes from the credentials service, which does not serve a session that is not a run yet"
+	// mailboxFrontAgentRefusedReply is the conversation itself refusing the
+	// turn. The refusal's own code is the module's vocabulary and is recorded
+	// in the pass document rather than in a sentence a person reads.
+	mailboxFrontAgentRefusedReply = "nothing was said: the conversation refused this turn, and the pass document names the refusal"
+	// mailboxFrontAgentNoLaunchReply is a go this installation cannot act on
+	// yet: the conversation authorised one launch, and the path that starts it
+	// is P5.4.6's.
+	mailboxFrontAgentNoLaunchReply = "the conversation authorised one launch and nothing was started: this installation has no launch path for a front agent's brief yet"
+)
+
+// mailboxFrontAgentModelSystem is the session's standing instruction: the agent
+// shapes a brief and says so in one structured answer. It is the module's own
+// contract turned into words — the first line is the `# Task:` line `fugaro
+// watch` and the pull request title come from, and the brief is the person's
+// words rather than a summary of the chat.
+const mailboxFrontAgentModelSystem = `You are the front agent: you shape one task from a conversation with the person, and you answer in JSON.
+
+Answer with {"text": "...", "brief": "..." or null}. "text" is what you say to the person. "brief" is the shaped task, and it is null until the task is complete enough to run: its first line must be "# Task: <title>", and the rest is the task itself in the person's own words and yours. Keep drilling on what the change is, what it must not touch and what "done" means until those are settled, then offer the brief.`
+
+// mailboxFrontAgentModelSchema is the shape the session's answer is read as.
+const mailboxFrontAgentModelSchema = `{"type":"object","properties":{"text":{"type":"string"},"brief":{"type":["string","null"]}},"required":["text","brief"],"additionalProperties":false}`
+
+// mailboxFrontAgentCredential awaits the model credential the session runs
+// under. It is a variable because resolving it is the credentials service's
+// call and no test here has an installation.
+//
+// **It answers nothing, and that is the honest state.** The credentials service
+// serves four caller classes — a person, a service account, an orchestrator's
+// ticket and a job account's claim — and the front agent is the first caller
+// that is *not a run*, so there is no route that serves it yet. The turn fails
+// with the one line above rather than with a secret mounted into this process,
+// which is candidate (B) and which this task does not add.
+var mailboxFrontAgentCredential = func(context.Context, *mailboxConsumer, mailboxPairing) (string, error) {
+	return "", errors.New("the credentials service has no route for a caller that is not a run")
+}
+
+// mailboxFrontAgentRun is the model call behind one turn: `internal/agent`'s own
+// `claude -p`, run under the conversation's `--session-id` on its first turn and
+// `--resume` on every turn after that. It is internal/agent's binary, argv and
+// parsing — this file chooses the session, the schema and the env, and nothing
+// else.
+var mailboxFrontAgentRun = func(ctx context.Context, req agent.Request) (agent.Result, error) {
+	return agent.Claude{}.Run(ctx, req)
+}
+
+// mailboxFrontAgentModelCredentialVar is the variable the session's own model
+// credential is handed to the child in. It is the child's, never this process's:
+// the host resolves it per turn and holds it for no longer than the call.
+const mailboxFrontAgentModelCredentialVar = "ANTHROPIC_API_KEY"
+
+// mailboxFrontAgentSession is one conversation as this process holds it: the
+// `--session-id` the model's own memory lives in, and the transcript the pure
+// turn is judged against.
+//
+// **The turns live in the mailbox and the draft lives on the phone** (Q4), so
+// what is here is not a second store of the conversation: the transcript is
+// this process's reading of the messages it has seen, and the session is the
+// agent's memory of them. Both end with the process, which is the cost the
+// design states — a conversation survives a host that is briefly away through
+// the phone's draft and the mailbox's TTL, not through this.
+type mailboxFrontAgentSession struct {
+	id      string
+	resumed bool
+	// target is the repository this conversation is about, resolved once when
+	// the session opens: the module reads a target that is *already* resolved
+	// and resolves nothing itself, and every turn of one conversation names the
+	// same repository (front-agent.md §3.4's "a resolved target is sticky").
+	target *mailbox.FrontAgentTarget
+	turns  []mailboxFrontAgentTurn
+}
+
+// mailboxFrontAgentRepo is where the conversation's repository comes from: the
+// checkout this consumer runs in, which is the machine's own answer to "which
+// repository am I talking about" and needs no field on the wire.
+//
+// It answers nil outside a checkout, and that is a refusal rather than a
+// failure: a conversation with no resolved repository is one whose "go" the
+// module refuses (`unresolved-target`), which is exactly D128's amendment — only
+// a resolved target is read back, so only a resolved target can be confirmed.
+var mailboxFrontAgentRepo = func(ctx context.Context) *mailbox.FrontAgentTarget {
+	origin, err := originURL(ctx)
+	if err != nil {
+		return nil
+	}
+	return mailboxFrontAgentTargetFrom(origin)
+}
+
+// mailboxFrontAgentTargetFrom reads the module's `owner/name` out of a
+// checkout's origin. The last two segments are the repository — the shape the
+// module validates — and a host prefix (github.com, a GitLab subgroup) is what
+// precedes them.
+func mailboxFrontAgentTargetFrom(origin string) *mailbox.FrontAgentTarget {
+	trimmed := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(origin), "https://"), ".git")
+	segments := strings.Split(strings.Trim(trimmed, "/"), "/")
+	if len(segments) < 3 {
+		return nil
+	}
+	return &mailbox.FrontAgentTarget{Repo: segments[len(segments)-2] + "/" + segments[len(segments)-1]}
+}
+
+// mailboxFrontAgentTurn is one turn of the transcript as the port's own reader
+// reads it — the module's wire shape, built here because the port is a function
+// of JSON and holds its record types to itself.
+//
+// **Only a go carries the two ids.** The module reads "is this a go" off the
+// record's own shape — a person turn carrying an `actionId` — so the host stamps
+// them on the one utterance the conversation's own reader says is a go, and on
+// nothing else. A go carries no `target` for the same reason: the go supplies
+// its own two ids and its own time, and the repository is the one the
+// conversation already holds.
+type mailboxFrontAgentTurn struct {
+	ID             string                    `json:"id"`
+	Role           string                    `json:"role"`
+	Text           string                    `json:"text"`
+	At             int64                     `json:"at"`
+	Target         *mailbox.FrontAgentTarget `json:"target,omitempty"`
+	Brief          *string                   `json:"brief,omitempty"`
+	ActionID       string                    `json:"actionId,omitempty"`
+	ConfirmationID string                    `json:"confirmationId,omitempty"`
+}
+
+// mailboxFrontAgentModelReply is the session's structured answer.
+type mailboxFrontAgentModelReply struct {
+	Text  string  `json:"text"`
+	Brief *string `json:"brief"`
+}
+
+// mailboxFrontAgentAddresses answers whether a message is for the front agent.
+// A message that names no agent is not: it is the orchestrator's, which is what
+// every free-text message was before this task.
+func mailboxFrontAgentAddresses(message *mailbox.Message) bool {
+	return message.HasAgent && message.Agent == mailboxFrontAgentID
+}
+
+// frontAgentSessionFor is the conversation this message belongs to: one per
+// mailbox and per agent, opened on the first turn and kept for the life of the
+// process.
+func (c *mailboxConsumer) frontAgentSessionFor(ctx context.Context, uid, agentID string) *mailboxFrontAgentSession {
+	key := uid + "\x00" + agentID
+	if c.frontAgents == nil {
+		c.frontAgents = map[string]*mailboxFrontAgentSession{}
+	}
+	session, held := c.frontAgents[key]
+	if !held {
+		session = &mailboxFrontAgentSession{id: agent.NewSessionID(), target: mailboxFrontAgentRepo(ctx)}
+		c.frontAgents[key] = session
+	}
+	return session
+}
+
+// call is the port's own input: the conversation as it stands, the clock it is
+// judged at, the session's policy, and — when the model has answered the newest
+// turn — the reply it gave, which the module folds in as that turn's answer.
+//
+// The mode is the session's and this host pins it for the life of one
+// conversation, which is the contract the module states as the host's: a go
+// authorises the mode the read-back named, so the mode a turn is shaped under
+// and the mode a go is judged under have to be one value.
+func (s *mailboxFrontAgentSession) call(now int64, replyID string, reply *mailboxFrontAgentModelReply) ([]byte, error) {
+	call := map[string]any{
+		"transcript": s.turns,
+		"now":        now,
+		"options":    map[string]any{"mode": string(rigor.Default)},
+	}
+	if reply != nil {
+		call["reply"] = map[string]any{"id": replyID, "text": reply.Text, "brief": reply.Brief}
+	}
+	return json.Marshal(call)
+}
+
+// judge is the conversation's own call on the conversation as it stands.
+func (s *mailboxFrontAgentSession) judge(now int64, replyID string, reply *mailboxFrontAgentModelReply) (mailbox.FrontAgentAnswer, error) {
+	call, err := s.call(now, replyID, reply)
+	if err != nil {
+		return mailbox.FrontAgentAnswer{}, err
+	}
+	return mailbox.FrontAgentTurn(call), nil
+}
+
+// withdraw takes the newest turn back out of the conversation, because a refused
+// utterance is not part of it: the module says a refusal carries no transcript
+// and a refused utterance spends nothing, and an utterance left in the
+// transcript would be read again by every later call — the one way a transcript
+// poisons itself.
+func (s *mailboxFrontAgentSession) withdraw() {
+	if len(s.turns) > 0 {
+		s.turns = s.turns[:len(s.turns)-1]
+	}
+}
+
+// frontAgentTurn is one turn of the conversation: what the person said, what the
+// conversation reads it as, and what the person is told back.
+//
+// **The module decides what the utterance is, and the host only hears it.** The
+// event is not passed in — the port routes the text through P6.1's grammar
+// itself — so the host asks the conversation and reacts to one of two answers.
+// A person turn its reader reads as the go is refused `missing-field` on
+// `actionId`, the two ids a go is defined by being exactly what the host
+// supplies: the host stamps them and asks again, and the stamp never makes an
+// utterance a go. A person turn it accepts as agent text is refused
+// `missing-reply` on `reply`: the model owes that turn an answer, and the host
+// goes and gets one.
+//
+// Both readings happen before the model is asked anything, so a go never reaches
+// it, an app command is refused without spending a session turn, and a refusal
+// is a sentence rather than a call.
+func (c *mailboxConsumer) frontAgentTurn(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, entry mailbox.LedgerEntry, pass *mailboxPass) error {
+	session := c.frontAgentSessionFor(ctx, pairing.uid, message.Agent)
+	now := c.now()
+	// The turn is stamped with **this** clock: the deadline the conversation
+	// carries is its first turn's `at` plus the TTL, so the clock that stamps a
+	// turn and the clock a go is judged at have to be the same one.
+	session.turns = append(session.turns, mailboxFrontAgentTurn{
+		ID: entry.ID, Role: mailbox.FrontAgentRolePerson, Text: message.Text, At: now, Target: session.target,
+	})
+	answer, err := session.judge(now, "", nil)
+	if err != nil {
+		session.withdraw()
+		return userErr("this conversation could not be read (%v); nothing was said and the turn is owed again", err)
+	}
+	if !answer.OK && mailboxFrontAgentReadsAsGo(answer.Refusal) {
+		session.turns[len(session.turns)-1] = mailboxFrontAgentTurn{
+			ID: entry.ID, Role: mailbox.FrontAgentRolePerson, Text: message.Text, At: now,
+			ActionID: mailboxFrontAgentGoID("act-"), ConfirmationID: mailboxFrontAgentGoID("cnf-"),
+		}
+		answer, err = session.judge(now, "", nil)
+		if err != nil {
+			session.withdraw()
+			return userErr("this conversation could not be read (%v); nothing was said and the turn is owed again", err)
+		}
+	}
+	switch {
+	case answer.OK && answer.Outcome == mailbox.FrontAgentOutcomeGo:
+		return c.frontAgentGo(ctx, pairing, message, entry, pass, answer)
+	case answer.OK:
+		// A reading of the conversation as it stands, which is what a turn whose
+		// newest utterance is already the agent's own answers with: nothing is
+		// owed to anyone but the sentence itself.
+		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentSay(answer, ""))
+	case mailboxFrontAgentOwesReply(answer.Refusal):
+		return c.frontAgentShaping(ctx, pairing, session, message, entry, pass, now)
+	default:
+		session.withdraw()
+		pass.refuse(entry.ID, mailbox.Code(answer.Refusal.Code), false)
+		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentRefusedReply)
+	}
+}
+
+// mailboxFrontAgentReadsAsGo reads the conversation's own cue that an utterance
+// is the go. Its reader reads "is this a go" off the record's own shape, and it
+// answers in two parts, in this order: a go must carry neither the `target` this
+// host stamps on every turn nor the `brief` only an answer has (`unexpected-field`),
+// and it must carry the two ids that are what a go is (`missing-field` on
+// `actionId`). Either refusal is the reader saying the utterance is the go, and
+// nothing else a transcript this host builds can raise either of them.
+func mailboxFrontAgentReadsAsGo(refusal *mailbox.FrontAgentRefusal) bool {
+	if refusal == nil || refusal.Field == nil {
+		return false
+	}
+	if refusal.Code == mailbox.FrontAgentUnexpectedField && *refusal.Field == "target" {
+		return true
+	}
+	return refusal.Code == mailbox.FrontAgentMissingField && strings.HasSuffix(*refusal.Field, ".actionId")
+}
+
+// mailboxFrontAgentOwesReply is the other cue: the utterance is agent text and
+// the model owes it an answer.
+func mailboxFrontAgentOwesReply(refusal *mailbox.FrontAgentRefusal) bool {
+	return refusal != nil && refusal.Code == mailbox.FrontAgentMissingReply && refusal.Field != nil && *refusal.Field == "reply"
+}
+
+// frontAgentShaping is the half of a turn that needs the model: the session is
+// asked, its answer is folded in as the turn's reply, and the conversation is
+// re-read — which is where the read-back comes from once a brief and a
+// repository are both held.
+func (c *mailboxConsumer) frontAgentShaping(ctx context.Context, pairing mailboxPairing, session *mailboxFrontAgentSession, message *mailbox.Message, entry mailbox.LedgerEntry, pass *mailboxPass, now int64) error {
+	reply, err := c.frontAgentAsk(ctx, pairing, session, message.Text)
+	if err != nil {
+		// Nothing was shaped and nothing was stored: the session keeps no turn
+		// for an answer that never came, and the person is told the one thing
+		// that is missing.
+		session.withdraw()
+		pass.refuse(entry.ID, mailboxCodeFrontAgentNoModel, false)
+		pass.notes = append(pass.notes, fmt.Sprintf("the front agent's session for %s could not be run (%v); no turn was shaped", entry.ID, err))
+		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentNoModelReply)
+	}
+	// The reply is handed to the conversation as an answer, never as a turn it
+	// already holds: the module folds it in as the newest turn's answer itself,
+	// and the host keeps the same turn only once the conversation has accepted
+	// it — which is what makes the transcript the accepted conversation and not
+	// the attempted one.
+	replyID := mailbox.ReplyID(entry.ID)
+	answer, err := session.judge(now, replyID, &reply)
+	if err != nil {
+		session.withdraw()
+		return userErr("this conversation could not be read (%v); nothing was said and the turn is owed again", err)
+	}
+	if !answer.OK {
+		session.withdraw()
+		pass.refuse(entry.ID, mailbox.Code(answer.Refusal.Code), false)
+		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentRefusedReply)
+	}
+	session.turns = append(session.turns, mailboxFrontAgentTurn{
+		ID: replyID, Role: mailbox.FrontAgentRoleAgent, Text: reply.Text, At: now, Brief: reply.Brief,
+	})
+	return c.reply(ctx, pairing, message, pass, mailboxFrontAgentSay(answer, reply.Text))
+}
+
+// frontAgentGo is a go, and it is where this file stops. The conversation
+// authorised exactly one launch and the action record is the whole of what that
+// is; turning it into `fugaro run` authority — the handoff, its re-validation
+// and the action id as the launch's idempotency key — is P5.4.6's, so nothing
+// here reaches the launch path, and the pass records the authorisation rather
+// than a run.
+func (c *mailboxConsumer) frontAgentGo(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, entry mailbox.LedgerEntry, pass *mailboxPass, answer mailbox.FrontAgentAnswer) error {
+	if answer.Action == nil {
+		// Unreachable: an authorised go always carries its one action record.
+		pass.refuse(entry.ID, mailboxCodeFrontAgentNoModel, false)
+		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentRefusedReply)
+	}
+	pass.acted = append(pass.acted, mailboxActed{ID: answer.Action.ID, Kind: mailboxKindAction, Outcome: mailboxOutcomeAuthorised})
+	return c.reply(ctx, pairing, message, pass, mailboxFrontAgentNoLaunchReply)
+}
+
+// mailboxFrontAgentGoID mints one of the two ids a go's action carries. The
+// action id is the launch's idempotency key downstream — P5.4.6 keys the handoff
+// by it — and the confirmation id is the utterance's own, so neither may repeat;
+// the alphabet is hex because the conversation reads both as Realtime Database
+// keys.
+func mailboxFrontAgentGoID(prefix string) string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("%s%d", prefix, mailboxNow().UnixNano())
+	}
+	return prefix + hex.EncodeToString(b[:])
+}
+
+// frontAgentAsk is one turn of the session: the credential is resolved for this
+// call and handed to the child, the child's answer is read as the module's reply
+// record, and the session is marked as one to resume from here on.
+func (c *mailboxConsumer) frontAgentAsk(ctx context.Context, pairing mailboxPairing, session *mailboxFrontAgentSession, utterance string) (mailboxFrontAgentModelReply, error) {
+	credential, err := mailboxFrontAgentCredential(ctx, c, pairing)
+	if err != nil {
+		return mailboxFrontAgentModelReply{}, err
+	}
+	if !agent.ValidSessionID(session.id) {
+		// The id is minted by internal/agent's own NewSessionID and is checked
+		// here before it becomes a directory: a session this host cannot name is
+		// one it must not start.
+		return mailboxFrontAgentModelReply{}, errors.New("the conversation's session id is not one internal/agent can open")
+	}
+	result, err := mailboxFrontAgentRun(ctx, agent.Request{
+		Prompt:             utterance,
+		SessionID:          session.id,
+		Resume:             session.resumed,
+		AppendSystemPrompt: mailboxFrontAgentModelSystem,
+		JSONSchema:         mailboxFrontAgentModelSchema,
+		Env:                []string{mailboxFrontAgentModelCredentialVar + "=" + credential},
+	})
+	if err != nil {
+		return mailboxFrontAgentModelReply{}, err
+	}
+	session.resumed = true
+	// The schema is passed, so the answer is the session's structured output; a
+	// build that answered only text is read the same way, and one that answered
+	// neither is the failure it looks like.
+	structured := result.Structured
+	if len(bytes.TrimSpace(structured)) == 0 {
+		structured = []byte(result.Text)
+	}
+	var reply mailboxFrontAgentModelReply
+	if err := json.Unmarshal(structured, &reply); err != nil {
+		return mailboxFrontAgentModelReply{}, fmt.Errorf("the session's answer was not the reply this conversation reads: %w", err)
+	}
+	return reply, nil
+}
+
+// mailboxFrontAgentSay is what the person is told after a turn that shaped
+// something: the agent's own words, and — once the conversation stands at READY —
+// the read-back, which is the one sentence the go is asked against and which the
+// conversation recomputed rather than stored.
+//
+// The two together are bounded by what a reply may carry: a sentence that did not
+// fit would be refused by the outbox and owed again on the next pass, which is
+// the wrong way to lose the read-back, so it is the agent's words that are cut
+// and never the sentence the person is answering.
+func mailboxFrontAgentSay(answer mailbox.FrontAgentAnswer, text string) string {
+	if answer.ReadBack == nil || *answer.ReadBack == "" {
+		return text
+	}
+	if text == "" {
+		return *answer.ReadBack
+	}
+	room := mailbox.TextMax - len([]rune(*answer.ReadBack)) - 1
+	words := []rune(text)
+	if len(words) > room {
+		if room < 0 {
+			room = 0
+		}
+		words = words[:room]
+	}
+	return string(words) + "\n" + *answer.ReadBack
 }

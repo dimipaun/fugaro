@@ -1331,11 +1331,46 @@ func TestMailboxHeartbeatAdvertisesItsAgents(t *testing.T) {
 	}
 }
 
-// TestMailboxHeartbeatWithoutAgentsCarriesNoField is the other side: nothing in
-// this tree supplies an agent list yet, and a heartbeat with none is the shape it
-// had before D161's field — not an empty list a phone would read as "this
-// consumer runs no agents".
+// TestMailboxHeartbeatAdvertisesTheFrontAgent is D161's default: the front agent
+// is a conversational endpoint this consumer runs, so the heartbeat advertises it
+// — and **last**, because D163's default for a bare "talk to <agent>" is the
+// first advertised agent, and the front agent is a second endpoint rather than
+// the one that answers for everything the orchestrator does (front-agent.md §13,
+// Q8).
+func TestMailboxHeartbeatAdvertisesTheFrontAgent(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	if _, _, err := execute(t, "mailbox", "--once"); err != nil {
+		t.Fatalf("err = %v, want exit 0", err)
+	}
+	record, ok := f.heartbeat().(map[string]any)
+	if !ok {
+		t.Fatalf("the heartbeat is %T, want the object the consumer wrote", f.heartbeat())
+	}
+	if _, refusal := mailbox.ValidateHeartbeat(mailbox.Record(record)); refusal != nil {
+		t.Fatalf("the heartbeat this consumer wrote is not one the schema accepts (%s)", refusal.Code)
+	}
+	want, err := json.Marshal(mailbox.AgentList([]mailbox.Agent{{ID: mailboxFrontAgentID, Name: mailboxFrontAgentName}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(record["agents"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("the heartbeat's agents = %s, want %s", got, want)
+	}
+}
+
+// TestMailboxHeartbeatWithoutAgentsCarriesNoField is the other side: a consumer
+// that advertises nothing writes no field at all — the shape a heartbeat had
+// before D161's field, not an empty list a phone would read as "this consumer
+// runs no agents".
 func TestMailboxHeartbeatWithoutAgentsCarriesNoField(t *testing.T) {
+	prev := mailboxAgents
+	mailboxAgents = func(context.Context, *mailboxConsumer, mailboxPairing) []mailbox.Agent { return nil }
+	t.Cleanup(func() { mailboxAgents = prev })
+
 	f := newMailboxFixture(t, "")
 	if _, _, err := execute(t, "mailbox", "--once"); err != nil {
 		t.Fatalf("err = %v, want exit 0", err)
