@@ -2841,11 +2841,10 @@ describe('the spawn table and the argv it builds', () => {
         /does not declare/,
       )
     }
-    // ...and `--workspace` is on no row of this table at all: it is not a flag
-    // this module may emit, so no later edit to a row can put it on one, while
-    // `--repo` is a declared argument of other rows and is kept off the halt by
-    // the argv pin above and the never table (`ipc.test.ts`).
-    expect(SPAWN_FLAGS).toContain('--repo')
+    // ...and `--workspace` is a flag this module may not emit at all, on any
+    // row, which is one ban the flag list itself carries. `--repo` is a declared
+    // argument of other rows (`runs ls`, `user ls`), so the halt is kept off that
+    // one by the argv pin above and by the never table (`ipc.test.ts`), not here.
     expect(SPAWN_FLAGS).not.toContain('--workspace')
     for (const other of SPAWN_COMMANDS) {
       expect(argvFor(other.operation, {}, contextFor(other.operation)), other.operation).not.toContain('--workspace')
