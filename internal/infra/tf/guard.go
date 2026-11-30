@@ -44,6 +44,56 @@ func ActionsText(s string) bool {
 // of the rule (D3430), and the removal exists only in its own command.
 const irreplaceableAdvice = "update never deletes an irreplaceable resource"
 
+// AllowDeleteAdvice is the sentence a refusal ends with for the readers the
+// owner's own delete list still serves: `fugaro allow-delete`'s record and the
+// managed apply's own list (managed.DeleteAdvice), which name the addresses
+// they hold. It is a value rather than a line inside a format string so that a
+// caller for whom it is false passes its own sentence instead of adding a
+// second refusal beside this one.
+//
+// No command's guard reads it any more (DG2): a plan's removals are judged by
+// what they delete and never by a list a session passes, so the sentence went
+// with `--allow-delete` (D3431). It stays until the list itself does (DG1b,
+// DG1c), which is what still writes and reads the entries this names.
+const AllowDeleteAdvice = "Name an address with --allow-delete only if deleting it is intended"
+
+// GuardWith is the refusal GuardEntries and the managed apply's list write with
+// the advice chosen by the caller, because for a managed project the sentence
+// above is false and dangerous: a managed project's apply takes no such flag —
+// the addresses come from the owner-written list the read is fail-closed on
+// (D72/D74) — so a refusal that told its reader to pass one would be an
+// instruction the session it refuses would follow.
+//
+// allowDeleteJudge's rule is the whole of it, and no command's guard builds one
+// any more (DG2). It stays for the delete list's own readers (DG1b, DG1c).
+func GuardWith(p *Plan, allowDelete []string, advice string) error {
+	return guardWith(p, advice, allowDeleteJudge(allowDelete))
+}
+
+// allowDeleteJudge is the rule this package's own list-based refusals judge a
+// removal by: the list names the address, and nothing else. It is one function
+// because Refused asks the same question of the same walk, and a refusal and
+// the addresses it lists may not be built from two readings of one plan.
+func allowDeleteJudge(allowDelete []string) judge {
+	return func(rc ResourceChange) verdict {
+		return verdict{ok: slices.Contains(allowDelete, rc.Address)}
+	}
+}
+
+// Refused is the addresses Guard refuses for this plan and these facts, in the
+// plan's order and one per refused change: the same walk Guard's own text is
+// built from, for a caller that prints a shorter list than Guard does — a
+// person at a terminal reads five addresses and a pointer at the log, while
+// Guard's refusal names every one (the owner's feedback of 2026-11-24).
+//
+// The addresses are the plan's own, unbounded, for the caller to print: the
+// caller bounds them where it writes them, as every printer of a plan's words
+// must (safetext).
+func Refused(p *Plan, facts RemovalFacts) []string {
+	_, _, at := guardClasses(p, facts)
+	return at
+}
+
 // guardHead is the first sentence of a refusal, Guard's and GuardManaged's
 // alike: how many changes it refuses, that an action it does not know is one
 // of them, and that nothing was applied.
@@ -69,7 +119,7 @@ func guardHead(n int) string {
 // never deletes one. Each refused change is then one line of the plan's own
 // words, "<address> (<actions>): <why>", bounded field by field (safetext).
 func Guard(p *Plan, facts RemovalFacts) error {
-	refused, _ := guardClasses(p, facts)
+	refused, _, _ := guardClasses(p, facts)
 	if len(refused) == 0 {
 		return nil
 	}
@@ -93,43 +143,49 @@ func Guard(p *Plan, facts RemovalFacts) error {
 // are the reason a caller prints when it skips the root, and they name the job
 // the execution is on.
 func Deferred(p *Plan, facts RemovalFacts) []string {
-	_, deferred := guardClasses(p, facts)
+	_, deferred, _ := guardClasses(p, facts)
 	return deferred
 }
 
-// guardClasses is the class walk Guard and Deferred share: the removals an
-// apply cannot put back, and the ones a run in flight leaves to a later
-// update, in the plan's order. Both are the plan's own words in the shape
+// guardClasses is the class walk Guard, Deferred and Refused share: the
+// removals an apply cannot put back, and the ones a run in flight leaves to a
+// later update, in the plan's order. Both are the plan's own words in the shape
 // every refusal of this package is written in, bounded field by field, and a
 // nil plan is the one refusal "guard: no plan" — the line guardWith has always
 // written, so a caller that carries it whole is unchanged.
-func guardClasses(p *Plan, facts RemovalFacts) (refused, deferred []string) {
+//
+// refusedAt is the address behind each refused item, in the same order and one
+// per item — "" for the nil plan's one item, which names none. It is read off
+// the walk rather than parsed back out of an item, for guardWalk's reason: an
+// item's address and its actions are both the plan's words, and nothing about
+// them says where the first ends.
+func guardClasses(p *Plan, facts RemovalFacts) (refused, deferred, refusedAt []string) {
 	if p == nil {
-		return []string{"guard: no plan"}, nil
+		return []string{"guard: no plan"}, nil, []string{""}
 	}
 	for _, rc := range p.ResourceChanges {
 		acts := rc.Change.Actions
 		addr, said := safetext.Field(rc.Address), safetext.Field(strings.Join(acts, ", "))
 		if len(acts) == 0 {
-			refused = append(refused, addr+" (no actions)")
+			refused, refusedAt = append(refused, addr+" (no actions)"), append(refusedAt, rc.Address)
 			continue
 		}
 		if slices.ContainsFunc(acts, func(a string) bool { return !knownActions[a] }) {
-			refused = append(refused, fmt.Sprintf("%s (%s)", addr, said))
+			refused, refusedAt = append(refused, fmt.Sprintf("%s (%s)", addr, said)), append(refusedAt, rc.Address)
 			continue
 		}
 		if !slices.Contains(acts, "delete") {
 			continue
 		}
 		if RemovalClass(rc, facts.People) == ClassIrreplaceable {
-			refused = append(refused, fmt.Sprintf("%s (%s): %s", addr, said, irreplaceableRemovalReason))
+			refused, refusedAt = append(refused, fmt.Sprintf("%s (%s): %s", addr, said, irreplaceableRemovalReason)), append(refusedAt, rc.Address)
 			continue
 		}
 		if why := inFlightRemovalReason(rc, facts.InFlight); why != "" {
 			deferred = append(deferred, fmt.Sprintf("%s (%s): %s", addr, said, why))
 		}
 	}
-	return refused, deferred
+	return refused, deferred, refusedAt
 }
 
 // GuardEntries is the managed apply's own delete rule: an entries list holds,
@@ -363,7 +419,16 @@ func inFlightRemovalReason(rc ResourceChange, inFlight []InFlightJob) string {
 	if name == "" {
 		return ""
 	}
-	return "a run is executing on " + safetext.Field(name) + ", and a later update removes it once that run has finished"
+	return InFlightReason(InFlightJob{Name: name})
+}
+
+// InFlightReason is why one job an execution is in flight on leaves a removal
+// for a later update, in the words whole-root retirement already uses for the
+// same fact. It is exported for the caller that skips the root and prints one
+// line about it: the line names the job and not the address, because the job is
+// what its reader has to wait for.
+func InFlightReason(j InFlightJob) string {
+	return "a run is executing on " + safetext.Field(j.Name) + ", and a later update removes it once that run has finished"
 }
 
 // inFlightRemoval is the job whose execution in flight defers rc's removal, ""
