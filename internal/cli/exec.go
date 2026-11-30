@@ -433,7 +433,10 @@ func checkTestHooks(o execOptions) error {
 	if o.identityURL != "" && !loopbackUpstream(o.identityURL) {
 		return userErr("--budget-identity-url %q: it must be http://127.0.0.1:<port>", o.identityURL)
 	}
-	loopback := loopbackUpstream(os.Getenv(envCredentialsServiceURL))
+	// A switched run's upstream is the service, whose URL is https (a rig
+	// serves it over TLS, internal/localcfg holds the name to it), so the
+	// service's own loopback address counts here too.
+	loopback := loopbackUpstream(os.Getenv(envCredentialsServiceURL)) || loopbackService(os.Getenv(envCredentialsServiceURL))
 	if o.gatewayUpstream != "" {
 		if !loopbackUpstream(o.gatewayUpstream) {
 			return userErr("--gateway-upstream %q: it must be http://127.0.0.1:<port>", o.gatewayUpstream)
@@ -447,9 +450,19 @@ func checkTestHooks(o execOptions) error {
 }
 
 // loopbackUpstream reports whether s is exactly http://127.0.0.1:<port>.
-func loopbackUpstream(s string) bool {
+func loopbackUpstream(s string) bool { return loopbackOn(s, "http") }
+
+// loopbackService reports whether s is exactly https://127.0.0.1:<port>:
+// the address a test rig serves the credentials service on, which is https
+// because that is what the service's own URL must be (credentials_serve.go).
+func loopbackService(s string) bool { return loopbackOn(s, "https") }
+
+// loopbackOn reports whether s is exactly <scheme>://127.0.0.1:<port>: the
+// one host a test may put a hidden hook on, since traffic there never leaves
+// the machine.
+func loopbackOn(s, scheme string) bool {
 	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "http" || u.User != nil || u.Hostname() != "127.0.0.1" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+	if err != nil || u.Scheme != scheme || u.User != nil || u.Hostname() != "127.0.0.1" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return false
 	}
 	port, err := strconv.Atoi(u.Port())

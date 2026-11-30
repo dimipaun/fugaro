@@ -736,10 +736,15 @@ func TestExecManagedSettingsFlag(t *testing.T) {
 	// The upstream of a switched run is the installation's credentials service
 	// and not --gateway-upstream, so the loopback such a run's path moves with
 	// is the service's own address: a rig serving it on loopback is the test
-	// upstream this check is about (F30).
-	t.Setenv(envCredentialsServiceURL, lo+"/")
+	// upstream this check is about (F30). That address is https on loopback,
+	// since a name the installation holds the service to must be https.
+	t.Setenv(envCredentialsServiceURL, "https://127.0.0.1:8443")
 	if err := checkTestHooks(execOptions{managedSettings: "/tmp/m.json"}); err != nil {
 		t.Errorf("a loopback credentials service as the upstream was refused: %v", err)
+	}
+	t.Setenv(envCredentialsServiceURL, "https://credentials-127.0.0.1.example.run.app")
+	if err := checkTestHooks(execOptions{managedSettings: "/tmp/m.json"}); err == nil {
+		t.Error("the path moved with a host that only names loopback")
 	}
 	t.Setenv(envCredentialsServiceURL, "https://credentials.example.run.app")
 	if err := checkTestHooks(execOptions{managedSettings: "/tmp/m.json"}); err == nil {

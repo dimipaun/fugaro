@@ -155,7 +155,7 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 	var mu sync.Mutex
 	r.upstr.Script = nil
 	r.upstr.Func = func(req *http.Request, body []byte) anthropicfake.Reply {
-		if rep, ok := r.svc.reply(req.URL.Path, body); ok {
+		if rep, ok := r.svc.reply(req, body); ok {
 			return rep
 		}
 		mu.Lock()
