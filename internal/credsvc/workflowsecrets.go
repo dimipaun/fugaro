@@ -713,7 +713,7 @@ func workflowOf(id Identity, accountWorkflow string) string {
 // record, before any container; then the container, before any value. Nothing on
 // this path serves a value that a step above it did not authorise.
 func (s *Server) workflowSecrets(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity, ja JobAccount) {
-	if id.JobClass != ClassRepository {
+	if id.JobClass != ClassRepository && id.JobClass != ClassProfileJob {
 		// A shared project job's account and a review job's name no one
 		// workflow's job (the pairing synthesises their rows), and what a
 		// WORKFLOW job is served is its own workflow's secrets: a caller whose
@@ -721,6 +721,13 @@ func (s *Server) workflowSecrets(ctx context.Context, w http.ResponseWriter, r *
 		// than served the repository's union (G19). The refusal is the
 		// pairing's own vocabulary — the run identity is not one this route
 		// serves — so no runner needs a new case.
+		//
+		// The profile-job class is served, and its workflow is the one claim
+		// this route cannot do without: its account is one for every profile
+		// job of the installation (spec item 5) and holds no row here, so the
+		// workflow comes from the run's own claim set (workflowOf, F16) and
+		// from nothing the job mounts — which is what makes "a run is served
+		// its workflow's secrets" true on a job that carries no workflow.
 		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnverified, ErrorUnverifiedRunIdentity, workflowSecretNotThisJob)
 		return
 	}

@@ -2744,16 +2744,18 @@ func withRunScope(t *testing.T, claims identitywire.RunScope) {
 }
 
 // claimedRunScope is one claim set for every caller — this route must read the
-// claims an identity carries and never the caller they came from — with C-RS's
-// stub as its storage half: a test of this route's scope has no boundary to
-// draw, and the stub is what this build answers a storage token with until
-// I-RS.
+// claims an identity carries and never the caller they came from — with a
+// storage half that serves nothing: a test of this route's scope has no boundary
+// to draw, and the storage route is another file's.
 type claimedRunScope struct {
-	stubRunScopeSource
 	claims identitywire.RunScope
 }
 
 func (c claimedRunScope) RunScope(Identity) identitywire.RunScope { return c.claims }
+
+func (claimedRunScope) StorageToken(context.Context, identitywire.RunScope) (identitywire.StorageTokenAnswer, error) {
+	return identitywire.StorageTokenAnswer{}, ErrStorageTokenUnavailable
+}
 
 // repoClaimSet is a whole claim set naming one repository: the claim this route
 // is scoped by (repo) beside the four C-RS's Validate requires of any scope a

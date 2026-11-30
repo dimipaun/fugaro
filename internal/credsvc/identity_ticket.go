@@ -680,8 +680,18 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 // and a row that is not an address is skipped because it names nobody (the fold
 // refuses it below, exactly as the caller comparison above does).
 func (s *Server) installationAccountDomain() string {
+	return accountDomain(s.installationAccountEmails())
+}
+
+// accountDomain is the rule itself, read from any list of account addresses:
+// the ONE <project>.iam.gserviceaccount.com domain every address agrees on, and
+// "" when they do not agree or the list names none. It is a function because
+// two configurations answer it — the deployment's rows (a Server's, above) and
+// the verifier's own tables, which are the same addresses read off the
+// AuthConfig and derive the profile-job account from them (NewAuthenticator).
+func accountDomain(emails []string) string {
 	domain := ""
-	for _, email := range s.installationAccountEmails() {
+	for _, email := range emails {
 		_, d, ok := strings.Cut(foldedAddress(email), "@")
 		if !ok || d == "" {
 			continue
@@ -692,6 +702,23 @@ func (s *Server) installationAccountDomain() string {
 		domain = d
 	}
 	return domain
+}
+
+// configuredJobAccountEmails is every account address an AuthConfig spells for
+// the installation's jobs: the three classes the verifier holds rows for, which
+// are the same rows a Server pairs a call by. It is read for the one thing a
+// list of addresses answers — the project they live in (accountDomain) — and
+// never as a roster.
+func configuredJobAccountEmails(cfg AuthConfig) []string {
+	out := make([]string, 0, len(cfg.JobAccounts)+len(cfg.SharedJobAccounts)+len(cfg.ReviewJobAccounts))
+	out = append(out, cfg.JobAccounts...)
+	for _, row := range cfg.SharedJobAccounts {
+		out = append(out, row.Email)
+	}
+	for _, row := range cfg.ReviewJobAccounts {
+		out = append(out, row.Email)
+	}
+	return out
 }
 
 // installationAccountEmails is every account address this deployment configured

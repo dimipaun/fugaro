@@ -97,6 +97,19 @@ func (res installationResolver) Resolve(ctx context.Context, r *http.Request) (S
 	// from the pairing and not from the job account, because a review caller has
 	// no job account to read it from.
 	switch id.JobClass {
+	case ClassProfileJob:
+		// The profile-job class's pairing (spec item 5, F4, F25): its one
+		// account names no repository, so — exactly as the review class's — the
+		// repository is the run identity's own slug, resolved through the
+		// installation's table. What BOUNDS the call is not here: it is the
+		// run's claim set, which the route reads once (callScope), because the
+		// claim set is what a profile job's account cannot say and what the
+		// service therefore refuses to serve it without.
+		if _, err := s.pairProfileJob(id); err != nil {
+			return nil, refuseCaller(err.Error(), func(ctx context.Context, w http.ResponseWriter, _ *http.Request) {
+				s.refusePairing(ctx, w, id, purpose, credential, err)
+			})
+		}
 	case ClassReview:
 		if _, err := s.pairReview(ctx, id); err != nil {
 			return nil, refuseCaller(err.Error(), func(ctx context.Context, w http.ResponseWriter, _ *http.Request) {

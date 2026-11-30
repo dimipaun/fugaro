@@ -431,7 +431,12 @@ func scopeRefusal(address, verb, repo string, needs accesslib.Role, held accessl
 // implementation-plan.md:468 — "so the service could check the running job").
 // J2a's own root spells this name; a test here pins it so the deployment and
 // this service cannot drift apart.
-const ProfileJobAccountID = "fugaro-pjobs"
+// The ID is C-RS's own constant and not a second spelling of it: the
+// installation's root creates the account at the address that file derives
+// (J2a), and a service that admitted an account nobody deployed — or refused
+// the one that exists — would be the drift a second literal buys. The test
+// beside this file holds the two together.
+const ProfileJobAccountID = identitywire.ProfileJobAccountID
 
 // ProfileJobName is the job (profile, entry) runs on (F13, C-JOBNAME): the name
 // fugaro-p-<profile>-<entry>, truncated and hashed exactly as the per-account
