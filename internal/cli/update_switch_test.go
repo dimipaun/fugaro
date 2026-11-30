@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -196,6 +197,15 @@ func putSwitchBundle(t *testing.T, r *initRig, doc []byte) {
 	t.Helper()
 	r.sm.Seed(credsvc.BundleSecretID(initProjectName), map[string]string{gcp.LabelManaged: gcp.ManagedValue}, doc)
 	r.sm.AllowAccess()
+}
+
+// publishServingNode publishes the node a switched repository is served under:
+// an allow-list (credentialsProviderEntries), behind the rules marker and the
+// installation's mark, without which the door reads no node at all.
+func publishServingNode(r *imagesRig) {
+	r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	r.db.Set(projectpolicy.PathShared(), currentPolicyNodeServing())
+	r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
 }
 
 // addSwitchRepo adds a second repository entry to the rig's local config: the
@@ -743,7 +753,7 @@ func TestTheCredentialsStageAppliesForAMovedRecord(t *testing.T) {
 	// The door's own write, after the spec was built: the entry of the checkout
 	// this run converges, recorded as the plan of that root was made with it.
 	moved := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name, yes: true})
-	moved.r.recordCredentialsServiceReady(t.Context(), moved.lc, switchOutputs(), servedCallConfig("github", config.AuthCascade), nil, "acme/sandbox", "github", config.AuthCascade, nil, "")
+	moved.r.recordCredentialsServiceReady(t.Context(), moved.lc, switchOutputs(), servedCallConfig("github", config.AuthCascade), providerServedPolicy(), "acme/sandbox", "github", config.AuthCascade, nil, "")
 	if !moved.lc.Repos["acme/sandbox"].CredentialsServiceOn() {
 		t.Fatalf("the door recorded nothing for %s, so this test is not the state it is about: the bundle has to hold a model credential and the repository's auth has to be the cascade\n%s", slug, readFileString(t, r.cfg))
 	}
@@ -982,6 +992,7 @@ func TestTheRepositoryDoorReadsTheBundleBeforeItPlansItsRoot(t *testing.T) {
 	// in the state bucket, and the base image the daily image check of the
 	// repository's workflow runs from.
 	r.repoReady(t)
+	publishServingNode(r)
 	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
 	credentialsOutputs(t, r)
 	putSwitchBundle(t, r.initRig, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
@@ -1039,6 +1050,7 @@ func TestTheRootIsDeployedForTheAuthTheRunsRead(t *testing.T) {
 	} {
 		r := credentialsRig(t)
 		r.repoReady(t)
+		publishServingNode(r)
 		r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
 		credentialsOutputs(t, r)
 		putSwitchBundle(t, r.initRig, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
@@ -1125,7 +1137,7 @@ func recordForRepoDoc(t *testing.T, r *initRig, yaml, mode string, outs infra.In
 	if cfg == nil {
 		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
 	}
-	e.r.recordCredentialsServiceReady(t.Context(), e.lc, outs, cfg, nil, "acme/sandbox", cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, e.lc, "acme/sandbox"), mode)
+	e.r.recordCredentialsServiceReady(t.Context(), e.lc, outs, cfg, providerServedPolicy(), "acme/sandbox", cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, e.lc, "acme/sandbox"), mode)
 	spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BaseBranch: "master"}
 	if err := e.r.writeRepoConfig(t.Context(), e.lc, spec, cfg, r.cfg, e.old); err != nil {
 		t.Fatalf("the repository stage's config write failed: %v", err)
@@ -1214,6 +1226,7 @@ func TestAFirstOnboardingConvergesInOneRun(t *testing.T) {
 	}
 	r := credentialsRig(t)
 	r.repoReady(t)
+	publishServingNode(r)
 	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
 	credentialsOutputs(t, r)
 	putSwitchBundle(t, r.initRig, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
@@ -1627,7 +1640,7 @@ func TestAFailedReadIsNotAnsweredByTheRunsSecondDoor(t *testing.T) {
 		t.Fatalf("the run's first door did not leave the records this test judges the second door against (sandbox %v, other %v): the backfill reads the bundle once and writes nothing from a read that failed",
 			e.lc.Repos["acme/sandbox"].CredentialsServiceOn(), e.lc.Repos["acme/other"].CredentialsServiceOn())
 	}
-	e.r.recordCredentialsServiceReady(t.Context(), e.lc, switchOutputs(), servedCallConfig("bitbucket", config.AuthCascade), nil, "acme/sandbox", "bitbucket", config.AuthCascade, nil, "")
+	e.r.recordCredentialsServiceReady(t.Context(), e.lc, switchOutputs(), servedCallConfig("bitbucket", config.AuthCascade), providerServedPolicy(), "acme/sandbox", "bitbucket", config.AuthCascade, nil, "")
 	spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BaseBranch: "master"}
 	cfg, problems := config.Parse([]byte(checkoutYAML("bitbucket", config.AuthCascade, "aurora", "")))
 	if cfg == nil {
