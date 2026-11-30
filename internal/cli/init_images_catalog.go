@@ -175,6 +175,12 @@ func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
 				set.unread = oneLine(err.Error())
 				continue
 			}
+			if rec == nil {
+				continue
+			}
+			if why := baseReleaseUnknown(rec.BaseRef); why != "" {
+				s.e.r.warn(fmt.Sprintf("%s: the build record %s, so this run cannot say whether its runner can upgrade itself", pluginwire.Printable(name), why))
+			}
 			if !catalogRecordStale(rec) {
 				continue
 			}
@@ -205,17 +211,17 @@ func (s *imagesStage) buildable(ctx context.Context, se catalogStaleEntry) bool 
 // none at all — a record written before the field existed, which is stale too
 // (D3445) and is the one eager rebuild such an installation takes. A record
 // that is missing entirely is not stale: a build that has not happened is not a
-// stale image. What the record says it was built FROM names no release any
-// more — a release is not what makes an image stale.
+// stale image.
 //
-// The epoch is the whole of the rule, and the two things left out are left out
-// on purpose. Age is the nightly catalog check's trigger (D3468): an entry
-// whose only stale input is the date it was built is rebuilt there, and this
-// stage neither submits one nor waits on one. The runner floor joins the epoch
-// here when it exists (D3467, VI5): a launch onto an entry below it is refused
-// until `update` rebuilds it.
+// Two things are left out on purpose. Age is the nightly catalog check's
+// trigger (D3468): an entry whose only stale input is the date it was built is
+// rebuilt there, and this stage neither submits one nor waits on one. And a
+// base that names no release is not stale either: nothing places the runner
+// that image holds, so this stage neither rebuilds it nor refuses a launch onto
+// it — it says so (baseReleaseUnknown), the way every unreadable version is
+// carried past.
 func catalogRecordStale(rec *imagecheck.CatalogRecordState) bool {
-	return rec != nil && rec.Epoch != imagecheck.BaseEpoch
+	return rec != nil && (rec.Epoch != imagecheck.BaseEpoch || belowRunnerFloor(rec.BaseRef))
 }
 
 // catalogRebuild is the submission of one catalog entry's rebuild, a var
