@@ -196,8 +196,15 @@ type Options struct {
 	// Final is the run's last test verify: it measures the whole change
 	// against the base branch (ScopeRun) rather than the change since the
 	// last passing verify.
-	Final  bool
-	Env    []string // nil means the current process environment
+	Final bool
+	Env   []string // nil means the current process environment
+	// Fence, when set, is the argv prefix the command runs under: the
+	// repository's own build and test commands execute repository-controlled
+	// code, so the runner runs them where they cannot reach the job's
+	// identity (internal/fence). nil is a caller inside a fence already (the
+	// agent's own `fugaro verify`, whose process the fence already covers)
+	// and a run that is not isolated.
+	Fence  []string
 	Stdout io.Writer
 	Stderr io.Writer
 	Now    func() time.Time
@@ -296,7 +303,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	defer cancel()
 	tail := logtail.New(logtail.DefaultLines, storedLineBytes)
 	code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
-		Name: "sh", Args: []string{"-c", command}, Dir: s.RepoDir, Env: env,
+		Name: "sh", Args: []string{"-c", command}, Fence: o.Fence, Dir: s.RepoDir, Env: env,
 		Stdout: tee(o.Stdout, tail), Stderr: tee(o.Stderr, tail), Grace: commandGrace,
 	})
 	timedOut := errors.Is(runErr, context.DeadlineExceeded)
