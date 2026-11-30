@@ -146,7 +146,7 @@ function isPlainObject(value) {
 
 // A project id, an identity id and a name are printable ASCII with no space.
 // The project id and the identity id are also the two halves of a keychain key
-// (`fugaro.device-key.<project id>`, `fugaro.paired-list.<identity id>`), which
+// (the device-key item of a project id and the paired-list item of an identity id), which
 // is what makes the narrower alphabet below load-bearing rather than tidy: a
 // byte outside it names an item `expo-secure-store` throws on.
 const PRINTABLE_RE = /^[\x21-\x7e]+$/;
