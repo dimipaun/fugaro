@@ -293,18 +293,24 @@ const (
 	// personADCMaxBytes bounds the ADC document and the token endpoint's
 	// answer: both are a few hundred bytes, and neither is read unbounded.
 	personADCMaxBytes = 1 << 20
-	// personADCTokenURL is Google's OAuth 2.0 token endpoint, and
-	// personADCTimeout bounds one exchange. Both are literals and not variables
-	// of Fugaro's: an environment variable that moved either would be a value
-	// deciding where a person's refresh token is sent.
-	personADCTokenURL = "https://oauth2.googleapis.com/token"
-	personADCTimeout  = 10 * time.Second
+	// personADCTokenEndpoint is Google's OAuth 2.0 token endpoint, and
+	// personADCTimeout bounds one exchange. Neither is read out of the
+	// environment: a variable that moved the endpoint would be a value deciding
+	// where a person's refresh token is sent (personADCTokenURL, which is that
+	// endpoint and is replaced by a test and by nothing else).
+	personADCTokenEndpoint = "https://oauth2.googleapis.com/token"
+	personADCTimeout       = 10 * time.Second
 	// personADCAuthorizedUser is the ADC type of a person's own login, which is
 	// the one type the exchange below answers: a service account's, an
 	// impersonated account's and an external account's ADC take the gcloud
 	// mint, which reads the account and chooses the argv for it.
 	personADCAuthorizedUser = "authorized_user"
 )
+
+// personADCTokenURL is personADCTokenEndpoint, and a package variable because a
+// test points it at a server of its own: no test sends a person's refresh token
+// to Google, and no command reads the endpoint from anywhere but this file.
+var personADCTokenURL = personADCTokenEndpoint
 
 // personADCClient is the client the exchange is made with: it never follows a
 // redirect, because the request's body is the person's REFRESH TOKEN and a
@@ -322,8 +328,11 @@ var personADCClient = &http.Client{
 //
 // It is a package variable so that a test replaces it: no test reads the
 // machine it runs on, and no ADC document — a refresh token and a client
-// secret — reaches an error, a log line or an output.
-var personADCDocument = func() []byte {
+// secret — reaches an error, a log line or an output. The lookup itself is
+// personADCDocumentFromDisk, kept beside it so a test can drive the order.
+var personADCDocument = personADCDocumentFromDisk
+
+func personADCDocumentFromDisk() []byte {
 	path := os.Getenv(personADCPathEnv)
 	if path == "" {
 		dir := os.Getenv(personADCConfigEnv)

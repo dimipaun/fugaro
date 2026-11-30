@@ -257,7 +257,7 @@ func TestTheGrantCallAsksTheGrantRoute(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	prev := slipIdentity
-	slipIdentity = func(context.Context, string) (string, error) { return fakeLauncherToken, nil }
+	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: fakeLauncherToken}, nil }
 	t.Cleanup(func() { slipIdentity = prev })
 
 	req := credsvc.SlipGrantRequest{Slug: appSlug, Run: "20261110-100000-abcd",
@@ -358,7 +358,7 @@ func TestTheGrantCallDoesNotFollowARedirect(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 		prev := slipIdentity
-		slipIdentity = func(context.Context, string) (string, error) { return fakeLauncherToken, nil }
+		slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: fakeLauncherToken}, nil }
 		t.Cleanup(func() { slipIdentity = prev })
 
 		req := credsvc.SlipGrantRequest{Slug: appSlug, Run: "20261110-100000-abcd",
@@ -393,7 +393,7 @@ func TestTheGrantCallReadsABoundedAnswer(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	prev := slipIdentity
-	slipIdentity = func(context.Context, string) (string, error) { return fakeLauncherToken, nil }
+	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: fakeLauncherToken}, nil }
 	t.Cleanup(func() { slipIdentity = prev })
 
 	req := credsvc.SlipGrantRequest{Slug: appSlug, Run: "20261110-100000-abcd",
