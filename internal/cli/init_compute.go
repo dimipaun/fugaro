@@ -233,18 +233,12 @@ func (s *computeStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan,
 // preload rebuild once: a fresh installation must not wait a week for its
 // first preloaded image.
 //
-// A coding agent's session is refused rather than left (D1555), and it is
-// refused first: plan() writes the root's tfvars and plans it, so the refusal
-// has to come before anything of this root runs. The fence is beside the
-// loop's own agent arm and not only in it, because the loop answers this stage
-// from its registration — which is not this step's — and a stage whose only
-// fence is another component's ordering is one a later registration change can
-// leave unfenced.
+// Nothing here asks which session it runs in (D3425): the setup door is fenced
+// by the confirmation below — a session has nobody at its terminal to give it —
+// and the update door by the gate, which admits this root only where the
+// installation opted in. Both fences are the run's; neither is this stage's.
 func (s *computeStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
 	e, r := s.e, s.e.r
-	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
-		return initflow.Outcome{}, &initflow.AgentError{Marker: m}
-	}
 	if s.underUpdate {
 		return s.updateApply(ctx)
 	}
