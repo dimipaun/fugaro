@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/runmsg"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -1175,15 +1175,16 @@ func TestJobPrefixesExcludeIssues(t *testing.T) {
 	}
 }
 
-// TestTheTokenPrefixIsTheTokenPackages: the grants name the prefix the token
-// objects live under (token.ObjectKey), and the job's prefixes never include
-// it: the job's objectUser on tokens/ would let a peer run delete a queued
-// run's token (docs/budget-token-channel/spec.md §7.2, D16). The prefix is
-// one constant on both sides, so a move of the object without the grants (or
-// the reverse) fails here.
-func TestTheTokenPrefixIsTheTokenPackages(t *testing.T) {
-	if TokenBucketPrefix != token.ObjectPrefix || !strings.HasPrefix(token.ObjectKey("s", "r"), TokenBucketPrefix+"/s/") {
-		t.Fatalf("TokenBucketPrefix = %q, token.ObjectKey = %q", TokenBucketPrefix, token.ObjectKey("s", "r"))
+// TestTheTokenPrefixIsTheMessagesPrefix: the grants name the prefix the run
+// message objects live under (runmsg.Prefix), and the job's prefixes never
+// include it: the job's objectUser on tokens/ would let a peer run delete a
+// queued run's messages (docs/budget-token-channel/spec.md §7.2, D16, D2941).
+// The prefix is one constant on both sides, so a move of the messages without
+// the grants (or the reverse) fails here.
+func TestTheTokenPrefixIsTheMessagesPrefix(t *testing.T) {
+	prefix := runmsg.Prefix("s", "r")
+	if !strings.HasPrefix(prefix, TokenBucketPrefix+"/s/r/") {
+		t.Fatalf("TokenBucketPrefix = %q, runmsg.Prefix = %q", TokenBucketPrefix, prefix)
 	}
 	for _, p := range append(append([]string{}, JobBucketPrefixes...), BuildBucketPrefixes...) {
 		if p == TokenBucketPrefix {

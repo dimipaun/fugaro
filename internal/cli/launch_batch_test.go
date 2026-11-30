@@ -720,7 +720,10 @@ func TestABatchLaunchCarriesTheTicketAndNothingElse(t *testing.T) {
 		t.Fatalf("the job's %s = %v, want the ticket the service issued", identitywire.TicketEnv, got)
 	}
 	delete(vars, identitywire.TicketEnv)
-	for _, reserved := range []string{gitops.BudgetTokenEnv, runner.BudgetTokenEnv, "FUGARO_SLIP"} {
+	// gitops.BudgetTokenEnv is the launch marker itself (FUGARO_BUDGET_TOKEN):
+	// LM18 removed the seal the marker named, and the spelling is pinned here
+	// so a launch that starts carrying it again fails this test.
+	for _, reserved := range []string{gitops.BudgetTokenEnv, "FUGARO_SLIP"} {
 		if _, ok := vars[reserved]; ok {
 			t.Errorf("the job's variables carry %s: the only thing a Batch launch adds to them is the ticket", reserved)
 		}

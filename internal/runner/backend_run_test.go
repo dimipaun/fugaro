@@ -17,7 +17,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -579,14 +578,11 @@ func wrapTune(first, second func(*budget.Config)) func(*budget.Config) {
 // database standing there refusing every call.
 func TestARunWithNoDatabaseTouchesNoBackend(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "off", "")
-	// The job's two environment entries go back out, and the launcher's token
-	// object with them: a job that names no database and whose launch minted a
-	// token is the stray-token refusal (TestARunWithNoDatabaseIsRefusedWithTheFix),
+	// The job's two environment entries go back out, and the launcher's ticket
+	// with them: a job that names no database and carries a ticket is the
+	// ticket-no-backend refusal (TestARunWithNoDatabaseIsRefusedWithTheFix),
 	// not this state.
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
-	b.noTicket() // a launch that minted nothing: no marker either
+	b.noTicket() // a launch that left nothing: no ticket
 	b.noBudget()
 	b.deps.Backend = runner.Backend{}
 	b.db.Refuse(503, "UNAVAILABLE", "", "down")
@@ -610,9 +606,6 @@ func TestARunWithNoDatabaseTouchesNoBackend(t *testing.T) {
 
 func TestTokenExpiredHalts(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "")
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
 	b.mint(time.Now().Add(-2 * time.Hour)) // queued for two hours
 	rec, err := b.run(t)
 	if err != nil {
@@ -625,7 +618,7 @@ func TestTokenExpiredHalts(t *testing.T) {
 		t.Fatalf("detail = %q", rec.Halt.Detail)
 	}
 	if b.itk.Exchanges() != 0 || b.claimCount() != 1 {
-		t.Fatal("an expired token must never be exchanged, and the run may not remove it (read-only on tokens/)")
+		t.Fatal("an expired token must never be exchanged, and the run may not mint a second one")
 	}
 	if len(b.agent.calls) != 0 || len(b.provider.State.PRs) != 0 {
 		t.Fatal("the run went on")
