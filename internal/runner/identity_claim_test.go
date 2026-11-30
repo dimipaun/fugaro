@@ -89,7 +89,7 @@ func answerClaim(t *testing.T, b *bk, answer func(n int, header http.Header, bod
 // the only way this run can reach an identity at all.
 func claimed(t *testing.T, b *bk) {
 	t.Helper()
-	b.unmarked()
+	b.noTicket()
 	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
 		t.Fatal(err)
 	}

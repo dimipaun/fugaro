@@ -152,7 +152,7 @@ func TestRunWithNoTicketStops(t *testing.T) {
 			b := admissionRun(t, "github", "acme/app", "off", "", "")
 			// The launch left nothing at all: no marker in the job (unmarked) and
 			// no token object for this run in the bucket.
-			b.unmarked()
+			b.noTicket()
 			if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
 				t.Fatal(err)
 			}

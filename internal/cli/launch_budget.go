@@ -11,14 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/oauth2"
-	"golang.org/x/oauth2/google"
-
-	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
@@ -40,31 +35,24 @@ import (
 
 // The launcher's part of the budget backend (M9b R5):
 //
-//   - It is the only holder of the signer permission. It mints the run's
-//     Firebase custom token after winning the launch claim and leaves it in
-//     the runs bucket, sealed under a key it draws for this launch alone
-//     (docs/budget-token-channel/spec.md §7.1); the runner takes it. The
-//     token is never in the jobs.run request (the request reaches audit
-//     logs), an env var, an error or a message.
-//   - The seal key is not the token and grants nothing by itself: it opens
-//     one object, for the one execution this launch starts, and it travels
-//     as the value of that execution's marker (FUGARO_BUDGET_TOKEN, D15).
-//     Its audience is therefore the override's — the project's readers:
-//     launchers, anyone with log read, and (unverified, U2) anyone with
-//     execution read — and not a peer run of the job, which holds the
-//     object and no Cloud Run permission. It is never printed: the launch's
-//     own errors are redacted of it (sealRedact), and it is never logged.
-//   - The mint names exactly this run: fs, fr (the keys of the slug and run
+//   - The launcher holds no way to mint a run's identity (launcher-does-not-mint
+//     LM18): it asks the installation's credentials service for a one-time
+//     ticket and puts it on the execution (launch_identity.go), and the run
+//     claims the identity back with it. The token is never in the jobs.run
+//     request (the request reaches audit logs), an env var of the job's own, an
+//     error or a message.
+//   - The identity names exactly this run: fs, fr (the keys of the slug and run
 //     id; the runner refuses a run whose names are not their own keys), fx
 //     (the end of the identity), fp (the Fugaro project, which must equal
 //     /fugaro/project) and rb (the launcher's own identity, which the
-//     registry and outcome writes must carry).
-//   - Every launch of an installation that has a database mints, whatever its
-//     mode and whether or not a policy was published (AB4, F7): the mode is
-//     the run's own business, read from the policy through the identity this
-//     mint gives it. A launch on an installation with no database is refused
-//     here, with the fix, rather than reaching a runner that would refuse it
-//     after the claim, the task and the bucket writes.
+//     registry and outcome writes must carry). The service derives them from
+//     the ask's ingredients and refuses an ask it will not serve (R4).
+//   - Every launch of an installation that has a database is given an identity,
+//     whatever its mode and whether or not a policy was published (AB4, F7):
+//     the mode is the run's own business, read from the policy through the
+//     identity the ticket gives it. A launch on an installation with no
+//     database is refused here, with the fix, rather than reaching a runner
+//     that would refuse it after the claim, the task and the bucket writes.
 
 // budgetBackendOn reports whether runs of the project use the budget backend:
 // the installation has a database. That is the whole of it — the mode decides
@@ -1221,10 +1209,6 @@ func proxiedOnBatchMessage(repo string) string {
 	return fmt.Sprintf("a proxied Bitbucket run of %s is never launched on cloud-batch: a Batch task runs under the installation's VM account, which is not an account the credentials service admits as a repository's job, and Batch takes its secrets from the installation's own config rather than from the job's environment, so such a run could neither reach the service nor hold the token its job no longer mounts (docs/secrets-brokering/implementation-plan.md, Global Constraint 14). Until the service admits that account class, a repository whose Bitbucket access is brokered stays on backend: cloud-run, and nothing in this build removes the refusal", repo)
 }
 
-// newSealKey draws the seal key of one launch (token.NewKey). Tests replace
-// it to make the draw fail.
-var newSealKey = token.NewKey
-
 // budgetBranch is the branch the run's identity may push (fb, G6): the branch
 // a first run creates, or the one a follow-up continues. A review run writes
 // only comments on its pull requests, an artifact run produces files and an
@@ -1270,111 +1254,6 @@ func budgetPRs(spec *task.Spec) []int {
 		return []int{spec.PR}
 	}
 	return nil
-}
-
-// mintBudgetToken mints the run's custom token, seals it under a key drawn
-// for this launch and leaves it in the runs bucket. key is nil when the
-// project has no budget backend, and is otherwise the key the execution
-// must be handed (the marker's value, D15) — the only copy: it is in no
-// object, no log and no error.
-//
-// Every mint draws a new key (D17): a --retry, or a takeover of a stale
-// claim, re-mints and re-seals, and the earlier attempt's object is deleted
-// before the new one is written, so no key is ever in front of two
-// executions of the run and the earlier key opens nothing that is left. On
-// error nothing of this attempt remains in the bucket, and there is no path
-// that writes the token unsealed (§7.4: a plaintext object is the exposure
-// the seal exists to close).
-//
-// job is the shared project job the launch resolved, when it resolved one
-// (project_job.go): its timeout is the identity window's floor. It is nil on
-// every other path, which reads the timeout back from the API instead.
-//
-// A launch that would mint onto a job that carries no database is refused
-// before anything of the mint happens (budgetJobBackend): the identity would be
-// one the run cannot use, and the runner's own refusal of that state arrives
-// only after the claim, the task and the object.
-func (e *cloudEnv) mintBudgetToken(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob) (key []byte, err error) {
-	on, err := e.budgetMintOn(ctx)
-	if err != nil || !on {
-		return nil, err
-	}
-	if err := e.budgetJobBackend(ctx, slug, spec, job); err != nil {
-		return nil, err
-	}
-	run := spec.RunID
-	if budget.Key(slug) != slug || budget.Key(run) != run {
-		return nil, userErr("the repository slug %q or run id %q cannot be used as keys of the budget database", slug, run)
-	}
-	me, err := e.lc.Me(ctx)
-	if err != nil {
-		return nil, userErr("%v", err)
-	}
-	signer, err := e.tokenSigner(ctx)
-	if err != nil {
-		return nil, err
-	}
-	jobTimeout, err := e.launchIdentityWindow(ctx, slug, spec, job)
-	if err != nil {
-		return nil, err
-	}
-	// The key is drawn before the mint, so a draw that fails costs no
-	// signature and leaves nothing to clean up. Its error names no value
-	// (there is none yet).
-	k, err := newSealKey()
-	if err != nil {
-		return nil, remote(fmt.Errorf("the run's budget token cannot be sealed, because its seal key could not be drawn, so nothing is launched: %w", err))
-	}
-	branch, err := budgetBranch(spec)
-	if err != nil {
-		return nil, err
-	}
-	// RB is the launcher's own, self-asserted name (config user or git
-	// email): attribution only, nothing in the rules trusts it.
-	claims := token.Claims{Slug: budget.Key(slug), Run: budget.Key(run), FX: token.ExpiryFX(time.Now(), jobTimeout), FP: e.lc.Name, RB: me,
-		Branch: branch, PRs: budgetPRs(spec), ContextRepos: spec.ContextRepos}
-	// The identity's claims are bounded by the identity provider, and the
-	// refusal it makes is at the exchange — inside the run, long after this
-	// launcher was told the launch succeeded. So the set is measured here, in
-	// the person's own words, before a key is drawn and before a signature is
-	// asked for: a launch whose claims would be refused there is refused here,
-	// with nothing written (token.MintAt measures the same figure again, as the
-	// backstop for every other caller).
-	if n := token.ClaimsSize(claims); n > token.MaxClaimsBytes {
-		return nil, userErr("this run's identity would carry %d bytes of claims, over the %d a custom token may carry: the identity provider refuses such a token at the exchange, inside the run, after this launcher was told the launch had succeeded. Drop the read-only context repositories this launch names (--context, at most %d of them), or shorten the run id and the repository slug the identity carries",
-			n, token.MaxClaimsBytes, token.MaxContextRepos)
-	}
-	tok, err := token.Mint(ctx, signer, claims)
-	switch {
-	case errors.Is(err, token.ErrNotMinter):
-		// %w and not %v, so the refusal the launcher's own caller reads is
-		// still the minter's: a bridged launch tells this one case apart from
-		// every other mint failure and rewraps it (launchMinterRefusal), and
-		// the sentence a person reads is the same either way.
-		return nil, userErr("%w", err)
-	case errors.Is(err, token.ErrUnavailable):
-		return nil, remote(err)
-	case err != nil:
-		return nil, remote(fmt.Errorf("minting the run's budget token: %w", err))
-	}
-	// Minted: only now replace what an earlier attempt left (a --retry, or a
-	// takeover of a stale claim), so a failed mint leaves it alone. The
-	// earlier object was sealed under the earlier attempt's key; deleting it
-	// before the put is what keeps the new key the only one with anything
-	// to open (D17).
-	if err := token.DeleteObject(ctx, e.bucket, slug, run); err != nil {
-		return nil, remote(err)
-	}
-	if err := token.PutObject(ctx, e.bucket, slug, run, tok, k); err != nil {
-		// A put that failed after writing leaves an untaken object: remove
-		// it, best effort. PutObject's errors carry the object's name and the
-		// bucket's status, never the token or the key.
-		if !errors.Is(err, token.ErrObjectExists) {
-			e.dropBudgetToken(ctx, slug, run)
-		}
-		return nil, remote(err)
-	}
-	return k, nil
 }
 
 // launchIdentityWindow is how long this run's identity may live, measured from
@@ -1493,66 +1372,6 @@ func launchJobName(slug string, spec *task.Spec, job *launchProjectJob) string {
 		return gcp.JobName(slug, variant)
 	}
 	return ""
-}
-
-// sealMarker is the marker entry of a launch that minted: the variable's name
-// and the launch's seal key in its one spelling (token.EncodeKey), which is
-// the spelling the runner parses and registers with its redactor.
-func sealMarker(key []byte) string {
-	return runner.BudgetTokenEnv + "=" + token.EncodeKey(key)
-}
-
-// sealRedact returns err with every spelling of key removed from its text:
-// the encoded one, which is what a backend error quoting the launch request
-// would carry, and the raw bytes. Unwrap still reaches err, so errors.Is
-// finds backend.ErrRejected and the launcher drops its claim and object on
-// a refusal exactly as before. A nil key, or a nil err, is returned as is.
-func sealRedact(err error, key []byte) error {
-	if err == nil || len(key) == 0 {
-		return err
-	}
-	return redactedError{err: err, text: agent.Redact(err.Error(), []string{token.EncodeKey(key), string(key)})}
-}
-
-// redactedError is an error whose text has had a secret removed; Unwrap is
-// the original, so its kinds are still found.
-type redactedError struct {
-	err  error
-	text string
-}
-
-func (e redactedError) Error() string { return e.text }
-func (e redactedError) Unwrap() error { return e.err }
-
-// dropBudgetToken removes the run's token object after a launch that
-// definitely did not start. Best effort: an untaken token is dead within an
-// hour (and the bucket's lifecycle rule removes the object).
-func (e *cloudEnv) dropBudgetToken(ctx context.Context, slug, run string) {
-	_ = token.DeleteObject(ctx, e.bucket, slug, run)
-}
-
-// tokenSigner is the signer account called with the launcher's own
-// credentials (ADC). The signer holds no roles; the launcher needs only
-// fugaroTokenMinter on it.
-func (e *cloudEnv) tokenSigner(ctx context.Context) (token.Signer, error) {
-	var ts oauth2.TokenSource
-	if e.lc.Endpoints.NoAuth { // fakes only
-		ts = oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "no-auth"})
-	} else {
-		var err error
-		if ts, err = google.DefaultTokenSource(ctx, "https://www.googleapis.com/auth/cloud-platform"); err != nil {
-			return nil, userErr("no Google credentials to sign the run's budget token: run gcloud auth application-default login (%v)", err)
-		}
-	}
-	var opts []token.IAMOption
-	if u := e.lc.Endpoints.IAMCredentials; u != "" {
-		opts = append(opts, token.WithIAMEndpoint(u))
-	}
-	s, err := token.NewIAMSigner(e.lc.Budget.TokenSigner, ts, opts...)
-	if err != nil {
-		return nil, userErr("budget.token_signer: %v", err)
-	}
-	return s, nil
 }
 
 // pairHeadroomCaps is D573's margin: a pair is sampled only when the day has

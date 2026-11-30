@@ -12,7 +12,6 @@ package runner
 // (gitRunIdentity), and everything else is the job's environment.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +33,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -49,6 +49,10 @@ const (
 	// tests assert that nothing could have read one: with the service on, the
 	// key is the service's (C2.2, D145).
 	plantedAppKeyEnv = "FUGARO_GITHUB_APP_PRIVATE_KEY"
+	// gitTicket is the ticket a launch of this release puts on the run, which
+	// the run presents at its claim (identitywire.TicketEnv, LM6). It is a
+	// fixture's own value and no credential of any kind.
+	gitTicket = "fake-ticket-6b1a0c94-not-a-credential"
 	// gitServiceIDToken is what the fake metadata server answers: the job's
 	// Google ID token, one of the two identities a mint presents. It is not a
 	// credential of any kind, and the service's own fixture tokens are the
@@ -65,6 +69,11 @@ type gitServiceFake struct {
 	token   string
 	expires time.Time
 	status  int
+	// claim is the custom token the fixture's records carry, answered at the
+	// identity claim route (identitywire.ClaimPath) the way the service does:
+	// the run claims the identity its launcher asked for, and the answer is the
+	// token the records' claims were signed into (LM7).
+	claim string
 	// body, when set, is answered verbatim instead of a mint's answer: it is
 	// how a refusal (and a body carrying something it must not) is planted.
 	body string
@@ -101,6 +110,15 @@ func newGitServiceFake(t *testing.T, now time.Time) *gitServiceFake {
 			_, _ = io.WriteString(w, f.body)
 			return
 		}
+		if r.URL.Path == identitywire.ClaimPath {
+			w.Header().Set("Content-Type", "application/json")
+			if err := json.NewEncoder(w).Encode(identitywire.ClaimResponse{
+				Token: f.claim, ExpiresAt: f.expires,
+			}); err != nil {
+				t.Errorf("the fake service could not answer a claim: %v", err)
+			}
+			return
+		}
 		if err := json.NewEncoder(w).Encode(map[string]any{
 			"token": f.token, "expires_at": f.expires, "repository": "github/acme/app",
 		}); err != nil {
@@ -111,10 +129,18 @@ func newGitServiceFake(t *testing.T, now time.Time) *gitServiceFake {
 	return f
 }
 
+// mintCalls are the fake's installation-token calls: the claim the same URL
+// answers is not one of them.
 func (f *gitServiceFake) mintCalls() []gitServiceCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]gitServiceCall(nil), f.calls...)
+	out := make([]gitServiceCall, 0, len(f.calls))
+	for _, c := range f.calls {
+		if c.path == "/v1/github/installation-token" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // gitMetadataFake is the job's metadata server: the Google ID token the mint
@@ -543,11 +569,11 @@ func TestLocalRunRefusesTheService(t *testing.T) {
 // The ordering is why it matters. The run's first git credential is the
 // clone's, and it comes before the budget session exists (startBudgetBackend
 // runs after the clone), so r.ident.tok -- the session exchangeIdentity keeps
-// -- is the only identity the run has at its first mint. Here the launcher's
-// sealed token is taken out of the runs bucket and exchanged at the Firebase
-// fake, exactly as budgetClient does, and the git credential is then asked
-// for: what the service receives must be a token THAT exchange issued, for
-// this run's uid.
+// -- is the only identity the run has at its first mint. Here the run's ticket
+// is claimed at the service and the answer exchanged at the Firebase fake,
+// exactly as budgetClient does, and the git credential is then asked for: what
+// the service receives must be a token THAT exchange issued, for this run's
+// uid.
 //
 // Mutation (delete `r.ident.tok = tok` from exchangeIdentity, projectpolicy.go):
 // the run has no identity at its first credential, ServiceTokens refuses with
@@ -565,7 +591,6 @@ func TestTheMintsRunIdentityIsThePolicyReadsSession(t *testing.T) {
 	bucket := memblob.OpenBucket(nil)
 	defer bucket.Close()
 	blobs := blobx.Wrap(bucket)
-	key := bytes.Repeat([]byte{0x5a}, token.KeySize)
 	iam := gcpfake.NewIAMCredentials(t)
 	iam.AddSigner(svcSignerEmail)
 	itk := gcpfake.NewIdentityToolkit(t, iam, svcAPIKey, svcProject)
@@ -581,16 +606,16 @@ func TestTheMintsRunIdentityIsThePolicyReadsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The launcher's token where the launcher leaves it: sealed, under
-	// tokens/ in the runs bucket.
-	if err := token.PutObject(ctx, blobs, svcSlug, svcRunID, custom, key); err != nil {
-		t.Fatal(err)
-	}
+	// The token the fixture's records were signed into, which the service
+	// answers the run's claim with: the launcher asked for a ticket and holds
+	// no token at all (LM6, LM18).
+	svc.claim = custom
 
 	env := []string{
 		providers.EnvGitHubAppID + "=1234",
 		credentialsServiceURLEnv + "=" + svc.srv.URL,
 		metadataHostEnv + "=" + strings.TrimPrefix(meta.URL, "http://"),
+		identitywire.TicketEnv + "=" + gitTicket,
 	}
 	r := svcRun(t, "api-key", func(r *run) {
 		r.d.Env = env
@@ -598,14 +623,14 @@ func TestTheMintsRunIdentityIsThePolicyReadsSession(t *testing.T) {
 		r.d.Bucket = blobs
 		r.d.Store = runstore.Open(bucket, svcSlug, svcRunID)
 		r.d.Backend = Backend{
-			RTDBURL: db.URL, APIKey: svcAPIKey, TokenMarked: true, TokenKey: key,
+			RTDBURL: db.URL, APIKey: svcAPIKey, Ticket: gitTicket,
 			Tune: func(c *budget.Config) { c.IdentityURL, c.SecureTokenURL = itk.URL, itk.URL },
 		}
 		r.spec = &task.Spec{Version: 1, RunID: svcRunID, Repo: "acme/app", Ref: "main", Workflow: "app", Task: "Add a feature"}
 	})
 
-	// The run's own policy read, as bootstrap makes it: the launcher's token
-	// is taken and exchanged, and no budget session exists yet.
+	// The run's own policy read, as bootstrap makes it: the ticket is claimed,
+	// the answer exchanged, and no budget session exists yet.
 	if _, found, err := r.projectPolicy(ctx); err != nil || found {
 		t.Fatalf("the run's policy read: found %t, %v", found, err)
 	}

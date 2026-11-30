@@ -210,33 +210,15 @@ type launchTicket struct {
 	expiresAt time.Time
 }
 
-// launchIdentityAsk is what one launch's ask for its run's identity came to:
-// the ticket it holds where the service issued one, and which of R7's answers
-// it got where it holds none.
-type launchIdentityAsk struct {
-	ticket *launchTicket
-	// bridge is R7's answer and "" where a ticket was issued: one of the three
-	// values below, and this file's whole reading of an absent ticket.
-	bridge string
-}
-
-// R7's three bridge answers, the only ones a launch signs locally on.
+// R7's three answers that there is nothing to ask on — no service configured,
+// the service's own "this revision holds no issuer", and the answer of a
+// release behind. LM18 removed the local signing they used to fall back to, so
+// each one is now the refusal of the launch (noTicketRefusal).
 const (
 	bridgeNoService     = "no_service"
 	bridgeNotServed     = "not_served"
 	bridgeReleaseBehind = "release_behind"
 )
-
-// mintedLocally reports whether this launch signs its run's identity with the
-// operator's own credential, which is R7's bridge and nothing else.
-func (a launchIdentityAsk) mintedLocally() bool { return a.ticket == nil }
-
-// fromService reports whether the installation HAS a credentials service that
-// answered, which is what tells a bridge the operator can act on (the service
-// is behind, or holds no issuer) from an installation that never had one.
-func (a launchIdentityAsk) fromService() bool {
-	return a.bridge == bridgeNotServed || a.bridge == bridgeReleaseBehind
-}
 
 // launchIssuer asks one installation's credentials service for one run's
 // ticket. It is one value per launch and it holds no state across launches: the
@@ -273,7 +255,7 @@ func (u *ticketUnanswered) Unwrap() error { return u.err }
 // spec's workflow and its account token, the same string the backend is handed
 // as backend.LaunchSpec.Workflow, derived by the caller for the same reason
 // account is: a Batch job's name must be the one this launch really creates.
-func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.Spec, account, variant string, job *launchProjectJob, reviewJob bool, now time.Time) (launchIdentityAsk, error) {
+func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.Spec, account, variant string, job *launchProjectJob, reviewJob bool, now time.Time) (*launchTicket, error) {
 	// A Batch launch names its job in the ask, and has to have one to name
 	// (BR1, R1): the name is the launcher's own derivation (batchJobName), over
 	// the variant the create is made with, it is what the service writes on the
@@ -284,34 +266,33 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 	if launchBackend(e.be) == backend.CloudBatch {
 		full, err := batchJobName(e.lc, slug, variant, spec)
 		if err != nil {
-			return launchIdentityAsk{}, err
+			return nil, err
 		}
 		batchJob = full
 	}
-	// R7's bridge is R18's refusal on Batch: a job there has no carrier for the
-	// sealed object a bridged launch hands over (internal/backend/batch's
-	// sealedVars refuses it), so a Batch launch with no ticket is a run that
-	// could hold no identity at all, and it is refused here rather than left to
-	// stop at its claim with the launcher long gone. reason is the service's
-	// own answer where there was one — C1's code, never its free text — because
-	// a person sent to the service's log by nothing is a person who cannot tell
-	// an installation to update from one to opt in (O15).
-	bridged := func(bridge, reason string) (launchIdentityAsk, error) {
+	// LM18 removed the bridge: there is nothing this launcher can sign a run's
+	// identity with any more, so each of R7's three answers is now a refusal of
+	// the launch, in the words the two backends word it (Batch cannot carry any
+	// identity but a ticket; a Cloud Run launch can carry none this run could
+	// claim). reason is the service's own answer where there was one — C1's
+	// code, never its free text — because a person sent to the service's log by
+	// nothing is a person who cannot tell an installation to update from one to
+	// opt in (O15).
+	refused := func(bridge, reason string) error {
 		if launchBackend(e.be) == backend.CloudBatch {
-			return launchIdentityAsk{}, batchTicketRefusal(bridge, reason, spec)
+			return batchTicketRefusal(bridge, reason, spec)
 		}
-		return launchIdentityAsk{bridge: bridge}, nil
+		return noTicketRefusal(bridge, reason, spec)
 	}
 	service := e.ticketServiceURL()
 	if service == "" {
-		// R7's first answer. The launch signs locally as it did before the
-		// service existed, and nothing here is judged: an installation with no
-		// service has no ticket route to be a release behind.
-		return bridged(bridgeNoService, "")
+		// R7's first answer. Nothing here is judged beyond it: an installation
+		// with no service has no ticket route to be a release behind.
+		return nil, refused(bridgeNoService, "")
 	}
 	served, err := e.executionServesTheService(ctx, slug, spec, job, reviewJob)
 	if err != nil {
-		return launchIdentityAsk{}, err
+		return nil, err
 	}
 	if !served {
 		// R7's first answer in the other shape an installation gives it: it
@@ -319,39 +300,67 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 		// this repository off (a root applied with it off, a project whose mode
 		// is off, a `vertex` repository), so the job kept every mount it had and
 		// a ticket would be an identity the run cannot claim (it reads the
-		// address to claim at). The launch signs locally, exactly as main did.
-		return bridged(bridgeNoService, "")
+		// address to claim at). The switch is the fix, not a local mint.
+		return nil, refused(bridgeNoService, "")
 	}
 	if err := checkSlipServiceURL(service); err != nil {
 		// The rule is asked again because what is presented to this URL is a
 		// bearer credential: over plain http to another host it would travel in
 		// cleartext.
-		return launchIdentityAsk{}, err
+		return nil, err
 	}
 	req, err := e.launchTicketRequest(ctx, slug, spec, account, job, batchJob)
 	if err != nil {
-		return launchIdentityAsk{}, err
+		return nil, err
 	}
 	i := &launchIssuer{service: service, now: now, identity: e.presentedIdentity()}
 	ans, err := launchAskTicket(ctx, i, req)
 	switch {
 	case errors.Is(err, errLaunchTicketNotServed):
-		return bridged(bridgeNotServed, identitywire.RefusalNotServed)
+		return nil, refused(bridgeNotServed, identitywire.RefusalNotServed)
 	case errors.Is(err, errLaunchTicketReleaseBehind):
-		return bridged(bridgeReleaseBehind, bridgeReleaseBehind)
+		return nil, refused(bridgeReleaseBehind, bridgeReleaseBehind)
 	case err != nil:
-		return launchIdentityAsk{}, err
+		return nil, err
 	}
 	if !launchTicketUsable(ans.Ticket) {
-		return launchIdentityAsk{}, remote(fmt.Errorf("%w: the service's answer carries a ticket that is not one this launch will put on an execution (it must be one printable value of at least %d and at most %d bytes, and the run reads it back at bootstrap), so nothing was launched; run '%s update' — the CLI and the service its installation runs are two halves of one release", errLaunchTicketAnswer, launchTicketMinBytes, launchTicketMaxBytes, selfCommand()))
+		return nil, remote(fmt.Errorf("%w: the service's answer carries a ticket that is not one this launch will put on an execution (it must be one printable value of at least %d and at most %d bytes, and the run reads it back at bootstrap), so nothing was launched; run '%s update' — the CLI and the service its installation runs are two halves of one release", errLaunchTicketAnswer, launchTicketMinBytes, launchTicketMaxBytes, selfCommand()))
 	}
 	if !ans.ExpiresAt.After(now) {
 		// A ticket that has already died cannot be claimed: the run would stop
 		// at bootstrap with no identity at all, on a launch already paid for.
 		// The service's clock and this machine's are the two clocks in it.
-		return launchIdentityAsk{}, remote(fmt.Errorf("%w: the service issued run %s a ticket that had already expired (%s), so it could never be claimed; check this machine's clock against the installation's, and launch again", errLaunchTicketAnswer, task.ShortRun(oneLine(spec.RunID)), ans.ExpiresAt.UTC().Format(time.RFC3339)))
+		return nil, remote(fmt.Errorf("%w: the service issued run %s a ticket that had already expired (%s), so it could never be claimed; check this machine's clock against the installation's, and launch again", errLaunchTicketAnswer, task.ShortRun(oneLine(spec.RunID)), ans.ExpiresAt.UTC().Format(time.RFC3339)))
 	}
-	return launchIdentityAsk{ticket: &launchTicket{value: ans.Ticket, expiresAt: ans.ExpiresAt}}, nil
+	return &launchTicket{value: ans.Ticket, expiresAt: ans.ExpiresAt}, nil
+}
+
+// noTicketRefusal is a Cloud Run launch that holds no ticket: R7's three
+// answers, each with the fix that clears it.
+//
+// It is the refusal the removal of the bridge leaves (LM18): the launcher signs
+// no identity itself, so a launch with no ticket is a run that would start with
+// no identity at all — it would stop at bootstrap, on a launch already paid for
+// — and it is named here, before the claim and before anything of the run is
+// written. reason is the service's own answer where it gave one and never its
+// free text (launchTicketRefusal's rule).
+func noTicketRefusal(bridge, reason string, spec *task.Spec) error {
+	fix := "'" + selfCommand() + " update' converges the whole installation -- the CLI, the service it runs and the policy the service reads -- and launch again"
+	said := ""
+	if reason != "" {
+		said = " The service answered " + safetext.Field(reason) + "."
+	}
+	switch bridge {
+	case bridgeNoService:
+		return userErr("a run of %s cannot be launched: this run is handed no credentials service address, and a run's identity is a ticket only that service issues -- this fugaro signs nothing itself. A repository whose root was applied with the credentials service off keeps every mount it had and cannot be given an identity: apply its root with the switch on ('%s update --repo' in its checkout), then launch again",
+			spec.Repo, selfCommand())
+	case bridgeNotServed:
+		return userErr("a run of %s cannot be launched: this installation's credentials service is deployed and its revision holds no issuer, so it would issue no ticket, and this fugaro signs nothing itself.%s "+fix+" (if the refusal stays, '%s doctor' reads the service the installation runs)",
+			spec.Repo, said, selfCommand())
+	default:
+		return userErr("a run of %s cannot be launched: this installation's credentials service is a release behind and does not serve the ticket route, so it would issue no ticket, and this fugaro signs nothing itself.%s "+fix,
+			spec.Repo, said)
+	}
 }
 
 // executionServesTheService reports whether the run this launch starts will
@@ -727,8 +736,7 @@ func unknownTicketField(refusal string) (string, bool) {
 	return "", false
 }
 
-// ticketRedact returns err with the ticket removed from its text, and it is
-// sealRedact's rule for the other secret a launch hands an execution: a backend
+// ticketRedact returns err with the ticket removed from its text: a backend
 // error may quote the request it was given, and the ticket is in that request.
 // Unwrap still reaches err, so errors.Is finds backend.ErrRejected and the
 // launcher drops its claim exactly as before. A nil ticket, or a nil err, is
@@ -740,17 +748,15 @@ func ticketRedact(err error, t *launchTicket) error {
 	return redactedError{err: err, text: agent.Redact(err.Error(), []string{t.value})}
 }
 
-// launchMinterRefusal is R7's bridge's own failure, told as the fix it has: a
-// launch the service answered "not served" (or a release behind) signs locally,
-// which needs the operator's fugaroTokenMinter role on the signer account — and
-// an installation whose service issues run tickets has no such row to hold any
-// more (LM14 takes the people's row away once the issuer answers its probe). So
-// what an operator meets here is a release skew and not a missing grant, and
-// IAM's own words are kept because they are what the role's absence looks like
-// (pairMinterRefusal's rule for the same bridge).
-func launchMinterRefusal(lc *localcfg.Config, err error) error {
-	return userErr("%s; a launch on an installation with no identity service mints the run's identity with your own credential, which needs the fugaroTokenMinter role on the signer account %s (the installation's launchers and operators hold it) — and this installation's credentials service is there, so the update that deploys it has taken that role away and its service is not serving the ticket route: run '%s update', which converges the whole installation, and launch again", oneLine(err.Error()), lc.Budget.TokenSigner, selfCommand())
+// redactedError is an error whose text has had a secret removed; Unwrap is
+// the original, so its kinds are still found.
+type redactedError struct {
+	err  error
+	text string
 }
+
+func (e redactedError) Error() string { return e.text }
+func (e redactedError) Unwrap() error { return e.err }
 
 // launchTicketUsable reports whether a ticket is one this launch will put on an
 // execution: one printable value, within the bounds internal/runner's
