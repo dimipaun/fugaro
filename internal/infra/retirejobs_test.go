@@ -253,6 +253,8 @@ func TestLiveProjectJobsReadsTheProjectModulesOwnLabels(t *testing.T) {
 	fake.SetJob("fugaro-standard-github-team-a", labels, "image")
 	fake.AddJob("fugaro-acme-app-app", "1", "512Mi")
 	fake.SetJob("fugaro-acme-app-app", map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelWorkflow: "app"}, "image")
+	fake.AddJob("fugaro-p-standard-base", "2", "8Gi")
+	fake.SetJob("fugaro-p-standard-base", map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: "standard", gcp.LabelEntry: "base"}, "image")
 	c := runClients(t, fake)
 
 	jobs, answered, warning := LiveProjectJobs(context.Background(), c, "proj-1234", "us-east5")
@@ -260,7 +262,7 @@ func TestLiveProjectJobsReadsTheProjectModulesOwnLabels(t *testing.T) {
 		t.Fatalf("the listing answered nothing: %s", warning)
 	}
 	if len(jobs) != 1 {
-		t.Fatalf("jobs = %+v; want the installation's own shared job alone", jobs)
+		t.Fatalf("jobs = %+v; want the installation's own shared job alone: a profile job wears the profile label too and is no retirement's to delete", jobs)
 	}
 	j := jobs[0]
 	if j.Name != "fugaro-standard-github-team-a" || j.Profile != "standard" || j.Provider != "github" || j.Account != "team-a" {

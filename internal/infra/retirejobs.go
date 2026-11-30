@@ -198,6 +198,12 @@ type LiveProjectJob struct {
 // the state still manages it, so a later update finds it again by these
 // labels alone — which is what makes a job this run could not destroy (a run
 // in flight, a call this operator may not make) a job the NEXT run retires.
+//
+// A profile job (gcp.LabelEntry, J2b) is not one of these and is skipped: it
+// wears LabelProfile too — every job a run lands on does — but it belongs to no
+// (profile, provider, account) triple and to no retirement, so a reader here
+// that took it for a project job would delete the very jobs the job model runs
+// on. It is left to the module that owns it.
 func LiveProjectJobs(ctx context.Context, c *Clients, gcpProject, region string) (jobs []LiveProjectJob, answered bool, warning string) {
 	if c == nil || c.Run == nil {
 		return nil, false, fmt.Sprintf("the installation's shared jobs could not be read (%v)", errNoRunClient)
@@ -206,6 +212,9 @@ func LiveProjectJobs(ctx context.Context, c *Clients, gcpProject, region string)
 	err := c.Run.Projects.Locations.Jobs.List(parent).Pages(ctx, func(p *run.GoogleCloudRunV2ListJobsResponse) error {
 		for _, j := range p.Jobs {
 			if j == nil || j.Labels[gcp.LabelManaged] != gcp.ManagedValue || j.Labels[gcp.LabelProfile] == "" {
+				continue
+			}
+			if j.Labels[gcp.LabelEntry] != "" {
 				continue
 			}
 			jobs = append(jobs, LiveProjectJob{
