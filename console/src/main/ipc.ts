@@ -4823,7 +4823,17 @@ export function validateArguments(name: OperationName, raw: unknown): ArgumentDe
   // "a word outside this grammar never reaches a spawned child" are one
   // function and one pattern table rather than four rules that could drift.
   if (operation.name === 'plan.status') {
-    const problem = planWindowRequestProblem(args)
+    // The request is handed over as the argv would be built from it, and not as
+    // the raw payload: `window: false` is a payload that did not set the word
+    // (`reachesArgv`'s reading, the one `all: false` already has), while the
+    // function reads a `window` it is given as the word itself and would refuse
+    // the toggle off as `window is not true`.
+    const problem = planWindowRequestProblem({
+      window: reachesArgv('window') ? true : undefined,
+      expand: args['expand'],
+      node: args['node'],
+      page: args['page'],
+    })
     if (problem !== '') return refuse(problem)
   }
 

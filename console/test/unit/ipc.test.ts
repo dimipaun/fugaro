@@ -2880,6 +2880,14 @@ describe('the argument schemas', () => {
     expect(validateArguments('plan.status', { page: 'page3' }).ok).toBe(false)
     expect(validateArguments('plan.status', { window: true, node: 'GW2a' }).ok).toBe(false)
     expect(validateArguments('plan.status', { window: true, expand: 'a' }).ok).toBe(false)
+    // **And `window: false` is the toggle off, not a word of its own**: the row
+    // declares the key as a boolean like `all` and `noMerges` (`spawn.ts`), so a
+    // payload that sets it false is the plain read -- and one that sets it false
+    // beside an expand is the expand, which is the reading `argvFor` gives the
+    // same payload.
+    expect(validateArguments('plan.status', { window: false }).ok).toBe(true)
+    expect(validateArguments('plan.status', { window: false, expand: 'a' }).ok).toBe(true)
+    expect(validateArguments('plan.status', { window: false, node: 'GW2a' }).ok).toBe(false)
     // ...and the control, so the refusals above read as this operation's schema
     // rather than as a surface that refuses every path: `installation.checkout`
     // takes one, and its payload is the one place a renderer may spell it.
