@@ -275,7 +275,7 @@ import {
  * read, above its version floor`); with `floor` unset the mock is a pass-through
  * and nothing here behaves differently.
  */
-const floor = vi.hoisted(() => ({ value: null as string | null, merges: null as string | null }))
+const floor = vi.hoisted(() => ({ value: null as string | null, merges: null as string | null, whoami: null as string | null }))
 
 vi.mock('../../src/shared/version', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/shared/version')>()
@@ -294,6 +294,11 @@ vi.mock('../../src/shared/version', async (importOriginal) => {
     // cases that set it are `the Graph canvas read before its merge state`.
     planStatusNoMergesSupported: (version: string, at: string | null = floor.merges) =>
       real.planStatusNoMergesSupported(version, at),
+    // `WHOAMI_CLI_FLOOR` is `null` on this tree, so the gate reads no role and
+    // allows every control; a case that sets `floor.whoami` is the one that
+    // drives a role-refused control through the booted window.
+    whoamiSupported: (version: string, at: string | null = null) =>
+      real.whoamiSupported(version, floor.whoami ?? at),
   }
 })
 
@@ -341,6 +346,7 @@ const COORDINATOR_MAP = {
 afterEach(() => {
   floor.value = null
   floor.merges = null
+  floor.whoami = null
 })
 
 /** CONSOLE_ROOT is the package root, which is where the sources, the fixtures
@@ -412,6 +418,10 @@ function fakeBridge(options: {
    * with. A case that does not pass one drives a bridge whose halt the console
    * cannot read, which is the refusal the menu's line has to survive. */
   readonly halt?: AReply
+  /** whoAmI is the caller's own role read (`user ls --me`): a case that does not
+   * pass one drives a bridge with no such method, so the gate reads no role and
+   * allows every control. */
+  readonly whoAmI?: AReply
 }): FakeBridge {
   const calls: { name: string; args: unknown }[] = []
   const bridge: Record<string, unknown> = {
@@ -426,6 +436,13 @@ function fakeBridge(options: {
       const reply = options.halt
       return reply === undefined ? { ok: true, data: { nothing: 'the console can read' } } : reply(args)
     },
+  }
+  if (options.whoAmI !== undefined) {
+    const reply = options.whoAmI
+    bridge['whoAmI'] = (args: unknown): unknown => {
+      calls.push({ name: 'whoAmI', args })
+      return reply(args)
+    }
   }
   for (const name of READ_METHODS) {
     bridge[name] = (args: unknown): unknown => {
@@ -2243,6 +2260,26 @@ describe('the installation rail', () => {
     // Choosing folds the menu: the outcome is the header's line, not the menu's.
     expect(menu.attributes.get('hidden')).toBe('')
     expect(trigger.attributes.get('aria-expanded')).toBe('false')
+  })
+
+  it('a role that cannot manage the project draws Halt fleet disabled and never calls it', async () => {
+    floor.whoami = '0.1.0'
+    const { bridge, calls } = fakeBridge({
+      halt: () => ({ ok: true, data: { kind: 'halted', count: 3, error: null } }),
+      whoAmI: () => ({ ok: true, data: { document: { version: 1, role: 'operator', scope: 'project', repos: [] } } }),
+    })
+    const document = await boot(bridge, new FakeDocument())
+    const more = classed(document.body, MORE_CLASS)[0] as FakeNode
+    const menu = classed(more, MORE_MENU_CLASS)[0] as FakeNode
+    ;(classed(more, MORE_BUTTON_CLASS)[0] as FakeNode).click()
+    const item = classed(menu, MORE_ITEM_CLASS)[0] as FakeNode
+    expect(item.attributes.get('aria-disabled')).toBe('true')
+    expect(item.attributes.get('title')).toContain(HALT_LABEL)
+    expect(item.attributes.get('title')).not.toBe(WRITE_UNAVAILABLE)
+    expect(item.listeners.size).toBe(0)
+    item.click()
+    await flush()
+    expect(calls.filter((call) => call.name === FLEET_HALT_METHOD)).toHaveLength(0)
   })
 
   it('the menu closes on Escape', async () => {
