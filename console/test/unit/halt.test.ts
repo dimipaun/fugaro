@@ -38,6 +38,7 @@ import {
 import type { ConfirmWindowSeams } from '../../src/main/confirm'
 import {
   HALT_CONFIRM_PREFIX,
+  HALT_LINE_MAX,
   HALT_NO_STATUS,
   HALT_UNREACHABLE,
   createHaltFleet,
@@ -332,13 +333,28 @@ describe('the fleet halt', () => {
   it('a refused kill is refused with one line, and halts nothing', async () => {
     const refused = over({
       yes: true,
-      kill: { code: 1, stdout: '', stderr: '\n  budget kill: the database refused the write\nstack\n' },
+      kill: {
+        code: 1,
+        stdout: '',
+        stderr: '\nfugaro: budget kill: the database refused the write\ngoroutine 1 [running]:\nmain.main()\n',
+      },
     })
+    // The CLI prints `fugaro: <sentence>`, and design section 6.3's reader is the
+    // one every other refused read uses: the prefix goes and the sentence stays.
+    // A panic's stack is not the sentence, so the first line is the one drawn.
     await expect(refused.halt()).resolves.toEqual({
       kind: 'refused',
       count: 3,
       error: 'budget kill: the database refused the write',
     })
+
+    // A stack trace with no `fugaro:` line is the same rule: one line, bounded.
+    const long = over({
+      yes: true,
+      kill: { code: 1, stdout: '', stderr: `fugaro: ${'x'.repeat(HALT_LINE_MAX + 50)}\nmore\n` },
+    })
+    const bounded = (await long.halt()) as { readonly error: string | null }
+    expect(bounded.error).toHaveLength(HALT_LINE_MAX)
 
     // A kill that printed nothing and a kill that could not be started are two
     // different sentences, and neither is an empty line the menu would draw.

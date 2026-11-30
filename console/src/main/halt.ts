@@ -32,6 +32,12 @@
 // menu item can be clicked twice, and a second window over the first would be two
 // questions with one kill behind them.
 //
+// **The reduced mode is not this module's gate.** HM1 withholds the menu item
+// where `hidesView('kill')` holds and the surface refuses `fleet.halt` before any
+// dialog opens (RH), so this factory is never asked there -- and it adds no gate
+// of its own, because a second gate is one more place the halt can be dropped
+// without a sentence.
+//
 // **The answer is the window's own.** This module never looks at a sender: the
 // confirmation window's gate decides whose answer counts (`entryFor` in
 // `confirm.ts`, by `webContents` identity and `mainFrame`), so an answer from the
@@ -47,6 +53,7 @@ import type {
   HaltSpawner,
 } from '../shared/halt'
 import type { LaunchConfirmer } from './launch'
+import { cliSentence } from './spawn'
 
 /** HALT_CONFIRM_PREFIX is the halt window's own identity, and `haltConfirmID` is
  * the whole of it. It lives here rather than in `confirm.ts` for the reason
@@ -101,15 +108,16 @@ async function readCount(spawn: HaltSpawner): Promise<number | null> {
   return Array.isArray(running) ? running.length : null
 }
 
-/** oneLine is the sentence a refusal is drawn with: the CLI's own first
- * non-empty line, bounded, or `fallback` when it printed none. It is one line
- * and never a paragraph -- the menu draws it in one. */
-function oneLine(text: string, fallback: string): string {
-  const line = text
-    .split('\n')
-    .map((each) => each.trim())
-    .find((each) => each !== '')
-  if (line === undefined) return fallback
+/** refusalLine is the sentence a refused halt is drawn with: the CLI's own
+ * (`cliSentence`, which the CLI's `fugaro: ` prefix is stripped from -- the same
+ * reader every other refused read uses), cut to its **first line** and bounded,
+ * because the menu draws one line and a CLI that panicked left a stack behind it.
+ * `fallback` is the console's own line for a child that said nothing at all. */
+function refusalLine(stderr: string, fallback: string): string {
+  const sentence = cliSentence(stderr)
+  if (sentence === null) return fallback
+  const line = (sentence.split('\n')[0] ?? '').trim()
+  if (line === '') return fallback
   return line.length > HALT_LINE_MAX ? line.slice(0, HALT_LINE_MAX) : line
 }
 
@@ -158,7 +166,7 @@ export function createHaltFleet(deps: HaltDeps): HaltFleet {
         return { kind: 'refused', count, error: HALT_UNREACHABLE }
       }
       if (run.code === 0) return { kind: 'halted', count, error: null }
-      return { kind: 'refused', count, error: oneLine(run.stderr, HALT_NO_STATUS) }
+      return { kind: 'refused', count, error: refusalLine(run.stderr, HALT_NO_STATUS) }
     } finally {
       asking = false
     }
