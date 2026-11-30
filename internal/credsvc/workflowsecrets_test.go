@@ -478,12 +478,12 @@ func (claimsScope) StorageToken(context.Context, identitywire.RunScope) (identit
 	return identitywire.StorageTokenAnswer{}, ErrRunScopeUnserved
 }
 
-// withClaims installs that source for one test and puts the stub back, because
+// withWorkflowClaims installs that source for one test and puts the stub back, because
 // the source is the package's own and not the fixture's. Every other test in
 // this file is served the stub's zero scope, which is the release-behind
 // identity a per-repository job account has: it carries no claim set, and the
 // account is then the whole answer.
-func withClaims(t *testing.T, workflow string) {
+func withWorkflowClaims(t *testing.T, workflow string) {
 	t.Helper()
 	prev := runScopeSource
 	runScopeSource = claimsScope{scope: identitywire.RunScope{Workflow: workflow}}
@@ -723,7 +723,7 @@ func TestWorkflowSecretsRefusesAnotherWorkflowOfTheSameRepository(t *testing.T) 
 // halves the other way round.
 func TestWorkflowSecretsFromClaims(t *testing.T) {
 	f := newWorkflowSvc(t)
-	withClaims(t, testOtherWorkflow)
+	withWorkflowClaims(t, testOtherWorkflow)
 
 	// The claimed workflow's own variable is served, out of ITS container —
 	// while the calling account's row names the other workflow.
