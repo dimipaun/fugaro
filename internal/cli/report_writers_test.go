@@ -1,7 +1,7 @@
 package cli
 
 // report_writers_test.go is CL7b: the project and config writers — `config
-// publish`, `allow-delete`, the managed family, `restore` and the budget's
+// publish`, the managed family, `restore` and the budget's
 // writers — print through the reporter. Each of them opens its own log under
 // its own command name (D1352), and its account on the screen is one line per
 // unit of work with the reporter's closing line last (D1354).
@@ -21,7 +21,6 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
 )
@@ -226,90 +225,6 @@ func TestConfigPublishWritesALog(t *testing.T) {
 		t.Fatal(err)
 	}
 	writesALog(t, "config-publish")
-}
-
-// ----------------------------------------------------------- allow-delete
-
-func TestAllowDeleteDefaultIsShort(t *testing.T) {
-	allowDeleteRig(t)
-	out, _, err := execute(t, allowDeleteArgs(webApproval)...)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	reported(t, out, "delete-list")
-	if !strings.Contains(out, "may now delete or replace 1 object(s)") {
-		t.Errorf("the step does not say what the write approved:\n%s", out)
-	}
-}
-
-func TestAllowDeleteWritesALog(t *testing.T) {
-	allowDeleteRig(t)
-	if _, _, err := execute(t, allowDeleteArgs(webApproval)...); err != nil {
-		t.Fatal(err)
-	}
-	// The addresses the step's line points at are the command's own print and
-	// go in the log with it (D1352): the entry is what a later refusal is read
-	// against, and the log is where a run's account is read back.
-	log := writesALog(t, "allow-delete")
-	if !strings.Contains(log, webApproval.address) {
-		t.Errorf("the log does not hold the list the step says it wrote:\n%s", log)
-	}
-}
-
-// TestAllowDeleteDroppedEntriesAreInTheLog: the entries a write leaves out are
-// what the person is agreeing to lose, and they are the run's own account of
-// what it is about to write rather than a question to whoever is at the
-// terminal. They go through the run's own writer, so a run read back afterwards
-// holds what was removed and not only that something was (D1352).
-func TestAllowDeleteDroppedEntriesAreInTheLog(t *testing.T) {
-	r := allowDeleteRig(t)
-	// Seeded rather than left by an earlier command: two runs of one command in
-	// one second are two logs of one name, and onlyLog wants one.
-	r.gcs.Put(initRunsBucket, managed.AllowDeleteObject, []byte(allowDeleteJSON(initProject, dataApproval, webApproval)))
-	terminal(t, true)
-	out, _, err := executeStdin(t, initProjectName+"\n", allowDeleteArgs(webApproval)...)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if !strings.Contains(out, dataApproval.arg()) {
-		t.Fatalf("the run never named the approval it drops:\n%s", out)
-	}
-	log := writesALog(t, "allow-delete")
-	if !strings.Contains(log, dataApproval.arg()) || !strings.Contains(log, "this list leaves out 1 of them") {
-		t.Errorf("the log holds the step and not the entry the write drops:\n%s", log)
-	}
-}
-
-// TestAllowDeleteAFailedWriteIsAFailedStep: the list's write is the run's one
-// step and the step is opened before it, so a bucket that refuses the write
-// ends it with a cross and the run says it failed — the failure is a step on
-// the screen and not an error under a line claiming the list was written (G8).
-// The run's own log holds the same failure, which is what the path under it
-// sends a person to read (D1352).
-//
-// The write is refused the way a real one is: a credential with no write grant
-// at the bucket's root answers 403 (the fake's DenyWrites), which is the shape
-// every launcher's session meets.
-func TestAllowDeleteAFailedWriteIsAFailedStep(t *testing.T) {
-	r := allowDeleteRig(t)
-	r.gcs.DenyWrites(initRunsBucket, managed.AllowDeleteObject)
-	out, errOut, err := execute(t, allowDeleteArgs(webApproval)...)
-	if err == nil {
-		t.Fatalf("the command reported a write the bucket refused:\n%s%s", out, errOut)
-	}
-	if !strings.Contains(out, markFailed+" delete-list") {
-		t.Errorf("the refused write is not a failed step:\n%s%s", out, errOut)
-	}
-	reported(t, out, "delete-list")
-	if !strings.Contains(out, "Log:  ") {
-		t.Errorf("the failure does not say where the run's own output is:\n%s", out)
-	}
-	// And the log is the run the screen shows: the same failed step and the
-	// same closing line (the path above points at it).
-	log := writesALog(t, "allow-delete")
-	if !strings.Contains(log, markFailed+" delete-list") {
-		t.Errorf("the log does not hold the failed step:\n%s", log)
-	}
 }
 
 // ------------------------------------------------------------ managed flag
@@ -807,7 +722,7 @@ func TestTheWriterCommandsPrintNoAnsiOffATerminal(t *testing.T) {
 func TestTheWriterCommandsAreNamedWhatTheLogsAre(t *testing.T) {
 	re := regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}$`)
 	for _, name := range []string{
-		"config-publish", "allow-delete", "managed-apply", "managed-flag",
+		"config-publish", "managed-apply", "managed-flag",
 		"managed-unflag", "restore", "budget-set", "budget-kill", "budget-resume",
 	} {
 		if !re.MatchString(name) {
