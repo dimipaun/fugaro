@@ -599,8 +599,8 @@ func MergeSharedOptIn(published, local *Config, optIn string) *Config {
 // the authority" true of the runs bucket, and it is the whole of the rule,
 // because a launch reads the published copy whenever the machine holds no local
 // config of its own. A withdrawal is a written value beside `in` — see
-// batch_sealkey.go — so it is carried here exactly as `in` is and never read as
-// an absence.
+// batch.go — so it is carried here exactly as `in` is and never read as an
+// absence.
 //
 // optIn is the single exception, and it is the two writers' (R15): the operator
 // who selects the backend passes BatchOptInOn (R2) and the opt-out passes
@@ -610,16 +610,11 @@ func MergeSharedOptIn(published, local *Config, optIn string) *Config {
 // leave both writers unable to write anything: only the two commands that mean
 // the change may carry one.
 //
-// **The key fact is never published** (R10, BR23): it is the retired half of
-// the block's identity facts, the Cloud KMS key version a launcher wrapped a
-// run's budget token to and its public key, so the publish drops it here, in
-// place, exactly as `batch.secrets` leaves the block — a block that still
-// carries one is read and not refused (the fields stay in the config for that
-// reason, and Shared keeps them), and what a reader of the runs bucket gets is
-// the block without it. Dropping it only in the document the publish writes is
-// what makes a key fact written by the release behind unrepublishable: the
-// machine's own file is `fugaro update`'s to rewrite in place, and until it
-// does, the field it still holds is one no other machine ever reads.
+// **The key fact is gone** (R21, BR23): it was the other half of the block's
+// identity facts, the Cloud KMS key version a launcher wrapped a run's budget
+// token to and its public key, and the block no longer carries it. A block
+// whose file still names one is read with that key dropped
+// (foldRetiredBatchFacts), so no parsed block has one to publish.
 //
 // The block is returned as a fresh one, so neither argument is modified: the
 // result is marshalled and written, and the caller keeps its own block.
@@ -637,7 +632,6 @@ func mergeBatchBlock(local, published *Batch, optIn string) *Batch {
 	case published != nil:
 		out.OptIn = published.OptIn
 	}
-	out.SealKey = nil
 	return &out
 }
 

@@ -16,8 +16,8 @@ identity from the service (its D3122). Under D3129 he then held every task of th
 touches the seal key or its C1 until that plan's **LM19** re-planned them, which is this
 document's amendment. Two things merged in between and are read as merged: **this plan's C1**
 (`internal/budget/token/wrap_contract.go`, `internal/credsvc/sealkey_wire.go`, its stub, the
-`batch:` block's two facts, the settings entry and [contract-key-release.md](contract-key-release.md),
-#3380, 2026-11-20) and **BRS** (#3379, the job definition split along its seams).
+`batch:` block's two facts, the settings entry and `contract-key-release.md`, #3380, 2026-11-20 —
+BR23 retires all of it) and **BRS** (#3379, the job definition split along its seams).
 
 The amended reading: the release is re-planned as a **VM-attested claim on that plan's C1**. A
 Batch run claims its identity exactly as a Cloud Run run does — one ticket, one claim route, one
@@ -491,7 +491,8 @@ amended; BR22 added; O18 to O20; U9.
 merged on 2026-11-20: **C1** (#3380: `internal/budget/token/wrap_contract.go`, the RSA-OAEP
 envelope; `internal/credsvc/sealkey_wire.go`, the release route, the two registration paths,
 `JobLink`, `KeyOpener`, `Registry`, the deploy input; `sealkey_stub.go`; the `batch:` block's key
-fact and opt-in fact in `internal/localcfg/batch_sealkey.go` and one field on `Local`'s `Batch`;
+fact and opt-in fact in `internal/localcfg/batch.go` (renamed from `batch_sealkey.go` by BR23) and
+one field on `Local`'s `Batch`;
 the settings registry entry and the schema; the block writers' labels; the contract document) and
 **BRS** (#3379: `run.go` split into `env.go`, `seal.go`, `account.go`, `secrets.go` and
 `internal/backend/deployedjob.go`). Read against the amendment: the **opt-in fact** and its three
@@ -786,9 +787,9 @@ R13 is dropped with the key it was about.**
   schema and golden, the two `batch.seal_key.*` writer rows, and the contract document. The names
   that stay are the opt-in fact's, which BR23 keeps in the block's file (renamed from
   `batch_sealkey.go`), the deploy input's and the job-name shape's, which the re-cut C1 holds,
-  moved out of the wire it deletes. Until BR23 runs, the code is in the tree and no acceptance
-  depends on it; the plan states that rather than shipping a plan whose C1 and its own tree
-  disagree.
+  moved out of the wire it deletes. **BR23 has run, and the code is gone**; the two places that
+  name the retired key are BR16's block writer and BR23's own reader, and both spell it as the
+  text a config file carries rather than as a field of it.
 
 ## Open tensions
 
