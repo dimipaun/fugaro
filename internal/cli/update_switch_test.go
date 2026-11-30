@@ -1230,6 +1230,9 @@ func TestAFirstOnboardingConvergesInOneRun(t *testing.T) {
 	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
 	credentialsOutputs(t, r)
 	putSwitchBundle(t, r.initRig, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
+	// A node publishing an allow-list, which KS13 makes a condition of the switch.
+	r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	r.db.Set(projectpolicy.PathShared(), currentPolicyNodeServing())
 	// The repository is NOT in the local config: this is its first onboarding,
 	// and the checkout is where its provider and its document come from.
 	withoutSwitchRepo(t, r.initRig, "acme/other")

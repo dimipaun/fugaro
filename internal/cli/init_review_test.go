@@ -698,7 +698,7 @@ func TestProjectCreatedByThisRunIsOwned(t *testing.T) {
 func TestMarkedProjectReplacePlanAsksItsOwn(t *testing.T) {
 	r := newInitRig(t)
 	r.markedRuns(t, initProjectName, initProject)
-	addr := "module.installation.google_storage_bucket.runs"
+	addr := "module.installation.google_cloud_scheduler_job.tick"
 	r.setPlan(t, change(addr, "delete", "create"))
 	fakeTerminal(t)
 	out, _, err := executeStdin(t, "", "setup")
