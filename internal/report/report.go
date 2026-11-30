@@ -365,9 +365,11 @@ func (s *Step) Unchanged(reason string) {
 // line its reader scans, and under is the rest of what the step wrote, printed
 // two spaces in beneath it as a failure's context is. Done is what a stage
 // that applied something ends with; Changed is the tail steps' own end, whose
-// work is a line of its own rather than a stage's result.
+// detail is the line the step itself printed — the edit it found, the objects
+// it wrote — and is a reading rather than a reason, so the screen keeps it
+// whole as DoneWhole's does (D3474).
 func (s *Step) Changed(detail string, under []string) {
-	s.end(glyphDone, colourDone, Done, " ", detail, under, cutReason, true)
+	s.end(glyphDone, colourDone, Done, " ", detail, under, keepWhole, true)
 }
 
 // Skipped ends the step without a tick: the work was not needed, and reason

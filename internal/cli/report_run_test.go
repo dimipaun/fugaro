@@ -11,8 +11,10 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -31,18 +33,24 @@ func isolateState(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
 }
 
-// closingLine is the reporter's last line for a run of n steps: the elapsed
-// time is the run's own, so only its shape is pinned.
+// closingLineShape is the reporter's summary whatever the run's own count: the
+// steps it took and how many of them changed something (D3474). The elapsed
+// time is the run's own, so only the shape is pinned.
+var closingLineShape = regexp.MustCompile(`^Done in .+, \d+ steps? \(\d+ changed, \d+ unchanged\)$`)
+
+func isClosingLine(l string) bool { return closingLineShape.MatchString(l) }
+
+// closingLine is the reporter's last line for a run of n steps.
 func closingLine(t *testing.T, out string, n int) {
 	t.Helper()
-	lines := reportLines(out)
-	last := lines[len(lines)-1]
-	want := " steps"
+	last := reportLines(out)
+	line := last[len(last)-1]
+	want := fmt.Sprintf(", %d steps (", n)
 	if n == 1 {
-		want = " step"
+		want = ", 1 step ("
 	}
-	if !strings.HasPrefix(last, "Done in ") || !strings.HasSuffix(last, want) {
-		t.Errorf("the closing line is %q, want the reporter's summary ending in %q:\n%s", last, want, out)
+	if !isClosingLine(line) || !strings.Contains(line, want) {
+		t.Errorf("the closing line is %q, want the reporter's summary of %d step(s):\n%s", line, n, out)
 	}
 }
 

@@ -60,7 +60,7 @@ func reported(t *testing.T, out string, steps ...string) {
 // a detail, a colon before a failure's or a left-for-you step's text, and the
 // end of the line for a step with neither.
 func stepNamed(out, name string) bool {
-	for _, mark := range []string{markDone, markFailed, markLeft, markSkipped} {
+	for _, mark := range stepMarks {
 		for _, tail := range []string{" ", ":", "\n"} {
 			if strings.Contains(out, mark+" "+name+tail) {
 				return true
@@ -106,7 +106,7 @@ func hasAClosingLine(lines []string) bool {
 // hasAStepLine is whether s carries any step's result line: one of the four
 // marks, a space and a name.
 func hasAStepLine(s string) bool {
-	for _, mark := range []string{markDone, markFailed, markLeft, markSkipped} {
+	for _, mark := range stepMarks {
 		if strings.Contains(s, mark+" ") {
 			return true
 		}

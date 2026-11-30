@@ -12,7 +12,6 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -21,12 +20,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/report"
 )
-
-// closingLine is the reporter's summary: the ends of a run that reached its
-// own, with how many steps changed something and how many did not (D3474).
-var closingLine = regexp.MustCompile(`^(Done|Left for you) in .+, \d+ steps? \(\d+ changed, \d+ unchanged\)$`)
-
-func isClosingLine(l string) bool { return closingLine.MatchString(l) }
 
 // familyStep is a run's account: ONE step line, the closing line under it, and
 // whatever prose the run has to print anyway — a diff, a confirmation — kept

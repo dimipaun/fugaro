@@ -832,7 +832,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// and it never asks a question. It is the one step here whose writer is
 	// both doors — `fugaro setup` creates the installation whose record this
 	// is, and `fugaro update` is the command that keeps it true.
-	e.tailStep("Recording where the installation's data is", func() { e.recordLocations(ctx) })
+	e.tailStep("Writing the installation's locations", func() { e.recordLocations(ctx) })
 	// And D2966's: the run summaries the runs before this release have none of,
 	// created in place so `runs ls` reads two objects a row instead of three
 	// (update_summary.go). It is here for the reason above — the converge

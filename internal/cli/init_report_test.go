@@ -35,12 +35,17 @@ import (
 // because a test that read them out of the package would pass with any of them
 // wrong.
 const (
-	markDone    = "✔"
-	markFailed  = "✖"
-	markLeft    = "!"
-	markSkipped = "–"
-	markWaiting = "↳"
+	markDone      = "✔"
+	markFailed    = "✖"
+	markLeft      = "!"
+	markSkipped   = "–"
+	markWaiting   = "↳"
+	markUnchanged = "="
 )
+
+// stepMarks is every mark a step line opens with: the five ends a step can
+// reach (report.Step), the unchanged one among them (D3474).
+var stepMarks = []string{markDone, markFailed, markLeft, markSkipped, markUnchanged}
 
 // convergeNoise is what the fake Terraform prints on stdout and stderr: the
 // progress output a converge used to show in full, and the reason a run keeps
@@ -94,7 +99,7 @@ func waitsFor(got, target string) bool {
 // of another family — a step of `accounts add`, an image refresh's build —
 // carries the one word it was given.
 func stepName(line string) string {
-	for _, m := range []string{markDone, markFailed, markLeft, markSkipped} {
+	for _, m := range stepMarks {
 		rest, ok := strings.CutPrefix(line, m+" ")
 		if !ok {
 			continue
@@ -139,7 +144,7 @@ func namesStage(rest, w string) bool {
 // which carries its ID — a caller that reads both together gets either.
 func stepLineOf(account []string, name string) string {
 	for _, l := range account {
-		for _, m := range []string{markDone, markFailed, markLeft, markSkipped} {
+		for _, m := range stepMarks {
 			rest, ok := strings.CutPrefix(l, m+" ")
 			if !ok {
 				continue
