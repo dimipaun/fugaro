@@ -44,42 +44,6 @@ func ActionsText(s string) bool {
 // of the rule (D3430), and the removal exists only in its own command.
 const irreplaceableAdvice = "update never deletes an irreplaceable resource"
 
-// AllowDeleteAdvice is the sentence a refusal ends with for the readers the
-// owner's own delete list still serves: `fugaro allow-delete`'s record and the
-// managed apply's own list (managed.DeleteAdvice), which name the addresses
-// they hold. It is a value rather than a line inside a format string so that a
-// caller for whom it is false passes its own sentence instead of adding a
-// second refusal beside this one.
-//
-// No command's guard reads it any more (DG2): a plan's removals are judged by
-// what they delete and never by a list a session passes, so the sentence went
-// with `--allow-delete` (D3431). It stays until the list itself does (DG1b,
-// DG1c), which is what still writes and reads the entries this names.
-const AllowDeleteAdvice = "Name an address with --allow-delete only if deleting it is intended"
-
-// GuardWith is the refusal GuardEntries and the managed apply's list write with
-// the advice chosen by the caller, because for a managed project the sentence
-// above is false and dangerous: a managed project's apply takes no such flag —
-// the addresses come from the owner-written list the read is fail-closed on
-// (D72/D74) — so a refusal that told its reader to pass one would be an
-// instruction the session it refuses would follow.
-//
-// allowDeleteJudge's rule is the whole of it, and no command's guard builds one
-// any more (DG2). It stays for the delete list's own readers (DG1b, DG1c).
-func GuardWith(p *Plan, allowDelete []string, advice string) error {
-	return guardWith(p, advice, allowDeleteJudge(allowDelete))
-}
-
-// allowDeleteJudge is the rule this package's own list-based refusals judge a
-// removal by: the list names the address, and nothing else. It is one function
-// because Refused asks the same question of the same walk, and a refusal and
-// the addresses it lists may not be built from two readings of one plan.
-func allowDeleteJudge(allowDelete []string) judge {
-	return func(rc ResourceChange) verdict {
-		return verdict{ok: slices.Contains(allowDelete, rc.Address)}
-	}
-}
-
 // Refused is the addresses Guard refuses for this plan and these facts, in the
 // plan's order and one per refused change: the same walk Guard's own text is
 // built from, for a caller that prints a shorter list than Guard does — a

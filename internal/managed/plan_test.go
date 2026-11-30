@@ -1367,10 +1367,10 @@ func TestGateCarriesAFlagOnlyFindingWithoutRefusing(t *testing.T) {
 }
 
 // The guard Gate calls carries no advice of its own (Task 3.2's review,
-// finding 1): tf.Guard's sentence names the flag a managed apply refuses, and
-// the sentence a managed refusal ends with is the apply's, chosen from the
-// verdict. The guard Gate calls is tf.GuardManaged, which takes no advice
-// argument at all; this holds the source.
+// finding 1): the sentence a managed refusal ends with is the apply's, chosen
+// from the verdict, and tf.GuardManaged takes no advice argument at all. The
+// items it answers with name the removal and its class and no flag — no flag
+// admits one (D3431); this holds the source.
 func TestGateGuardCarriesNoAdviceOfItsOwn(t *testing.T) {
 	p := &tf.Plan{ResourceChanges: []tf.ResourceChange{{Address: planBucket, Change: tf.Change{Actions: []string{"delete"}}}}}
 	refused, _ := guardManaged(p, tf.RemovalFacts{}, nil)
@@ -1378,7 +1378,7 @@ func TestGateGuardCarriesNoAdviceOfItsOwn(t *testing.T) {
 		t.Fatal("the guard admitted an unlisted delete")
 	}
 	for _, line := range refused {
-		if strings.Contains(line, "allow-delete") || strings.Contains(line, tf.AllowDeleteAdvice) {
+		if strings.Contains(line, "allow-delete") {
 			t.Errorf("the gate's guard carries tf.Guard's advice:\n%s", line)
 		}
 	}
