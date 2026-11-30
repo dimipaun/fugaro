@@ -472,8 +472,31 @@ func (r *run) endHalted(ctx context.Context, h *runstore.Halt) {
 // not special-cased: it simply leaves no passing record for the commit, so the
 // run ends a draft the same way a failed `fugaro verify` during implement
 // would. what names the work being verified, for the log alone.
-func (r *run) verifyOnce(ctx context.Context, kind verify.Kind, what string) {
-	if _, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Fence: r.childFence(), Env: r.env}); err != nil {
+//
+// final marks the verify as the run's last one, the whole run's selection
+// (TV2, docs/in-run-targeted-verify): every other verify a run makes — the
+// agent's own `fugaro verify`, the gate's autofix — measures the change since
+// the last passing verify, and only a final one answers "tests passed on the
+// final commit" (latestVerifiedTest, outcome.go). A report run passes true
+// here: its step's commit is the commit its pull request carries
+// (deterministicFinalize, digest.go), so the step's verify is the run's last.
+func (r *run) verifyOnce(ctx context.Context, kind verify.Kind, what string, final bool) {
+	if _, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Fence: r.childFence(), Final: final, Env: r.env}); err != nil {
 		r.d.Log.Warn("verifying "+what+" failed", "err", r.redact(err.Error()))
 	}
+}
+
+// finalVerify is the run's last verify, made once after its stages and before
+// finalize, on the commit the run ships. It is what a pull request's readiness
+// reads (latestVerifiedTest, outcome.go), and what a repository whose test
+// command has never heard of the two scopes runs exactly as it always did.
+//
+// The caller bounds its context by timeouts.verify and the run's finalize
+// reserve: it is not a stage — no model call, no stage timeout — and finalize's
+// own context is the reserve alone, which is shorter than a repository's test
+// command. A failure here is not special-cased, exactly as verifyOnce's is not:
+// it leaves no passing record for the commit, so the run ends a draft the same
+// way a failed `fugaro verify` during implement would.
+func (r *run) finalVerify(ctx context.Context) {
+	r.verifyOnce(ctx, verify.KindTest, "the run's last verify", true)
 }

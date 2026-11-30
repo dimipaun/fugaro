@@ -227,6 +227,61 @@ func TestVerifyAsksTheSelectorForThisBranchAndTheBase(t *testing.T) {
 	}
 }
 
+// verifyBase is a commit as the engine names one: the head of a passing test
+// record (internal/verify.EnvBase). Any value does here -- the fake `go` never
+// resolves it -- so the case pins which one reaches the selector.
+const verifyBase = "0f1e2d3c4b5a69788796a5b4c3d2e1f009182736"
+
+// TestVerifySelectMeasuresFromTheGivenBase: while the engine hands the command
+// the scope `since` and the commit the last test verify passed on, the change
+// is measured from that commit and not from the base branch, which is what
+// makes an in-between verify cheap (D3501).
+func TestVerifySelectMeasuresFromTheGivenBase(t *testing.T) {
+	run := verifyDriveWith(t, "./internal/config", true, false, []string{
+		"FUGARO_VERIFY_BASE=" + verifyBase, "FUGARO_VERIFY_SCOPE=since",
+	})
+	if !run.ran("run ./scripts/ci-affected --base", verifyBase) {
+		t.Errorf("calls = %v, want the selector asked for the diff against %s", run.calls, verifyBase)
+	}
+	if run.ran("origin/main") {
+		t.Errorf("calls = %v, want no measurement from the base branch where the engine names a commit", run.calls)
+	}
+}
+
+// TestVerifySelectWithoutABaseIsToday: without the two variables the command
+// measures from the base branch, exactly as it did before they existed. So does
+// every other combination the engine can hand it -- a scope of `run`, a base
+// with no scope, an empty base -- because the two together are what names a
+// narrower change, and one alone names none.
+func TestVerifySelectWithoutABaseIsToday(t *testing.T) {
+	cases := []struct {
+		name string
+		env  []string
+		// named is the commit the env carries, where it carries one: it must
+		// not reach the selector in any case here.
+		named string
+	}{
+		{name: "neither variable"},
+		{name: "the scope alone", env: []string{"FUGARO_VERIFY_SCOPE=since"}},
+		{name: "the base alone", env: []string{"FUGARO_VERIFY_BASE=" + verifyBase}, named: verifyBase},
+		{name: "the run scope beside a base", named: verifyBase, env: []string{
+			"FUGARO_VERIFY_SCOPE=run", "FUGARO_VERIFY_BASE=" + verifyBase}},
+		{name: "an empty base beside the since scope", env: []string{
+			"FUGARO_VERIFY_SCOPE=since", "FUGARO_VERIFY_BASE="}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			run := verifyDriveWith(t, "./internal/config", true, false, c.env)
+			if !run.ran("run ./scripts/ci-affected --base origin/main") {
+				t.Errorf("calls = %v, want the selector asked for the diff against origin/main", run.calls)
+			}
+			if c.named != "" && run.ran(c.named) {
+				t.Errorf("calls = %v, want %s to stay out of the selection", run.calls, c.named)
+			}
+		})
+	}
+}
+
 // TestVerifyOnATreeWithoutTheWrapperStillRunsTheTests: the wrapper's report is
 // what `fugaro verify test` reads a run's test counts out of, and a tree too
 // old to carry it still has to run its tests and exit with their own code.
@@ -246,6 +301,15 @@ func TestVerifyOnATreeWithoutTheWrapperStillRunsTheTests(t *testing.T) {
 // selects the report-writing half of the command, and selectorFails makes the
 // selector exit non-zero the way `go run` does on a tree without it.
 func verifyDrive(t *testing.T, selection string, wrapper, selectorFails bool) verifyRun {
+	t.Helper()
+	return verifyDriveWith(t, selection, wrapper, selectorFails, nil)
+}
+
+// verifyDriveWith is verifyDrive with the selection the engine hands the
+// command added to its environment: internal/verify's EnvBase and EnvScope, in
+// the `NAME=value` shape a case wants them in -- with neither, the command is
+// handed neither.
+func verifyDriveWith(t *testing.T, selection string, wrapper, selectorFails bool, selectionEnv []string) verifyRun {
 	t.Helper()
 	bin := t.TempDir()
 	log := filepath.Join(t.TempDir(), "go.log")
@@ -280,7 +344,8 @@ func verifyDrive(t *testing.T, selection string, wrapper, selectorFails bool) ve
 	}
 	cmd := exec.Command("sh", "-c", verifyCommand(t))
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(selectionFreeEnv(), selectionEnv...)
+	cmd.Env = append(cmd.Env,
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FAKE_GO_LOG="+log,
 		"FAKE_GO_SELECTION="+selection,
@@ -310,6 +375,23 @@ func verifyDrive(t *testing.T, selection string, wrapper, selectorFails bool) ve
 		t.Fatalf("the command ran nothing:\n%s", out)
 	}
 	return run
+}
+
+// selectionFreeEnv is the process environment without the two variables the
+// engine hands the command: this test itself runs under `fugaro verify test`,
+// which sets them (internal/verify's Run), so a case that names neither would
+// otherwise inherit a base and a scope of the run around it and stop pinning
+// what an unset variable does.
+func selectionFreeEnv() []string {
+	env := os.Environ()
+	out := make([]string, 0, len(env))
+	for _, e := range env {
+		if name, _, _ := strings.Cut(e, "="); name == "FUGARO_VERIFY_BASE" || name == "FUGARO_VERIFY_SCOPE" {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // ranWholeTree reports whether the command asked for the whole tree.

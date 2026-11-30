@@ -11,18 +11,16 @@ import (
 
 // TestTheAccessHeaderIsNotTheAuthHeader is (e)'s pin, and the task's red step:
 // a new runner declares its craft, its task's grade and the credential it chose
-// in headers of their own, beside the auth header and never in it (R5, F44).
+// in headers of their own, beside every header already on the wire and never in
+// one (R5, F44).
 //
-// The three are new names on purpose. The old header is a statement about a
-// repository's auth mode, which no longer exists (D3060); a call that carries
-// the old one is an older image's and is narrowed by the old record, so a new
-// call written into the old header would be read as one of those — and a
-// value the two sides spell differently once is a repository served what its
-// record does not name, or refused for a declaration it never made.
+// The three are new names on purpose. A value the two sides spell differently
+// once is a call served a credential it never named, or refused for a
+// declaration it never made.
 func TestTheAccessHeaderIsNotTheAuthHeader(t *testing.T) {
 	access := []string{HeaderAccessCraft, HeaderAccessGrade, HeaderAccessChosen}
 	old := []string{
-		HeaderAuthMode, HeaderAuthAccount, HeaderCredential, HeaderSwitch, HeaderProbe,
+		HeaderCredential, HeaderSwitch, HeaderProbe,
 		HeaderBuild, HeaderTier, HeaderRunIdentity, HeaderRunJob, HeaderSlip, HeaderSlipClaim,
 	}
 	for _, h := range access {

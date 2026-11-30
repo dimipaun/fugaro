@@ -37,8 +37,8 @@ func repoAccessFixture() RepoAccess {
 //
 // It states the record as a shape — the members it carries and no others — so a
 // member that could carry a credential's value is an edit a reviewer sees here,
-// exactly as the auth record's own test does: the record is under creds/, it is
-// read on every call the service serves, and what it may carry is names.
+// It is the record under creds/ that is read on every call the service serves,
+// and what it may carry is names.
 //
 // It also pins the two things the plan names: the record's own path and its own
 // version, and R4's statement that a run's reach is the union over its crafts —
@@ -46,11 +46,6 @@ func repoAccessFixture() RepoAccess {
 func TestTheRecordNamesCredentialsAndNothingElse(t *testing.T) {
 	if got, want := PathRepoAccess("owner/name"), "creds/repoaccess/owner%2Fname"; got != want {
 		t.Fatalf("PathRepoAccess = %q, want %q", got, want)
-	}
-	// The old record keeps its own path: the two live side by side through
-	// release 1, and one of them must never be read as the other (R4, R15).
-	if PathRepoAccess(run.Slug) == PathRepoAuth(run.Slug) {
-		t.Fatal("the access record and the auth record share a path")
 	}
 
 	db := newFakeDB()

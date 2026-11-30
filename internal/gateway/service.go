@@ -101,17 +101,6 @@ const (
 	// it is never logged and never written into an error, a halt's detail or a
 	// record, and the workspace keeps only its hash.
 	WorkspaceSlipClaimHeader = "X-Fugaro-Workspace-Slip-Claim"
-	// HeaderAuthMode is the auth the run's own repository goes out on, as the
-	// runner declares it (B2.2, credsvc.HeaderAuthMode). It is a statement
-	// and never evidence: the service decides from the record `fugaro update`
-	// wrote for that repository and reads this only to check the two agree
-	// (D2070 (a), R7), so a value the agent chose would be refused rather
-	// than served.
-	HeaderAuthMode = "X-Fugaro-Auth-Mode"
-	// HeaderAuthAccount names the Claude account an oauth run goes out on,
-	// spelled as config.ClaudeAccountNameRE spells one. It is read for one
-	// thing only, whether the repository's record names that account.
-	HeaderAuthAccount = "X-Fugaro-Auth-Account"
 )
 
 // The answer headers of the contract (credsvc.HeaderTier,
@@ -555,18 +544,12 @@ func (s *Server) serviceUpstream(ctx context.Context, rt route, in http.Header) 
 	// not have them arrive as if the service had answered with them. No
 	// header naming a model is ever SET here: the service reads the model a
 	// call is for from the request's body (chainwire.go).
-	for _, k := range []string{HeaderTier, HeaderCredential, HeaderCredentialOwner, HeaderSwitch, HeaderProbe, HeaderSlip, HeaderSlipClaim, WorkspaceSlipHeader, WorkspaceSlipClaimHeader, HeaderAuthMode, HeaderAuthAccount, HeaderProvider, HeaderStage, HeaderSource, HeaderFallback, HeaderModel} {
+	for _, k := range []string{HeaderTier, HeaderCredential, HeaderCredentialOwner, HeaderSwitch, HeaderProbe, HeaderSlip, HeaderSlipClaim, WorkspaceSlipHeader, WorkspaceSlipClaimHeader, HeaderProvider, HeaderStage, HeaderSource, HeaderFallback, HeaderModel} {
 		h.Del(k)
 	}
 	h.Set("Authorization", "Bearer "+id)
 	h.Set(HeaderRunIdentity, run)
 	h.Set(HeaderRunJob, sv.Job)
-	if mode := s.o.Upstream.AuthMode; mode != "" {
-		h.Set(HeaderAuthMode, mode)
-	}
-	if account := s.o.Upstream.Account; account != "" {
-		h.Set(HeaderAuthAccount, account)
-	}
 	if slip.id != "" {
 		h.Set(slip.header, slip.id)
 		h.Set(slip.claimHeader, slip.claim)
@@ -743,20 +726,21 @@ const maxServiceAnswerBytes = 128 << 10
 var serviceCallClient = serviceUpstreamClient(upstreamClient(nil))
 
 // errServiceOnRoute is the refusal a service call gives a route the job holds
-// the key for, from validateRoutes and from serviceUpstream. There is no cycle
-// to break here (such a route's key is the job's own credential, which a
-// cascade run does not have): it is refused by name so a misconfiguration says
-// what it is, and in both places so a Route built in code past validation
-// cannot reach a provider through a service run either. The one service
-// upstream that does hold provider keys is a switched api-key run's, whose
-// routes validateRoutes admits (B2.2, R6/D1634) — and whose routed calls the
-// upstream path still sends to the provider's own address.
+// the key for, from validateRoutes and from serviceUpstream. Such a route's key
+// is the job's own credential, and a service call presents the service's
+// identity instead: it is refused by name so a misconfiguration says what it
+// is, and in both places so a Route built in code past validation cannot reach
+// a provider through a service run either.
 //
 // It is about the UNSERVED route, and that is what its sentence says (KS5): a
 // served route (Served) carries no key of the job's, and its call goes to the
 // service's provider route by design (R1, R12) — validateRoutes admits it
-// beside the service upstream and upstreamRequest builds its call there.
-var errServiceOnRoute = errors.New("a provider route the job holds a key for is never reached through the credentials service: such a route is a provider's own endpoint and is called with the job's own key, which a cascade run does not have (D143)")
+// beside the service upstream and upstreamRequest builds its call there. A
+// route that carries a credential source is a run whose provider keys sit on
+// the runner path (R6/D1634): validateRoutes admits it, and the upstream path
+// still sends its calls to the provider's own address, so the refusal here is
+// only ever met by a call routed to the service on such a route.
+var errServiceOnRoute = errors.New("a provider route the job holds a key for is never reached through the credentials service: such a route is a provider's own endpoint and is called with the job's own key, while a service call presents the credentials service's identity (D143)")
 
 // errServiceUnidentified is every way a service call fails before it is sent
 // for want of an identity: the run's own token, or the job's Google ID token,

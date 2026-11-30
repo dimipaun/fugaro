@@ -21,15 +21,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"cloud.google.com/go/storage"
 	"gocloud.dev/blob"
 	_ "gocloud.dev/blob/fileblob" // file:// buckets
-	_ "gocloud.dev/blob/gcsblob"  // gs:// buckets
+	"gocloud.dev/blob/gcsblob"    // gs:// buckets, and OpenOnToken's client
 	_ "gocloud.dev/blob/memblob"  // mem:// buckets
 	"gocloud.dev/gcerrors"
+	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/option"
 )
 
 // Bucket is a blob bucket and, when it is GCS, its bucket name.
@@ -101,6 +104,95 @@ func Open(ctx context.Context, rawURL string) (*Bucket, error) {
 		out.GCSName = u.Host
 	}
 	return out, nil
+}
+
+// RunTokenFetcher answers the run's own storage token (RS4, F18): the token
+// GCS is reached with, and when it stops working. The token is an
+// identitywire.StorageTokenAnswer's two fields, taken apart because this
+// package may not import internal/identitywire (identitywire imports
+// internal/budget/token, which imports this package).
+type RunTokenFetcher func(ctx context.Context) (token string, expires time.Time, err error)
+
+// runTokenMargin is how long before its expiry a run's storage token is
+// refreshed. A downscoped token's life is short (the provider's) and the
+// runner's reads are spread over a whole run, so a token is replaced with
+// this much room left rather than at the moment a call needs it: the token in
+// hand is then always one a request can be made with.
+const runTokenMargin = 2 * time.Minute
+
+// RunTokenSource is the token source a run's bucket is opened on: the token
+// the answer carried, refreshed before it expires (RS4).
+//
+// Its whole job is the margin above and the cache: a caller of Token gets the
+// token in hand while it has more than runTokenMargin left, and a fresh one
+// from fetch otherwise, so the run's reads never stop to ask whether the
+// credential still works. The fetch is the caller's (internal/runner's call to
+// the credentials service) and it is made under this source's own lock,
+// because a stage's reads reach it from many goroutines at once and the
+// service audits a token it issues.
+func RunTokenSource(ctx context.Context, fetch RunTokenFetcher) oauth2.TokenSource {
+	return &runTokenSource{ctx: ctx, fetch: fetch, now: time.Now}
+}
+
+type runTokenSource struct {
+	ctx   context.Context
+	fetch RunTokenFetcher
+	now   func() time.Time
+
+	mu  sync.Mutex
+	tok string
+	exp time.Time
+}
+
+func (s *runTokenSource) Token() (*oauth2.Token, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tok != "" && s.exp.Sub(s.now()) > runTokenMargin {
+		return &oauth2.Token{AccessToken: s.tok, Expiry: s.exp}, nil
+	}
+	tok, exp, err := s.fetch(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if tok == "" {
+		// An empty token is no token: it would fail every bucket call as an
+		// authentication error, far from the answer that carried none.
+		return nil, errors.New("the run's storage token is empty")
+	}
+	s.tok, s.exp = tok, exp
+	return &oauth2.Token{AccessToken: tok, Expiry: exp}, nil
+}
+
+// OpenOnToken opens a gs:// bucket on src: every request the bucket makes
+// carries a token from it, and the job's own default credentials open nothing
+// (RS4, F18). It is Open's counterpart for a profile job, whose service
+// account holds no grant on the runs bucket at all, so the object the run
+// reads first — its own task.json — is readable only through a token cut down
+// to the run's own prefixes.
+//
+// It takes a gs:// URL and no other: file:// and mem:// buckets are a local
+// run's and a test's, they have no credentials to present in the first place,
+// and a caller that reached here with one has confused a local run for a job.
+//
+// opts are extra client options, passed to storage.NewClient after the token
+// source: a test points the client at a stand-in with one (WithEndpoint), and
+// production passes none.
+func OpenOnToken(ctx context.Context, rawURL string, src oauth2.TokenSource, opts ...option.ClientOption) (*Bucket, error) {
+	rawURL = fileURLWithoutSidecars(rawURL)
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "gs" || u.Host == "" {
+		return nil, fmt.Errorf("opening bucket %s on the run's token: the run's own storage token reaches a gs:// bucket, and this URL is not one", rawURL)
+	}
+	client, err := storage.NewClient(ctx, append([]option.ClientOption{option.WithTokenSource(src)}, opts...)...)
+	if err != nil {
+		return nil, fmt.Errorf("opening bucket %s on the run's token: %w", rawURL, err)
+	}
+	b, err := gcsblob.OpenBucket(ctx, nil, u.Host, &gcsblob.Options{Client: client})
+	if err != nil {
+		_ = client.Close()
+		return nil, fmt.Errorf("opening bucket %s on the run's token: %w", rawURL, err)
+	}
+	return &Bucket{Bucket: b, GCSName: u.Host}, nil
 }
 
 // fileURLWithoutSidecars adds metadata=skip to a file:// bucket URL that

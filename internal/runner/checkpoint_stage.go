@@ -103,10 +103,12 @@ func (r *run) checkpointStage(ctx context.Context) {
 		Model:     r.stageModel(name),
 		// The run's own agent.max_budget_usd as the run really reads it
 		// (stageCapUSD, R20), the figure every stage's call is launched with
-		// (runner.go). It is the agent's own accounting and not what bounds
+		// (runner.go) — and none at all where the gateway prices this stage's
+		// model itself, since the agent's own figure would misprice it
+		// (stageFlagUSD). It is the agent's own accounting and not what bounds
 		// this call: the checkpoint stage is admitted one call, at the small
 		// output limit it is pinned to (checkpointMaxOutputTokens).
-		MaxBudgetUSD: r.stageCapUSD(),
+		MaxBudgetUSD: r.stageFlagUSD(name, stageOpts{}),
 		// The posture is the triage judge's (F25, F29): this call writes a
 		// report and touches nothing else. The one-call allowance bounds the
 		// stage's spend and not what the session may do — a tool use in the

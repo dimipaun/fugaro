@@ -255,16 +255,25 @@ const signUnauditedRefusal = "the service could not record the signature, so it 
 //     first and only one.
 func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity, req Request, purpose string) {
 	ra, account := s.reviewAccount(id.JobAccount)
-	// The credential every line below may name, derived from the VERIFIED
+	// The credential every line below may name is derived from the VERIFIED
 	// identity and not from the request: it is the entry the account's key
 	// would be at, so a call whose body this contract refuses still records a
 	// sign an operator can account for — the shape a mint's lines already have,
 	// where the App key's name is known before the mint's body is looked at.
 	// A caller whose account is in no row of the review table has no entry to
 	// name, and its lines carry none.
+	//
+	// The fold is what keeps the signature and the round that verifies it on one
+	// name: the run is served as that account (candidatesFor) and its task
+	// carries that account's name (internal/cli's reviewAccount), so a key read
+	// under the row's own spelling would sign a verdict no fix round of this run
+	// ever asks the verify route about. It reads the published policy and never
+	// the bundle, so a body this contract refuses still reads no credential.
+	signing := ""
 	credential := ""
 	if account {
-		credential = config.ReviewSigningKeySecret(ra.Account)
+		signing = s.reviewSigningAccount(ctx, ra.Account)
+		credential = config.ReviewSigningKeySecret(signing)
 	}
 	cl, err := readCall(r, []string{req.RunIDToken, req.JobIDToken})
 	if err != nil {
@@ -307,7 +316,7 @@ func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
 		return
 	}
-	name, key, err := b.ReviewSigningKey(ra.Account, false)
+	name, key, err := b.ReviewSigningKey(signing, false)
 	if err != nil {
 		// Fail closed, and with NOTHING written: a missing entry, an entry
 		// that is not a usable key, and an unreadable bundle are all refusals

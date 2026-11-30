@@ -137,7 +137,6 @@ import json, os, sys
 
 LOG = os.environ["FAKE_LOG_DIR"]
 mode = os.environ.get("FAKE_GCLOUD_MODE", "ok")
-FLIP = mode.startswith("flip")
 
 with open(os.path.join(LOG, "gcloud.calls"), "a") as fh:
     fh.write("gcloud " + " ".join(sys.argv[1:]) + "\n")
@@ -310,7 +309,7 @@ def build(repo, provider):
             {"versionName": "projects/fugaro-dev/secrets/%s/versions/latest" % slug(source_provider),
              "env": MINT_ENV[source_provider]}]}
         b["steps"][0]["secretEnv"] = [MINT_ENV[source_provider]]
-    if mode in ("build-failed", "flip-build-failed") and provider == "github":
+    if mode in ("build-failed",) and provider == "github":
         b["status"] = "FAILURE"
     if mode == "build-other-account" and provider == "github":
         b["serviceAccount"] = "projects/fugaro-dev/serviceAccounts/other-builder@fugaro-dev.iam.gserviceaccount.com"
@@ -349,20 +348,19 @@ def builds():
 def job(repo, provider):
     """The repository's daily check job, as `gcloud run jobs list --format=json`
     reports it. Its own credential shape is the one internal/infra/spec.go writes
-    (checkMountServed): a repository the service does not yet serve for its BUILDS
-    keeps the mount of its git credential and carries NO service address, and one
-    it serves mounts nothing and is handed the address instead. The two never
-    appear together — the address is written in the same breath as the mount's
-    removal — so the default shapes are those two and nothing else."""
+    now (checkMountServed, after B4.9): the job mounts NO Secret Manager
+    container and is handed FUGARO_CREDENTIALS_SERVICE_URL instead, because with
+    the build account's accessor on the git secret gone a job that mounted
+    nothing and named no service would hold no credential at all. The other two
+    shapes are ones the installation does not write: a job that still mounts the
+    git credential with no address, and a job with a mount BESIDE an address."""
     env = [] if mode == "check-job-label-only" else [{"name": "FUGARO_REMOTE", "value": clone_url(repo, provider)}]
-    mounts, url = (0, True) if FLIP else (1, False)
-    if mode == "flip-job-mounts" and provider == "github":
-        mounts = 1
-    if mode == "check-job-url" and provider == "github":
-        mounts, url = 0, True
+    mounts, url = 0, True
+    if mode == "check-job-mounts" and provider == "github":
+        mounts, url = 1, False
     if mode == "check-job-mount-and-url" and provider == "github":
         mounts, url = 1, True
-    if mode in ("check-job-no-credential", "flip-job-no-credential") and provider == "github":
+    if mode == "check-job-no-credential" and provider == "github":
         mounts, url = 0, False
     if url:
         env.append({"name": "FUGARO_CREDENTIALS_SERVICE_URL", "value": SVC_URL})
@@ -496,12 +494,17 @@ run196() { # dir mode — the script's own arguments are in run_args, extra env 
   # The suite may itself be launched from a coding agent's session, which
   # --preflight refuses: the markers are dropped here, and the refusal case sets
   # one again (a variable given as an argument wins over `env -u`).
+  # CHECK196_TEST_NO_REPOS runs the check with neither repository knob set at
+  # all, which is how the owner runs it: the two sandbox defaults are what it
+  # must fall back to.
+  local -a repos=(CHECK196_REPO=acme/sandbox CHECK196_BITBUCKET=acme/bb-sandbox)
+  if [ -n "${CHECK196_TEST_NO_REPOS:-}" ]; then repos=(); fi
   env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE \
     -u CURSOR_AGENT -u AI_AGENT \
     PATH="$dir/bin:$PATH" HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" TMPDIR="$dir/tmp" \
     LIVE_CHECK_LIB="$LIVE_CHECK_LIB" \
     FAKE_LOG_DIR="$dir/logs" FAKE_GCLOUD_MODE="$mode" \
-    CHECK196_REPO=acme/sandbox CHECK196_BITBUCKET=acme/bb-sandbox \
+    ${repos[@]+"${repos[@]}"} \
     CHECK196_LOG_WAIT_SECONDS=0 CHECK196_LOG_POLL_SECONDS=0 \
     ${run_env[@]+"${run_env[@]}"} \
     "${runner[@]}" "$script" ${run_args[@]+"${run_args[@]}"} >"$dir/out" 2>"$dir/err" || status=$?
@@ -555,7 +558,7 @@ test_dry_run() {
   # The guards that read the cloud are NOT run in this mode -- that is what makes
   # it safe on a machine with no credentials -- so their rows say the run did not
   # reach them rather than claiming a state nobody read.
-  expect_contains "$out" "FACT service: FAIL — not reached" "dry run: a cloud row is not reached"
+  expect_contains "$out" "FACT service: INFO — not reached" "dry run: a cloud row is not reached"
   if [ -s "$dir/logs/gcloud.calls" ]; then fail "dry run: gcloud was called"; fi
   if [ -s "$dir/logs/fugaro.calls" ]; then fail "dry run: fugaro was called"; fi
   if [ -d "$scratch" ]; then fail "dry run: the scratch directory survived"; fi
@@ -565,8 +568,8 @@ test_dry_run() {
 # repository's own derived image is disabled (D1900), so the image each sandbox
 # repository builds is the entry its own key in the map names, submitted as the
 # project's
-# build identity, carrying no secret at all (IS8/D3330). Every row of the switch
-# mode is measured, and the whole run ends 0.
+# build identity, carrying no secret at all (IS8/D3330). Every row of this one
+# pass is measured, and the whole run ends 0.
 test_happy_path() {
   local dir=$work/ok
   prepare "$dir"
@@ -611,8 +614,8 @@ test_a_project_with_no_build_at_all() {
   run196 "$dir" no-builds
   expect_status "$status" 2 "no builds: the verdict"
   expect_contains "$out" "FACT service: PASS" "no builds: the service is still measured"
-  expect_contains "$out" "FACT build-github: FAIL — no CATALOG-ENTRY build of acme/sandbox" "no builds: the row"
-  expect_contains "$out" "FACT mounts-github: FAIL" "no builds: the mount row is not a pass"
+  expect_contains "$out" "FACT build-github: INFO — no CATALOG-ENTRY build of acme/sandbox" "no builds: the row"
+  expect_contains "$out" "FACT mounts-github: INFO" "no builds: the mount row is not a pass"
   # The remedy names a command that works: 'fugaro image refresh' is refused
   # (repo-level images are disabled), so the row must not send the owner there,
   # and it names the entry the repository's own key in the map gives.
@@ -631,7 +634,7 @@ test_a_project_whose_builds_are_derived_only() {
   prepare "$dir"
   run196 "$dir" derived-only
   expect_status "$status" 2 "derived only: the verdict"
-  expect_contains "$out" "FACT build-github: FAIL — no CATALOG-ENTRY build of acme/sandbox" "derived only: the row"
+  expect_contains "$out" "FACT build-github: INFO — no CATALOG-ENTRY build of acme/sandbox" "derived only: the row"
   expect_contains "$out" "FACT service: PASS" "derived only: the service is still measured"
   expect_contains "$out" "fugaro image build sandbox-web" "derived only: the remedy names the entry the map gives"
 }
@@ -688,7 +691,7 @@ test_a_repository_the_map_does_not_name_and_has_no_build_says_how_to_map_it() {
   run_env=(FAKE_FUGARO_MODE=map-no-repo)
   run196 "$dir" no-gh-build
   expect_status "$status" 2 "not in the map, no build: the verdict"
-  expect_contains "$out" "FACT build-github: FAIL — no CATALOG-ENTRY build of acme/sandbox" "not in the map, no build: the row"
+  expect_contains "$out" "FACT build-github: INFO — no CATALOG-ENTRY build of acme/sandbox" "not in the map, no build: the row"
   expect_contains "$out" "fugaro image map set github/acme/sandbox <entry>" "not in the map, no build: the remedy maps it first, under its own provider's key"
   expect_contains "$out" "fugaro image build <entry>" "not in the map, no build: the remedy builds the entry"
 }
@@ -787,7 +790,7 @@ test_a_service_that_cannot_be_read_is_unmeasured() {
   prepare "$dir"
   run196 "$dir" service-missing
   expect_status "$status" 2 "missing service: the verdict"
-  expect_contains "$out" "FACT service: FAIL" "missing service: the row"
+  expect_contains "$out" "FACT service: INFO" "missing service: the row"
   expect_contains "$out" "credentials service" "missing service: the reason"
 }
 
@@ -882,14 +885,47 @@ test_xtrace_is_refused() {
   if [ -d "$scratch" ]; then fail "xtrace: the scratch directory survived"; fi
 }
 
+# The run is the owner's, and Check 196 refuses a coding agent's session: the
+# reads it makes are of a live installation, and an agent has no business
+# making them. The refusal comes before any read and names the terminal the run
+# belongs at.
+test_a_coding_agents_session_is_refused() {
+  local dir=$work/agent
+  prepare "$dir"
+  run_env=(CLAUDECODE=1)
+  run196 "$dir" ok
+  expect_status "$status" 1 "agent session: the verdict"
+  expect_contains "$out" "FACT agent-session: FAIL" "agent session: the row"
+  expect_contains "$out" "is set, so this is a coding agent's session" "agent session: why it is refused"
+  expect_contains "$out" "your own terminal" "agent session: where it belongs"
+  if [ -s "$dir/logs/gcloud.calls" ] || [ -s "$dir/logs/fugaro.calls" ]; then
+    fail "agent session: a read was made before the refusal"
+  fi
+}
+
+# The owner's run is one command with no arguments: the two sandbox repositories
+# are the defaults in this file, so an unset shell measures the installation as
+# it is rather than stopping for a value to export.
+test_no_arguments_uses_the_sandbox_defaults() {
+  local dir=$work/defaults
+  prepare "$dir"
+  CHECK196_TEST_NO_REPOS=1 run196 "$dir" ok
+  expect_contains "$out" "FACT inputs: PASS — GitHub dimipaun/fugarosandbox, Bitbucket edgeappinc/fugarosandbox" "defaults: the two sandbox repositories"
+  # The run got past the guards and read the installation: the defaults are what
+  # it looked the two repositories up under.
+  expect_contains "$(cat "$dir/logs/gcloud.calls")" "builds list --project=fugaro-dev --region=us-east5" "defaults: the installation was read"
+  expect_absent "$out" "FACT aborted: FAIL" "defaults: nothing stopped the run"
+  if [ ! -s "$dir/logs/gcloud.calls" ]; then fail "defaults: the run stopped before reading anything"; fi
+}
+
 test_a_repository_with_no_build_is_unmeasured() {
   local dir=$work/nobuild
   prepare "$dir"
   run196 "$dir" no-bb-build
   expect_status "$status" 2 "no build: the verdict"
-  expect_contains "$out" "FACT build-bitbucket: FAIL — no CATALOG-ENTRY build of acme/bb-sandbox" "no build: the row"
-  expect_contains "$out" "FACT mounts-bitbucket: FAIL" "no build: the mount row"
-  expect_contains "$out" "FACT served-bitbucket: FAIL" "no build: the served row"
+  expect_contains "$out" "FACT build-bitbucket: INFO — no CATALOG-ENTRY build of acme/bb-sandbox" "no build: the row"
+  expect_contains "$out" "FACT mounts-bitbucket: INFO" "no build: the mount row"
+  expect_contains "$out" "FACT served-bitbucket: INFO" "no build: the served row"
   # And the GitHub half is still read, and so is the Bitbucket daily check: the
   # check job is found by the repository itself and not through a build.
   expect_contains "$out" "FACT build-github: PASS" "no build: the other repository"
@@ -947,7 +983,7 @@ test_a_log_read_that_fails_is_unmeasured() {
   prepare "$dir"
   run196 "$dir" log-fails
   expect_status "$status" 2 "unreadable log: the verdict"
-  expect_contains "$out" "FACT served-github: FAIL" "unreadable log: the row"
+  expect_contains "$out" "FACT served-github: INFO" "unreadable log: the row"
   expect_contains "$out" "could not be read" "unreadable log: the reason"
 }
 
@@ -997,7 +1033,7 @@ test_a_refusal_line_is_reported_redacted() {
 # repository-level image check is disabled with the repository-level images
 # (D1900, internal/infra's IS2), so the installation emits none for a repository
 # that has none, and the row reads that shape as INFO rather than as a row that
-# could not be measured — the same absence the flip mode's noaccessor row reads.
+# could not be measured.
 #
 # The served row does NOT depend on that job, which is the defect the owner's run
 # of 2026-11-26 found: a catalog build carries no `_SLUG` substitution, and a
@@ -1034,16 +1070,15 @@ test_a_build_with_no_slug_and_no_record_step_is_unmeasured() {
   prepare "$dir"
   run196 "$dir" catalog-build-no-record-step
   expect_status "$status" 2 "no record step: the served row could not be measured"
-  expect_contains "$out" "FACT served-github: FAIL" "no record step: the row"
+  expect_contains "$out" "FACT served-github: INFO" "no record step: the row"
   expect_contains "$out" "the repository's slug could not be read" "no record step: the reason the row gives"
   expect_absent "$out" "repository=None" "no record step: no lookup on a repository named None"
   expect_contains "$out" "FACT build-github: PASS" "no record step: the build row is still read"
 }
 
-# Before the flip the check job keeps its own mount and carries NO service
-# address (internal/infra/spec.go writes the address only where the mount has
-# gone), so a job with neither the mount nor the address holds no credential at
-# all and can only fail.
+# The post-flip check job mounts no Secret Manager container and is handed the
+# service's address in the same breath (internal/infra/spec.go's checkMountServed):
+# a job with neither holds no credential at all and can only fail.
 test_a_check_job_that_holds_no_credential_is_a_failure() {
   local dir=$work/jobnocred
   prepare "$dir"
@@ -1053,18 +1088,19 @@ test_a_check_job_that_holds_no_credential_is_a_failure() {
   expect_contains "$out" "neither a mount nor a service" "check job with no credential: the reason"
 }
 
-# The switch mode reads the pre-flip shape, so a job that already carries the
-# address reads INFO — the flip has landed and --after-flip is the mode for it —
-# and never as a failure of a correct installation.
-test_a_check_job_that_already_names_the_service_reads_info() {
-  local dir=$work/joburl
+# A job that still mounts the repository's git credential is one an earlier root
+# left: the mount went with the credential moving to the service, so the build
+# account needs no accessor on it any more, and the row names the root to
+# re-apply.
+test_a_check_job_that_still_mounts_is_a_failure() {
+  local dir=$work/jobmount
   prepare "$dir"
-  run196 "$dir" check-job-url
-  expect_status "$status" 0 "check job naming the service: the verdict"
-  expect_contains "$out" "FACT check-github: INFO" "check job naming the service: the row"
-  expect_contains "$out" "post-flip installation" "check job naming the service: the reason"
-  expect_contains "$out" "FACT check-bitbucket: PASS" "check job naming the service: the other repository"
-  expect_absent "$out" "FACT check-github: FAIL" "check job naming the service: not a failure"
+  run196 "$dir" check-job-mounts
+  expect_status "$status" 1 "check job still mounting: the verdict"
+  expect_contains "$out" "FACT check-github: FAIL" "check job still mounting: the row"
+  expect_contains "$out" "still mounts 1 Secret Manager container" "check job still mounting: the reason"
+  expect_contains "$out" "fugaro update --repo" "check job still mounting: the remedy"
+  expect_contains "$out" "FACT check-bitbucket: PASS" "check job still mounting: the other repository"
 }
 
 # A mount beside the address is a shape internal/infra/spec.go never writes: the
@@ -1115,77 +1151,6 @@ test_a_jobs_list_that_cannot_be_read_stops_the_run() {
   expect_contains "$out" "Cloud Run jobs cannot be read" "unreadable jobs: the reason"
 }
 
-test_the_flip_happy_path() {
-  local dir=$work/flip
-  prepare "$dir"
-  run_args=(--after-flip)
-  run196 "$dir" flip
-  expect_status "$status" 0 "flip: the verdict"
-  # The flip does not reach a catalog entry's build: that build carried no secret
-  # before it and carries none after, taking its credential from the service's
-  # entry route, so the row says the shape it reads is the entry build's own and
-  # not the flip's doing.
-  expect_contains "$out" "FACT noavailable-github: PASS" "flip: the build's credential shape"
-  expect_contains "$out" "the shape of every catalog build and not something the flip reaches" "flip: the reason"
-  expect_contains "$out" "FACT build-flip-github: PASS" "flip: the build still succeeds"
-  expect_contains "$out" "FACT served-github-flip: INFO" "flip: the service's own line"
-  expect_contains "$out" "FACT noaccessor-github: PASS" "flip: the check job's mounts are gone"
-  expect_contains "$out" "FACT noavailable-bitbucket: PASS" "flip: the Bitbucket half"
-  expect_absent "$out" "FAIL" "flip: no row failed"
-  # The flip's block is its own shape: the switch mode's rows are not printed as
-  # `not reached`, which would read as a reading this mode never takes.
-  expect_absent "$out" "FACT mounts-github" "flip: no switch-mode row"
-}
-
-# A catalog build whose request names neither a secret nor the service's address
-# holds no credential at all, and no submitter of this installation writes such a
-# request: the row calls it a failure and names the entry to submit again.
-test_the_flip_with_a_build_that_holds_no_credential_is_a_failure() {
-  local dir=$work/flipnocred
-  prepare "$dir"
-  run_args=(--after-flip)
-  run196 "$dir" catalog-build-no-credential
-  expect_status "$status" 1 "flip with no build credential: the verdict"
-  expect_contains "$out" "FACT noavailable-github: FAIL" "flip with no build credential: the row"
-  expect_contains "$out" "has no credential at all" "flip with no build credential: the reason"
-  expect_contains "$out" "fugaro image build sandbox-web" "flip with no build credential: the remedy names the entry"
-}
-
-# A build that still mounts the provider credential is a pre-IS8 one: the row
-# says so and points at the class list, which is what the flip changes.
-test_the_flip_with_a_build_that_still_mounts_is_a_failure() {
-  local dir=$work/flipstalemount
-  prepare "$dir"
-  run_args=(--after-flip)
-  run196 "$dir" catalog-build-stale-mount
-  expect_status "$status" 1 "flip with a stale mount: the verdict"
-  expect_contains "$out" "FACT noavailable-github: FAIL" "flip with a stale mount: the row"
-  expect_contains "$out" "Check the class list (config.BuildServedSecretClasses)" "flip with a stale mount: the reason"
-}
-
-test_the_flip_with_the_check_job_mount_left_is_a_failure() {
-  local dir=$work/flipjobmount
-  prepare "$dir"
-  run_args=(--after-flip)
-  run196 "$dir" flip-job-mounts
-  expect_status "$status" 1 "flip with a job mount: the verdict"
-  expect_contains "$out" "FACT noaccessor-github: FAIL" "flip with a job mount: the row"
-  expect_contains "$out" "still mounts 1 Secret Manager container" "flip with a job mount: the reason"
-}
-
-# The flip drops the mount AND hands the job the address in the same breath
-# (internal/infra/spec.go): a job that mounts nothing and names no service holds
-# no credential at all, so the flip's own half has not landed on it.
-test_the_flip_with_a_check_job_that_names_no_service_is_a_failure() {
-  local dir=$work/flipjobnocred
-  prepare "$dir"
-  run_args=(--after-flip)
-  run196 "$dir" flip-job-no-credential
-  expect_status "$status" 1 "flip with no credential: the verdict"
-  expect_contains "$out" "FACT noaccessor-github: FAIL" "flip with no credential: the row"
-  expect_contains "$out" "mounts no Secret Manager container but carries no FUGARO_CREDENTIALS_SERVICE_URL" "flip with no credential: the reason"
-}
-
 test_keep_scratch_keeps_the_directory() {
   local dir=$work/keep
   prepare "$dir"
@@ -1205,7 +1170,7 @@ test_every_advertised_knob_is_read() {
   for knob in CHECK196_REPO CHECK196_BITBUCKET CHECK196_BUILDS CHECK196_LOG_AGE \
     CHECK196_LOG_LIMIT CHECK196_LOG_WAIT_SECONDS CHECK196_LOG_POLL_SECONDS \
     CHECK196_DRY_RUN CHECK196_PREFLIGHT CHECK196_KEEP_SCRATCH; do
-    grep -q "\${${knob}:-" "$script" ||
+    grep -q "\${${knob}[:-]" "$script" ||
       fail "knobs: $knob is documented in the header and not read"
   done
   # And the header documents every one of them, so a knob cannot be read without
@@ -1358,6 +1323,8 @@ t test_the_project_guard_stops_on_another_project
 t test_the_project_guard_reads_the_line_not_the_status
 t test_a_development_version_is_a_failure
 t test_xtrace_is_refused
+t test_a_coding_agents_session_is_refused
+t test_no_arguments_uses_the_sandbox_defaults
 t test_a_repository_with_no_build_is_unmeasured
 t test_a_build_that_failed_is_a_failure
 t test_a_catalog_build_with_no_credential_is_a_failure
@@ -1371,17 +1338,12 @@ t test_a_refusal_line_is_reported_redacted
 t test_a_missing_check_job_reads_info
 t test_a_build_with_no_slug_and_no_record_step_is_unmeasured
 t test_a_check_job_that_holds_no_credential_is_a_failure
-t test_a_check_job_that_already_names_the_service_reads_info
+t test_a_check_job_that_still_mounts_is_a_failure
 t test_a_check_job_that_mounts_beside_the_address_is_a_failure
 t test_a_check_execution_that_failed_is_a_failure
 t test_a_public_service_policy_is_a_failure
 t test_a_builds_list_that_cannot_be_read_stops_the_run
 t test_a_jobs_list_that_cannot_be_read_stops_the_run
-t test_the_flip_happy_path
-t test_the_flip_with_a_build_that_holds_no_credential_is_a_failure
-t test_the_flip_with_a_build_that_still_mounts_is_a_failure
-t test_the_flip_with_the_check_job_mount_left_is_a_failure
-t test_the_flip_with_a_check_job_that_names_no_service_is_a_failure
 t test_keep_scratch_keeps_the_directory
 t test_preflight_passes_and_writes_nothing
 t test_preflight_reports_every_blocker_at_once
