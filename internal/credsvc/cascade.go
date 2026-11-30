@@ -1167,6 +1167,29 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 				"no credential is usable now and none of the ones this call used may be tried again")
 			return
 		}
+		// A source whose kind is Vertex is served on the SERVICE's own identity
+		// and out of no credential of the bundle (CS4): everything this loop
+		// owes a credential — the entry, the header build, the money, the answer
+		// — is serveVertex's, and what is owed HERE is the chain's own order,
+		// which the loop already holds in hand. It answers the same two things
+		// an attempt answers below: done says the caller has been answered — a
+		// served call, or a refusal serveVertex itself wrote — and a Tried row
+		// names the source where it declined, so the walk moves on exactly as it
+		// moves off a key that answered a 401.
+		if cl.chain != nil && cl.chain.vertex != nil {
+			if started == "" {
+				started = c.Name
+			}
+			done, row := s.serveVertex(ctx, w, id, cl, sel, *cl.chain.vertex)
+			if row.Name != "" {
+				tried = append(tried, row)
+			}
+			if done {
+				return
+			}
+			sent[c.Name], reason = true, row.Reason
+			continue
+		}
 		e, ok, err := s.resolveEntry(ctx, b, c)
 		if err != nil {
 			// The per-secret read failed, and fail-closed withholds the call
