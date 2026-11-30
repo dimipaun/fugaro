@@ -929,7 +929,13 @@ func settingsStageAccountRule(key, value string, lc *localcfg.Config) error {
 	if config.AxisNonAccountValue(value) {
 		return userErr("%s: %s", key, config.NonAccountChoiceMessage(value))
 	}
-	account, declared := lc.ClaudeAccounts[value]
+	// An alias is resolved first, as every reader does: the allow-list below is
+	// the target's, never the alias's.
+	target, _ := lc.ResolveAccount(value)
+	if target == config.DefaultClaudeAccount {
+		return nil
+	}
+	account, declared := lc.ClaudeAccounts[target]
 	if !declared {
 		// The declared names, in the order every other sentence here lists
 		// them: a refusal that names only the offending value sends the owner

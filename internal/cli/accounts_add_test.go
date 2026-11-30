@@ -523,3 +523,22 @@ func TestAccountsAddPrintsNoValueShape(t *testing.T) {
 		t.Errorf("the command stores a secret project-wide and never names it, so the person who confirmed it cannot see where it went (want %s):\n%s", secret, out)
 	}
 }
+
+// TestSettingsAcceptsAStageAccountAliasTheConfigDeclares: a stage key may hold
+// an alias (docs/account-aliases), and the allow-list is asked about the
+// account the alias resolves to, never about the alias.
+func TestSettingsAcceptsAStageAccountAliasTheConfigDeclares(t *testing.T) {
+	_, localPath := settingsWriteHomeWith(t, "\nclaude_accounts:\n  team-b:\n    allow_data_to: [acme/app]\nclaude_account_aliases:\n  chk: team-b\n  dflt: default\n")
+	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "chk", "--layer", "local"); err != nil {
+		t.Fatalf("an alias the file declares was refused: %v", err)
+	}
+	if !strings.Contains(readFileString(t, localPath), "claude_account: chk") {
+		t.Errorf("the alias was not written as given:\n%s", readFileString(t, localPath))
+	}
+	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "dflt", "--layer", "local"); err != nil {
+		t.Fatalf("an alias of default was refused: %v", err)
+	}
+	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "nope", "--layer", "local"); err == nil {
+		t.Error("an undeclared name was accepted")
+	}
+}
