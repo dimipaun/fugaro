@@ -311,6 +311,9 @@ func TestPersonADCDocumentReadsTheOneTheLibrariesWould(t *testing.T) {
 	write := func(dir, name, doc string) string {
 		t.Helper()
 		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatalf("building the fixture's ADC directory: %v", err)
+		}
 		if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 			t.Fatalf("writing the fixture's ADC document: %v", err)
 		}
