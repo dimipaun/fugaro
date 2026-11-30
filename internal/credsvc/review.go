@@ -314,6 +314,20 @@ func ReviewOf(id Identity) error {
 	return nil
 }
 
+// ReadOnlyRunOf holds a verified run identity to the part of the claim rule
+// every read-only run shares: it pushes nothing. A run that reviews no pull
+// request (a diagnosis or an artifact, launched into the review job) is served
+// the reads the class serves, which are the read-only set and never the write
+// set, so the pull request is not asked here; the route that signs a verdict
+// asks it (ReviewOf). A branch is refused as ReviewOf refuses it, so a coding
+// run is never served as a read-only one.
+func ReadOnlyRunOf(id Identity) error {
+	if id.Branch != "" {
+		return fmt.Errorf("%w: the run identity carries a branch, so it is a run that pushes and not a review", ErrUnverified)
+	}
+	return nil
+}
+
 // mintPermissions is the permission set a mint is issued with, and the whole of
 // D1065 as F6 amends it: the CLAIM SET's purpose chooses it, and no shape gets a
 // third answer.
@@ -338,7 +352,7 @@ func ReviewOf(id Identity) error {
 //
 // The claim rule is read as well as at the pairing, and it is the same rule read
 // for this function's question: a review purpose on an identity of any other
-// shape — one that carries a branch, or names no pull request — is a coding run
+// shape — one that carries a branch — is a coding run
 // whose claim set says review, and it is refused here rather than served either
 // set.
 //
@@ -350,7 +364,7 @@ func ReviewOf(id Identity) error {
 // never handed the write set by a claim of its own.
 func mintPermissions(id Identity, scope identitywire.RunScope) (map[string]string, error) {
 	if scope.Purpose.ReadOnly() {
-		if err := ReviewOf(id); err != nil {
+		if err := ReadOnlyRunOf(id); err != nil {
 			return nil, err
 		}
 		return github.ReviewTokenPermissions(), nil
@@ -479,7 +493,7 @@ func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 	// ErrUnverified through refusePairing and so a refusal this service records
 	// once: asking it inside Verify, which returns an empty Identity on the way
 	// out, was a refusal with no line at all.
-	if err := ReviewOf(id); err != nil {
+	if err := ReadOnlyRunOf(id); err != nil {
 		return "", err
 	}
 	ra, ok := s.reviewAccount(id.JobAccount)

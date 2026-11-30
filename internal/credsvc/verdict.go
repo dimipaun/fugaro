@@ -293,6 +293,13 @@ func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Reques
 			"the sign route is served to a review job's account only")
 		return
 	}
+	if err := ReviewOf(id); err != nil {
+		// The pairing admits a read-only run that reviews no pull request, and
+		// only a review is signed for: the claim rule's pull-request half is
+		// asked here, where the signature is.
+		s.refuseCall(ctx, w, id, purpose, "", "", StatusUnverified, ErrorUnverifiedRunIdentity, err.Error())
+		return
+	}
 	if !account {
 		// Unreachable through ServeHTTP — pairReview refuses a caller whose
 		// account is in no row of the table — and kept because the account

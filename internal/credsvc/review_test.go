@@ -950,30 +950,18 @@ func TestReviewIdentityWithABranchIsRefused(t *testing.T) {
 	}
 }
 
-// TestReviewIdentityWithAnEmptyPRListIsRefused: an artifact run pushes nothing
-// and writes no pull request either, so the empty fpr is what tells it from a
-// review — and an fpr that is present and empty is a shape the claim reader
-// admits, which is why the rule is checked here and not there. It is the same
-// refusal as the branch's, answered the same way and recorded the same way.
-func TestReviewIdentityWithAnEmptyPRListIsRefused(t *testing.T) {
+// TestReadOnlyRunWithNoPullRequestIsServedTheModelPath: a diagnosis or an
+// artifact run is launched into the review job (the class marker) and pushes
+// nothing and reviews no pull request, so its fpr is present and empty. The
+// claim rule that refuses a branch does not ask for a pull request: a run that
+// writes nothing is served what the class serves, and the pull request is the
+// sign route's own condition (TestSignRouteRefusesAReadOnlyRunWithNoPullRequest).
+func TestReadOnlyRunWithNoPullRequestIsServedTheModelPath(t *testing.T) {
 	s := newReviewSvc(t)
 	resp, body := s.callTokens(t, callBody("review-no-prs"),
 		s.reviewRunToken(func(c map[string]any) { c["fpr"] = []any{} }), s.reviewJobToken(), s.job)
-	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-	}
-	got := refusal(t, resp.StatusCode, body)
-	if got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-	}
-	if !strings.Contains(got.Message, "pull request") {
-		t.Errorf("the refusal is %q, want it to name the claim that failed", got.Message)
-	}
-	if n := s.up.Count(); n != 0 {
-		t.Errorf("the upstream saw %d requests, want none", n)
-	}
-	if lines := auditLines(t, s.audit); len(lines) != 1 {
-		t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+	if resp.StatusCode == StatusUnverified {
+		t.Fatalf("a read-only run with no pull request was refused as unverified: %s", body)
 	}
 }
 
@@ -1197,33 +1185,27 @@ func TestReviewMintRefusesARunIdentityWithABranch(t *testing.T) {
 	}
 }
 
-// TestReviewMintRefusesARunIdentityWithNoPullRequests: an artifact run pushes
-// nothing and writes no pull request either, so the empty fpr is what tells it
-// from a review — and an fpr that is present and empty is a shape the claim
-// reader admits, which is why the rule is asked at the pairing and not read off
-// the claim. It is the branch's refusal in every other respect.
-func TestReviewMintRefusesARunIdentityWithNoPullRequests(t *testing.T) {
+// TestReadOnlyMintServesTheReadOnlySetToARunWithNoPullRequests: a diagnosis or
+// an artifact run pushes nothing and reviews no pull request, so its fpr is
+// present and empty. It is served the read-only set and never the write set:
+// the claim rule refuses a branch, and the pull request is not what makes a
+// run read-only.
+func TestReadOnlyMintServesTheReadOnlySetToARunWithNoPullRequests(t *testing.T) {
 	s, gh := reviewMintSvc(t)
 	resp, body := s.mintTokens(t, mintBody(testAppID),
 		s.reviewRunToken(func(c map[string]any) { c["fpr"] = []any{} }), s.reviewJobToken(), s.job)
-	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the answer is %d, want 200: %s", resp.StatusCode, body)
 	}
-	got := refusal(t, resp.StatusCode, body)
-	if got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+	_, mint := gh.both(t)
+	var sent struct {
+		Permissions map[string]string `json:"permissions"`
 	}
-	if !strings.Contains(got.Message, "pull request") {
-		t.Errorf("the refusal is %q, want it to name the claim that failed", got.Message)
+	if err := json.Unmarshal([]byte(mint.body), &sent); err != nil {
+		t.Fatalf("the mint's body is not the JSON this test reads: %v (%s)", err, mint.body)
 	}
-	if n := gh.count(); n != 0 {
-		t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
-	}
-	if n := s.src.readCount(); n != 0 {
-		t.Errorf("the bundle was read %d times, want none: the claim rule comes before it", n)
-	}
-	if lines := mintAuditLines(t, s); len(lines) != 1 {
-		t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+	if !maps.Equal(sent.Permissions, github.ReviewTokenPermissions()) {
+		t.Errorf("the mint asked for %v, want the read-only set %v", sent.Permissions, github.ReviewTokenPermissions())
 	}
 }
 
@@ -1450,17 +1432,6 @@ func TestMintRefusalsAreAuditedAndCarryNoToken(t *testing.T) {
 				s, gh := reviewMintSvc(t)
 				resp, body := s.mintTokens(t, mintBody(testAppID),
 					s.reviewRunToken(func(c map[string]any) { c["fb"] = "fugaro/" + s.run }), s.reviewJobToken(), s.job)
-				return s, gh, resp, body
-			},
-		},
-		{
-			name:    "a review identity naming no pull request",
-			status:  StatusUnverified,
-			errType: ErrorUnverifiedRunIdentity,
-			call: func(t *testing.T) (*svc, *ghFake, *http.Response, []byte) {
-				s, gh := reviewMintSvc(t)
-				resp, body := s.mintTokens(t, mintBody(testAppID),
-					s.reviewRunToken(func(c map[string]any) { c["fpr"] = []any{} }), s.reviewJobToken(), s.job)
 				return s, gh, resp, body
 			},
 		},
