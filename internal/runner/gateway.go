@@ -395,7 +395,17 @@ func (r *run) gatewayOn() bool {
 // a private service, so a developer whose environment happens to carry the
 // variable is not sent through one.
 func (r *run) serviceSwitched() bool {
-	return !r.d.Local && ServiceSwitchedAuth(r.modelAuth()) && envLookup(r.d.Env, credentialsServiceURLEnv) != ""
+	return r.switchedAuth(r.modelAuth())
+}
+
+// switchedAuth is serviceSwitched with the auth given rather than read from the
+// run's configuration: the same two halves — an auth the service serves
+// (ServiceSwitchedAuth) and the service's URL in this job's environment — for
+// the one caller that has the auth before the configuration is resolved
+// (servedModelPath, projectjob.go's door on a served job, which is handed
+// cfg.Agent.Auth for exactly that reason).
+func (r *run) switchedAuth(auth string) bool {
+	return !r.d.Local && ServiceSwitchedAuth(auth) && envLookup(r.d.Env, credentialsServiceURLEnv) != ""
 }
 
 // serviceModelPath reports whether this run's model calls reach the
@@ -410,7 +420,7 @@ func (r *run) serviceSwitched() bool {
 // fact decides a run's routed calls are the service's only where the service is
 // reached at all (providerKeysThroughService).
 func (r *run) serviceModelPath() bool {
-	return !r.d.Local && (r.serviceSwitched() || r.modelAuth() == config.AuthCascade)
+	return r.serviceSwitched() || (!r.d.Local && r.modelAuth() == config.AuthCascade)
 }
 
 // vertexServedByTheService reports whether this run's Vertex calls are the

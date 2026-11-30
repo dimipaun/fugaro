@@ -1225,7 +1225,7 @@ func (r *run) cloneURL(ctx context.Context) (string, error) {
 			// Unreachable: admissionCheck refused a run whose slug and
 			// repository name no one repository under any kind, and it runs
 			// before anything is cloned.
-			return "", nil
+			return "", fmt.Errorf("this run is in the project job %s, and the slug it was launched with is not the slug of the repository its task names under any provider kind, so this run has no clone URL to compute", job.name())
 		}
 		return r.policyCloneURL(ctx, kind, fmt.Sprintf("on the job profile %q", job.Profile))
 	}
@@ -1559,13 +1559,13 @@ func (r *run) checkProjectJobServed(job jobTriple, auth string) error {
 // configuration is not resolved yet (checkProjectJobAccount is handed
 // cfg.Agent.Auth for that reason, and modelAuth answers "" before r.cfg is set).
 //
-// The two must answer one rule, and this is that rule written twice from one
-// sentence: a run's model calls reach the credentials service when its auth is
-// one the service serves and this job carries the service's URL (B2.2), when
-// its auth is the cascade (the service is the whole of that path), or when the
-// run is a review class run, whose path is spelled cascade (reviewClassRun) —
-// and never in a local invocation, which has no path to a private service
-// (D149).
+// The two must answer one rule, and the switched half is written once
+// (switchedAuth, which serviceSwitched calls): a run's model calls reach the
+// credentials service when its auth is one the service serves and this job
+// carries the service's URL (B2.2), when its auth is the cascade (the service
+// is the whole of that path), or when the run is a review class run, whose path
+// is spelled cascade (reviewClassRun) — and never in a local invocation, which
+// has no path to a private service (D149).
 //
 // The cascade and the class are admitted without the URL on purpose, exactly as
 // serviceModelPath admits them: a job that carries none is a run the gateway
@@ -1576,10 +1576,7 @@ func (r *run) servedModelPath(auth string) bool {
 	if r.d.Local {
 		return false
 	}
-	if auth == config.AuthCascade || r.reviewClassRun() {
-		return true
-	}
-	return ServiceSwitchedAuth(auth) && envLookup(r.d.Env, credentialsServiceURLEnv) != ""
+	return r.switchedAuth(auth) || auth == config.AuthCascade || r.reviewClassRun()
 }
 
 // allowReposSource is where an account's policy list is derived from at publish
