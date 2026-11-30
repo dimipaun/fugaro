@@ -18,7 +18,8 @@
 // same window, the same gate and the same keyboard: what differs is the
 // *subject* -- `ConfirmSubject`, the union of a frozen launch's view, a settings
 // edit's entry form, the diff that replaces it in the same window, a setup's own
-// view, a models write's own view (MW1) and an image write's own view (MW2) --
+// view, a models write's own view (MW1), an image write's own view (MW2) and the
+// fleet halt's own question (HM2) --
 // and the gates a question carries:
 // the tick a widening needs (D1109, `CONFIRM_TICK_NEEDED`, which the settings
 // edit and the models write are the two of), the entry form's answer being a
@@ -85,6 +86,7 @@ import { settingsConfirmID } from './settingsedit'
 import type { SettingsEntryView } from './settingsview'
 import { settingsConfirmAnswerable } from './settingsview'
 import { imageAddConfirmID } from './imagesview'
+import { haltConfirmID } from './halt'
 import { modelsAddConfirmAnswerable, modelsAddConfirmID } from './modelsview'
 import { APP_ORIGIN } from './protocol'
 import {
@@ -215,12 +217,17 @@ export const CONFIRM_TICK_NEEDED = 'this confirmation raises a limit: tick the b
  * knows the project. A setup's is `setupConfirmID(project)`, defined beside its
  * own view (`setupview.ts`) for the same reason: the wizard is what knows the
  * project its answers stand up, and nothing here may load the wizard's spawn
- * side to ask it. */
+ * side to ask it. The two Manage writes' and the fleet halt's are the same
+ * spelling again (`modelsAddConfirmID`, `imageAddConfirmID`, `haltConfirmID`),
+ * each defined beside the flow that opens its window, and each with a prefix of
+ * its own -- so a close meant for one question's window reaches that window and
+ * never another question's about the same project. */
 export function confirmSubjectID(subject: ConfirmSubject): string {
   if (subject.kind === 'launch') return subject.runId
   if (subject.kind === 'setup') return setupConfirmID(subject.project)
   if (subject.kind === 'models-add') return modelsAddConfirmID(subject.project)
   if (subject.kind === 'image-add') return imageAddConfirmID(subject.project)
+  if (subject.kind === 'halt') return haltConfirmID(subject.project)
   return settingsConfirmID(subject.project)
 }
 
@@ -476,13 +483,13 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
     if (answer.answer === 'no') return true
     if (subject.kind === 'settings-entry') return answer.answer === 'submit'
     // Every other subject -- a launch, a diff, a setup (SW3a), a models write
-    // (MW1), an image write (MW2) -- is answered with a yes and nothing else,
-    // written per subject rather than as the entry form's complement. The
-    // biconditional this replaces
+    // (MW1), an image write (MW2), the fleet halt (HM2) -- is answered with a yes
+    // and nothing else, written per subject rather than as the entry form's
+    // complement. The biconditional this replaces
     // (`(kind === 'settings-entry') === (answer === 'submit')`) refuses the same
     // answers for these six subjects, so this is not a fix to it: what the
     // spelling buys is a rule that reads one line per subject, which is what a
-    // seventh subject, or one that takes both a yes and a submit, needs and what a
+    // further subject, or one that takes both a yes and a submit, needs and what a
     // complement cannot say.
     return answer.answer === 'yes'
   }

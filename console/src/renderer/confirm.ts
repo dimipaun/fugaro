@@ -205,9 +205,10 @@ export interface SetupFields {
   readonly notes: readonly string[]
 }
 
-/** ConfirmSubjectFields is what the window is shown: one of the six subjects
- * (D1115, D2902, SW3a; MW1's and MW2's writes are the last two). One window, one
- * question at a time, and one document that draws all of them. */
+/** ConfirmSubjectFields is what the window is shown: one of the seven subjects
+ * (D1115, D2902, SW3a; MW1's and MW2's writes and HM2's halt are the last
+ * three). One window, one question at a time, and one document that draws all of
+ * them. */
 export type ConfirmSubjectFields =
   | ConfirmFields
   | SettingsFields
@@ -215,6 +216,25 @@ export type ConfirmSubjectFields =
   | SetupFields
   | ModelsAddFields
   | ImageAddFields
+  | HaltFields
+
+/**
+ * HaltFields is what the window is shown for the **fleet halt** (HM2, D3532),
+ * mirrored from `HaltView` in `src/main/launch.ts` the way the other subjects are
+ * mirrored from their own main-process modules: the project the halt lands in,
+ * and how many runs main counted in flight.
+ *
+ * `count` is `null` when the read of `budget show --all --json` failed, and that
+ * is a fact the window draws rather than one it hides: the question then says the
+ * count is unknown and Halt is still offered (D3532). The window counts nothing
+ * itself -- it has no read of the CLI at all -- so a count it drew is one main
+ * stated before the window existed.
+ */
+export interface HaltFields {
+  readonly kind: 'halt'
+  readonly project: string
+  readonly count: number | null
+}
 
 /**
  * ModelsAddFields is what the window is shown for a **models write** (MW1,
@@ -349,6 +369,12 @@ export const SETUP_LABEL = 'Run setup'
 export const ADD_MODEL_LABEL = 'Add the model'
 export const ADD_ENTRY_LABEL = 'Add the entry'
 
+/** HALT_LABEL is the halt window's confirming button (HM2). It is the operation's
+ * own word and not one of the other six: what the click does is set the project's
+ * kill switch, and a button saying "Run it" over a question about stopping every
+ * running run would be a window an operator could answer without reading it. */
+export const HALT_LABEL = 'Halt'
+
 /** ENTRY_RESET_LABEL is R6's reset: it submits the empty answer, which main
  * sends to the dry run as `settings unset` (F8: a reset writes no value at
  * all). */
@@ -462,19 +488,38 @@ export const ALLOWED_ABSENT_WORD = 'is not set, so it stays absent'
  * two. */
 export const MODELS_PRICE_GIVEN = 'given'
 
-/** TITLE_LAUNCH, TITLE_SETTINGS, TITLE_ENTRY, TITLE_SETUP, TITLE_MODELS_ADD and
- * TITLE_IMAGE_ADD are the six questions' headings, and TASK_HEADING is the
- * launch's own subtitle. The settings, setup and Manage windows have none: the
- * `<pre>` below holds the command line for a launch and nothing for an edit, a
- * setup or a write, and a heading over an empty box is a field an operator would
- * look for a value in. */
+/** TITLE_LAUNCH, TITLE_SETTINGS, TITLE_ENTRY, TITLE_SETUP, TITLE_MODELS_ADD,
+ * TITLE_IMAGE_ADD and TITLE_HALT are the seven questions' headings, and
+ * TASK_HEADING is the launch's own subtitle. The settings, setup, Manage and
+ * halt windows have none: the `<pre>` below holds the command line for a launch
+ * and nothing for an edit, a setup, a write or a halt, and a heading over an
+ * empty box is a field an operator would look for a value in. */
 export const TITLE_LAUNCH = 'Confirm this run'
 export const TITLE_SETTINGS = 'Confirm this settings change'
 export const TITLE_ENTRY = 'Edit this setting'
 export const TITLE_SETUP = 'Confirm this setup'
 export const TITLE_MODELS_ADD = 'Confirm this models write'
 export const TITLE_IMAGE_ADD = 'Confirm this image write'
+export const TITLE_HALT = 'Halt the fleet'
 export const TASK_HEADING = 'The task, as submitted'
+
+/** HALT_COUNT_UNKNOWN is the halt question's second sentence, drawn where main
+ * could not read the count (D3532): the read of `budget show --all --json` failed,
+ * and the window says so rather than stating a number it does not have. Halt is
+ * still offered -- an operator whose CLI cannot answer a read must still be able
+ * to stop the fleet. */
+export const HALT_COUNT_UNKNOWN = 'The count is unknown.'
+
+/** haltQuestion is the halt window's one line: how many runs the halt would stop
+ * and which project it lands in, or -- where the count could not be read -- that
+ * the count is unknown. The project is a value a document wrote, so it goes
+ * through the class the Settings section draws a project with; the number is
+ * main's own, and neither is this document's to invent. */
+export function haltQuestion(view: HaltFields): string {
+  const project = drawn(view.project, 'project', 'halt.project')
+  if (view.count === null) return `Halt the running runs in ${project}? ${HALT_COUNT_UNKNOWN}`
+  return `Halt ${String(view.count)} running runs in ${project}?`
+}
 
 /** TICK_ID is the checkbox's id. It exists so that its `<label for=…>` names it
  * the way any other control is named: the tick's words are a real label pointing
@@ -879,13 +924,21 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
   }
 
   /** drawWrite is the button that writes, and it is the same button for the
-   * launch, the settings confirmation, the setup and the two Manage writes: it is
-   * out of the tab order, it answers only a pointer click, and the tick is the
-   * only thing that ever starts it disabled. It carries no answer of its own
-   * beyond `yes` and the tick: which argv that yes spawns is the main process's,
-   * frozen before this window existed. */
+   * launch, the settings confirmation, the setup, the two Manage writes and the
+   * fleet halt: it is out of the tab order, it answers only a pointer click, and
+   * the tick is the only thing that ever starts it disabled. It carries no answer
+   * of its own beyond `yes` and the tick: which argv that yes spawns is the main
+   * process's, frozen before this window existed -- and for the halt that argv
+   * sets the project's kill switch, which is why the pointer-only rule matters
+   * here as much as it does for a launch. */
   const drawWrite = (
-    subject: SettingsFields | ConfirmFields | SetupFields | ModelsAddFields | ImageAddFields,
+    subject:
+      | SettingsFields
+      | ConfirmFields
+      | SetupFields
+      | ModelsAddFields
+      | ImageAddFields
+      | HaltFields,
   ): void => {
     const confirm = document.createElement('button')
     confirm.setAttribute('type', 'button')
@@ -903,7 +956,9 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
             ? ADD_MODEL_LABEL
             : subject.kind === 'image-add'
               ? ADD_ENTRY_LABEL
-              : CONFIRM_LABEL
+              : subject.kind === 'halt'
+                ? HALT_LABEL
+                : CONFIRM_LABEL
     confirm.disabled = false
 
     let tick: ConfirmElement | null = null
@@ -1271,6 +1326,24 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
     drawWrite(add)
   }
 
+  /** drawHalt is the halt window (HM2, D3532): the title says which question
+   * this is, the status line is the question itself -- how many runs the halt
+   * stops and in which project, or that the count could not be read -- and the
+   * only two controls are Halt and Cancel. There are no rows and no field: the
+   * question names the project it lands in, and the dialog asks for **no typed
+   * text** (D3531) -- one click on Halt, or Cancel, and Cancel is the focused
+   * one because it is the button that costs nothing. */
+  const drawHalt = (halt: HaltFields): void => {
+    if (title !== null) title.textContent = TITLE_HALT
+    if (status !== null) status.textContent = haltQuestion(halt)
+    drawWrite(halt)
+  }
+
+  if (subject.kind === 'halt') {
+    if (heading !== null) heading.textContent = ''
+    drawHalt(subject)
+    return
+  }
   if (subject.kind === 'models-add') {
     if (heading !== null) heading.textContent = ''
     drawModelsAdd(subject)
