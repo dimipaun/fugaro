@@ -279,7 +279,7 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 
 #### J2b: one job per (profile, entry) in a new module
 - Acceptance: a new module `modules/profilejob`, wired into the installation root through `tfvars.go`, deploys a job per (profile defined in the policy) × (entry named in the project layer's mapping, plus the default entry) on J2a's account, with no `secret_env`, no forge env and Cloud Run's maximum timeout; `ProfileJobName` is real in `names.go`; `modules/project` and the jobs it deploys are unchanged in release N.
-- Files: `deploy/terraform/gcp/modules/profilejob/job.tf` (new), `deploy/terraform/gcp/modules/profilejob/variables.tf` (new), `internal/infra/profilejobs.go` (new), `internal/infra/profilejobs_test.go` (new), `internal/backend/gcp/names.go`, `internal/infra/tfvars.go`, `deploy/terraform/gcp/roots/installation/main.tf`.
+- Files: `deploy/terraform/gcp/modules/profilejob/job.tf` (new), `deploy/terraform/gcp/modules/profilejob/variables.tf` (new), `deploy/terraform/gcp/modules/profilejob/versions.tf` (new), `internal/infra/profilejobs.go` (new), `internal/infra/profilejobs_test.go` (new), `internal/backend/gcp/names.go`, `internal/backend/gcp/jobname_stub.go`, `internal/infra/tfvars.go`, `internal/infra/retirejobs.go`, `internal/infra/retirejobs_test.go`, `deploy/terraform/gcp/roots/installation/main.tf`, `deploy/terraform/gcp/roots/installation/variables.tf`, `deploy/terraform/terraform_test.go`.
 - Tests: `TestOneJobPerProfileEntry`, `TestOldProjectJobsUnchanged`. Command: `go test ./internal/infra/ -run 'TestOneJobPerProfileEntry|TestOldProjectJobsUnchanged' -count=1`
 - Red step: `TestOneJobPerProfileEntry` fails before the module exists.
 - Depends on: J2a (behaviour: the account); P1 (behaviour: the profile shape).
@@ -429,6 +429,8 @@ Seven edges broken by two contracts; the critical path's weight goes from 20 to 
 | `internal/projectpolicy/policy.go` | IM7 (1), P2 (N+1 step 2) |
 | `schemas/project-layer.schema.json` | P1 (0), IM7 (1) |
 | `internal/infra/readiness.go` | JX7 (N+1 step 3), IM4 (N+1 step 5) |
+| `internal/infra/retirejobs.go` | J2b (4), J5a (N+1 step 1) |
+| `deploy/terraform/terraform_test.go` | J2b (4), J2c (5) |
 | `SECURITY.md` | J6a (7), J6b (N+1 last) |
 
 ### Contract changes anticipated

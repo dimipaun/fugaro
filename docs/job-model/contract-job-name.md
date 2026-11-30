@@ -5,8 +5,8 @@ catalog entry). It is written against [spec.md](spec.md) item 2 and against
 [reconciliation.md](reconciliation.md) F1 and F13, which win where the spec and the findings
 disagree, and it names the bytes the launcher, the runner and the installer must all compute.
 
-Today the name is defined in `internal/backend/gcp/jobname_stub.go`; J2b moves the derivation into
-`names.go` and I-JOBNAME deletes the stub (below). Whatever file holds it, this is the rule.
+The derivation is `profileJobName` in `internal/backend/gcp/names.go` (J2b), and `jobname_stub.go`
+holds only the seam it answers (below). Whatever file holds it, this is the rule.
 
 ## The name
 
@@ -65,20 +65,17 @@ and no review twin — a review is a run on an ordinary profile job, not a job (
 
 ## The seam (C-JOBNAME)
 
-C-JOBNAME ships the contract and the name; the jobs carrying it arrive with J2b. The name is the one
-thing J1's runner and J3's launcher need from the jobs, and both are written before J2b deploys
-anything, so the name answers through a seam:
+C-JOBNAME shipped the contract and the name; the jobs carrying it arrived with J2b. The name is the
+one thing J1's runner and J3's launcher need from the jobs, and both were written before J2b
+deployed anything, so the name answers through a seam:
 
 ```go
 var ProfileJobName func(profile, entry string) string
 ```
 
-`jobname_stub.go` holds the derivation and assigns the seam from `init` **only while nothing else
-has made one** (`internal/credsvc/runscope_stub.go`'s shape, for the same reason: a side written
-against a contract runs its own tests against a real signature, not one invented beside it). J2b
-lands the real derivation in `names.go` and assigns the seam from its own `init` — `names.go` sorts
-before `jobname_stub.go`, so the guard is what keeps the real one standing. I-JOBNAME deletes the
-stub file, and the seam becomes the plain function its callers already call, with no call site
-changed.
+`jobname_stub.go` declares the seam and nothing else — J2b's `names.go` holds the derivation
+`profileJobName` and assigns the seam from its own `init`, so the file name is history and the
+assignment is the one the contract reads. I-JOBNAME deletes the stub file, and the seam becomes the
+plain function its callers already call, with no call site changed.
 
 `go test ./internal/backend/gcp/ -run TestProfileJobNameCarriesEntry -count=1`
