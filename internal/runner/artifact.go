@@ -310,7 +310,7 @@ func (r *run) runRender(ctx context.Context) (runstore.RenderRecord, error) {
 	tail := logtail.New(logtail.DefaultLines, logtail.DefaultLineBytes)
 	out := agent.NewRedactor(tail, r.secretList())
 	code, err := procgroup.Run(stageCtx, procgroup.Cmd{
-		Name: "sh", Args: []string{"-c", command}, Dir: r.d.WorkDir, Env: r.env, Stdout: out, Stderr: out,
+		Name: "sh", Args: []string{"-c", command}, Fence: r.childFence(), Dir: r.d.WorkDir, Env: r.env, Stdout: out, Stderr: out,
 	})
 	// Flushed before the tail is read: the redactor holds a line until a
 	// newline arrives, so a render whose last line has none — a failure
@@ -554,7 +554,7 @@ func (r *run) runProbe(ctx context.Context, set artifactSet) (runstore.ProbeResu
 	tail := logtail.New(logtail.DefaultLines, logtail.DefaultLineBytes)
 	out := agent.NewRedactor(tail, r.secretList())
 	code, runErr := procgroup.Run(probeCtx, procgroup.Cmd{
-		Name: "sh", Args: []string{"-c", command}, Dir: r.d.WorkDir, Env: env, Stdout: out, Stderr: out,
+		Name: "sh", Args: []string{"-c", command}, Fence: r.childFence(), Dir: r.d.WorkDir, Env: env, Stdout: out, Stderr: out,
 		Grace: probeGrace,
 	})
 	// Flushed before the tail is read, exactly as the render's is: a probe

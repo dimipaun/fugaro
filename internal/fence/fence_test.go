@@ -1,0 +1,285 @@
+package fence
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestArgvIsTheMechanism pins the argv every spawn site builds from. It is the
+// whole of RS5's enforcement and the one thing a reader of a run's process
+// list can check: the namespaces, this binary as the entry, and the entry's
+// own arguments before the child's.
+func TestArgvIsTheMechanism(t *testing.T) {
+	argv := Argv(Options{Services: "postgres redis"})
+	flags := []string{"unshare", "-Urnpf", "--mount-proc"}
+	if len(argv) < len(flags)+3 || !slices.Equal(argv[:len(flags)], flags) {
+		t.Fatalf("Argv = %v, want it to start %v", argv, flags)
+	}
+	if argv[len(flags)+1] != EntryArg {
+		t.Errorf("Argv = %v, want %s at position %d", argv, EntryArg, len(flags)+1)
+	}
+	want := append(slices.Clone(flags), argv[len(flags)], EntryArg, "--services", "postgres redis", "--")
+	if !slices.Equal(argv, want) {
+		t.Errorf("Argv = %v, want %v", argv, want)
+	}
+	if got := Argv(Options{}); slices.Contains(got, "--services") {
+		t.Errorf("Argv with no services = %v, want the option left out rather than empty", got)
+	}
+	for _, args := range [][]string{{}, {"run"}, {"--services"}, {EntryArg}} {
+		if IsEntry(args) != (len(args) > 0 && args[0] == EntryArg) {
+			t.Errorf("IsEntry(%v) said %v", args, !IsEntry(args))
+		}
+	}
+}
+
+// TestParseEntry splits the entry's own arguments from the child's command:
+// the child's own flags are its own, so the entry stops reading at -- and
+// hands over everything after it.
+func TestParseEntry(t *testing.T) {
+	for _, tc := range []struct {
+		argv     []string
+		services string
+		child    []string
+		err      string
+	}{
+		{argv: []string{"--", "claude", "-p", "hi"}, child: []string{"claude", "-p", "hi"}},
+		{argv: []string{"--services", "postgres", "--", "sh", "-c", "x"}, services: "postgres", child: []string{"sh", "-c", "x"}},
+		{argv: []string{"--services", "a b", "--", "mise", "install"}, services: "a b", child: []string{"mise", "install"}},
+		{argv: nil, err: "no command"},
+		{argv: []string{"--"}, err: "no command"},
+		{argv: []string{"--services"}, err: "needs a value"},
+		{argv: []string{"--wat", "--", "sh"}, err: "unknown argument"},
+	} {
+		services, child, err := parseEntry(tc.argv)
+		switch {
+		case tc.err == "":
+			if err != nil {
+				t.Errorf("parseEntry(%v) err = %v", tc.argv, err)
+				continue
+			}
+			if services != tc.services || !slices.Equal(child, tc.child) {
+				t.Errorf("parseEntry(%v) = %q, %v; want %q, %v", tc.argv, services, child, tc.services, tc.child)
+			}
+		case err == nil || !strings.Contains(err.Error(), tc.err):
+			t.Errorf("parseEntry(%v) err = %v, want it to name %q", tc.argv, err, tc.err)
+		}
+	}
+}
+
+// entryArgvEnv carries the entry's own argv to the child TestEntryHelper is
+// (a process, because Entry sets the fence's variables on the process it runs
+// in and starts the image's services there).
+const entryArgvEnv = "FUGARO_TEST_FENCE_ENTRY_ARGV"
+
+// servicesLogEnv is the file the fake fugaro-services the entry tests put on
+// PATH appends what it saw to: the list it was handed and the state directory
+// it would keep its data in.
+const servicesLogEnv = "FUGARO_TEST_SERVICES_LOG"
+
+// TestEntryHelper is the fence entry as a child process (see entryArgvEnv).
+func TestEntryHelper(t *testing.T) {
+	raw := os.Getenv(entryArgvEnv)
+	if raw == "" {
+		t.Skip("started only as a child of the fence entry's tests")
+	}
+	var argv []string
+	if err := json.Unmarshal([]byte(raw), &argv); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(Entry(argv))
+}
+
+// TestEntryRunsItsChildAndStartsTheEntrysServices: the entry is what a fence's
+// first process is, so what it does between the namespaces and the child is
+// this package's own business — it brings the namespace's loopback up, starts
+// the services the entry declares in a state directory of that fence's own,
+// runs the child, and exits with the child's status (a fence the runner starts
+// through procgroup is a process whose exit code the caller reads).
+func TestEntryRunsItsChildAndStartsTheEntrysServices(t *testing.T) {
+	skipWithoutFence(t)
+	log := filepath.Join(t.TempDir(), "services.log")
+	bin := t.TempDir()
+	writeScript(t, filepath.Join(bin, "fugaro-services"), `
+echo "$1 $FUGARO_SERVICES [$FUGARO_SERVICES_DIR]" >> "$`+servicesLogEnv+`"
+exit 0
+`)
+	argv := []string{"--services", "postgres redis", "--", "sh", "-c", "exit 7"}
+	if code := runEntry(t, argv, bin+":"+os.Getenv("PATH"), log); code != 7 {
+		t.Errorf("the entry exited %d, want the child's own 7", code)
+	}
+	seen := readLog(t, log)
+	if !strings.Contains(seen, "start postgres redis [") {
+		t.Errorf("the services script was handed %q, want the entry's own list", seen)
+	}
+	dir := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(seen), "start postgres redis ["), "]")
+	if dir == "" || !strings.HasPrefix(filepath.Base(dir), "fugaro-fence-") {
+		t.Errorf("the services' state directory is %q, want a directory of this fence's own: the runner's services live in the runner's namespace", dir)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the fence's state directory %q survived the child, want it removed with the fence", dir)
+	}
+	// No services declared: nothing is started. An entry whose image declares
+	// none must not fall back on the script's own default of all three.
+	empty := filepath.Join(t.TempDir(), "empty.log")
+	if code := runEntry(t, []string{"--", "sh", "-c", "exit 0"}, bin+":"+os.Getenv("PATH"), empty); code != 0 {
+		t.Errorf("the entry exited %d, want 0", code)
+	}
+	if _, err := os.Stat(empty); err == nil {
+		t.Errorf("the services script ran for an entry that declares no services: %s", readLog(t, empty))
+	}
+}
+
+// loopbackProbeEnv marks the child of TestTheFencesLoopbackIsItsOwn: a process
+// that binds a listener on 127.0.0.1 and connects to it, which succeeds only
+// with the loopback up.
+const loopbackProbeEnv = "FUGARO_TEST_FENCE_LOOPBACK_PROBE"
+
+// TestLoopbackProbe is that child.
+func TestLoopbackProbe(t *testing.T) {
+	if os.Getenv(loopbackProbeEnv) == "" {
+		t.Skip("started only as a child of the fence's loopback tests")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("binding the fence's own loopback: %v", err)
+	}
+	defer ln.Close()
+	c, err := net.DialTimeout("tcp", ln.Addr().String(), 3*time.Second)
+	if err != nil {
+		t.Fatalf("the fence's own loopback is down, so nothing a fenced process binds can be reached: %v", err)
+	}
+	c.Close()
+}
+
+// TestTheFencesLoopbackIsItsOwn: the entry brings up the loopback of the
+// namespace it was given, and it is that namespace's own — a fresh network
+// namespace has one and it is down, so a fenced process that starts a service
+// on 127.0.0.1 would have nothing listening unless the entry raised it. The
+// control is the same probe under the namespaces alone: it fails, which is
+// what says the probe measures the loopback rather than something else.
+func TestTheFencesLoopbackIsItsOwn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := Probe(ctx); err != nil {
+		t.Skipf("this kernel refuses the fence, and the run is refused with it: %v", err)
+	}
+	// The probe itself, under the namespaces alone: it fails, because the
+	// namespace's loopback is down until something raises it.
+	if code := runEntry(t, nil, os.Getenv("PATH"), filepath.Join(t.TempDir(), "none")); code == 0 {
+		t.Errorf("a process under the namespaces alone reached 127.0.0.1: the namespace's loopback is down until the entry raises it")
+	} else {
+		t.Logf("under the namespaces alone the probe exited %d, as it must", code)
+	}
+	// And through the entry, which is what a fence really is: the same probe
+	// reaches its own listener.
+	child := []string{"--", os.Args[0], "-test.run=^TestLoopbackProbe$"}
+	if code := runEntry(t, child, os.Getenv("PATH"), filepath.Join(t.TempDir(), "none")); code != 0 {
+		t.Errorf("under the fence's own entry the loopback probe exited %d, want 0: the entry has to bring the namespace's loopback up", code)
+	} else {
+		t.Logf("through the entry the probe exited %d, as it must", code)
+	}
+}
+
+// TestProbeNamesTheCause: the runner refuses a run whose kernel will not give
+// it a fence, and the refusal has to name the cause (RS0's own caveat: a
+// kernel's userns setting is what decides it). The kernel here is the fake
+// unshare on PATH, which is the only thing Probe runs.
+func TestProbeNamesTheCause(t *testing.T) {
+	bin := t.TempDir()
+	writeScript(t, filepath.Join(bin, "unshare"), `echo "unshare: unshare failed: Operation not permitted" >&2
+exit 1
+`)
+	t.Setenv("PATH", bin)
+	err := Probe(context.Background())
+	if err == nil {
+		t.Fatal("Probe accepted a kernel that refuses the fence")
+	}
+	for _, want := range []string{"unprivileged user namespace", "Operation not permitted"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Probe err = %v, want it to carry %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "\n") || len(err.Error()) > 250 {
+		t.Errorf("Probe err = %v, want one line naming the cause", err)
+	}
+
+	// No unshare at all is a different cause and says so: the base image is
+	// what carries util-linux.
+	t.Setenv("PATH", t.TempDir())
+	err = Probe(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "util-linux") {
+		t.Errorf("Probe err = %v, want the missing-unshare cause", err)
+	}
+}
+
+// runEntry starts the fence entry as its own process, under the namespaces
+// every fence runs under, and answers the status it exited with. childArgv is
+// what the entry runs; nil is the loopback probe under the namespaces alone,
+// which is the control that says what raising the loopback is worth.
+func runEntry(t *testing.T, childArgv []string, path, log string) int {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	env := append(os.Environ(), servicesLogEnv+"="+log, "PATH="+path)
+	run := `^TestEntryHelper$`
+	if childArgv == nil {
+		run, env = `^TestLoopbackProbe$`, append(env, loopbackProbeEnv+"=1")
+	} else {
+		env = append(env, entryArgvEnv+"="+mustJSON(t, childArgv))
+	}
+	args := append(Namespaces(), os.Args[0], "-test.run="+run)
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Env = env
+	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			t.Fatalf("running the entry: %v", err)
+		}
+	}
+	return cmd.ProcessState.ExitCode()
+}
+
+func writeScript(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readLog(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// skipWithoutFence skips a test that runs a process under the namespaces on a
+// machine that cannot give them (macOS, a CI runner without user namespaces).
+func skipWithoutFence(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := Probe(ctx); err != nil {
+		t.Skipf("this kernel cannot give the fence: %v", err)
+	}
+}

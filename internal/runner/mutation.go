@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	jobfence "github.com/dimipaun/fugaro/internal/fence"
 )
 
 // The review job's mutation check (D885, D891(a), spec §2): one mutant, one
@@ -55,20 +57,22 @@ var (
 	errMutationTimeout = errors.New("mutation check timed out")
 )
 
-// mutationFence is what the mutant's child starts under: a user, PID and
-// network namespace with a /proc of its own. It is the mechanism the owner's
-// standalone run measured in the deployed image (U7, spec §8's check 125 step
-// 6), and all four of its parts are load-bearing:
+// mutationFence is what the mutant's child starts under: the namespaces of
+// internal/fence (RS0's mechanism, U7, spec §8's check 125 step 6), spelled
+// there once for every process that runs repository-controlled code. All
+// three of its parts are load-bearing for this child too:
 //
 //   - -n denies the child every network, the loopback and the instance
-//     metadata server included. That is why only this child runs under it and
-//     the AGENT never does: Claude Code's model calls go through the loopback
-//     gateway, which -n would take away (U7's third caveat).
+//     metadata server included: the mutant is the reviewed head's own test,
+//     so the job's token must be out of its reach (D891(a)).
 //   - -r maps this container's unprivileged user to root inside the namespace,
 //     which is what makes unshare work at all where the job has no
 //     capabilities (the probe's own finding: plain `unshare -n` is refused).
 //   - -p --mount-proc gives the child a /proc of its own, so the runner's
 //     environment is not readable through /proc/1/environ.
+//
+// It is the namespaces alone and not internal/fence's own entry: this child
+// runs one test and wants no loopback and no services started around it.
 //
 // --kill-child (-k is not a spelling util-linux gives it: the deployed image's
 // unshare answers "invalid option -- 'k'") would make the deadline's kill
@@ -87,7 +91,7 @@ var (
 // probe measured it in Cloud Run gen 2; another container makes no such
 // promise), and what the tests here pin is the check's own behaviour — and,
 // separately, this argv.
-var mutationFence = []string{"unshare", "-rnpf", "--mount-proc"}
+var mutationFence = jobfence.Namespaces()
 
 // mutationDeadline bounds one mutant's child. It is generous for one package's
 // test — the child compiles that package first, and a head's own tests can be
