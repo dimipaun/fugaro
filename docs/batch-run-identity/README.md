@@ -31,7 +31,6 @@ and launching.
 | [implementation-plan.md](implementation-plan.md) | Contract C1 (re-cut as the claim's attestation and the registration), tasks BRS and BR0 to BR23, the contract change that carries the owner's answer after Check 830, integration I1 (**28 runs**), and one contract change that runs only if raised; levels, critical path, shared files; Checks 830 and 831 |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph as `fugaro plan graph` reads it |
 | [contract-batch-claim.md](contract-batch-claim.md) | C1's prose half, written by C1: the ticket's job field, the claim's attestation field, the registration route and the record's two job fields. The Go is `internal/identitywire/batchclaim.go`, `internal/identitywire/wire.go` and `internal/credsvc/identity_config.go` |
-| [contract-key-release.md](contract-key-release.md) | **Retired, and BR23 deletes it**: the wrapped blob's envelope, the three seal-key paths, `JobLink`, `KeyOpener` and `Registry`, the `batch.seal_key.*` key fact. It is merged on `main` (#3380) and no acceptance of this plan reads it |
 
 **Numbers reserved:** decisions **D3100–D3119** (D3100–D3115 used), checks **830–839** (830 and
 831 used). **Renumbered on 2026-11-20.** This spec first took D3060–D3079 and checks 810–819,

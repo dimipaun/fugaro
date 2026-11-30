@@ -50,10 +50,10 @@ const JobPath = "/v1/identity/job"
 // that hold nothing else in common.
 //
 // It is the ticket ask's Job and the registration's Job, and it lands on the
-// issuance record (Record.Job) unchanged: the release wire carries this shape
-// too (internal/credsvc's validBatchJobNameRE, whose own copy BR23 retires with
-// the rest of that wire) and this contract declares it because the three sides
-// above are held to it here and not to a rule of a file that is going away.
+// issuance record (Record.Job) unchanged: the release wire carried this shape
+// too (internal/credsvc's own copy retired with the rest of that wire, BR23),
+// and this contract declares it because the three sides above are held to it
+// here.
 type JobName string
 
 // validBatchJobNameRE is what a Cloud Batch job's name may be, [a-z0-9-]
@@ -157,8 +157,8 @@ type JobResponse struct{}
 // the one shape task.Slug emits (which is the claim the run identity carries
 // too) and neither part holding a character a Realtime Database key may not —
 // the record's path is built from these two values. The release wire's
-// registration body carries the same pair (internal/credsvc's
-// RegisterRequest.Run, whose own splitter BR23 retires with it), and this is
+// registration body carried the same pair (internal/credsvc's
+// RegisterRequest.Run, whose splitter retired with it, BR23), and this is
 // the copy the registration of this contract is held to: it is declared here,
 // where the two fields it reads are.
 func checkRunRef(ref string) (slug, run string, err error) {
@@ -196,10 +196,10 @@ const (
 // D3114): is the VM that presented this attestation a VM of the Batch job the
 // record names, and is that job live and created within the bound?
 //
-// It is the claim's side of the release wire's JobLink (internal/credsvc's
-// sealkey_wire.go, which BR23 retires): the same question, asked before a run's
-// identity is signed rather than before a seal key is released, and answered
-// from the same fact (Check 830, U1, R4).
+// It is the claim's side of what the release wire's JobLink asked (internal/
+// credsvc's release wire, which BR23 retired): the same question, asked before
+// a run's identity is signed rather than before a seal key was released, and
+// answered from the same fact (Check 830, U1, R4).
 //
 // **What the link's implementation needs from the installation is named by
 // Check 830 and not by this contract.** The read that says which job a VM
@@ -222,7 +222,7 @@ const (
 // its own — the release wire's struct of the caller's own facts — and one name
 // in one package is one thing (the same reason validBatchJobNameRE and
 // checkRunRef are declared here, and read by the sides of this contract, while
-// the release wire's copies of them stay in the file BR23 retires).
+// the release wire's copies of them retired with that wire, BR23).
 type VMIdentity interface {
 	// VMsJob reports whether the VM that presented attestation is a VM of job,
 	// that job's id is jobID, and that job was live and created within the bound

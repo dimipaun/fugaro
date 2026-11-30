@@ -25,7 +25,7 @@ import (
 // **It decides nothing.** It reads no token, no policy, no repository and no
 // database: the arguments are not looked at, and two runs of two repositories
 // get the same answer. That is the stub rule the other scaffolding in this tree
-// follows (provider_wire_stub.go, sealkey_stub.go, chain_stub.go).
+// follows (provider_wire_stub.go, chain_stub.go).
 
 // RunScopeSource is the service's half of the run-scope contract
 // (identitywire.RunScope): the claim set one verified run identity carries, and

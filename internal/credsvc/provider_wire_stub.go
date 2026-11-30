@@ -19,8 +19,7 @@ package credsvc
 // **It decides nothing.** It reads no bundle, no document, no repository and
 // no policy: the two arguments are not looked at, and two calls with two
 // different repositories get the same answer. That is the stub rule the other
-// scaffolding in this tree follows (sealkey_stub.go, internal/cli's
-// after_write_stub.go).
+// scaffolding in this tree follows (internal/cli's after_write_stub.go).
 
 // stubReadProviderKey is the accessor's body until KS1 supplies the real one:
 // no entry for anything, which is the answer that serves nobody.

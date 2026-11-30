@@ -35,7 +35,7 @@ package credsvc
 //
 // The opt-in fact is BR22's, on this file: where the installation has not opted
 // in, a ticket that names a job and a registration are both refused, and the
-// input it reads is declared where it already is (BatchEnabledEnv).
+// input it reads is BatchEnabledEnv, declared in this file.
 
 import (
 	"context"
@@ -46,6 +46,21 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
+
+// BatchEnabledEnv is the deploy input R17 turns on: the service's environment
+// carries whether this installation has Batch opted in, taken from the
+// published block's opt-in fact by the update that deploys it, and the
+// registration is refused where it is off — so no job and no VM exist yet. The
+// variable is named here because two sides spell it: the update, which sets it
+// (BR22), and the service's configuration, which reads it (internal/cli's
+// credentials_serve.go builds credsvc.Config from the environment). The claim
+// route does not read it (R17): a run in flight keeps what it holds.
+//
+// Its value is "1" for on and anything else, or nothing, for off: an absent
+// variable is an installation that never opted in, and a service whose deploy
+// forgot the input is one that refuses registrations rather than one that
+// admits them.
+const BatchEnabledEnv = "FUGARO_BATCH_ON"
 
 // ErrJobNotThisRuns is the store's answer to a registration that names a job
 // other than the one the run's ticket ask named. It is a decision about the
