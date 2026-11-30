@@ -376,6 +376,12 @@ func ReadOnlyRunOf(id Identity) error {
 // `code` is refused with it, because a coding run is not launched into the
 // review job and the one variant that exists to hold no write reach (O1) is
 // never handed the write set by a claim of its own.
+//
+// The profile-job class mints the run's own set (I-RS, F5): its account carries
+// no repository, so the reach is the claim set's — a token scoped to the scope's
+// repository on the scope's forge — and the purpose the scope names still
+// chooses between the two sets above, so a review of that class is answered
+// read-only exactly as an ordinary job's review is.
 func mintPermissions(id Identity, scope identitywire.RunScope) (map[string]string, error) {
 	if scope.Purpose.ReadOnly() {
 		if err := ReadOnlyRunOf(id); err != nil {
@@ -384,7 +390,7 @@ func mintPermissions(id Identity, scope identitywire.RunScope) (map[string]strin
 		return github.ReviewTokenPermissions(), nil
 	}
 	switch id.JobClass {
-	case ClassRepository, ClassShared:
+	case ClassRepository, ClassShared, ClassProfileJob:
 		return github.RunTokenPermissions(), nil
 	}
 	return nil, fmt.Errorf("%w: the calling account is not one this service mints an installation token for", ErrUnverified)

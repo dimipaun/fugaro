@@ -1112,8 +1112,8 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	// exists. Rows that agree on no project leave it "", and no caller is then
 	// of the class.
 	profileJobAccount := ""
-	if domain := accountDomain(configuredJobAccountEmails(cfg)); domain != "" {
-		profileJobAccount = ProfileJobAccount(domain)
+	if project := accountProject(configuredJobAccountEmails(cfg)); project != "" {
+		profileJobAccount = ProfileJobAccount(project)
 	}
 	if profileJobAccount != "" {
 		// One caller, one class: the classes do not have the same routes — the

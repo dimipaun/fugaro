@@ -731,6 +731,21 @@ func (s *Server) workflowSecrets(ctx context.Context, w http.ResponseWriter, r *
 		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnverified, ErrorUnverifiedRunIdentity, workflowSecretNotThisJob)
 		return
 	}
+	if id.JobClass == ClassProfileJob {
+		// The class's own gate, and the same one the mint and the storage route
+		// make (callScope): the claim set's shape and RS1's mapping, both of
+		// them before any record is read. It is made here as well because this
+		// route reaches the record without the scope's other answers — the
+		// repository is the identity's slug and the workflow the claim's
+		// (workflowOf) — and a class whose every other route holds a call to the
+		// job its repository's policy maps it to is a class whose one remaining
+		// route must hold it to the same thing, or the gate would be a property
+		// of two routes and not of the class. What is borrowed is the GATE and
+		// not the answer.
+		if _, ok := s.callScope(ctx, w, id, WorkflowSecretsPath); !ok {
+			return
+		}
+	}
 	// The workflow is the RUN's, resolved once, before any record or container
 	// is reached: the route serves one workflow of one repository and which one
 	// that is is a fact about the run (F16, RS6), not about the job it happens

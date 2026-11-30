@@ -704,6 +704,30 @@ func accountDomain(emails []string) string {
 	return domain
 }
 
+// serviceAccountDomainSuffix is what every service account address of an
+// installation ends in: the address serviceAccountEmail and
+// identitywire.ProfileJobAccount both build, and the part accountDomain answers
+// past the GCP project's own name.
+const serviceAccountDomainSuffix = ".iam.gserviceaccount.com"
+
+// accountProject is the GCP project every address of a list lives in — the
+// project ProfileJobAccount takes — and "" when the list names none or its rows
+// disagree: accountDomain's answer with the service account suffix taken off.
+//
+// The suffix is taken off here rather than accountDomain answering the project,
+// because the two callers ask different questions: the ticket route holds an
+// ask's account to the DOMAIN its own rows are spelled in (a whole address's
+// domain, which is what it compares), while the profile-job account is built
+// from the bare project and appends the suffix itself. Folding one into the
+// other would spell the suffix twice.
+func accountProject(emails []string) string {
+	project, ok := strings.CutSuffix(accountDomain(emails), serviceAccountDomainSuffix)
+	if !ok {
+		return ""
+	}
+	return project
+}
+
 // configuredJobAccountEmails is every account address an AuthConfig spells for
 // the installation's jobs: the three classes the verifier holds rows for, which
 // are the same rows a Server pairs a call by. It is read for the one thing a
