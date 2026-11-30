@@ -252,6 +252,19 @@ type ComputeSpec struct {
 	// ordinary path.
 	SkipBatchGrants bool `json:"skip_batch_grants"`
 
+	// CredentialsAccountID is the credentials service's own account id in this
+	// project, or empty where the installation deploys no service: the link's
+	// two reads are bound to that account and to nobody else, and the account
+	// exists only where the installation's credentials_service block is set
+	// (the installation module's own count), while this root is applied on
+	// every update of an opted-in installation. With it empty the two bindings
+	// are not planned — the IAM API refuses a member that does not exist —
+	// and the custom roles stay planned either way, because a role bound to
+	// nobody grants nothing and a deleted one keeps its id for seven days
+	// (R16). The module refuses a value that is not a service account id, and
+	// ComputeVars refuses it here for the same reason.
+	CredentialsAccountID string `json:"credentials_account_id"`
+
 	// RegistryRepository is the Artifact Registry repository the
 	// installation's pin names — the remote fugaro-ghcr on 2026-10-15, not
 	// the fugaro-base constant (§7.2). It comes from the installation's own
@@ -326,6 +339,8 @@ func ComputeVars(spec ComputeSpec) ([]byte, error) {
 		return nil, fmt.Errorf("the compute root's preload refresh window must be 1-59 days, not %d: a Batch custom image's supported lifetime can end 60 days after its starting date, so a longer window would leave the image unsupported before anything replaced it (design compute-backend §1.2)", spec.PreloadRefreshDays)
 	case spec.BuildSubmitterRole == "":
 		return nil, fmt.Errorf("the compute root needs the installation's build-submitter role: the preload build is started with it")
+	case spec.CredentialsAccountID != "" && !computeAccountID.MatchString(spec.CredentialsAccountID):
+		return nil, fmt.Errorf("the compute root's credentials account id %q is not a service account id: it is the account the link's two reads are bound to, so a value that is not one names a member no binding could have (the module's credentials_account_id validation)", spec.CredentialsAccountID)
 	}
 	for _, m := range spec.Operators {
 		if !computeOperator.MatchString(m) {
@@ -368,6 +383,11 @@ var computeOperator = regexp.MustCompile(`^(user|group|serviceAccount):[^@\s]+@[
 // and the same expression internal/localcfg's regionRE and the installation
 // module's history.scheduler_region use.
 var computeRegion = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
+
+// computeAccountID is a service account id's shape, the module's own
+// credentials_account_id validation (its variables.tf): the account ids the
+// project creates, six to thirty characters.
+var computeAccountID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
 // ComputeServiceAgents are the project's Cloud Build and Cloud Scheduler
 // service agents, in that order, as modules/compute/iam.tf derives them from

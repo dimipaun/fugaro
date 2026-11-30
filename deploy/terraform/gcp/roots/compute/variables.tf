@@ -117,3 +117,8 @@ variable "skip_batch_grants" {
   type    = bool
   default = false
 }
+
+variable "credentials_account_id" {
+  type    = string
+  default = ""
+}

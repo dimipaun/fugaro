@@ -94,8 +94,12 @@ locals {
   # creates in this project and this module never does: it is a literal
   # because the account is not this root's, and the id is a constant of the
   # engine (internal/infra's CredentialsAccountID, which the installation's
-  # own block is written from).
-  credentials_account = "serviceAccount:fugaro-credentials@${var.project}.iam.gserviceaccount.com"
+  # own block is written from). EMPTY on an installation that deploys no
+  # service (var.credentials_account_id): the installation creates the
+  # account only where its credentials_service block is set, while this root
+  # is applied on every update of an opted-in installation, and the IAM API
+  # refuses a binding whose member does not exist.
+  credentials_account = var.credentials_account_id == "" ? "" : "serviceAccount:${var.credentials_account_id}@${var.project}.iam.gserviceaccount.com"
   # The accounts the Batch grants are made for: every run-class account, or
   # -- with the grants off -- the per-repository ones alone. The withdrawal
   # R16 takes back the shared project job accounts' Batch role and the
@@ -244,7 +248,12 @@ resource "google_project_iam_custom_role" "link_instance" {
 # admitted every job of the project would hand the credentials service the
 # names, states and creation times of every Batch job its owner runs.
 resource "google_project_iam_member" "link_job" {
-  count = var.skip_batch_grants ? 0 : 1
+  # Neither this binding nor the instance's is planned where the installation
+  # deploys no credentials service (local.credentials_account empty): the
+  # account would not exist, and the IAM API refuses the member. The ROLE
+  # above is planned either way -- it grants nothing bound to nobody -- and
+  # so is everything else this root provisions.
+  count = var.skip_batch_grants || var.credentials_account_id == "" ? 0 : 1
 
   project = var.project
   # The role is a literal and NOT google_project_iam_custom_role.link_job.name:
@@ -275,7 +284,7 @@ resource "google_project_iam_member" "link_job" {
 # token's claims rather than on the resource's fields (the comment on the role
 # above says why there is no prefix to fence it with).
 resource "google_project_iam_member" "link_instance" {
-  count = var.skip_batch_grants ? 0 : 1
+  count = var.skip_batch_grants || var.credentials_account_id == "" ? 0 : 1
 
   project = var.project
   role    = "projects/${var.project}/roles/${var.names.link_instance_role_id}"

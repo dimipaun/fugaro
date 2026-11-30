@@ -55,4 +55,5 @@ module "compute" {
   reaper_refuse_projects = var.reaper_refuse_projects
   project_job_accounts   = var.project_job_accounts
   skip_batch_grants      = var.skip_batch_grants
+  credentials_account_id = var.credentials_account_id
 }

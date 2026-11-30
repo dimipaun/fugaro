@@ -317,19 +317,29 @@ func TestJobPrefixIsTheModulesInput(t *testing.T) {
 // member is written out by value. deploy/terraform's member allowlist admits
 // that local BY NAME, so this test is what says whose grants the entry covers —
 // the value, and that it is the member of the link's two bindings and of no
-// other grant of the module (BR5, D3102 as amended).
+// other grant of the module (BR5, D3102 as amended). The local is empty where
+// var.credentials_account_id is (an installation that deploys no credentials
+// service): the account would not exist, and the IAM API refuses a binding to
+// a member that does not, so the two bindings are counted out there too.
 func TestTheComputeModulesCredentialsAccount(t *testing.T) {
 	b, err := fs.ReadFile(terraform.FS, "gcp/modules/compute/iam.tf")
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := string(b)
-	m := regexp.MustCompile(`(?m)^\s*credentials_account\s*=\s*"([^"]+)"\s*$`).FindStringSubmatch(src)
+	m := regexp.MustCompile(`(?m)^\s*credentials_account\s*=\s*(.+)$`).FindStringSubmatch(src)
 	if m == nil {
 		t.Fatal("modules/compute/iam.tf no longer declares local.credentials_account, the member the link's two grants name")
 	}
-	if want := "serviceAccount:" + CredentialsAccountID + "@${var.project}.iam.gserviceaccount.com"; m[1] != want {
-		t.Errorf("local.credentials_account = %q, the credentials service's account in this root's project is %q: the member allowlist admits this local by name, so its value is what says whose reads the link's grants are", m[1], want)
+	// The account is the credentials service's own id, and nobody else's: the
+	// empty arm is var.credentials_account_id, and the other spells that id
+	// into the member.
+	empty := `var.credentials_account_id == "" ? "" : "serviceAccount:${var.credentials_account_id}@${var.project}.iam.gserviceaccount.com"`
+	if got := strings.TrimSpace(m[1]); got != empty {
+		t.Errorf("local.credentials_account = %q, want %q: the member allowlist admits this local by name, so its value is what says whose reads the link's grants are — the credentials service's own account (internal/infra's CredentialsAccountID), or nothing at all on an installation that deploys no service", got, empty)
+	}
+	if !strings.Contains(src, "var.credentials_account_id") {
+		t.Error("the module's credentials_account local no longer reads var.credentials_account_id")
 	}
 	member := regexp.MustCompile(`(?m)^\s*member\s*=\s*local\.credentials_account\s*$`)
 	for _, name := range []string{"link_job", "link_instance"} {
@@ -339,6 +349,9 @@ func TestTheComputeModulesCredentialsAccount(t *testing.T) {
 		}
 		if !member.MatchString(blk[1]) {
 			t.Errorf("the link's %s binding no longer names local.credentials_account: the read would go to another account", name)
+		}
+		if !strings.Contains(blk[1], "var.credentials_account_id == \"\"") {
+			t.Errorf("the link's %s binding is planned even where the installation deploys no credentials service: its member would not exist, and IAM refuses that binding", name)
 		}
 	}
 	n := 0

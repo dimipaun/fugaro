@@ -40,17 +40,22 @@ variables {
     link_job_role_id      = "fugaroBatchLinkJob"
     link_instance_role_id = "fugaroBatchLinkInstance"
   }
-  launchers            = ["user:launcher@example.com"]
-  operators            = ["user:operator@example.com"]
-  run_accounts         = ["serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com"]
-  registry_repository  = "fugaro-ghcr"
-  base_image           = "us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/acme/fugaro-base:1.2.3"
-  base_project         = "batch-custom-image"
-  base_family          = "batch-cos-stable-official"
-  preload_zone         = "us-east5-a"
-  preload_schedule     = "0 3 * * 1"
-  builder_machine_type = "e2-medium"
-  build_submitter_role = "projects/proj-1234/roles/fugaroBuildSubmitter"
+  launchers    = ["user:launcher@example.com"]
+  operators    = ["user:operator@example.com"]
+  run_accounts = ["serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com"]
+  # The credentials service's own account, as the installation module creates
+  # it. Its absence is a run of its own below: the root is applied on every
+  # update of an opted-in installation, and an installation that deploys no
+  # credentials service creates no such account.
+  credentials_account_id = "fugaro-credentials"
+  registry_repository    = "fugaro-ghcr"
+  base_image             = "us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/acme/fugaro-base:1.2.3"
+  base_project           = "batch-custom-image"
+  base_family            = "batch-cos-stable-official"
+  preload_zone           = "us-east5-a"
+  preload_schedule       = "0 3 * * 1"
+  builder_machine_type   = "e2-medium"
+  build_submitter_role   = "projects/proj-1234/roles/fugaroBuildSubmitter"
 }
 
 # The root is a thin thing: every output is the module's, so a name the stage
@@ -1028,6 +1033,50 @@ run "TestTheGrantsOffPlansNoBatchGrantsAndKeepsTheRest" {
       google_project_iam_custom_role.reaper.role_id == "fugaroReaper",
     ])
     error_message = "with the grants off, the root still provisions everything it did: the jobs' network plumbing and the reaper's role are untouched by the switch"
+  }
+}
+
+# An installation that deploys no credentials service (BR5): the account the
+# link's two reads are bound to does not exist there, so the two bindings are
+# not planned -- the IAM API refuses a member that does not -- while the two
+# custom roles and everything else this root provisions stay exactly as they
+# are. The Batch grants of the run accounts are NOT what took them away: the
+# switch is off in this run.
+run "TestNoCredentialsServicePlansTheRolesAndNoBinding" {
+  command = plan
+
+  module {
+    source = "../../modules/compute"
+  }
+
+  variables {
+    credentials_account_id = ""
+  }
+
+  assert {
+    condition     = length(google_project_iam_member.link_job) == 0 && length(google_project_iam_member.link_instance) == 0
+    error_message = "the link's bindings are planned on an installation whose credentials service does not exist: the member would not exist, and IAM refuses that binding, so the apply would fail"
+  }
+  assert {
+    condition = alltrue([
+      google_project_iam_custom_role.link_job.role_id == "fugaroBatchLinkJob",
+      google_project_iam_custom_role.link_job.permissions == toset(["batch.jobs.get"]),
+      google_project_iam_custom_role.link_instance.role_id == "fugaroBatchLinkInstance",
+      google_project_iam_custom_role.link_instance.permissions == toset(["compute.instances.get"]),
+    ])
+    error_message = "with no credentials service, the link's two custom roles are still planned: a role bound to nobody grants nothing, and a later opt-in binds the same id"
+  }
+  assert {
+    condition     = length(google_project_iam_member.run_agent_reporter) == 1
+    error_message = "an installation with no credentials service keeps every Batch grant it had: only the link's two bindings are held back, and the switch is what takes the rest"
+  }
+  assert {
+    condition = alltrue([
+      google_compute_router.this.name == "fugaro-router",
+      google_compute_router_nat.this.name == "fugaro-nat",
+      google_project_iam_custom_role.reaper.role_id == "fugaroReaper",
+    ])
+    error_message = "with no credentials service, the root still provisions everything it did: nothing but the link's two bindings depends on the account"
   }
 }
 

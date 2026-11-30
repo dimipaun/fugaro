@@ -329,6 +329,17 @@ variable "project_job_accounts" {
   }
 }
 
+variable "credentials_account_id" {
+  description = "The credentials service's own account id in this project, as the installation module creates it (internal/infra's CredentialsAccountID), or empty on an installation that deploys no credentials service. The link's two reads are bound to that account and to nobody else, and the installation creates it only where its credentials_service block is set, while `fugaro update` applies this root on every opted-in installation: with the id empty the two bindings are not planned, because the IAM API refuses a binding whose member does not exist. The roles stay planned either way."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.credentials_account_id == "" || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.credentials_account_id))
+    error_message = "credentials_account_id must be empty or a service account id: 6-30 characters of a-z, 0-9 and -, starting with a letter and ending with a letter or a digit."
+  }
+}
+
 variable "skip_batch_grants" {
   description = "Whether the Batch grants are left out of this plan. On, the root plans no binding of the link's two reads (the credentials service's account bound to the batch.jobs.get and compute.instances.get roles) and no Batch role or launcher actAs on the shared project job accounts (R16) -- the state `fugaro update` applies once Batch is withdrawn from an installation. The custom roles stay planned as they are, because a deleted role keeps its id for seven days, and a role bound to nobody grants nothing. Off by default: an input nobody set plans every grant the backend needs."
   type        = bool
