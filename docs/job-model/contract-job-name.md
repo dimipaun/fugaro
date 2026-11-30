@@ -74,7 +74,7 @@ var ProfileJobName func(profile, entry string) string
 ```
 
 `jobname_stub.go` holds the derivation and assigns the seam from `init` **only while nothing else
-has made one** (`internal/credsvc/provider_wire_stub.go`'s shape, for the same reason: a side written
+has made one** (`internal/credsvc/runscope_stub.go`'s shape, for the same reason: a side written
 against a contract runs its own tests against a real signature, not one invented beside it). J2b
 lands the real derivation in `names.go` and assigns the seam from its own `init` — `names.go` sorts
 before `jobname_stub.go`, so the guard is what keeps the real one standing. I-JOBNAME deletes the
