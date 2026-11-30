@@ -179,7 +179,7 @@ func bitbucketRun(t *testing.T, early bool) {
 	apiSrv := httptest.NewServer(api)
 	defer apiSrv.Close()
 
-	implement := `{"shell":"echo v1 > feature.txt && git add -A && git commit -qm 'Add feature' && git push -q origin HEAD && echo v2 > feature.txt && git commit -qa --amend -m 'Add feature' && fugaro verify test; printf 'Add feature\\n\\nAdds feature.txt.\\n' > \"$FUGARO_STATE_DIR/pr.md\"","text":"pushed with ${FUGARO_GIT_TOKEN}","cost":1}`
+	implement := `{"shell":"echo v1 > feature.txt && git add -A && git commit -qm 'Add feature' && git push -q origin HEAD && echo v2 > feature.txt && git commit -qa --amend -m 'Add feature' && fugaro verify test --final; printf 'Add feature\\n\\nAdds feature.txt.\\n' > \"$FUGARO_STATE_DIR/pr.md\"","text":"pushed with ${FUGARO_GIT_TOKEN}","cost":1}`
 	claude := testutil.FakeClaude(t, `{"calls":[`+implement+`,`+reviewShip+`]}`)
 	fugaro := testutil.BuildFugaro(t)
 	tmp := t.TempDir()
