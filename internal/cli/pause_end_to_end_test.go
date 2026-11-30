@@ -27,7 +27,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -54,9 +53,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
+	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/repourl"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -97,6 +96,14 @@ const (
 	// of the run it continues, so its task must name the pull request the paused
 	// one paused on (task.Spec.Resumes's own rule).
 	pausePR = 7
+	// pauseNamedPool is the pool every launch of this fixture names with `--pool`:
+	// the migrated installation's own craft pool, which the repository's account
+	// is served from (chainInstallationYAML's `pools: [cascade]`). It is named so
+	// that the pause the service records carries a pool at all — the record's
+	// Pool is the paused launch's `--pool` and nothing else — which is what makes
+	// "the resumed run draws on the original launcher's pool" a comparison
+	// between two non-empty names rather than between two empty strings (D3191).
+	pauseNamedPool = "cascade"
 )
 
 // pauseWorld is I1's migrated installation with the two things a hermetic run
@@ -452,10 +459,11 @@ func (w *pauseWorld) mint(t *testing.T, spec *task.Spec) string {
 }
 
 // envOf is the launch's own environment: the local config the update migrated,
-// and a bucket nothing of this reads, since the run's document is read out of
-// the checkout the launcher stands in (cascadeRefConfig, I1's own env()).
+// the pool the launch names (--pool), and a bucket nothing of this reads, since
+// the run's document is read out of the checkout the launcher stands in
+// (cascadeRefConfig, I1's own env()).
 func (w *pauseWorld) envOf() *cloudEnv {
-	return &cloudEnv{lc: w.lc, bucket: blobx.Wrap(memblob.OpenBucket(nil))}
+	return &cloudEnv{lc: w.lc, runPool: pauseNamedPool, bucket: blobx.Wrap(memblob.OpenBucket(nil))}
 }
 
 // runEnv is the environment the run is handed: what a platform supplies a
@@ -705,7 +713,15 @@ func callModel(t *testing.T, req agent.Request) {
 // this stage would be the first thing a resume restores.
 func writeSession(t *testing.T, req agent.Request, id string) {
 	t.Helper()
-	dir := agent.SessionDir(envValue(req.Env, "HOME"), req.Dir)
+	home := envValue(req.Env, "HOME")
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		// The directory the run reads the session out of is the one the run
+		// spells, and a temporary HOME on a host that symlinks its own temp
+		// root (macOS's /var) is two spellings of one directory: resolving
+		// here leaves the file where the other side of the read looks.
+		home = resolved
+	}
+	dir := agent.SessionDir(home, req.Dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1085,12 +1101,17 @@ func testPauseAndResume(t *testing.T) {
 	if err != nil || !foundAfter {
 		t.Fatalf("the resumed run's grant is unreadable: %v", err)
 	}
-	t.Logf("DEBUG saved slip: pool=%q named=%q owner=%q launcher=%+v allowed=%v", savedSlip.Pool, savedSlip.NamedPool, savedSlip.Owner, savedSlip.Launcher, savedSlip.Allowed)
-	t.Logf("DEBUG resume slip: pool=%q named=%q owner=%q launcher=%+v allowed=%v", resumeSlip.Pool, resumeSlip.NamedPool, resumeSlip.Owner, resumeSlip.Launcher, resumeSlip.Allowed)
-	t.Logf("DEBUG published craft pools: %+v", publishedPolicy(t, w.f).CraftPools)
-	if savedSlip.Pool == "" || resumeSlip.Pool != savedSlip.Pool {
-		t.Errorf("the resumed run draws on pool %q, want the paused run's own %q: a resume spends the launcher's tokens and draws on the launcher's pool (D3191)",
-			resumeSlip.Pool, savedSlip.Pool)
+	if savedSlip.NamedPool != pauseNamedPool {
+		t.Fatalf("the paused run's own grant names pool %q, want %q: this fixture's launch names one so that the service's record of the pause carries it",
+			savedSlip.NamedPool, pauseNamedPool)
+	}
+	if resumeSlip.NamedPool != savedSlip.NamedPool {
+		t.Errorf("the resumed run's grant names pool %q, want the paused run's own %q: the pool a resumed run draws on is the one the PAUSED run's launch named, read out of the service's own record (D3191)",
+			resumeSlip.NamedPool, savedSlip.NamedPool)
+	}
+	if resumeSlip.Owner != savedSlip.Owner || resumeSlip.Launcher != savedSlip.Launcher {
+		t.Errorf("the resumed run's grant is written for %s (%+v), want the paused run's own launcher %s (%+v): a resume spends the original launcher's tokens (D3191)",
+			resumeSlip.Owner, resumeSlip.Launcher, savedSlip.Owner, savedSlip.Launcher)
 	}
 	if resumeSlip.Resumes != pauseRunID {
 		t.Errorf("the resumed run's grant names %q, want %s: the run that continues a pause is the chain run whose task names it", resumeSlip.Resumes, pauseRunID)
@@ -1114,13 +1135,18 @@ func testPauseAndResume(t *testing.T) {
 func testPauseHaltsAtOnce(t *testing.T) {
 	cases := []struct {
 		name string
-		run  func(t *testing.T, w *pauseWorld) (*runstore.Record, error)
+		// halted is the run the case drives — the one whose own pause must not
+		// be recorded. It is not always the chain's first run: the used-up
+		// chain drives the run that CONTINUES a pause, whose predecessor's
+		// record is the service's own and stays readable.
+		halted string
+		run    func(t *testing.T, w *pauseWorld) (*runstore.Record, error)
 	}{
 		{
 			// (a) A hotfix run never waits and never pauses (creds_wait.go): the
 			// service may answer `pause`, and the run's own mode is what refuses
 			// it.
-			name: "a hotfix run",
+			name: "a hotfix run", halted: pauseRunID,
 			run: func(t *testing.T, w *pauseWorld) (*runstore.Record, error) {
 				w.markAll(t, time.Hour)
 				spec := w.pauseSpec(t, pauseRunID, func(s *task.Spec) { s.Rigor = rigor.Hotfix })
@@ -1131,7 +1157,7 @@ func testPauseHaltsAtOnce(t *testing.T) {
 			// (b) A reset further away than the project's maximum pause is one no
 			// resume would reach in time, so the service halts rather than
 			// suspends (D3187, D3190).
-			name: "a reset past the maximum",
+			name: "a reset past the maximum", halted: pauseRunID,
 			run: func(t *testing.T, w *pauseWorld) (*runstore.Record, error) {
 				w.markAll(t, projectpolicy.DefaultMaxPause+2*time.Hour)
 				return w.leg(t, w.pauseSpec(t, pauseRunID), "", exhaustingStage(pauseSession))
@@ -1140,7 +1166,7 @@ func testPauseHaltsAtOnce(t *testing.T) {
 		{
 			// (c) An installation with no resident orchestrator pauses nothing
 			// (D3186): a run suspended there would never be resumed.
-			name: "an installation with no orchestrator",
+			name: "an installation with no orchestrator", halted: pauseRunID,
 			run: func(t *testing.T, w *pauseWorld) (*runstore.Record, error) {
 				w.orchestrator = false
 				w.publish(t)
@@ -1152,7 +1178,7 @@ func testPauseHaltsAtOnce(t *testing.T) {
 		{
 			// (d) A chain that has already spent the project's whole allowance
 			// of suspended time is not suspended again (D3190).
-			name: "a chain whose paused time is used up",
+			name: "a chain whose paused time is used up", halted: pauseResumeID,
 			run: func(t *testing.T, w *pauseWorld) (*runstore.Record, error) {
 				return w.usedUpChainLeg(t)
 			},
@@ -1163,21 +1189,22 @@ func testPauseHaltsAtOnce(t *testing.T) {
 			w := pauseWorldUp(t)
 			slug := chainSlug(t, chainProviderA, chainAppRepo)
 			rec, err := tc.run(t, w)
-			if err == nil {
-				t.Fatalf("the run ended %s, want a halt: this chain is one the service does not suspend", statusOf(rec))
-			}
-			var halted *runner.HaltError
-			if !errors.As(err, &halted) {
-				t.Fatalf("the run ended with %v, want a halt: this chain is one the service does not suspend", err)
-			}
-			if halted.Halt.Reason != runstore.HaltNoCredential {
-				t.Errorf("the run halted with reason %q, want %q: nothing is broken, the chain simply cannot be suspended",
-					halted.Halt.Reason, runstore.HaltNoCredential)
+			// A halt is an OUTCOME and not a failure: the runner records it and
+			// Run returns it with a nil error, exactly as a halt at bootstrap
+			// does (runner.Run's own reading of bootstrap's HaltError). So the
+			// three things this asserts are the record's, and the error is
+			// asserted to be absent.
+			if err != nil {
+				t.Fatalf("the run ended with %v, want a halt recorded on the run: a chain the service will not suspend is an outcome, not a failure", err)
 			}
 			if rec == nil || rec.Status != runstore.StatusHalted {
-				t.Errorf("the run's record says %s, want halted", statusOf(rec))
+				t.Fatalf("the run's record says %s, want halted: this chain is one the service does not suspend", statusOf(rec))
 			}
-			if node := w.f.db.Value(runstore.PauseNodePath(slug, pauseRunID)); node != nil {
+			if rec.Halt == nil || rec.Halt.Reason != runstore.HaltNoCredential {
+				t.Errorf("the run halted with %+v, want reason %q: nothing is broken, the chain simply cannot be suspended",
+					rec.Halt, runstore.HaltNoCredential)
+			}
+			if node := w.f.db.Value(runstore.PauseNodePath(slug, tc.halted)); node != nil {
 				t.Errorf("the service wrote the node %v, and this chain is one it does not suspend: a pause nothing would resume must not be recorded", node)
 			}
 		})
@@ -1204,16 +1231,21 @@ func (w *pauseWorld) usedUpChainLeg(t *testing.T) (*runstore.Record, error) {
 		t.Fatalf("the pause the service recorded is unreadable: %v", err)
 	}
 	prev.PausedSeconds = int64(projectpolicy.DefaultMaxPause / time.Second)
-	prev.ResumeAt = w.now.Add(-time.Hour).UnixMilli()
-	if err := store.WritePause(ctx, slug, pauseRunID, prev); err != nil {
-		t.Fatalf("spending the chain's whole allowance: %v", err)
-	}
-	// The reset these marks name has passed with the clock the chain spent, so
-	// the chain is exhausted and the pause is due: what stops the run is the
-	// chain's own spent time and nothing else.
+	// The record goes back through the fixture's own database and not through
+	// WritePause: a pause is written once and a second write is refused
+	// (creds.ErrPauseExists), and what this case needs is the chain's spent
+	// time as the service would have accumulated it over many pauses, which
+	// this test cannot drive in one.
+	w.f.db.Set(creds.PathPause(slug, pauseRunID), prev)
+	// The chain is exhausted again, at the clock the paused time moved it to:
+	// the run that continues this pause meets a chain it cannot be served from,
+	// and what decides its ending is the allowance the chain has already spent
+	// rather than the reset alone.
 	w.advance(time.Hour + time.Minute)
+	w.markAll(t, time.Hour)
 	spec := w.pauseSpec(t, pauseResumeID, func(s *task.Spec) {
 		s.Branch = "fugaro/" + pauseRunID
+		s.PR = pausePR
 		s.PreviousRun = pauseRunID
 		s.Resumes = pauseRunID
 	})
