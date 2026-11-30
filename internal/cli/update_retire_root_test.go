@@ -427,12 +427,15 @@ func TestRetiredRootKeepsSecretContainers(t *testing.T) {
 	if before == "" {
 		t.Fatalf("the fixture holds no version in %s, so this test could not tell a kept container from a destroyed one", id)
 	}
+	logsBefore := logNames(t, "update")
 	out, err := r.update(t)
 	if err != nil {
 		t.Fatalf("the walk did not retire the root: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "leaves Terraform's state, unmanaged; Secret Manager is untouched") {
-		t.Errorf("the retirement does not say what it keeps:\n%s", out)
+	// The KEPT list is the log's: the terminal carries the one summary line.
+	log := logsAdded(t, logsBefore, "update")
+	if !strings.Contains(log, "leaves Terraform's state, unmanaged; Secret Manager is untouched") {
+		t.Errorf("the retirement does not say what it keeps:\n%s", log)
 	}
 	var removed []string
 	for _, call := range r.ran(t, "state rm") {
