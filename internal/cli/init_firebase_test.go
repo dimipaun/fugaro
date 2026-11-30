@@ -2159,8 +2159,10 @@ func TestUpdateLeavesCurrentRulesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Rules)) {
-		t.Errorf("the rules stage is %q, want a tick:\n%s", l, out)
+	// The rules the run found are already its own generation, so the stage
+	// ends unchanged rather than ticked (D3474) and deploys nothing.
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Rules)) {
+		t.Errorf("the rules stage is %q, want the unchanged mark:\n%s", l, out)
 	}
 	if db.RulePuts() != 0 {
 		t.Error("the run rewrote rules that are already this generation")

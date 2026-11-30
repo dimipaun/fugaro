@@ -18,14 +18,17 @@ import (
 	"github.com/dimipaun/fugaro/internal/runindex"
 )
 
-// tailStepSummary is the backfill step under its own name, for the tests that
-// read that one step's line without the rest of the list.
-const tailStepSummary = "Backfilling run summaries"
+// The tail steps under their own names, for the tests that read one step's
+// line without the rest of the list.
+const (
+	tailStepBudgetMode = "Raising the budget mode"
+	tailStepSummary    = "Backfilling run summaries"
+)
 
 // tailStepNames are the tail steps of initEngine.outcome, in the order it runs
 // them: the names the door gives them, and what a person reads on the screen.
 var tailStepNames = []string{
-	"Raising the budget mode",
+	tailStepBudgetMode,
 	"Naming the values a release behind left",
 	"Converging the creation fact",
 	"Publishing the project's admins",
