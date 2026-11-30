@@ -2521,10 +2521,22 @@ describe('the argument schemas', () => {
         // whose `key` is its only argument: `settings.edit`'s own `key` is
         // masked in this loop by the missing `op`, which is why nothing here
         // noticed the kind before.
+        //
+        // The plan window's three are skipped for `installationName`'s reason
+        // read from the other side (RW, D3534): a plan and a node are **names out
+        // of a repository's artifacts** -- `run` is a plan id and a task id, and
+        // a plan that vanished whole because one of its ids spelled a command
+        // word would hide a graph to protect a control -- so the fence is the
+        // pattern (`src/shared/planwindow.ts`) and, for the plan, the set of
+        // plans the read discovered. The case beneath the loop pins what the
+        // three do admit and what they never do.
         if (
           spec.kind === 'installationName' ||
           spec.kind === 'licenceKey' ||
-          spec.kind === 'settingKey'
+          spec.kind === 'settingKey' ||
+          spec.kind === 'planWindowPlan' ||
+          spec.kind === 'planWindowNode' ||
+          spec.kind === 'planWindowPage'
         ) {
           continue
         }
@@ -2533,6 +2545,26 @@ describe('the argument schemas', () => {
           expect(decision.ok, `${operation.name}.${spec.key} accepted ${word}`).toBe(false)
         }
       }
+    }
+    // The four words the loop above skips, and this is the whole of what they
+    // admit: a bare lower-case word is a plan id, a task id and a token alike --
+    // `run` among them -- and every spelling that could be read as a flag, a
+    // path or two words is refused by the pattern. The plan word is the one that
+    // matters: `../../etc` and `/etc` are not plan ids, so a renderer cannot
+    // hand a child a directory to resolve, and the read never joins the word into
+    // a path (GW2b).
+    for (const key of ['expand', 'node', 'page'] as const) {
+      expect(validateArguments('plan.status', { expand: 'run', [key]: 'run' }).ok, key).toBe(true)
+    }
+    for (const [key, bad] of [
+      ['expand', '-x'],
+      ['expand', 'ls -la'],
+      ['node', 'budget kill'],
+      ['node', '--repo'],
+      ['page', 'ls -la'],
+      ['page', '-x'],
+    ] as const) {
+      expect(validateArguments('plan.status', { expand: 'a', [key]: bad }).ok, `${key}=${bad}`).toBe(false)
     }
   })
 
@@ -2798,11 +2830,19 @@ describe('the argument schemas', () => {
     }
     // And the whole of what this operation declares, so a key that *is* admitted
     // and that could carry a directory fails here by name rather than needing a
-    // reader to notice it above. **The two are `all` and `noMerges`** (the second
-    // added by IR4 of the console-fixes plan, D3217 as amended): the screen's own
-    // control and the first paint's flag, both booleans the argv builder turns
-    // into words of its own.
-    expect(operationFor('plan.status').args.map((spec) => spec.key)).toEqual(['all', 'noMerges'])
+    // reader to notice it above. **The six are `all` and `noMerges` and the plan
+    // window's own four** (the second added by IR4 of the console-fixes plan,
+    // D3217 as amended; the four by RW, D3534): the screen's own controls and the
+    // words of C-WINDOW's grammar, whose three values are held to their patterns
+    // below rather than to anything about paths.
+    expect(operationFor('plan.status').args.map((spec) => spec.key)).toEqual([
+      'all',
+      'noMerges',
+      'window',
+      'expand',
+      'node',
+      'page',
+    ])
     // The near-miss that matters more than the six above: the declared keys, with
     // a path in them. Each is a boolean the argv builder turns into its own flag,
     // and a string here must not become a word.
@@ -2815,6 +2855,31 @@ describe('the argument schemas', () => {
     // (`SPAWN_FLAGS`, held in `spawn.test.ts`), so a payload that put a flag name
     // in either key is refused here rather than stringified into an argv.
     expect(validateArguments('plan.status', { all: '--dir', noMerges: '--dir' }).ok).toBe(false)
+    // **The window's four, and the same claim about paths.** `window` is a
+    // boolean, and `expand`, `node` and `page` are words of C-WINDOW's grammar
+    // (`src/shared/planwindow.ts`), so `../../etc` in any of them is refused by
+    // the pattern -- there is no path in this payload to be joined into one, and
+    // the plan word is resolved among the plans the read discovered (GW2b), never
+    // as a path. A page token is the one word here whose alphabet carries `=`.
+    expect(validateArguments('plan.status', { window: true }).ok).toBe(true)
+    expect(validateArguments('plan.status', { window: '/etc' }).ok).toBe(false)
+    expect(validateArguments('plan.status', { expand: 'secrets-brokering/image-secrets' }).ok).toBe(true)
+    expect(validateArguments('plan.status', { expand: 'a', node: 'GW2a', page: 'page3=Ab_9' }).ok).toBe(true)
+    for (const key of ['expand', 'node', 'page'] as const) {
+      for (const bad of ['../etc', 'a/../b', '/etc', '-a', 'a b']) {
+        expect(
+          validateArguments('plan.status', { expand: 'a', [key]: bad }).ok,
+          `${key}=${bad}`,
+        ).toBe(false)
+      }
+    }
+    // And the pairing is this schema's: a `node` or a `page` travels only beside
+    // its expand, and a payload naming both a window and an expand is refused --
+    // they are alternatives, which is what makes the two §5.1 rows two argvs.
+    expect(validateArguments('plan.status', { node: 'GW2a' }).ok).toBe(false)
+    expect(validateArguments('plan.status', { page: 'page3' }).ok).toBe(false)
+    expect(validateArguments('plan.status', { window: true, node: 'GW2a' }).ok).toBe(false)
+    expect(validateArguments('plan.status', { window: true, expand: 'a' }).ok).toBe(false)
     // ...and the control, so the refusals above read as this operation's schema
     // rather than as a surface that refuses every path: `installation.checkout`
     // takes one, and its payload is the one place a renderer may spell it.

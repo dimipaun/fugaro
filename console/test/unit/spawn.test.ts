@@ -1532,6 +1532,98 @@ describe('the spawn table and the argv it builds', () => {
     }
   })
 
+  it('--window asks for the first paint, and the four window words are the row’s own', () => {
+    // **The graph's first paint** (RW, D3534; C-WINDOW's contract): the row
+    // admits `--window` beside the two booleans it has always carried, and the
+    // word is emitted before the installation's flags like every other argument.
+    // The four window words are held behind `PLAN_STATUS_WINDOW_CLI_FLOOR` at the
+    // source, not here: what a row admits is the CLI's own flag rather than this
+    // release's use of it, which is the shape `--no-merges` already has.
+    expect(argvFor('plan.status', { window: true }, safeContext({ project: 'chosen' }))).toEqual([
+      'plan',
+      'status',
+      '--json',
+      '--window',
+      '--project',
+      'chosen',
+    ])
+    expect(argvFor('plan.status', { window: false }, safeContext({ project: 'chosen' }))).not.toContain('--window')
+    expect(() =>
+      argvFor(
+        'plan.status',
+        { window: '--dir' } as unknown as Parameters<typeof argvFor>[1],
+        safeContext({ project: 'chosen' }),
+      ),
+    ).toThrow(/window is not a boolean/)
+    // The four are words of `SPAWN_FLAGS` -- every `--`-word of a built argv is
+    // checked against that list -- and none is on the never-reachable table,
+    // which is what keeps them out of any other row.
+    expect(SPAWN_FLAGS).toEqual(expect.arrayContaining(['--window', '--expand', '--node', '--page']))
+    for (const word of ['--window', '--expand', '--node', '--page']) {
+      expect(
+        () => assertArgvFlags('plan.status', [FUGARO_BINARY_NAME, 'plan', 'status', '--json', word]),
+        word,
+      ).not.toThrow()
+    }
+  })
+
+  it('--expand accepts a nested plan id and refuses `..`', () => {
+    // **The paged read of one plan** (RW, D3534; C-WINDOW's contract): a plan id
+    // nests (`secrets-brokering/image-secrets`, GW1a's own example), which is why
+    // the plan and the node are two words rather than one `<plan>/<node>` --
+    // and a node word has no `/` of its own.
+    expect(
+      argvFor('plan.status', { expand: 'secrets-brokering/image-secrets' }, safeContext({ project: 'chosen' })),
+    ).toEqual(['plan', 'status', '--json', '--expand', 'secrets-brokering/image-secrets', '--project', 'chosen'])
+    expect(
+      argvFor(
+        'plan.status',
+        { expand: 'console-fixes-late-nov', node: 'GW2a', page: 'page3' },
+        safeContext({ project: 'chosen' }),
+      ),
+    ).toEqual([
+      'plan',
+      'status',
+      '--json',
+      '--expand',
+      'console-fixes-late-nov',
+      '--node',
+      'GW2a',
+      '--page',
+      'page3',
+      '--project',
+      'chosen',
+    ])
+    // **A plan word is never a path.** `..` is in `ARGUMENT_RE` -- the alphabet
+    // every plain value here is held to -- and is no plan id: no segment of the
+    // pattern is empty, so there is no `..`, no leading `/` and no `//`, and no
+    // segment starts with `-`. The row's own gate is what refuses it, and the
+    // node's and the page's are asked the same way.
+    for (const bad of ['..', '../etc', 'a/../b', '/etc', 'a//b', 'a/', '-plan', 'Plan', 'pl an', 'a\u0000b', '']) {
+      expect(
+        () => argvFor('plan.status', { expand: bad }, safeContext({ project: 'chosen' })),
+        JSON.stringify(bad),
+      ).toThrow(/expand is not a word of the plan window’s grammar/)
+    }
+  })
+
+  it('--page refuses a leading dash', () => {
+    // A page token is opaque and is handed back with the same `--expand` that
+    // answered with it -- and it is `^[A-Za-z0-9_=]{1,256}$`, the one word of
+    // this grammar whose alphabet is not `ARGUMENT_RE`'s because `=` is legal in
+    // it. What a token may never be is a flag: a leading `-` is refused here, so
+    // no payload can turn the page into a word of the child's own.
+    expect(argvFor('plan.status', { expand: 'a', page: 'page3=Ab_9' }, safeContext({ project: 'chosen' }))).toContain(
+      'page3=Ab_9',
+    )
+    for (const bad of ['-page', '--dir', 'p age', 'p/age', 'p\u0000', '']) {
+      expect(
+        () => argvFor('plan.status', { expand: 'a', page: bad }, safeContext({ project: 'chosen' })),
+        JSON.stringify(bad),
+      ).toThrow(/page is not a word of the plan window’s grammar/)
+    }
+  })
+
   it('spawns the two managed reads as their command, `--json` and nothing else', () => {
     // **CM4's pair, word for word** (the managed screens' plan, D1472 to D1477
     // and D1480 and D1481; the design allow-list's `managed status --json` and
