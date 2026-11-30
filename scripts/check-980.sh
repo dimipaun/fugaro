@@ -582,26 +582,30 @@ elif what == "runs":
         kv("found", "no")
         sys.exit(0)
     kv("found", "yes")
-    for key in ("status", "terminal", "outcome", "branch", "pr", "pushed", "title", "repo", "slug",
+    for key in ("status", "terminal", "outcome", "branch", "pr", "pushed", "title", "repo",
                 "created", "cost", "execution"):
         kv(key, pick(found, key))
 elif what == "slugs":
-    # Every repository the installation's own run history names, which is what
-    # tells a per-repository job's name apart from a profile job's: the slug is
-    # the segment a per-repository job wears (internal/backend/gcp's derive).
+    # Every repository slug the installation's own run history names, which is
+    # what tells a per-repository job's name apart from a profile job's: the slug
+    # is the segment a per-repository job wears (internal/backend/gcp's derive).
+    # It is the FIRST segment of the row's run — runview's Run is "slug/runid" —
+    # and never a key of its own, so a row whose run id is missing falls back to
+    # the tail of its canonical repository name.
     doc = load(sys.argv[2])
     slugs = set()
     if isinstance(doc, dict):
         for row in doc.get("runs") or []:
             if not isinstance(row, dict):
                 continue
-            for key in ("slug", "repo"):
-                value = str(row.get(key) or "")
-                if not value:
-                    continue
-                tail = value.split("/")[-1]
-                if tail:
-                    slugs.add(tail)
+            run = str(row.get("run") or "")
+            head = run.split("/", 1)[0] if "/" in run else ""
+            if head:
+                slugs.add(head)
+                continue
+            tail = str(row.get("repo") or "").split("/")[-1]
+            if tail:
+                slugs.add(tail)
     kv("count", len(slugs))
     for slug in sorted(slugs):
         print("slug=%s" % slug)
