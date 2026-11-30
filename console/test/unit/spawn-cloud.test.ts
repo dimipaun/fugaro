@@ -167,9 +167,9 @@ function commandPathOf(command: string): string {
 function operationCommands(): string[] {
   return [
     ...new Set(
-      CONSOLE_OPERATIONS.map((operation) => operation.command)
-        .filter((command): command is string => command !== null)
-        .map(commandPathOf),
+      CONSOLE_OPERATIONS.flatMap((operation) =>
+        operation.command === null ? [] : [commandPathOf(operation.command)],
+      ),
     ),
   ].sort()
 }
@@ -239,7 +239,7 @@ describe('the spawn surface and the fleet', () => {
 
   it('drives those three from exactly the fleet operations', () => {
     const onFleet = CONSOLE_OPERATIONS.filter(
-      (operation) => operation.command !== null && FLEET_COMMANDS.includes(operation.command),
+      (operation) => operation.command !== null && FLEET_COMMANDS.includes(commandPathOf(operation.command)),
     ).map((operation) => operation.name)
     expect(onFleet.sort()).toEqual([...FLEET_OPERATIONS])
   })
