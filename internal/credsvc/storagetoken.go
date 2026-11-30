@@ -69,23 +69,23 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 	"golang.org/x/oauth2/google/downscope"
+
+	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
-// storagePrefixRoots are the four roots of the runs bucket a run reaches:
-// OS3's records, IS's image-derived cache under its old name and the run-scope
-// plan's locks and tokens.
+// The four roots of the runs bucket a run reaches — OS3's records, IS's
+// image-derived cache under its new name and the run-scope plan's locks and
+// tokens — are NOT spelled here: identitywire.StoragePrefixes derives them from
+// the run's repository (C-RS, F20), the boundary below is built from that
+// derivation and the runner holds the answer it received to the same one (RS4).
+// A second list here would be a boundary that reached one root while the answer
+// named another, which is the drift `cache2` and `run-cache/` were.
 //
-// The fourth is `cache2` and not `cache` on purpose (D3601, the plan's own
+// The fourth root is `cache2` and not `cache` on purpose (D3601, the plan's own
 // spike): every job deployed before this release holds a bucket-wide grant on
-// `cache/`, and a run's cache would be readable by any other run's job that
-// way. A new root old jobs hold no grant on is what makes the cache genuinely
-// per-run from this release on, and the old root is left to the records it
-// already holds.
-//
-// The four are the whole of the reach: a root added here is a root every run
-// reaches, so this list and the boundary below change together and nothing else
-// may spell it again.
-var storagePrefixRoots = []string{"runs", "locks", "tokens", "cache2"}
+// `cache/`, and a run's cache would be readable by any other run's job that way,
+// so a new root old jobs hold no grant on is what makes the cache genuinely
+// per-run from this release on.
 
 // storageScope is the OAuth scope the account's own token is read with. Cloud
 // Storage is the API the boundary names, and it is the only API reachable with
@@ -131,13 +131,13 @@ const (
 // the trailing slash is what refuses a sibling repository.
 func storageBoundaryRule(bucket, slug string) downscopeRule {
 	var cond string
-	for _, prefix := range storagePrefixRoots {
+	for _, prefix := range identitywire.StoragePrefixes(slug) {
 		if cond != "" {
 			cond += " || "
 		}
-		cond += fmt.Sprintf("resource.name.startsWith('projects/_/buckets/%s/objects/%s/%s/') || "+
-			"api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('%s/%s/')",
-			bucket, prefix, slug, prefix, slug)
+		cond += fmt.Sprintf("resource.name.startsWith('projects/_/buckets/%s/objects/%s') || "+
+			"api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('%s')",
+			bucket, prefix, prefix)
 	}
 	return downscopeRule{
 		AvailableResource:    "//storage.googleapis.com/projects/_/buckets/" + bucket,
@@ -207,39 +207,47 @@ func (s *Server) storageToken(ctx context.Context, w http.ResponseWriter, id Ide
 		s.refuseCall(ctx, w, id, PurposeStorageToken, "", "", StatusUnavailable, ErrorStateUnavailable, storageNoBucket)
 		return
 	}
-	// The repository's own slug, and the ONLY fact the answer is keyed by. The
-	// pairing above the route is what makes it the run's: a call cannot name a
-	// repository, and the identity's slug is the one its run token carries.
-	slug := id.Slug
-	if slug == "" {
-		// The pairing admits a run whose identity names a repository, so this
-		// is a caller this route cannot cut a boundary for — and a boundary
-		// over "" would be one over every repository's prefixes at once.
+	// The run's claim set, read first, because the repository the boundary is
+	// cut down to is the CLAIM SET's and not the calling job's (C-RS, F18): on a
+	// profile job there is no job row to read one from at all, and on a job of
+	// the release behind the claim set read off the identity is the same slug
+	// the identity carries — so the answer is one derivation on both sides.
+	//
+	// A call whose claim set is absent, or names no repository, is refused here
+	// and reaches no mint: a boundary over "" would be one over every
+	// repository's prefixes at once, which is the widening this whole contract
+	// exists to remove.
+	scope, ok := s.callScope(ctx, w, id, StorageTokenPath)
+	if !ok {
+		return
+	}
+	if scope.Repo == "" {
 		s.refuseCall(ctx, w, id, PurposeStorageToken, bucket, "", StatusUnavailable, ErrorStateUnavailable, storageNoCallerSlug)
 		return
 	}
-	tok, err := s.mintStorageToken(ctx, bucket, slug)
+	// The answer is the run-scope source's, and it is the source's for one
+	// reason: the boundary is drawn from the same claim set the git token, the
+	// workflow secrets and the model access are answered for (I-RS). A route
+	// that minted its own token from the identity's slug would be a second
+	// answer to one question, and the two would drift the day the claim set
+	// carries something the slug does not.
+	ans, err := runScopeSource.StorageToken(ctx, scope)
 	if err != nil {
 		// One refusal for the three ways the mint fails, and the cause
-		// classifies which: the account's token could not be read, or the
-		// security token service refused. The caller's sentence is this file's
-		// own and the minter's text reaches no caller and no audit line
+		// classifies which: no bucket, the account's token could not be read, or
+		// the security token service refused. The caller's sentence is this
+		// file's own and the minter's text reaches no caller and no audit line
 		// (refuseCallCause keeps it as an error CLASS on the operator's line).
 		s.refuseCallCause(ctx, w, id, PurposeStorageToken, bucket, "", StatusUnavailable, ErrorStateUnavailable, storageMintFailed, err)
 		return
 	}
-	if tok == nil || tok.AccessToken == "" {
-		// The security token service answered no token: that is this service's
-		// own fault and not a caller's, and it is a refusal rather than an
-		// answer whose token is the empty string, which a client would present
-		// as a bearer credential of no value.
+	if ans.Token == "" {
+		// The source answered no token, or a token of no value: that is this
+		// service's own fault and not a caller's, and it is a refusal rather
+		// than an answer whose token is the empty string, which a client would
+		// present as a bearer credential of no value.
 		s.refuseCallCause(ctx, w, id, PurposeStorageToken, bucket, "", StatusUnavailable, ErrorStateUnavailable, storageMintFailed, ErrStorageTokenUnavailable)
 		return
-	}
-	ans := StorageTokenResponse{
-		Token:     tok.AccessToken,
-		ExpiresAt: tok.Expiry,
-		Prefixes:  storagePrefixes(slug),
 	}
 	body, err := json.Marshal(ans)
 	if err != nil {
@@ -290,17 +298,4 @@ func (s *Server) mintStorageToken(ctx context.Context, bucket, slug string) (*oa
 		return nil, fmt.Errorf("%w: %w", ErrStorageTokenUnavailable, err)
 	}
 	return tok, nil
-}
-
-// storagePrefixes is the object prefixes the answer names, in the order
-// storagePrefixRoots spells them: what a run's own client lists and reads
-// under. They are the same four the boundary is built from — one list, two
-// readers — and each carries the trailing slash that makes it the repository's
-// own and not a sibling's.
-func storagePrefixes(slug string) []string {
-	out := make([]string, 0, len(storagePrefixRoots))
-	for _, prefix := range storagePrefixRoots {
-		out = append(out, prefix+"/"+slug+"/")
-	}
-	return out
 }

@@ -31,6 +31,8 @@ import (
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google/downscope"
+
+	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
 // testStorageBucket is the runs bucket the fixture's installation was handed.
@@ -184,8 +186,12 @@ func TestStorageTokenBoundary(t *testing.T) {
 		if strings.Contains(own, "objects/runs/"+sibling) || strings.Contains(own, "startsWith('runs/"+sibling) {
 			t.Fatalf("the condition names the sibling repository too: %s", own)
 		}
-		for _, prefix := range storagePrefixRoots {
-			clause := "objects/" + prefix + "/repoa-app/"
+		// The four roots are the contract's own derivation and not a list this
+		// package spells (identitywire.StoragePrefixes): the condition is built
+		// from it, the answer names it, and the runner holds what it received to
+		// the same list.
+		for _, prefix := range identitywire.StoragePrefixes("repoa-app") {
+			clause := "objects/" + prefix
 			if !strings.Contains(own, clause) {
 				t.Errorf("the condition does not name the run's own prefix %q: %s", clause, own)
 			}

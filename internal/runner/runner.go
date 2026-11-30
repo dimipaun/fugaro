@@ -867,14 +867,15 @@ const prAttempts = 3
 
 // storageTokenPath is where a run asks the credentials service for the storage
 // token its own bucket access is cut down to (C-RS, RS3): POST
-// /v1/run/storage-token, answered against the run's verified identity and
+// credsvc.StorageTokenPath, answered against the run's verified identity and
 // nothing else.
 //
-// It is spelled here rather than read from internal/credsvc because the
-// service half of the route does not exist yet: RS3 declares
-// credsvc.StorageTokenPath beside the route it mounts, and this constant goes
-// with that rebase — one spelling, in the package the service owns.
-const storageTokenPath = "/v1/run/storage-token"
+// It is the SERVICE's own constant and not a spelling of this file's (I-RS):
+// the route is mounted at one path and a run that asked at another would find
+// every ask answered 404 — a run that then opened its bucket with the job's own
+// credentials, which is the state D3601 removes. One spelling, in the package
+// the service owns.
+const storageTokenPath = credsvc.StorageTokenPath
 
 // storageTokenTimeout bounds one ask for the run's storage token: the service
 // mints a downscoped token against Google's STS, which is the same round trip
