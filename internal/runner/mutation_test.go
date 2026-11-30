@@ -477,12 +477,13 @@ func TestMutationAbsentUnlessAskedFor(t *testing.T) {
 //
 // The fence's own argv is pinned here too. It is the one requirement these
 // tests cannot exercise (see the file's comment), and it carries three things
-// the design turns on: -n denies the child every network, which is why the
-// AGENT never runs under it (the gateway is on the loopback); -p with
-// --mount-proc leaves it no view of the runner's own /proc; and -r is what
-// makes unshare work at all in a container with no capabilities (U7).
+// the design turns on: -n denies the child every network, the job's metadata
+// server included; -p with --mount-proc leaves it no view of the runner's own
+// /proc; and -r is what makes unshare work at all in a container with no
+// capabilities (U7). It is the same argv every other process that runs
+// repository-controlled code starts under (internal/fence).
 func TestMutationSubprocessCarriesNoTokenInItsEnvironment(t *testing.T) {
-	want := []string{"unshare", "-rnpf", "--mount-proc"}
+	want := []string{"unshare", "-Urnpf", "--mount-proc"}
 	if !slices.Equal(mutationFence, want) {
 		t.Errorf("mutationFence = %v, want %v: the mutant's child is started with a network namespace, a user namespace and a /proc of its own, or it is not started at all", mutationFence, want)
 	}
