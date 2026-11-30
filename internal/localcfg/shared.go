@@ -286,6 +286,12 @@ func (c *Config) Shared() *Config {
 	// bucket's shared file would be choosing what code a teammate's runs
 	// execute.
 	s.RepoImages = nil
+	// WorkflowImages is dropped here for RepoImages' reason, one key over: a
+	// map that names the image a workflow's jobs run is the same choice the
+	// catalog is, made per workflow, so a launcher who could write it into the
+	// runs bucket's shared file would be choosing what code a teammate's runs
+	// execute.
+	s.WorkflowImages = nil
 	// BakeRepos is dropped here for the catalog's reason too: whether a
 	// repository is baked into its image is the owner's decision about every
 	// repository of the project, and a launcher who could write it into the

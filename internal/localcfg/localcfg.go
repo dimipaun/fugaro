@@ -598,6 +598,21 @@ type Config struct {
 	// node's (RepoImagesEffective); a written map with no entry is how a
 	// published one is taken away on purpose.
 	RepoImages map[string]string `yaml:"repo_images,omitempty"`
+	// WorkflowImages is the project's workflow-to-image map (IM7, F29): the
+	// catalog entry each of a repository's workflows runs, keyed by
+	// "<provider>/<owner>/<name>/<workflow>". `fugaro update` records a
+	// workflow's entry here as it migrates the workflow's image definition
+	// into the catalog, and the profile-job launcher is its only reader —
+	// repo_images answers for a whole repository and stays what a release N
+	// launch resolves its image from. It travels the catalog's way and for its
+	// reason: a map that names the image a workflow's jobs run decides what
+	// code they execute, so a launcher who could write it into the runs
+	// bucket's shared config would be choosing it for every teammate. Shared
+	// nils it.
+	//
+	// A nil map is a file that says nothing about the mapping, and a written
+	// map with no entry is how a published one is taken away on purpose.
+	WorkflowImages map[string]string `yaml:"workflow_images,omitempty"`
 	// BakeRepos is whether a repository is baked into the image its job runs
 	// (D1901), the setup wizard's question, answered yes when it is asked with
 	// nothing else. It is the owner's policy like the map above and reaches a
@@ -3912,6 +3927,29 @@ func (c *Config) validate() error {
 			continue
 		}
 		if !config.ValidCatalogName(c.RepoImages[repo]) {
+			bad("%s: %s", at, config.CatalogNameMessage)
+		}
+	}
+	// The workflow-to-image map is held to the node's own rule for the
+	// repository map's reason: it is copied into the policy node, so a key or
+	// a name this file accepted while the node refused it would be a mapping
+	// that never reaches a run. The key is a canonical repository and a
+	// workflow name, and the value a catalog entry name
+	// (projectpolicy.ValidWorkflowImages, which the node's own decoder calls).
+	for _, key := range slices.Sorted(maps.Keys(c.WorkflowImages)) {
+		at := "workflow_images." + pluginwire.Printable(key)
+		repo, workflow, ok := projectpolicy.CutWorkflowImageKey(key)
+		provider, path, hasProvider := strings.Cut(repo, "/")
+		canon, err := task.CanonicalRepo(path)
+		if !ok || !hasProvider || !task.ValidProvider(provider) || err != nil || canon != path {
+			bad("%s: a workflow_images key is <provider>/<owner>/<name>/<workflow>, as github/acme/app/web: a key in another form is one no lookup reaches", at)
+			continue
+		}
+		if !config.WorkflowNameRE.MatchString(workflow) {
+			bad("%s: %q is not a workflow name: it must match %s", at, workflow, config.WorkflowNameRE)
+			continue
+		}
+		if !config.ValidCatalogName(c.WorkflowImages[key]) {
 			bad("%s: %s", at, config.CatalogNameMessage)
 		}
 	}

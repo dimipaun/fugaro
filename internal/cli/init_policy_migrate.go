@@ -2350,6 +2350,13 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 	// gave the project (projectJobImage reads the default entry), and so that
 	// the spec this run holds is the one its own config yields.
 	e.writeDefaultCatalogEntry(ctx)
+	// The job-model migration of IM7 runs here, beside that write and for its
+	// reason: it adds the catalog entries a repository's own image definitions
+	// become, and it records which entry each workflow runs. It is before the
+	// loop, so the policy stage publishes the mapping in this same run, and a
+	// run in flight meets neither (the map is what the profile-job launcher
+	// reads, F29).
+	e.migrateJobModelImages(ctx)
 	if len(created) == 0 {
 		return
 	}
