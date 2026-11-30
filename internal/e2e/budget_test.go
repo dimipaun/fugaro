@@ -14,12 +14,14 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -28,13 +30,33 @@ import (
 // The budget backend end to end: the real fugaro binary as `fugaro exec`,
 // the gateway against a fake model API, and the project's Firebase side
 // (database, token exchange) played by the gcpfake servers. The launcher's
-// part is played by the test: it leaves the run's token in the bucket.
+// part is played by the test: it asks the installation's credentials service
+// for the run's identity and puts the ticket it was issued on the execution.
 
 const (
 	e2eSigner = "fugaro-token-signer@aurora-fp.iam.gserviceaccount.com"
 	e2eSonnet = "claude-sonnet-5-5"
 	e2eHaiku  = "claude-haiku-4-5"
 )
+
+// e2eBudgetSlug is the storage slug of the fixture repository acme/app for the
+// kind its own fugaro.yaml pins: a run launched for a slug and a task that name
+// different repositories is refused, so the rig's run is named the way a launch
+// of this repository names it.
+var e2eBudgetSlug = mustSlug("github", "acme/app")
+
+// e2eWorkflow is the workflow the fixture repository declares and the job the
+// rig's runs are in was deployed for.
+const e2eWorkflow = "app"
+
+// e2eExecution is the execution the rig's runs are: the job the installation
+// deployed this repository's workflow into, and the name Cloud Run gives one
+// execution of it. It is the platform's own report of what this process is,
+// and not a credential.
+var e2eExecution = backend.ExecID{
+	GCPProject: "aurora-fp", Region: "us-east5",
+	Job: gcp.JobName(e2eBudgetSlug, e2eWorkflow), Name: "fugaro-budget-e2e-x7k2p",
+}
 
 type budgetRig struct {
 	t      *testing.T
@@ -43,7 +65,7 @@ type budgetRig struct {
 	iam    *gcpfake.IAMCredentials
 	upstr  *anthropicfake.Fake
 	bucket string // directory
-	key    []byte // the seal key the launcher handed the execution
+	svc    *claimStandIn
 	claude string
 	rec    runstore.Record
 	exit   int
@@ -96,36 +118,45 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 	r.db.Set(budget.PathMode, mode)
 	r.db.Set(budget.PathLimits, budget.Limits{MaxReserveMicros: m(5_000_000)})
 	r.db.Set(budget.PathCapsGlobal, budget.GlobalCaps{DailyMicros: m(150_000_000), PerRunMicros: m(20_000_000)})
-	r.db.Set(budget.PathCapsRepo(acmeSlug), budget.RepoCaps{DailyMicros: m(60_000_000), PerRunMicros: m(20_000_000)})
+	r.db.Set(budget.PathCapsRepo(e2eBudgetSlug), budget.RepoCaps{DailyMicros: m(60_000_000), PerRunMicros: m(20_000_000)})
 
-	// The launcher: mint the run's token and leave it in the bucket.
+	// The launcher: ask the installation's credentials service for this run's
+	// identity, and hand the execution the ticket it was issued (LM6, LM18).
+	// The service is the stand-in above, and the identity it answers is the one
+	// this signer mints -- the launcher's own half of what the service does.
 	signer, err := token.NewIAMSigner(e2eSigner, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.launcher"}), token.WithIAMEndpoint(r.iam.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	tok, err := token.MintAt(context.Background(), signer, token.Claims{Slug: acmeSlug, Run: runID, FX: token.ExpiryFX(now, time.Hour), FP: "aurora", RB: "dev@example.invalid"}, now)
+	tok, err := token.MintAt(context.Background(), signer, token.Claims{Slug: e2eBudgetSlug, Run: runID, FX: token.ExpiryFX(now, time.Hour), FP: "aurora", RB: "dev@example.invalid"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := blobx.Open(context.Background(), "file://"+r.bucket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Sealed under a key drawn for this launch, and the key handed to the
-	// execution in its marker (D15), as fugaro run does.
-	key, err := token.NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.key = key
-	if err := token.PutObject(context.Background(), b, acmeSlug, runID, tok, key); err != nil {
-		t.Fatal(err)
-	}
-	b.Close()
+	r.svc = newClaimStandIn(t)
+	r.svc.identity(tok)
+	meta := newMetadataStandIn(t)
 
-	taskFile := filepath.Join(tmp, "task.json")
-	if err := os.WriteFile(taskFile, taskJSON(t, layer), 0o644); err != nil {
+	// The task and the project layer, as the launcher left them in the bucket
+	// before it started this execution: this run is a job of the installation,
+	// so what it implements and the pins it runs under are read off the bucket
+	// and not handed to it on the command line. The task names the workflow
+	// because the job it is in does: a per-repository job's name is computed
+	// from the slug and the workflow it was deployed for.
+	var tk map[string]any
+	if err := json.Unmarshal(taskJSON(t, layer), &tk); err != nil {
+		t.Fatal(err)
+	}
+	tk["workflow"] = e2eWorkflow
+	taskBytes, err := json.Marshal(tk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(r.bucket, "runs", e2eBudgetSlug, runID)
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "task.json"), taskBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	managed := filepath.Join(tmp, "claude-code")
@@ -135,7 +166,7 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 	providerState := filepath.Join(tmp, "provider.json")
 	ctx, cancel := context.WithTimeout(context.Background(), childTimeout)
 	defer cancel()
-	args := []string{"exec", "--bucket", "file://" + r.bucket, "--task-file", taskFile,
+	args := []string{"exec", "--bucket", "file://" + r.bucket, "--run", e2eBudgetSlug + "/" + runID,
 		"--workdir", filepath.Join(tmp, "work"), "--remote", remote, "--state-dir", filepath.Join(tmp, "state"),
 		"--provider", "fake", "--provider-state", providerState, "--claude", r.claude, "--cancel-poll", "100ms",
 		"--budget-identity-url", r.itk.URL}
@@ -146,8 +177,17 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 	env := append([]string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"FUGARO_BUDGET_MODE=" + mode, "FUGARO_BUDGET_GRACE=5s",
+		// The job's own names: this process is a Cloud Run execution of the
+		// repository's job and not a local invocation (D149), so `fugaro exec`
+		// reads the run's identity from the launch's ticket rather than the
+		// developer's own credentials.
+		"CLOUD_RUN_EXECUTION=" + e2eExecution.Name, "CLOUD_RUN_JOB=" + e2eExecution.Job,
+		"FUGARO_GCP_PROJECT=" + e2eExecution.GCPProject, "FUGARO_REGION=" + e2eExecution.Region,
+		"FUGARO_PROJECT=aurora",
 		"FIXTURE_FAILS_FILE=" + filepath.Join(tmp, "fails"),
-		"FUGARO_BUDGET_TOKEN=" + token.EncodeKey(key),
+		identitywire.TicketEnv + "=" + psTicketFixture,
+		"FUGARO_CREDENTIALS_SERVICE_URL=" + r.svc.URL,
+		"GCE_METADATA_HOST=" + meta,
 	}, budgetDB.Env()...)
 	if auth == "oauth" {
 		env = append(env, "CLAUDE_CODE_OAUTH_TOKEN=oauth-e2e-token-abcdef")
@@ -183,7 +223,7 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 		t.Fatalf("fugaro exec never started: %v", runErr)
 	}
 	r.exit = cmd.ProcessState.ExitCode()
-	data, err := os.ReadFile(filepath.Join(r.bucket, "runs", acmeSlug, runID, "result.json"))
+	data, err := os.ReadFile(filepath.Join(r.bucket, "runs", e2eBudgetSlug, runID, "result.json"))
 	if err != nil {
 		t.Fatalf("no result.json: %v\n%s", err, out)
 	}
@@ -221,45 +261,41 @@ func TestCloudBudgetRunWithFakes(t *testing.T) {
 	if r.rec.Budget == nil || r.rec.Budget.Mode != "enforce" || r.rec.Budget.GrantedMicros == 0 {
 		t.Fatalf("budget record = %+v", r.rec.Budget)
 	}
-	if got := r.num(budget.PathRun(acmeSlug, runID) + "/spent"); got != 40_000 {
+	if got := r.num(budget.PathRun(e2eBudgetSlug, runID) + "/spent"); got != 40_000 {
 		t.Fatalf("spent = %d, want the call's $0.04", got)
 	}
 	if got := r.num(budget.PathSpendGlobal(day) + "/counted"); got != 40_000 {
 		t.Fatalf("global counted = %d: the unused lease must be released", got)
 	}
-	if out, _ := r.db.Value(budget.PathOutcome(day, acmeSlug, runID)).(map[string]any); out == nil || out["status"] != "succeeded" {
+	if out, _ := r.db.Value(budget.PathOutcome(day, e2eBudgetSlug, runID)).(map[string]any); out == nil || out["status"] != "succeeded" {
 		t.Fatalf("outcome = %v", out)
 	}
-	if r.db.Value(budget.PathAgent(acmeSlug, runID)) != nil {
+	if r.db.Value(budget.PathAgent(e2eBudgetSlug, runID)) != nil {
 		t.Fatal("the registry entry survived the run")
 	}
-	// The take is read-only (the job's grant on tokens/ has no delete, D16):
-	// the sealed object stays for the lifecycle rule, and it is ciphertext.
-	obj, err := os.ReadFile(filepath.Join(r.bucket, filepath.FromSlash(token.ObjectKey(acmeSlug, runID))))
-	if err != nil || !token.Sealed(obj) {
-		t.Fatalf("the sealed token object is not where the launcher left it (%v)", err)
+	// The run's identity was claimed once, with the ticket this launch was
+	// issued, and the claim carried this machine's own identity token -- the
+	// metadata stand-in's answer, which is what the service admits a claim by.
+	if asks := r.svc.claims(); len(asks) != 1 || asks[0].Ticket != psTicketFixture {
+		t.Fatalf("the run's claims = %+v, want one claim of the launch's own ticket (LM7)", asks)
 	}
-	if _, err := os.Stat(filepath.Join(r.bucket, "runs", acmeSlug, runID, "budget-token")); !os.IsNotExist(err) {
-		t.Fatalf("a token object is under runs/ (%v)", err)
-	}
-	// Nothing of the run's Firebase identity is in the bucket, and not the
-	// seal key either.
-	enc := token.EncodeKey(r.key)
-	err = filepath.WalkDir(r.bucket, func(p string, d os.DirEntry, err error) error {
+	// And nothing of the run's identity is in the bucket: neither the ticket
+	// nor the token the claim was answered with.
+	err := filepath.WalkDir(r.bucket, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 		data, _ := os.ReadFile(p)
-		if strings.Contains(string(data), testutil.BudgetAPIKey) || strings.Contains(string(data), "eyJ") || strings.Contains(string(data), enc) {
-			t.Errorf("%s holds a Firebase credential or the seal key", p)
+		if strings.Contains(string(data), testutil.BudgetAPIKey) || strings.Contains(string(data), "eyJ") || strings.Contains(string(data), psTicketFixture) {
+			t.Errorf("%s holds a Firebase credential or the run's identity", p)
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(r.out, testutil.BudgetAPIKey) || strings.Contains(r.out, enc) {
-		t.Fatal("the API key or the seal key is in the run's output")
+	if strings.Contains(r.out, testutil.BudgetAPIKey) || strings.Contains(r.out, psTicketFixture) {
+		t.Fatal("the API key or the launch's ticket is in the run's output")
 	}
 }
 
@@ -287,13 +323,13 @@ func TestCloudBudgetOAuthNotional(t *testing.T) {
 		t.Fatalf("exit %d, record %+v", r.exit, r.rec)
 	}
 	day := budget.Day(time.Now())
-	if got := r.num(budget.PathRun(acmeSlug, runID) + "/notional"); got != 1_500_000 {
+	if got := r.num(budget.PathRun(e2eBudgetSlug, runID) + "/notional"); got != 1_500_000 {
 		t.Fatalf("notional = %d", got)
 	}
 	if got := r.num(budget.PathSpendGlobal(day) + "/counted"); got != 0 {
 		t.Fatalf("an oauth run counted %d against the caps", got)
 	}
-	if got := r.num(budget.PathByModel(day, acmeSlug, e2eSonnet) + "/in"); got != 1000 {
+	if got := r.num(budget.PathByModel(day, e2eBudgetSlug, e2eSonnet) + "/in"); got != 1000 {
 		t.Fatalf("byModel in = %d", got)
 	}
 }
