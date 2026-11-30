@@ -936,12 +936,12 @@ func (g *GCS) patch(w http.ResponseWriter, r *http.Request, bucket, name string,
 	if req.CustomTime != nil {
 		o.customTime = req.CustomTime.UTC()
 	}
-	// A metadata patch moves the object's generation, as it does in GCS: a
-	// reader that watched a generation stand still is watching the object,
-	// and a patch that left the number alone would be a renewal no waiter
-	// could see (the update lease is renewed exactly this way).
-	g.gen++
-	o.gen = g.gen
+	// A metadata patch leaves the object's generation alone and moves its
+	// metageneration, which is what GCS does: the generation is the content's
+	// version and changes only when the object is written again. A reader
+	// that watches a lease for life watches both — the generation for "another
+	// run owns this now", the metageneration for "the holder is renewing"
+	// (internal/infra/updatelease.go).
 	o.metagen++
 	o.updated = time.Now().UTC()
 	writeJSON(w, http.StatusOK, meta(bucket, name, o))

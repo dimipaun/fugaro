@@ -149,17 +149,32 @@ func (s *UpdateLeaseStore) BucketExists(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// generation reads the lease's generation: one metadata read, never the body.
-// A missing object is (0, false, nil).
-func (s *UpdateLeaseStore) generation(ctx context.Context) (int64, bool, error) {
+// leaseState is the lease as a reader sees it: the object's generation, which
+// only a write of the object moves — a takeover, since every renewal is a
+// metadata patch and GCS leaves the generation of a metadata patch alone — and
+// its metageneration, which every renewal does move.
+//
+// Both are watched, and the two answer two different questions. A waiter asks
+// "is the holder still there": the metageneration moving is the holder's own
+// renewal, and the generation is the fallback for a holder whose renewal is a
+// rewrite. A holder asks "is this still mine": the generation alone, so a
+// metadata patch by a third party is not read as a takeover (D3465).
+type leaseState struct {
+	gen     int64
+	metagen int64
+}
+
+// state reads the lease: one metadata read, never the body. A missing object is
+// (leaseState{}, false, nil).
+func (s *UpdateLeaseStore) state(ctx context.Context) (leaseState, bool, error) {
 	o, err := s.storage.Objects.Get(s.bucket, UpdateLeaseObject).Context(ctx).Do()
 	switch {
 	case notFound(err):
-		return 0, false, nil
+		return leaseState{}, false, nil
 	case err != nil:
-		return 0, false, fmt.Errorf("reading gs://%s/%s: %w", s.bucket, UpdateLeaseObject, err)
+		return leaseState{}, false, fmt.Errorf("reading gs://%s/%s: %w", s.bucket, UpdateLeaseObject, err)
 	}
-	return o.Generation, true, nil
+	return leaseState{gen: o.Generation, metagen: o.Metageneration}, true, nil
 }
 
 // holder reads the lease's body, which is the wording of a line and nothing
@@ -192,32 +207,32 @@ func (s *UpdateLeaseStore) holder(ctx context.Context) UpdateLeaseHolder {
 // watched expire without two waiters both taking it. It returns the
 // generation of the lease it took, which is what the holder renews and
 // releases by.
-func (s *UpdateLeaseStore) take(ctx context.Context, holder UpdateLeaseHolder, gen int64) (int64, error) {
+func (s *UpdateLeaseStore) take(ctx context.Context, holder UpdateLeaseHolder, gen int64) (leaseState, error) {
 	body, err := json.Marshal(struct {
 		Holder UpdateLeaseHolder `json:"holder"`
 	}{Holder: holder})
 	if err != nil {
-		return 0, fmt.Errorf("encoding the update lease: %w", err)
+		return leaseState{}, fmt.Errorf("encoding the update lease: %w", err)
 	}
 	o, err := s.storage.Objects.Insert(s.bucket, &storage.Object{Name: UpdateLeaseObject, ContentType: "application/json"}).
 		IfGenerationMatch(gen).Media(bytes.NewReader(body)).Context(ctx).Do()
 	if err != nil {
-		return 0, err
+		return leaseState{}, err
 	}
-	return o.Generation, nil
+	return leaseState{gen: o.Generation, metagen: o.Metageneration}, nil
 }
 
 // renew moves the lease's generation, which is what a waiting run reads as
 // "the holder is alive". A metadata patch, with the holder's own generation as
 // the precondition: a 412 is another run's lease now, and that is what a
 // holder that lost it sees.
-func (s *UpdateLeaseStore) renew(ctx context.Context, gen int64) (int64, error) {
+func (s *UpdateLeaseStore) renew(ctx context.Context, gen int64) (leaseState, error) {
 	o, err := s.storage.Objects.Patch(s.bucket, UpdateLeaseObject, &storage.Object{}).
 		IfGenerationMatch(gen).Context(ctx).Do()
 	if err != nil {
-		return 0, err
+		return leaseState{}, err
 	}
-	return o.Generation, nil
+	return leaseState{gen: o.Generation, metagen: o.Metageneration}, nil
 }
 
 // release deletes the lease, by the generation this run holds, so a run that
@@ -272,9 +287,9 @@ type UpdateLease struct {
 	holder  UpdateLeaseHolder
 	wait    UpdateLeaseWait
 
-	mu   sync.Mutex
-	gen  int64
-	lost *UpdateLeaseLostError
+	mu    sync.Mutex
+	state leaseState
+	lost  *UpdateLeaseLostError
 
 	stop, done chan struct{}
 	once       sync.Once
@@ -303,25 +318,27 @@ func AcquireUpdateLease(ctx context.Context, s *UpdateLeaseStore, project string
 		return nil, ErrNoUpdateLease
 	}
 	start := time.Now()
-	// gen and observed are the last generation this run saw and when it began
+	// seen and observed are the last state this run saw and when it began
 	// seeing exactly it, on this machine's own clock: the lease is expired
-	// once that is TTL old, so a live holder's next renewal moves the
-	// generation and puts the expiry back where it belongs.
-	gen, observed := int64(0), time.Time{}
+	// once that is TTL old, so a live holder's next renewal moves the state
+	// and puts the expiry back where it belongs. The holder's own timestamps
+	// are never read: two machines' clocks disagree, and a clock ahead of this
+	// one would keep a dead lease alive (D3465).
+	seen, observed := leaseState{}, time.Time{}
 	lastLine := start
 	for {
-		cur, there, err := s.generation(ctx)
+		cur, there, err := s.state(ctx)
 		if err != nil {
 			return nil, err
 		}
 		switch {
 		case !there:
-			gen, observed = 0, time.Time{}
-		case cur != gen:
-			gen, observed = cur, time.Now()
+			seen, observed = leaseState{}, time.Time{}
+		case cur != seen:
+			seen, observed = cur, time.Now()
 		}
 		if !there || time.Since(observed) >= wait.TTL {
-			taken, err := s.take(ctx, holder, gen)
+			taken, err := s.take(ctx, holder, seen.gen)
 			if err == nil {
 				return s.hold(ctx, project, holder, wait, taken), nil
 			}
@@ -357,13 +374,13 @@ func waitLeaseLine(holder UpdateLeaseHolder, project string, waited time.Duratio
 }
 
 // hold wraps the lease this run just took and starts its renewal.
-func (s *UpdateLeaseStore) hold(ctx context.Context, project string, holder UpdateLeaseHolder, wait UpdateLeaseWait, gen int64) *UpdateLease {
+func (s *UpdateLeaseStore) hold(ctx context.Context, project string, holder UpdateLeaseHolder, wait UpdateLeaseWait, taken leaseState) *UpdateLease {
 	l := &UpdateLease{
 		store:   s,
 		project: project,
 		holder:  holder,
 		wait:    wait,
-		gen:     gen,
+		state:   taken,
 		stop:    make(chan struct{}),
 		done:    make(chan struct{}),
 	}
@@ -392,7 +409,7 @@ func (l *UpdateLease) renewLoop(ctx context.Context) {
 				l.lose(ctx, err)
 				return
 			}
-			l.setGeneration(gen)
+			l.setState(gen)
 		}
 	}
 }
@@ -410,7 +427,7 @@ func (l *UpdateLease) Held(ctx context.Context) error {
 	if lost := l.lostErr(); lost != nil {
 		return lost
 	}
-	gen, there, err := l.store.generation(ctx)
+	gen, there, err := l.store.state(ctx)
 	switch {
 	case err != nil:
 		// A read that failed is not proof the lease moved, and refusing a
@@ -418,7 +435,7 @@ func (l *UpdateLease) Held(ctx context.Context) error {
 		// what the run may do: this run keeps what it holds, and the next
 		// check asks again.
 		return nil
-	case there && gen == l.generation():
+	case there && gen.gen == l.generation():
 		return nil
 	}
 	return l.lose(ctx, nil)
@@ -431,7 +448,7 @@ func (l *UpdateLease) lose(ctx context.Context, cause error) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.lost == nil {
-		_, there, _ := l.store.generation(ctx)
+		_, there, _ := l.store.state(ctx)
 		holder := UpdateLeaseHolder{}
 		if there {
 			holder = l.store.holder(ctx)
@@ -458,20 +475,23 @@ func (l *UpdateLease) Release(ctx context.Context) error {
 	return l.store.release(ctx, l.generation())
 }
 
+// generation is the generation this run took the lease with, which is what
+// every renewal and the release name as their precondition and what a check of
+// this run's own lease compares the object against.
 func (l *UpdateLease) generation() int64 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.gen
+	return l.state.gen
 }
 
-func (l *UpdateLease) setGeneration(gen int64) {
+func (l *UpdateLease) setState(st leaseState) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	// A release that raced a renewal left the object at a generation nobody
 	// holds; the renewal's own answer is the truth either way, and the lost
 	// flag is what decides whether this run may still write.
 	if l.lost == nil {
-		l.gen = gen
+		l.state = st
 	}
 }
 
