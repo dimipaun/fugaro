@@ -1,0 +1,306 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
+)
+
+// NU2's own tests: a Terraform root whose inputs did not move since the last
+// update is not planned at all (D3464), and the installation root is the root
+// every stage of an update enters (D3477).
+
+// installationRun is the lightest run that reaches the installation root: the
+// environment check and the installation stage, over a rig whose state bucket
+// holds the installation. It is the fixture for the skip itself, with no other
+// stage of the converge to write between two entries.
+func installationRun(t *testing.T, r *initRig, o *initOptions) (*initEngine, *initflow.Result, error) {
+	t.Helper()
+	e := rigEngine(t, r, o)
+	res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}, e.options())
+	return e, res, err
+}
+
+// storedRootFingerprint is the installation root's record in the state bucket as
+// the run left it, and whether there is one at all.
+func storedRootFingerprint(t *testing.T, r *initRig) (infra.Fingerprint, time.Time, bool) {
+	t.Helper()
+	c := retireClients(t, r)
+	fp, updated, ok, err := infra.NewFingerprintStore(c.Storage, initStateBucket).Read(t.Context(), infra.StatePrefixInstallation)
+	if err != nil {
+		t.Fatalf("reading the installation root's fingerprint: %v", err)
+	}
+	return fp, updated, ok
+}
+
+// installationResult is the installation stage's own line in a run's report.
+func installationResult(t *testing.T, res *initflow.Result) initflow.StageResult {
+	t.Helper()
+	for _, s := range res.Stages {
+		if s.Name == initflow.Installation {
+			return s
+		}
+	}
+	t.Fatalf("the run reports no %s stage: %+v", initflow.Installation, res.Stages)
+	return initflow.StageResult{}
+}
+
+// TestSecondRunSkipsEveryRoot is the acceptance end to end for the skip: a
+// second update of an installation nothing moved on neither initialises nor
+// plans the installation root, reads its outputs from the record instead, and
+// says so in the stage's own line rather than "No changes" — a plan that really
+// ran.
+func TestSecondRunSkipsEveryRoot(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	if _, _, err := installationRun(t, r, &initOptions{yes: true}); err != nil {
+		t.Fatalf("the first run was refused: %v", err)
+	}
+	fp, _, ok := storedRootFingerprint(t, r)
+	if !ok {
+		t.Fatal("the first run stored no fingerprint: a root that applied cleanly records what it applied")
+	}
+	initBefore := len(tfRan(t, r, "installation", "init"))
+	planBefore := len(tfRan(t, r, "installation", "plan"))
+	outBefore := len(tfRan(t, r, "installation", "output"))
+
+	_, res, err := installationRun(t, r, &initOptions{yes: true})
+	if err != nil {
+		t.Fatalf("the second run was refused: %v", err)
+	}
+	if got := len(tfRan(t, r, "installation", "init")) - initBefore; got != 0 {
+		t.Errorf("the second run initialised the installation root %d times; want none: a root whose inputs did not move needs no provider download", got)
+	}
+	if got := len(tfRan(t, r, "installation", "plan")) - planBefore; got != 0 {
+		t.Errorf("the second run planned the installation root %d times; want none", got)
+	}
+	if got := len(tfRan(t, r, "installation", "output")) - outBefore; got != 0 {
+		t.Errorf("the second run read the installation root's outputs %d times; want none: the record the first run left carries them", got)
+	}
+	s := installationResult(t, res)
+	if s.State != initflow.Done || !strings.Contains(s.Detail, "unchanged") {
+		t.Errorf("the installation stage reports %s %q; want done and a line saying the root was unchanged", s.State, s.Detail)
+	}
+	if after, _, _ := storedRootFingerprint(t, r); after.Hash != fp.Hash {
+		t.Errorf("the second run rewrote the fingerprint (%s -> %s); want the one the first run stored", fp.Hash, after.Hash)
+	}
+}
+
+// TestSkippedRootServesCachedOutputs is the same skip from the other side: the
+// stage that skipped serves the outputs the record holds, so a Terraform that
+// can no longer answer `output` at all does not fail the run.
+func TestSkippedRootServesCachedOutputs(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	e, _, err := installationRun(t, r, &initOptions{yes: true})
+	if err != nil {
+		t.Fatalf("the first run was refused: %v", err)
+	}
+	first := e.r.res.Outputs
+	if first == nil {
+		t.Fatal("the first run carried no installation outputs")
+	}
+	// The record is the only source left: a run that asked Terraform for them
+	// would now fail.
+	r.script["output"] = map[string]any{"exit": 1}
+	r.save(t)
+	outBefore := len(tfRan(t, r, "installation", "output"))
+	if _, _, err := installationRun(t, r, &initOptions{yes: true}); err != nil {
+		t.Fatalf("the skipped run was refused: %v", err)
+	}
+	if got := len(tfRan(t, r, "installation", "output")) - outBefore; got != 0 {
+		t.Errorf("the skipped run read the outputs %d times; want none", got)
+	}
+	if got := e.r.res.Outputs; got == nil || !reflect.DeepEqual(*got, *first) {
+		t.Errorf("the skipped run carried %+v; want the outputs the record holds (%+v)", got, first)
+	}
+}
+
+// TestStaleFingerprintPlans: a record older than the window is not an answer,
+// so the root is planned as it always was.
+func TestStaleFingerprintPlans(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	if _, _, err := installationRun(t, r, &initOptions{yes: true}); err != nil {
+		t.Fatalf("the first run was refused: %v", err)
+	}
+	aged := rootFingerprints
+	rootFingerprints = func(c *infra.Clients, bucket string) infra.FingerprintStore {
+		return agedFingerprintStore{infra.NewFingerprintStore(c.Storage, bucket), infra.FingerprintMaxAge + time.Hour}
+	}
+	t.Cleanup(func() { rootFingerprints = aged })
+	before := len(tfRan(t, r, "installation", "plan"))
+	if _, _, err := installationRun(t, r, &initOptions{yes: true}); err != nil {
+		t.Fatalf("the run over a stale record was refused: %v", err)
+	}
+	if got := len(tfRan(t, r, "installation", "plan")) - before; got == 0 {
+		t.Errorf("a record %s old was trusted; want the root planned again", infra.FingerprintMaxAge+time.Hour)
+	}
+}
+
+// agedFingerprintStore answers every read with an Updated age older (or newer)
+// than the record's own: the window is the one rule a test cannot reach through
+// the store, which writes the time it read.
+type agedFingerprintStore struct {
+	infra.FingerprintStore
+	age time.Duration
+}
+
+func (s agedFingerprintStore) Read(ctx context.Context, root string) (infra.Fingerprint, time.Time, bool, error) {
+	fp, _, ok, err := s.FingerprintStore.Read(ctx, root)
+	return fp, time.Now().Add(-s.age), ok, err
+}
+
+// TestPlanOnlyWritesNoFingerprint: --plan-only changes nothing outside this
+// machine, and a record is exactly that — a claim about what an apply did.
+func TestPlanOnlyWritesNoFingerprint(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	_, res, err := installationRun(t, r, &initOptions{planOnly: true})
+	if err != nil {
+		t.Fatalf("the plan-only run was refused: %v", err)
+	}
+	if len(tfRan(t, r, "installation", "plan")) == 0 {
+		t.Fatalf("the plan-only run planned nothing; want the plan it is for\n%+v", res.Stages)
+	}
+	if _, _, ok := storedRootFingerprint(t, r); ok {
+		t.Error("the plan-only run stored a fingerprint; want none: nothing was applied")
+	}
+}
+
+// TestDeferredChangeWritesNoFingerprint: a run that leaves a change for a later
+// update records nothing about this root. A record written here would make the
+// next run skip the installation root before the step that finishes the
+// retirement is reached, and the retirement would never converge.
+func TestDeferredChangeWritesNoFingerprint(t *testing.T) {
+	r, gone, _ := retireJobsRig(t)
+	declaring(t, r, "team-a", "team-b")
+	fakeTerminal(t)
+	if out, errOut, err := executeStdin(t, "aurora\n", "update"); err != nil {
+		t.Fatalf("the update that deployed both jobs was refused: %v\n%s\n%s", err, out, errOut)
+	}
+	// The first update settled the root, so a record exists; the second must
+	// leave it as it was.
+	before, _, hadBefore := storedRootFingerprint(t, r.initRig)
+	enrolLanded(t)
+	declaring(t, r, "team-b")
+	r.run.Start(gone)
+
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("the update that left the job in place was refused: %v\n%s", err, s)
+	}
+	if !strings.Contains(out, "left for a later update") {
+		t.Fatalf("the run retired nothing it needed to leave; this fixture is not the deferred state:\n%s", s)
+	}
+	if after, _, ok := storedRootFingerprint(t, r.initRig); ok && (!hadBefore || after.Hash != before.Hash) {
+		t.Error("the run stored a fingerprint over a change it left for a later update; want none: the next run would skip past the retirement")
+	}
+}
+
+// TestAgentSessionWritesNoFingerprint: a coding agent's session makes no cloud
+// write, and a record is one — the next run, in the owner's own terminal, has
+// to plan the root itself.
+func TestAgentSessionWritesNoFingerprint(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	r.script["plan"] = map[string]any{"exit": 0}
+	r.save(t)
+	t.Setenv("CLAUDECODE", "1")
+	if _, _, err := installationRun(t, r, &initOptions{yes: true}); err != nil {
+		t.Fatalf("the agent's run was refused: %v", err)
+	}
+	if _, _, ok := storedRootFingerprint(t, r); ok {
+		t.Error("an agent's session stored a fingerprint; want none: the record is a cloud write")
+	}
+}
+
+// TestNoFingerprintPlansAsBefore: an installation that has never recorded one
+// plans exactly as it did before this change, and the clean apply is what
+// records the first.
+func TestNoFingerprintPlansAsBefore(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	if _, _, ok := storedRootFingerprint(t, r); ok {
+		t.Fatal("the rig starts with a stored fingerprint; want the state of an installation that has never had one")
+	}
+	_, res, err := installationRun(t, r, &initOptions{yes: true})
+	if err != nil {
+		t.Fatalf("the run was refused: %v", err)
+	}
+	if got := len(tfRan(t, r, "installation", "plan")); got != 1 {
+		t.Errorf("the run planned the installation root %d times; want 1, as it always did", got)
+	}
+	s := installationResult(t, res)
+	if s.State != initflow.Changed {
+		t.Errorf("the installation stage reports %s %q; want the apply this run made", s.State, s.Detail)
+	}
+	if _, _, ok := storedRootFingerprint(t, r); !ok {
+		t.Error("the clean apply stored no fingerprint; want the record the next run skips on")
+	}
+}
+
+// TestInstallationRootPlannedOnce: the update door enters the installation root
+// once per stage that needs it (the installation stage, the policy stage, the
+// credentials-service stage), and each entry plans it only when an input moved
+// since the plan before it — so the number of plans is one, plus one per input a
+// stage moved, and never a plan without a move (D3464, D3477). A regression that
+// plans the root again on the same inputs is what this pins.
+func TestInstallationRootPlannedOnce(t *testing.T) {
+	r := newConvergeRig(t, v7Node())
+	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.script["plan@installation"] = map[string]any{"exit": 2}
+	r.save(t)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	plans := len(tfRan(t, r.initRig, "installation", "plan"))
+	moved := strings.Count(out, "moved since this run planned it")
+	// The audience fill plans the root itself after writing the service URL into
+	// the tfvars: a plan of its own, not a stage's move.
+	audience := strings.Count(out, "audience is its own URL: https://fugaro-credentials")
+	if plans == 0 {
+		t.Fatal("the update planned the installation root not at all")
+	}
+	if plans != moved+audience+1 {
+		t.Errorf("the update planned the installation root %d times and named a moved input %d times; want one plan per input state — one, plus one for each move a stage made and for the audience fill (D3477)\n%s", plans, moved, out)
+	}
+}
+
+// TestInstallationRootReplanNamesInput is the productive half of the same rule:
+// the stages after the installation stage write the installation root's tfvars
+// (the credentials service's entry, the orchestrator's block), and a plan made
+// after one of those writes must say which input moved rather than replanning
+// silently.
+func TestInstallationRootReplanNamesInput(t *testing.T) {
+	r := newConvergeRig(t, v7Node())
+	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.script["plan@installation"] = map[string]any{"exit": 2}
+	r.save(t)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	plans := len(tfRan(t, r.initRig, "installation", "plan"))
+	if plans < 2 {
+		t.Fatalf("the update planned the installation root %d times; want the plan each later stage's own write forces", plans)
+	}
+	want := fmt.Sprintf("the installation root's %s moved since this run planned it: planning it once more", infra.VarsFile)
+	if !strings.Contains(out, want) {
+		t.Errorf("the update replanned the installation root without naming the input that moved; want a line reading %q\n%s", want, out)
+	}
+}

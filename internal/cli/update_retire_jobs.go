@@ -130,6 +130,10 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 		return nil, userErr("%s", b.String())
 	}
 	deleted, kept := r.deleteRetiredProjectJobs(ctx, c, spec, declared, rets)
+	// An instance this run could not take down is a change left for a later
+	// update, and this run writes no fingerprint over one: the next run would
+	// skip the installation root before reaching this step (D3450).
+	r.rootDeferred = r.rootDeferred || len(kept) > 0
 	// An instance this run keeps stays WHOLE: its rows stay in Terraform's
 	// state, no delete at its addresses is admitted to the plan, and its job
 	// goes back into the document the plan is made from, out of the record this
