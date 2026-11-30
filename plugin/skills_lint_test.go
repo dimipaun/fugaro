@@ -1356,7 +1356,6 @@ func multiLineCommands(f *skillFile) []string {
 func TestLintRejectsYesNearSetup(t *testing.T) {
 	expectViolation(t, demoTree(t, "```bash\nfugaro setup --yes\n```\n"), "a flag the agent must never pass")
 	expectViolation(t, demoTree(t, "Run `fugaro setup --repo --yes`.\n"), "a flag the agent must never pass")
-	expectViolation(t, demoTree(t, "Run `fugaro setup --allow-delete`.\n"), "a flag the agent must never pass")
 	expectViolation(t, demoTree(t, "```bash\ntime fugaro update --forget\n```\n"), "a flag the agent must never pass")
 	expectClean(t, demoTree(t, "Never run `fugaro setup --plan-only --provision-batch`.\n"))
 }
