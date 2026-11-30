@@ -2111,11 +2111,14 @@ func TestLaunchKeepsAnotherProvidersRepositoryOnItsOwnJob(t *testing.T) {
 func TestLaunchRefusesARepositoryTheProfileDoesNotAdmit(t *testing.T) {
 	f := newProjectJobFixture(t)
 	// The project admits both of the fixture's repositories; the profile
-	// admits one of them.
+	// admits one of them. The profile is an operator's own, because a default
+	// profile's list is a record and not a gate (D3421).
+	const shape = `"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"`
 	publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/*"],`+
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",`+
-		`"allow_repos":["github/acme/other"]}}}`)
-	projectJobCheckout(t)
+		`"profiles":{"standard":{`+shape+`},"restricted":{`+shape+`,"allow_repos":["github/acme/other"]}}}`)
+	f.run.AddProjectJob(gcp.ProjectJobName("restricted", "github", ""), "restricted", "github", "", "2", "4Gi")
+	yaml := strings.Replace(projectJobRepoYAML, "  web:\n", "  web:\n    job_profile: restricted\n", 1)
+	projectJobCheckoutYAML(t, yaml)
 
 	const run = "20261017-110000-cccc"
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", run, "Add a feature")
@@ -2123,7 +2126,7 @@ func TestLaunchRefusesARepositoryTheProfileDoesNotAdmit(t *testing.T) {
 		t.Fatalf("err = %v (exit %d), want a user error", err, ExitCode(err))
 	}
 	for _, want := range []string{
-		"github/acme/app", "standard", "github/acme/other", "never widen", "before any execution exists",
+		"github/acme/app", "restricted", "github/acme/other", "never widen", "before any execution exists",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
@@ -2145,7 +2148,7 @@ func TestLaunchRefusesARepositoryTheProfileDoesNotAdmit(t *testing.T) {
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": projectJobRepoYAML})
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": yaml})
 	testutil.Git(t, dir, "add", "fugaro.yaml")
 	testutil.Git(t, dir, "commit", "-q", "-m", "the repository's fugaro.yaml")
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -2153,8 +2156,8 @@ func TestLaunchRefusesARepositoryTheProfileDoesNotAdmit(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", otherRepo, "--run-id", "20261017-110001-dddd", "Add a feature"); err != nil {
 		t.Fatalf("launch of the repository the profile admits: %v", err)
 	}
-	if calls := f.run.RunRequests(); len(calls) != 1 || calls[0].Job != f.job {
-		t.Fatalf("the admitted repository's launch made %d jobs.run calls (%+v), want one on the shared job %s", len(calls), calls, f.job)
+	if calls := f.run.RunRequests(); len(calls) != 1 || calls[0].Job != gcp.ProjectJobName("restricted", "github", "") {
+		t.Fatalf("the admitted repository's launch made %d jobs.run calls (%+v), want one on the restricted profile's job", len(calls), calls)
 	}
 }
 

@@ -156,12 +156,24 @@ const profileShape = `"cpu":2,"memory":"4Gi","timeout_class":"6h"`
 // project's), each
 // written as the JSON array an operator's node would carry.
 func projectPolicyFor(project, profile string) string {
+	return projectPolicyNamed(projectpolicy.DefaultProfileName, project, profile)
+}
+
+// projectPolicyNamed is projectPolicyFor for a profile of another name. A
+// default profile's own list is a record of the day it was written and not a
+// gate (D3421, projectpolicy.DerivedProfileScope), so a test about the
+// profile's own list as the gate names an operator's profile.
+func projectPolicyNamed(name, project, profile string) string {
 	own := ""
 	if profile != "" {
 		own = `,"allow_repos":` + profile
 	}
-	return `{"version":9,"allow_repos":` + project + `,"profiles":{"standard":{"provider":"github"` +
-		own + `,` + profileShape + `}}}`
+	profiles := `"` + name + `":{"provider":"github"` + own + `,` + profileShape + `}`
+	if name != projectpolicy.DefaultProfileName {
+		// The node must define the default profile whatever else it holds.
+		profiles = `"` + projectpolicy.DefaultProfileName + `":{"provider":"github",` + profileShape + `},` + profiles
+	}
+	return `{"version":9,"allow_repos":` + project + `,"profiles":{` + profiles + `}}`
 }
 
 // projectPolicyCloning is projectPolicyFor plus the one clone_urls entry the
@@ -921,10 +933,12 @@ func TestProjectJobOfAnotherProviderIsRefused(t *testing.T) {
 // project's list, so only the profile's refusal stops it.
 func TestRunnerRefusesSlugNotInProfileAllowList(t *testing.T) {
 	t.Run("the profile's own list", func(t *testing.T) {
-		b := projectRun(t, projectJobOf(), "enforce", "50", projectPolicyFor(`["github/acme/*"]`, `["github/other/*"]`))
+		job := projectJobOf()
+		job.profile = "restricted"
+		b := projectRun(t, job, "enforce", "50", projectPolicyNamed(job.profile, `["github/acme/*"]`, `["github/other/*"]`))
 		projectHost(t, b)
 		rec, err := b.run(t)
-		refusedAdmission(t, b, rec, err, "github/acme/app", "standard", "github/other/*", "never widen")
+		refusedAdmission(t, b, rec, err, "github/acme/app", "restricted", "github/other/*", "never widen")
 	})
 	t.Run("the project's list still gates a project job", func(t *testing.T) {
 		b := projectRun(t, projectJobOf(), "enforce", "50", projectPolicyFor(`["github/other/*"]`, ""))
