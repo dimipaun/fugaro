@@ -2166,6 +2166,21 @@ func TestReviewCallerFetchesItsRepositoryThroughTheBitbucketProxy(t *testing.T) 
 	s.noTokenAnywhere(t, token, string(ans))
 }
 
+// TestReadOnlyRunWithNoPullRequestFetchesThroughTheBitbucketProxy is the
+// troubleshoot diagnosis's clone: a run of the review class that reviews no
+// pull request (an empty fpr) is served the repository's fetch, and its
+// identity stays read-only.
+func TestReadOnlyRunWithNoPullRequestFetchesThroughTheBitbucketProxy(t *testing.T) {
+	s, up, _ := proxyReviewSvc(t)
+	up.answerWith(http.StatusOK, "001e# service=git-upload-pack\n0000")
+	fetch := proxyPath(proxyGitPath("info/refs") + "?service=git-upload-pack")
+	resp, ans := s.proxyCallAs(t, http.MethodGet, fetch, nil,
+		s.runToken(func(c map[string]any) { c["fpr"] = []int{} }), s.reviewJobToken(), s.job)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the fetch answered %d, want 200 (%s)", resp.StatusCode, ans)
+	}
+}
+
 // TestReviewCallerReadsItsPullRequestThroughTheBitbucketProxy: the reads a
 // review is made of — the pull request it reviews, that pull request's comments
 // and the commit under review — are forwarded with the bundle's token as a REST
@@ -2346,9 +2361,9 @@ func TestReviewCallerIsRefusedAnotherRepositoryThroughTheBitbucketProxy(t *testi
 // TestReviewCallerWithoutAPairedIdentityIsRefused: every call of this route is
 // made by a caller the pairing placed in one repository, and each way of not
 // being that caller is a refusal here — a run identity the installation's table
-// does not hold, one whose repository does not admit the review account, one
-// that names no pull request and one that carries a branch (the shape of a
-// coding run launched into the review job). All four are refused before the
+// does not hold, one whose repository does not admit the review account and one
+// that carries a branch (the shape of a
+// coding run launched into the review job). All three are refused before the
 // route is reached, so bitbucket.org sees nothing and the one line each writes
 // is the audited refusal itself.
 func TestReviewCallerWithoutAPairedIdentityIsRefused(t *testing.T) {
@@ -2370,11 +2385,6 @@ func TestReviewCallerWithoutAPairedIdentityIsRefused(t *testing.T) {
 				s.policy.admissions[bitbucketSlug(t, testBitbucketRepo)] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount))
 			},
 			runTok: func(s *svc) string { return s.reviewRunToken() },
-			jobTok: func(s *svc) string { return s.reviewJobToken() },
-		},
-		{
-			name:   "a run identity that names no pull request",
-			runTok: func(s *svc) string { return s.runToken(func(c map[string]any) { c["fpr"] = []int{} }) },
 			jobTok: func(s *svc) string { return s.reviewJobToken() },
 		},
 		{

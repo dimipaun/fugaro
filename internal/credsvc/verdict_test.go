@@ -555,6 +555,29 @@ func TestSignRouteRefusesACodingCallerAndAnUnadmittedClass(t *testing.T) {
 	})
 }
 
+// TestSignRouteRefusesAReadOnlyRunWithNoPullRequest: a run that reviews no
+// pull request (a diagnosis, an artifact) is served the review class's reads
+// and is not a reviewer, so it is refused a verdict's signature and leaves no
+// mark.
+func TestSignRouteRefusesAReadOnlyRunWithNoPullRequest(t *testing.T) {
+	s := signSvc(t)
+	run := s.reviewRunToken(func(c map[string]any) { c["fpr"] = []any{} })
+	resp, body := s.signTokens(t, signBody(testDigest(t, "no-pr")), run, s.reviewJobToken(), s.job)
+	if resp.StatusCode != StatusUnverified {
+		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+	}
+	got := refusal(t, resp.StatusCode, body)
+	if got.Error != ErrorUnverifiedRunIdentity || !strings.Contains(got.Message, "pull request") {
+		t.Errorf("the refusal is %+v, want the unverified identity naming the pull request", got)
+	}
+	if marks := s.signMarks(t); len(marks) != 0 {
+		t.Errorf("a refused caller left %v behind, want no mark at all", marks)
+	}
+	if lines := auditLines(t, s.audit); len(lines) != 1 {
+		t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+	}
+}
+
 // TestSignRouteSignsOnceAndRefusesTheSecondTime is D1074's property: one
 // signature per review run, enforced by the mark and not by the caller's
 // honesty. The second call is refused with the wire's existing request_refused
