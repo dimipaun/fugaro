@@ -27,8 +27,9 @@
 #     (`no-policy`, `policy-no-routing`, `policy-routing`), the sandbox
 #     checkout's pins at HEAD and the repository's job environment NAMES —
 #     never a value of any of them;
-#   * the switch (step 2): the route entry claims the senior
-#     (`providers.<route>.models`) and its `allow_data_to` names this repository
+#   * the switch (step 2): the route entry already claims the senior (a hand-
+#     written `providers.<route>.models` line: `models add` refuses a Claude ID,
+#     D785, so step 2 stops and says the line when it is missing) and its `allow_data_to` names this repository
 #     (D1b's written safeguard), the operator's config carries
 #     `routing.claude: {via: openrouter, models: [claude-sonnet-5-5]}` and the
 #     node is published — the job's environment names `FUGARO_MODEL_PRICES` and
@@ -57,8 +58,7 @@
 #             terminal: a coding agent's session is refused by name, and so is
 #             anything naming belong.
 # Creates:    three billable sandbox runs (two compared, one restore) and it
-#             writes real configuration: the operator's project config (a route
-#             claim, the switch), the published policy node, the sandbox
+#             writes real configuration: the operator's project config (the allow-list, the switch), the published policy node, the sandbox
 #             checkout's `fugaro.yaml` pin, and the repository's job
 #             environment through `fugaro update --repo .`. Every one of them is
 #             put back by step 5 — the checkout's pin from HEAD, that file
@@ -865,11 +865,10 @@ step_state_before() {
     PREMISES=no
     return 0
   fi
-  fact state-before PASS "before anything is written: the installation ${PROJECT} is at GCP project ${GCP_PROJECT} (region ${REGION_USED:-unknown}); the published policy reads ${STATE_WORD} $(field "$SCRATCH/project.txt" routing) and its .policy.routing is Claude-routing=$(field "$SCRATCH/project.txt" routes_claude); fugaro project show --json reports ${running} run(s) not terminal over the project; the operator config ${CONFIG_PATH} is copied byte-for-byte into the scratch directory (cmp -s passed) with routing: $(grep -n 'routing:' "$CONFIG_PATH" 2>/dev/null | head -n 1 || echo 'absent (absent means direct, D1b)'); ${CLAIM_ID} is priced (source '$(field "$SCRATCH/models.txt" claim_source)') and claimed by $(if [ -n "$ROUTE_FOUND" ]; then printf 'route %s' "$ROUTE_FOUND"; else printf 'no route (the check claims it in step 2)'; fi); the sandbox checkout's HEAD pin reads agent.models.reviewer: $(grep -E '^ *reviewer:' "$SCRATCH/yamlhead.out" 2>/dev/null | head -n 1 | sed 's/^ *//' || echo unread); and the job ${job}'s environment names ${envs:-unread}"
+  fact state-before PASS "before anything is written: the installation ${PROJECT} is at GCP project ${GCP_PROJECT} (region ${REGION_USED:-unknown}); the published policy reads ${STATE_WORD} $(field "$SCRATCH/project.txt" routing) and its .policy.routing is Claude-routing=$(field "$SCRATCH/project.txt" routes_claude); fugaro project show --json reports ${running} run(s) not terminal over the project; the operator config ${CONFIG_PATH} is copied byte-for-byte into the scratch directory (cmp -s passed) with routing: $(grep -n 'routing:' "$CONFIG_PATH" 2>/dev/null | head -n 1 || echo 'absent (absent means direct, D1b)'); ${CLAIM_ID} is priced (source '$(field "$SCRATCH/models.txt" claim_source)') and claimed by $(if [ -n "$ROUTE_FOUND" ]; then printf 'route %s' "$ROUTE_FOUND"; else printf 'no route (step 2 stops: the claim is a line you write by hand)'; fi); the sandbox checkout's HEAD pin reads agent.models.reviewer: $(grep -E '^ *reviewer:' "$SCRATCH/yamlhead.out" 2>/dev/null | head -n 1 | sed 's/^ *//' || echo unread); and the job ${job}'s environment names ${envs:-unread}"
 }
 
-# step_switch: step 2. The claim on the route entry and the switch in the
-# operator's config, and neither routes on its own — the switch still exists in
+# step_switch: step 2. The switch in the operator's config, with the route entry's hand-written claim already there; neither routes on its own — the switch still exists in
 # this binary (fugaro project routing set claude, internal/cli/project_routing.go),
 # so it is written and read here.
 step_switch() {
@@ -878,7 +877,6 @@ step_switch() {
     return 0
   fi
   local route=$ROUTE
-  local claimed="already claimed"
   if [ -n "$ROUTE_FOUND" ] && [ "$ROUTE_FOUND" != "$route" ]; then
     route=$ROUTE_FOUND
   fi
@@ -888,16 +886,9 @@ step_switch() {
       PREMISES=no
       return 0
     fi
-    say "claiming ${CLAIM_ID} on route ${route}: fugaro models add"
-    run_bounded "$CLI_TIMEOUT" add "$SANDBOX" "$FUGARO_BIN" models add "$CLAIM_ID" --route "$route" \
-      --project "$PROJECT"
-    if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-      unmeasured switch "fugaro models add ${CLAIM_ID} --route ${route} did not succeed (exit ${BOUNDED_STATUS}): the route entry's claim is one half of the switch, so the comparison below has no route to read. What it printed is in $SCRATCH/add.out and $SCRATCH/add.err"
-      PREMISES=no
-      return 0
-    fi
-    CONFIG_WRITTEN=yes
-    claimed="claimed now"
+    unmeasured switch "no route claims ${CLAIM_ID}, and no command writes that claim: fugaro models add refuses a Claude ID (D785), so the claim is one line you write by hand under providers.${route}.models in ${CONFIG_PATH} (an explicit anthropic/<id>, never a pattern; docs/multi-model.md §2): add '- ${CLAIM_ID}' there, then run this check again. The restore puts that file back from its copy, so the line is yours to keep or drop afterwards"
+    PREMISES=no
+    return 0
   fi
   ROUTE_FOUND=$route
   local allow
@@ -975,7 +966,7 @@ step_switch() {
     fact switch FAIL "fugaro budget prices does not print ${CLAIM_ID} (it printed: ${prices:-nothing}): the row a routed call is charged from is the one this step prices, and a routed run charged from a fallback is the thing this row exists to catch"
     return 0
   fi
-  fact switch PASS "the route entry ${route} claims ${CLAIM_ID} (${claimed}) with allow_data_to naming ${REPO}, the operator config carries the switch via: ${route} --models ${PIN_ID} and the published node reads .policy.routing=${node_routing}, the checkout refuses a routing: key of its own (fugaro validate exited ${repo_status}: ${repo_out}), the job's environment names FUGARO_MODEL_PRICES and fugaro budget prices prints the ID"
+  fact switch PASS "the route entry ${route} claims ${CLAIM_ID} with allow_data_to naming ${REPO}, the operator config carries the switch via: ${route} --models ${PIN_ID} and the published node reads .policy.routing=${node_routing}, the checkout refuses a routing: key of its own (fugaro validate exited ${repo_status}: ${repo_out}), the job's environment names FUGARO_MODEL_PRICES and fugaro budget prices prints the ID"
 }
 
 # step_direct_routed: steps 3 and 4 — the same committing task twice, once with
@@ -1322,7 +1313,7 @@ plan() {
   say "CHECK 50 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [read] fugaro doctor --json in ${SANDBOX} — the installation, and the repository from the checkout's origin"
   say "  [read] fugaro project show --json, fugaro models ls --json, fugaro runs ls --all, the config's routing: block, the pins at HEAD and the job's environment names"
-  say "  [WRITES] the claim and the switch: fugaro models add ${CLAIM_ID} --route ${ROUTE}, fugaro models provider set ${ROUTE} --allow-data-to ${REPO:-<owner/name>}, fugaro project routing set claude --via ${ROUTE} --models ${PIN_ID}, then fugaro project policy publish and fugaro update --repo ."
+  say "  [WRITES] the allow-list and the switch (the route must already claim ${CLAIM_ID}, by hand): fugaro models provider set ${ROUTE} --allow-data-to ${REPO:-<owner/name>}, fugaro project routing set claude --via ${ROUTE} --models ${PIN_ID}, then fugaro project policy publish and fugaro update --repo ."
   say "  [network, BILLABLE] two runs of the committing task, one direct and one routed — the comparison, and THE NUMBER"
   say "  [read] gcloud logging read of each run's execution — the reviewer stage's model call lines; gcloud storage cat of each run's record"
   say "  [WRITES] the restore: the operator's config from the copy, the policy from the recorded word, fugaro update --repo ., the checkout from HEAD, and one ordinary no-change run"
