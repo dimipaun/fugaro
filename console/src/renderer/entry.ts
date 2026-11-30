@@ -277,6 +277,8 @@ import {
 import type { ReducedView, SkewElement, SkewFactory, SkewTheme } from '../shared/version'
 import { NOTICE_HIDE_DETAILS, NOTICE_SHOW_DETAILS } from '../shared/notice'
 import type { DrawnNotice } from '../shared/notice'
+import { FLEET_HALT_METHOD, HALT_OUTCOME_KINDS } from '../shared/halt'
+import type { HaltOutcome, HaltOutcomeKind } from '../shared/halt'
 
 /**
  * CONSOLE_THEME is the theme every drawing is made for. It is one word rather
@@ -652,6 +654,35 @@ export interface LaunchBridge {
 export function launchBridgeFrom(fugaro: unknown): LaunchBridge {
   const ask = (name: string, args: Readonly<Record<string, unknown>>): Promise<unknown> => askMember(fugaro, name, args)
   return { launchRun: (args) => ask('launchRun', args) }
+}
+
+/**
+ * HaltBridge is the header's More menu's one write: `fleet.halt`, the fleet halt
+ * the console gained in the late-november plan (HM1; C-HALT's contract,
+ * `src/shared/halt.ts`). It is a bridge of its own for `LaunchBridge`'s reason:
+ * `ReadBridge` is the reads a screen is drawn from, and this one is **a kill** --
+ * `budget kill --all`, driven from the main process's confirm window, which is
+ * the only door to it (D3530, D3531).
+ *
+ * **It takes no argument.** The project the halt lands in is the main process's
+ * own read of the active installation (`HaltDeps.project`), never a renderer's:
+ * a renderer cannot name a scope, a reason or a repository, so the object passed
+ * here is empty and there is no payload to get wrong. The member is named by the
+ * contract's own constant, one spelling for the operation, the preload property
+ * and this call.
+ *
+ * It is answered the way the other bridges' members are: a member the window
+ * does not carry -- a console older than this one, a bridge with no such method
+ * -- and a call that fails to answer are both `null`, which `haltLineOf` reads
+ * as a halt this console could not read rather than as one that happened.
+ */
+export interface HaltBridge {
+  haltFleet(): Promise<unknown>
+}
+
+export function haltBridgeFrom(fugaro: unknown): HaltBridge {
+  const ask = (name: string, args: Readonly<Record<string, unknown>>): Promise<unknown> => askMember(fugaro, name, args)
+  return { haltFleet: () => ask(FLEET_HALT_METHOD, {}) }
 }
 
 /**
@@ -2275,13 +2306,43 @@ export const GAUGE_BAR_CLASS = 'console-gauge-bar'
 export const GAUGE_TRACK_CLASS = 'console-gauge-track'
 export const GAUGE_FILL_CLASS = 'console-gauge-fill'
 export const GAUGE_CAP_CLASS = 'console-gauge-cap'
-export const HALT_CLASS = 'console-halt'
+export const MORE_CLASS = 'console-more'
+export const MORE_BUTTON_CLASS = 'console-more-button'
+export const MORE_MENU_CLASS = 'console-more-menu'
+export const MORE_MENU_ID = 'console-more-menu'
+export const MORE_ITEM_CLASS = 'console-more-item'
+export const MORE_OUTCOME_CLASS = 'console-more-outcome'
 
 export const WORDMARK_TEXT = 'fugaro'
 export const SWITCHER_TITLE = 'Switch installation'
 export const GAUGE_LABEL = 'GLOBAL'
 export const GAUGE_NAME = 'Global budget today'
+export const MORE_LABEL = 'More'
+export const MORE_TITLE = 'More actions'
 export const HALT_LABEL = 'Halt fleet'
+
+/** HALT_RESUME_COMMAND is the one command that clears the switch the halt sets,
+ * and it is named because the console cannot run it: `budget resume` stays on
+ * `NEVER_REACHABLE` (D3530), so the outcome line is the whole of how an operator
+ * learns what to do next. */
+export const HALT_RESUME_COMMAND = 'fugaro budget resume --all'
+
+/** HALTED_LINE is what the menu's one line says after a halt (D3544). */
+export const HALTED_LINE = `Halted. Resume with ${HALT_RESUME_COMMAND}`
+
+/** The other two lines a halt answers with: nothing was halted (Cancel, the
+ * window closed), and a second call while a dialog was already open (C-HALT's
+ * `busy`, which opens no second window). */
+export const HALT_NOTHING_LINE = 'Nothing was halted.'
+export const HALT_BUSY_LINE = 'A halt is already being asked about.'
+
+/** HALT_UNREADABLE is the console's sentence for a halt answer it will not read
+ * as one, on `READ_UNREADABLE`'s terms: a member the bridge does not carry, a
+ * reply that is not this console's envelope, or an outcome kind outside
+ * `HALT_OUTCOME_KINDS`. A line is never drawn from a halt this console did not
+ * read -- claiming one that did not happen is the one thing this control must
+ * not do. */
+export const HALT_UNREADABLE = 'the console could not read the answer to this halt'
 
 /** GAUGE_WIDTH and GAUGE_HEIGHT are the gauge's drawn size in CSS pixels, and
  * its SVG's user units: the fill's width is an attribute in those units, because
@@ -2557,24 +2618,198 @@ export function drawWordmark(surface: DomSurface, home: () => void): DomElement 
   return link
 }
 
-/** drawHalt draws Halt fleet: designed, and not performed (`writes.ts`).
+/** isHaltKind is the closed read of the contract's four kinds
+ * (`HALT_OUTCOME_KINDS`): a kind outside them is not an outcome this build
+ * draws, and the read that meets one draws the console's own sentence. */
+function isHaltKind(value: unknown): value is HaltOutcomeKind {
+  return typeof value === 'string' && (HALT_OUTCOME_KINDS as readonly string[]).includes(value)
+}
+
+/** numberOrNull is one `HaltOutcome` field that is a number or `null`, and
+ * `undefined` for anything else -- which the reader below turns into the
+ * unreadable sentence rather than into a zero. */
+function numberOrNull(value: unknown): number | null | undefined {
+  if (value === null) return null
+  return typeof value === 'number' ? value : undefined
+}
+
+/** stringOrNull is the same for the outcome's one sentence. */
+function stringOrNull(value: unknown): string | null | undefined {
+  if (value === null) return null
+  return typeof value === 'string' ? value : undefined
+}
+
+/**
+ * haltOutcome reads C-HALT's `HaltOutcome` out of one reply's data, or `null`
+ * when what arrived is not one: a missing `kind`, a kind outside the closed
+ * four, or a `count`/`error` of some other shape. The read is deliberately
+ * **closed on the kind and open on the rest** -- a field this build does not
+ * know is ignored (CLAUDE.md), while the one field that decides whether a line
+ * claims a halt is checked against the contract's own list.
+ */
+export function haltOutcome(data: unknown): HaltOutcome | null {
+  const value =
+    typeof data === 'object' && data !== null && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : null
+  if (value === null || !isHaltKind(value['kind'])) return null
+  const count = numberOrNull(value['count'])
+  if (count === undefined) return null
+  const error = stringOrNull(value['error'])
+  if (error === undefined) return null
+  return { kind: value['kind'], count, error }
+}
+
+/**
+ * haltLineOf is the one line the More menu draws for a halt: the outcome read
+ * out of `fleet.halt`'s reply. Every door out of it is a sentence, so a click
+ * always answers something an operator can read.
  *
- * Halt fleet is every run of the project (`budget kill` with no repository),
- * which the CLI gates as a project-level change (`accessGateProject`,
- * `ActionManageProject`), so the role decision is `manage-project`: an admin at
- * project scope may use it and everyone else reads why they may not (RB4). */
-export function drawHalt(surface: DomSurface, roles: Gate): DomElement {
+ * **A `halted` line names the resume command** (D3544): clearing the switch is
+ * not the console's to do (`budget resume` stays on `NEVER_REACHABLE`), so the
+ * line is where the operator learns the one command that undoes it. A `refused`
+ * halt draws the CLI's own sentence -- one line, the contract's `error` -- and a
+ * `cancelled` one says plainly that nothing was halted, which is what the
+ * operator chose.
+ */
+export function haltLineOf(reply: unknown): string {
+  const answer = replyData(reply)
+  if (!answer.ok) return textOf(answer.sentence, 'the halt’s refusal')
+  const outcome = haltOutcome(answer.data)
+  if (outcome === null) return HALT_UNREADABLE
+  if (outcome.kind === 'halted') return HALTED_LINE
+  if (outcome.kind === 'cancelled') return HALT_NOTHING_LINE
+  if (outcome.kind === 'busy') return HALT_BUSY_LINE
+  const refusal = outcome.error === null ? '' : textOf(outcome.error, 'the halt’s refusal')
+  return refusal === '' ? HALT_UNREADABLE : refusal
+}
+
+/** MoreView is the drawn More menu and the writes this file makes to it. */
+export interface MoreView {
+  readonly root: DomElement
+  /** close folds the menu and, when asked, hands the focus back to the button. */
+  close(focusButton: boolean): void
+}
+
+/**
+ * drawMore draws the header's More menu (the late-november plan's HM1, D3544): a
+ * button at the row's right end whose menu holds the console's rare
+ * project-level actions -- today one, Halt fleet.
+ *
+ * **The halt is a write the console performs**, and it is why this control looks
+ * the way it does: it is a real button the moment the caller's own role allows
+ * it (`roles.can('manage-project')` -- `budget kill --all` is a project-level
+ * change, RB4), and it goes through `disabledWrite` with the gate's own clause
+ * when the role does not (the same sentence every other gated control draws).
+ * Choosing it asks the main process for the halt (`HaltBridge`), which opens its
+ * own confirm window (HM2) and answers the outcome this menu draws.
+ *
+ * **The menu is the switcher's disclosure.** `aria-expanded` on the button,
+ * `hidden` on the menu, Escape and a click outside fold it -- the same three
+ * behaviours `drawSwitcher` implements, deliberately, so a reader of one has
+ * read the other. The one difference is the outcome line: it is **in the
+ * header**, not in the menu, because choosing the item folds the menu (the
+ * confirm window is what the operator reads next) and a line drawn inside it
+ * would be drawn nowhere. It is `aria-live`, like every other outcome this
+ * console draws, so an answer that lands while the operator is looking at the
+ * window in front of them is still announced.
+ */
+export function drawMore(
+  surface: DomSurface,
+  document: Document,
+  roles: Gate,
+  bridge: HaltBridge,
+): MoreView {
   const factory = surface.factory
-  const icon = factory.createNS('svg')
-  icon.setAttribute('width', '14')
-  icon.setAttribute('height', '14')
-  icon.setAttribute('viewBox', '0 0 14 14')
-  for (const d of ['M7 1.5 V6.5', 'M3.6 3.6 A4.8 4.8 0 1 0 10.4 3.6']) {
+  const root = factory.create('div')
+  root.setAttribute('class', MORE_CLASS)
+
+  const trigger = factory.create('button')
+  trigger.setAttribute('class', MORE_BUTTON_CLASS)
+  trigger.setAttribute('type', 'button')
+  trigger.setAttribute('title', MORE_TITLE)
+  trigger.setAttribute('aria-haspopup', 'menu')
+  trigger.setAttribute('aria-expanded', 'false')
+  trigger.setAttribute('aria-controls', MORE_MENU_ID)
+  // The burger is decoration: a glyph in the button's text would be read out as
+  // part of its name, so it is drawn `aria-hidden` and the word "More" is the
+  // name.
+  const glyph = factory.createNS('svg')
+  glyph.setAttribute('width', '16')
+  glyph.setAttribute('height', '16')
+  glyph.setAttribute('viewBox', '0 0 16 16')
+  glyph.setAttribute('aria-hidden', 'true')
+  for (const d of ['M2 4 H14', 'M2 8 H14', 'M2 12 H14']) {
     const stroke = factory.createNS('path')
     stroke.setAttribute('d', d)
-    icon.append(stroke)
+    glyph.append(stroke)
   }
-  return disabledWrite(factory, HALT_CLASS, HALT_LABEL, icon, roles.can('manage-project'))
+  const name = factory.create('span')
+  name.textContent = MORE_LABEL
+  trigger.append(glyph)
+  trigger.append(name)
+
+  const menu = factory.create('div')
+  menu.setAttribute('class', MORE_MENU_CLASS)
+  menu.setAttribute('id', MORE_MENU_ID)
+  menu.setAttribute('hidden', '')
+
+  const outcome = factory.create('span')
+  outcome.setAttribute('class', MORE_OUTCOME_CLASS)
+  outcome.setAttribute('aria-live', 'polite')
+  outcome.textContent = ''
+
+  const close = (focusButton: boolean): void => {
+    menu.setAttribute('hidden', '')
+    trigger.setAttribute('aria-expanded', 'false')
+    if (focusButton) trigger.focus()
+  }
+
+  const choose = async (): Promise<void> => {
+    close(false)
+    outcome.textContent = haltLineOf(await bridge.haltFleet())
+  }
+
+  const decision = roles.can('manage-project')
+  if (decision.allowed) {
+    const item = factory.create('button')
+    item.setAttribute('class', MORE_ITEM_CLASS)
+    item.setAttribute('type', 'button')
+    item.textContent = HALT_LABEL
+    surface.nodeOf(item).addEventListener('click', () => {
+      void choose()
+    })
+    menu.append(item)
+  } else {
+    menu.append(disabledWrite(factory, MORE_ITEM_CLASS, HALT_LABEL, null, decision))
+  }
+
+  root.append(trigger)
+  root.append(menu)
+  root.append(outcome)
+
+  surface.nodeOf(trigger).addEventListener('click', () => {
+    if (trigger.getAttribute('aria-expanded') === 'true') {
+      close(false)
+      return
+    }
+    menu.removeAttribute('hidden')
+    trigger.setAttribute('aria-expanded', 'true')
+  })
+  keydownOn(surface.nodeOf(root), (event: KeyEventLike) => {
+    if (event.key !== 'Escape' || trigger.getAttribute('aria-expanded') !== 'true') return
+    event.preventDefault()
+    close(true)
+  })
+  const node = surface.nodeOf(root)
+  document.addEventListener('click', (event: Event) => {
+    if (trigger.getAttribute('aria-expanded') !== 'true') return
+    const target = event.target as Node | null
+    if (target !== null && typeof node.contains === 'function' && node.contains(target)) return
+    close(false)
+  })
+
+  return { root, close }
 }
 
 // ---------------------------------------------------------------------------
@@ -3002,6 +3237,7 @@ export async function bootDashboard(scope: DashboardScope): Promise<void> {
     rail,
     railBridge,
     launchBridge: launchBridgeFrom(scope.fugaro),
+    haltBridge: haltBridgeFrom(scope.fugaro),
     moveBridge: moveBridgeFrom(scope.fugaro),
     licenceBridge: licenceBridgeFrom(scope.fugaro),
     rows,
@@ -3131,6 +3367,10 @@ interface DashboardDeps {
   /** launchBridge is the Live view's one write (`run.launch`, V2.5.1b), the
    * only operation of this console that spends money. */
   readonly launchBridge: LaunchBridge
+  /** haltBridge is the header More menu's one write (`fleet.halt`, HM1): the
+   * fleet halt, whose only reachable form is `budget kill --all` behind the main
+   * process's confirm window (D3530). */
+  readonly haltBridge: HaltBridge
   /** moveBridge is the Graph screen's own write (`roadmap.move`, GV3.2): the
    * console's third write, and the one that changes what every other console of
    * the project is drawn from. */
@@ -3168,7 +3408,7 @@ interface DashboardDeps {
  * figures in it rather than at an empty panel that fills in later.
  */
 async function mountDashboard(deps: DashboardDeps): Promise<void> {
-  const { document, surface, gate, roles, bridge, ops, rail, railBridge, launchBridge, moveBridge, licenceBridge, wiring, navigator, header } =
+  const { document, surface, gate, roles, bridge, ops, rail, railBridge, launchBridge, haltBridge, moveBridge, licenceBridge, wiring, navigator, header } =
     deps
   const factory = surface.factory
   const theme = CONSOLE_THEME
@@ -3602,13 +3842,18 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     showAddProject()
   }
 
-  // The gauge and Halt fleet close the header row. The gauge's figures are the
-  // global budget the console already reads: the Live frame's total on every
+  // The gauge and the More menu close the header row. The gauge's figures are
+  // the global budget the console already reads: the Live frame's total on every
   // poll, and `budget show`'s global block when Spend or Projects reads it.
   const gauge = drawGauge(surface, hidesView(gate.compatibility, 'caps'))
   setGauge = gauge.set
   header.append(gauge.root)
-  header.append(drawHalt(surface, roles))
+  // The More menu is the header's only halt (HM1, D3544, D3548), and a mode that
+  // withholds the kill controls draws none of it: its one item is the halt, so a
+  // More button with an empty menu would be a control that does nothing.
+  if (!hidesView(gate.compatibility, 'kill')) {
+    header.append(drawMore(surface, document, roles, haltBridge).root)
+  }
 
   // The view on screen is marked from the first paint, not only after the first
   // click: `markButtons` writes these attributes on every switch, and a

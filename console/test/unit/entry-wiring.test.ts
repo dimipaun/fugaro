@@ -89,7 +89,16 @@ import {
   GAUGE_FILL_CLASS,
   GAUGE_LABEL_CLASS,
   GAUGE_NOTIONAL_CLASS,
-  HALT_CLASS,
+  HALT_LABEL,
+  HALT_BUSY_LINE,
+  HALT_NOTHING_LINE,
+  HALTED_LINE,
+  MORE_BUTTON_CLASS,
+  MORE_CLASS,
+  MORE_ITEM_CLASS,
+  MORE_LABEL,
+  MORE_MENU_CLASS,
+  MORE_OUTCOME_CLASS,
   SHELL_HEADER_CLASS,
   SHELL_PAGE_CLASS,
   SHELL_WORDMARK_CLASS,
@@ -189,6 +198,7 @@ import {
   COORDINATOR_TITLE,
   COORDINATOR_TITLE_CLASS,
 } from '../../src/renderer/screens/coordinator'
+import { FLEET_HALT_METHOD } from '../../src/shared/halt'
 import { shortRun } from '../../src/shared/shortid'
 import {
   PROJECTS_ACCOUNT_KEYS_CLASS,
@@ -397,6 +407,10 @@ function fakeBridge(options: {
   readonly compatibility?: Record<string, unknown>
   readonly installation?: unknown
   readonly replies?: Readonly<Record<string, AReply>>
+  /** halt is the More menu's one write (HM1): the outcome `haltFleet` answers
+   * with. A case that does not pass one drives a bridge whose halt the console
+   * cannot read, which is the refusal the menu's line has to survive. */
+  readonly halt?: AReply
 }): FakeBridge {
   const calls: { name: string; args: unknown }[] = []
   const bridge: Record<string, unknown> = {
@@ -406,6 +420,11 @@ function fakeBridge(options: {
         ok: true,
         data: { chosen: true, id: '0123456789abcdef', project: 'acme', binary: '/opt/fugaro/bin/fugaro', cliVersion: '1.2.3', mode: 'ok' },
       },
+    [FLEET_HALT_METHOD]: (args: unknown): unknown => {
+      calls.push({ name: FLEET_HALT_METHOD, args })
+      const reply = options.halt
+      return reply === undefined ? { ok: true, data: { nothing: 'the console can read' } } : reply(args)
+    },
   }
   for (const name of READ_METHODS) {
     bridge[name] = (args: unknown): unknown => {
@@ -2152,7 +2171,7 @@ describe('the installation rail', () => {
       SWITCHER_CLASS,
       VIEW_NAV_CLASS,
       GAUGE_CLASS,
-      HALT_CLASS,
+      MORE_CLASS,
     ])
     const page = document.body.children[1] as FakeNode
     expect(page.tagName).toBe('MAIN')
@@ -2185,19 +2204,85 @@ describe('the installation rail', () => {
     expect(menu.attributes.get('hidden')).toBe('')
   })
 
-  it('draws Halt fleet disabled, with its reason, and binds nothing to it', async () => {
-    const { bridge, calls } = fakeBridge({})
+  it('Halt fleet is reachable only through the More menu', async () => {
+    const { bridge, calls } = fakeBridge({ halt: () => ({ ok: true, data: { kind: 'halted', count: 3, error: null } }) })
     const document = await boot(bridge, new FakeDocument())
-    const halt = classed(document.body, HALT_CLASS)[0] as FakeNode
-    expect(halt.tagName).toBe('BUTTON')
-    expect(halt.attributes.get('aria-disabled')).toBe('true')
-    expect(halt.attributes.get('title')).toBe(WRITE_UNAVAILABLE)
-    expect(textOf(halt).trim()).toBe('Halt fleet')
-    // No listener of any kind: the console's one approved write is not this.
-    expect(halt.listeners.size).toBe(0)
+    // The header carries no halt of its own (HM1, D3544): the button that used
+    // to stand here said "Halt fleet" and did nothing.
+    expect(classed(document.body, 'console-halt')).toHaveLength(0)
+    const more = classed(document.body, MORE_CLASS)[0] as FakeNode
+    const trigger = classed(more, MORE_BUTTON_CLASS)[0] as FakeNode
+    const menu = classed(more, MORE_MENU_CLASS)[0] as FakeNode
+    expect(trigger.attributes.get('aria-haspopup')).toBe('menu')
+    expect(trigger.attributes.get('aria-expanded')).toBe('false')
+    expect(trigger.attributes.get('aria-controls')).toBe(menu.attributes.get('id'))
+    expect(menu.attributes.get('hidden')).toBe('')
+    expect(textOf(trigger)).toContain(MORE_LABEL)
+    // The header's one halt is this item, and it is inside the folded menu: no
+    // control on the shell reaches the fleet without the disclosure.
+    const halts = everyNode(document.body).filter(
+      (node) => node.tagName === 'BUTTON' && textOf(node).trim() === HALT_LABEL,
+    )
+    expect(halts).toHaveLength(1)
+    expect(halts[0]?.parent).toBe(menu)
     const before = calls.length
-    halt.click()
+    document.body.click()
     expect(calls.length).toBe(before)
+    trigger.click()
+    expect(menu.attributes.has('hidden')).toBe(false)
+    expect(trigger.attributes.get('aria-expanded')).toBe('true')
+    const item = classed(menu, MORE_ITEM_CLASS)[0] as FakeNode
+    expect(item.tagName).toBe('BUTTON')
+    expect(textOf(item).trim()).toBe(HALT_LABEL)
+    expect(item.listeners.size).toBeGreaterThan(0)
+    item.click()
+    await flush()
+    expect(calls.filter((call) => call.name === FLEET_HALT_METHOD)).toHaveLength(1)
+    expect(calls.find((call) => call.name === FLEET_HALT_METHOD)?.args).toEqual({})
+    // Choosing folds the menu: the outcome is the header's line, not the menu's.
+    expect(menu.attributes.get('hidden')).toBe('')
+    expect(trigger.attributes.get('aria-expanded')).toBe('false')
+  })
+
+  it('the menu closes on Escape', async () => {
+    const { bridge } = fakeBridge({})
+    const document = await boot(bridge, new FakeDocument())
+    const more = classed(document.body, MORE_CLASS)[0] as FakeNode
+    const trigger = classed(more, MORE_BUTTON_CLASS)[0] as FakeNode
+    const menu = classed(more, MORE_MENU_CLASS)[0] as FakeNode
+    trigger.click()
+    const escape = more.press('Escape')
+    expect(escape.defaultPrevented).toBe(true)
+    expect(menu.attributes.get('hidden')).toBe('')
+    expect(trigger.attributes.get('aria-expanded')).toBe('false')
+    // Escape hands the focus back, so the operator is where the menu opened.
+    expect(document.activeElement).toBe(trigger)
+    // An outside click folds it too, and the focus stays where the click left
+    // it. `fakeDom` fires no ancestor's listeners, so the document's own are
+    // what a bubbling click on the page reaches.
+    trigger.click()
+    expect(menu.attributes.has('hidden')).toBe(false)
+    const page = classed(document.body, SHELL_PAGE_CLASS)[0] as FakeNode
+    const outside = page.click(page)
+    for (const listener of document.listeners.get('click') ?? []) listener(outside)
+    expect(menu.attributes.get('hidden')).toBe('')
+    expect(trigger.attributes.get('aria-expanded')).toBe('false')
+  })
+
+  it('the outcome names the resume command', async () => {
+    const { bridge } = fakeBridge({
+      halt: () => ({ ok: true, data: { kind: 'halted', count: 3, error: null } }),
+    })
+    const document = await boot(bridge, new FakeDocument())
+    const more = classed(document.body, MORE_CLASS)[0] as FakeNode
+    ;(classed(more, MORE_BUTTON_CLASS)[0] as FakeNode).click()
+    ;(classed(more, MORE_ITEM_CLASS)[0] as FakeNode).click()
+    await flush()
+    const outcome = classed(more, MORE_OUTCOME_CLASS)[0] as FakeNode
+    expect(outcome.textContent).toBe(HALTED_LINE)
+    // The console cannot clear the switch it sets -- `budget resume` stays out
+    // of reach (D3530) -- so the line is the whole of what an operator has.
+    expect(HALTED_LINE).toContain('fugaro budget resume --all')
   })
 
   it('fills the fleet gauge from the Live total, and from the budget read', async () => {
@@ -2235,6 +2320,23 @@ describe('the installation rail', () => {
     const gauge = classed(document.body, GAUGE_CLASS)[0] as FakeNode
     expect(classed(gauge, GAUGE_CAP_CLASS)[0]?.textContent).toBe('n/a')
     expect(classed(gauge, GAUGE_FILL_CLASS)[0]?.attributes.get('width')).toBe('0')
+  })
+
+  it('draws no More menu when the mode withholds the kill controls', async () => {
+    const { bridge, calls } = fakeBridge({ compatibility: aReducedCompatibility() })
+    const document = await boot(bridge, new FakeDocument())
+    // The menu holds the halt and nothing else, so here it is not drawn at all:
+    // a disclosure with no item in it is a control that does nothing.
+    expect(classed(document.body, MORE_CLASS)).toHaveLength(0)
+    expect(calls.some((call) => call.name === FLEET_HALT_METHOD)).toBe(false)
+    // The reduced mode's notice card stands above the header, so the header is
+    // found by its own class rather than by being the body's first child.
+    const header = classed(document.body, SHELL_HEADER_CLASS)[0] as FakeNode
+    const children = header.children.map((child) => child.attributes.get('class'))
+    expect(children).not.toContain(MORE_CLASS)
+    // The row is still the row: the gauge and the navigation are drawn here.
+    expect(children).toContain(GAUGE_CLASS)
+    expect(children).toContain(VIEW_NAV_CLASS)
   })
 
   it('says silent when the live read was refused, and draws the budget read the console made itself', async () => {
@@ -2362,13 +2464,14 @@ describe('the view navigation', () => {
     for (const button of navButtons(document)) expect(button.attributes.has('aria-current')).toBe(false)
   })
 
-  it('draws Halt project and Reap disabled, and neither asks the main process for anything', async () => {
-    // The redesign (step 2b) draws the two controls a reader of a project panel
-    // and of a lost run expects. They are **drawn** and not wired: the console's
-    // one approved write is launch-from-console, so both go through `writes.ts`'s
-    // `disabledWrite` and neither is a channel, a preload member or a spawn
-    // entry. `live.ts` being a pure drawing file is what makes that true; this
-    // reads it off the booted window rather than off the source.
+  it('draws Reap disabled, and it asks the main process for nothing', async () => {
+    // The redesign (step 2b) draws the control a reader of a lost run expects.
+    // It is **drawn** and not wired: the console's approved writes are
+    // launch-from-console and the header's halt (HM1), and this one is neither,
+    // so it goes through `writes.ts`'s `disabledWrite` and is not a channel, a
+    // preload member or a spawn entry. `live.ts` being a pure drawing file is
+    // what makes that true; this reads it off the booted window rather than off
+    // the source.
     const documents = syntheticDocuments()
     const frame = documents[documents.length - 1] as Readonly<Record<string, unknown>>
     const { bridge, calls } = fakeBridge({
@@ -2377,22 +2480,20 @@ describe('the view navigation', () => {
     const document = await boot(bridge, new FakeDocument())
     const panel = panelOf(document)
     // The prewarm queue's reads for the other tabs (PW1) have all answered by
-    // the time the buttons are pressed: what grows the log below would be a read
+    // the time the button is pressed: what grows the log below would be a read
     // a *click* made, which is the claim.
     await flush()
-    for (const className of ['live-halt', 'live-reap']) {
-      const drawn = classed(panel, className)[0] as FakeNode | undefined
-      expect(drawn, `.${className} was not drawn`).toBeDefined()
-      const button = drawn as FakeNode
-      expect(button.tagName).toBe('BUTTON')
-      expect(button.attributes.get('aria-disabled')).toBe('true')
-      expect(button.attributes.get('title')).toBe(WRITE_UNAVAILABLE)
-      expect(button.listeners.size).toBe(0)
-      const before = calls.length
-      button.click()
-      await flush()
-      expect(calls.length, `.${className} asked the main process for something`).toBe(before)
-    }
+    const drawn = classed(panel, 'live-reap')[0] as FakeNode | undefined
+    expect(drawn, '.live-reap was not drawn').toBeDefined()
+    const button = drawn as FakeNode
+    expect(button.tagName).toBe('BUTTON')
+    expect(button.attributes.get('aria-disabled')).toBe('true')
+    expect(button.attributes.get('title')).toBe(WRITE_UNAVAILABLE)
+    expect(button.listeners.size).toBe(0)
+    const before = calls.length
+    button.click()
+    await flush()
+    expect(calls.length, '.live-reap asked the main process for something').toBe(before)
   })
 })
 
