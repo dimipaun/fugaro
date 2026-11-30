@@ -214,8 +214,16 @@ const servicesScript = "fugaro-services"
 // recorded or logged (it may quote the repository's own paths and config), so
 // the error carries the exit code alone.
 func (r *run) startServices(ctx context.Context) error {
-	want := strings.TrimSpace(envLookup(r.d.Env, ServicesEnv))
+	want := r.imageServices()
 	if want == "" {
+		return nil
+	}
+	if r.childFence() != nil {
+		// An isolated run starts its services in the fence each of its
+		// repository-controlled processes runs in, not here (fence.go,
+		// childFence): a namespace of its own has a loopback of its own, so
+		// a service started in this one is one no fenced command can reach,
+		// and the fence reports a start that fails exactly as this does.
 		return nil
 	}
 	sctx, cancel := context.WithTimeout(ctx, r.wf.Timeouts.Verify.Duration)
@@ -294,6 +302,7 @@ func (r *run) miseInstall(ctx context.Context, configs []string) error {
 	code, runErr := procgroup.Run(mctx, procgroup.Cmd{
 		Name:   "mise",
 		Args:   []string{"install"},
+		Fence:  r.childFence(),
 		Dir:    r.d.WorkDir,
 		Env:    env,
 		Stdout: &stdout,
@@ -348,6 +357,7 @@ func (r *run) miseComplete(ctx context.Context, bound time.Duration, env []strin
 	code, runErr := procgroup.Run(mctx, procgroup.Cmd{
 		Name:   "mise",
 		Args:   []string{"ls", "--current", "--missing"},
+		Fence:  r.childFence(),
 		Dir:    r.d.WorkDir,
 		Env:    env,
 		Stdout: &stdout,

@@ -8,10 +8,19 @@ import (
 	"syscall"
 
 	"github.com/dimipaun/fugaro/internal/cli"
+	"github.com/dimipaun/fugaro/internal/fence"
 )
 
 func main() {
 	quietGoogleSDK()
+	// A fence's own entry comes first, before the CLI exists at all: it runs
+	// once per repository-controlled process of a run, and everything below
+	// this line is a command's own work -- the update check's network call
+	// included -- which a fenced child must neither pay for nor be able to
+	// reach (internal/fence).
+	if fence.IsEntry(os.Args[1:]) {
+		os.Exit(fence.Entry(os.Args[2:]))
+	}
 	// SIGTERM is how Cloud Run asks a task to stop; cancelling the context lets
 	// the runner abandon the current stage and still finalize.
 	ctx, stop := signalContext()

@@ -36,6 +36,12 @@ import (
 // default: no entry declared a service, so the run starts none — the script's
 // own default of all three is a list read from somewhere other than the entry
 // (TestServicesFromEntryOnly's rule at the runner's end).
+//
+// The run here is one that is not isolated (Deps.Local, RS5): an isolated run
+// starts its services inside the fence each of its repository-controlled
+// processes runs in, because a namespace of its own has a loopback of its own
+// and a service started in this one is one no fenced command can reach. The
+// last third of this test is that answer.
 func TestServicesStartWithAgentEnv(t *testing.T) {
 	work := t.TempDir()
 	bin := t.TempDir()
@@ -53,9 +59,10 @@ func TestServicesStartWithAgentEnv(t *testing.T) {
 	agentPath := bin + ":" + os.Getenv("PATH")
 	agentEnv := []string{"PATH=" + agentPath, "HOME=" + work, "ANTHROPIC_API_KEY=model-secret", ServicesEnv + "=postgres"}
 
-	newRun := func(stamp string) *run {
+	newRun := func(stamp string, local bool) *run {
 		return &run{
 			d: Deps{
+				Local:   local,
 				WorkDir: work,
 				Env: []string{
 					"GITHUB_TOKEN=from-the-job-environment",
@@ -68,7 +75,7 @@ func TestServicesStartWithAgentEnv(t *testing.T) {
 		}
 	}
 
-	r := newRun(ServicesEnv + "=postgres redis")
+	r := newRun(ServicesEnv+"=postgres redis", true)
 	if err := r.startServices(context.Background()); err != nil {
 		t.Fatalf("startServices = %v, want the script run", err)
 	}
@@ -105,7 +112,7 @@ func TestServicesStartWithAgentEnv(t *testing.T) {
 	if err := os.Remove(log); err != nil {
 		t.Fatal(err)
 	}
-	r = newRun(ServicesEnv + "=")
+	r = newRun(ServicesEnv+"=", true)
 	if err := r.startServices(context.Background()); err != nil {
 		t.Fatalf("startServices with no service declared = %v, want nothing started and no error", err)
 	}
@@ -114,11 +121,26 @@ func TestServicesStartWithAgentEnv(t *testing.T) {
 	}
 	// And an unstamped launch — a job whose image the catalog does not speak
 	// for — is the same answer.
-	r = newRun("")
+	r = newRun("", true)
 	if err := r.startServices(context.Background()); err != nil {
 		t.Fatalf("startServices on an unstamped launch = %v, want nothing started and no error", err)
 	}
 	if _, err := os.Stat(log); err == nil {
 		t.Error("an unstamped launch started a service, and no entry declared one")
+	}
+
+	// An isolated run (RS5) starts nothing here whatever its entry declares:
+	// the fence each of its repository-controlled processes runs in starts the
+	// services itself, in that namespace's own state directory, so a start
+	// made here would be one no fenced command can reach.
+	_ = os.Remove(log)
+	IsolationOff = false
+	defer func() { IsolationOff = true }()
+	r = newRun(ServicesEnv+"=postgres redis", false)
+	if err := r.startServices(context.Background()); err != nil {
+		t.Fatalf("startServices on an isolated run = %v, want nothing started here and no error", err)
+	}
+	if _, err := os.Stat(log); err == nil {
+		t.Error("an isolated run started its services in the runner's own namespace: a fence has a namespace and a loopback of its own, so no fenced command reaches that")
 	}
 }
