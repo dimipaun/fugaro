@@ -19,7 +19,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
-	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
@@ -538,70 +537,50 @@ func TestUpdateManagedProjectJobRemovalLeavesNoCommand(t *testing.T) {
 	r2 := updateManagedRig(t)
 	updating(t, r2)
 	r2.setPlan(t, jobAndGrant()...)
-	got2, err2 := updateRun(t, r2, "update", "--allow-delete", grant, "--allow-delete", job)
+	got2, err2 := updateRun(t, r2, "update")
 	if err2 == nil || !strings.Contains(got2, "this run did not retire") {
-		t.Errorf("the owner's own run with the flags the refusal would have offered did not refuse the project job (err %v):\n%s", err2, got2)
+		t.Errorf("the owner's own run did not refuse the project job (err %v):\n%s", err2, got2)
 	}
 	if n := len(r2.ran(t, "apply")); n != 0 {
-		t.Errorf("%d terraform apply(s) ran in the run that passed the flag", n)
+		t.Errorf("%d terraform apply(s) ran in the run that was refused", n)
 	}
 }
 
-// admittingCover is the cover the direct gateRefused tests hand the gate: a
-// step's cover that refuses no plan. Those tests are about the questions the
-// plan, the verdict and the step's own guard answer, and a cover that refused
-// the document would answer the refusal for a question that is not theirs —
-// the create half of a replace has its arm in
-// TestUpdateManagedMixedRefusalsLeaveTheRemovalNoCommand.
-func admittingCover() managedmode.Cover {
-	return stepCover{notCovered: func(*tf.Plan, []tf.ImportKey) []string { return nil }}
-}
-
-// The pair's other half, asked of a document the gate's own verdict would carry
-// a second refusal for: tf.Guard is the step's own guard too (initRun.guard runs
-// it beside the project-job rule), so a plan it refuses is not one the owner's
-// run would apply either, and the command must not be offered for it however
-// the verdict's lines read. The document below carries the removal the flag
-// admits beside a change no list clears (tf.Listable leaves a change with no
-// actions out for exactly that reason), and the verdict names only the removal —
-// the state the gate itself would not produce, which is what makes this the
-// second belt and not the first: what is pinned is that gateDeleteLeft answers
-// about the plan it is handed rather than about the sentence it was given.
+// A refused plan leaves no command, whatever the verdict's lines read: DG2 took
+// the flag that was the one way past a removal (D3431), so the refusal is the
+// plan's own — its reasons from the verdict, and an owner with nothing to type.
 //
-// Mutation (run, restore): drop tf.Guard from gateDeleteLeft — the refusal
-// carries the removal's command.
-func TestGateDeleteLeftAsksTheGuardAboutTheWholePlan(t *testing.T) {
+// Mutation (run, restore): build the GatedError with an Owner carrying a
+// command — the refusal then tells a person to run a flag that does not exist.
+func TestGateRefusedPlanLeavesNoCommand(t *testing.T) {
 	const removal = "module.installation.google_storage_bucket.uploads"
-	doc := []byte(`{"resource_changes":[` +
-		`{"address":"` + removal + `","type":"google_storage_bucket","change":{"actions":["delete"],` +
-		`"before":{"id":"b","name":"b","project":"p"}}},` +
-		`{"address":"module.installation.google_cloud_run_v2_job.runner","type":"google_cloud_run_v2_job",` +
-		`"change":{"actions":[]}}]}`)
 	verdict := managedmode.Verdict{Refusals: []managedmode.Refusal{
 		{Gate: "guard", Address: removal, Why: "delete"},
 		{Gate: "cover", Address: removal, Why: "actions delete"},
 	}}
 	got := (&initRun{o: &initOptions{door: updateDoor.name}}).gateRefused(
-		fmt.Errorf("%w: %s", managedmode.ErrNotConverged, managedmode.NotConverged), doc, verdict, admittingCover(), nil)
+		fmt.Errorf("%w: %s", managedmode.ErrNotConverged, managedmode.NotConverged), verdict)
 	if got.Refusal != initflow.GateRefusedPlan {
-		t.Errorf("gateRefused().Refusal = %v, want the plan refusal: the plan carries a change the guard the owner's run asks refuses", got.Refusal)
+		t.Errorf("gateRefused().Refusal = %v, want the plan refusal", got.Refusal)
+	}
+	if len(got.Reasons) != 2 {
+		t.Errorf("the refusal carries %d reason(s), want the verdict's two: %+v", len(got.Reasons), got.Reasons)
 	}
 	if len(got.Owner.Commands) != 0 || got.Owner.Text != "" {
-		t.Errorf("a plan the guard refuses whole left the owner a command: %+v", got.Owner)
+		t.Errorf("a refused plan left the owner a command, and no flag admits an irreplaceable removal: %+v", got.Owner)
 	}
 }
 
 // And the sentinel half of the same decision, which the end-to-end tests cannot
 // reach: a document the gate never judged is a failure of the RUN, so even a
-// plan full of deletes must not be answered with the owner's command when the
-// error says the gate reached no verdict. gateRefused is where the two
-// questions meet, and this is the pin on their order. The verdict is the
-// end-to-end tests' own in every arm that carries one — the guard's refusal
-// alone, which the command is offered for, and the same removal beside a
-// refusal no list reaches, which it is not.
-func TestGateRefusedAsksTheDeleteQuestionOnlyOfARefusal(t *testing.T) {
-	doc := []byte(`{"resource_changes":[{"address":"module.installation.google_storage_bucket.uploads",` +
-		`"type":"google_storage_bucket","change":{"actions":["delete"],"before":{"id":"b","name":"b","project":"p"}}}]}`)
+// plan full of deletes must not be answered as a plan refusal when the error
+// says the gate reached no verdict. gateRefused is where the two questions
+// meet, and this is the pin on their order.
+//
+// Every arm leaves no command (DG2, D3431): the delete quote the first arm used
+// to be (GateRefusedDelete) is produced nowhere now that no flag admits a
+// removal.
+func TestGateRefusedAnswersAPlanRefusalOnlyOfAVerdict(t *testing.T) {
 	// "guard" and "cover" are internal/managed's own words for the two halves of
 	// the gate (its guardGate and coverGate); the constants are that package's,
 	// which is why the strings are literals here, as they are in the record the
@@ -613,34 +592,22 @@ func TestGateRefusedAsksTheDeleteQuestionOnlyOfARefusal(t *testing.T) {
 		verdict managedmode.Verdict
 		want    initflow.GateRefusal
 	}{
-		{"a plan the delete rule alone refused", fmt.Errorf("%w: %s", managedmode.ErrNotConverged, managedmode.NotConverged),
-			managedmode.Verdict{Refusals: []managedmode.Refusal{removal}}, initflow.GateRefusedDelete},
-		{"a plan the cover refused beside the removal", fmt.Errorf("%w: %s", managedmode.ErrNotConverged, managedmode.NotConverged),
+		{"a plan the guard refused", fmt.Errorf("%w: %s", managedmode.ErrNotConverged, managedmode.NotConverged),
+			managedmode.Verdict{Refusals: []managedmode.Refusal{removal}}, initflow.GateRefusedPlan},
+		{"a plan the cover refused beside it", fmt.Errorf("%w: %s", managedmode.ErrNotConverged, managedmode.NotConverged),
 			managedmode.Verdict{Refusals: []managedmode.Refusal{removal, {Gate: "cover", Address: "module.installation.google_storage_bucket_iam_member.runs_outsider[\"user:a@example.com\"]", Why: "a member the review did not list"}}}, initflow.GateRefusedPlan},
-		{"a plan the cost list refused beside the removal", fmt.Errorf("%w: %s", managedmode.ErrNotConverged, managedmode.NotConverged),
+		{"a plan the cost list refused beside it", fmt.Errorf("%w: %s", managedmode.ErrNotConverged, managedmode.NotConverged),
 			managedmode.Verdict{Refusals: []managedmode.Refusal{removal, {Gate: "cost", Why: "nvidia-l4"}}}, initflow.GateRefusedPlan},
-		// The removal's own address, refused by the cost list as well: a replace
-		// is one change, and the flag would clear the address and apply the
-		// create half the cost list blocked.
-		{"a plan the cost list refused at the removal's own address", fmt.Errorf("%w: %s", managedmode.ErrNotConverged, managedmode.NotConverged),
-			managedmode.Verdict{Refusals: []managedmode.Refusal{removal, {Gate: "cover", Address: removal.Address, Why: "actions delete, create"}, {Gate: "cost", Address: removal.Address, Why: "nvidia-l4"}}}, initflow.GateRefusedPlan},
 		{"a mark that could not be read again", errors.New("the creation fact of p could not be read a second time, immediately before the write"),
 			managedmode.Verdict{Refusals: []managedmode.Refusal{removal}}, initflow.GateRefusedUnread},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := (&initRun{o: &initOptions{door: updateDoor.name}}).gateRefused(tc.err, doc, tc.verdict, admittingCover(), nil)
+			got := (&initRun{o: &initOptions{door: updateDoor.name}}).gateRefused(tc.err, tc.verdict)
 			if got.Refusal != tc.want {
 				t.Errorf("gateRefused(%v).Refusal = %v, want %v", tc.err, got.Refusal, tc.want)
 			}
-			switch tc.want {
-			case initflow.GateRefusedDelete:
-				if len(got.Owner.Commands) == 0 {
-					t.Error("a refused removal carries no command")
-				}
-			default:
-				if len(got.Owner.Commands) != 0 || got.Owner.Text != "" {
-					t.Errorf("a step the gate reached no verdict on carries the removal's command: %+v", got.Owner)
-				}
+			if len(got.Owner.Commands) != 0 || got.Owner.Text != "" {
+				t.Errorf("a step this gate refused left the owner a command: %+v", got.Owner)
 			}
 		})
 	}

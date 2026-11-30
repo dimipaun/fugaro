@@ -3357,10 +3357,10 @@ func (r *initRun) resourceManager(ctx context.Context, c *infra.Clients) error {
 // project, and the project is read only once the plan is refused
 // (managedProject): in a managed project the refusal ends with
 // initManagedDeleteAdvice, which names no flag and sends the reader to the
-// owner, and outside one it is Guard's own sentence — which names no flag
-// either, because no flag admits an irreplaceable removal. When whether the
-// project is managed cannot be read, the refusal is neither mode's advice: it
-// says the read failed and names no way past it.
+// owner, and outside one it is Guard's own sentence and DeleteHints' lines —
+// neither of which names a flag that admits the removal, because none does.
+// When whether the project is managed cannot be read, the refusal is neither
+// mode's advice: it says the read failed and names no way past it.
 //
 // The standalone --repo door at a real terminal prints the block above
 // (guardRefusalBlock) in place of all of this, and holds every rule stated
@@ -3533,7 +3533,15 @@ func (r *initRun) guardRefusal(ctx context.Context, c *infra.Clients, plan *tf.P
 	if r.refusalIsShort() {
 		return userErr("%s", r.guardRefusalBlock(plan, facts, "", true))
 	}
-	return userErr("%s", err.Error())
+	// Outside a managed project the refusal keeps the hints that name the flags
+	// a run left out of the plan and would keep the resources with (an operator
+	// list, the alert's address, the budget's trio) — never a flag that admits
+	// the removal, because none does (D3431).
+	msg := err.Error()
+	for _, h := range infra.DeleteHints(plan, nil) {
+		msg += "\nhint: " + h
+	}
+	return userErr("%s", msg)
 }
 
 // initManagedDeleteAdvice is the sentence a managed project's init refusal ends
@@ -3557,7 +3565,9 @@ var isManagedFact = managed.IsManaged
 // and it is read for both the same way, once.
 //
 // It fails closed: an error reading the fact is returned, never read as "not
-// managed", because not managed is the mode whose refusal names the flag; and
+// managed", because not managed is the mode whose refusal ends at Guard's own
+// sentence and the hints, and a session that could not read the fact would then
+// read a text naming the flags a managed project's owner keeps to themselves.
 // a run with no clients to read with is that error too. Only a managed answer
 // is kept for the rest of the run (r.managed): a run that created this
 // installation's project is managed from the moment its project stage created

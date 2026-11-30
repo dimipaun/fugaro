@@ -742,9 +742,15 @@ func TestManagedInitRefusalNamesNoFlag(t *testing.T) {
 		t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, out2)
 	}
 	want := "the plan would delete or replace 1 resource(s), or do something the guard doesn't know; nothing was applied. " +
-		tf.AllowDeleteAdvice + ":\n  " + address
-	if !strings.HasPrefix(err.Error(), want) || !strings.Contains(err.Error(), "--operator and --admin") {
-		t.Errorf("the unmanaged refusal is not today's (the flag and the hints):\n%s", err)
+		"update never deletes an irreplaceable resource:\n  " + address + " (delete): an irreplaceable removal: an apply cannot put it back"
+	if !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("the unmanaged refusal is not Guard's own sentence and the change:\n%q\nwant it to start\n%q", err, want)
+	}
+	if !strings.Contains(err.Error(), "--operator and --admin") {
+		t.Errorf("the unmanaged refusal carries no hint naming the flag that would have kept the grant:\n%s", err)
+	}
+	if strings.Contains(err.Error(), "--allow-delete") {
+		t.Errorf("the unmanaged refusal names a flag, and no flag admits an irreplaceable removal:\n%s", err)
 	}
 	if len(r2.ran(t, "apply")) != 0 {
 		t.Fatal("a plan the guard refused was applied")
@@ -755,17 +761,20 @@ func TestManagedInitRefusalNamesNoFlag(t *testing.T) {
 // Task 3.2 changes. In fugaro's own roots a managed project's init approves
 // and refuses exactly what any other project's does: the owner's delete list
 // approves nothing here (D72/D74 scope it to a managed apply of the
-// agent-authored root), the command line's --allow-delete keeps its meaning,
-// and a plan with no delete is never refused because of the list or the flag.
+// agent-authored root), a recreatable removal is applied in both modes with no
+// flag at all (D3431), and a plan with no delete is never refused because of
+// the list.
 func TestManagedInitApprovesExactlyWhatAnyInitApproves(t *testing.T) {
 	const a = "user:a@example.com"
-	address := `module.installation.google_storage_bucket_iam_member.state["` + a + `"]`
-	// The person at the terminal is what confirms the applies the flag used to
-	// (T11, docs/no-prompt-policy): (c) is still the guard's own refusal, before
+	// A grant to one of Fugaro's own accounts is the removal the guard admits
+	// with no flag: it is a binding Fugaro wrote and the apply writes again.
+	recreatable := "serviceAccount:" + infra.CredentialsAccountID + "@" + initProject + ".iam.gserviceaccount.com"
+	// The person at the terminal confirms the applies (T11,
+	// docs/no-prompt-policy): (c) is still the guard's own refusal, before
 	// any confirmation, and (d) and (e) are the applies that go through.
 	fakeTerminal(t)
 
-	// (c) An address on the owner's list does not permit a fugaro setup --yes
+	// (c) An address on the owner's list does not permit a fugaro setup
 	// delete, and the entry here is the strongest one there is: it names this
 	// plan's own address and the identity this plan's own before view carries
 	// (identityOf reads it back through the plan, so the two cannot drift).
@@ -781,7 +790,7 @@ func TestManagedInitApprovesExactlyWhatAnyInitApproves(t *testing.T) {
 	// or a version-1 object a reader takes for no entries at all, would be
 	// refused whatever init did with the list — and what it says is the
 	// SCOPING: fugaro setup's guard is the address half over fugaro's own roots
-	// (tf.Guard with the command line's own --allow-delete, D72/D74), and the
+	// (tf.Guard over the plan's own removals, D72/D74, D3431), and the
 	// owner's entries are read by a managed apply of the project's
 	// agent-authored root alone.
 	const bucket = "module.installation.google_storage_bucket.runs"
@@ -819,8 +828,8 @@ func TestManagedInitApprovesExactlyWhatAnyInitApproves(t *testing.T) {
 		t.Fatal("the owner's delete list approved a delete in fugaro's own root")
 	}
 
-	// (d) The command line's --allow-delete decides as it does in any
-	// project: managed or not, the same plan with the same flag is applied.
+	// (d) A removal the guard judges recreatable is applied in any project:
+	// managed or not, the same plan with no flag at all goes through.
 	for name, managedProject := range map[string]bool{"managed": true, "not managed": false} {
 		r := newInitRig(t)
 		if managedProject {
@@ -828,16 +837,17 @@ func TestManagedInitApprovesExactlyWhatAnyInitApproves(t *testing.T) {
 		} else {
 			r.stateBucket()
 		}
-		r.setPlan(t, grantChange("state", a, "roles/storage.objectAdmin", "delete"))
-		out, _, err := executeStdin(t, "", "setup", "--allow-delete", address)
+		r.setPlan(t, grantChange("state", recreatable, "roles/storage.objectAdmin", "delete"))
+		out, _, err := executeStdin(t, "", "setup")
 		if err != nil || len(r.ran(t, "apply")) != 1 {
-			t.Errorf("%s: --allow-delete for the plan's delete: err %v, %d applies\n%s", name, err, len(r.ran(t, "apply")), out)
+			t.Errorf("%s: a recreatable delete needs no flag: err %v, %d applies\n%s", name, err, len(r.ran(t, "apply")), out)
 		}
 	}
 
-	// (e) A plan with no delete is never refused because of the list or the
-	// flag: not with an unreadable list, and not with an --allow-delete naming
-	// nothing in the plan. The creation fact is read once for it, and not by
+	// (e) A plan with no delete is never refused because of the list: not with
+	// an unreadable one, and not with one naming nothing in the plan, now that
+	// no command line flag takes part in the guard at all (D3431). The creation
+	// fact is read once for it, and not by
 	// the guard: the installation's managed_deployer_scoped is written from it
 	// (installRoot, which is what gives an installation that uses managed
 	// projects the deployer's fence), so the read is the plan's own and not the
@@ -848,7 +858,7 @@ func TestManagedInitApprovesExactlyWhatAnyInitApproves(t *testing.T) {
 		t.Fatal(err)
 	}
 	reads := stubManagedFact(t, false, nil)
-	out, _, err := executeStdin(t, "", "setup", "--allow-delete", address)
+	out, _, err := executeStdin(t, "", "setup")
 	if err != nil || len(r.ran(t, "apply")) != 1 {
 		t.Fatalf("a plan with no delete: err %v, %d applies\n%s", err, len(r.ran(t, "apply")), out)
 	}
@@ -1345,7 +1355,7 @@ func TestManagedInitRefusalOfWhatNoApprovalClearsHasNoAdvice(t *testing.T) {
 			r.setPlan(t, ch)
 			// Listed on the command line, so the moved object's refusal is
 			// the moved one rather than an unlisted delete's.
-			_, _, err := executeStdin(t, "", "setup", "--allow-delete", addr)
+			_, _, err := executeStdin(t, "", "setup")
 			managedRefusal(t, err, addr, false)
 			if len(r.ran(t, "apply")) != 0 {
 				t.Fatal("a plan the guard refused was applied")

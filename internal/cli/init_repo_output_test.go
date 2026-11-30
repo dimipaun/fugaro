@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/infra/tf"
 )
 
 // What the standalone --repo door prints, on the terminal and in the log.
@@ -83,12 +82,15 @@ func repoDeletePlan(t *testing.T, r *initRig, addrs ...string) {
 func TestUpdateRepoKeepsTerraformsOutputInTheLog(t *testing.T) {
 	r := repoOutputRig(t)
 	before := logNames(t, "update")
-	repoDeletePlan(t, r, retireSvcAddr)
+	// A recreatable removal, which the guard admits with no flag (D3431): this
+	// test is about where Terraform's own output goes, so its plan is one the
+	// run applies.
+	r.setPlanAt(t, "repo", retireChange(retireSvcAddr, "google_service_account", "delete"))
 	r.script["init"] = map[string]any{"stdout": terraformNoise}
 	r.script["plan"] = map[string]any{"exit": 2, "stdout": terraformNoise}
 	r.save(t)
 
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build", "--allow-delete", retireSvcAddr)
+	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -133,7 +135,7 @@ func TestUpdateRepoGuardRefusalIsShortAtTheTerminal(t *testing.T) {
 		"this run would delete or replace 1 resource",
 		"what goes: ",
 		"refused (1):\n  " + retireSvcAddr,
-		tf.AllowDeleteAdvice,
+		"update never deletes an irreplaceable resource",
 		"Next command:\n  " + retireNextCommand,
 	} {
 		if !strings.Contains(text, want) {
@@ -258,8 +260,11 @@ func TestUpdateRepoRefusalJSONKeepsGuardsOwnText(t *testing.T) {
 			t.Errorf("the document's error leaves out %q:\n%s", a, doc.Error)
 		}
 	}
-	if !strings.Contains(doc.Error, tf.AllowDeleteAdvice) {
+	if !strings.Contains(doc.Error, "update never deletes an irreplaceable resource") {
 		t.Errorf("the document's error is not Guard's own refusal:\n%s", doc.Error)
+	}
+	if strings.Contains(doc.Error, "--allow-delete") {
+		t.Errorf("the document's error names a flag, and no flag admits an irreplaceable removal:\n%s", doc.Error)
 	}
 	for _, never := range []string{"more, see", "this run would delete or replace"} {
 		if strings.Contains(doc.Error, never) {

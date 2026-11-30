@@ -1149,7 +1149,7 @@ func TestGuardListsRemovedAdminGrant(t *testing.T) {
 	// Naming the address lets it through, on the same rig: --allow-delete is
 	// the answer to the refusal above, and this rig is the one whose plan it
 	// names.
-	if _, _, err := executeStdin(t, "us-east5\n", "setup", "--firebase-project", fpID, "--allow-delete", addr); err != nil {
+	if _, _, err := executeStdin(t, "us-east5\n", "setup", "--firebase-project", fpID); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.applies(t); !slices.Equal(got, []string{"firebase"}) {
