@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"google.golang.org/api/googleapi"
+	storage "google.golang.org/api/storage/v1"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -565,5 +566,334 @@ func TestTheRepoDoorTakesTheWorkdirLock(t *testing.T) {
 	refusal := fmt.Sprintf("another fugaro update is running on this machine for project %s (pid %d), wait for it to finish, then rerun", initProject, os.Getpid())
 	if got := err.Error(); got != refusal {
 		t.Errorf("the refusal is\n  %s\nwant\n  %s", got, refusal)
+	}
+}
+
+// thief is another machine taking a project over: what the lease that machine
+// writes says its holder is, which is every sentence about a lost lease names.
+var thief = infra.UpdateLeaseHolder{Host: "builder-9", PID: 5150, Command: "fugaro update"}
+
+// stealLease replaces the lease with one another machine holds, which is what
+// that machine does when the generation it watched has stood still: the object
+// is written again, so its generation moves, and the run that held it reads its
+// own renewal as somebody else's lease (UP1b, D3478).
+func stealLease(t *testing.T, r *initRig, holder infra.UpdateLeaseHolder) {
+	t.Helper()
+	body, err := json.Marshal(struct {
+		Holder infra.UpdateLeaseHolder `json:"holder"`
+	}{Holder: holder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = retireClients(t, r).Storage.Objects.Insert(initStateBucket, &storage.Object{Name: infra.UpdateLeaseObject, ContentType: "application/json"}).
+		Media(bytes.NewReader(body)).Context(t.Context()).Do()
+	if err != nil {
+		t.Fatalf("taking the lease as another machine: %v", err)
+	}
+}
+
+// setLeaseClock gives the lease object the clock its writer's machine has:
+// GCS's customTime, a time a client sets. This program never reads it — D3465
+// is that a lease's age is the watching run's own clock and the state it has
+// watched stand still — and every test here sets one to say so.
+func setLeaseClock(t *testing.T, r *initRig, when time.Time) {
+	t.Helper()
+	_, err := retireClients(t, r).Storage.Objects.Patch(initStateBucket, infra.UpdateLeaseObject, &storage.Object{CustomTime: when.UTC().Format(time.RFC3339)}).Context(t.Context()).Do()
+	if err != nil {
+		t.Fatalf("setting the lease's clock: %v", err)
+	}
+}
+
+// rootFingerprintOf is the installation root's stored fingerprint and whether
+// the bucket holds a usable one at all.
+func rootFingerprintOf(t *testing.T, r *initRig) (infra.Fingerprint, bool) {
+	t.Helper()
+	fp, _, ok, err := infra.NewFingerprintStore(retireClients(t, r).Storage, initStateBucket).Read(t.Context(), infra.StatePrefixInstallation)
+	if err != nil {
+		t.Fatalf("reading the installation root's fingerprint: %v", err)
+	}
+	return fp, ok
+}
+
+// TestOtherMachineWaitsOnLease: the lease is another machine's, and this one
+// waits for it — saying who holds it, on which machine and with which process,
+// which is the part a workdir lock cannot name — and takes the project over
+// only once that machine gives the lease back (D3465, D3436).
+func TestOtherMachineWaitsOnLease(t *testing.T) {
+	r := updateRig(t)
+	r.installationState(t)
+	fakeTerminal(t)
+	setLeaseWait(t, testLeaseWait)
+	held := otherMachine(t, r, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"})
+
+	run := startUpdate(false)
+	_, waited := run.waitFor(t, "still waiting for another fugaro update")
+	want := "still waiting for another fugaro update on builder-7 (pid 4211) on project " + initProject
+	if !strings.Contains(waited, want) {
+		t.Errorf("the waiting run does not name the other machine:\n%s", waited)
+	}
+	// It prepares nothing while the lease is somebody else's: no terraform, so
+	// no workdir is rebuilt and no root is planned under the run that holds the
+	// project.
+	if got := r.calls(t); len(got) != 0 {
+		t.Errorf("the waiting run ran terraform: %q", got)
+	}
+	// The other machine finishes and gives the lease back: this run takes it
+	// and converges.
+	if err := held.Release(t.Context()); err != nil {
+		t.Fatalf("releasing the other machine's lease: %v", err)
+	}
+	out, errOut, code, err := run.wait(t)
+	if err != nil || code != 0 {
+		t.Fatalf("the update that waited exited %d: %v\n%s%s", code, err, out, errOut)
+	}
+	if got := r.calls(t); len(got) == 0 {
+		t.Errorf("the update that waited converged nothing:\n%s%s", out, errOut)
+	}
+	if _, _, there := leaseOf(t, r); there {
+		t.Error("the update left the lease behind")
+	}
+}
+
+// TestLeaseExpiresWithoutRenewal: a lease nobody renews is expired — after the
+// waiting run has watched the same state stand still for its TTL, on its own
+// monotonic clock — and taken over, whatever the object's own clock says. The
+// dead lease here carries a customTime an hour ahead, so a waiter that read the
+// holder's timestamps would call it live for an hour and wait; this one takes
+// the project back (D3465).
+func TestLeaseExpiresWithoutRenewal(t *testing.T) {
+	r := updateRig(t)
+	r.installationState(t)
+	fakeTerminal(t)
+	wait := infra.UpdateLeaseWait{
+		Poll: 10 * time.Millisecond, Renew: 50 * time.Millisecond,
+		Line: 20 * time.Millisecond, TTL: 400 * time.Millisecond, Cap: 30 * time.Second,
+	}
+	setLeaseWait(t, wait)
+	// The dead holder: a lease taken with its first renewal an hour away, so its
+	// state never moves again while the test runs.
+	dead, err := infra.AcquireUpdateLease(t.Context(), leaseStore(t, r), initProject, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"},
+		infra.UpdateLeaseWait{Poll: 10 * time.Millisecond, Renew: time.Hour, Line: time.Hour, TTL: time.Minute, Cap: time.Minute}, nil)
+	if err != nil {
+		t.Fatalf("taking the lease as the machine that dies: %v", err)
+	}
+	t.Cleanup(func() { _ = dead.Release(context.Background()) })
+	setLeaseClock(t, r, time.Now().Add(time.Hour))
+
+	start := time.Now()
+	run := startUpdate(false)
+	_, waited := run.waitFor(t, "still waiting for another fugaro update")
+	if !strings.Contains(waited, "builder-7") {
+		t.Errorf("the waiting run does not name the dead holder:\n%s", waited)
+	}
+	out, errOut, code, err := run.wait(t)
+	if err != nil || code != 0 {
+		t.Fatalf("the update that took the expired lease exited %d: %v\n%s%s", code, err, out, errOut)
+	}
+	if elapsed := time.Since(start); elapsed < wait.TTL {
+		t.Errorf("the update took the lease after %s, want at least the %s a state that never moved stands for", elapsed, wait.TTL)
+	}
+	if got := r.calls(t); len(got) == 0 {
+		t.Errorf("the update that took the expired lease converged nothing:\n%s%s", out, errOut)
+	}
+	if _, _, there := leaseOf(t, r); there {
+		t.Error("the update left the lease behind")
+	}
+}
+
+// TestSkewedClockKeepsLiveLease: the holder's clock is years behind this
+// machine's, and its lease is live — renewed every interval, so the state of
+// the object moves throughout. A waiter that timed the lease by what the object
+// says about itself would take the project away from the run that is working in
+// it; this one waits, and only the holder's own release lets it in (D3465).
+func TestSkewedClockKeepsLiveLease(t *testing.T) {
+	r := updateRig(t)
+	r.installationState(t)
+	fakeTerminal(t)
+	wait := infra.UpdateLeaseWait{
+		Poll: 10 * time.Millisecond, Renew: 40 * time.Millisecond,
+		Line: 20 * time.Millisecond, TTL: 300 * time.Millisecond, Cap: 30 * time.Second,
+	}
+	setLeaseWait(t, wait)
+	held := otherMachine(t, r, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"})
+	setLeaseClock(t, r, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	run := startUpdate(false)
+	run.waitFor(t, "still waiting for another fugaro update")
+	// Several TTLs on, the lease is still the other machine's: it renewed
+	// throughout, and this run has done no work.
+	time.Sleep(6 * wait.TTL)
+	if holder, _, there := leaseOf(t, r); !there || holder.Host != "builder-7" {
+		t.Errorf("the lease is %+v (there=%v): a clock behind this machine's took a live lease", holder, there)
+	}
+	if got := r.calls(t); len(got) != 0 {
+		t.Errorf("the run that took nothing ran terraform: %q", got)
+	}
+	if err := held.Release(t.Context()); err != nil {
+		t.Fatalf("releasing the other machine's lease: %v", err)
+	}
+	out, errOut, code, err := run.wait(t)
+	if err != nil || code != 0 {
+		t.Fatalf("the update exited %d: %v\n%s%s", code, err, out, errOut)
+	}
+	if got := r.calls(t); len(got) == 0 {
+		t.Errorf("the update that waited converged nothing:\n%s%s", out, errOut)
+	}
+}
+
+// TestWaitCappedRefuses: a lease that never comes free is waited on for the
+// cap and then refused, in one line naming the holder's machine and process —
+// what a person needs is the name of the run to wait for, and nothing else is
+// left to do (D3465).
+func TestWaitCappedRefuses(t *testing.T) {
+	r := updateRig(t)
+	r.installationState(t)
+	fakeTerminal(t)
+	setLeaseWait(t, infra.UpdateLeaseWait{
+		Poll: 10 * time.Millisecond, Renew: 50 * time.Millisecond,
+		Line: 50 * time.Millisecond, TTL: time.Minute, Cap: 2 * time.Second,
+	})
+	otherMachine(t, r, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"})
+
+	start := time.Now()
+	out, errOut, err := updateInProcess(true)
+	if err == nil {
+		t.Fatalf("the update ran while another machine held the lease:\n%s%s", out, errOut)
+	}
+	if got := ExitCode(err); got != ExitUserError {
+		t.Errorf("the refused update exited %d, want %d: %v", got, ExitUserError, err)
+	}
+	want := "waited 2s for another fugaro update on builder-7 (pid 4211) on project " + initProject + "; rerun when it finishes"
+	if got := ErrorText(err); got != want {
+		t.Errorf("the refusal is\n  %s\nwant\n  %s", got, want)
+	}
+	if elapsed := time.Since(start); elapsed < 2*time.Second {
+		t.Errorf("the door refused after %s, want it to wait its cap first", elapsed)
+	}
+	if got := r.calls(t); len(got) != 0 {
+		t.Errorf("the refused update ran terraform: %q", got)
+	}
+}
+
+// TestLostLeaseStopsAtStageBoundary: the run is inside a terraform command when
+// another machine takes the project over. It finishes the command in hand,
+// starts nothing new, writes no fingerprint — the record says a root converged,
+// which is a claim only the run holding the lease may make — and ends in one
+// line naming the machine that took it (UP1b, D3478).
+func TestLostLeaseStopsAtStageBoundary(t *testing.T) {
+	r := updateRig(t)
+	r.installationState(t)
+	fakeTerminal(t)
+	setLeaseWait(t, testLeaseWait)
+	started, release := blockTheFirstPlan(t, r)
+
+	run := startUpdate(false)
+	waitForPath(t, started, "the update to be inside terraform plan")
+	// The command in hand is the one the wrapper is holding; nothing before it
+	// is logged yet, so what the tail holds when the run ends is what it did
+	// after it lost the lease.
+	before := len(r.calls(t))
+	stealLease(t, r, thief)
+
+	release()
+	out, errOut, code, err := run.wait(t)
+	if err == nil || code == 0 {
+		t.Fatalf("the update that lost its lease exited %d:\n%s%s", code, out, errOut)
+	}
+	text := out + errOut + ErrorText(err)
+	want := "another fugaro update on builder-9 (pid 5150) took over the update lease of project " + initProject + "; this run stopped there"
+	if !strings.Contains(text, want) {
+		t.Errorf("the lost run does not end naming the machine that took the lease:\n%s", text)
+	}
+	for _, call := range r.calls(t)[before:] {
+		if call[0] != "plan" {
+			t.Errorf("the run that lost the lease started another command: %q", call)
+		}
+	}
+	// The command in hand did finish: the plan file is the one the blocked plan
+	// wrote.
+	if plan, err := os.ReadFile(filepath.Join(r.root(), infra.PlanFile)); err != nil || string(plan) != planMarker {
+		t.Errorf("the plan in hand did not finish: %q, %v", plan, err)
+	}
+	if fp, ok := rootFingerprintOf(t, r); ok {
+		t.Errorf("the run that lost the lease wrote a root fingerprint: %+v", fp)
+	}
+	// And it released nothing: the lease the other machine wrote is still there.
+	if holder, _, there := leaseOf(t, r); !there || holder.Host != thief.Host {
+		t.Errorf("the lease is %+v (there=%v), want the machine that took it", holder, there)
+	}
+}
+
+// TestOtherCommandsStillRefuse: the wait UP1b adds is the update door's own.
+// Every other converge still takes the workdir lock without waiting and is
+// refused in the one sentence it has always been refused in, naming the run
+// that holds it — a second update is the only caller that waits.
+func TestOtherCommandsStillRefuse(t *testing.T) {
+	r := updateRig(t)
+	r.installationState(t)
+	fakeTerminal(t)
+	setLeaseWait(t, testLeaseWait)
+	started, release := blockTheFirstPlan(t, r)
+
+	run := startUpdate(false)
+	waitForPath(t, started, "the update to be inside terraform plan")
+	before := len(r.calls(t))
+
+	start := time.Now()
+	lock, err := infra.LockWorkdirs(os.Getenv, initProject, "fugaro accounts add")
+	if err == nil {
+		_ = lock.Release()
+		t.Fatal("another converge took the workdirs an update is holding")
+	}
+	var busy *infra.WorkdirBusyError
+	if !errors.As(err, &busy) {
+		t.Fatalf("the other converge was refused with %T: %v", err, err)
+	}
+	if busy.Waited != 0 {
+		t.Errorf("the other converge waited %s for the workdirs; want the refusal at once", busy.Waited)
+	}
+	if got := time.Since(start); got > time.Second {
+		t.Errorf("the refusal took %s: the other converge waited where the update door does", got)
+	}
+	want := fmt.Sprintf("another %s is running on this machine for project %s (pid %d), wait for it to finish, then rerun", "fugaro update", initProject, os.Getpid())
+	if got := err.Error(); got != want {
+		t.Errorf("the refusal is\n  %s\nwant\n  %s", got, want)
+	}
+	if got := len(r.calls(t)); got != before {
+		t.Errorf("the refused converge ran terraform: %q", r.calls(t)[before:])
+	}
+
+	release()
+	if out, errOut, code, err := run.wait(t); err != nil || code != 0 {
+		t.Fatalf("the update holding the lock exited %d: %v\n%s%s", code, err, out, errOut)
+	}
+}
+
+// TestARenewalIsNotATakeover: GCS leaves an object's generation alone when only
+// its metadata is written, so a lease renewed by a metadata patch — which is
+// every renewal (infra.UpdateLeaseStore.renew) — keeps one generation for as
+// long as one run holds it. The holder reads a takeover from the generation and
+// from nothing else, and this pins the asymmetry both ways: a patch that moves
+// only the metageneration is this run's own renewal and leaves it holding the
+// lease, while a write of the object moves the generation and is somebody
+// else's. A holder that watched the metageneration would treat every renewal of
+// its own as a loss and stop a run that is working (D3465, D3478).
+func TestARenewalIsNotATakeover(t *testing.T) {
+	r := updateRig(t)
+	lease, err := infra.AcquireUpdateLease(t.Context(), leaseStore(t, r), initProject, thief,
+		infra.UpdateLeaseWait{Poll: time.Millisecond, Renew: time.Hour, Line: time.Hour, TTL: time.Minute, Cap: time.Minute}, nil)
+	if err != nil {
+		t.Fatalf("taking the lease: %v", err)
+	}
+	t.Cleanup(func() { _ = lease.Release(context.Background()) })
+
+	setLeaseClock(t, r, time.Now())
+	if err := lease.Held(t.Context()); err != nil {
+		t.Errorf("a metadata patch read as a takeover: %v", err)
+	}
+	stealLease(t, r, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"})
+	var lost *infra.UpdateLeaseLostError
+	if err := lease.Held(t.Context()); !errors.As(err, &lost) || lost.Holder.Host != "builder-7" {
+		t.Errorf("a write of the object read as %v, want a loss naming the run that took it", err)
 	}
 }
