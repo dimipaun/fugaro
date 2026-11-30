@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // championRunID is the champion of a reviewer pair (B1.2): a run ID of the
@@ -179,6 +180,19 @@ func TestABReplayPublishesNothing(t *testing.T) {
 	}
 	if writes, reads := p.counts(); writes != 0 || reads == 0 {
 		t.Fatalf("the arm minted %d write credential(s) and %d read-only one(s), want none and at least one (A2.1)", writes, reads)
+	}
+	// The arm reviews the champion's patch and runs no test of its own (D728),
+	// so nothing may leave a verify record: a test run here would report a suite
+	// over a checkout the arm never built, and its status would ride on the
+	// champion's patch rather than on the arm's work.
+	recs, err := verify.Records(g.harness.deps.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, vr := range recs {
+		if vr.Kind == verify.KindTest {
+			t.Fatalf("the reviewer arm ran a test verify of its own: %+v", vr)
+		}
 	}
 }
 

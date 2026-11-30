@@ -1018,6 +1018,25 @@ type fakeBuilder struct {
 	specs     []gcp.BuildSpec
 	submitErr error // Submit returns it, after recording the spec
 	waitErr   error // Wait returns it
+	// statuses is what Status answers per build ID; a build it does not name
+	// is WORKING, the state a lease names while its build runs.
+	statuses map[string]string
+}
+
+// failBuild records that the build id ended in a failure, for the test that
+// drives a machine waiting on another update's lease (UP2).
+func (f *fakeBuilder) failBuild(id string) {
+	if f.statuses == nil {
+		f.statuses = map[string]string{}
+	}
+	f.statuses[id] = "FAILURE"
+}
+
+func (f *fakeBuilder) Status(_ context.Context, id string) (string, error) {
+	if s, ok := f.statuses[id]; ok {
+		return s, nil
+	}
+	return "WORKING", nil
 }
 
 func (f *fakeBuilder) Submit(_ context.Context, s gcp.BuildSpec) (gcp.BuildResult, error) {

@@ -6,9 +6,10 @@ package credsvc
 // these tests hold is the two constraints the plan names it for: G18, that no
 // credential VALUE reaches a record, a line, an error or an answer but the one
 // answer that serves it, and G19, that a workflow secret is served only to the
-// per-repository job account of that repository AND THAT WORKFLOW — the
-// verified account and never a header — and never to a review, shared, launcher
-// or person caller.
+// per-repository job of that repository AND THAT WORKFLOW — the run's own
+// claim where its verified identity carries one and the account's row where it
+// does not (workflowOf, F16, RS6), and never a header — and never to a review,
+// shared, launcher or person caller.
 //
 // The three reads the route makes are stood in for and nowhere else: the record
 // (fakeWorkflowRecords), the containers (the fixture's dynReader, which is what
@@ -36,6 +37,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
 // The two workflows of the fixture's own repository, and the two variables
@@ -459,6 +461,35 @@ func workflowAnswer(t *testing.T, body []byte) WorkflowSecretsResponse {
 	return ans
 }
 
+// claimsScope is the run-scope source a claims test installs (C-RS's seam,
+// RS6): one claim set, answered for every identity. It stands in for RS1's real
+// source, which is another task's — what this file holds is that the route READS
+// the seam, not how a deployment fills it — and its storage arm is the stub's
+// own refusal, because nothing here is about a storage token.
+//
+// It is a type and not a bare function because RunScopeSource is an interface
+// the sides implement; the zero scope is what the stub answers, and a test that
+// installs nothing is served that.
+type claimsScope struct{ scope identitywire.RunScope }
+
+func (c claimsScope) RunScope(Identity) identitywire.RunScope { return c.scope }
+
+func (claimsScope) StorageToken(context.Context, identitywire.RunScope) (identitywire.StorageTokenAnswer, error) {
+	return identitywire.StorageTokenAnswer{}, ErrRunScopeUnserved
+}
+
+// withWorkflowClaims installs that source for one test and puts the stub back, because
+// the source is the package's own and not the fixture's. Every other test in
+// this file is served the stub's zero scope, which is the release-behind
+// identity a per-repository job account has: it carries no claim set, and the
+// account is then the whole answer.
+func withWorkflowClaims(t *testing.T, workflow string) {
+	t.Helper()
+	prev := runScopeSource
+	runScopeSource = claimsScope{scope: identitywire.RunScope{Workflow: workflow}}
+	t.Cleanup(func() { runScopeSource = prev })
+}
+
 // auditCount is the number of audit lines a buffer holds, and it tolerates ZERO
 // — which auditLines does not, because it fails on an empty buffer. A refusal
 // answered before the identity was verified is a refusal with no line at all
@@ -679,6 +710,58 @@ func TestWorkflowSecretsRefusesAnotherWorkflowOfTheSameRepository(t *testing.T) 
 	if want := []string{testOtherWorkflowContainer}; !slices.Equal(f.dyn.reads, want) {
 		t.Errorf("the service read %v, want exactly %v", f.dyn.reads, want)
 	}
+}
+
+// TestWorkflowSecretsFromClaims is RS6's red step: the workflow a call is served
+// for is the RUN's own claim (C-RS's `workflow`, F16, RS7), not the calling job
+// account's row.
+//
+// The fixture's own job is the `implement` job of the fixture's repository and
+// the run claims `review-fix`, and the two workflows differ in the variable, the
+// container and the value — so which of the two answered is one comparison and
+// not a story about a record's shape. The account-keyed route answers both
+// halves the other way round.
+func TestWorkflowSecretsFromClaims(t *testing.T) {
+	f := newWorkflowSvc(t)
+	withWorkflowClaims(t, testOtherWorkflow)
+
+	// The claimed workflow's own variable is served, out of ITS container —
+	// while the calling account's row names the other workflow.
+	resp, body := f.fetch(t, testOtherWorkflowEnv)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the run's claimed workflow was refused its own secret: HTTP %d %s", resp.StatusCode, body)
+	}
+	if ans := workflowAnswer(t, body); ans.Env != testOtherWorkflowEnv || ans.Value != f.otherValue {
+		t.Errorf("the answer is %+v, want the CLAIMED workflow's variable and container", ans)
+	}
+	if want := []string{testOtherWorkflowContainer}; !slices.Equal(f.dyn.reads, want) {
+		t.Errorf("the service read %v, want exactly %v: the claimed workflow's container", f.dyn.reads, want)
+	}
+	// The repository is still the run's own binding and not a claim's: the
+	// workflow moved the answer and nothing else did.
+	if want := []string{testSlug(t, testRepoPath)}; !slices.Equal(f.records.reads, want) {
+		t.Errorf("the service read the records %v, want exactly %v: the run's own repository", f.records.reads, want)
+	}
+	assertNoValue(t, f.svc, f.workflowReads, nil)
+
+	// The row's workflow is NOT what answered: the record holds no variable of
+	// that name under the claimed workflow, so the call is refused rather than
+	// served the account's.
+	resp, body = f.fetch(t, testWorkflowEnv)
+	if resp.StatusCode == http.StatusOK {
+		t.Fatalf("the account's row's workflow was served under a claim that names another: %s", body)
+	}
+	e := refusal(t, resp.StatusCode, body)
+	if e.Error != ErrorRequestRefused || !strings.Contains(e.Message, workflowSecretNoSuchEnv) {
+		t.Errorf("the refusal is %+v, want the route's own no-such-variable sentence: the claim decided the workflow and not the account", e)
+	}
+	if want := []string{testSlug(t, testRepoPath), testSlug(t, testRepoPath)}; !slices.Equal(f.records.reads, want) {
+		t.Errorf("the service read the records %v, want %v: the run's own repository on both calls", f.records.reads, want)
+	}
+	if want := []string{testOtherWorkflowContainer}; !slices.Equal(f.dyn.reads, want) {
+		t.Errorf("the service read %v, want only %v: the refusal above every container", f.dyn.reads, want)
+	}
+	assertNoValue(t, f.svc, f.workflowReads, body)
 }
 
 // TestWorkflowSecretsIgnoresTheRunJobHeader: the reported job name is the

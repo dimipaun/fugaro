@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -249,6 +250,14 @@ func (r *firestoreReader) page(ctx context.Context, f Filter, sum Summary, overl
 	for _, q := range queriesOf(f) {
 		got, rest, err := r.walk(ctx, q, after, top, f.Since)
 		if err != nil {
+			// A per-plan read is one range query, and the database refuses it
+			// FAILED_PRECONDITION until the composite index the slug and the
+			// plan task together name has been built (D3535, U1). That is a
+			// typed answer, not a broken read: the caller falls back to the
+			// per-task queries with one warning (GW1b).
+			if f.PlanPrefix != "" && errors.Is(err, firestore.ErrPrecondition) {
+				return Page{}, fmt.Errorf("%w: %v", ErrIndexMissing, err)
+			}
 			return Page{}, err
 		}
 		more = more || rest
@@ -310,6 +319,14 @@ func (r *firestoreReader) page(ctx context.Context, f Filter, sum Summary, overl
 			if at, ok := runIDTime(e.RunID); ok && at.Before(f.Since) {
 				continue
 			}
+		}
+		// The range reads every plan task under the plan's prefix, and plan ids
+		// nest: a plan `secrets-brokering` has tasks under
+		// `secrets-brokering/<task>`, and `secrets-brokering/image-secrets` is
+		// a plan of its own whose tasks share that prefix. Only an entry whose
+		// plan part is the plan itself is one of its runs.
+		if f.PlanPrefix != "" && planPartOf(e.PlanTask) != f.PlanPrefix {
+			continue
 		}
 		// The state is applied here and not only in the query the page was read
 		// by: a page read per state is a page about the state the run is in, and
@@ -535,7 +552,7 @@ func mergeEntry(e Entry, o overlayRow) Entry {
 // alternative is a row shown under a filter it may not match at all, and a run
 // the fold has not read yet is in the index within one fold either way.
 func overlayMatches(o overlayRow, f Filter) bool {
-	if f.PlanTask != "" || f.PR != 0 || f.Mine != "" || f.Batch != "" {
+	if f.PlanTask != "" || f.PlanPrefix != "" || f.PR != 0 || f.Mine != "" || f.Batch != "" {
 		return false
 	}
 	if len(f.Slugs) > 0 && !slices.Contains(f.Slugs, o.Slug) {
@@ -582,6 +599,7 @@ func checkFilter(f Filter) error {
 		name string
 		on   bool
 	}{
+		{"plan", f.PlanPrefix != ""},
 		{"plan_task", f.PlanTask != ""},
 		{"pr", f.PR != 0},
 		{"requested_by", f.Mine != ""},
@@ -592,7 +610,13 @@ func checkFilter(f Filter) error {
 		}
 	}
 	if keys > 1 {
-		return errors.New("runindex: the index carries one key filter at a time: a page is one plan task, one pull request, one identity or one batch, never two")
+		return errors.New("runindex: the index carries one key filter at a time: a page is one plan, one plan task, one pull request, one identity or one batch, never two")
+	}
+	// A per-plan read is one range query over the plan's whole prefix, and a
+	// page of it would need a cursor over the range's own order. No caller
+	// pages one: `plan status` reads a plan's runs whole (D3535).
+	if f.PlanPrefix != "" && (f.After != "" || f.Limit > 0) {
+		return errors.New("runindex: a per-plan read is one range query over the whole plan: it takes no limit and no cursor")
 	}
 	if f.Active && len(f.States) > 0 {
 		return errors.New("runindex: the active set and an explicit state are two answers to one question")
@@ -609,6 +633,9 @@ func checkFilter(f Filter) error {
 // values -- several repositories, several states -- is one query per pair the
 // closed list of composite indexes carries, and never a scan: the number of
 // requests is the values the caller named, not the history behind them (F10).
+// The one range is the per-plan read (Filter.PlanPrefix): a single query over
+// the plan task's prefix, which is what turns a plan's runs from one query per
+// node into one query per plan (D3535).
 //
 // The active set is the runs whose own status is running. It is what the
 // overlay's live entries are merged with, and it is why a run that ended after
@@ -616,7 +643,17 @@ func checkFilter(f Filter) error {
 // it ended, and the merge settles it.
 func queriesOf(f Filter) []firestore.Query {
 	key := map[string]any{}
+	var rng *firestore.Range
 	switch {
+	case f.PlanPrefix != "":
+		// The plan's tasks are the plan task values that begin with "<plan>/".
+		// Firestore has no prefix operator, so the prefix is a range: at least
+		// "<plan>/", below "<plan>0" -- '0' is the character after '/', so
+		// every value that begins with "<plan>/" is under the upper bound and
+		// nothing else is. A nested plan ("<plan>/<sub>/<task>") falls inside
+		// the range and is dropped by the exact-plan check in page; a sibling
+		// ("<plan>-x/<task>") falls outside it.
+		rng = &firestore.Range{Field: "plan_task", From: f.PlanPrefix + "/", To: f.PlanPrefix + "0"}
 	case f.PlanTask != "":
 		key["plan_task"] = f.PlanTask
 	case f.PR != 0:
@@ -658,18 +695,37 @@ func queriesOf(f Filter) []firestore.Query {
 			// than the window, exactly as runstore.ListRunIDs stops its own
 			// listing, so the index and the record read it replaces hold one
 			// window and not two.
-			order := firestore.Order{Field: sortField, Direction: "DESCENDING"}
-			if windowed(f) {
-				order = firestore.Order{Field: nameField, Direction: "DESCENDING"}
+			orders := []firestore.Order{{Field: sortField, Direction: "DESCENDING"}}
+			switch {
+			case windowed(f):
+				orders = []firestore.Order{{Field: nameField, Direction: "DESCENDING"}}
+			case rng != nil:
+				// The range's field is the first clause, as the service
+				// requires, and the composite index the slug and the plan task
+				// together name (slug, plan_task, updated_at) carries it.
+				orders = []firestore.Order{{Field: rng.Field, Direction: "ASCENDING"}, {Field: sortField, Direction: "DESCENDING"}}
 			}
 			out = append(out, firestore.Query{
 				Collection: entryCollection,
 				Where:      where,
-				OrderBy:    []firestore.Order{order},
+				Range:      rng,
+				OrderBy:    orders,
 			})
 		}
 	}
 	return out
+}
+
+// planPartOf is the plan an entry's plan task belongs to: everything before the
+// last "/" of the plan task, which is the plan id a launcher writes as
+// `<plan>/<task>` (task.PlanTaskProblem). An entry whose plan task names no
+// task belongs to no plan, and matches no PlanPrefix.
+func planPartOf(planTask string) string {
+	i := strings.LastIndex(planTask, "/")
+	if i < 0 {
+		return ""
+	}
+	return planTask[:i]
 }
 
 // decodeEntry reads one index document.

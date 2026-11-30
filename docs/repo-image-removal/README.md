@@ -136,7 +136,8 @@ section's facts rather than its conclusion.
   else (§4, D1194) — and an ordinary converge **stops before its apply** while the retired check job's
   state says `deletion_protection = true`, so even the unprotected Scheduler survives that run. The
   repository's own Artifact Registry repository is not in that set: it **stays in the configuration**
-  with its `prevent_destroy` (D1201).
+  (D1201), carrying no `prevent_destroy` since ground-rules DG3 (D3430, a registry repository is
+  recreatable).
 - **It does not make retirement agent-runnable.** `--retire` keeps its two typed confirmations, is
   never admitted by the managed gate, and no task of this plan adds a path to it (D1194, D1206). **Where
   that meets the HARD RULE is named rather than hidden**: an installation whose repositories had a

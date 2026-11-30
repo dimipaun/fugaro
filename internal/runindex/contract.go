@@ -321,6 +321,18 @@ type Filter struct {
 	// PlanTask keeps the runs of one plan task. It is how `plan status` and
 	// `graph` join a plan's tasks to the runs that worked on them.
 	PlanTask string
+	// PlanPrefix keeps the runs of one plan, whatever task of it they worked
+	// on: every entry whose plan task belongs to this plan id. It is how `plan
+	// status` reads a plan's runs in one query instead of one per node (D3535),
+	// and it is a plan id as plan.IDFromPath gives it -- one or more segments
+	// joined by "/", so it nests (`secrets-brokering/image-secrets`).
+	//
+	// It is answered whole: one range query over the plan task's prefix, no
+	// cursor and no limit, so the caller reads every run of the plan or an
+	// error. A read the database refuses because the composite index it needs
+	// has not been built comes back as ErrIndexMissing, which a caller answers
+	// by falling back to the per-task queries (GW1b).
+	PlanPrefix string
 	// PR keeps the runs of one pull request number, as the run's record or its
 	// task names it. It is `runs ls --pr`, which reads the index rather than
 	// the bucket (D3204).
@@ -401,6 +413,13 @@ func (c Cursor) Encode() string {
 
 // ErrBadCursor is what DecodeCursor returns for a token that is not one.
 var ErrBadCursor = errors.New("not a run index cursor")
+
+// ErrIndexMissing is a per-plan read the database refused because the composite
+// index it needs has not been built (D3535, U1). It is typed rather than a
+// plain failure so a caller can tell "the index is not there yet" from "the
+// read broke", and fall back to the per-task queries with one warning instead
+// of printing a short list or failing a plan (GW1b).
+var ErrIndexMissing = errors.New("runindex: the per-plan index is not built")
 
 // DecodeCursor reads a token Encode wrote, and refuses anything else: a
 // truncated token, one of another release's, and one that names no run.

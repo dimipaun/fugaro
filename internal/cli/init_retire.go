@@ -20,6 +20,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // This file is the retirement: the one flow in fugaro that deletes a cloud
@@ -190,39 +192,48 @@ func (r *initRun) retireAPI(spec infra.RepoSpec, rets []infra.Retirement) []infr
 // It is printed before the plan, so it carries none of the plan's counts --
 // those are the second confirmation's (retirePlan).
 //
-// With a reporter the summary has two readers (the owner's feedback of
-// 2026-11-24): the terminal gets the same summary with at most
-// retirementShown rows in each of its three lists and the line that sends the
-// reader to the log for the rest, and the log gets it with every row. The
-// counts, the reasons, the order of operations and the next command are on
-// both — what is cut is the address rows, and those are the thing a screen
-// cannot hold and a log is for. A run with no log (G5: a state directory that
-// is a link, foreign-owned or read-only) prints it whole, as it always did:
-// a screen with nowhere else to send the addresses may not swallow them.
+// The lists are the log's and --json's, never the terminal's (the owner's
+// feedback of 2026-11-28: a 53-address retirement filled the screen with
+// lists nobody reads there). A run with a log prints one line on the terminal
+// -- the count, what goes, what is kept, and the file the whole summary is in
+// (retireLine) -- and the summary whole to the log, where --verbose also
+// shows it. A run with no log (G5: a state directory that is a link,
+// foreign-owned or read-only) prints it whole on the terminal, as it always
+// did: a screen with nowhere else to send the addresses may not swallow them.
 func (r *initRun) printRetirements(spec infra.RepoSpec, rets []infra.Retirement) error {
 	if r.repLog == nil || r.repLog.Path() == "" {
-		r.retireSummary(r.w, spec, rets, 0)
+		r.retireSummary(r.w, spec, rets)
 		return nil
 	}
-	short := &strings.Builder{}
-	r.retireSummary(short, spec, rets, retirementShown)
-	fmt.Fprint(r.w, short.String())
 	full := &strings.Builder{}
-	r.retireSummary(full, spec, rets, 0)
+	gone, kept := r.retireSummary(full, spec, rets)
 	fmt.Fprint(r.rep.Stream(), full.String())
+	r.retireLine(spec, rets, gone, kept)
 	return nil
 }
 
-// retirementShown is how many rows of each of the retirement summary's three
-// lists the terminal gets before the rest are left to the log: five, the same
-// number the guard's refusal block lists (init_refusal.go).
-const retirementShown = 5
+// retireLine is the one line a retirement prints on the terminal when the run
+// keeps a log: how many addresses go, how many are kept, and where the lists
+// are. Everything a person acts on -- the reason, the addresses, the order of
+// operations, the next command -- is in the log and in --json (res.Retire).
+func (r *initRun) retireLine(spec infra.RepoSpec, rets []infra.Retirement, gone, kept int) {
+	if kept > 0 {
+		fmt.Fprintf(r.w, "⚠ This change retires %d %s of %s: %d go away, %d kept; the lists are in %s\n",
+			len(rets), plural(len(rets), "address", "addresses"), r.gcpProject,
+			gone, kept, r.repLog.Path())
+		return
+	}
+	fmt.Fprintf(r.w, "⚠ This change retires %d %s of %s: %d go away; the lists are in %s\n",
+		len(rets), plural(len(rets), "address", "addresses"), r.gcpProject, gone, r.repLog.Path())
+}
 
 // retireSummary writes the ⚠ RETIRE summary of design §3.2 — what goes, why,
 // what is kept, the order of operations, and the one command that runs it — to
-// w, with at most max rows in each of its lists (0 for all of them): the rows
-// it cut are counted, and the line under them names the log they are in.
-func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.Retirement, max int) {
+// w, whole: every list in full, since w is the log or a run with no log and
+// neither cuts a list. It returns the two counts its first line carries, so
+// the one line the terminal gets (retireLine) cannot disagree with the summary
+// the log holds.
+func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.Retirement) (goneCount, keptCount int) {
 	api, apply, kept := r.retireGoingAway(spec, rets)
 	// A row the state removal takes out and nothing then deletes -- a job
 	// whose workflow variant is still deployed, so the API delete refuses it
@@ -236,7 +247,7 @@ func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.R
 		inRemoved[a] = true
 	}
 	apply = slices.DeleteFunc(apply, func(ret infra.Retirement) bool { return inRemoved[ret.Address] })
-	gone := len(api) + len(apply)
+	gone, keptCount := len(api)+len(apply), len(kept)
 	fmt.Fprintf(w, "⚠ This change retires %d %s (project %s, GCP project %s, repository %s).\n",
 		len(rets), plural(len(rets), "address", "addresses"), r.projectName, r.gcpProject, spec.Name)
 	if len(kept) > 0 {
@@ -252,14 +263,14 @@ func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.R
 	for _, ret := range slices.Concat(apply, api) {
 		goneRows = append(goneRows, fmt.Sprintf("  %-72s %s: %s\n", ret.Address, ret.Kind, ret.Cause))
 	}
-	r.retireRows(w, goneRows, max)
+	r.retireRows(w, goneRows)
 	if len(removed) > 0 {
 		fmt.Fprintf(w, "\nRemoved from Terraform's state, and never deleted (%d):\n", len(removed))
 		var rows []string
 		for _, a := range removed {
 			rows = append(rows, "  "+a+"\n")
 		}
-		r.retireRows(w, rows, max)
+		r.retireRows(w, rows)
 	}
 	if len(kept) > 0 {
 		fmt.Fprintln(w, "\nKEPT — Fugaro never deletes a secret or a secret version:")
@@ -267,14 +278,14 @@ func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.R
 		for _, k := range kept {
 			switch {
 			case k.SecretID != "":
-				rows = append(rows, fmt.Sprintf("  %-32s leaves Terraform's state, unmanaged; Secret Manager is untouched\n", k.Logical))
+				rows = append(rows, fmt.Sprintf("  %-32s leaves Terraform's state, unmanaged; Secret Manager is untouched (%s)\n", k.Logical, k.SecretID))
 			case k.Logical != "":
 				rows = append(rows, fmt.Sprintf("  %-32s leaves Terraform's state, unmanaged; Secret Manager is untouched (its Secret Manager ID could not be read)\n", k.Logical))
 			default:
 				rows = append(rows, "  "+k.Address+"\n")
 			}
 		}
-		r.retireRows(w, rows, max)
+		r.retireRows(w, rows)
 		fmt.Fprintln(w, "  Nothing here deletes a container, so one that still exists keeps its value. A live container carrying this repository's labels is adopted back into the plan instead of being retired at all, so these are the ones the label list did not find: check them with `fugaro secrets ls --repo`.")
 	}
 	// Step 1's count is every address the state removal takes out, the
@@ -298,22 +309,15 @@ func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.R
 		next = "fugaro update --repo ."
 	}
 	fmt.Fprintf(w, "\nNext command:\n  %s\n", next)
+	return gone, keptCount
 }
 
-// retireRows writes one of the summary's lists: at most max of its rows (0 for
-// all of them) and, where it cut, the count of what it left out and the log the
-// rest is in. Every row is a whole line, so a list is cut between two addresses
-// and never inside one.
-func (r *initRun) retireRows(w io.Writer, rows []string, max int) {
-	shown := rows
-	if max > 0 && len(rows) > max {
-		shown = rows[:max]
-	}
-	for _, l := range shown {
+// retireRows writes one of the summary's lists, whole: every row is a line,
+// and the lists are the log's, so there is nothing to cut and no reader to
+// send anywhere for the rest.
+func (r *initRun) retireRows(w io.Writer, rows []string) {
+	for _, l := range rows {
 		fmt.Fprint(w, l)
-	}
-	if n := len(rows) - len(shown); n > 0 {
-		fmt.Fprintf(w, "  +%d more, see %s\n", n, r.repLog.Path())
 	}
 }
 
@@ -331,18 +335,6 @@ func (r *initRun) retireRemovals(spec infra.RepoSpec, rets []infra.Retirement) [
 	for _, a := range infra.Removals(r.retireState, rets) {
 		if !inAPI[a] {
 			out = append(out, a)
-		}
-	}
-	return out
-}
-
-// keptSecrets are the kept rows that are secrets: the registry is kept too,
-// but it is not a secret and the summary says so separately.
-func keptSecrets(kept []infra.Retirement) []infra.Retirement {
-	var out []infra.Retirement
-	for _, k := range kept {
-		if k.Logical != "" {
-			out = append(out, k)
 		}
 	}
 	return out
@@ -435,9 +427,10 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 		fmt.Fprintln(r.w, "⚠ --allow-job-delete: this plan lowers the deletion protection of "+spec.Name+"'s jobs, for offboarding")
 	}
 
-	// 1. The prediction, confirmed. Nothing has left the state yet, so this
-	//    banner is the only place the kept secrets and the job delete are
-	//    named before they happen. (A managed project's own retirement has no
+	// 1. The prediction, confirmed. Nothing has left the state yet, so the
+	//    summary on the log is the only place the kept secrets and the job
+	//    delete are named before they happen, and the banner is one line of
+	//    counts. (A managed project's own retirement has no
 	//    confession to ask for at this point: what it consents to is a plan,
 	//    and no plan exists until step 2 has run.)
 	if err := r.retireConsent(ctx, t, rets, spec, "nothing was removed from Terraform's state and nothing was deleted", false, nil, nil); err != nil {
@@ -475,10 +468,12 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	//    A whole root's retirement plans the destruction of everything the
 	//    state holds (M2): an ordinary plan of this root would CREATE the jobs
 	//    the repository no longer wants, because the module a migrated
-	//    repository's spec still feeds declares them. The registry's own
-	//    prevent_destroy is lifted first, for this plan and this apply alone --
-	//    Terraform reads the block from the CONFIGURATION, so a destroy plan of
-	//    a tree that still carries it aborts (infra.LiftRegistryPreventDestroy).
+	//    repository's spec still feeds declares them. Nothing has to be lifted
+	//    out of the module for that plan: the registry carries no
+	//    lifecycle.prevent_destroy since DG3 (D3430), and
+	//    infra.LiftRegistryPreventDestroy answers for a copy that still
+	//    carries one -- Terraform reads the block from the CONFIGURATION, so a
+	//    destroy plan of a tree that carries it aborts.
 	var changed bool
 	if r.retireWholeRoot {
 		if err := infra.LiftRegistryPreventDestroy(wd); err != nil {
@@ -610,9 +605,10 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 // declares its workflows, and an ordinary plan of that root would CREATE the
 // jobs the repository no longer wants. What says which addresses go is the
 // state alone (infra.RootRetirements), and what removes them is a destroy plan
-// (tf.PlanDestroy) behind the retirement's own typed confirmations, with the
-// registry's lifecycle.prevent_destroy lifted from the workdir's copy of the
-// module for that one plan and apply (infra.LiftRegistryPreventDestroy).
+// (tf.PlanDestroy) behind the retirement's own typed confirmations, and the
+// module's registry carries no lifecycle.prevent_destroy to stand in that
+// plan's way (DG3, D3430) -- a workdir copy that still carries one has it
+// lifted for that one plan and apply (infra.LiftRegistryPreventDestroy).
 //
 // It runs inside `fugaro update` and asks its confirmations there: CLAUDE.md's
 // HARD RULE is that the one documented command is the whole upgrade, and the
@@ -639,10 +635,10 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 //     coding agent's session) prints one line and leaves the retirement to the
 //     next update, exactly as retireManaged refuses to retire for the same
 //     reason.
-func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions) error {
+func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.RepoSpec, stateBucket, slug string, opts infra.RepoRootOptions, act bool) error {
 	names, err := infra.RepoStateObjects(ctx, c, stateBucket, slug)
 	if err != nil {
-		if r.o.retire {
+		if act {
 			// --retire acts on the set, so it may not act on a set it could
 			// not read -- readRetirements' own rule for a state that would
 			// not open.
@@ -652,7 +648,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 		return nil
 	}
 	if len(names) == 0 {
-		if r.o.retire {
+		if act {
 			fmt.Fprintf(r.w, "Nothing to retire: %s has no Terraform state of its own in gs://%s, so it has no repository root to retire.\n", oneLineCLI(spec.Name), stateBucket)
 		}
 		r.retireLooked = true
@@ -713,7 +709,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 		// one that makes it.
 		return nil
 	}
-	holds, err := r.rootRetireHolds(ctx, c, lc, spec, rets)
+	holds, err := r.rootRetireHolds(ctx, c, lc, spec, rets, act)
 	if err != nil {
 		return err
 	}
@@ -803,11 +799,13 @@ func (r *initRun) forgetRetiredRoot(ctx context.Context, c *infra.Clients, t *tf
 //     (M6's mark is read from the published node and from nowhere else).
 //
 // The reads fail closed. A listing that could not be made, and a state that
-// names no job to ask about, hold the retirement and say so -- on a run without
-// --retire, which is the run that must go on to do the rest of the update. With
-// --retire the read's failure is the run's failure, the rule readRetirements
-// keeps for the same reason.
-func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.RepoSpec, rets []infra.Retirement) (bool, error) {
+// names no job to ask about, hold the retirement and say so -- on a run that
+// only offers the retirement, which is the run that must go on to do the rest
+// of the update. On a run that ACTS on the set -- --retire, and UO2's
+// whole-project walk, which acts on the project's own repositories rather than
+// on a flag -- the read's failure is the run's failure, the rule
+// readRetirements keeps for the same reason.
+func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.RepoSpec, rets []infra.Retirement, act bool) (bool, error) {
 	why := ""
 	// An image that resolved to nothing is one that does not resolve: the
 	// resolver answers ("", nil) for an installation whose config names no base
@@ -826,7 +824,7 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 	}
 	jobs, answered, warning := infra.InFlightJobs(ctx, c, spec, rets)
 	if !answered {
-		if r.o.retire {
+		if act {
 			return false, remote(errors.New(warning))
 		}
 		r.noteRootRetireHold(spec, "whether a run is executing on its jobs could not be read", "a later update retires it once that read answers")
@@ -862,7 +860,7 @@ func (r *initRun) retireConsent(ctx context.Context, t *tf.TF, rets []infra.Reti
 		return r.retireConfirm(rets, spec, undone)
 	}
 	if !plan {
-		fmt.Fprintf(r.w, "  %s\n", r.gateProceeded())
+		gateNote(r.w, r.gateProceeded())
 		return nil
 	}
 	return r.retireAdmit(ctx, t, rets, spec, undone, pl, imports)
@@ -917,7 +915,7 @@ func (r *initRun) retireAdmit(ctx context.Context, t *tf.TF, rets []infra.Retire
 	if !initflow.GateStandsIn(r.conditions(), m) {
 		return r.retireConfirm(rets, spec, undone)
 	}
-	fmt.Fprintf(r.w, "  %s\n", r.gateProceeded())
+	gateNote(r.w, r.gateProceeded())
 	return nil
 }
 
@@ -1117,11 +1115,11 @@ func retireUnaskable(c initflow.Conditions) string {
 	return msg
 }
 
-// retireWhat is the banner both confirmations print: the secrets that stay
-// behind, by logical name and Secret Manager ID, and the jobs the API
-// deletes -- the things the user is consenting to that no plan will show.
+// retireWhat is the banner both confirmations print: one line saying what the
+// person is consenting to. The secrets that stay behind and the jobs the API
+// deletes are the summary's lists and the log's -- a question repeated every
+// secret (the owner's feedback of 2026-11-28) is not a question.
 func (r *initRun) retireWhat(spec infra.RepoSpec, rets []infra.Retirement) string {
-	_, _, kept := r.retireGoingAway(spec, rets)
 	api := r.retireAPI(spec, rets)
 	var b strings.Builder
 	// No counts of the plan's own: before the state removal no plan exists
@@ -1152,7 +1150,7 @@ func (r *initRun) retireWhat(spec infra.RepoSpec, rets []infra.Retirement) strin
 			len(rets), plural(len(rets), "address", "addresses"), r.gcpProject, left,
 			len(api), plural(len(api), "job", "jobs"))
 	case removed > 0:
-		fmt.Fprintf(&b, "retire %d %s of %s: %d %s already out of Terraform's state (destroying nothing), so what remains is the apply and the delete of %d Cloud Run %s through the API.",
+		fmt.Fprintf(&b, "retire %d %s of %s: %d %s already out of Terraform's state, so what remains is the apply and the delete of %d Cloud Run %s through the API.",
 			len(rets), plural(len(rets), "address", "addresses"), r.gcpProject,
 			removed, plural(removed, "address is", "addresses are"),
 			len(api), plural(len(api), "job", "jobs"))
@@ -1160,9 +1158,6 @@ func (r *initRun) retireWhat(spec infra.RepoSpec, rets []infra.Retirement) strin
 		fmt.Fprintf(&b, "retire %d %s of %s: remove %d from Terraform's state (destroying nothing), then apply, then delete %d Cloud Run %s through the API.",
 			len(rets), plural(len(rets), "address", "addresses"), r.gcpProject,
 			len(infra.Removals(r.retireState, rets)), len(api), plural(len(api), "job", "jobs"))
-	}
-	for _, a := range api {
-		fmt.Fprintf(&b, " Delete %s (%s, %s).", a.Job, a.Region, a.Address)
 	}
 	if r.retireWholeRoot {
 		// The one destruction no plan of this root ever showed before M2, and
@@ -1172,17 +1167,6 @@ func (r *initRun) retireWhat(spec infra.RepoSpec, rets []infra.Retirement) strin
 		// forever (F18). It is named here, in the words of what it is, rather
 		// than left to the plan's delete list.
 		b.WriteString(" This is the repository's whole root: the apply destroys its image registry and every image in it, its jobs, its accounts and its grants.")
-	}
-	if secrets := keptSecrets(kept); len(secrets) > 0 {
-		b.WriteString(" Fugaro deletes no secret, so these leave Terraform's state and stay in Secret Manager if they are still there:")
-		for _, s := range secrets {
-			if s.SecretID != "" {
-				fmt.Fprintf(&b, " %s (%s),", s.Logical, s.SecretID)
-			} else {
-				fmt.Fprintf(&b, " %s (its Secret Manager ID could not be read),", s.Logical)
-			}
-		}
-		b.WriteString(" unmanaged.")
 	}
 	return b.String()
 }
@@ -1298,9 +1282,10 @@ func collapseSpace(s string) string { return strings.Join(strings.Fields(s), " "
 // retire, and it is the same route the two protected addresses get (review
 // round 2, I-B; below). "Take the lifecycle.prevent_destroy block out of the
 // module" used to be named here and is not advice a reader can follow: the
-// repo root's only two declarations of the block are the secret container and
-// the registry (modules/repo/secrets.tf:22, registry.tf:59) -- the block IS
-// fugaro's promise that it never deletes a secret or a secret version -- and
+// repo root's one remaining declaration of the block is the secret container
+// (modules/repo/secrets.tf:22) -- the block IS fugaro's promise that it never
+// deletes a secret or a secret version, and the registry's own left every
+// registry of the tree in ground-rules DG3 (D3430) -- and
 // the modules are embedded in the binary, so PrepareWorkdir rewrites the
 // workdir on the next run and an edit to it would be gone before the rerun.
 // Where the address cannot be read out of Terraform's text at all, the
@@ -1332,9 +1317,10 @@ func retireAborted(rets []infra.Retirement, addr, workdir string) error {
 // with what its state removal leaves behind: the repository's secret
 // container (one container holds every version, so deleting it deletes the
 // secret and its value) and its Artifact Registry repository (every image in
-// it). Both are the types whose module declaration carries the
+// it). The container is the type whose module declaration carries the
 // lifecycle.prevent_destroy that aborts the plan above
-// (deploy/terraform/gcp/modules/repo/secrets.tf, registry.tf).
+// (deploy/terraform/gcp/modules/repo/secrets.tf); the registry's carried one
+// until ground-rules DG3 took it off every registry of the tree (D3430).
 //
 // The match is on the type with its trailing dot, so
 // `google_secret_manager_secret.this` is one and
@@ -1671,4 +1657,169 @@ func updateRecordRows(rets []infra.Retirement) []localcfg.UpdateRetirement {
 		})
 	}
 	return out
+}
+
+// servedRepo is one enrolled repository UO2's walk retires the root of: the
+// view it was read through and the provider its slug and spec are computed
+// with.
+type servedRepo struct {
+	view     repoView
+	provider string
+}
+
+// retireEnrolledRoots is UO2's whole-project walk (D3421): the update that
+// runs outside any checkout takes every enrolled repository off the
+// per-repository terrace the release behind it left -- the jobs and schedulers
+// deleted, the secret containers kept -- with no flag naming one of them and
+// no checkout of any of them.
+//
+// It is one pass over the repositories the project enrols (e.repos, the reader
+// every stage of this run reads), and per repository the same flow the door
+// runs for its own (retireSharedRoot): the state listing that says whether
+// there is a root of its own at all, the whole-root destroy behind the
+// retirement's own confirmations, the API delete of the jobs no apply can
+// finish, and the forget of an emptied state object. What the door reads out
+// of a checkout goes unread here and is composed from the default branch's own
+// fugaro.yaml instead (repoView.Cfg): a repository whose spec cannot be
+// composed that way is named in one line and left for the update that runs in
+// its checkout.
+//
+// Two facts decide whether a repository is retired here, and both are about it
+// having somewhere to run once its own root is gone:
+//
+//   - a shared-job profile admits it (infra.SharedRepo, read over the policy
+//     this update is about to publish: every default-named profile is held to
+//     the enrolment, admitEnrolledProfiles, which is how a repository enrolled
+//     after the profile was written is admitted). A repository no profile
+//     serves keeps its root, and one line names it and the profile to add
+//     (D3458).
+//   - its workflows can run on the project's shared job (infra.RepoSpec's
+//     Shared, M6): a repository whose workflows need its own image keeps its
+//     root until the shared job carries them.
+//
+// Everything else the flow already holds: a job with a run in flight, an image
+// that does not resolve and a Bitbucket proxy that is off each leave the
+// repository with one line and are retried by a later update (rootRetireHolds,
+// F38, D3450).
+func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error {
+	lc := e.lc
+	views, _ := e.repos(ctx)
+	if len(views) == 0 {
+		// A project that enrols no repository is the skip the stage's own Check
+		// keeps (init_repo_stage.go): this covers nothing and claims nothing.
+		return nil
+	}
+	p, found, err := repoPolicyRead(ctx, lc)
+	if err != nil {
+		r.warn(fmt.Sprintf("no repository's own root is retired here: the project's policy could not be read (%v); the next update retires them once that read answers", err))
+		return nil
+	}
+	policy := repoPolicyInput(lc, p, found, err)
+	var served []servedRepo
+	for _, v := range canonicalViews(views) {
+		if !v.Read() {
+			// A repository this run could not read is one it cannot compose a
+			// root of (R13): its own root keeps running it, and it is the line
+			// the reader's other stages print.
+			continue
+		}
+		provider := v.Provider
+		if provider == "" {
+			provider = repoProviderOf(lc, v.Repo)
+		}
+		if !infra.SharedRepo(policy, provider, v.Repo) {
+			r.noteUnservedRepo(policy, v.Repo, provider)
+			continue
+		}
+		served = append(served, servedRepo{view: v, provider: provider})
+	}
+	if len(served) == 0 {
+		r.enrolmentNote = fmt.Sprintf("none of the project's %d enrolled %s keeps a root of its own: every one of them is on the project's shared jobs", len(views), plural(len(views), "repository", "repositories"))
+		return nil
+	}
+	inst, err := installSpec(r.o, lc, r.withheld)
+	if err != nil {
+		return err
+	}
+	c, err := newInitClients(ctx, lc)
+	if err != nil {
+		return err
+	}
+	if err := r.resourceManager(ctx, c); err != nil {
+		return err
+	}
+	switch exists, err := infra.CheckStateBucket(ctx, c, lc.GCPProject, inst.StateBucket); {
+	case err != nil:
+		return initErr(err)
+	case !exists:
+		return noInstallationRefusal(inst.StateBucket)
+	}
+	outs, err := r.installationOutputs(ctx, lc, e.bin, inst.StateBucket)
+	if err != nil {
+		return err
+	}
+	retired, holds := 0, 0
+	var rets []infra.Retirement
+	for _, s := range served {
+		slug, err := task.Slug(s.provider, s.view.Repo)
+		if err != nil {
+			r.warn(fmt.Sprintf("%s's own root is not retired here: %v", oneLineCLI(s.view.Repo), err))
+			continue
+		}
+		rdir, err := infra.RepoWorkdir(os.Getenv, lc.GCPProject, slug)
+		if err != nil {
+			r.warn(fmt.Sprintf("%s's own root is not retired here: %v", oneLineCLI(s.view.Repo), err))
+			continue
+		}
+		wd, t, err := r.terraform(e.bin, rdir, "repo")
+		if err != nil {
+			return err
+		}
+		r.res.Workdir = wd.Dir
+		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: s.view.Repo, Cfg: s.view.Cfg, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
+		if err != nil {
+			r.warn(fmt.Sprintf("%s's own root is not retired here: its spec could not be composed from its default branch (%v); an update in its checkout retires it", oneLineCLI(s.view.Repo), err))
+			continue
+		}
+		if !spec.Shared {
+			r.warn(fmt.Sprintf("note: %s's own root is not retired here: its workflows need the repository's own image, which the project's shared job cannot run; a later update retires it", oneLineCLI(spec.Name)))
+			continue
+		}
+		r.retired, r.retireWholeRoot, r.retireSet = false, false, nil
+		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
+			return err
+		}
+		if r.retired {
+			retired++
+			rets = append(rets, r.retireSet...)
+			continue
+		}
+		holds++
+	}
+	if len(rets) > 0 {
+		r.res.Retire = rets
+	}
+	r.enrolmentNote = fmt.Sprintf("retired the own roots of %d of the project's %d enrolled %s", retired, len(views), plural(len(views), "repository", "repositories"))
+	if holds > 0 {
+		r.enrolmentNote = fmt.Sprintf("%s; %d left for a later update", r.enrolmentNote, holds)
+	}
+	return nil
+}
+
+// noteUnservedRepo is UO2's one line for a repository no shared-job profile
+// serves (D3458): the line names the repository and the profile setting --
+// the profile, with the resources and the image it carries -- the project has
+// yet to add for it. Its own root is not retired: nothing else runs its
+// workflows, and no per-repository job is made for it here either.
+func (r *initRun) noteUnservedRepo(policy *projectpolicy.Policy, repo, provider string) {
+	if provider == "" {
+		r.warn(fmt.Sprintf("note: %s runs on no shared profile: this machine's config records no provider for it, so add repos.%s.provider to the project's settings and update again", oneLineCLI(repo), repo))
+		return
+	}
+	var profiles map[string]projectpolicy.Profile
+	if policy != nil {
+		profiles = policy.Profiles
+	}
+	name := projectpolicy.ProfileToAdd(profiles, provider)
+	r.warn(fmt.Sprintf("note: %s runs on no shared profile: add profiles.%s (its resources and image) to the project's settings and update again", oneLineCLI(repo), name))
 }

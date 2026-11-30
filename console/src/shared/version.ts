@@ -871,14 +871,14 @@ export function orchestratorMapSupported(
  * installation on an older CLI gets today's drawing rather than a child that
  * answers `unknown flag: --no-merges`.
  *
- * **No release carries the flag yet, so the constant is `null`** and the
- * console's first paint is the single read on every installation today. It is
- * `ORCHESTRATOR_MAP_CLI_FLOOR`'s state and its own rules: a floor is a claim
- * about a release that exists, a guessed version is a child spawned to fail, and
- * the release that ships the flag sets this constant to its own version in a
- * one-line pull request -- a release step, not a task of the plan.
+ * **`v0.28.0` carries the flag** (`internal/cli/plan_status.go`, `git tag
+ * --contains`), so the constant names it: an installation at or above that
+ * release gets the flag on its first paint, and one below it keeps the single
+ * read. `floors-release.mjs` reads this constant and the table beside it, and
+ * names any other floor still `null` whose registration is in the tree -- the
+ * release cut lists those, nothing more (CF2, D3539).
  */
-export const PLAN_STATUS_NO_MERGES_CLI_FLOOR: string | null = null
+export const PLAN_STATUS_NO_MERGES_CLI_FLOOR: string | null = '0.28.0'
 
 /**
  * planStatusNoMergesSupported answers whether one version line may be asked for
@@ -892,10 +892,9 @@ export const PLAN_STATUS_NO_MERGES_CLI_FLOOR: string | null = null
  * with `NO_PLAN_NO_MERGES`, before a binary is probed and before any word of an
  * argv is built -- so the flag is behind the floor rather than merely beside it.
  *
- * `floor` is the constant by default and an argument only so that the branch a
- * release will take can be tested: with the constant unset every version is
- * refused, which is the state this console is in until a release carries the
- * flag (`version.test.ts` drives both).
+ * `floor` is the constant by default and an argument only so that both branches
+ * can be tested: a `null` floor refuses every version, and a named one is
+ * `meetsCliFloor`'s comparison (`version.test.ts` drives both).
  */
 export function planStatusNoMergesSupported(
   version: string,

@@ -386,6 +386,11 @@ its `Recommendation` and both costs, so the answer and the price of the other re
   it does today — it is in the state and in the spec, so it is **not** in the retirement set, and no
   `--retire` takes it either. The installation's shared and base registries
   (`deploy/terraform/gcp/modules/installation/registry.tf:93`) are untouched the same way.
+  **Amended 2026-11-29 by ground-rules DG3 (D3430):** the `prevent_destroy` this answer named was taken
+  off `deploy/terraform/gcp/modules/repo/registry.tf` in that change, and off every other registry of
+  the tree with it — an Artifact Registry repository is recreatable, so the managed gate admits the
+  removal of one and no lifecycle block may abort the plan it admits. The ruling itself stands: the
+  registry **stays in the configuration**, and R4 does not touch the file.
   Cost of the alternative: removing the resource from the configuration in this release would destroy a
   `prevent_destroy` object, which the provider refuses at apply time — the release would ship a converge
   that cannot finish, the failure D1194's design exists to avoid. Keeping it costs one empty registry per

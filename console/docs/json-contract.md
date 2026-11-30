@@ -688,7 +688,7 @@ reads:
 | `project_layer` | `*runstore.ProjectLayerRecord` | **yes** | absent before 0.6.0 |
 | `status`, `stage`, `reason` | string | `status` no, other two yes | |
 | `failure_class` | `failure.Class` | **yes** | why the run did not end `succeeded`, as one value of the closed vocabulary of `docs/failure-classes/design.md` §3: the class the runner wrote beside the terminal status, and — for a record written before the field shipped — the reader's reading of the record's own `reason` (`runview.ClassOf`). **A reading and never written back**: the bucket keeps the bytes it had, so the same record read twice reads the same. Absent for a run that did not fail — a `succeeded` run, a run still going and a run that never started name no cause — and for a row the read side ended itself: a preemption, a lost execution and a cancel before launch, none of which left a record that ever settled, so nothing named a cause and the row's own account of what happened to it is `derived`; and `error`, the row for a run whose execution could not be followed at all, whose record the row may not claim to have read. `reason` keeps its text and its meaning byte for byte, and a value a reader does not know reads as `unclassified`, so the vocabulary may grow inside the field |
-| `derived` | string | **yes** | **what the read side derived, and not a status of its own** — the CLI's 2026-10-21 ruling. Written only on a row whose record was never finalized and whose Cloud Batch job the platform preempted: `status` stays `failed` (the vocabulary every reader already switches on) and `derived` carries the fact (`preempted`, `runview.DerivedPreempted`), with `reason` saying so in a sentence. Absent for every other row, which is what keeps the shape additive. See **the derived status** below |
+| `derived` | string | **yes** | **what the read side derived, and not a status of its own** — the CLI's 2026-10-21 ruling. Two values so far, each written only where the read side ended a row itself: a run whose record was never finalized and whose Cloud Batch job the platform preempted carries `preempted` (`runview.DerivedPreempted`) with `status` still `failed` and `reason` saying so in a sentence, and a run the run index still carries as active past the longest a run may be live carries `stale` (`runview.DerivedStale`, D3540) with `status` still `running`, the index's own word. **`status` stays the vocabulary every reader already switches on** — `failed` and `running` here — and a value a reader does not know costs it the decoration, never the status. Absent for every other row, which is what keeps the shape additive. See **the derived status** below |
 | `halt` | `*runstore.Halt` | **yes** | why a run halted |
 | `batch`, `requested_by` | string | **yes** | `requested_by` is a person's address |
 | `launched_by` | string | **yes** | who started the run, from its `launch.json` (**CLI 0.9.0**); absent when the record has none. The same value `JSONRun`/`JSONFinished` carry, and display text only — see `JSONRun`'s row |
@@ -802,20 +802,32 @@ code — `internal/backend/batch`'s `preemptExitCode`), and the derived status i
 **never written back** anywhere.
 
 So the row reads `status: "failed"`, `derived: "preempted"`, and `reason` is
-`runview.ReasonPreempted`. The three properties a reader needs:
+`runview.ReasonPreempted`.
 
-* **`status` is unchanged.** `failed` is what a reader switches on, what the
-  Runs screens draw and what `runs ls`'s table column carries; the derivation
-  is a second key beside it. A row is never *only* `derived`: an absent key
-  means nothing was derived, and `derived` is never `""`.
+The second value is the read side's reading of the **run index** (D3540): an
+entry the index still carries as active whose run id is older than
+`backend.ActiveSince` — the earliest a run that is still going can have been
+minted — is what the index last wrote about a run that has ended, and no run
+minted that long ago can be in flight. Such a row reads `status: "running"`,
+`derived: "stale"` (`runview.DerivedStale`): the status is the index's own word,
+and the entry floors no read behind it and no execution of it is followed, so a
+single stale entry never pulls a listing back through history and a missing
+execution is not read as the platform having lost the run (F27).
+
+The three properties a reader needs:
+
+* **`status` is unchanged.** `failed` and `running` are what a reader switches
+  on, what the Runs screens draw and what `runs ls`'s table column carries; the
+  derivation is a second key beside it. A row is never *only* `derived`: an
+  absent key means nothing was derived, and `derived` is never `""`.
 * **`derived` is drawn beside the status, never instead of it.** `runs ls`'s
   table and `fugaro diagnose` print the status and the derivation together
-  (`failed (preempted)`), the way a halt already prints its reason
-  (`halted (run_cap)`); the JSON keeps both keys separate so a script never has
-  to parse the decorated cell. The console reads `status` and `reason` today
-  and may render the marker from `derived` when it does.
+  (`failed (preempted)`, `running (stale)`), the way a halt already prints its
+  reason (`halted (run_cap)`); the JSON keeps both keys separate so a script
+  never has to parse the decorated cell. The console reads `status` and `reason`
+  today and may render the marker from `derived` when it does.
 * **A finalized record always wins, and an unreadable job never derives.**
-  A run whose record exists is never derived, however its job reads; a job
+  A run whose record is final is never derived, however its job reads; a job
   whose state cannot be read, or whose state is not a terminal `FAILED`, stays
   exactly as recorded — a live run is never made to look failed by a read the
   reader could not complete.

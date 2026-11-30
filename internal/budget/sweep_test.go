@@ -104,6 +104,58 @@ func outcomePath(run string) string {
 	return fmt.Sprintf("outcomes/%d/%s/%s", budget.Day(sweepNow), sweepSlug, run)
 }
 
+// TestSweepListsWithinRunLifetime: the sweep's execution listing is bounded by
+// the longest a run may be live (backend.ActiveSince, D3540), so a database
+// whose retained history is a month deep costs the same as one that holds a
+// day's. Only a non-terminal execution can keep an entry (liveExecutions), and
+// a run minted before the bound has ended, so nothing older than it changes
+// the pass.
+//
+// The fake pages a hundred executions at a time and honours no Since (Cloud
+// Run's list API has no such filter, F25), so the executions listings the
+// client made are what shows the bound: the client stops at the first
+// execution minted before it.
+//
+// Mutation caught: dropping the bound (a zero Since), which pages through the
+// whole month.
+func TestSweepListsWithinRunLifetime(t *testing.T) {
+	e := newSweepEnv(t)
+	be, ok := e.sw.Execs.(backend.Backend)
+	if !ok {
+		t.Fatalf("the sweep's Execs is %T, not a backend to bound by", e.sw.Execs)
+	}
+	e.sw.Since = backend.ActiveSince(context.Background(), be, backend.CloudRun, sweepNow, nil)
+
+	// A month of terminal executions the sweep has no business reading,
+	// started before the run that is going so the fake's newest-first order
+	// still puts the live one on the first page.
+	old := sweepNow.Add(-30 * 24 * time.Hour)
+	for i := 0; i < 250; i++ {
+		x := e.run.Start(e.jobID)
+		e.run.SetCreated(x, old)
+		e.run.SetState(x, backend.StateSucceeded)
+	}
+	e.entry(runA, 30*time.Minute)
+	e.entry(runB, 30*time.Minute)
+	e.run.SetCreated(e.exec(runB, backend.StateRunning), sweepNow.Add(-time.Minute))
+
+	rep := e.sweep()
+	for _, r := range []string{runA, runB} {
+		if got := e.has("agents/" + sweepSlug + "/" + r); got != (r == runB) {
+			t.Errorf("entry %s present = %v, want %v (%v)", r, got, r == runB, rep)
+		}
+	}
+	var lists int
+	for _, r := range e.run.Requests() {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.Path, "/executions") {
+			lists++
+		}
+	}
+	if lists != 1 {
+		t.Errorf("%d executions listings, want 1: the listing is bounded by the run lifetime and stops at the first execution older than it, never paging a month of terminal ones", lists)
+	}
+}
+
 func TestSweepRemovesEndedExecutions(t *testing.T) {
 	e := newSweepEnv(t)
 	e.entry(runA, 30*time.Minute) // its execution failed

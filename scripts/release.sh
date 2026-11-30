@@ -1355,6 +1355,18 @@ else
   released_version_docs check "$version" || exit 1
 fi
 
+# The console's version floors, audited at the cut (CF2, D3539): a floor still
+# null whose Go registration is in this tree is a feature a tag already carries
+# and the console keeps drawing the older path for. floors-release.mjs reads the
+# module and its table and prints one line per such floor, naming the tag; this
+# prints them and refuses nothing -- a floor left null lights a feature off, it
+# does not break a release. The console tree is not in every checkout this
+# script runs against (the release tests seed only scripts/, plugin/ and
+# images/), so its absence is not an error.
+if [ -f console/scripts/floors-release.mjs ]; then
+  node console/scripts/floors-release.mjs || true
+fi
+
 # Checks still running on the commit are waited for -- main's tip on the
 # ordinary path (a just-merged PR); --at's commit, whose green checks are the
 # premise of the flag and which the gate refuses outright when it carries no

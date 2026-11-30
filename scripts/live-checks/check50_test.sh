@@ -9,23 +9,19 @@
 # repository edgeappinc/fugarosandbox) whose state the check MUTATES, because that is what
 # Check 50 is: the fakes carry the state in a directory, and each fake command
 # changes it the way the real one does — `models add` claims the ID on a route
-# entry and in the operator's config, `models rm` takes the claim out of both,
-# `project routing set` writes the switch into the operator's config, `project
-# policy publish` rebuilds the node out of that config (and REFUSES when the
-# switch names a model no provider entry of it claims), `update`
-# writes FUGARO_MODEL_PRICES into the job's environment, `secrets versions
-# disable/enable` move one version of the container the job is fed
-# ANTHROPIC_API_KEY from — and answer NOT_FOUND for any other name, the logical
-# `anthropic-api-key` included, which is what the real `gcloud` does — and `run`
-# writes a record and the reviewer's
-# own `model call` lines for the mode that launch was given. The cases that
-# matter are the ones where that model is bent: a priced pin that RUNS, a
-# validate that accepts one, a safeguard that names no switch or another one, a
-# direct run that carries `route`, a routed run that carries none, a reviewer
-# stage that produced no line at all, `auto` falling through with the key gone,
-# a job without the price table, a publish that accepts the switch without the
-# claim, a repository config that tolerates a routing key, a key version that
-# cannot be re-enabled, and each of the three restore arms.
+# entry and in the operator's config, `models provider set` writes the
+# allow_data_to, `project routing set` writes the switch into the operator's
+# config, `project policy publish` rebuilds the node out of that config (and
+# refuses to drop a switch the config no longer carries), `update` writes
+# FUGARO_MODEL_PRICES into the job's environment, and `run` writes a record and
+# the reviewer's own `model call` lines for the mode that launch was given.
+#
+# No job in these fixtures mounts a model key and no fake can move one: the key
+# reaches a run through the credentials service, so what a case bends is the
+# comparison itself — a direct run that carries `route`, a routed run that
+# carries none, a reviewer stage that produced no line at all, a job without the
+# price table, a publish or a switch write that fails, a repository config that
+# tolerates a routing key, and each of the restore arms.
 #
 # Usage: bash scripts/live-checks/check50_test.sh
 #        CHECK_TEST_ONLY=test_happy_path bash scripts/live-checks/check50_test.sh
@@ -63,12 +59,6 @@ project=fugaro-dev
 slug=edgeappinc-fugarosandbox-9f8e7d6c
 origin=https://github.com/edgeappinc/fugarosandbox.git
 claim=anthropic/claude-sonnet-5.5
-version=3
-# The container the job is fed ANTHROPIC_API_KEY from: the key's secret is
-# derived per scope (gcp.SecretID), so this readable stem and its hash are the
-# only name `gcloud secrets versions` answers for — the logical
-# `anthropic-api-key` names no container on this installation.
-anthropic_secret=fugaro-edgeappinc-fugarosandbox-anthropic-api-key-71102c59f2b0e1e9
 
 # ----------------------------------------------------------------- statectl
 # The mutable state behind the fakes, one file per thing the check reads or
@@ -81,7 +71,7 @@ write_statectl() { # dir
 #!/usr/bin/env python3
 """The mutable state behind this test's fake fugaro. Commands:
 price, claim, unclaim, allow, routing-set, publish, project-show, launch,
-update-env, jobs, versions, secret-state."""
+update-env, jobs."""
 import json
 import os
 import re
@@ -127,15 +117,6 @@ def modes(name):
         return []
 
 
-def claimed(model_id):
-    """Whether an operator provider entry claims the ID — read out of the
-    operator's config, which is what the real publish builds the node from. The
-    distinction matters in step 7: a `models rm` before the restore takes the
-    claim out of the config, and putting the config back from the copy step 1
-    made puts it back, exactly as it does on a real installation."""
-    return model_id in config_claims()
-
-
 def unquoted(text):
     """One YAML scalar without the quotes around it: `models add` writes an inline
     list with its IDs quoted, so a reader that kept the quote characters would find
@@ -167,7 +148,7 @@ def config_claims():
             text = body.split(":", 1)[1].strip()
             if text.startswith("["):
                 found.update(unquoted(i) for i in text.strip("[]").split(",") if i.strip())
-        elif body.startswith("- ") and found is not None:
+        elif body.startswith("- "):
             found.add(unquoted(body[2:]))
     return found
 
@@ -228,9 +209,15 @@ def set_claim(model_id, add=True):
 
 def models_doc():
     """What `models ls --json` answers — the shape the check's reader parses. The
-    claim itself is written by `models add` into both this and the config, as the
-    real one is."""
+    claim itself is written by `models add` into this and the config, as the real
+    one is."""
     return load("models.json", {"routes": [], "models": []})
+
+
+def claimed(model_id):
+    """Whether an operator provider entry claims the ID — read out of the
+    operator's config, which is what the real publish builds the node from."""
+    return model_id in config_claims()
 
 
 def read_routing():
@@ -385,29 +372,21 @@ elif cmd == "launch":
         "routed-carries-no-route": "routed",
         "routed-no-call-line": "routed",
         "routed-with-a-cache-read": "routed",
-        "auto-key-routes": "auto-key",
-        "auto-nokey-direct": "auto-nokey",
     }
     fake_mode = os.environ.get("FAKE_MODE", "")
     wanted = modes("launch-modes")
     mode = wanted[n - 1] if n <= len(wanted) else (sys.argv[2] or "direct")
     bend = fake_mode if bent.get(fake_mode) == mode else ""
     run_id = "run-%d-20261120" % n
-    if mode == "refuse":
-        sys.stderr.write(
-            "fugaro: error: agent.models.reviewer: %s is not claimed by any provider entry of this "
-            "repository, so this pin would claim a Claude model and Claude models go direct to "
-            "Anthropic unless the project's routing switch sends them to a route that claims it\n" % claim_id)
-        sys.exit(3)
     execution = "projects/%s/locations/us-east5/jobs/%s/executions/%s" % (
         os.environ.get("FAKE_GCP_PROJECT", "fugaro-dev"), slug, "exec-%d" % n)
-    route_by = {"openrouter": 0.31} if mode in ("routed", "auto-nokey") else {}
+    route_by = {"openrouter": 0.31} if mode == "routed" else {}
     record = {
         "run_id": run_id, "status": "succeeded", "stage": "writeback",
         "outcome": "not_ready" if mode == "restore" else "ready",
         "execution": execution,
-        "cost": {"model_usd": 0.42, "total_usd": 0.51, "reported_usd": 0.31,
-                 "unreported_calls": 0, "route_by": route_by},
+        "cost": {"model_usd": 0.42 if mode != "routed" else 0.61, "total_usd": 0.51,
+                 "reported_usd": 0.31, "unreported_calls": 0, "route_by": route_by},
     }
     os.makedirs(os.path.join(state, "records"), exist_ok=True)
     with open(os.path.join(state, "records", run_id + ".json"), "w") as fh:
@@ -426,17 +405,6 @@ elif cmd == "launch":
                                     "in": 900, "out": 140, "cache_read": 0,
                                     "cache_write_5m": 380, "charged_micros": 61000,
                                     "priced_as": "route"}}],
-        "auto-key": [{"jsonPayload": {"message": "model call", "stage": "review",
-                                      "model": "claude-sonnet-5-5",
-                                      "serving_model": "claude-sonnet-5-5", "status": "ok",
-                                      "in": 880, "out": 130, "cache_read": 0,
-                                      "charged_micros": 40000, "priced_as": "anthropic"}}],
-        "auto-nokey": [{"jsonPayload": {"message": "model call", "stage": "review",
-                                        "model": "claude-sonnet-5-5",
-                                        "serving_model": "anthropic/claude-sonnet-5.5",
-                                        "route": "openrouter", "status": "ok",
-                                        "in": 890, "out": 135, "cache_read": 0,
-                                        "charged_micros": 60000, "priced_as": "route"}}],
         "restore": [{"jsonPayload": {"message": "model call", "stage": "implement",
                                      "model": "claude-sonnet-5-5",
                                      "serving_model": "claude-sonnet-5-5", "status": "ok",
@@ -453,12 +421,6 @@ elif cmd == "launch":
     if bend == "direct-carries-a-route" and calls:
         calls[0]["jsonPayload"]["route"] = "openrouter"
     if bend == "routed-carries-no-route":
-        for entry in calls:
-            entry["jsonPayload"].pop("route", None)
-    if bend == "auto-key-routes":
-        for entry in calls:
-            entry["jsonPayload"]["route"] = "openrouter"
-    if bend == "auto-nokey-direct":
         for entry in calls:
             entry["jsonPayload"].pop("route", None)
     os.makedirs(os.path.join(state, "calls"), exist_ok=True)
@@ -491,12 +453,6 @@ elif cmd == "update-env":
     print("fugaro: updated 0.8.0")
 elif cmd == "jobs":
     print(json.dumps(load("jobs.json", [])))
-elif cmd == "versions":
-    state_word = "DISABLED" if os.environ.get("FAKE_MODE") == "secret-disabled" else "ENABLED"
-    print(json.dumps([{"name": "projects/p/secrets/anthropic-api-key/versions/%s" % sys.argv[2],
-                       "state": state_word}]))
-elif cmd == "secret-state":
-    print(json.dumps({"state": sys.argv[2]}))
 else:
     sys.stderr.write("statectl: unknown command %s\n" % cmd)
     sys.exit(2)
@@ -599,18 +555,14 @@ models)
       *) shift ;;
       esac
     done
-    statectl claim "$id" "${route:-openrouter}"
-    printf 'fugaro: %s is claimed by %s\n' "$id" "${route:-openrouter}"
-    ;;
-  rm)
     case "$mode" in
-    rm-refuses)
-      printf 'fugaro: error: %s is named by the published routing switch and no other provider entry claims it\n' "${3:-}" >&2
+    add-fails)
+      printf 'fugaro: error: %s could not be claimed\n' "$id" >&2
       exit 1
       ;;
     esac
-    statectl unclaim "${3:-}"
-    printf 'fugaro: removed %s\n' "${3:-}"
+    statectl claim "$id" "${route:-openrouter}"
+    printf 'fugaro: %s is claimed by %s\n' "$id" "${route:-openrouter}"
     ;;
   provider)
     if [ "${3:-}" = "set" ]; then
@@ -637,48 +589,31 @@ models)
   ;;
 budget)
   if [ "${2:-}" = "prices" ]; then
-    printf 'anthropic/claude-sonnet-5.5  in 3.00/M out 15.00/M  (source: config)\n'
+    case "$mode" in
+    no-prices)
+      printf 'model prices, US dollars per million tokens\n'
+      ;;
+    *)
+      printf 'MODEL  INPUT  OUTPUT\n'
+      printf 'anthropic/claude-sonnet-5.5  $3  $15\n'
+      ;;
+    esac
   fi
   ;;
 validate)
   n=$(cat "$state/validate-n" 2>/dev/null || echo 0)
   n=$((n + 1))
   printf '%s' "$n" >"$state/validate-n"
-  wanted=$(sed -n "${n}p" "$json/validate-modes" 2>/dev/null || echo claim)
-  [ -n "$wanted" ] || wanted=claim
+  wanted=$(sed -n "${n}p" "$json/validate-modes" 2>/dev/null || echo repo)
+  [ -n "$wanted" ] || wanted=repo
   case "$wanted" in
-  unclaimed)
-    printf 'error: agent.models.reviewer: %s would claim Claude models, which go direct to Anthropic: no provider entry of this project claims it\n' "$FAKE_CLAIM"
-    exit 1
-    ;;
-  old-note)
-    printf 'note: agent.auth: the budget is not enforcing, and no version of anthropic-api-key is enabled: set a key, or route the model through a provider\n'
-    exit 1
-    ;;
-  other-switch)
-    printf 'note: agent.auth: no enabled version of anthropic-api-key and a Claude pin — write `routing.claude: cascade` in the project config\n'
-    exit 1
-    ;;
-  no-key)
-    printf 'note: agent.auth: no enabled version of anthropic-api-key, and agent.models pins a Claude model: write `routing.claude: openrouter` in the project config, or enable a version of the key\n'
-    exit 1
-    ;;
-  claim)
-    printf 'resolved: agent.models.reviewer claude-sonnet-5-5 -> openrouter (%s)\n' "$FAKE_CLAIM"
-    printf 'note: agent.auth: write `routing.claude: openrouter` in the project config\n'
-    exit 0
-    ;;
-  repo)
-    printf 'error: fugaro.yaml: unknown field "routing" (this is a repository config: the routing switch belongs to the operator project config, and a repository file is refused rather than ignored)\n'
-    exit 1
-    ;;
   repo-accepts)
     printf 'fugaro: ok\n'
     exit 0
     ;;
-  accept)
-    printf 'fugaro: ok\n'
-    exit 0
+  *)
+    printf 'error: fugaro.yaml: unknown field "routing" (this is a repository config: the routing switch belongs to the operator project config, and a repository file is refused rather than ignored)\n'
+    exit 1
     ;;
   esac
   ;;
@@ -686,10 +621,8 @@ runs)
   cat "$state/runs.json"
   ;;
 run)
-  task=implement
   shift 1
-  task=${1:-}
-  statectl launch "" "$task"
+  statectl launch "" "${1:-}"
   ;;
 update)
   statectl update-env
@@ -708,20 +641,13 @@ write_fake_gcloud() { # dir
   cat >"$1/bin/gcloud" <<'GCLOUD_EOF'
 #!/usr/bin/env bash
 # A stand-in for `gcloud`, for scripts/live-checks/check50.sh's test only: the
-# job list, the secret's version and the run's lines come from the state
-# directory, and nothing here reaches a project.
+# job list, the run's lines and the run's record come from the state directory,
+# and nothing here reaches a project. There is no arm for a secret or a secret
+# version: no job in this installation mounts a model key any more, and a check
+# that still moved one would fail on the missing arm.
 set -euo pipefail
 printf 'gcloud %s (in %s)\n' "$*" "$PWD" >>"$FAKE_LOG_DIR/gcloud.calls"
-mode=${FAKE_MODE:-default}
-json=$FAKE_JSON_DIR
 state=$FAKE_STATE_DIR
-
-secret_state() { cat "$state/secret-state" 2>/dev/null || echo ENABLED; }
-# The one container this installation has: the derived name the job is fed from
-# (FAKE_ANTHROPIC_SECRET names another when a case overrides it). Anything else,
-# the logical `anthropic-api-key` included, is a secret that does not exist, and
-# the fake answers NOT_FOUND the way the real `gcloud` does.
-want_secret=${FAKE_ANTHROPIC_SECRET:-fugaro-edgeappinc-fugarosandbox-anthropic-api-key-71102c59f2b0e1e9}
 
 case "${1:-}" in
 config)
@@ -733,51 +659,6 @@ run)
   if [ "${2:-}" = "jobs" ] && [ "${3:-}" = "list" ]; then
     statectl jobs
   fi
-  ;;
-secrets)
-  got=""
-  for arg in "$@"; do
-    case "$arg" in
-    --secret=*) got=${arg#--secret=} ;;
-    esac
-  done
-  [ -n "$got" ] || got=${4:-}
-  if [ "$got" != "$want_secret" ]; then
-    printf 'ERROR: (gcloud.secrets.versions.%s) NOT_FOUND: Secret [%s] not found or has no versions.\n' "${3:-list}" "$got" >&2
-    exit 1
-  fi
-  case "${3:-}" in
-  list)
-    if [ "$mode" = no-versions ]; then
-      printf '[]\n'
-      exit 0
-    fi
-    printf '[{"name":"projects/p/secrets/%s/versions/3","state":"%s"}]\n' "$want_secret" "$(secret_state)"
-    ;;
-  describe)
-    printf '{"name":"projects/p/secrets/%s/versions/3","state":"%s"}\n' "$want_secret" "$(secret_state)"
-    ;;
-  disable)
-    case "$mode" in
-    disable-fails)
-      printf 'ERROR: (gcloud.secrets.versions.disable) PERMISSION_DENIED\n' >&2
-      exit 1
-      ;;
-    esac
-    printf 'DISABLED' >"$state/secret-state"
-    printf 'Disabled version [3] of secret [%s].\n' "$want_secret"
-    ;;
-  enable)
-    case "$mode" in
-    enable-fails)
-      printf 'ERROR: (gcloud.secrets.versions.enable) PERMISSION_DENIED\n' >&2
-      exit 1
-      ;;
-    esac
-    printf 'ENABLED' >"$state/secret-state"
-    printf 'Enabled version [3] of secret [%s].\n' "$want_secret"
-    ;;
-  esac
   ;;
 logging)
   # The check's filter names the execution: the run is the record that names it,
@@ -880,57 +761,33 @@ JSON
   cat >"$json/launch.json" <<JSON
 {"project":"fugaro","repo":"edgeappinc/fugarosandbox","run_id":"run-1-20261120","branch":"fugaro/20261120-160000-c001","status":"launched"}
 JSON
-  printf 'refuse direct routed auto-key auto-nokey restore\n' >"$json/launch-modes"
-  printf 'unclaimed\nno-key\nclaim\nrepo\n' >"$json/validate-modes"
+  printf 'direct routed restore\n' >"$json/launch-modes"
+  printf 'repo\n' >"$json/validate-modes"
 }
 
-# job_doc [SECRET] [PLAIN] [SHAPE]: the repository's job as `gcloud run jobs
-# list` carries it, with the two env entries this check reads — FUGARO_REMOTE,
-# which matches the job to the repository, and the ANTHROPIC_API_KEY entry,
-# whose secretRef name is the container step 1 resolves the secret from. An
-# empty SECRET writes a job with no such entry, which is the case the check
-# cannot name a secret on; a PLAIN value writes the entry as a plain variable
-# instead of a mount, which is the shape whose value is a credential and not a
-# name.
-#
-# A mount is written in one of the two spellings the APIs carry it in, and both
-# are fixtures because the check reads both: SHAPE `v1`, the default, is what
-# `gcloud run jobs …` answers with — run/v1's EnvVarSource, `valueFrom
-# .secretKeyRef.{name,key}`, which check197, check330, check611 and check-lc4 all
-# read off a real project — and SHAPE `v2` is the API's own shape, `valueSource
-# .secretKeyRef.{secret,version}`, which the job module writes and `doctor` reads
-# back (internal/cli/doctor_job_mounts.go). Reading one spelling only would stop
-# the check on a job that does mount the key.
-job_doc() { # job_doc [anthropic-secret] [plaintext] [v1|v2]
-  local secret=${1-$anthropic_secret} plain=${2-} shape=${3-v1} mount="" key=
-  if [ "$shape" = v2 ]; then key=",{\"name\":\"FUGARO_FIREBASE_API_KEY\",\"valueSource\":{\"secretKeyRef\":{\"secret\":\"fb-key\",\"version\":\"latest\"}}}"
-  else key=",{\"name\":\"FUGARO_FIREBASE_API_KEY\",\"valueFrom\":{\"secretKeyRef\":{\"name\":\"fb-key\",\"key\":\"latest\"}}}"
-  fi
-  if [ -n "$plain" ]; then
-    mount=",{\"name\":\"ANTHROPIC_API_KEY\",\"value\":\"$plain\"}"
-  elif [ -n "$secret" ]; then
-    if [ "$shape" = v2 ]; then
-      mount=",{\"name\":\"ANTHROPIC_API_KEY\",\"valueSource\":{\"secretKeyRef\":{\"secret\":\"$secret\",\"version\":\"latest\"}}}"
-    else
-      mount=",{\"name\":\"ANTHROPIC_API_KEY\",\"valueFrom\":{\"secretKeyRef\":{\"name\":\"$secret\",\"key\":\"latest\"}}}"
-    fi
-  fi
+# job_doc: the repository's job as `gcloud run jobs list` carries it, with the
+# two env entries this check reads — FUGARO_REMOTE, which matches the job to the
+# repository, and FUGARO_FIREBASE_API_KEY, a credential whose NAME is the only
+# thing ever read. No entry here feeds the job a model key: the key reaches a run
+# through the credentials service, and FUGARO_MODEL_PRICES is written by the fake
+# `update` and read by the check as a name alone.
+job_doc() { # job_doc
   cat <<JSON
-[{"metadata":{"name":"fugaro-run-9f8e7d6c","labels":{"fugaro_repo":"$slug"},"updateTime":"2026-11-20T15:00:00Z"},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"img","env":[{"name":"FUGARO_REMOTE","value":"$origin"}$key$mount]}]}}}}}}]
+[{"metadata":{"name":"fugaro-run-9f8e7d6c","labels":{"fugaro_repo":"$slug"},"updateTime":"2026-11-20T15:00:00Z"},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"img","env":[{"name":"FUGARO_REMOTE","value":"$origin"},{"name":"FUGARO_FIREBASE_API_KEY","valueFrom":{"secretKeyRef":{"name":"fb-key","key":"latest"}}}]}]}}}}}}]
 JSON
 }
 
 # The operator's project config, a repository checkout and the job list: the
 # state the check finds before it writes anything. The word names what the
-# published NODE reads, which is what step 7 branches on, and the config written
-# beside it is the operator's: `policy-routing` is the two of them agreeing, and
-# `policy-routing-no-switch` is a node that routes Claude while the config the
-# check records names no switch of its own — the state a republish is refused
-# from (buildProjectPolicy), which is the restore arm the case below measures.
+# published NODE reads, which is what the restore branches on, and the config
+# written beside it is the operator's: `policy-routing` is the two of them
+# agreeing, and `policy-routing-no-config` is a node that routes Claude while the
+# config the check recorded names no switch of its own — the state a republish is
+# refused from (buildProjectPolicy), which is the restore arm the case below
+# measures.
 write_installation() { # dir policy-word
   local dir=$1 word=${2:-policy-no-routing}
   mkdir -p "$dir/state/records" "$dir/state/calls" "$dir/home/.config/fugaro/projects"
-  printf 'ENABLED' >"$dir/state/secret-state"
   printf '0' >"$dir/state/launch-n"
   printf '0' >"$dir/state/validate-n"
   cat >"$dir/state/models.json" <<JSON
@@ -938,11 +795,11 @@ write_installation() { # dir policy-word
 JSON
   case "$word" in
   no-policy) printf 'null\n' >"$dir/state/policy.json" ;;
-  policy-routing | policy-routing-no-switch) printf '{"sources":["environment"],"budget":{"mode":"enforce"},"routing":{"claude":{"via":"openrouter","models":["claude-sonnet-5-5"]}}}\n' >"$dir/state/policy.json" ;;
+  policy-routing | policy-routing-no-config) printf '{"sources":["environment"],"budget":{"mode":"enforce"},"routing":{"claude":{"via":"openrouter","models":["claude-sonnet-5-5"]}}}\n' >"$dir/state/policy.json" ;;
   *) printf '{"sources":["environment"],"budget":{"mode":"enforce"}}\n' >"$dir/state/policy.json" ;;
   esac
   printf '{"project":"fugaro","runs":[],"totals":{"runs":0},"warnings":[]}\n' >"$dir/state/runs.json"
-  job_doc "$anthropic_secret" >"$dir/state/jobs.json"
+  job_doc >"$dir/state/jobs.json"
   if [ "$word" = policy-routing ]; then
     cat >"$dir/home/.config/fugaro/projects/fugaro.yaml" <<JSON
 project: fugaro
@@ -1015,14 +872,27 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
   status=0
   # The agent markers are dropped from this test's own environment: the check
   # refuses a coding agent's session by name, and whatever started this file may
-  # itself be one.
-  env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE -u CURSOR_AGENT -u AI_AGENT \
+  # itself be one. A case that hands the check a marker of its own asks to keep
+  # them.
+  local unset_markers=(-u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE -u CURSOR_AGENT -u AI_AGENT)
+  local arg
+  for arg in ${args[@]+"${args[@]}"}; do
+    case "$arg" in
+    CLAUDECODE=* | AI_AGENT=* | CURSOR_AGENT=*) unset_markers=() ;;
+    esac
+  done
+  # A case that bends the checkout or the repository names it here, before the
+  # call: the check reads both from the fakes, and an env var handed to it would
+  # be read by neither.
+  local sandbox=${fake_sandbox-$dir/sandbox}
+  env ${unset_markers[@]+"${unset_markers[@]}"} \
     PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
     FAKE_LOG_DIR="$dir/logs" FAKE_JSON_DIR="$dir/json" \
-    FAKE_STATE_DIR="$dir/state" FAKE_ORIGIN="$origin" FAKE_CLAIM="$claim" \
-    FAKE_SLUG="$slug" FAKE_GCP_PROJECT="$project" FAKE_CHECKOUT="$dir/sandbox" \
+    FAKE_STATE_DIR="$dir/state" FAKE_ORIGIN="${fake_origin:-$origin}" \
+    FAKE_CLAIM="$claim" FAKE_SLUG="$slug" FAKE_GCP_PROJECT="$project" \
+    FAKE_CHECKOUT="$dir/sandbox" \
     FAKE_CONFIG="$dir/home/.config/fugaro/projects/fugaro.yaml" \
-    CHECK50_SANDBOX="$dir/sandbox" \
+    CHECK50_SANDBOX="$sandbox" \
     CHECK50_RUN_TIMEOUT_SECONDS="${CHECK50_RUN_TIMEOUT_SECONDS:-5}" \
     CHECK50_POLL_SECONDS=1 \
     CHECK50_CLI_TIMEOUT_SECONDS=10 \
@@ -1036,6 +906,7 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
   fugaro_calls=$(cat "$dir/logs/fugaro.calls")
   git_calls=$(cat "$dir/logs/git.calls")
   scratch=$(sed -n 's/^.*scratch directory: \([^ ]*\).*/\1/p' "$dir/err" | head -n 1)
+  unset fake_sandbox fake_origin
 }
 
 # ------------------------------------------------------------------ assertions
@@ -1065,10 +936,11 @@ test_help() {
   run_check "$dir" -- --help
   expect_status "$status" 0 "help"
   expect_contains "$out" "Check 50" "help: the header"
-  expect_contains "$out" "and whether its cache" "help: what it measures"
+  expect_contains "$out" "what cache_read the routed run's own" "help: what it measures"
   expect_contains "$out" "check50.sh --sandbox <the sandbox repository checkout>" "help: the usage line"
   expect_contains "$out" "Knobs (all CHECK50_*)" "help: the knobs"
   expect_contains "$out" "No agent runs any step of it" "help: who runs it"
+  expect_absent "$out" "ANTHROPIC_API_KEY" "help: no premise is left about a mounted key"
 }
 
 test_dry_run() {
@@ -1078,9 +950,10 @@ test_dry_run() {
   expect_status "$status" 0 "a dry run"
   expect_contains "$out" "FACT dry-run: PASS" "a dry run: the row"
   expect_contains "$out" "FACT the-number: INFO" "a dry run: the planned rows are not measured"
+  expect_contains "$out" "FACT restore: INFO" "a dry run: nothing was written, so there is nothing to restore"
   expect_absent "$fugaro_calls" "fugaro run " "a dry run: no run is launched"
   expect_absent "$fugaro_calls" "policy publish" "a dry run: nothing is published"
-  expect_absent "$gcloud_calls" "versions disable" "a dry run: no secret version is moved"
+  expect_absent "$gcloud_calls" "secrets" "a dry run: no secret is touched, and gcloud answers no secrets verb at all"
   assert_scratch_removed "a dry run"
 }
 
@@ -1091,25 +964,24 @@ test_happy_path() {
   run_check "$dir"
   expect_status "$status" 0 "the happy path"
   local key
-  for key in fugaro-version xtrace agent-session belong installation state-before refusal \
-    safeguard claim-switch direct-run routed-run auto-with-key auto-without-key both-halves \
-    restore scratch-removed; do
+  for key in fugaro-version xtrace agent-session belong installation state-before switch \
+    direct-run routed-run restore scratch-removed; do
     expect_contains "$out" "FACT $key: PASS" "the happy path: the $key row"
   done
   expect_contains "$out" "FACT the-number: INFO" "the happy path: the number is the answer, not a criterion"
   expect_contains "$out" "THE NUMBER: the routed run's reviewer-stage cache_read = 0" "the happy path: the number itself"
   expect_contains "$out" "Supporting facts:" "the happy path: the number is recorded with its support"
+  expect_contains "$out" "the two records' cost.model_usd 0.42 (direct) and 0.61 (routed)" "the happy path: both cost figures are beside the number"
   expect_contains "$fugaro_calls" "fugaro project routing set claude --via openrouter --models claude-sonnet-5-5" "the happy path: the switch is written through the CLI"
   expect_contains "$fugaro_calls" "fugaro models add $claim --route openrouter" "the happy path: the claim is written through the CLI"
   expect_contains "$fugaro_calls" "fugaro models provider set openrouter --allow-data-to edgeappinc/fugarosandbox" "the happy path: the safeguard is written through the CLI"
-  expect_contains "$gcloud_calls" "versions enable 3 --secret=$anthropic_secret" "the happy path: the version is enabled again"
-  # The derived container, not the logical name: `fugaro-<slug>-anthropic-api-key-<hash>`
-  # is the only secret the job is fed from, and the one whose version moves.
-  expect_contains "$gcloud_calls" "versions list $anthropic_secret" "the happy path: the versions are read from the container the job mounts"
-  expect_absent "$gcloud_calls" "--secret=anthropic-api-key " "the happy path: the logical name is never used as a secret"
+  expect_contains "$fugaro_calls" "fugaro project routing set claude --via direct" "the happy path: the direct half writes the inert switch"
   expect_contains "$fugaro_calls" "fugaro update --repo . --project fugaro" "the happy path: the job's environment is put back"
+  # The premise this check was rewritten for: NO job mounts a model key any
+  # more, and this check moves no secret version to prove anything.
+  expect_absent "$gcloud_calls" "secrets" "the happy path: no secret is read or moved"
+  expect_absent "$fugaro_calls" "agent.auth" "the happy path: nothing about a mounted key is asked for"
   assert_config_restored "$dir" "the happy path"
-  [ "$(cat "$dir/state/secret-state")" = ENABLED ] || fail "the happy path: the key version was left disabled"
   assert_scratch_removed "the happy path"
 }
 
@@ -1122,478 +994,342 @@ test_the_number_reports_a_routed_cache_read() {
   expect_contains "$out" "DOES report cache reads" "the number: the reading"
 }
 
-test_a_priced_pin_that_runs_stops_the_check() {
-  local dir=$work/pin-runs
-  prepare "$dir"
-  save_config_before "$dir"
-  printf 'runs\n' >"$dir/json/launch-modes"
-  run_check "$dir" CHECK50_PRICE_IN=3 CHECK50_PRICE_OUT=15
-  expect_status "$status" 1 "a priced pin that ran"
-  expect_contains "$err" "a PRICED but unclaimed pin RAN" "a priced pin that ran: the stop"
-  expect_contains "$out" "FACT refusal: FAIL" "a priced pin that ran: the row"
-  assert_config_restored "$dir" "a priced pin that ran"
-  expect_contains "$fugaro_calls" "fugaro models price set" "a priced pin that ran: the price row was written"
-}
-
-test_a_validate_that_accepts_the_unclaimed_pin_is_a_finding() {
-  local dir=$work/validate-accepts
-  prepare "$dir"
-  printf 'accept\nclaim\nclaim\nrepo\n' >"$dir/json/validate-modes"
-  run_check "$dir"
-  expect_status "$status" 1 "a validate that accepts the unclaimed pin"
-  expect_contains "$out" "FACT refusal: FAIL" "a validate that accepts the unclaimed pin: the row"
-  expect_contains "$out" "must not loosen" "a validate that accepts the unclaimed pin: why it is a finding"
-}
-
-test_a_safeguard_that_names_no_switch_is_information() {
-  local dir=$work/old-note
-  prepare "$dir"
-  printf 'unclaimed\nold-note\nclaim\nrepo\n' >"$dir/json/validate-modes"
-  run_check "$dir"
-  expect_status "$status" 0 "the older missing-key note"
-  expect_contains "$out" "FACT safeguard: INFO" "the older missing-key note: the row"
-  expect_contains "$out" "Task 1b.3 not in this binary" "the older missing-key note: what it is recorded as"
-}
-
-test_a_safeguard_that_names_another_switch_is_a_finding() {
-  local dir=$work/other-switch
-  prepare "$dir"
-  printf 'unclaimed\nother-switch\nclaim\nrepo\n' >"$dir/json/validate-modes"
-  run_check "$dir"
-  expect_status "$status" 1 "a safeguard naming another switch"
-  expect_contains "$out" "FACT safeguard: FAIL" "a safeguard naming another switch: the row"
-  expect_contains "$out" "names another switch or route" "a safeguard naming another switch: why it is worse"
-}
-
-test_a_safeguard_with_no_note_at_all_is_a_finding() {
-  local dir=$work/no-note
-  prepare "$dir"
-  printf 'unclaimed\naccept\nclaim\nrepo\n' >"$dir/json/validate-modes"
-  run_check "$dir"
-  expect_status "$status" 1 "a validate with no note at all"
-  expect_contains "$out" "FACT safeguard: FAIL" "a validate with no note at all: the row"
-  expect_contains "$out" "no note about the missing key at all" "a validate with no note at all: why"
-}
-
 test_a_direct_run_that_carries_a_route_is_a_finding() {
   local dir=$work/direct-routed
   prepare "$dir"
+  save_config_before "$dir"
   run_check "$dir" FAKE_MODE=direct-carries-a-route
-  expect_status "$status" 1 "a direct run that went to a provider"
-  expect_contains "$out" "FACT direct-run: FAIL" "a direct run that went to a provider: the row"
-  expect_contains "$out" "did not go direct at all" "a direct run that went to a provider: why"
-  expect_contains "$out" "FACT routed-run: FAIL" "a direct run that went to a provider: there is no baseline"
+  expect_status "$status" 1 "a direct run that went down a provider"
+  expect_contains "$out" "FACT direct-run: FAIL" "a direct run that went down a provider: the row"
+  expect_contains "$out" "did not go direct at all" "a direct run that went down a provider: why it is a finding"
+  expect_contains "$out" "no baseline to compare" "a direct run that went down a provider: the routed run has nothing to be compared with"
+  assert_config_restored "$dir" "a direct run that went down a provider"
 }
 
-test_a_routed_run_with_no_route_attribute_is_a_finding() {
+test_a_routed_run_that_carries_no_route_is_a_finding() {
   local dir=$work/routed-direct
   prepare "$dir"
+  save_config_before "$dir"
   run_check "$dir" FAKE_MODE=routed-carries-no-route
-  expect_status "$status" 1 "a routed run whose line carries no route"
-  expect_contains "$out" "FACT routed-run: FAIL" "a routed run whose line carries no route: the row"
-  expect_contains "$out" "the switch did not reach the run" "a routed run whose line carries no route: why"
+  expect_status "$status" 1 "a routed run with no routed line"
+  expect_contains "$out" "FACT routed-run: FAIL" "a routed run with no routed line: the row"
+  expect_contains "$out" "did not reach the run, or the run resolved it away" "a routed run with no routed line: why it is a finding"
+  expect_contains "$out" "there is no routed number to record" "a routed run with no routed line: the number is not a zero"
+  assert_config_restored "$dir" "a routed run with no routed line"
 }
 
-test_a_reviewer_stage_with_no_model_call_line_is_not_measured() {
+test_a_reviewer_that_produced_no_line_is_not_measured() {
   local dir=$work/no-line
   prepare "$dir"
+  save_config_before "$dir"
   run_check "$dir" FAKE_MODE=routed-no-call-line
-  expect_status "$status" 2 "a reviewer stage with no line"
-  expect_contains "$out" "FACT routed-run: FAIL" "a reviewer stage with no line: the row"
-  expect_contains "$out" "produced NO 'model call' line at all" "a reviewer stage with no line: recorded as not produced"
-  expect_contains "$err" "could NOT measure" "a reviewer stage with no line: the check says it could not measure"
-}
-
-test_auto_with_a_key_that_routes_is_a_finding() {
-  local dir=$work/auto-routes
-  prepare "$dir"
-  run_check "$dir" FAKE_MODE=auto-key-routes
-  expect_status "$status" 1 "auto with a key that routed"
-  expect_contains "$out" "FACT auto-with-key: FAIL" "auto with a key that routed: the row"
-  expect_contains "$out" "sent a call to the provider while the key was there" "auto with a key that routed: why"
-}
-
-test_auto_with_no_key_that_does_not_route_is_a_finding() {
-  local dir=$work/auto-direct
-  prepare "$dir"
-  run_check "$dir" FAKE_MODE=auto-nokey-direct
-  expect_status "$status" 1 "auto with no key that went direct"
-  expect_contains "$out" "FACT auto-without-key: FAIL" "auto with no key that went direct: the row"
-  expect_contains "$out" "fell through silently" "auto with no key that went direct: why"
+  expect_status "$status" 2 "a reviewer stage that produced no model call line"
+  expect_contains "$out" "FACT routed-run: FAIL" "a stage with no line: the row reads FAIL"
+  expect_contains "$out" "recorded as" "a stage with no line: the register's rule"
+  expect_contains "$out" "not produced" "a stage with no line: the rule"
+  assert_config_restored "$dir" "a stage with no line"
 }
 
 test_a_job_without_the_price_table_is_a_finding() {
+  local dir=$work/no-price-table
+  prepare "$dir"
+  save_config_before "$dir"
+  run_check "$dir" FAKE_MODE=update-no-prices
+  expect_status "$status" 1 "a job whose environment carries no price table"
+  expect_contains "$out" "FACT switch: FAIL" "no price table: the row"
+  expect_contains "$out" "does not name FUGARO_MODEL_PRICES" "no price table: why it is a finding"
+}
+
+test_a_senior_absent_from_the_price_list_is_a_finding() {
   local dir=$work/no-prices
   prepare "$dir"
-  run_check "$dir" FAKE_MODE=update-no-prices
-  expect_status "$status" 1 "a job without the price table"
-  expect_contains "$out" "FACT claim-switch: FAIL" "a job without the price table: the row"
-  expect_contains "$out" "does not name FUGARO_MODEL_PRICES" "a job without the price table: what is missing"
+  run_check "$dir" FAKE_MODE=no-prices
+  expect_status "$status" 1 "a senior absent from fugaro budget prices"
+  expect_contains "$out" "FACT switch: FAIL" "a senior with no price row: the row"
+  expect_contains "$out" "does not print $claim" "a senior with no price row: why it is a finding"
 }
 
-test_a_publish_that_accepts_the_switch_without_the_claim_is_a_finding() {
-  local dir=$work/switch-alone
+test_a_publish_that_fails_is_a_finding() {
+  local dir=$work/publish-fails
   prepare "$dir"
-  printf 'unclaimed\nno-key\nclaim\nrepo\naccept\n' >"$dir/json/validate-modes"
-  run_check "$dir" FAKE_MODE=switch-alone
-  # switch-alone is not a mode the fakes know: the publish succeeds because the
-  # check's own rm took the claim away and the config's switch is what a publish
-  # rebuilds from — so the case bends the publish by asking for the refusal to be
-  # skipped, which is what a publish that accepts the switch alone looks like.
-  expect_status "$status" 1 "a publish that accepts the switch alone"
-  expect_contains "$out" "FACT both-halves: FAIL" "a publish that accepts the switch alone: the row"
+  save_config_before "$dir"
+  run_check "$dir" FAKE_MODE=publish-fails
+  expect_status "$status" 1 "a publish that failed"
+  expect_contains "$out" "FACT switch: FAIL" "a publish that failed: the row"
+  expect_contains "$out" "the publish is what delivers the switch to a run" "a publish that failed: why it is a finding"
+  expect_contains "$out" "FACT direct-run: FAIL" "a publish that failed: no run was launched against it"
+  assert_config_restored "$dir" "a publish that failed"
 }
 
-test_a_repository_config_that_tolerates_a_routing_key_is_a_finding() {
+test_a_switch_that_cannot_be_written_is_not_measured() {
+  local dir=$work/routing-fails
+  prepare "$dir"
+  save_config_before "$dir"
+  run_check "$dir" FAKE_MODE=routing-set-fails
+  expect_status "$status" 2 "a switch the CLI refused to write"
+  expect_contains "$out" "FACT switch: FAIL" "a switch that could not be written: the row reads FAIL"
+  expect_contains "$err" "could NOT measure" "a switch that could not be written: the run ends as one that could not measure"
+  assert_config_restored "$dir" "a switch that could not be written"
+}
+
+test_a_claim_that_cannot_be_written_is_not_measured() {
+  local dir=$work/add-fails
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=add-fails
+  expect_status "$status" 2 "a claim the CLI refused to write"
+  expect_contains "$out" "FACT switch: FAIL" "a claim that could not be written: the row reads FAIL"
+}
+
+test_a_repository_config_that_accepts_a_routing_key_is_a_finding() {
   local dir=$work/repo-accepts
   prepare "$dir"
-  printf 'unclaimed\nno-key\nclaim\nrepo-accepts\n' >"$dir/json/validate-modes"
+  save_config_before "$dir"
+  printf 'repo-accepts\n' >"$dir/json/validate-modes"
   run_check "$dir"
   expect_status "$status" 1 "a repository config that tolerates a routing key"
-  expect_contains "$out" "FACT claim-switch: FAIL" "a repository config that tolerates a routing key: the row"
-  expect_contains "$out" "must be REFUSED and not ignored" "a repository config that tolerates a routing key: why"
+  expect_contains "$out" "FACT switch: FAIL" "a repository config that tolerates it: the row"
+  expect_contains "$out" "must be REFUSED and not ignored" "a repository config that tolerates it: why it is a finding"
+  assert_config_restored "$dir" "a repository config that tolerates it"
 }
 
-test_a_key_version_that_cannot_be_re_enabled_is_a_finding() {
-  local dir=$work/enable-fails
-  prepare "$dir"
-  run_check "$dir" FAKE_MODE=enable-fails
-  expect_status "$status" 1 "a key version that cannot be re-enabled"
-  expect_contains "$out" "FACT safeguard: FAIL" "a key version that cannot be re-enabled: the row"
-  expect_contains "$out" "STILL DISABLED" "a key version that cannot be re-enabled: what to do"
-}
-
-test_a_version_that_is_not_enabled_to_begin_with_is_not_measured() {
-  local dir=$work/not-enabled
-  prepare "$dir"
-  printf 'DISABLED' >"$dir/state/secret-state"
-  run_check "$dir"
-  expect_status "$status" 2 "a version that is not enabled to begin with"
-  expect_contains "$out" "FACT state-before: FAIL" "a version that is not enabled to begin with: the row"
-  expect_contains "$out" "not one this check may move" "a version that is not enabled to begin with: why"
-  expect_absent "$gcloud_calls" "versions disable" "a version that is not enabled to begin with: nothing is disabled"
-}
-
-test_a_job_that_mounts_no_key_is_not_measured() {
-  local dir=$work/no-key-mount
-  prepare "$dir"
-  job_doc "" >"$dir/state/jobs.json"
-  run_check "$dir"
-  expect_status "$status" 2 "a job with no key mount"
-  expect_contains "$out" "FACT state-before: FAIL" "a job with no key mount: the row"
-  expect_contains "$out" "mounts no ANTHROPIC_API_KEY" "a job with no key mount: why"
-  expect_contains "$out" "CHECK50_ANTHROPIC_SECRET=<the secret>" "a job with no key mount: the one-line fix"
-  expect_absent "$gcloud_calls" "versions list" "a job with no key mount: no secret is read"
-  expect_absent "$gcloud_calls" "versions disable" "a job with no key mount: nothing is moved"
-}
-
-test_a_v2_shaped_mount_is_read_too() {
-  local dir=$work/v2-shape
-  prepare "$dir"
-  job_doc "$anthropic_secret" "" v2 >"$dir/state/jobs.json"
-  run_check "$dir"
-  expect_status "$status" 0 "a job whose mount is spelled the v2 way"
-  expect_contains "$gcloud_calls" "versions list $anthropic_secret" "a v2 mount: the container is read out of secretKeyRef.secret"
-  expect_contains "$gcloud_calls" "versions enable 3 --secret=$anthropic_secret" "a v2 mount: the version moved is that container's"
-}
-
-test_a_key_written_into_the_job_is_not_a_secret_name() {
-  local dir=$work/plain-key
-  prepare "$dir"
-  job_doc "" "plain-value-not-a-key" >"$dir/state/jobs.json"
-  run_check "$dir"
-  expect_status "$status" 2 "a job carrying the key as a plain value"
-  expect_contains "$out" "mounts no ANTHROPIC_API_KEY" "a plain value: the row reads it as no mount at all"
-  expect_absent "$out" "plain-value-not-a-key" "a plain value: the value is never printed for the owner to paste back"
-  expect_absent "$gcloud_calls" "plain-value-not-a-key" "a plain value: the value is never an argument of gcloud"
-  expect_absent "$gcloud_calls" "versions list" "a plain value: no secret is read from it"
-}
-
-test_the_override_names_the_key_container_by_hand() {
-  local dir=$work/override
-  prepare "$dir"
-  local other=fugaro-edgeappinc-fugarosandbox-anthropic-api-key-0000aaaa1111bbbb
-  run_check "$dir" CHECK50_ANTHROPIC_SECRET="$other" FAKE_ANTHROPIC_SECRET="$other"
-  expect_status "$status" 0 "the override"
-  expect_contains "$gcloud_calls" "versions list $other" "the override: the versions are read from the secret it names"
-  expect_contains "$gcloud_calls" "versions enable 3 --secret=$other" "the override: the version it moved is that secret's"
-}
-
-test_a_key_container_with_no_version_is_not_measured() {
-  local dir=$work/no-version
-  prepare "$dir"
-  run_check "$dir" FAKE_MODE=no-versions
-  expect_status "$status" 2 "a key container with no version"
-  expect_contains "$out" "FACT state-before: FAIL" "a key container with no version: the row"
-  expect_contains "$out" "lists no version of the secret $anthropic_secret" "a key container with no version: the row names the container it read"
-  expect_absent "$gcloud_calls" "versions disable" "a key container with no version: nothing is disabled"
-}
-
-test_the_no_policy_arm_refuses_without_a_terminal() {
+test_no_policy_installation_is_left_with_no_policy() {
   local dir=$work/no-policy
   prepare "$dir" no-policy
   save_config_before "$dir"
-  run_check "$dir"
-  expect_status "$status" 1 "the no-policy restore arm without a terminal"
-  expect_contains "$out" "FACT restore: FAIL" "the no-policy restore arm: the row"
-  expect_contains "$out" "STILL PUBLISHED" "the no-policy restore arm: what is still in place"
-  expect_contains "$out" "fugaro project policy publish --delete --project fugaro" "the no-policy restore arm: the exact command that finishes it"
-  expect_contains "$fugaro_calls" "policy publish --delete" "the no-policy restore arm: the arm was reached"
+  run_check "$dir" FAKE_DELETE_OK=1
+  expect_status "$status" 0 "an installation with no published policy"
+  expect_contains "$out" "FACT restore: PASS" "no policy before: the restore row"
+  expect_contains "$out" "policy: deleted" "no policy before: the node is deleted again"
+  expect_contains "$fugaro_calls" "fugaro project policy publish --delete --project fugaro" "no policy before: the delete is run through the CLI"
+  assert_config_restored "$dir" "no policy before"
 }
 
-test_the_no_policy_arm_deletes_when_it_may() {
-  local dir=$work/no-policy-ok
+test_no_policy_installation_refuses_the_delete_without_a_terminal() {
+  local dir=$work/no-policy-notty
   prepare "$dir" no-policy
   save_config_before "$dir"
-  run_check "$dir" FAKE_DELETE_OK=1
-  expect_status "$status" 0 "the no-policy restore arm with a terminal"
-  expect_contains "$out" "FACT restore: PASS" "the no-policy restore arm: the row"
-  expect_contains "$out" "deleted — step 1 recorded that none was published here" "the no-policy restore arm: the branch's own line"
+  run_check "$dir"
+  expect_status "$status" 1 "a delete with no terminal to confirm at"
+  expect_contains "$out" "FACT restore: FAIL" "no policy before, no terminal: the restore row"
+  expect_contains "$out" "STILL PUBLISHED" "no policy before, no terminal: the node is named as still published"
+  expect_contains "$out" "type the project's name at the prompt" "no policy before, no terminal: the one command that finishes it"
+  assert_config_restored "$dir" "no policy before, no terminal"
 }
 
-test_the_policy_routing_arm_republishes() {
+test_a_policy_routing_installation_is_republished() {
   local dir=$work/policy-routing
   prepare "$dir" policy-routing
   save_config_before "$dir"
   run_check "$dir"
-  expect_status "$status" 0 "the policy-routing restore arm"
-  expect_contains "$out" "FACT state-before: PASS" "the policy-routing restore arm: the recorded word"
-  expect_contains "$out" "republished from the operator's config step 1 recorded" "the policy-routing restore arm: the branch's own line"
-  assert_config_restored "$dir" "the policy-routing restore arm"
+  expect_status "$status" 0 "an installation whose policy already routed Claude"
+  expect_contains "$out" "FACT state-before: PASS" "policy routing: the state before is recorded"
+  expect_contains "$out" "policy: republished from the operator's config" "policy routing: the node is put back from the config"
+  assert_config_restored "$dir" "policy routing"
 }
 
-test_a_restore_that_cannot_republish_says_what_is_still_published() {
-  local dir=$work/restore-fails
-  prepare "$dir" policy-routing-no-switch
+test_a_republish_that_cannot_drop_the_switch_is_a_finding() {
+  local dir=$work/policy-routing-no-config
+  prepare "$dir" policy-routing-no-config
   save_config_before "$dir"
   run_check "$dir"
-  expect_status "$status" 1 "a restore whose republish failed"
-  expect_contains "$out" "FACT restore: FAIL" "a restore whose republish failed: the row"
-  expect_contains "$out" "STILL PUBLISHED" "a restore whose republish failed: what is still in place"
-  expect_contains "$out" "routes every Claude senior in this project through the provider at provider fees" "a restore whose republish failed: why it matters"
+  expect_status "$status" 1 "a node that routes Claude with no switch in the config"
+  expect_contains "$out" "FACT restore: FAIL" "a stuck switch: the restore row"
+  expect_contains "$out" "STILL PUBLISHED" "a stuck switch: the node is named as still published"
+  expect_contains "$out" "routes every Claude senior in this project through the provider" "a stuck switch: what it costs"
 }
 
-test_a_checkout_that_is_not_the_sandbox_stops_the_check() {
-  local dir=$work/other-origin
-  prepare "$dir"
-  run_check "$dir" FAKE_ORIGIN=https://github.com/acme/other-repository.git
-  expect_status "$status" 1 "a checkout that is not the sandbox"
-  expect_contains "$err" "runs in the sandbox repository (edgeappinc/fugarosandbox) only" "a checkout that is not the sandbox: the stop"
-  expect_absent "$fugaro_calls" "models add" "a checkout that is not the sandbox: nothing is claimed"
-}
-
-test_an_installation_other_than_fugaro_dev_stops_the_check() {
-  local dir=$work/other-project
-  prepare "$dir"
-  printf '{"version":1,"ok":true,"checks":[],"project":{"gcp_project":"fugaro-staging","region":"us-east5"}}\n' >"$dir/json/doctor.json"
+test_a_route_that_claims_the_senior_elsewhere_is_not_claimed_again() {
+  local dir=$work/already-claimed
+  prepare "$dir" policy-routing
+  cat >"$dir/state/models.json" <<JSON
+{"routes":[{"name":"openrouter","kind":"openai-compatible","base_url":"https://openrouter.invalid/api/v1","auth":"api-key","secret":"openrouter-api-key","models":["$claim"],"allow_data_to":["edgeappinc/fugarosandbox"]}],"models":[{"id":"$claim","input_per_m":3,"output_per_m":15,"source":"catalog"}]}
+JSON
+  save_config_before "$dir"
   run_check "$dir"
-  expect_status "$status" 1 "an installation that is not fugaro-dev"
-  expect_contains "$err" "Check 50 is written for fugaro-dev" "an installation that is not fugaro-dev: the stop"
-  expect_absent "$fugaro_calls" "policy publish" "an installation that is not fugaro-dev: nothing is published"
+  expect_status "$status" 0 "a senior already claimed"
+  expect_absent "$fugaro_calls" "fugaro models add" "a senior already claimed: the claim is not written twice"
+  expect_absent "$fugaro_calls" "fugaro models provider set" "a senior already claimed: the safeguard is not written twice"
+  expect_contains "$out" "already claimed" "a senior already claimed: the row says so"
 }
 
-test_a_checkout_with_uncommitted_changes_to_fugaro_yaml_is_refused() {
-  local dir=$work/dirty-checkout
+test_an_installation_with_no_route_is_not_measured() {
+  local dir=$work/no-route
   prepare "$dir"
-  # The owner's own edit, not committed: step 7 puts the file back from HEAD, so
-  # running would discard it — and the restore row would read PASS, because the
-  # empty diff that proves the file is back is the same empty diff a discard
-  # leaves.
-  printf 'budget:\n  mode: off\n' >>"$dir/sandbox/fugaro.yaml"
-  cp "$dir/sandbox/fugaro.yaml" "$dir/state/dirty-copy"
+  cat >"$dir/state/models.json" <<JSON
+{"routes":[],"models":[{"id":"$claim","input_per_m":3,"output_per_m":15,"source":"catalog"}]}
+JSON
   run_check "$dir"
-  expect_status "$status" 1 "a checkout whose fugaro.yaml is dirty"
-  expect_contains "$out" "FACT aborted: FAIL" "a checkout whose fugaro.yaml is dirty: the row"
-  expect_contains "$out" "has uncommitted changes" "a checkout whose fugaro.yaml is dirty: why"
-  expect_contains "$out" "Commit or stash it" "a checkout whose fugaro.yaml is dirty: the fix"
-  expect_absent "$fugaro_calls" "models add" "a checkout whose fugaro.yaml is dirty: nothing is claimed"
-  expect_absent "$fugaro_calls" "policy publish" "a checkout whose fugaro.yaml is dirty: nothing is published"
-  cmp -s "$dir/state/dirty-copy" "$dir/sandbox/fugaro.yaml" || fail "a checkout whose fugaro.yaml is dirty: the owner's edit was discarded anyway"
-  assert_scratch_removed "a checkout whose fugaro.yaml is dirty"
+  expect_status "$status" 2 "a project with no provider route"
+  expect_contains "$out" "FACT state-before: FAIL" "no route: the row reads FAIL"
+  expect_contains "$out" "defines no provider route at all" "no route: the one thing to open first"
 }
 
-test_a_missing_sandbox_is_refused() {
-  local dir=$work/no-sandbox
-  prepare "$dir"
-  run_check "$dir" CHECK50_SANDBOX="$dir/nowhere"
-  expect_status "$status" 2 "a sandbox that is not a directory"
-  expect_contains "$err" "--sandbox is not a directory" "a sandbox that is not a directory: the refusal"
-  expect_absent "$fugaro_calls" "models add" "a sandbox that is not a directory: nothing is written"
-}
-
-test_a_doctor_that_prints_nothing_readable_is_not_measured() {
-  local dir=$work/doctor-unreadable
-  prepare "$dir"
-  printf 'fugaro: not json at all\n' >"$dir/json/doctor.json"
-  run_check "$dir"
-  expect_status "$status" 2 "a doctor that prints nothing readable"
-  expect_contains "$out" "FACT installation: FAIL" "a doctor that prints nothing readable: the row"
-  expect_absent "$fugaro_calls" "models add" "a doctor that prints nothing readable: nothing is written"
-}
-
-test_a_senior_that_is_not_priced_is_not_measured() {
+test_an_unpriced_senior_is_not_measured() {
   local dir=$work/unpriced
   prepare "$dir"
   cat >"$dir/state/models.json" <<JSON
-{"routes":[{"name":"openrouter","kind":"openai-compatible","models":[],"allow_data_to":[]}],"models":[{"id":"$claim","input_per_m":0,"output_per_m":0,"source":"none"}]}
+{"routes":[{"name":"openrouter","kind":"openai-compatible","base_url":"https://openrouter.invalid/api/v1","auth":"api-key","secret":"openrouter-api-key","models":[],"allow_data_to":[]}],"models":[{"id":"$claim","input_per_m":0,"output_per_m":0,"source":"config"}]}
 JSON
   run_check "$dir"
-  expect_status "$status" 2 "a senior that is not priced"
-  expect_contains "$out" "FACT state-before: FAIL" "a senior that is not priced: the row"
-  expect_contains "$out" "is not priced in this project" "a senior that is not priced: why"
-}
-
-test_a_project_with_no_route_is_not_measured() {
-  local dir=$work/no-route
-  prepare "$dir"
-  printf '{"routes":[],"models":[{"id":"%s","input_per_m":3,"output_per_m":15,"source":"catalog"}]}\n' "$claim" >"$dir/state/models.json"
-  run_check "$dir"
-  expect_status "$status" 2 "a project with no route"
-  expect_contains "$out" "FACT state-before: FAIL" "a project with no route: the row"
-  expect_contains "$out" "defines no provider route at all" "a project with no route: why"
+  expect_status "$status" 2 "a senior with no price row in the project"
+  expect_contains "$out" "FACT state-before: FAIL" "an unpriced senior: the row reads FAIL"
+  expect_contains "$out" "fugaro models price set $claim" "an unpriced senior: the one command that settles it"
 }
 
 test_a_run_that_never_ends_is_not_measured() {
   local dir=$work/never-ends
   prepare "$dir"
+  save_config_before "$dir"
   run_check "$dir" CHECK50_RUN_TIMEOUT_SECONDS=0
-  expect_status "$status" 2 "a run that never ends"
-  expect_contains "$out" "FACT direct-run: FAIL" "a run that never ends: the row"
-  expect_contains "$out" "had not ended after" "a run that never ends: what to do"
+  expect_status "$status" 2 "a run that had not ended"
+  expect_contains "$out" "FACT direct-run: FAIL" "a run that had not ended: the row reads FAIL"
+  expect_contains "$out" "had not ended after 0s" "a run that had not ended: the row says the run is not cancelled by the check"
+  expect_contains "$out" "fugaro watch" "a run that had not ended: how to follow it"
+  assert_config_restored "$dir" "a run that had not ended"
 }
 
-test_the_claim_already_in_place_makes_the_refusal_row_information() {
-  local dir=$work/already-claimed
+test_a_checkout_with_an_uncommitted_pin_is_refused() {
+  local dir=$work/dirty
   prepare "$dir"
-  cat >"$dir/state/models.json" <<JSON
-{"routes":[{"name":"openrouter","kind":"openai-compatible","models":["$claim"],"allow_data_to":["edgeappinc/fugarosandbox"]}],"models":[{"id":"$claim","input_per_m":3,"output_per_m":15,"source":"catalog"}]}
-JSON
-  cat >"$dir/home/.config/fugaro/projects/fugaro.yaml" <<JSON
-project: fugaro
-providers:
-  openrouter:
-    kind: openai-compatible
-    models: ["$claim"]
-    allow_data_to: ["edgeappinc/fugarosandbox"]
+  printf '\n# a change nobody committed\n' >>"$dir/sandbox/fugaro.yaml"
+  save_config_before "$dir"
+  run_check "$dir"
+  expect_status "$status" 1 "a checkout whose fugaro.yaml is dirty"
+  expect_contains "$err" "has uncommitted changes in this checkout" "a dirty checkout: the stop"
+  expect_absent "$fugaro_calls" "fugaro run " "a dirty checkout: nothing is launched"
+  assert_config_restored "$dir" "a dirty checkout"
+}
+
+test_another_origin_is_refused() {
+  local dir=$work/other-origin
+  prepare "$dir"
+  save_config_before "$dir"
+  fake_origin="https://github.com/someone/other.git"
+  run_check "$dir"
+  expect_status "$status" 1 "a checkout of another repository"
+  expect_contains "$err" "Check 50 runs in the sandbox repository" "another origin: the stop"
+  expect_absent "$fugaro_calls" "fugaro run " "another origin: nothing is launched"
+  expect_absent "$fugaro_calls" "policy publish" "another origin: nothing is published"
+}
+
+test_another_project_is_refused() {
+  local dir=$work/other-project
+  prepare "$dir"
+  save_config_before "$dir"
+  cat >"$dir/json/doctor.json" <<JSON
+{"version":1,"ok":true,"checks":[],"project":{"name":"someone-else","gcp_project":"someone-else-dev","region":"us-east5"}}
 JSON
   run_check "$dir"
-  # The refusal cannot be measured on an installation that already claims the ID,
-  # and the rows that depend on the claim this check would have written cannot be
-  # measured either: the check says so instead of guessing.
-  expect_status "$status" 1 "a claim already in place"
-  expect_contains "$out" "FACT refusal: INFO" "a claim already in place: the row says so"
-  expect_contains "$out" "claimed by route openrouter on this installation already" "a claim already in place: why"
-  expect_contains "$out" "FACT safeguard: FAIL" "a claim already in place: the safeguard cannot be produced this way"
-  expect_contains "$out" "printed no note about the missing key at all" "a claim already in place: why the safeguard fails"
+  expect_status "$status" 1 "a checkout that belongs to another project"
+  expect_contains "$err" "Check 50 is written for $project" "another project: the stop"
 }
 
-test_a_coding_agents_session_is_refused() {
-  local dir=$work/agent
-  prepare "$dir"
-  run_check "$dir" CLAUDECODE=1
-  expect_status "$status" 1 "a coding agent's session"
-  expect_contains "$err" "no agent runs any step of it" "a coding agent's session: the refusal"
-  expect_absent "$fugaro_calls" "models add" "a coding agent's session: nothing is written"
-  assert_scratch_removed "a coding agent's session"
-}
-
-test_xtrace_refused() {
-  local dir=$work/xtrace
-  prepare "$dir"
-  run_check "$dir" -- -x --sandbox "$dir/sandbox" 2>/dev/null || true
-  run_check "$dir" -- --xtrace
-  expect_status "$status" 1 "a tracing shell"
-  expect_contains "$err" "this shell is tracing" "a tracing shell: the refusal"
-}
-
-test_a_region_naming_belong_is_refused() {
+test_belong_is_refused() {
   local dir=$work/belong
   prepare "$dir"
-  run_check "$dir" CHECK50_REGION=belong-eu
+  save_config_before "$dir"
+  run_check "$dir" CHECK50_REGION=belong-1
   expect_status "$status" 1 "a region naming belong"
-  expect_contains "$err" "names belong" "a region naming belong: the refusal"
+  expect_contains "$err" "never run there" "belong: the stop"
+  expect_absent "$fugaro_calls" "fugaro run " "belong: nothing is launched"
 }
 
-test_kept_scratch_is_reported() {
+test_a_coding_agent_session_is_refused() {
+  local dir=$work/agent
+  prepare "$dir"
+  save_config_before "$dir"
+  run_check "$dir" CLAUDECODE=1
+  expect_status "$status" 1 "a coding agent's session"
+  expect_contains "$err" "this is a coding agent's session" "an agent session: the stop"
+  expect_absent "$fugaro_calls" "fugaro run " "an agent session: nothing is launched"
+  expect_absent "$fugaro_calls" "policy publish" "an agent session: nothing is published"
+}
+
+test_a_tracing_shell_is_refused() {
+  local dir=$work/xtrace
+  prepare "$dir"
+  save_config_before "$dir"
+  run_check "$dir" -- --xtrace
+  expect_status "$status" 1 "a shell started with -x"
+  expect_contains "$err" "this shell is tracing" "a tracing shell: the stop"
+  expect_absent "$fugaro_calls" "fugaro run " "a tracing shell: nothing is launched"
+}
+
+test_a_missing_sandbox_is_refused() {
+  local dir=$work/no-sandbox
+  prepare "$dir"
+  save_config_before "$dir"
+  fake_sandbox=""
+  run_check "$dir"
+  expect_status "$status" 2 "no sandbox checkout"
+  expect_contains "$err" "export CHECK50_SANDBOX=" "no sandbox: the one line says what to export"
+  expect_contains "$err" "pass --sandbox <path>" "no sandbox: and the flag that means the same"
+  expect_absent "$fugaro_calls" "policy publish" "no sandbox: nothing is published"
+}
+
+test_a_kept_scratch_directory_is_said_so() {
   local dir=$work/kept
   prepare "$dir"
+  save_config_before "$dir"
   run_check "$dir" CHECK50_KEEP_SCRATCH=1
-  expect_status "$status" 1 "a kept scratch directory"
-  expect_contains "$out" "FACT scratch-removed: FAIL" "a kept scratch directory: the row"
-  expect_contains "$err" "CHECK50_KEEP_SCRATCH is set" "a kept scratch directory: the reason"
-  [ -n "$scratch" ] || fail "a kept scratch directory: the check never named one"
-  [ -e "${scratch:-/nonexistent}" ] || fail "a kept scratch directory: $scratch was removed anyway"
-  rm -rf "${scratch:-}" 2>/dev/null || true
+  expect_status "$status" 0 "a kept scratch directory"
+  expect_contains "$out" "FACT scratch-removed: INFO" "a kept scratch: the row says it was kept on purpose"
+  expect_contains "$err" "CHECK50_KEEP_SCRATCH is set" "a kept scratch: it says why"
+  [ -e "$scratch" ] || fail "a kept scratch: the directory is gone after all"
+  rm -rf "$scratch"
 }
 
 test_an_unknown_argument_is_refused() {
-  local dir=$work/arg
+  local dir=$work/unknown-arg
   prepare "$dir"
-  run_check "$dir" -- --wat
+  save_config_before "$dir"
+  run_check "$dir" -- --nope
   expect_status "$status" 2 "an unknown argument"
-  expect_contains "$err" "unknown argument: --wat" "an unknown argument: the message"
+  expect_contains "$err" "unknown argument: --nope" "an unknown argument: the refusal names it"
+  expect_absent "$fugaro_calls" "policy publish" "an unknown argument: nothing is published"
 }
 
-# Sharding, so the Go test can run these side by side: CHECK_TEST_SHARD="i/n" runs
-# every n-th case starting at i (each works in its own directory under $work),
-# CHECK_TEST_ONLY=name runs that one alone.
-test_index=0
-t() {
-  local i=$test_index
-  test_index=$((test_index + 1))
-  if [ -n "${CHECK_TEST_ONLY:-}" ]; then
-    [ "$1" = "$CHECK_TEST_ONLY" ] || return 0
-  elif [ -n "${CHECK_TEST_SHARD:-}" ]; then
-    [ $((i % ${CHECK_TEST_SHARD#*/})) -eq "${CHECK_TEST_SHARD%/*}" ] || return 0
-  fi
-  "$@"
-}
+# --------------------------------------------------------------------- the run
+cases=(
+  test_help
+  test_dry_run
+  test_happy_path
+  test_the_number_reports_a_routed_cache_read
+  test_a_direct_run_that_carries_a_route_is_a_finding
+  test_a_routed_run_that_carries_no_route_is_a_finding
+  test_a_reviewer_that_produced_no_line_is_not_measured
+  test_a_job_without_the_price_table_is_a_finding
+  test_a_senior_absent_from_the_price_list_is_a_finding
+  test_a_publish_that_fails_is_a_finding
+  test_a_switch_that_cannot_be_written_is_not_measured
+  test_a_claim_that_cannot_be_written_is_not_measured
+  test_a_repository_config_that_accepts_a_routing_key_is_a_finding
+  test_no_policy_installation_is_left_with_no_policy
+  test_no_policy_installation_refuses_the_delete_without_a_terminal
+  test_a_policy_routing_installation_is_republished
+  test_a_republish_that_cannot_drop_the_switch_is_a_finding
+  test_a_route_that_claims_the_senior_elsewhere_is_not_claimed_again
+  test_an_installation_with_no_route_is_not_measured
+  test_an_unpriced_senior_is_not_measured
+  test_a_run_that_never_ends_is_not_measured
+  test_a_checkout_with_an_uncommitted_pin_is_refused
+  test_another_origin_is_refused
+  test_another_project_is_refused
+  test_belong_is_refused
+  test_a_coding_agent_session_is_refused
+  test_a_tracing_shell_is_refused
+  test_a_missing_sandbox_is_refused
+  test_a_kept_scratch_directory_is_said_so
+  test_an_unknown_argument_is_refused
+)
 
-t test_help
-t test_dry_run
-t test_happy_path
-t test_the_number_reports_a_routed_cache_read
-t test_a_priced_pin_that_runs_stops_the_check
-t test_a_validate_that_accepts_the_unclaimed_pin_is_a_finding
-t test_a_safeguard_that_names_no_switch_is_information
-t test_a_safeguard_that_names_another_switch_is_a_finding
-t test_a_safeguard_with_no_note_at_all_is_a_finding
-t test_a_direct_run_that_carries_a_route_is_a_finding
-t test_a_routed_run_with_no_route_attribute_is_a_finding
-t test_a_reviewer_stage_with_no_model_call_line_is_not_measured
-t test_auto_with_a_key_that_routes_is_a_finding
-t test_auto_with_no_key_that_does_not_route_is_a_finding
-t test_a_job_without_the_price_table_is_a_finding
-t test_a_publish_that_accepts_the_switch_without_the_claim_is_a_finding
-t test_a_repository_config_that_tolerates_a_routing_key_is_a_finding
-t test_a_key_version_that_cannot_be_re_enabled_is_a_finding
-t test_a_version_that_is_not_enabled_to_begin_with_is_not_measured
-t test_a_job_that_mounts_no_key_is_not_measured
-t test_a_v2_shaped_mount_is_read_too
-t test_a_key_written_into_the_job_is_not_a_secret_name
-t test_the_override_names_the_key_container_by_hand
-t test_a_key_container_with_no_version_is_not_measured
-t test_the_no_policy_arm_refuses_without_a_terminal
-t test_the_no_policy_arm_deletes_when_it_may
-t test_the_policy_routing_arm_republishes
-t test_a_restore_that_cannot_republish_says_what_is_still_published
-t test_a_checkout_that_is_not_the_sandbox_stops_the_check
-t test_an_installation_other_than_fugaro_dev_stops_the_check
-t test_a_checkout_with_uncommitted_changes_to_fugaro_yaml_is_refused
-t test_a_missing_sandbox_is_refused
-t test_a_doctor_that_prints_nothing_readable_is_not_measured
-t test_a_senior_that_is_not_priced_is_not_measured
-t test_a_project_with_no_route_is_not_measured
-t test_a_run_that_never_ends_is_not_measured
-t test_the_claim_already_in_place_makes_the_refusal_row_information
-t test_a_coding_agents_session_is_refused
-t test_xtrace_refused
-t test_a_region_naming_belong_is_refused
-t test_kept_scratch_is_reported
-t test_an_unknown_argument_is_refused
+for case in "${cases[@]}"; do
+  if [ -n "${CHECK_TEST_ONLY:-}" ] && [ "$CHECK_TEST_ONLY" != "$case" ]; then continue; fi
+  "$case"
+done
 
-if [ "$failures" -ne 0 ]; then
-  echo "check50_test.sh: $failures failure(s)" >&2
+if [ "$failures" -gt 0 ]; then
+  echo "$failures failure(s)" >&2
   exit 1
 fi
-echo "check50_test.sh: ok"
+echo "check50_test.sh: all cases passed"

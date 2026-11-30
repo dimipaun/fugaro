@@ -426,8 +426,9 @@ func TestMirrorRunsAsUserNotBuildAccount(t *testing.T) {
 // TestRemoteRepositoryIsARemotePullThroughProxyOfGhcr: the installation
 // owns a Docker remote repository over https://ghcr.io, in the project it
 // installs into, named like every other fugaro registry, unauthenticated
-// (the packages are public), without cleanup policies (design §7), with
-// prevent_destroy (the migration never deletes it), and with upstream
+// (the packages are public), without cleanup policies (design §7), without
+// prevent_destroy (DG3: a registry repository is recreatable, D3430, and a
+// pull-through cache holds nothing of its own), and with upstream
 // validation left on (design §2.3) so a typo fails the apply.
 //
 // Assertions use this file's own helpers, resourceBlocks and hasAttr —
@@ -614,34 +615,74 @@ func TestProjectServicesKeepOnDestroy(t *testing.T) {
 	}
 }
 
-// The secrets, the runs bucket and every registry hold data a plan must
-// never delete, so each carries prevent_destroy.
+// TestPreventDestroy is DG3: prevent_destroy follows the delete classes
+// (docs/ground-rules/delete-classes.md, D3430; reconciliation F40). What a
+// removal takes away is one directory -- internal/infra/tf's removalClasses,
+// which tf.RemovalClass answers a whole change from -- and a lifecycle block
+// that contradicts it is a plan the managed gate admits and Terraform aborts:
+// the step would fail at the apply, which is the loss F40 names.
+//
+// Two directions, and the second is why the task exists:
+//
+//   - a block whose TYPE the table calls recreatable carries no
+//     prevent_destroy. The gate admits a recreatable delete on its own
+//     (D3430), and a block refusing that same plan fails the whole apply for
+//     a removal fugaro has already decided it may make. The registry
+//     repositories were the case -- an Artifact Registry repository is
+//     recreatable and its images are rebuilt beside it (DG6) -- and every
+//     one of them lost the block in DG3.
+//   - a resource whose contents an apply cannot put back keeps it, named one
+//     by one below. The list is the modules' promise and is held against the
+//     table, so a type reclassified under D3430 cannot keep a block its class
+//     no longer justifies; and it is per resource rather than per type,
+//     because not every irreplaceable thing of this tree is pinned: the web
+//     API key, the log bucket, its view and the project marker object are
+//     irreplaceable by class and pinned by nothing, and rightly so -- an
+//     ordinary plan replaces the key and rewrites the marker, and turning an
+//     installation's log isolation off removes the bucket and the view, so a
+//     lifecycle block on any of them would abort a plan the product makes.
+//
+// The member types (the IAM grants) and the service account appear in neither
+// direction: their class is decided per change (D3454, D3456) by the member
+// the plan removes, which a static block cannot follow. Any block of one that
+// started carrying prevent_destroy fails below as a block this test does not
+// list.
 func TestPreventDestroy(t *testing.T) {
-	counts := map[string]int{}
+	// The resources that keep it, as the walk names them: path, then the
+	// block's type.name.
+	keep := []string{
+		"gcp/modules/firebase/firebase.tf google_firebase_database_instance.this",
+		"gcp/modules/installation/bucket.tf google_storage_bucket.runs",
+		"gcp/modules/installation/credentials.tf google_secret_manager_secret.credentials_bundle",
+		"gcp/modules/installation/licence.tf google_secret_manager_secret.licence_renewal",
+		"gcp/modules/installation/mailbox_key.tf google_kms_crypto_key.mailbox_consumer",
+		"gcp/modules/installation/mcpauth_store.tf google_storage_bucket.mcpauth_store",
+		"gcp/modules/installation/orchestrator.tf google_secret_manager_secret.pairing_key",
+		"gcp/modules/installation/push_key.tf google_kms_crypto_key.push_sender",
+		"gcp/modules/installation/secrets.tf google_secret_manager_secret.project",
+		"gcp/modules/installation/secrets.tf google_secret_manager_secret.voice_provider_keys",
+		"gcp/modules/repo/secrets.tf google_secret_manager_secret.this",
+	}
+	got := map[string]bool{}
 	walk(t, func(path string, b []byte) {
-		for _, typ := range []string{
-			"google_secret_manager_secret", "google_secret_manager_regional_secret",
-			"google_storage_bucket", "google_artifact_registry_repository",
-			// The consumer's signing key (mobile-identity-pairing plan task J6;
-			// O17) holds the one thing in this tree whose loss cannot be
-			// repaired: destroy it and every phone that pinned its public half
-			// verifies nothing the installation ever signs again, silently.
-			// internal/infra/tf classifies it data-bearing for the same reason
-			// (D1551), which is what refuses a plan that would replace it.
-			"google_kms_crypto_key",
-		} {
-			for _, blk := range resourceBlocks(t, path, b, typ) {
-				counts[typ]++
-				if !hasAttr(blk.body, "prevent_destroy", "true") {
-					t.Errorf("%s: %s lacks prevent_destroy = true", path, blk.name)
-				}
+		for _, blk := range resourceBlocks(t, path, b, "") {
+			if !hasAttr(blk.body, "prevent_destroy", "true") {
+				continue
+			}
+			got[path+" "+blk.name] = true
+			if class := tf.RemovalClass(tf.ResourceChange{Type: blk.typ}, nil); class != tf.ClassIrreplaceable {
+				t.Errorf("%s: %s carries prevent_destroy and DG0's table calls %s %s (D3430): the gate admits that removal and this block would abort the apply carrying it, so the block has to go", path, blk.name, blk.typ, class)
 			}
 		}
 	})
-	for _, typ := range []string{"google_secret_manager_secret", "google_storage_bucket", "google_artifact_registry_repository"} {
-		if counts[typ] == 0 {
-			t.Errorf("no %s block found", typ)
+	for _, name := range keep {
+		if !got[name] {
+			t.Errorf("%s no longer carries prevent_destroy = true: it holds what an apply cannot put back, and the block is that promise", name)
 		}
+		delete(got, name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(got)) {
+		t.Errorf("%s carries prevent_destroy = true and this test does not list it: a resource that must refuse its own removal is pinned here on purpose, and one that must not is a plan the gate admitted and Terraform refused (F40)", name)
 	}
 }
 
@@ -947,23 +988,25 @@ type block struct {
 
 var resourceHeader = regexp.MustCompile(`(?m)^\s*resource\s+"([a-z0-9_]+)"\s+"([A-Za-z0-9_-]+)"\s*\{`)
 
-// resourceBlocks returns the resource blocks of type typ in src. It removes
-// comments, then matches braces while skipping string literals (and the
-// interpolations inside them), which is enough for our own HCL.
+// resourceBlocks returns the resource blocks of type typ in src, or of every
+// type when typ is empty. It removes comments, then matches braces while
+// skipping string literals (and the interpolations inside them), which is
+// enough for our own HCL.
 func resourceBlocks(t *testing.T, path string, src []byte, typ string) []block {
 	t.Helper()
 	code := stripComments(string(src))
 	var out []block
 	for _, m := range resourceHeader.FindAllStringSubmatchIndex(code, -1) {
-		if code[m[2]:m[3]] != typ {
+		if typ != "" && code[m[2]:m[3]] != typ {
 			continue
 		}
 		open := m[1] - 1
+		declared := code[m[2]:m[3]]
 		end := matchBrace(code, open)
 		if end < 0 {
-			t.Fatalf("%s: unbalanced braces in %s.%s", path, typ, code[m[4]:m[5]])
+			t.Fatalf("%s: unbalanced braces in %s.%s", path, declared, code[m[4]:m[5]])
 		}
-		out = append(out, block{typ: typ, name: typ + "." + code[m[4]:m[5]], body: code[open+1 : end]})
+		out = append(out, block{typ: declared, name: declared + "." + code[m[4]:m[5]], body: code[open+1 : end]})
 	}
 	return out
 }
@@ -5701,19 +5744,27 @@ func TestCredentialsServiceGrantsAreTheOneBundle(t *testing.T) {
 		t.Errorf("%s: a `condition` attribute outside the account's precondition. The one IAM condition this file may carry is the dynamic class's prefix accessor, and it is written as a block (D1931); a condition attribute anywhere else — on the bundle's grant above all — is the fence Q6 replaced:\n%s", path, rest)
 	}
 	// ... and then the block form, read per resource so the finding names the
-	// resource that carries it: exactly one, and it is the prefix accessor.
+	// resource that carries it: exactly two, and they are the two this file
+	// owns. The dynamic class's prefix accessor is the fence's reader half
+	// (D1931). The runs bucket grant is the storage token route's (RS3,
+	// D3613): objectAdmin on the installation's bucket under the four run
+	// roots, and it is the CONDITION and not the member that keeps the account
+	// off the bucket's root (SECURITY.md:56) — an unconditioned objectAdmin
+	// would be the whole bucket. TestCredentialsServiceRunsGrantIsTheFourRoots
+	// pins that condition's bytes; this sweep is what refuses a third.
+	runRootsGrant := "google_storage_bucket_iam_member.credentials_runs"
 	conditioned := 0
 	for _, blk := range allResourceBlocks(t, path, b) {
 		if !regexp.MustCompile(`(?m)^\s*condition\s*\{`).MatchString(blk.body) {
 			continue
 		}
 		conditioned++
-		if blk.name != "google_project_iam_member.credentials_prefix_accessor" {
-			t.Errorf("%s: %s carries a condition block. The one this file is allowed is the dynamic class's prefix accessor (D1931); Q6's bundle grant holds one unconditioned accessor on one container, and the account's precondition is a lifecycle block rather than an IAM condition:\n%s", path, blk.name, squash(blk.body))
+		if blk.name != "google_project_iam_member.credentials_prefix_accessor" && blk.name != runRootsGrant {
+			t.Errorf("%s: %s carries a condition block. The two this file is allowed are the dynamic class's prefix accessor (D1931) and the storage token route's runs bucket grant (RS3, D3613); Q6's bundle grant holds one unconditioned accessor on one container, and the account's precondition is a lifecycle block rather than an IAM condition:\n%s", path, blk.name, squash(blk.body))
 		}
 	}
-	if conditioned != 1 {
-		t.Errorf("%s: %d resources carry a condition block, want exactly one — credentials_prefix_accessor, the fence's reader half (D1931)", path, conditioned)
+	if conditioned != 2 {
+		t.Errorf("%s: %d resources carry a condition block, want exactly two — credentials_prefix_accessor, the fence's reader half (D1931), and credentials_runs, the storage token route's four run roots (RS3, D3613)", path, conditioned)
 	}
 
 	// Every resource in the file is gated on the one boolean, which is what the
@@ -6103,7 +6154,7 @@ func TestCredentialsServiceResourcesAreCounted(t *testing.T) {
 		}
 	}
 	if !ok {
-		t.Fatalf("%s: the sentence counts the file's resources as %q, which this test cannot read as a number: spell it as a word (one..eleven) or a decimal, and keep it true", path, m[1])
+		t.Fatalf("%s: the sentence counts the file's resources as %q, which this test cannot read as a number: spell it as a word (one..twelve) or a decimal, and keep it true", path, m[1])
 	}
 
 	// Every resource the file declares, whatever its type: the sentence is
@@ -6136,6 +6187,104 @@ func TestCredentialsServiceResourcesAreCounted(t *testing.T) {
 		}
 	}
 }
+
+// credentialsRunsConditionPairs reads the local credentials_runs_condition
+// (credentials.tf) as its root clauses, one match per root: the object-path
+// segment the object-name clause names (what follows objects/), and the prefix
+// the LIST clause beside it names. One regex rather than two, because the two
+// halves have to be read TOGETHER: a list clause that names another root, or a
+// root that has no list clause, is a grant that reads and cannot LIST.
+//
+// It is the module's own text, so what it reads is the string Terraform is
+// handed — and the local's escape of a literal quote (\" ) is stripped the way
+// HCL would, since this test reads source.
+var credentialsRunsConditionPairs = regexp.MustCompile(`startsWith\(\\?"projects/_/buckets/\$\{var\.runs_bucket\}/objects/([^/\\"]*)/\\?"\)\s*\|\|\s*api\.getAttribute\('storage\.googleapis\.com/objectListPrefix', ''\)\.startsWith\('([^']*)/'\)`)
+
+// TestCredentialsServiceRunsGrantIsTheFourRoots pins the condition of the one
+// grant the credentials service's account holds on the runs bucket (RS3,
+// D3601, D3613): objectAdmin on this installation's bucket, conditioned to the
+// bucket's four run roots and nothing else. The account is the identity the
+// storage token route mints a run's downscoped token FROM — a Credential
+// Access Boundary token is a subset of its subject's — so the condition is
+// what keeps an account that holds every model credential off the bucket's
+// root, where fugaro/managed.json and the delete list live (SECURITY.md:56).
+//
+// The four roots are the run's own data plus the two the run-scope plan adds
+// and no old job holds a grant on: runs/, locks/, tokens/ and cache2/
+// (internal/credsvc's storagePrefixRoots, the prefixes the storage answer
+// promises). cache/ is deliberately absent: it is the old cache root every
+// job's own grants already cover. A segment that is not exactly one of these —
+// a repository slug, another prefix, a shorter list — is a boundary the route
+// cannot keep: the per-repository cut is the token's, and a narrower IAM
+// condition would leave every minted token short of what the route promises.
+//
+// Every root is named twice, and both halves are pinned: the object name, which
+// is what a read or a write carries, and the list prefix, which is what a LIST
+// carries INSTEAD (`storage.googleapis.com/objectListPrefix`), since a listing
+// names no object. The object-name half alone is a subject that reads and
+// cannot LIST — and the run's boundary token is the intersection of this grant
+// with the route's own condition, so a listing of a run's records would come
+// back empty while its individual reads worked.
+//
+// The grant must also reference the local and not spell the condition inline,
+// which is what makes this one assertion the whole of it: a second literal
+// elsewhere is a condition this test does not read.
+func TestCredentialsServiceRunsGrantIsTheFourRoots(t *testing.T) {
+	const path = "gcp/modules/installation/credentials.tf"
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := stripComments(string(b))
+
+	m := credentialsRunsCondition.FindStringSubmatch(code)
+	if m == nil {
+		t.Fatalf("%s no longer declares the local credentials_runs_condition as a quoted expression: that local is the whole condition of the run-roots grant, and this test reads it", path)
+	}
+	got := credentialsRunsConditionPairs.FindAllStringSubmatch(m[1], -1)
+	if len(got) != 4 {
+		t.Fatalf("%s: the condition names %d run roots, want four (runs/, locks/, tokens/, cache2/), each TWICE — once as the object an operation names and once as the prefix a LIST carries (api.getAttribute('storage.googleapis.com/objectListPrefix', …)). A root with only the object-name half is a subject that reads its objects and cannot LIST them, and a boundary token reaches no further than its subject:\n%s", path, len(got), m[1])
+	}
+	if n := strings.Count(m[1], "startsWith("); n != 8 {
+		t.Errorf("%s: the condition carries %d startsWith clauses, want eight — the four roots, each as an object name and as a list prefix. A clause that is neither is reach this grant does not need:\n%s", path, n, m[1])
+	}
+	segments := make([]string, 0, len(got))
+	for _, s := range got {
+		if s[1] == "" {
+			t.Errorf("%s: a clause names objects// (the identical empty segment), which is the bucket's root: %s", path, s[0])
+		}
+		if s[1] != s[2] {
+			t.Errorf("%s: the root named %q in its object clause is named %q in the list clause beside it: the two halves of a root have to be the same root, or a LIST of one root is granted over another's objects (%s)", path, s[1], s[2], s[0])
+		}
+		segments = append(segments, s[1])
+	}
+	want := []string{"cache2", "locks", "runs", "tokens"}
+	slices.Sort(segments)
+	if !slices.Equal(segments, want) {
+		t.Errorf("%s: the run-roots condition names %v, want the four run roots and no repository %v: a slug here would cut every boundary token below what the storage answer promises", path, segments, want)
+	}
+	// The grant itself references the local: a grant that spelled the
+	// condition again, or took it from somewhere else, is one this test's
+	// reading does not cover.
+	g := regexp.MustCompile(`(?s)resource\s+"google_storage_bucket_iam_member"\s+"credentials_runs"\s*\{(.*?)\n\}`).FindStringSubmatch(code)
+	if g == nil {
+		t.Fatalf("%s no longer declares google_storage_bucket_iam_member.credentials_runs: it is the one grant the storage token route cuts its boundary from", path)
+	}
+	if !strings.Contains(squash(g[1]), "expression = local.credentials_runs_condition") {
+		t.Errorf("%s: credentials_runs does not take its condition from local.credentials_runs_condition, so the condition this test pinned is not the one it applies:\n%s", path, squash(g[1]))
+	}
+	// And it must be objectAdmin: the boundary token is a subset of what the
+	// account holds, so a read-only role here would mint tokens that can read
+	// a run's records and cannot write them.
+	if !strings.Contains(g[1], `role   = "roles/storage.objectAdmin"`) {
+		t.Errorf("%s: credentials_runs is not roles/storage.objectAdmin, and a boundary token can reach no further than its subject (D3613):\n%s", path, squash(g[1]))
+	}
+}
+
+// credentialsRunsCondition is the local credentials_runs_condition's value in
+// credentials.tf: the quoted expression between the assignment and the end of
+// the line.
+var credentialsRunsCondition = regexp.MustCompile(`(?m)^\s*credentials_runs_condition\s*=\s*"(.*)"\s*$`)
 
 // credentialsDatabasePermissions are the ONLY permissions the credentials
 // service's database role may hold (installation/credentials.tf): the
@@ -7195,11 +7344,13 @@ func TestTheWorkspaceIAMAccountIsGrantedNowhere(t *testing.T) {
 var resourceCountSentence = regexp.MustCompile(`keeps\s+the\s+(\w+)\s+resources\s+of\s+this\s+file`)
 
 // numberWords are the spellings of a count this test reads in prose. The
-// range is one..eleven rather than one..ten because credentials.tf's sentence
-// reached eleven with CS11's two Vertex resources: a count that outgrows the
-// words has to grow them, or the sentence has to move to a decimal.
+// range is one..twelve rather than one..ten because credentials.tf's sentence
+// reached eleven with CS11's two Vertex resources and twelve with RS3's runs
+// bucket grant: a count that outgrows the words has to grow them, or the
+// sentence has to move to a decimal.
 var numberWords = map[string]int{"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
-	"six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11}
+	"six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+	"twelve": 12}
 
 // TestServiceHeldSecretsMatchTheCredentialsService pins the four literals in
 // modules/workflow/sa.tf — the two model-credential variable names, the

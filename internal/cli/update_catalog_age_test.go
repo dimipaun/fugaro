@@ -40,7 +40,7 @@ func TestAgeAloneNotBuiltByUpdate(t *testing.T) {
 	dec := imagecheck.DecideCatalog(imagecheck.CatalogInputs{
 		Entry: "server", Record: &rec,
 		DefinitionSHA256: rec.DefinitionSHA256,
-		BaseRef:          rec.BaseRef, BaseDigest: rec.BaseDigest,
+		BaseRef:          rec.BaseRef, BaseDigest: rec.BaseDigest, Epoch: rec.Epoch,
 		MaxAge: config.DefaultMaxAge, Now: time.Now(),
 	})
 	if dec.Decision != imagecheck.Rebuild || !slices.Equal(dec.Reasons, []string{imagecheck.ReasonMaxAge}) {
