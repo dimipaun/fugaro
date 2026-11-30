@@ -26,7 +26,7 @@ func buildBinaries() {
 		"fugaro": "github.com/dimipaun/fugaro/cmd/fugaro",
 		"claude": "github.com/dimipaun/fugaro/internal/agent/fakeclaude",
 	} {
-		out, err := exec.Command("go", "build", "-o", filepath.Join(buildDir, name), pkg).CombinedOutput()
+		out, err := exec.Command("go", "build", "-tags", "fugaro_nofence", "-o", filepath.Join(buildDir, name), pkg).CombinedOutput()
 		if err != nil {
 			buildErr = fmt.Errorf("go build %s: %v\n%s", pkg, err, out)
 			return

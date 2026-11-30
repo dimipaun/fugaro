@@ -7,6 +7,18 @@ import (
 	jobfence "github.com/dimipaun/fugaro/internal/fence"
 )
 
+// IsolationOff turns the isolation of a cloud run's child processes off. It
+// is false in every shipped binary and only a test binary changes it: the
+// packages whose hermetic tests run a runner end to end set it in TestMain,
+// and the binary internal/testutil builds for the end-to-end tests carries it
+// through the fugaro_nofence build tag. A knob in the environment or a flag
+// would be one a launch could set, which is what the fence exists to prevent.
+var IsolationOff bool
+
+// isolated is true for a run whose repository-controlled processes run under
+// the fence: a cloud run, in a binary that does not turn the fence off.
+func (r *run) isolated() bool { return !r.d.Local && !IsolationOff }
+
 // childFence is the argv prefix every repository-controlled process of this
 // run runs under: the agent, the repository's own verify commands, mise, and
 // the setup commands the workflow itself declares (D3601, F3/F15/F19; RS0's
@@ -19,7 +31,7 @@ import (
 // shape, `fugaro exec`). A cloud run is never nil here: what the kernel
 // refuses is refused once at bootstrap, before this is asked (probeFence).
 func (r *run) childFence() []string {
-	if r.d.Local {
+	if !r.isolated() {
 		return nil
 	}
 	// The entry's own services, started inside each fence: a namespace has a
@@ -47,7 +59,7 @@ func (r *run) agentFence(stage string) []string {
 // warnAgentUnfenced says, once per run, that an agent stage runs unisolated
 // and why. Everything else the run executes is fenced either way.
 func (r *run) warnAgentUnfenced(stage string) {
-	if r.d.Local {
+	if !r.isolated() {
 		// A local run is unisolated by design and says nothing about it.
 		return
 	}
@@ -73,7 +85,7 @@ func (r *run) imageServices() string {
 // token, which is the whole of what RS5 is for; the refusal names the cause
 // and changes nothing else about the run.
 func (r *run) probeFence(ctx context.Context) error {
-	if r.d.Local {
+	if !r.isolated() {
 		return nil
 	}
 	return jobfence.Probe(ctx)

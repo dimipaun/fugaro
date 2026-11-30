@@ -105,6 +105,7 @@ func TestEntryHelper(t *testing.T) {
 // runs the child, and exits with the child's status (a fence the runner starts
 // through procgroup is a process whose exit code the caller reads).
 func TestEntryRunsItsChildAndStartsTheEntrysServices(t *testing.T) {
+	skipWithoutFence(t)
 	log := filepath.Join(t.TempDir(), "services.log")
 	bin := t.TempDir()
 	writeScript(t, filepath.Join(bin, "fugaro-services"), `
@@ -270,4 +271,15 @@ func mustJSON(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// skipWithoutFence skips a test that runs a process under the namespaces on a
+// machine that cannot give them (macOS, a CI runner without user namespaces).
+func skipWithoutFence(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := Probe(ctx); err != nil {
+		t.Skipf("this kernel cannot give the fence: %v", err)
+	}
 }

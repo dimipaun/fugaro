@@ -221,7 +221,7 @@ func TestChildProcessesIsolatedFromMetadata(t *testing.T) {
 		t.Fatalf("an unfenced child could not reach a listener on this process's own loopback (exit %d), so this test measures nothing", code)
 	}
 	if err := fence.Probe(ctx); err != nil {
-		if !strings.Contains(err.Error(), "unprivileged user namespace") {
+		if msg := err.Error(); !strings.Contains(msg, "unprivileged user namespace") && !strings.Contains(msg, "unshare is missing") {
 			t.Errorf("the refusal does not name the cause, so a run cannot be told what happened: %v", err)
 		}
 		t.Logf("this kernel refuses the fence, and the run is refused with it: %v", err)

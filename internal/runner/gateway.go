@@ -522,7 +522,7 @@ func (r *run) startGateway(ctx context.Context) error {
 	// own state directory — the way in RS0 measured (A3.gateway-socket,
 	// D3601). A run that is not isolated keeps the loopback path alone
 	// (fence.go, childFence).
-	if !r.d.Local {
+	if r.isolated() {
 		o.Socket = filepath.Join(r.d.StateDir, gatewaySocketName)
 	}
 	// The run's own governance, resolved a stage before this: the stage

@@ -134,6 +134,8 @@ func TestServicesStartWithAgentEnv(t *testing.T) {
 	// services itself, in that namespace's own state directory, so a start
 	// made here would be one no fenced command can reach.
 	_ = os.Remove(log)
+	IsolationOff = false
+	defer func() { IsolationOff = true }()
 	r = newRun(ServicesEnv+"=postgres redis", false)
 	if err := r.startServices(context.Background()); err != nil {
 		t.Fatalf("startServices on an isolated run = %v, want nothing started here and no error", err)
