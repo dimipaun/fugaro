@@ -107,6 +107,7 @@ type Reach = 'listing' | 'admission' | 'none'
  */
 const READS: Readonly<Record<string, Reach>> = Object.freeze({
   'accounts ls': 'none',
+  'budget kill': 'none',
   apply: 'none',
   'budget show': 'none',
   'config list': 'none',
