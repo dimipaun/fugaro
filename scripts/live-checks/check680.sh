@@ -1392,6 +1392,11 @@ step_unavailable_tier() {
     ;;
   esac
   case "$reason" in
+  *"installation's marker"*"$UNREACHABLE"* | *"$UNREACHABLE"*"installation's marker"*)
+    # The pre-flight reads the project's own marker first and refuses a config
+    # that names another project: the project moved, the reads never happen.
+    LEVER=a
+    ;;
   "the cloud diagnosis is not available: "*". The evidence follows."*)
     case "$reason" in
     *"credentials service"* | *"credentials_service"*) LEVER=b ;;
