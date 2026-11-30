@@ -3,7 +3,6 @@ package tf
 import (
 	"encoding/json"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -26,9 +25,155 @@ func loadPlan(t *testing.T, name string) *Plan {
 	return p
 }
 
+// fugaroGrantMember names a per-job account of Fugaro's own making
+// (fugaro-<name>-<8 hex>), which D3430 puts among the accounts whose grants are
+// a binding Fugaro wrote.
+const fugaroGrantMember = "serviceAccount:fugaro-sweep-01234567@proj-1.iam.gserviceaccount.com"
+
+// fugaroGrant is a kept fixture's IAM member rebound onto one of Fugaro's own
+// accounts: the fixture's own member is a service account no module makes, which
+// D3430 calls membership rather than a binding.
+func fugaroGrant(typ string) ResourceChange {
+	rc := managedKeptFixture[typ]
+	after := make(map[string]any, len(rc.Change.After))
+	for k, v := range rc.Change.After {
+		after[k] = v
+	}
+	after["member"] = fugaroGrantMember
+	rc.Change.After = after
+	return rc
+}
+
+// TestGuardPassesRecreatable: what the class table calls recreatable passes
+// with no list, no entry and no flag (D3427, D3431) — the whole of what
+// `--allow-delete` used to be asked for, and the red step of DG2, which failed
+// on the refusal today's guard writes for a delete of a job.
+func TestGuardPassesRecreatable(t *testing.T) {
+	recreatable := []ResourceChange{
+		managedKeptFixture["google_cloud_run_v2_job"],
+		managedKeptFixture["google_cloud_scheduler_job"],
+		managedKeptFixture["google_artifact_registry_repository"],
+		managedKeptFixture["google_service_account"],
+		// A grant to an account Fugaro's own modules made is a binding the same
+		// apply writes again (D3430); the fixtures' own member is an account no
+		// module makes, which is membership, so each is rebound here.
+		fugaroGrant("google_artifact_registry_repository_iam_member"),
+		fugaroGrant("google_cloud_run_v2_job_iam_member"),
+		fugaroGrant("google_service_account_iam_member"),
+		fugaroGrant("google_storage_bucket_iam_member"),
+		// The credentials service's own Cloud Run service (C1.18): the managed
+		// list drops the type, so the fixture map carries none, and DG0's table
+		// still calls a delete of it recreatable.
+		mrc("google_cloud_run_v2_service", map[string]any{"name": ManagedPrefix + "svc"}),
+	}
+	for _, rc := range recreatable {
+		typ := rc.Type
+		p := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{destroyed(rc)}}
+		if err := Guard(p, RemovalFacts{}); err != nil {
+			t.Errorf("a delete of %s was refused: %v", typ, err)
+		}
+		if d := Deferred(p, RemovalFacts{}); len(d) != 0 {
+			t.Errorf("a delete of %s deferred %q, and no execution is in flight on it", typ, d)
+		}
+		// A replace takes the same object away and makes another: the class
+		// decides it too, never the fact that the removal is there.
+		rc.Change.Actions = []string{"delete", "create"}
+		rp := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{destroyed(rc)}}
+		if err := Guard(rp, RemovalFacts{}); err != nil {
+			t.Errorf("a replace of %s was refused: %v", typ, err)
+		}
+	}
+	// A grant to one of Fugaro's own service accounts is a binding Fugaro
+	// wrote, and the record admits a member whose removal a command recorded.
+	person := destroyed(mrc("google_storage_bucket_iam_member", map[string]any{
+		"bucket": ManagedPrefix + "bucket", "member": "user:owner@example.com", "role": "roles/storage.objectViewer"}))
+	pp := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{person}}
+	if err := Guard(pp, RemovalFacts{}); err == nil {
+		t.Error("a delete of a person's grant was admitted with no removal recorded")
+	}
+	if err := Guard(pp, RemovalFacts{People: []string{"user:owner@example.com"}}); err != nil {
+		t.Errorf("a delete of a person's grant whose removal the record holds was refused: %v", err)
+	}
+}
+
+// TestGuardRefusesIrreplaceable: an apply cannot put these back, so the plan is
+// refused whatever it says and whichever command runs it. The refusal is two
+// sentences — how much is refused and that nothing was applied, then that
+// `update` never deletes one — and each change is one line naming the resource
+// and the reason, with no flag anywhere in it (D3431).
+func TestGuardRefusesIrreplaceable(t *testing.T) {
+	for _, tc := range map[string]ResourceChange{
+		"a secret":             destroyed(managedKeptFixture["google_secret_manager_secret"]),
+		"a bucket":             destroyed(managedKeptFixture["google_storage_bucket"]),
+		"a bucket object":      destroyed(managedKeptFixture["google_storage_bucket_object"]),
+		"an api key":           destroyed(managedKeptFixture["google_apikeys_key"]),
+		"an unclassified type": destroyed(mrc("google_compute_instance", map[string]any{"name": ManagedPrefix + "vm"})),
+		"a create half of an irreplaceable replace": func() ResourceChange {
+			rc := destroyed(managedKeptFixture["google_storage_bucket"])
+			rc.Change.Actions = []string{"create", "delete"}
+			return rc
+		}(),
+	} {
+		p := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{tc}}
+		err := Guard(p, RemovalFacts{})
+		if err == nil {
+			t.Errorf("%s: the guard admitted it", tc.Type)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.Address) {
+			t.Errorf("%s: the refusal doesn't name the resource:\n%v", tc.Type, err)
+		}
+		if !strings.Contains(err.Error(), irreplaceableRemovalReason) {
+			t.Errorf("%s: the refusal doesn't say why:\n%v", tc.Type, err)
+		}
+		if !strings.Contains(err.Error(), irreplaceableAdvice) {
+			t.Errorf("%s: the refusal doesn't say `update` never deletes one:\n%v", tc.Type, err)
+		}
+		if strings.Contains(err.Error(), "--") {
+			t.Errorf("%s: the refusal names a flag, and no flag admits a removal of this class:\n%v", tc.Type, err)
+		}
+		if n := strings.Count(err.Error(), "\n") + 1; n > 3 {
+			t.Errorf("%s: the refusal is %d lines, want at most two sentences and one line per change:\n%v", tc.Type, n, err)
+		}
+	}
+}
+
+// TestGuardDefer JobInFlight: a recreatable removal of a job, or of the
+// service account a job runs as, while an execution of that job is in flight,
+// is NOT a refusal (D3450): it is deferred, and the caller skips the root it
+// belongs to rather than failing the run.
+func TestGuardDefersJobInFlight(t *testing.T) {
+	job := destroyed(managedKeptFixture["google_cloud_run_v2_job"])
+	jobName, jobAccount := ManagedPrefix+"job", "fmgd-run"
+	p := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{job}}
+	if err := Guard(p, RemovalFacts{InFlight: inFlight(jobName, jobAccount)}); err != nil {
+		t.Errorf("a job's delete with a run in flight was refused rather than deferred: %v", err)
+	}
+	d := Deferred(p, RemovalFacts{InFlight: inFlight(jobName, jobAccount)})
+	if len(d) != 1 || !strings.Contains(d[0], jobName) || !strings.Contains(d[0], "a later update removes it once that run has finished") {
+		t.Fatalf("Deferred = %q, want one line naming %s and leaving it to a later update", d, jobName)
+	}
+	// The account those executions run as: the same fact, named by the job.
+	sa := destroyed(managedKeptFixture["google_service_account"])
+	sp := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{sa}}
+	if d := Deferred(sp, RemovalFacts{InFlight: inFlight(jobName, "fmgd-sa")}); len(d) != 1 || !strings.Contains(d[0], jobName) {
+		t.Errorf("Deferred = %q, want the delete of the account a job runs as deferred and naming the job", d)
+	}
+	// And a job no execution reaches is admitted with nothing deferred.
+	if d := Deferred(p, RemovalFacts{InFlight: inFlight("fmgd-other", "fmgd-other-sa")}); len(d) != 0 {
+		t.Errorf("Deferred = %q, want a job another execution is on deferred for nothing", d)
+	}
+	// An irreplaceable removal is refused whatever the in-flight read says:
+	// the class is read first.
+	secret := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{destroyed(managedKeptFixture["google_secret_manager_secret"])}}
+	if err := Guard(secret, RemovalFacts{InFlight: inFlight(jobName, jobAccount)}); err == nil {
+		t.Error("an in-flight fact admitted an irreplaceable removal")
+	}
+}
+
 func TestGuardRefusesReplace(t *testing.T) {
 	p := loadPlan(t, "plan_replace.json")
-	err := Guard(p, nil)
+	err := Guard(p, RemovalFacts{})
 	if err == nil {
 		t.Fatal("the guard let a replace through")
 	}
@@ -48,56 +193,12 @@ func TestGuardRefusesReplace(t *testing.T) {
 
 func TestGuardRefusesDelete(t *testing.T) {
 	p := loadPlan(t, "plan_delete.json")
-	err := Guard(p, nil)
+	err := Guard(p, RemovalFacts{})
 	if err == nil || !strings.Contains(err.Error(), "terraform_data.d (delete)") {
 		t.Fatalf("err = %v, want a refusal naming terraform_data.d (delete)", err)
 	}
-	// Only the exact address counts.
-	for _, allow := range [][]string{{"terraform_data"}, {"terraform_data.d[0]"}, {"terraform_data.dd"}, {" terraform_data.d"}} {
-		if Guard(p, allow) == nil {
-			t.Errorf("--allow-delete %q let terraform_data.d be deleted", allow)
-		}
-	}
-}
-
-// TestGuardMatchesTheWholeAddressOnly: an approved address approves that
-// address and nothing it is a prefix, a suffix or a substring of, nothing
-// that differs from it in case or by a space, and nothing under it in a
-// module. Each row is a delete the guard must refuse.
-func TestGuardMatchesTheWholeAddressOnly(t *testing.T) {
-	for _, tc := range []struct{ approved, planned string }{
-		{"google_storage_bucket.data", "google_storage_bucket.data_old"},
-		{"module.web", "module.web.google_sql_database_instance.db"},
-		{`google_storage_bucket.x`, `google_storage_bucket.x["ab"]`},
-		{`x["ab"]`, `x["a"]`},
-		{`x["a"]`, `x["ab"]`},
-		{"module.a.google_storage_bucket.data", "module.b.google_storage_bucket.data"},
-		{"google_storage_bucket.data", "module.old.google_storage_bucket.data"},
-		{"google_storage_bucket.data", "module.old.google_storage_bucket.data_v2"},
-		{"Google_Storage_Bucket.Data", "google_storage_bucket.data"},
-		{"google_storage_bucket.data ", "google_storage_bucket.data"},
-		{"google_storage_bucket.data_old", "google_storage_bucket.data"},
-	} {
-		p := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{{
-			Address: tc.planned, Type: "google_storage_bucket", Change: Change{Actions: []string{"delete"}},
-		}}}
-		if Guard(p, []string{tc.approved}) == nil {
-			t.Errorf("approving %q let %q be deleted", tc.approved, tc.planned)
-		}
-		if err := Guard(p, []string{tc.planned}); err != nil {
-			t.Errorf("approving %q itself was refused: %v", tc.planned, err)
-		}
-	}
-}
-
-func TestGuardAllowsNamedDelete(t *testing.T) {
-	if err := Guard(loadPlan(t, "plan_delete.json"), []string{"terraform_data.d"}); err != nil {
-		t.Errorf("named delete refused: %v", err)
-	}
-	// Naming one of two replaced resources still refuses the other.
-	err := Guard(loadPlan(t, "plan_replace.json"), []string{"terraform_data.r"})
-	if err == nil || strings.Contains(err.Error(), "terraform_data.r ") || !strings.Contains(err.Error(), "terraform_data.c") {
-		t.Errorf("err = %v, want a refusal of terraform_data.c alone", err)
+	if d := Deferred(p, RemovalFacts{}); len(d) != 0 {
+		t.Errorf("Deferred = %q, want nothing: the fixture removes no job", d)
 	}
 }
 
@@ -106,14 +207,14 @@ func TestGuardAllowsForget(t *testing.T) {
 	if !hasAction(p, "forget") {
 		t.Fatal("the fixture holds no forget")
 	}
-	if err := Guard(p, nil); err != nil {
+	if err := Guard(p, RemovalFacts{}); err != nil {
 		t.Errorf("a removed block was refused: %v", err)
 	}
 }
 
 func TestGuardAllowsImportsAndUpdates(t *testing.T) {
 	for _, name := range []string{"plan_import.json", "plan_update.json"} {
-		if err := Guard(loadPlan(t, name), nil); err != nil {
+		if err := Guard(loadPlan(t, name), RemovalFacts{}); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -124,10 +225,10 @@ func TestGuardRefusesUnknownActionsAndNoPlan(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"resource_changes":[{"address":"x.y","type":"x","change":{"actions":["obliterate"]}}]}`), &p); err != nil {
 		t.Fatal(err)
 	}
-	if err := Guard(&p, []string{"x.y"}); err == nil || !strings.Contains(err.Error(), "x.y (obliterate)") {
+	if err := Guard(&p, RemovalFacts{}); err == nil || !strings.Contains(err.Error(), "x.y (obliterate)") {
 		t.Errorf("err = %v, want a refusal of an unknown action", err)
 	}
-	if err := Guard(nil, nil); err == nil {
+	if err := Guard(nil, RemovalFacts{}); err == nil {
 		t.Error("the guard passed a nil plan")
 	}
 
@@ -138,7 +239,7 @@ func TestGuardRefusesUnknownActionsAndNoPlan(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := Guard(p, []string{"x.y"}); err == nil || !strings.Contains(err.Error(), "x.y (no actions)") {
+		if err := Guard(p, RemovalFacts{}); err == nil || !strings.Contains(err.Error(), "x.y (no actions)") {
 			t.Errorf("change %s: err = %v, want a refusal", change, err)
 		}
 	}
@@ -181,10 +282,13 @@ const movedDeletePlanJSON = `{"format_version":"1.2","resource_changes":[{
   "action_reason":"delete_because_no_move_target",
   "change":{"actions":["delete"],"before":{"name":"fugaro-m-a"},"after":null,"after_unknown":{}}}]}`
 
-// TestGuardRefusesAMovedDeleteUnderAListedAddress: approving b names what may
-// be removed at b; the plan above removes a's object under b's address, and
-// the guard refuses it although b is listed.
-func TestGuardRefusesAMovedDeleteUnderAListedAddress(t *testing.T) {
+// TestGuardManagedRefusesAMovedDeleteUnderAListedAddress: an approved address
+// admits what may be removed at that address, and the plan above removes a's
+// object under b's address — so the managed walk refuses it although b is
+// named in the caller's own list. The rule lives where an approval does
+// (GuardManaged and GuardEntries); the plain guard judges removals by class and
+// has no list to be fooled by.
+func TestGuardManagedRefusesAMovedDeleteUnderAListedAddress(t *testing.T) {
 	p, err := parsePlan([]byte(movedDeletePlanJSON))
 	if err != nil {
 		t.Fatal(err)
@@ -193,9 +297,9 @@ func TestGuardRefusesAMovedDeleteUnderAListedAddress(t *testing.T) {
 	if rc.PreviousAddress != "google_storage_bucket.a" || rc.ActionReason != "delete_because_no_move_target" {
 		t.Fatalf("the plan decodes previous_address %q and action_reason %q", rc.PreviousAddress, rc.ActionReason)
 	}
-	err = Guard(p, []string{"google_storage_bucket.b"})
-	if err == nil || !strings.Contains(err.Error(), "moved here from google_storage_bucket.a") {
-		t.Fatalf("err = %v, want the moved delete refused although its address is listed", err)
+	refused, _ := GuardManaged(p, RemovalFacts{}, []string{"google_storage_bucket.b"})
+	if len(refused) != 1 || !strings.Contains(refused[0], "moved here from google_storage_bucket.a") {
+		t.Fatalf("refused = %q, want the moved delete refused although its address is listed", refused)
 	}
 	// Each signal alone refuses it: the previous address without the reason
 	// (a moved replace carries no delete_because_* reason), and the reason
@@ -214,18 +318,18 @@ func TestGuardRefusesAMovedDeleteUnderAListedAddress(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			q := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{rc}}
 			mut(&q.ResourceChanges[0])
-			if Guard(q, []string{rc.Address}) == nil {
+			if refused, _ := GuardManaged(q, RemovalFacts{}, []string{rc.Address}); len(refused) == 0 {
 				t.Errorf("a listed address admitted %+v", q.ResourceChanges[0])
 			}
 		})
 	}
 }
 
-// TestGuardAdmitsTheListedAddressOwnRemovals: what the moved rule must not
-// refuse — a previous_address equal to the address, a deposed object of the
-// listed address, and every delete_because_* reason that removes the
-// address's own object.
-func TestGuardAdmitsTheListedAddressOwnRemovals(t *testing.T) {
+// TestGuardManagedAdmitsTheListedAddressOwnRemovals: what the moved rule must
+// not refuse — a previous_address equal to the address, a deposed object of the
+// listed address, and every delete_because_* reason that removes the address's
+// own object.
+func TestGuardManagedAdmitsTheListedAddressOwnRemovals(t *testing.T) {
 	base := ResourceChange{Address: `google_storage_bucket.b["k"]`, Mode: "managed", Type: "google_storage_bucket",
 		Change: Change{Actions: []string{"delete"}, Before: map[string]any{"name": "x"}}}
 	cases := map[string]func(*ResourceChange){
@@ -241,39 +345,10 @@ func TestGuardAdmitsTheListedAddressOwnRemovals(t *testing.T) {
 			rc := base
 			mut(&rc)
 			p := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{rc}}
-			if err := Guard(p, []string{rc.Address}); err != nil {
-				t.Errorf("a listed removal of the address's own object refused: %v", err)
+			if refused, _ := GuardManaged(p, RemovalFacts{}, []string{rc.Address}); len(refused) != 0 {
+				t.Errorf("a listed removal of the address's own object refused: %q", refused)
 			}
 		})
-	}
-}
-
-// TestGuardEntriesWithAddressesAdmitsTheCallersOwnReplace: the second list is
-// the caller's own reading of a replace this program makes (an upgrade's, whose
-// two halves the caller compared before naming it), and it admits exactly the
-// address it names. The owner's entries still come first, so an entry at the
-// address bound to another object is the refusal it is whatever the address
-// list says — the one thing the second list must not be able to overrule.
-func TestGuardEntriesWithAddressesAdmitsTheCallersOwnReplace(t *testing.T) {
-	const addr = `module.installation.google_storage_bucket_iam_member.runs_launcher["user:a@example.com"]`
-	rc := ResourceChange{Address: addr, Mode: "managed", Type: "google_storage_bucket_iam_member",
-		Change: Change{Actions: []string{"delete", "create"},
-			Before: map[string]any{"name": "b1"}, After: map[string]any{"name": "b1"}}}
-	p := &Plan{FormatVersion: "1.2", ResourceChanges: []ResourceChange{rc}}
-
-	if err := GuardEntriesWithAddresses(p, nil, []string{addr}, ""); err != nil {
-		t.Errorf("the caller's own replace was refused: %v", err)
-	}
-	if err := GuardEntriesWithAddresses(p, nil, []string{"module.installation.other"}, ""); err == nil {
-		t.Error("a replace at an address no list named was admitted")
-	}
-	other := RemovalIdentity{Type: "google_storage_bucket_iam_member", Name: "another"}.String()
-	err := GuardEntriesWithAddresses(p, []DeleteEntry{{Address: addr, Before: other}}, []string{addr}, "")
-	if err == nil {
-		t.Fatal("an address list admitted a removal the owner's entry refuses")
-	}
-	if !strings.Contains(err.Error(), addr) {
-		t.Errorf("the refusal %q doesn't name %s", err, addr)
 	}
 }
 
@@ -305,54 +380,37 @@ func assertBounded(t *testing.T, what, s string, lines int) {
 	}
 }
 
-// Every value of the plan's that the guard prints — the address, the actions,
-// a moved object's previous address and its action_reason — is one bounded
-// field (Task 3.2's review, finding 4): a plan is read out of a root someone
-// else may have written, and its words reach the session the refusal stops.
+// Every value of the plan's that a refusal prints — the address and the
+// actions, and the moved object's previous address and its action_reason —
+// is one bounded field (Task 3.2's review, finding 4): a plan is read out of a
+// root someone else may have written, and its words reach the session the
+// refusal stops.
 func TestGuardBoundsEveryValueOfThePlansItPrints(t *testing.T) {
 	for name, v := range hostile() {
 		for site, rc := range map[string]ResourceChange{
-			"address":         {Address: v, Change: Change{Actions: []string{"delete"}}},
-			"action":          {Address: "a.b", Change: Change{Actions: []string{v}}},
-			"no actions":      {Address: v},
-			"previous":        {Address: "a.b", PreviousAddress: v, Change: Change{Actions: []string{"delete"}}},
-			"action_reason":   {Address: "a.b", ActionReason: v, PreviousAddress: "c.d", Change: Change{Actions: []string{"delete"}}},
-			"moved's address": {Address: v, PreviousAddress: "c.d", Change: Change{Actions: []string{"delete"}}},
+			"address":    {Address: v, Change: Change{Actions: []string{"delete"}}},
+			"action":     {Address: "a.b", Change: Change{Actions: []string{v}}},
+			"no actions": {Address: v},
 		} {
-			// Listed, so a moved object's refusal is the one printed; the
-			// plain address is printed unlisted.
-			allow := []string{rc.Address}
-			if site == "address" {
-				allow = nil
-			}
-			err := Guard(&Plan{ResourceChanges: []ResourceChange{rc}}, allow)
+			err := Guard(&Plan{ResourceChanges: []ResourceChange{rc}}, RemovalFacts{})
 			if err == nil {
 				t.Fatalf("%s at %s: the guard admitted it", name, site)
 			}
 			assertBounded(t, name+" at "+site, err.Error(), 2)
 		}
-	}
-}
-
-// Listable is exactly the refusals naming an address would clear: an unlisted
-// delete or replace of the address's own object, and nothing else.
-func TestListableIsOnlyWhatNamingAnAddressClears(t *testing.T) {
-	rcs := []ResourceChange{
-		{Address: "plain.delete", Change: Change{Actions: []string{"delete"}}},
-		{Address: "plain.replace", Change: Change{Actions: []string{"create", "delete"}}},
-		{Address: "listed.delete", Change: Change{Actions: []string{"delete"}}},
-		{Address: "moved.prev", PreviousAddress: "old.prev", Change: Change{Actions: []string{"delete"}}},
-		{Address: "moved.reason", ActionReason: "delete_because_no_move_target", Change: Change{Actions: []string{"delete"}}},
-		{Address: "unknown.action", Change: Change{Actions: []string{"delete", "obliterate"}}},
-		{Address: "no.actions"},
-		{Address: "an.update", Change: Change{Actions: []string{"update"}}},
-	}
-	got := Listable(&Plan{ResourceChanges: rcs}, []string{"listed.delete"})
-	if want := []string{"plain.delete", "plain.replace"}; !slices.Equal(got, want) {
-		t.Errorf("Listable = %v, want %v", got, want)
-	}
-	if Listable(nil, nil) != nil {
-		t.Error("Listable of no plan is not empty")
+		// The moved rule's own words, which GuardManaged prints for a removal
+		// named in the caller's list.
+		for site, rc := range map[string]ResourceChange{
+			"previous":        {Address: "a.b", PreviousAddress: v, Change: Change{Actions: []string{"delete"}}},
+			"action_reason":   {Address: "a.b", ActionReason: v, PreviousAddress: "c.d", Change: Change{Actions: []string{"delete"}}},
+			"moved's address": {Address: v, PreviousAddress: "c.d", Change: Change{Actions: []string{"delete"}}},
+		} {
+			refused, _ := GuardManaged(&Plan{ResourceChanges: []ResourceChange{rc}}, RemovalFacts{}, []string{rc.Address})
+			if len(refused) != 1 {
+				t.Fatalf("%s at %s: the managed walk refused %q, want the moved reason", name, site, refused)
+			}
+			assertBounded(t, name+" at "+site, refused[0], 1)
+		}
 	}
 }
 
