@@ -8,8 +8,8 @@
 # The fakes model one installation (GCP project fugaro-dev, the sandbox
 # repository edgeappinc/fugarosandbox) whose state the check MUTATES, because that is what
 # Check 50 is: the fakes carry the state in a directory, and each fake command
-# changes it the way the real one does — `models add` claims the ID on a route
-# entry and in the operator's config, `models provider set` writes the
+# changes it the way the real one does — the route entry already claims the ID (written by hand, as
+# `models add` refuses a Claude ID, D785), `models provider set` writes the
 # allow_data_to, `project routing set` writes the switch into the operator's
 # config, `project policy publish` rebuilds the node out of that config (and
 # refuses to drop a switch the config no longer carries), `update` writes
@@ -546,23 +546,8 @@ models)
     printf 'fugaro: priced %s\n' "$id"
     ;;
   add)
-    id=$3
-    route=""
-    shift 3
-    while [ $# -gt 0 ]; do
-      case "$1" in
-      --route) route=$2; shift 2 ;;
-      *) shift ;;
-      esac
-    done
-    case "$mode" in
-    add-fails)
-      printf 'fugaro: error: %s could not be claimed\n' "$id" >&2
-      exit 1
-      ;;
-    esac
-    statectl claim "$id" "${route:-openrouter}"
-    printf 'fugaro: %s is claimed by %s\n' "$id" "${route:-openrouter}"
+    printf 'fugaro: error: %s is a Claude model: a provider route never claims one (D785)\n' "$3" >&2
+    exit 1
     ;;
   provider)
     if [ "${3:-}" = "set" ]; then
@@ -791,7 +776,7 @@ write_installation() { # dir policy-word
   printf '0' >"$dir/state/launch-n"
   printf '0' >"$dir/state/validate-n"
   cat >"$dir/state/models.json" <<JSON
-{"routes":[{"name":"openrouter","kind":"openai-compatible","base_url":"https://openrouter.invalid/api/v1","auth":"api-key","secret":"openrouter-api-key","models":[],"allow_data_to":[]}],"models":[{"id":"$claim","input_per_m":3,"output_per_m":15,"source":"catalog"}]}
+{"routes":[{"name":"openrouter","kind":"openai-compatible","base_url":"https://openrouter.invalid/api/v1","auth":"api-key","secret":"openrouter-api-key","models":["$claim"],"allow_data_to":[]}],"models":[{"id":"$claim","input_per_m":3,"output_per_m":15,"source":"catalog"}]}
 JSON
   case "$word" in
   no-policy) printf 'null\n' >"$dir/state/policy.json" ;;
@@ -820,7 +805,7 @@ project: fugaro
 providers:
   openrouter:
     kind: openai-compatible
-    models: []
+    models: ["$claim"]
     allow_data_to: []
 JSON
   fi
@@ -973,7 +958,7 @@ test_happy_path() {
   expect_contains "$out" "Supporting facts:" "the happy path: the number is recorded with its support"
   expect_contains "$out" "the two records' cost.model_usd 0.42 (direct) and 0.61 (routed)" "the happy path: both cost figures are beside the number"
   expect_contains "$fugaro_calls" "fugaro project routing set claude --via openrouter --models claude-sonnet-5-5" "the happy path: the switch is written through the CLI"
-  expect_contains "$fugaro_calls" "fugaro models add $claim --route openrouter" "the happy path: the claim is written through the CLI"
+  expect_absent "$fugaro_calls" "fugaro models add" "the happy path: no command claims a Claude ID on a route (D785)"
   expect_contains "$fugaro_calls" "fugaro models provider set openrouter --allow-data-to edgeappinc/fugarosandbox" "the happy path: the safeguard is written through the CLI"
   expect_contains "$fugaro_calls" "fugaro project routing set claude --via direct" "the happy path: the direct half writes the inert switch"
   expect_contains "$fugaro_calls" "fugaro update --repo . --project fugaro" "the happy path: the job's environment is put back"
@@ -1072,12 +1057,20 @@ test_a_switch_that_cannot_be_written_is_not_measured() {
   assert_config_restored "$dir" "a switch that could not be written"
 }
 
-test_a_claim_that_cannot_be_written_is_not_measured() {
-  local dir=$work/add-fails
+test_a_senior_no_route_claims_is_not_measured() {
+  local dir=$work/unclaimed
   prepare "$dir"
-  run_check "$dir" FAKE_MODE=add-fails
-  expect_status "$status" 2 "a claim the CLI refused to write"
-  expect_contains "$out" "FACT switch: FAIL" "a claim that could not be written: the row reads FAIL"
+  cat >"$dir/state/models.json" <<JSON
+{"routes":[{"name":"openrouter","kind":"openai-compatible","base_url":"https://openrouter.invalid/api/v1","auth":"api-key","secret":"openrouter-api-key","models":[],"allow_data_to":[]}],"models":[{"id":"$claim","input_per_m":3,"output_per_m":15,"source":"catalog"}]}
+JSON
+  save_config_before "$dir"
+  run_check "$dir"
+  expect_status "$status" 2 "a senior no route claims"
+  expect_contains "$out" "FACT switch: FAIL" "an unclaimed senior: the row reads FAIL"
+  expect_contains "$out" "no command writes that claim" "an unclaimed senior: the hand-written line is named"
+  expect_absent "$fugaro_calls" "fugaro models add" "an unclaimed senior: the refused command is not tried"
+  expect_absent "$fugaro_calls" "fugaro project routing set" "an unclaimed senior: no switch is written"
+  assert_config_restored "$dir" "an unclaimed senior"
 }
 
 test_a_repository_config_that_accepts_a_routing_key_is_a_finding() {
@@ -1147,9 +1140,8 @@ JSON
   save_config_before "$dir"
   run_check "$dir"
   expect_status "$status" 0 "a senior already claimed"
-  expect_absent "$fugaro_calls" "fugaro models add" "a senior already claimed: the claim is not written twice"
+  expect_absent "$fugaro_calls" "fugaro models add" "a senior already claimed: nothing writes a claim"
   expect_absent "$fugaro_calls" "fugaro models provider set" "a senior already claimed: the safeguard is not written twice"
-  expect_contains "$out" "already claimed" "a senior already claimed: the row says so"
 }
 
 test_an_installation_with_no_route_is_not_measured() {
@@ -1302,7 +1294,7 @@ cases=(
   test_a_senior_absent_from_the_price_list_is_a_finding
   test_a_publish_that_fails_is_a_finding
   test_a_switch_that_cannot_be_written_is_not_measured
-  test_a_claim_that_cannot_be_written_is_not_measured
+  test_a_senior_no_route_claims_is_not_measured
   test_a_repository_config_that_accepts_a_routing_key_is_a_finding
   test_no_policy_installation_is_left_with_no_policy
   test_no_policy_installation_refuses_the_delete_without_a_terminal
