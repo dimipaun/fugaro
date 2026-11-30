@@ -93,6 +93,18 @@ type Options struct {
 	// it, the loop is the whole of the run, and the closing line is its last
 	// word.
 	ReportBorrowed bool
+	// DeferClosingLine leaves the closing line to the caller, which prints it
+	// where its own run really ends. The converge needs it (D3474): its tail
+	// steps run after the loop returns, each printing a step line of its own,
+	// and a closing line that counted only the stages would both say the run
+	// was over before its last steps and leave a count of what changed above
+	// the lines it does not include. The loop still sets what the closing line
+	// resumes at; it just does not print it.
+	//
+	// It is not ReportBorrowed: this reporter is the run's own, the caller is
+	// the same command, and no step runs outside the loop that the line must
+	// wait for — only the blocks the run owes.
+	DeferClosingLine bool
 	// Program is the command the run's own lines name: the front door the
 	// caller is running ("fugaro setup", "fugaro update"). The loop is
 	// behind both and cannot know which one it is, so it never names a
@@ -1294,7 +1306,7 @@ func (l *loop) endStep(r StageResult, shown string) {
 	}
 	l.step, l.stepStage = nil, ""
 	switch r.State {
-	case Done, Changed:
+	case Changed:
 		if l.leftFor(r.Name) != nil {
 			// The stage applied what this session may do and left the rest
 			// for the user (Outcome.Left): the result carries the entry and
@@ -1303,6 +1315,17 @@ func (l *loop) endStep(r StageResult, shown string) {
 			s.Left(l.stageText(r, shown))
 		} else {
 			s.Done(shown)
+		}
+	case Done:
+		// The stage ran and changed nothing: its inputs were unchanged, its
+		// plan came back empty, it declined and left the root as it is. It is
+		// drawn with its own mark and not the tick (D3474), because a person
+		// reading a repeat update is reading exactly those lines, and a tick
+		// would say the run did the work over.
+		if l.leftFor(r.Name) != nil {
+			s.Left(l.stageText(r, shown))
+		} else {
+			s.Unchanged(shown)
 		}
 	case Failed:
 		// The whole error, under the cross, and not the one line the result
@@ -1432,8 +1455,11 @@ func (l *loop) finish() {
 		// A refused run has no outcome to name — the caller's exit code is
 		// not the account's — so it says nothing more (G3), and neither does a
 		// borrowed reporter, whose owner prints the line where its own run
-		// ends (ReportBorrowed).
-		l.o.Report.Summary()
+		// ends (ReportBorrowed), nor a run whose own steps outlive the loop
+		// (DeferClosingLine).
+		if !l.o.DeferClosingLine {
+			l.o.Report.Summary()
+		}
 	} else if f := l.res.Failed; f != nil {
 		// The account a reporter is not drawing a closing line for — the
 		// loop's own, a plan-only run, a refusal, a borrowed reporter — says

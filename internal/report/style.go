@@ -35,6 +35,10 @@ var (
 	glyphWaiting = glyph{"↳", ">"}
 	glyphFailed  = glyph{"✖", "x"}
 	glyphLeft    = glyph{"!", "!"}
+	// glyphUnchanged is a step that ran and had nothing to change (D3474): the
+	// tick is the step that did change something, and a run a person reads to
+	// see what a repeat update did is read for the difference.
+	glyphUnchanged = glyph{"=", "="}
 )
 
 // The colours are the ANSI sixteen, which every terminal draws and the legacy
@@ -46,7 +50,11 @@ const (
 	colourDone    = termenv.ANSIColor(2)
 	colourTodo    = termenv.ANSIColor(6)
 	colourSkipped = termenv.ANSIColor(8)
-	colourFailed  = termenv.ANSIColor(1)
+	// colourUnchanged is the quiet grey of skipped: a step that found nothing to
+	// do is not this run's work either, and the green tick is kept for the steps
+	// that did some.
+	colourUnchanged = termenv.ANSIColor(8)
+	colourFailed    = termenv.ANSIColor(1)
 	colourLeft    = termenv.ANSIColor(3)
 	// colourHeader is one section's arrow, the blue a heading is drawn in.
 	colourHeader = termenv.ANSIColor(4)
@@ -142,7 +150,7 @@ func (s Style) Ask(label, hint, suggestion string) string {
 // Kind is the status a line of the account carries: the mark it starts with
 // and the colour that mark and its word are drawn in.
 //
-// The four ends of a step are Done, Skipped, Failed and Left; the converge's
+// The ends of a step are Done, Unchanged, Skipped, Failed and Left; the converge's
 // plan view adds two a step's own outcomes cannot say — a stage with something
 // to do (Todo) and one that waits for another (Waiting) — because its rows
 // stand for work not done yet and are not runs (see initflow's view). The word
@@ -158,6 +166,10 @@ const (
 	KindWaiting
 	KindFailed
 	KindLeft
+	// KindUnchanged is a step that reached a result without changing anything
+	// (D3474): the plan view's Done, and the tail steps' own runs. It is last
+	// so that the kinds a plan view has of its own keep the values they had.
+	KindUnchanged
 )
 
 // marks is the alphabet one status is drawn in, indexed by Kind: the symbol
@@ -174,6 +186,9 @@ var marks = [...]struct {
 	KindWaiting: {glyphWaiting, colourSkipped},
 	KindFailed:  {glyphFailed, colourFailed},
 	KindLeft:    {glyphLeft, colourLeft},
+	// Unchanged is the dim grey a skipped step is drawn in: neither a success
+	// nor a failure, and never what a person scans a repeat update for.
+	KindUnchanged: {glyphUnchanged, colourUnchanged},
 }
 
 // Status renders one line's status for a caller that prints its own line: the

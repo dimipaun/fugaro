@@ -12,6 +12,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/report"
 )
+
+// closingLine is the reporter's summary: the ends of a run that reached its
+// own, with how many steps changed something and how many did not (D3474).
+var closingLine = regexp.MustCompile(`^(Done|Left for you) in .+, \d+ steps? \(\d+ changed, \d+ unchanged\)$`)
+
+func isClosingLine(l string) bool { return closingLine.MatchString(l) }
 
 // familyStep is a run's account: ONE step line, the closing line under it, and
 // whatever prose the run has to print anyway — a diff, a confirmation — kept
@@ -31,7 +38,7 @@ func familyStep(t *testing.T, account string) string {
 	if len(lines) == 0 {
 		t.Fatalf("the run printed nothing")
 	}
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Done in ") || !strings.HasSuffix(last, "step") && !strings.HasSuffix(last, "steps") {
+	if last := lines[len(lines)-1]; !isClosingLine(last) {
 		t.Errorf("the closing line is %q, want the reporter's summary:\n%s", last, account)
 	}
 	steps := make([]string, 0, 1)
@@ -422,7 +429,7 @@ func TestAccountsAddDefaultIsShort(t *testing.T) {
 	if strings.Contains(errOut, ": result") || strings.Contains(out, ": result") {
 		t.Errorf("the run still prints the result banner the step lines replace:\nstderr:\n%s\nstdout:\n%s", errOut, out)
 	}
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Done in ") || !strings.HasSuffix(last, "steps") {
+	if last := lines[len(lines)-1]; !isClosingLine(last) {
 		t.Errorf("the run's account does not close on the reporter's summary: %q\nstderr:\n%s", last, errOut)
 	}
 	// The happenings the run still owes the person are not steps and are not
