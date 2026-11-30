@@ -448,6 +448,12 @@ func TestAnAttestationThatIsNoVMsIsRefused(t *testing.T) {
 		{"a token naming another VM of this job's zone", func(f *linkFixture) identitywire.Attestation {
 			return f.tokenFor("9999", "another-vm", attestedProject, linkVMZone)
 		}},
+		{"a token whose instance id is not the platform's", func(f *linkFixture) identitywire.Attestation {
+			// The instance exists under the name the claims use and carries the
+			// job's own mark; only its id disagrees with the signed claim, which
+			// is the cross-check and nothing else.
+			return f.tokenFor("9999", linkVMName, attestedProject, linkVMZone)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLinkFixture(t)

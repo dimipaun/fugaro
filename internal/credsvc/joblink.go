@@ -85,10 +85,10 @@ const (
 	// token's claims name.
 	batchJobUIDLabel = "batch-job-uid"
 	// googleIssuer is the issuer of every Google ID token, the VM's identity
-	// token included. It is the same pair of spellings auth.go's caller check
-	// holds, and it is spelled here rather than shared because the two checks
-	// judge different tokens and this one must not change when a caller class
-	// does.
+	// token included. It is the same pair of spellings launchers.go's caller
+	// check holds, and it is spelled here rather than shared because the two
+	// checks judge different tokens and this one must not change when a caller
+	// class does.
 	googleIssuer = "https://accounts.google.com"
 )
 
