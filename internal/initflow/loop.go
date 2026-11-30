@@ -946,7 +946,9 @@ func (l *loop) agentStage(ctx context.Context, s Stage) (done bool, err error) {
 	// The managed project's gate comes before the read-only plan below: a
 	// gated stage is applied here, which is the one case in which a coding
 	// agent's session writes anything (D1016), and the stage's own steps are
-	// what judge it.
+	// what judge it. Which stages those are is the caller's predicate and not
+	// the loop's: a managed `update` opens every stage of its door but the two
+	// that never stage (D3425).
 	if l.o.ManagedGate != nil && l.o.ManagedGate(name) {
 		return l.gatedStage(ctx, s)
 	}

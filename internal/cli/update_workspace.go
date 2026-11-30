@@ -1262,8 +1262,8 @@ func workspaceRefusal(path string, err error) error {
 // layer stages: it shows its own diff, takes its own confirmation and refuses a
 // coding agent's session.
 //
-// It is a stage of the managed gate (gatedStages, update_managed.go), because
-// the workspaces design says so: spec §6 has W2's publish of workspaces/<name>
+// The gate opens it like every other stage of the door (D3425), which is what
+// the workspaces design says: spec §6 has W2's publish of workspaces/<name>
 // running "under the gate update already opens", so a managed project's coding
 // agent converges it like the policy node beside it rather than stopping here
 // with a step for the owner. What the gate may NOT admit are the writes this

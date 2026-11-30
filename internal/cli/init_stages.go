@@ -256,9 +256,10 @@ func (e *initEngine) options() initflow.Options {
 		// came in by.
 		OnRepos: e.printRepoLines,
 		// The managed gate is `fugaro update`'s (D1016, update_managed.go):
-		// managedStage answers which door and which stages, and the loop asks
-		// it only in a coding agent's session, so a person's run never reads a
-		// mark on account of this line.
+		// managedStage answers which door and which stages — every stage of a
+		// managed `update` but the two that never stage (D3425) — and the loop
+		// asks it in a coding agent's session and at the owner's own terminal,
+		// never in a run nobody is at.
 		ManagedGate: e.managedStage,
 	}
 	// The event feed (setup_events.go): a run told to write one hands the loop
