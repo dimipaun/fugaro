@@ -36,6 +36,13 @@ import type { Reading } from '../../shared/availability'
 import { wireTextClass } from '../../shared/schema'
 import { MIN_ENDING } from '../../shared/shortid'
 import type {
+  PlanWindowCut,
+  PlanWindowDocument,
+  PlanWindowNode,
+  PlanWindowPlan,
+  PlanWindowRequest,
+} from '../../shared/planwindow'
+import type {
   GraphReleaseBox,
   GraphView,
   PlanEstimateView,
@@ -258,6 +265,14 @@ export interface GraphNode {
   readonly critical: boolean
   readonly release: string
   readonly needs: readonly string[]
+  /** The window's own two cards: `page` says which of them this node is, and
+   * `expand` is the request that reads the page behind it -- both `null` on
+   * every task. A window draws nodes that are not tasks: the plan's "N done"
+   * count and one "+N more" per cut point (D3533, D3545). `expand` is `null`
+   * once every page behind the card has been read, and the card is then drawn
+   * as the count it is and is no longer a control. */
+  readonly page: WindowCardKind | null
+  readonly expand: WindowExpand | null
 }
 
 /**
@@ -578,6 +593,8 @@ function graphNode(node: PlanNodeView, where: string, at: number): GraphNode {
     critical: node.critical,
     release: node.release,
     needs: node.needs.slice(0, GRAPH_MAX_NEEDS),
+    page: null,
+    expand: null,
   }
 }
 
@@ -643,6 +660,323 @@ function chipGroups(
  * way for two reads to draw one graph. */
 function compare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0
+}
+
+// ---------------------------------------------------------------------------
+// The window (C-WINDOW; D3533, D3545)
+// ---------------------------------------------------------------------------
+
+/**
+ * A window is the graph's first paint: `plan status --window` hands the console
+ * a plan's open work -- its tasks, the edges between them, the count of what is
+ * closed and one cut point per chain that leaves the picture -- and a card is
+ * expanded to read a page of what it hides
+ * (`docs/console-fixes-late-nov/contract-window.md`).
+ *
+ * **A window is one column per plan, and that is what makes an expansion
+ * cheap.** `layout.ts` runs the engine once per column and caches by
+ * `structureHash(column)`, so a page that lands in one plan re-lays out that
+ * plan and leaves every other plan's positions alone -- which is the acceptance
+ * this model is written for: an expansion "adds the page's nodes without
+ * redrawing the rest". The hash covers the drawn node ids and edges, so the
+ * expansion state is in it by construction.
+ *
+ * **The window carries no streams, releases or estimates.** Those stay the full
+ * read's (`plan status --json`), which the console's chrome is drawn from
+ * (C-WINDOW, "What the document does not carry"), so a window model has no chips
+ * and one column per plan: a column's `stream` is then the plan's own id -- the
+ * key the model joins a plan by and nothing a reader is shown.
+ */
+
+/** WINDOW_DONE_ID is the "N done" card's id and WINDOW_MORE_PREFIX the prefix of
+ * a "+N more" card's (`#more:<after>`, after the cut point it belongs to, so one
+ * plan with two cuts draws two cards the layout keys tell apart).
+ *
+ * Both begin with `#`, which no task id can: every id a plan document carries is
+ * one element of a plan task id (`task.PlanTaskElemRE`), the same grammar
+ * `--node` names a task with (`PLAN_WINDOW_NODE_RE`), and `#` is in neither. A
+ * card's id is therefore never a task's. */
+export const WINDOW_DONE_ID = '#done'
+export const WINDOW_MORE_PREFIX = '#more:'
+
+/** WINDOW_DONE_WORD and WINDOW_MORE_WORD are the words the two cards are drawn
+ * with: the title is the whole of what such a card says, and these are the two
+ * halves it is made of. */
+export const WINDOW_DONE_WORD = 'done'
+export const WINDOW_MORE_WORD = 'more'
+
+/** WindowCardKind is which of the window's two cards a node is: the plan's
+ * closed work as a count (D3533), or one cut point's hidden run (D3545). Both
+ * are drawn as nodes of the graph -- that is what the two decisions ask for --
+ * and the kind is what a drawing tells them apart by. */
+export type WindowCardKind = 'done' | 'more'
+
+/** WindowExpand is the expand arm of the contract's `PlanWindowRequest`: what a
+ * card's own `expand` holds, and the request the entry hands the preload to read
+ * the page behind that card. It is the arm and not the union because a card
+ * never asks for a window. */
+export type WindowExpand = Extract<PlanWindowRequest, { readonly expand: string }>
+
+/** WindowPage is one page the console has read, with what it answered: the plan
+ * it was read for and the cut point it belongs to (`null` for a plan's done
+ * page), so its nodes are folded into the right card. */
+export interface WindowPage {
+  readonly plan: string
+  readonly node: string | null
+  readonly page: PlanWindowPlan
+}
+
+export interface WindowInputs {
+  readonly window: PlanWindowDocument
+  readonly pages?: readonly WindowPage[]
+}
+
+/**
+ * buildWindowModel is the window's `buildGraphModel`: the window read, the pages
+ * already expanded and nothing else in, the drawing's data out.
+ *
+ * **`doneCount` and `more` are read from the window and never from a page.** The
+ * contract has a page repeat them unchanged, so a page's copy says nothing new,
+ * and reading them from the first paint is what makes "a page never moves the
+ * count and never drops a +N more" a property of this function rather than a
+ * promise about the read.
+ *
+ * A page the window does not carry a plan for is dropped, and so is a node of a
+ * page whose id the plan already draws: the window is the whole set of nodes, so
+ * a page adds to the picture and never moves or renames what is on it.
+ */
+export function buildWindowModel(inputs: WindowInputs): GraphModel {
+  const pages = inputs.pages ?? []
+  const columns: GraphColumn[] = []
+  let notShown = 0
+  let room = GRAPH_MAX_NODES
+  for (const [index, plan] of inputs.window.plans.entries()) {
+    if (index >= GRAPH_MAX_PLANS) {
+      notShown += 1
+      continue
+    }
+    const built = windowPlan(plan, index, pages, room)
+    room -= built.nodes.length
+    notShown += built.notShown
+    columns.push({ stream: plan.plan, label: built.title, plans: [built] })
+  }
+  return { tab: null, tabs: [], columns, chips: [], notShown }
+}
+
+/**
+ * windowPlan is one plan's picture: the nodes it draws -- its closed work as one
+ * card, its open tasks, one card per cut point -- the edges between them, and the
+ * nodes every page read for this plan added.
+ *
+ * The bound is the plan's own and the drawing's, as it is for a plan document: a
+ * node past it is dropped in document order and counted, never silently.
+ *
+ * **The one edge the model invents is a cut card's.** `rowsOf` places a card by
+ * what it needs, so the "+N more" card is given an edge from the node it was cut
+ * after and is drawn under it -- without it every cut of one plan would be laid
+ * out beside the plan's chain heads, which says the cut is at no node in
+ * particular. The "N done" card needs no edge: it is the plan's own count and
+ * belongs to no chain. A page's own edges are the document's, that way round.
+ */
+function windowPlan(plan: PlanWindowPlan, index: number, pages: readonly WindowPage[], room: number): GraphPlan {
+  const where = `plans[${String(index)}]`
+  const ofPlan = pages.filter((page) => page.plan === plan.plan)
+  const nodes: GraphNode[] = []
+  const drawn = new Set<string>()
+  let notShown = 0
+  const fits = (): boolean => nodes.length < GRAPH_MAX_NODES_PER_PLAN && nodes.length < room
+  const keep = (node: GraphNode): void => {
+    if (!fits()) {
+      notShown += 1
+      return
+    }
+    nodes.push(node)
+    drawn.add(node.id)
+  }
+
+  // The plan's closed work first: it is one card, it belongs to no chain, and a
+  // reader meets the plan's count above the work that is still open.
+  if (plan.doneCount > 0) {
+    keep(windowCard(plan.plan, WINDOW_DONE_ID, 'done', windowDoneTitle(plan.doneCount), doneExpand(plan.plan, ofPlan)))
+  }
+  for (const [at, node] of plan.nodes.entries()) {
+    if (drawn.has(node.id)) continue
+    keep(windowNode(node, where, at))
+  }
+  for (const cut of plan.more) {
+    const id = `${WINDOW_MORE_PREFIX}${cut.after}`
+    keep(windowCard(plan.plan, id, 'more', windowMoreTitle(cut.count), moreExpand(plan.plan, cut, ofPlan)))
+  }
+  // A page's nodes last, in the order the pages were read and each page in its
+  // own order: a page is read after the picture it extends, so what it adds is
+  // appended rather than woven in. A page answer is one plan's `plan status`
+  // document, so the field a refusal names is that document's `plans[0]`.
+  for (const page of ofPlan) {
+    for (const [at, node] of page.page.nodes.entries()) {
+      if (drawn.has(node.id)) continue
+      keep(windowNode(node, 'plans[0]', at))
+    }
+  }
+
+  const direct = documentEdges(plan, ofPlan, drawn)
+  const edges = windowEdges(direct, plan, drawn)
+  // A node's `needs` is what the picture draws into it, and it is read from the
+  // document's own edges: the cut cards' invented edges are the layout's and are
+  // not dependencies a panel may claim a task waits on.
+  const needs = new Map<string, string[]>()
+  for (const edge of direct) {
+    needs.set(edge.to, [...(needs.get(edge.to) ?? []), edge.from])
+  }
+  return {
+    id: plan.plan,
+    title: sanitizeText(plan.plan, classOf('plan'), `${where}.plan`),
+    stream: plan.plan,
+    releases: [],
+    nodes: nodes.map((node) => ({ ...node, needs: (needs.get(node.id) ?? []).slice(0, GRAPH_MAX_NEEDS) })),
+    edges,
+    notShown,
+    estimate: null,
+  }
+}
+
+/** windowEdges is the plan's edges as the picture draws them: the window's own,
+ * then each page's, then the invented edge of every cut card that was drawn.
+ *
+ * The document's direction is the CLI's (`from` is the task, `to` what it
+ * needs); the drawing's is the spec's (`from` is what is needed). A page can name
+ * a node the picture does not draw -- the plan already had it, or the bound
+ * dropped it -- and such an edge is left out rather than drawn to nowhere. */
+function windowEdges(direct: readonly GraphEdge[], plan: PlanWindowPlan, drawn: ReadonlySet<string>): GraphEdge[] {
+  const edges = [...direct]
+  const seen = new Set(edges.map((edge) => `${edge.from}\u0000${edge.to}`))
+  for (const cut of plan.more) {
+    const card = `${WINDOW_MORE_PREFIX}${cut.after}`
+    const key = `${cut.after}\u0000${card}`
+    if (!drawn.has(cut.after) || !drawn.has(card) || seen.has(key)) continue
+    seen.add(key)
+    edges.push({ from: cut.after, to: card, crossRelease: false, critical: false })
+  }
+  return edges
+}
+
+/** documentEdges is the edges the window and its pages carry, that way round,
+ * kept where both ends are drawn and never twice. */
+function documentEdges(plan: PlanWindowPlan, pages: readonly WindowPage[], drawn: ReadonlySet<string>): GraphEdge[] {
+  const edges: GraphEdge[] = []
+  const seen = new Set<string>()
+  for (const source of [plan, ...pages.map((page) => page.page)]) {
+    for (const edge of source.edges) {
+      const key = `${edge.to}\u0000${edge.from}`
+      if (!drawn.has(edge.from) || !drawn.has(edge.to) || seen.has(key)) continue
+      seen.add(key)
+      edges.push({ from: edge.to, to: edge.from, crossRelease: false, critical: false })
+    }
+  }
+  return edges
+}
+
+/**
+ * windowNode is one open task of a window.
+ *
+ * **It carries none of the full read's per-task facts.** The window document has
+ * no mark, stage, run, release, critical path or dependency list for a task
+ * (C-WINDOW: the window is the tasks, the edges, the count and the cut points,
+ * and nothing a renderer could have derived from the full read), so each of those
+ * is empty or `null` here and the card is drawn with its state's word alone. What
+ * the window does carry is the task's **state** -- and its own words answer for a
+ * stage the document has none of: `stateWords` reads a running task with no stage
+ * as `queued`, the one word that is honest for "live, and not in a stage a person
+ * watches". A screen that needs a run or a release reads the plan's full document.
+ */
+function windowNode(node: PlanWindowNode, where: string, at: number): GraphNode {
+  const field = `${where}.nodes[${String(at)}]`
+  return {
+    id: node.id,
+    title: cutTitle(sanitizeText(node.title, classOf('title'), `${field}.title`)),
+    words: stateWords({ state: node.state, stage: '', mark: '', critical: false }),
+    mark: own(''),
+    stage: own(''),
+    run: own(''),
+    prNumber: null,
+    critical: false,
+    release: '',
+    needs: [],
+    page: null,
+    expand: null,
+  }
+}
+
+/**
+ * windowCard is one of the window's own two cards: its title is the count it
+ * states and nothing else -- no state word, because a card that is not a task has
+ * no state, and "no state is a colour alone" is a rule about the words there are
+ * rather than a word for every box.
+ *
+ * `expand` is the page behind it, or `null` once there is none: a card whose pages
+ * have all been read keeps being drawn -- the count and the cut are the plan's own
+ * facts -- and stops being a control.
+ */
+function windowCard(plan: string, id: string, kind: WindowCardKind, title: string, expand: WindowExpand | null): GraphNode {
+  return {
+    id,
+    title: own(title),
+    words: [],
+    mark: own(''),
+    stage: own(''),
+    run: own(''),
+    prNumber: null,
+    critical: false,
+    release: '',
+    needs: [],
+    page: kind,
+    expand,
+  }
+}
+
+/** windowDoneTitle is the "N done" card's title (D3533): the plan's closed work
+ * as one count, never a list. */
+function windowDoneTitle(count: number): string {
+  return `${String(count)} ${WINDOW_DONE_WORD}`
+}
+
+/** windowMoreTitle is a cut card's title (D3545): how much work is hidden beyond
+ * the node the chain was cut at. */
+function windowMoreTitle(count: number): string {
+  return `+${String(count)} ${WINDOW_MORE_WORD}`
+}
+
+/** doneExpand is the request that reads the page behind a plan's "N done" card:
+ * the plan's closed work, first page, or the page after the one the last answer
+ * carried. `null` when the last page has been read. */
+function doneExpand(plan: string, pages: readonly WindowPage[]): WindowExpand | null {
+  return nextExpand({ expand: plan }, readPage(pages, null))
+}
+
+/** moreExpand is the request that reads the page behind one cut card: the nodes
+ * that cut hides, named by the cut point's own `after`, first page or the page
+ * after the one the last answer carried. `null` when the last page has been
+ * read. */
+function moreExpand(plan: string, cut: PlanWindowCut, pages: readonly WindowPage[]): WindowExpand | null {
+  return nextExpand({ expand: plan, node: cut.after }, readPage(pages, cut.after))
+}
+
+/** readPage is the last page read for one card, or `undefined` while none has
+ * been: pages of one card are read one after the other, so the last one's token
+ * is the one the next page continues from. */
+function readPage(pages: readonly WindowPage[], node: string | null): PlanWindowPlan | undefined {
+  let found: PlanWindowPlan | undefined
+  for (const page of pages) if (page.node === node) found = page.page
+  return found
+}
+
+/** nextExpand is a card's next request: its own first page while none has been
+ * read, and the token the last answer carried otherwise -- or `null`, which is
+ * the contract's "this answer is the last page" and takes the card's control
+ * away. */
+function nextExpand(request: WindowExpand, read: PlanWindowPlan | undefined): WindowExpand | null {
+  if (read === undefined) return request
+  if (read.nextPage === null) return null
+  return { ...request, page: read.nextPage }
 }
 
 // ---------------------------------------------------------------------------
