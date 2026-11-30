@@ -229,8 +229,9 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 // for the chain — the stage header, and the answer's source and fallback beside
 // the body (chain_wire.go) — so a job image built before this holds a gateway that
 // sends none of it, and the service has to answer that run out of the old access
-// record (MG3). The date is the same kind of fact sealRunnerIntroduced is
-// (recipes_skew.go), and this note is its only reader.
+// record (MG3). The date is a fact of the integration branch's history, of the
+// kind recipes_skew.go's *Since constants carry, and this note is its only
+// reader.
 var chainIntroduced = time.Date(2026, 11, 22, 13, 5, 8, 0, time.UTC)
 
 // runsOnTheOldRecord counts the runs in flight whose image predates the routing

@@ -80,8 +80,8 @@ func TestOAuthLaunchOntoASharedProjectJobIsRefusedBeforeLaunch(t *testing.T) {
 	if calls := f.run.RunRequests(); len(calls) != 0 {
 		t.Errorf("the refused launch made %d jobs.run calls (%+v), want none", len(calls), calls)
 	}
-	if tok := readToken(t, f.cloudFixture, run); tok != "" {
-		t.Errorf("the refused launch minted a budget token: %s", tok)
+	if n := len(askedTickets(t, f.service)); n != 0 {
+		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
 	}
 }
 

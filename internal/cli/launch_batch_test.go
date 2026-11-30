@@ -16,7 +16,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -164,8 +163,8 @@ func TestTheRefusalComesBeforeTheMint(t *testing.T) {
 	if n := len(f.iam.SignCalls()); n != 0 {
 		t.Errorf("the refusal minted a budget token: %d signing call(s) reached the IAM fake", n)
 	}
-	if tok := readToken(t, f.cloudFixture, budgetRun); tok != "" {
-		t.Error("a refused launch wrote a token object into the bucket")
+	if n := len(askedTickets(t, f.service)); n != 0 {
+		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
 	}
 	if launchedAny(f) {
 		t.Error("the refused launch started an execution")
@@ -456,8 +455,8 @@ func TestAFailedTicketCreatesNothing(t *testing.T) {
 	if storedTask(t, w.f.cloudFixture) {
 		t.Error("the refused launch stored a task")
 	}
-	if tok := readToken(t, w.f.cloudFixture, w.spec.RunID); tok != "" {
-		t.Error("the refused launch minted a budget token")
+	if n := len(askedTickets(t, w.f.service)); n != 0 {
+		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
 	}
 	if n := len(w.f.iam.SignCalls()); n != 0 {
 		t.Errorf("the refused launch reached the signer %d time(s): nothing of this run was created, so nothing was minted", n)
@@ -497,8 +496,8 @@ func TestTheTicketIsRedactedAndNotRecorded(t *testing.T) {
 	if _, ok := vars[gitops.BudgetTokenEnv]; ok {
 		t.Errorf("the job's variables carry %s: the marker's value is the seal key and it is never a job variable (R5)", gitops.BudgetTokenEnv)
 	}
-	if tok := ticketObject(t, w.env, w.spec.RunID); tok != "" {
-		t.Error("a launch that holds a ticket wrote a sealed token object into the bucket (R7)")
+	if objs := bucketObjects(t, w.f.cloudFixture); len(objs) != 1 || !strings.HasSuffix(objs[0], "/launch.json") {
+		t.Errorf("a launch that holds a ticket wrote %v, want the run's own launch record alone: the ticket is the whole of what the run's identity travels on (R7)", objs)
 	}
 	rec, ok := ticketLaunchRecord(t, w.env, w.spec.RunID)
 	if !ok {

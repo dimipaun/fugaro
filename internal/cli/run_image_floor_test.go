@@ -43,7 +43,7 @@ import (
 )
 
 // floorBase is a base image at release, spelled the way every build record
-// spells one (the fixtures' releaseSeal and releasePolicy are the same shape).
+// spells one (the fixtures' releaseIdentity and releasePolicy are the same shape).
 func floorBase(rel string) string { return "ghcr.io/dimipaun/fugaro-base:" + rel }
 
 // belowFloorBase is a release one behind the floor: an image whose runner
@@ -262,7 +262,7 @@ func TestAtFloorLaunches(t *testing.T) {
 func TestUnreadableBaseNotRefused(t *testing.T) {
 	useVersion(t, stampRelease)
 	f := stampLaunchFixture(t)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, devSealBase)
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, devBase)
 	run := wallRunID(t, -2*time.Hour, "f55e")
 
 	_, errOut, err := execute(t, "run", "--run-id", run, "A task")
@@ -286,7 +286,7 @@ func TestUnreadableBaseNotRefused(t *testing.T) {
 // billable build on no evidence, and refusing a launch onto it would stop every
 // installation that builds its own images.
 func TestUnreadableBaseNotRebuilt(t *testing.T) {
-	dev := catalogBuild{base: devSealBase, epoch: imagecheck.BaseEpoch}
+	dev := catalogBuild{base: devBase, epoch: imagecheck.BaseEpoch}
 	_, built, _ := catalogStaleRig(t, dev, thisReleaseBuild())
 
 	fakeTerminal(t)

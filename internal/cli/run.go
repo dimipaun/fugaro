@@ -2735,13 +2735,6 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	if err := authorGates(ctx, env, slug, spec, kind, mode, warn); err != nil {
 		return config.Inputs{}, err
 	}
-	// The seal's gate (D19): a launch that mints hands its execution the
-	// seal key in the marker, which only a runner at sealSince or later
-	// parses without echoing and reads the token for. Judged here, before
-	// the claim, the mint or the object, like the gates above.
-	if err := env.sealGate(ctx, slug, spec, kind, clone, warn); err != nil {
-		return config.Inputs{}, err
-	}
 	// The proxy's gate (G14): a run of a repository whose Bitbucket
 	// access is brokered is launched neither onto a job image whose
 	// runner predates the proxy nor on the Batch backend. Judged beside

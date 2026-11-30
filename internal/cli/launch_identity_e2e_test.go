@@ -256,8 +256,8 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 	if got := executed[envCredentialsServiceURL]; got != svc.url() {
 		t.Fatalf("the execution was handed the service %q, want %q: the run claims its ticket at the address its own environment names", got, svc.url())
 	}
-	if obj := ticketObject(t, r.env, r.spec.RunID); obj != "" {
-		t.Fatalf("the launch wrote a token object (%q) as well as holding a ticket: a launch the service serves writes none (R7)", obj)
+	if objs := bucketObjects(t, r.f.cloudFixture); len(objs) != 1 || !strings.HasSuffix(objs[0], "/launch.json") {
+		t.Fatalf("the launch wrote %v as well as holding a ticket, want the run's own launch record alone: a launch the service serves writes nothing else (R7)", objs)
 	}
 
 	// The issuance record the ticket route wrote: the run is the record's and

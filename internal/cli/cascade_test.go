@@ -1095,8 +1095,8 @@ func TestCascadeRefusedWithoutCredsRulesMarker(t *testing.T) {
 	if n := len(f.run.Executions()); n != 0 {
 		t.Errorf("%d executions, want none", n)
 	}
-	if tok := readToken(t, f.cloudFixture, run); tok != "" {
-		t.Error("a refused cascade launch minted a budget token")
+	if n := len(askedTickets(t, f.service)); n != 0 {
+		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
 	}
 	// The same installation with the marker at this Fugaro's generation is not
 	// refused for the marker: the refusal above is the marker's, and the same
@@ -1211,8 +1211,8 @@ func TestCascadeLaunchRefusesWithoutPolicySwitch(t *testing.T) {
 			if storedTask(t, f.cloudFixture) {
 				t.Error("a refused cascade launch stored a task")
 			}
-			if tok := readToken(t, f.cloudFixture, run); tok != "" {
-				t.Error("a refused cascade launch minted a budget token")
+			if n := len(askedTickets(t, f.service)); n != 0 {
+				t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
 			}
 		})
 	}
@@ -1314,8 +1314,8 @@ func TestCascadeLaunchRefusedWithoutAllowList(t *testing.T) {
 	if storedTask(t, f.cloudFixture) {
 		t.Error("a refused cascade launch stored a task")
 	}
-	if tok := readToken(t, f.cloudFixture, run); tok != "" {
-		t.Error("a refused cascade launch minted a budget token")
+	if n := len(askedTickets(t, f.service)); n != 0 {
+		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
 	}
 
 	// The other auth, on the same installation and the same policy: an api-key

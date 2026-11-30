@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -182,7 +181,7 @@ func releaseNotesStepPlace(step string) bool {
 // paragraphs from the shipped gates the commands refuse on.
 //
 // Mutation (verified, each planted and reverted): flip `cloneShipped` to false;
-// change `sealSince` to "0.8.5"; change `token.ObjectKey`'s last segment; drop
+// change the sealed token's object path's last segment; drop
 // the row naming 0.9.0 from projectpolicy.VersionSince; rename
 // managed.ProjectLabelKey; rename the `claude_accounts` YAML tag; remove
 // `launched_by`'s json tag from internal/watch.JSONRun; remove `--local` from fugaro
@@ -199,18 +198,15 @@ func TestReleaseNotesV090ClaimsHoldInTheTree(t *testing.T) {
 	notes := readReleaseNotesV090(t)
 	names := func(s string) bool { return strings.Contains(notes, s) }
 
-	// The seal: the notes name the object a sealed budget token is written at,
-	// and internal/budget/token.ObjectKey is the name that object has — the
-	// same constant the banner grants, the job's read-only condition and the
-	// bucket's lifecycle rule are written from, and the envelope's additional
-	// authenticated data. The release whose runner reads a sealed token is this
-	// one (sealSince).
-	object := token.ObjectKey("<slug>", "<run>")
+	// The seal: the notes name the object a sealed budget token was written at,
+	// as 0.9.0 built it — the terminal segment of internal/budget/token's
+	// objectKey, under the `tokens/` root internal/runmsg still writes its
+	// message channel below. The path is a literal here because the tree no
+	// longer builds that object: LM18 removed the seal, and these notes
+	// describe the release that shipped it.
+	object := "tokens/<slug>/<run>/budget-token"
 	if !names("`" + object + "`") {
-		t.Errorf("%s does not name the sealed token's object as the tree builds it (%q, internal/budget/token.ObjectKey): `tokens/` alone is not the name, and a reader who writes the object by hand has to have it", releaseNotesV090, object)
-	}
-	if sealSince != "0.9.0" {
-		t.Errorf("sealSince is %q: the notes say the seal ships in 0.9.0, and the constant is the release whose runner reads a sealed token", sealSince)
+		t.Errorf("%s does not name the sealed token's object as 0.9.0 built it (%q): `tokens/` alone is not the name, and a reader who writes the object by hand has to have it", releaseNotesV090, object)
 	}
 
 	// The clone gate: the notes say a `checkout: clone` workflow reaches a

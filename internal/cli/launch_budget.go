@@ -16,10 +16,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -60,13 +58,13 @@ import (
 // mints exactly as one of an enforce project does, because the mode is not what
 // a launch needs: it needs the database the run's identity comes from, and the
 // mode a run is accounted for under is the published policy's, which the run
-// itself reads (AB4, F7, R3). A backend with no signer cannot launch anything:
-// say so.
+// itself reads (AB4, F7, R3). A configuration with no signer account names an
+// installation nothing mints on: say so.
 //
 // An installation with no database is refused, with the fix, and refused here
 // rather than at some later door: every run has an identity and a gateway
 // (spec §3), so a launch this CLI passed on would reach a runner that refuses
-// it less clearly (internal/runner's strayTokenNoBackend, and AB1a's own
+// it less clearly (internal/runner's ticketNoBackend, and AB1a's own
 // bootstrap refusal) — after the claim, the task and the bucket writes. The
 // database is `fugaro update`'s to create (AB7, R2), which is why the refusal
 // names that command and not a hand edit of the config, and why it says who
@@ -92,9 +90,11 @@ func noBudgetDatabaseRefusal(lc *localcfg.Config) error {
 		lc.Name, firebaseProjectIDWord(lc.GCPProject), lc.Name)
 }
 
-// budgetSignerOn refuses a launch that needs a budget identity but has no
-// signer to mint it with: the CLI holds the only copy of that permission, so
-// nothing else can give a run its identity.
+// budgetSignerOn refuses a launch on a configuration that names a database and
+// no signer account: the signer is what the installation's credentials service
+// mints a run's identity with (LM18; the service's own issuer, init_identity),
+// and no update leaves that state behind, so a launch that met it would spend
+// the claim, the task and the bucket writes on a service that cannot answer.
 func budgetSignerOn(lc *localcfg.Config) error {
 	if lc.Budget == nil || lc.Budget.TokenSigner == "" {
 		return userErr("budget.token_signer is not set in project %s's config, so runs cannot be given a budget identity: a project owner runs fugaro update --firebase-project %s --name %s once", lc.Name, firebaseProjectIDWord(lc.GCPProject), lc.Name)
@@ -102,26 +102,27 @@ func budgetSignerOn(lc *localcfg.Config) error {
 	return nil
 }
 
-// budgetMintOn reports whether this launch must mint the run a budget
-// identity: it always does, on an installation that has a database, and an
-// installation that has none is refused instead (budgetBackendOn).
+// budgetMintOn reports whether this launch gives the run a budget identity: it
+// always does, on an installation that has a database, and an installation that
+// has none is refused instead (budgetBackendOn).
 //
 // Both readings that made this a decision of its own are gone (AB4, F7); the
-// name stays because it is the question a launch asks — sealGate judges a
-// launch that will mint by it, mintBudgetToken is the mint, and `doctor` reads
-// it to say whether this installation's launches carry an identity — and what
-// it answers is budgetBackendOn's own answer, which is now the whole condition:
-// the database decides, and the local mode and the published policy, which used
-// to be able to change it, do not. The context the policy read needed is gone
-// with it; the signature keeps it, and the readers that already pass one.
+// name stays because it is the question a launch asks — sealGate judges by it
+// whether the image this launch starts can read what it is given, and `doctor`
+// reads it to say whether this installation's launches carry an identity — and
+// what it answers is budgetBackendOn's own answer, which is now the whole
+// condition: the database decides, and the local mode and the published policy,
+// which used to be able to change it, do not. The context the policy read
+// needed is gone with it; the signature keeps it, and the readers that already
+// pass one.
 func (e *cloudEnv) budgetMintOn(context.Context) (bool, error) {
 	return budgetBackendOn(e.lc)
 }
 
 // projectPolicyRead is the CLI's read of the project's policy with the
 // operator's own credentials: the read the CLI decides by (Readiness's D11
-// gate, the launch gate, and in mintBudgetToken the decision whether a run
-// needs a budget identity at all). A project whose config carries no database
+// gate, the launch gate, and in the ask's own ingredients). A project whose
+// config carries no database
 // URL has no policy this CLI can see, and says so without a call.
 // policyReadOnce is what callers use, so one launch reads it once.
 //
@@ -716,89 +717,6 @@ func (e *cloudEnv) batchBudgetPrecheck(ctx context.Context, slug, repo string, n
 			n, slug, oneLine(res.Detail), res.Reason, res.Scope, n)
 	}
 	return nil
-}
-
-// sealGate refuses a launch that will mint a budget token when the job's image
-// runs a fugaro older than sealSince: such a runner formats a marker value it
-// cannot parse into its bootstrap error — the launch's seal key, into the
-// run's record — and reads the token from runs/, where the launcher no longer
-// writes it (D19, §7.4). Every launch of an installation with a database mints
-// (AB4, F7), so this gate judges every launch of one — a launch that mints
-// nothing is a launch budgetMintOn has already refused, and this gate hands
-// that refusal back rather than judging an image for a launch that will not
-// happen. The judge is the one every *Since gate uses (checkImageSince, or
-// checkCloneImageSince for a checkout: clone workflow): a release older than
-// sealSince and a missing build record refuse. An image built from a base that
-// is not a release (a development build) passes when its build record says the
-// base's own fugaro reads the sealed token, is refused when the record shows it
-// was built before the seal's runner half existed, and is otherwise only warned
-// about, because whether it supports the seal cannot be shown
-// (sealDevRefusal; the owner's answer of 2026-10-17). A checkout: clone job
-// has no build record, so a development base there is only warned about.
-func (e *cloudEnv) sealGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
-	mint, err := e.budgetMintOn(ctx)
-	if err != nil || !mint {
-		return err
-	}
-	const subject = "a launch that mints a budget token (the token is sealed and its key is in FUGARO_BUDGET_TOKEN)"
-	const knows = "the sealed budget token"
-	if clone {
-		// A development base is judged by the seal's own warning here, not by
-		// checkCloneImageSince: that judge would warn that the ref is not a
-		// release and that whether its runner knows the seal is not checked —
-		// the same fact, without the stake or the cure — and the launch would
-		// then carry two warnings saying one thing. Everything
-		// checkCloneImageSince does beyond that warning (a missing base image,
-		// a release older than the seal) is about refs that are releases, or
-		// about none at all, so it still runs for them.
-		ref := e.lc.BaseImage(config.BaseKind)
-		if _, release := releaseOf(ref); ref != "" && !release {
-			fmt.Fprintf(warn, "warning: the checkout: clone job image %s is not a release base image: %s\n", pluginwire.Printable(ref), sealDevNote(spec, true))
-			return nil
-		}
-		return checkCloneImageSince(e.lc, spec, sealSince, subject, knows, "", warn)
-	}
-	return checkImageSinceDev(ctx, e, slug, spec, kind, sealSince, subject, knows, "", sealDevRefusal(spec), warn)
-}
-
-// sealDevRefusal judges a job image built from a base that is not a release
-// (a development or hand-pushed image) for the seal gate, from its build
-// record, whose render half the BASE's own fugaro wrote:
-//
-//   - the record says that fugaro reads the sealed token
-//     (imagecheck.Record.SealedBudgetToken): supported, no warning;
-//   - otherwise, a record built before the seal's runner half existed
-//     (sealRunnerIntroduced) cannot come from a base that has it: refused,
-//     with the image named;
-//   - otherwise (built after, or no built_at) it cannot be shown either way —
-//     a job image rebuilt today from an old development base looks the same
-//     as one from a base with only the runner half — and the gate only warns.
-func sealDevRefusal(spec *task.Spec) func(rec *imagecheck.Record, ref string) (bool, string, error) {
-	return func(rec *imagecheck.Record, ref string) (bool, string, error) {
-		if rec.SealedBudgetToken {
-			return true, "", nil
-		}
-		if rec.BuiltAt.IsZero() || !rec.BuiltAt.Before(sealRunnerIntroduced) {
-			return false, sealDevNote(spec, false), nil
-		}
-		return false, "", userErr("a launch that mints a budget token (the token is sealed and its key is in FUGARO_BUDGET_TOKEN) needs a job image whose runner knows the sealed budget token, "+
-			"but the job image of %s workflow %s was built from %s, which is not a release base image, on %s, and so predates the seal (its runner half was introduced on %s): "+
-			"its runner would echo the seal key into the run's record. Rebuild the base image from a checkout that has the seal and then the job image from it with fugaro image build --repo %s --workflow %s, "+
-			"or move the workflow to a release base image (fugaro %s or later) with fugaro image refresh in its checkout, in your own terminal window",
-			spec.Repo, spec.Workflow, ref, rec.BuiltAt.UTC().Format(time.RFC3339), sealRunnerIntroduced.UTC().Format(time.RFC3339), spec.Repo, spec.Workflow, sealSince)
-	}
-}
-
-// sealDevNote is what the seal gate adds to its warning about a development
-// base it cannot judge: the stake and the cure.
-func sealDevNote(spec *task.Spec, clone bool) string {
-	if clone {
-		return fmt.Sprintf("if it predates the seal, its runner puts this launch's seal key into the run's record, where peer runs of the repository can read it; "+
-			"move base_images.base to a release base image (fugaro %s or later) with fugaro update --base base, in your own terminal window", sealSince)
-	}
-	return fmt.Sprintf("if that base predates the seal, its runner puts this launch's seal key into the run's record, where peer runs of the repository can read it; "+
-		"rebuild the base image from a checkout that has the seal and the job image from it with fugaro image build --repo %s --workflow %s (its record then says sealed_budget_token and this warning goes)",
-		spec.Repo, spec.Workflow)
 }
 
 // proxyGate refuses a launch of a proxied repository that the job it would

@@ -136,13 +136,13 @@ func TestTroubleshootPreflightRefusesWhatTheLaunchRefuses(t *testing.T) {
 			want: []string{"render step needs commands.render"},
 		},
 		{
-			name: "a job image that predates the seal",
+			name: "a job image that predates the identity claim",
 			mode: "enforce",
 			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
 				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.8.5")
 				return nil
 			},
-			want: []string{"needs a job image whose runner knows the sealed budget token", "fugaro " + sealSince + " or later"},
+			want: []string{"needs a job image whose runner knows the identity claim", "fugaro " + identitySince + " or later"},
 		},
 		{
 			name: "a job image that predates the proxy",
