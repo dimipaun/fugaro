@@ -67,7 +67,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -149,7 +151,61 @@ func (r *run) claimBudgetIdentity(ctx context.Context, ticket string) (string, e
 		return "", r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run",
 			"the credentials service answered this run's claim with no token, and an empty token is no identity. Start a new run (fugaro run with the same task)")
 	}
+	if err := r.holdClaimedIdentity(claim.Token); err != nil {
+		return "", err
+	}
 	return claim.Token, nil
+}
+
+// holdClaimedIdentity reads the claims back off the token this run's claim
+// answered, and holds them to the run it is (RS7, F26): the workflow the run
+// implements, whether it codes or reviews, and the job the launcher landed it
+// on travel from the launcher's ask, through the service's record, into the
+// identity the run runs on — and this is the end of that journey.
+//
+// Two of them are held, and the reason is the same for both: this run's whole
+// authority is this one token, so what it claims about the run is read off it
+// and never assumed.
+//
+//   - The rules the signer applied are applied again to what this run read
+//     (token.Claims.ValidateAt). The token is bytes that reached this execution,
+//     and a claim set the signer would have refused — the code purpose and no
+//     branch among them, which is a launcher that holds read access only — is
+//     one this run will not exchange for an identity.
+//   - The workflow the identity names is the workflow this run's own task
+//     names, when it names one. That claim is what decides which of the
+//     repository's declared workflow secrets the run may fetch (F16, RS6), so
+//     an identity that implements another workflow is not this run's identity at
+//     all. An identity that names NO workflow is one a launcher or a service of
+//     an earlier release minted, and the run carries on: unknown is not older.
+//
+// The profile job the identity names is read back with the rest and held to
+// nothing here. It is the launcher's word and not this service's observation
+// (C-RS, D3612), and RS1 is what judges it — against the (profile, entry) the
+// published policy maps this repository and workflow to — so a run that
+// policed it here would be a second, weaker spelling of that check.
+func (r *run) holdClaimedIdentity(custom string) error {
+	c, err := token.ClaimsOf(custom)
+	if err != nil {
+		// The token is the service's own answer, so this is a service whose
+		// build and this run's disagree about the wire: no claim is read out of
+		// it and no identity is taken from a document this run cannot read.
+		return r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run",
+			"the token the credentials service answered this run's claim with could not be read back as an identity (it is not a custom token carrying this run's claims), so the run takes no identity from it. Run fugaro update for this repository, then "+claimAgain)
+	}
+	if err := c.ValidateAt(time.Now()); err != nil {
+		return r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run",
+			"the identity the credentials service signed for this run is not one a run may hold: "+r.redact(err.Error())+", so this run does not adopt it. Run fugaro update for this repository, then "+claimAgain)
+	}
+	if c.Workflow != "" && c.Workflow != r.spec.Workflow {
+		// The workflow is what decides which of the repository's declared
+		// secrets a run may fetch, and an identity for another one is not this
+		// run's identity: adopting it would fetch the secrets of a workflow
+		// this run is not.
+		return r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run",
+			"the identity the credentials service signed for this run is for another workflow than this run's own task names, and the workflow decides which declared secrets a run may fetch, so this run does not adopt it. Run fugaro update for this repository, then "+claimAgain)
+	}
+	return nil
 }
 
 // errNoAttestation marks the failure that is this VM's rather than the

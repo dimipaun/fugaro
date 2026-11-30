@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"golang.org/x/oauth2"
 )
 
 // These are LM7's runner half: the run claims the identity the launcher was
@@ -495,5 +496,173 @@ func TestRunnerHaltsWhenTheJobNamesNoCredentialsService(t *testing.T) {
 	}
 	if got := len(claimCalls(t, b.fake)); got != 0 {
 		t.Errorf("the claim was sent %d times with no service address in the job, want none", got)
+	}
+}
+
+// mintClaimed is slug/run's custom token minted with the claims a claim answer
+// carries, at at: the signer's own path with a set of the test's choosing, which
+// is how a test drives an identity the service signed rather than the fixture's
+// default one.
+func mintClaimed(t *testing.T, b *bk, c token.Claims, at time.Time) (string, error) {
+	t.Helper()
+	signer, err := token.NewIAMSigner(bkSignerEmail, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.launcher"}), token.WithIAMEndpoint(b.iam.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token.MintAt(context.Background(), signer, c, at)
+}
+
+// claimedClaims is the claim set of a run the service signed an identity for
+// (RS7): the fixture's own run and project, the branch a coding run pushes, and
+// the three ingredients the launcher asked for — the workflow it implements,
+// whether it codes or reviews, and the job it landed on.
+func claimedClaims(workflow string) token.Claims {
+	return token.Claims{
+		Slug: repoSlug, Run: runID, FX: token.ExpiryFX(time.Now(), 3*time.Hour), FP: "aurora", RB: bkRB,
+		Branch: "fugaro/" + runID, Workflow: workflow, Purpose: token.PurposeCode, ProfileJob: "fugaro-p-standard-go",
+	}
+}
+
+// TestTicketCarriesTheRunScopeIngredients: the three ingredients the run-scope
+// contract reads off a run's identity (RS7, F26) travel from the launcher's ask
+// to the claims the service signs and back onto the run, each under the name
+// C-RS gives it — a field that does not marshal does not travel, and a claim
+// set that lost one is an identity the service can serve nothing under.
+//
+// The runner's half of it is that the run ADOPTS the identity: a run on a token
+// carrying the workflow it implements and the job it landed on claims, runs and
+// finishes, so what the run reads back off the token is what the launcher asked
+// for and not a claim set this build would refuse.
+func TestTicketCarriesTheRunScopeIngredients(t *testing.T) {
+	// The ask's own wire shape: the names the two sides read the ingredients
+	// under, spelled once (contract-run-scope.md's table).
+	ask := identitywire.TicketRequest{Workflow: "app", Purpose: identitywire.PurposeCode, ProfileJob: "fugaro-p-standard-go"}
+	body, err := json.Marshal(ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire map[string]any
+	if err := json.Unmarshal(body, &wire); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"workflow": "app", "purpose": "code", "profile_job": "fugaro-p-standard-go"} {
+		if got, ok := wire[name].(string); !ok || got != want {
+			t.Errorf("the ask carries %v under %q, want %q: it is the name C-RS reads these under on both sides", wire[name], name, want)
+		}
+	}
+	var back identitywire.TicketRequest
+	if err := json.Unmarshal(body, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Workflow != ask.Workflow || back.Purpose != ask.Purpose || back.ProfileJob != ask.ProfileJob {
+		t.Errorf("the ask does not survive its own wire: %+v, want %+v", back, ask)
+	}
+
+	// The run's own half: the identity the claim answers carries them, and the
+	// run reads them back (token.ClaimsOf, the reader holdClaimedIdentity uses)
+	// and runs on it.
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatalf("the signer refused this run's own identity: %v", err)
+	}
+	answerClaim(t, b, func(int, http.Header, []byte) anthropicfake.Reply {
+		return claimAnswer(t, custom)
+	})
+	claimed(t, b)
+	rec, err := b.run(t, implement("feature"), review("ship", 0))
+	if err != nil || rec == nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("a run on an identity carrying its own workflow and its profile job must finish on it: rec = %+v, err = %v", rec, err)
+	}
+	got, err := token.ClaimsOf(custom)
+	if err != nil {
+		t.Fatalf("the token the claim answered is not readable as this run's identity: %v", err)
+	}
+	if got.Workflow != "app" || got.Purpose != token.PurposeCode || got.ProfileJob != "fugaro-p-standard-go" {
+		t.Errorf("the claims read back as %q/%q/%q, want the workflow, the purpose and the profile job the launcher asked for", got.Workflow, got.Purpose, got.ProfileJob)
+	}
+}
+
+// TestReadOnlyLauncherRefusedCode: a launcher that holds read access only —
+// one whose launch names no branch, which a review, an artifact and an evaluate
+// launch alike do — is refused the code purpose, and it is refused where the
+// claims are signed: the credentials service applies the signer's own rules at
+// the ticket route (signableClaims), before the launch is told its run exists,
+// and the mint refuses the same set (token.Claims.ValidateAt), so an ask that
+// slipped past the route cannot be signed inside the run either.
+//
+// The other direction is the point: the read-only purpose IS signed for such a
+// launcher, and the code purpose IS signed for a launcher that names the branch
+// it pushes. A rule that refused the code purpose outright would stop every
+// coding run.
+func TestReadOnlyLauncherRefusedCode(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	readOnly := func(purpose string) token.Claims {
+		c := claimedClaims("app")
+		c.Branch, c.Purpose = "", purpose
+		return c
+	}
+	if _, err := mintClaimed(t, b, readOnly(token.PurposeCode), time.Now()); err == nil {
+		t.Error("the signer minted a coding identity for a launch that names no branch: a launcher with read access only may not be handed the write set a coding run is answered with (F6)")
+	}
+	if _, err := mintClaimed(t, b, readOnly(token.PurposeReview), time.Now()); err != nil {
+		t.Errorf("the signer refused the read-only purpose to a launch that pushes nothing: %v", err)
+	}
+	if _, err := mintClaimed(t, b, readOnly("deploy"), time.Now()); err == nil {
+		t.Error("the signer minted an identity naming a purpose no run has: a run codes or it reviews, and a reader must not guess which set a third one meant")
+	}
+	if _, err := mintClaimed(t, b, claimedClaims("app"), time.Now()); err != nil {
+		t.Errorf("the signer refused the code purpose to a launch that names the branch it pushes: %v", err)
+	}
+	// A launch of an earlier release names none of the three, and the mint is
+	// the one both the route and the launcher's own local mint go through: a set
+	// that carries no purpose at all is signed as it always was.
+	older := claimedClaims("")
+	older.Workflow, older.ProfileJob = "", ""
+	if _, err := mintClaimed(t, b, older, time.Now()); err != nil {
+		t.Errorf("the signer refused an identity minted the way every earlier release minted its own: %v", err)
+	}
+}
+
+// TestRunnerHaltsOnAnIdentityForAnotherWorkflow: the workflow claim decides
+// which of the repository's declared workflow secrets a run may fetch, so an
+// identity that implements another workflow than the run's own task names is
+// not this run's identity — and the run reads that off the token before it
+// exchanges it, rather than running on an identity that would fetch the secrets
+// of a workflow it is not.
+//
+// Mutation (verified, run and restored): drop the workflow comparison in
+// holdClaimedIdentity — this test fails: the run finishes on an identity signed
+// for another workflow.
+func TestRunnerHaltsOnAnIdentityForAnotherWorkflow(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	answerClaim(t, b, func(int, http.Header, []byte) anthropicfake.Reply {
+		other, err := mintClaimed(t, b, claimedClaims("another"), time.Now())
+		if err != nil {
+			t.Fatalf("the signer refused the fixture's own identity: %v", err)
+		}
+		return claimAnswer(t, other)
+	})
+	claimed(t, b)
+
+	rec, err := b.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatalf("a halt is an outcome and not an error: %v", err)
+	}
+	if rec == nil || rec.Status != runstore.StatusHalted {
+		t.Fatalf("the run did not halt on an identity signed for another workflow: %+v", rec)
+	}
+	if rec.Halt == nil || rec.Halt.Reason != runstore.HaltBudgetUnavailable {
+		t.Fatalf("the halt is %+v, want %s", rec.Halt, runstore.HaltBudgetUnavailable)
+	}
+	for _, want := range []string{"workflow", "secrets", "fugaro update"} {
+		if !strings.Contains(rec.Halt.Detail, want) {
+			t.Errorf("the halt's detail does not name %q: %q", want, rec.Halt.Detail)
+		}
+	}
+	// The identity is not this run's, so no session was opened on it and the
+	// stages never ran: the claim was made once and the run stopped there.
+	if got := len(claimCalls(t, b.fake)); got != 1 {
+		t.Errorf("the claim was sent %d times, want the run's one", got)
 	}
 }

@@ -312,6 +312,16 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		Branch:       req.Branch,
 		PRs:          append([]int(nil), req.PullRequests...),
 		ContextRepos: append([]string(nil), req.ContextRepos...),
+		// RS7: the three ingredients the run-scope contract reads off the
+		// identity — the workflow it implements, whether it codes or reviews,
+		// and the job the launcher landed it on — travel from the ask to the
+		// record unchanged. The route judges what it can (signableClaims, and
+		// the account and the scope above); what it cannot is the launcher's
+		// word, and the job it names is RS1's to check against the published
+		// policy's mapping of this repository and workflow.
+		Workflow:   req.Workflow,
+		Purpose:    string(req.Purpose),
+		ProfileJob: req.ProfileJob,
 	}
 	if err := signableClaims(claims); err != nil {
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused, requestRefused+err.Error())
@@ -749,6 +759,20 @@ func signableClaims(c token.Claims) error {
 	}
 	if c.Branch != "" && !task.BranchRE.MatchString(c.Branch) {
 		return errors.New("the branch the ask names is not one a Fugaro run may work on")
+	}
+	// RS7: the purpose, and the read-only rule the signer applies to it
+	// (token.Claims.ValidateAt, which is unexported and whose two rules are
+	// restated here for the reason the rules above are). A coding run pushes
+	// its branch, so an ask that names the code purpose and no branch is the
+	// ask of a launcher with read access only — a review, an artifact or an
+	// evaluate launch — and it is refused where the person is still there to
+	// fix it, rather than signed and answered with a write set that launch may
+	// not have.
+	if c.Purpose != "" && c.Purpose != token.PurposeCode && c.Purpose != token.PurposeReview {
+		return errors.New("the purpose the ask names is not one a run has (code or review)")
+	}
+	if c.Purpose == token.PurposeCode && c.Branch == "" {
+		return errors.New("the ask names the code purpose and no branch, and a launcher with read access only is not a coding run")
 	}
 	if n := token.ClaimsSize(c); n > token.MaxClaimsBytes {
 		// The identity provider's own bound, measured here and not at the

@@ -282,6 +282,36 @@ func (f *tickets) nothingWritten(t *testing.T) {
 	}
 }
 
+// TestTicketRecordCarriesTheRunScopeIngredients: the three ingredients the
+// run-scope contract reads off a run's identity (RS7, F26) travel from the ask
+// to the record unchanged — the route judges the account and the scope, and the
+// launcher's own word about the workflow, the purpose and the job is what the
+// claim is signed from.
+//
+// The record is where they have to land: the claim route re-checks the signing
+// against what the record holds (R4), so a value the record dropped is a claim
+// set the run never carries and a git token chosen off a purpose nobody named.
+func TestTicketRecordCarriesTheRunScopeIngredients(t *testing.T) {
+	f := newTickets(t)
+	ask := f.goodAsk()
+	ask.Workflow = "web"
+	ask.Purpose = identitywire.PurposeCode
+	ask.ProfileJob = "fugaro-p-standard-go"
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.issued(t, rec, body)
+
+	claims := f.record(t, f.slug, f.run).Claims
+	if claims.Workflow != "web" {
+		t.Errorf("the record's claims carry workflow %q, want the ask's own: the workflow decides which declared secrets the run may fetch (F16)", claims.Workflow)
+	}
+	if claims.Purpose != token.PurposeCode {
+		t.Errorf("the record's claims carry purpose %q, want the ask's own %q: the purpose is what the git token's permission set is chosen by (F5, F6)", claims.Purpose, token.PurposeCode)
+	}
+	if claims.ProfileJob != "fugaro-p-standard-go" {
+		t.Errorf("the record's claims carry profile job %q, want the ask's own: it is the launcher's word, and RS1 is what holds it to the policy's mapping", claims.ProfileJob)
+	}
+}
+
 // TestTicketIssuedToRosterCaller is LM1's headline: a verified caller gets a
 // ticket for the slug and run it asked for, the whole of R4's checks having
 // passed, and the record is written once with what the service will sign at the
@@ -563,6 +593,16 @@ func TestTicketRefusesTheClassTheShapeAndTheFields(t *testing.T) {
 		{"an ask that names no runtime", func(a *identitywire.TicketRequest) { a.MaxRuntimeSeconds = -1 }, "runtime"},
 		{"an attempt from a class that has none", func(a *identitywire.TicketRequest) { a.Attempt = "wi-1:1" }, "attempt"},
 		{"an attempt no orchestrator could have written", func(a *identitywire.TicketRequest) { a.Attempt = "wi-1:0" }, "attempt"},
+		// RS7's own rule, and the one the acceptance names: a launcher with
+		// read access only is the one whose ask names no branch — a review, an
+		// artifact and an evaluate launch alike — and the code purpose is what
+		// the git token's WRITE set is chosen by (F6). A read-only launch
+		// handed it would be a review run that may push.
+		{"an ask that names the code purpose and no branch", func(a *identitywire.TicketRequest) {
+			a.Branch = ""
+			a.Purpose = identitywire.PurposeCode
+		}, "purpose"},
+		{"a purpose no run has", func(a *identitywire.TicketRequest) { a.Purpose = identitywire.Purpose("deploy") }, "purpose"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTickets(t)
