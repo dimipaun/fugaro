@@ -185,6 +185,9 @@ func TestDeferredChangeWritesNoFingerprint(t *testing.T) {
 	if out, errOut, err := executeStdin(t, "aurora\n", "update"); err != nil {
 		t.Fatalf("the update that deployed both jobs was refused: %v\n%s\n%s", err, out, errOut)
 	}
+	// The first update settled the root, so a record exists; the second must
+	// leave it as it was.
+	before, _, hadBefore := storedRootFingerprint(t, r.initRig)
 	enrolLanded(t)
 	declaring(t, r, "team-b")
 	r.run.Start(gone)
@@ -197,7 +200,7 @@ func TestDeferredChangeWritesNoFingerprint(t *testing.T) {
 	if !strings.Contains(out, "left for a later update") {
 		t.Fatalf("the run retired nothing it needed to leave; this fixture is not the deferred state:\n%s", s)
 	}
-	if _, _, ok := storedRootFingerprint(t, r.initRig); ok {
+	if after, _, ok := storedRootFingerprint(t, r.initRig); ok && (!hadBefore || after.Hash != before.Hash) {
 		t.Error("the run stored a fingerprint over a change it left for a later update; want none: the next run would skip past the retirement")
 	}
 }
@@ -253,6 +256,10 @@ func TestNoFingerprintPlansAsBefore(t *testing.T) {
 func TestInstallationRootPlannedOnce(t *testing.T) {
 	r := newConvergeRig(t, v7Node())
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
 	r.script["plan@installation"] = map[string]any{"exit": 2}
 	r.save(t)
 
@@ -260,11 +267,14 @@ func TestInstallationRootPlannedOnce(t *testing.T) {
 
 	plans := len(tfRan(t, r.initRig, "installation", "plan"))
 	moved := strings.Count(out, "moved since this run planned it")
+	// The audience fill plans the root itself after writing the service URL into
+	// the tfvars: a plan of its own, not a stage's move.
+	audience := strings.Count(out, "audience is its own URL: https://fugaro-credentials")
 	if plans == 0 {
 		t.Fatal("the update planned the installation root not at all")
 	}
-	if plans != moved+1 {
-		t.Errorf("the update planned the installation root %d times and named a moved input %d times; want one plan per input state — one, plus one for each move a stage made (D3477)\n%s", plans, moved, out)
+	if plans != moved+audience+1 {
+		t.Errorf("the update planned the installation root %d times and named a moved input %d times; want one plan per input state — one, plus one for each move a stage made and for the audience fill (D3477)\n%s", plans, moved, out)
 	}
 }
 
@@ -276,6 +286,10 @@ func TestInstallationRootPlannedOnce(t *testing.T) {
 func TestInstallationRootReplanNamesInput(t *testing.T) {
 	r := newConvergeRig(t, v7Node())
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
 	r.script["plan@installation"] = map[string]any{"exit": 2}
 	r.save(t)
 
