@@ -1310,7 +1310,7 @@ test_a_job_that_has_no_service_url_while_the_config_records_one_is_a_fail() {
   expect_status "$status" 1 "the URL is missing"
   expect_contains "$out" "FACT job-env: FAIL — " "the URL is missing: the row"
   expect_contains "$out" "carries no FUGARO_CREDENTIALS_SERVICE_URL" "the URL is missing: what it found"
-  expect_contains "$out" "fugaro update --repo" "the URL is missing: the operator's next step"
+  expect_contains "$out" "Run 'fugaro update' in a checkout of" "the URL is missing: the operator's next step"
   expect_contains "$out" "FACT mint: PASS — " "the URL is missing: the mint is still measured"
 }
 
@@ -1387,7 +1387,7 @@ test_a_url_on_a_job_the_config_records_as_off_is_a_fail() {
   expect_status "$status" 1 "the config records the repository as off"
   expect_contains "$out" "FACT job-env: FAIL — " "the config records the repository as off: the row"
   expect_contains "$out" "have moved apart" "the config records the repository as off: what it found"
-  expect_contains "$out" "fugaro update --repo" "the config records the repository as off: the operator's next step"
+  expect_contains "$out" "re-apply the root ('fugaro update' in a checkout of" "the config records the repository as off: the operator's next step"
 }
 
 # The same, one step further: a config that names no credentials service at all.

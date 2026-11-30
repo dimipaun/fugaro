@@ -159,15 +159,6 @@ update)
     cat "$dir/operator.out"
     exit "${FAKE790_OPERATOR_STATUS:-0}"
   fi
-  # The check runs the installation's update and then the repository's own
-  # (`--repo`), so a case can fail either half: the second one is what re-applies
-  # the job the rows below read.
-  case " $* " in
-  *" --repo "*)
-    if [ -f "$dir/update-repo.out" ]; then cat "$dir/update-repo.out"; else cat "$dir/update.out"; fi
-    exit "${FAKE790_UPDATE_REPO_STATUS:-0}"
-    ;;
-  esac
   cat "$dir/update.out"
   printf 'after' >"$dir/state"
   exit "${FAKE790_UPDATE_STATUS:-0}"
@@ -318,7 +309,6 @@ JSON
   runs_json "$answers/runs2.json" "20261120-120001-abcd" succeeded
   record_json "$answers/record.json" observe observe
   FAKE790_UPDATE_STATUS=0
-  FAKE790_UPDATE_REPO_STATUS=0
   FAKE790_OPERATOR_STATUS=0
   FAKE790_RUN_STATUS=0
   FAKE790_BUDGET_STATUS=1
@@ -332,7 +322,6 @@ run790() {
     PATH="$fakebin:$PATH" \
     FAKE790_LOG="$CALLS" FAKE790_DIR="$answers" \
     FAKE790_UPDATE_STATUS="${FAKE790_UPDATE_STATUS:-0}" \
-    FAKE790_UPDATE_REPO_STATUS="${FAKE790_UPDATE_REPO_STATUS:-0}" \
     FAKE790_OPERATOR_STATUS="${FAKE790_OPERATOR_STATUS:-0}" \
     FAKE790_RUN_STATUS="${FAKE790_RUN_STATUS:-0}" \
     FAKE790_BUDGET_STATUS="${FAKE790_BUDGET_STATUS:-1}" \
@@ -382,14 +371,9 @@ test_the_happy_path_reads_every_row() {
   *"fugaro budget show --json --project test"*) ;;
   *) fail "the installation's own budget state was not read: $(cat "$CALLS")" ;;
   esac
-  case "$(cat "$CALLS")" in
-  *"update --project test"*) ;;
-  *) fail "the installation's own update was not run: $(cat "$CALLS")" ;;
-  esac
-  case "$(cat "$CALLS")" in
-  *"update --repo --project test"*) ;;
-  *) fail "the repository's own re-apply ('fugaro update --repo') was not run: $(cat "$CALLS")" ;;
-  esac
+  if [ "$(grep -c '^fugaro update --project test$' "$CALLS")" != 1 ]; then
+    fail "the project owner's update was not run exactly once (one plain 'fugaro update' is the whole upgrade): $(cat "$CALLS")"
+  fi
   case "$(cat "$CALLS")" in
   *"storage cat gs://fugaro-runs-test-project/runs/acme-app/20261120-120002-abcd/result.json"*) ;;
   *) fail "the post-update run's own record was not read out of the runs bucket under its row's ref: $(cat "$CALLS")" ;;
@@ -442,16 +426,6 @@ test_a_budget_state_that_cannot_be_read_stops_the_check() {
   case "$(cat "$CALLS")" in
   *"fugaro run"*) fail "a run was launched on an unsettled installation" ;;
   esac
-}
-
-test_a_repository_update_that_fails_is_a_finding() {
-  case_dir update-repo-fails
-  FAKE790_UPDATE_REPO_STATUS=1
-  printf 'fugaro update: apply failed for the repository root\n' >"$answers/update-repo.out"
-  run790
-  expect_status "$status" 2 "the check stops when the repository's own re-apply did not finish"
-  expect_contains "$out" "update" "the update row is the finding"
-  expect_contains "$out" "re-applied by the update run for that repository" "the finding names why the repository half matters"
 }
 
 test_an_operator_config_with_no_project_leaves_the_row_unverified() {
@@ -694,7 +668,6 @@ t test_an_installation_already_migrated_stops_the_check
 t test_an_installation_that_already_has_its_database_stops_at_once
 t test_a_budget_state_that_cannot_be_read_stops_the_check
 t test_an_update_that_fails_is_a_finding
-t test_a_repository_update_that_fails_is_a_finding
 t test_a_job_that_never_learned_its_database_is_a_finding
 t test_an_in_flight_run_that_dies_is_a_finding
 t test_an_in_flight_run_that_never_ends_leaves_the_row_unverified

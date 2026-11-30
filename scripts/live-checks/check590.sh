@@ -64,7 +64,7 @@
 #             repository's workspace. Sandbox repositories only.
 # Costs:      three `creds set` writes into the sandbox installation (three
 #             bundle keys and three records), a handful of API calls and one
-#             `fugaro update --repo`-scale republish is NOT made: the published
+#             `fugaro update`-scale republish is NOT made: the published
 #             node is what a run reads, so nothing here is visible to a run until
 #             you republish. No run is launched and no model call is made.
 # Runs:       by YOU. No agent runs any step of it; its own test

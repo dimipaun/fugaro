@@ -27,7 +27,7 @@
 #               not a finding.
 #   launch      one run of the subscription repository is launched, and its id
 #               and slug recorded. It is the run the rows below are about.
-#   old-record  `fugaro update --repo` is run in the subscription checkout WHILE
+#   old-record  `fugaro update` is run in the subscription checkout WHILE
 #               that run is going: the old record must still be there
 #               afterwards (CM31). Where the installation carries no old record
 #               at all the row reads UNVERIFIED and says how to measure it.
@@ -37,7 +37,7 @@
 #               record names no subscription credential for any of its stages,
 #               so the agent went out on the service and on nothing of its own
 #               (CM9, CM28).
-#   record-gone the same `fugaro update --repo` is run again, now that no run of
+#   record-gone the same `fugaro update` is run again, now that no run of
 #               the repository is going: the old record must be GONE (CM31).
 #   retired-key `fugaro validate` in the checkout you point `--retired-key` at
 #               must REJECT its file, naming the retired key and the fix
@@ -48,7 +48,7 @@
 #   restore     the check's own scratch directory is gone.
 #
 # It launches ONE paid run (and, where `--old-image` is given, a second launch
-# that must be refused before it becomes one), and runs `fugaro update --repo`
+# that must be refused before it becomes one), and runs `fugaro update`
 # twice. The run COSTS MONEY: its model spend. It is NOT read-only.
 #
 # Usage:      bash scripts/live-checks/check811.sh --installation <name> \
@@ -232,7 +232,7 @@ Usage:
   bash scripts/live-checks/check811.sh --help
 
 It launches ONE paid run on the subscription repository and runs
-`fugaro update --repo` in that checkout twice — once with the run in flight and
+`fugaro update` in that checkout twice — once with the run in flight and
 once after it ends. Every row it prints is one criterion of the register's Check
 811; the last line of the block is the verdict and the exit status:
 
@@ -342,7 +342,7 @@ What it would do, in order:
   launch       fugaro run --task-file <a task the check writes> --json   (in ${SUBSCRIPTION:-<subscription>})
                -> the paid run every row below is about.
   old-record   the run's own row is read (it must be going), then
-               fugaro update --repo --project ${INSTALLATION:-<installation>}
+               fugaro update --project ${INSTALLATION:-<installation>}   (in ${SUBSCRIPTION:-<subscription>})
                -> the old record must still be there afterwards (CM31: an update deletes a
                repository's old record only where it has no run in flight). The update's own output is
                read for the line that says so.
@@ -354,7 +354,7 @@ What it would do, in order:
                -> no stage of its record names a subscription credential (credential/served_by = oauth),
                so the run's agent had no token of its own.
   record-gone  with no run of the repository going (the check's run has ended, and no other row of
-               'fugaro runs ls' is live), the same fugaro update --repo is run again
+               'fugaro runs ls' is live), the same fugaro update is run again
                -> the old record must be GONE (CM31).
   retired-key  cd ${RETIRED_KEY:-<checkout>} && fugaro validate
                -> it must FAIL, naming the retired key the file writes and the command that fixes it
@@ -986,7 +986,7 @@ step_premise() {
   local access old auth
   access=$(record_match "$SCRATCH/creds-before.json" repoaccess "$CANONICAL" || true)
   if [ -z "$access" ]; then
-    fact premise FAIL "the database's creds node carries no access record (creds/repoaccess/<slug>) for ${CANONICAL}: release 1's 'fugaro update --repo' writes it, and a repository the credentials service does not serve is a repository whose run still holds its token by design (D3067), so the first clause of Check 811 is about nothing here. Run 'fugaro update --repo' in ${SUBSCRIPTION} on release 1 first, or point --subscription at a repository it reached"
+    fact premise FAIL "the database's creds node carries no access record (creds/repoaccess/<slug>) for ${CANONICAL}: release 1's 'fugaro update' writes it, and a repository the credentials service does not serve is a repository whose run still holds its token by design (D3067), so the first clause of Check 811 is about nothing here. Run 'fugaro update' in ${SUBSCRIPTION} on release 1 first, or point --subscription at a repository it reached"
     stop "the installation carries no access record for the subscription repository"
   fi
   old=$(record_match "$SCRATCH/creds-before.json" repoauth "$CANONICAL" || true)
@@ -1048,10 +1048,10 @@ step_old_record() {
     fact old-record UNVERIFIED "there is no run to be in flight across the update, so whether an update keeps a repository's old record while one is going is NOT measured: the launch row above says why"
     return 0
   fi
-  say "reading the run's own row, then running 'fugaro update --repo' with it in flight"
+  say "reading the run's own row, then running 'fugaro update' with it in flight"
   RUN_STATE=$(run_state "$SCRATCH/runs-live.json")
   if [ -z "$OLD_BEFORE" ]; then
-    if ! (cd "$SUBSCRIPTION" && fugaro update --repo --project "$INSTALLATION") >"$SCRATCH/update-1.out" 2>&1; then
+    if ! (cd "$SUBSCRIPTION" && fugaro update --project "$INSTALLATION") >"$SCRATCH/update-1.out" 2>&1; then
       fact old-record UNVERIFIED "the installation's creds node carries no old record for ${CANONICAL} to keep, and the update run for it did not exit 0 either: $(head -c 400 "$SCRATCH/update-1.out" 2>/dev/null)"
       return 0
     fi
@@ -1060,7 +1060,7 @@ step_old_record() {
       wrote=$(record_match "$SCRATCH/creds-mid.json" repoauth "$CANONICAL" || true)
     fi
     if [ -n "$wrote" ]; then
-      fact old-record FAIL "'fugaro update --repo' WROTE an old record (creds/repoauth/${wrote%%|*}) for ${CANONICAL}, which the installation did not have before it: release 2's update no longer writes that record (CM31), and one written now is a record the service goes on narrowing that repository's calls by"
+      fact old-record FAIL "'fugaro update' WROTE an old record (creds/repoauth/${wrote%%|*}) for ${CANONICAL}, which the installation did not have before it: release 2's update no longer writes that record (CM31), and one written now is a record the service goes on narrowing that repository's calls by"
       return 0
     fi
     fact old-record UNVERIFIED "the installation's creds node carries no old record (creds/repoauth/<slug>) for ${CANONICAL}, so whether an update KEEPS one while a run is in flight is NOT measured here: the update that reached this installation already deleted it (CM31 deletes a repository's old record where it has no run in flight). To measure it, run Check 811 before your own 'fugaro update', or on a repository no update has reached yet — the 'record-gone' row below reads the other half"
@@ -1082,7 +1082,7 @@ step_old_record() {
     fact old-record UNVERIFIED "${state_words}, so an update that deleted the old record did the right thing by its own rule (CM31), and whether a record is kept WHILE a run is in flight is NOT measured here. The 'record-gone' row below still reads the deletion"
     return 0
   fi
-  if ! (cd "$SUBSCRIPTION" && fugaro update --repo --project "$INSTALLATION") >"$SCRATCH/update-1.out" 2>&1; then
+  if ! (cd "$SUBSCRIPTION" && fugaro update --project "$INSTALLATION") >"$SCRATCH/update-1.out" 2>&1; then
     fact old-record FAIL "the update that has to keep the old record did not exit 0: $(head -c 500 "$SCRATCH/update-1.out" 2>/dev/null). The whole upgrade is that one command (CLAUDE.md's HARD RULE), and an update that did not finish is not the migration this row is about"
     return 0
   fi
@@ -1097,9 +1097,9 @@ step_old_record() {
     quoted=", and the update's own output carries the line '${line}'"
   fi
   if [ -n "$after" ]; then
-    fact old-record PASS "the old record ${OLD_SLUG} is still there after 'fugaro update --repo' was run while the run ${RUN_ID} was going (its own row was live when the update started): an update keeps a repository's old record while a run of it is in flight (CM31)${quoted}"
+    fact old-record PASS "the old record ${OLD_SLUG} is still there after 'fugaro update' was run while the run ${RUN_ID} was going (its own row was live when the update started): an update keeps a repository's old record while a run of it is in flight (CM31)${quoted}"
   else
-    fact old-record FAIL "the old record ${OLD_SLUG} is GONE after 'fugaro update --repo' was run while the run ${RUN_ID} was going: a run that bootstrapped on the release behind holds that record — it is what the service narrows its calls by (CM31, F42) — and an update that deletes it takes the narrowing away from the run it is about (docs/design/update-in-flight.md). The update's own output was: $(head -c 300 "$SCRATCH/update-1.out" 2>/dev/null)"
+    fact old-record FAIL "the old record ${OLD_SLUG} is GONE after 'fugaro update' was run while the run ${RUN_ID} was going: a run that bootstrapped on the release behind holds that record — it is what the service narrows its calls by (CM31, F42) — and an update that deletes it takes the narrowing away from the run it is about (docs/design/update-in-flight.md). The update's own output was: $(head -c 300 "$SCRATCH/update-1.out" 2>/dev/null)"
   fi
 }
 
@@ -1206,10 +1206,10 @@ step_record_gone() {
     return 0
   fi
   if [ "$RUN_ENDED" != yes ]; then
-    fact record-gone UNVERIFIED "the run ${RUN_ID} had not ended when this row was reached, so an update run now would still find a run of the repository in flight and would rightly keep the record: whether the old record goes once none of them is going is NOT measured. Read it yourself ('fugaro update --repo' in ${SUBSCRIPTION}, then ${RTDB_URL%/}/creds.json) and record it in the register's section"
+    fact record-gone UNVERIFIED "the run ${RUN_ID} had not ended when this row was reached, so an update run now would still find a run of the repository in flight and would rightly keep the record: whether the old record goes once none of them is going is NOT measured. Read it yourself ('fugaro update' in ${SUBSCRIPTION}, then ${RTDB_URL%/}/creds.json) and record it in the register's section"
     return 0
   fi
-  say "reading the repository's own rows, then running 'fugaro update --repo' again with none going"
+  say "reading the repository's own rows, then running 'fugaro update' again with none going"
   local live=""
   if (cd "$SUBSCRIPTION" && fugaro runs ls --json) >"$SCRATCH/runs-after.json" 2>"$SCRATCH/runs-after.json.err"; then
     live=$(live_rows "$SCRATCH/runs-after.json" 2>/dev/null || true)
@@ -1218,7 +1218,7 @@ step_record_gone() {
     fact record-gone UNVERIFIED "the run ${RUN_ID} has ended, but this row could not establish that no OTHER run of ${CANONICAL} is going (${live:-the listing of runs could not be read}: $(head -c 200 "$SCRATCH/runs-after.json.err" 2>/dev/null)), and an update run with one going would rightly keep the record: whether it goes once none is going is NOT measured. Read it yourself and record it in the register's section"
     return 0
   fi
-  if ! (cd "$SUBSCRIPTION" && fugaro update --repo --project "$INSTALLATION") >"$SCRATCH/update-2.out" 2>&1; then
+  if ! (cd "$SUBSCRIPTION" && fugaro update --project "$INSTALLATION") >"$SCRATCH/update-2.out" 2>&1; then
     fact record-gone FAIL "the update that has to delete the old record did not exit 0: $(head -c 500 "$SCRATCH/update-2.out" 2>/dev/null). The whole upgrade is that one command (CLAUDE.md's HARD RULE), and an update that did not finish is not the deletion this row is about"
     return 0
   fi
@@ -1233,9 +1233,9 @@ step_record_gone() {
     quoted=", and the update's own output carries the line '${line}'"
   fi
   if [ -n "$after" ]; then
-    fact record-gone FAIL "the old record ${after%%|*} is STILL there after 'fugaro update --repo' was run with no run of ${CANONICAL} going (the run ${RUN_ID} has ended and no other row of 'fugaro runs ls' is live): release 2's update deletes a repository's old record where none of its runs is in flight (CM31), and one left behind is a record the service goes on narrowing its calls by. The update's own output was: $(head -c 300 "$SCRATCH/update-2.out" 2>/dev/null)"
+    fact record-gone FAIL "the old record ${after%%|*} is STILL there after 'fugaro update' was run with no run of ${CANONICAL} going (the run ${RUN_ID} has ended and no other row of 'fugaro runs ls' is live): release 2's update deletes a repository's old record where none of its runs is in flight (CM31), and one left behind is a record the service goes on narrowing its calls by. The update's own output was: $(head -c 300 "$SCRATCH/update-2.out" 2>/dev/null)"
   else
-    fact record-gone PASS "the old record ${OLD_SLUG} is GONE after 'fugaro update --repo' was run with no run of ${CANONICAL} going: an update deletes a repository's old record where none of its runs is in flight (CM31)${quoted}"
+    fact record-gone PASS "the old record ${OLD_SLUG} is GONE after 'fugaro update' was run with no run of ${CANONICAL} going: an update deletes a repository's old record where none of its runs is in flight (CM31)${quoted}"
   fi
 }
 

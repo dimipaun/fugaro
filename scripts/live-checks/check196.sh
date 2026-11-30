@@ -1690,7 +1690,7 @@ step_check() { # step_check LABEL REPO PROVIDER
     # catalog entry's, and the entry's build is the build-* row above. A
     # repository that already had a job keeps it (IS2 retires nothing), and the
     # rows below read that one: this INFO is only the absence.
-    fact "check-$label" INFO "this installation deploys no daily check job (a job named ${CHECK_JOB_PREFIX}…) for ${repo}, and that is the shape D1900 (internal/infra's IS2) gives a repository that has none: a repository-level image check is disabled with the repository-level images, so the image this repository runs is its catalog entry's and the build-* row above is what reads it. Nothing here is measured, and nothing is claimed about a job there is not: if this repository should have one — it had one before and it is gone, since IS2 retires nothing — re-apply the root with 'fugaro update --repo' in a checkout of ${repo}"
+    fact "check-$label" INFO "this installation deploys no daily check job (a job named ${CHECK_JOB_PREFIX}…) for ${repo}, and that is the shape D1900 (internal/infra's IS2) gives a repository that has none: a repository-level image check is disabled with the repository-level images, so the image this repository runs is its catalog entry's and the build-* row above is what reads it. Nothing here is measured, and nothing is claimed about a job there is not: if this repository should have one — it had one before and it is gone, since IS2 retires nothing — re-apply the root with 'fugaro update' in a checkout of ${repo}"
     return 0
   fi
   slug=$(field_of slug "$ans")
@@ -1709,11 +1709,11 @@ step_check() { # step_check LABEL REPO PROVIDER
     return 0
     ;;
   present:*)
-    fact "check-$label" FAIL "the daily check job ${name} of ${repo} carries FUGARO_CREDENTIALS_SERVICE_URL AND mounts ${m} Secret Manager container(s): the address is written only where the mount has been taken away (internal/infra/spec.go's checkMountServed, B4.9), so this job's shape is one the installation never plans. Re-apply the root ('fugaro update --repo')"
+    fact "check-$label" FAIL "the daily check job ${name} of ${repo} carries FUGARO_CREDENTIALS_SERVICE_URL AND mounts ${m} Secret Manager container(s): the address is written only where the mount has been taken away (internal/infra/spec.go's checkMountServed, B4.9), so this job's shape is one the installation never plans. Re-apply the root ('fugaro update')"
     return 0
     ;;
   absent:0)
-    fact "check-$label" FAIL "the daily check job ${name} of ${repo} mounts no Secret Manager container and carries no FUGARO_CREDENTIALS_SERVICE_URL: a job with neither a mount nor a service holds no credential at all, so the image check can only fail. Re-apply the root ('fugaro update --repo')"
+    fact "check-$label" FAIL "the daily check job ${name} of ${repo} mounts no Secret Manager container and carries no FUGARO_CREDENTIALS_SERVICE_URL: a job with neither a mount nor a service holds no credential at all, so the image check can only fail. Re-apply the root ('fugaro update')"
     return 0
     ;;
   absent:unreadable)
@@ -1721,7 +1721,7 @@ step_check() { # step_check LABEL REPO PROVIDER
     return 0
     ;;
   absent:*)
-    fact "check-$label" FAIL "the daily check job ${name} of ${repo} still mounts ${m} Secret Manager container(s) and carries no FUGARO_CREDENTIALS_SERVICE_URL: the check job's mount went with the credential moving to the service (B4.9, check.tf), so this is a job an earlier root left. Re-apply the root ('fugaro update --repo')"
+    fact "check-$label" FAIL "the daily check job ${name} of ${repo} still mounts ${m} Secret Manager container(s) and carries no FUGARO_CREDENTIALS_SERVICE_URL: the check job's mount went with the credential moving to the service (B4.9, check.tf), so this is a job an earlier root left. Re-apply the root ('fugaro update')"
     return 0
     ;;
   esac
@@ -1732,7 +1732,7 @@ step_check() { # step_check LABEL REPO PROVIDER
   # entry's and runs as the project's build identity, fugaro-build-identity@…,
   # D2301, which is not the account the daily check job runs as).
   if ! is_build_account "$sa"; then
-    fact "check-$label" FAIL "the daily check job ${name} of ${repo} runs as ${sa:-nobody this reading can name}, not as a repository's build account of ${P} (${BUILD_ACCOUNT_PREFIX}…@${P}.iam.gserviceaccount.com): the daily check of a repository is that repository's own job. Re-apply the root ('fugaro update --repo')"
+    fact "check-$label" FAIL "the daily check job ${name} of ${repo} runs as ${sa:-nobody this reading can name}, not as a repository's build account of ${P} (${BUILD_ACCOUNT_PREFIX}…@${P}.iam.gserviceaccount.com): the daily check of a repository is that repository's own job. Re-apply the root ('fugaro update')"
     return 0
   fi
   # The newest execution: the daily check ran with the credential it now fetches

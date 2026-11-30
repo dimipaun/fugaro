@@ -1099,7 +1099,7 @@ test_a_check_job_that_still_mounts_is_a_failure() {
   expect_status "$status" 1 "check job still mounting: the verdict"
   expect_contains "$out" "FACT check-github: FAIL" "check job still mounting: the row"
   expect_contains "$out" "still mounts 1 Secret Manager container" "check job still mounting: the reason"
-  expect_contains "$out" "fugaro update --repo" "check job still mounting: the remedy"
+  expect_contains "$out" "Re-apply the root ('fugaro update')" "check job still mounting: the remedy"
   expect_contains "$out" "FACT check-bitbucket: PASS" "check job still mounting: the other repository"
 }
 
