@@ -1328,8 +1328,10 @@ func (e *cloudEnv) mintBudgetToken(ctx context.Context, slug string, spec *task.
 //
 // The window is the target job's own timeout (a long job elsewhere must not
 // lengthen it). On a shared project job the launch resolved it already
-// (project_job.go, from the profile's timeout_class — the same number the job
-// was deployed with, so there is nothing to read back from the API). Elsewhere
+// (project_job.go: the workflow's own timeouts.total on the job a switched
+// installation deployed for (profile, entry), the profile's timeout_class on
+// the per-account one — the number each job is bounded by, so there is nothing
+// to read back from the API). Elsewhere
 // it is the job a named run actually starts,
 // gcp.WorkflowVariant(spec.Workflow, spec.OAuthToken), not the bare workflow —
 // the two can have different timeouts (review finding: this used to read the

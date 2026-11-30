@@ -6794,6 +6794,14 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// (backend/gcp's Launch): on a job every repository shares it is the
 		// only thing that says which run an execution is.
 		lspec.Job = job.Name
+		// The run's own clock, where the job's template leaves it unbounded:
+		// the job a switched installation deployed for (profile, entry)
+		// carries Cloud Run's maximum, so this override is the run's only
+		// limit (F7). A total the launch already resolved (launchTimeoutOf)
+		// wins.
+		if lspec.Timeout == 0 {
+			lspec.Timeout = job.RunTimeout
+		}
 	}
 	if minted {
 		// This execution carries a budget token, so the runner must never read
