@@ -1442,7 +1442,7 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 		}
 	}
 	if o.retry == "" {
-		if err := createTask(ctx, s, spec); err != nil {
+		if err := createTask(ctx, env, s, spec, warn); err != nil {
 			return launchResult{}, err
 		}
 		if !reused {
@@ -1823,7 +1823,7 @@ func launchChallenger(ctx context.Context, env *cloudEnv, slug string, champion 
 		return ""
 	}
 	s := runstore.Open(env.bucket.Bucket, slug, arm.RunID)
-	if err := createTask(ctx, s, arm); err != nil {
+	if err := createTask(ctx, env, s, arm, warn); err != nil {
 		pairWarn(warn, "the challenger's task was not stored: "+oneLineCLI(err.Error()))
 		return ""
 	}
@@ -5826,7 +5826,7 @@ func adoptStoredProjectLayer(ctx context.Context, s *runstore.Store, spec *task.
 }
 
 // createTask stores task.json once. A repeated run ID must repeat its task.
-func createTask(ctx context.Context, s *runstore.Store, spec *task.Spec) error {
+func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *task.Spec, warn io.Writer) error {
 	// The one place every launch stores its task: a run with no title is listed
 	// by "-" in watch, ls and the console, which the repository's hard rule
 	// forbids, so it is refused here whatever path built the spec.
@@ -5843,6 +5843,13 @@ func createTask(ctx context.Context, s *runstore.Store, spec *task.Spec) error {
 	// nothing (D3449), which is what every task written before this field
 	// carries too.
 	spec.CLIVersion = releaseVersion()
+	// The runner floor (D3467, VI5), asked here for the reason the stamp is
+	// written here: this is the one place every launch path stores a task, so
+	// it is the one place a task whose runner cannot upgrade itself is caught
+	// whatever built the spec.
+	if err := refuseBelowRunnerFloor(ctx, env, s.Slug(), spec, warn); err != nil {
+		return err
+	}
 	err := s.CreateTask(ctx, spec)
 	if err == nil {
 		return nil
