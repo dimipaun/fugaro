@@ -15,7 +15,7 @@ import (
 // It exists at all because the seam has to answer before its implementation
 // arrives: PR2's runner reads the action the service named and calls this for
 // pause, and the call has to be a real signature and a real body from the
-// start. The same shape as internal/credsvc/provider_wire_stub.go, and for the
+// start. The same shape as internal/credsvc/runscope_stub.go, and for the
 // same reason: a side written against a contract runs its own tests against a
 // signature that exists, rather than against one invented beside it.
 

@@ -343,7 +343,7 @@ them sort before it in name order.
 
 **I1 deletes `sealkey_stub.go` AND `sealkey_stub_test.go`**, and replaces them with the real sides.
 Every test that is about the wire's rules rather than about the stub lives in
-`sealkey_wire_test.go`, which I1 does not touch. This is the shape `provider_wire_stub.go` already
+`sealkey_wire_test.go`, which I1 does not touch. This is the shape `runscope_stub.go` already
 has.
 
 ## The change anticipated

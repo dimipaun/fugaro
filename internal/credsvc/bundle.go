@@ -808,9 +808,10 @@ func (b *Bundle) repoCredential(slug, credential string) (Entry, bool) {
 
 // readProviderKey is C1's accessor read against a parsed bundle: the entry one
 // repository's named credential is held under (R2, D3008), which the service's
-// provider route and the offering KS3 builds both go through. It is the real
-// reader provider_wire_stub.go's stub stands in for, and the init below is what
-// puts it in the accessor's place.
+// provider route and the offering KS3 builds both go through. It is the reader
+// provider_wire_bundle.go puts in the accessor's place, and it is a plain
+// function so that the reader is testable on its own (bundle_provider_test.go)
+// as well as through the accessor every caller of the service reads.
 //
 // The two halves are the ARGUMENTS and never the entry's own name: the name is
 // the document key, which carries both, and reading the halves back out of it
@@ -838,15 +839,6 @@ func readProviderKey(b *Bundle, slug, credential string) (ProviderKeyEntry, bool
 		value:      e.value,
 	}, true
 }
-
-// The real reader takes the stub's place, which is the whole of what this task
-// owes C1's accessor: the contract ships with a stub (provider_wire_stub.go)
-// so its three consumers compile and test before the bundle holds a named
-// entry, and the stub is deleted by I1 once nothing needs it. A file's init
-// runs in the toolchain's name order, so bundle.go's runs before that file's,
-// and the stub's own guard (it assigns only while the accessor is nil) makes
-// the order irrelevant either way.
-func init() { ReadProviderKey = readProviderKey }
 
 // BitbucketReadConsumer answers the bundle's Bitbucket read consumer (F21,
 // D361), which is the entry whose document key is BitbucketReadConsumerSecret:
