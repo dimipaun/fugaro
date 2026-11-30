@@ -252,7 +252,9 @@ resource "google_project_iam_member" "link_job" {
   # -- which the compute stage's own grant rules refuse outright (internal/infra/
   # tf's checkGrant: "a computed role to the credentials service's account").
   # Both spellings are the one id: link_job_role_id above is where the engine
-  # writes the same constant from (internal/infra's LinkJobRoleID).
+  # writes the same constant from (internal/infra's LinkJobRoleID). A literal
+  # names the role resource nowhere, so the depends_on below is what orders this
+  # grant after it.
   role   = "projects/${var.project}/roles/${var.names.link_job_role_id}"
   member = local.credentials_account
 
@@ -264,6 +266,8 @@ resource "google_project_iam_member" "link_job" {
     description = "Batch jobs whose name starts with the Fugaro job prefix, in this region."
     expression  = "resource.name.startsWith(\"${local.job_name_prefix}\")"
   }
+
+  depends_on = [google_project_iam_custom_role.link_job]
 }
 
 # The instance's read carries NO condition: compute.instances.get on a named
@@ -276,6 +280,8 @@ resource "google_project_iam_member" "link_instance" {
   project = var.project
   role    = "projects/${var.project}/roles/${var.names.link_instance_role_id}"
   member  = local.credentials_account
+
+  depends_on = [google_project_iam_custom_role.link_instance]
 }
 
 # --- the reaper -------------------------------------------------------------

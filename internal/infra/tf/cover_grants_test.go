@@ -35,6 +35,14 @@ func withCondFor(after map[string]any, typ, role string, person bool) {
 	case typ == "google_project_iam_member" && role == "roles/batch.jobsEditor":
 		after["project"] = "proj-1"
 		after["condition"] = []any{map[string]any{"title": gcp.LauncherJobsConditionTitle, "expression": gcp.LauncherJobsCondition("proj-1", testCover.Region), "description": gcp.LauncherJobsConditionDescription}}
+	case typ == "google_project_iam_member" && role == "projects/proj-1/roles/"+BatchLinkJobRole:
+		// The link's Batch job read (BR5, D3102 as amended): the module writes
+		// the role in the LITERAL projects/<project>/roles/<id> form — the role
+		// resource's own name attribute is computed — under the launchers' own
+		// job-name condition, which linkJobCondition reads. The instance read
+		// needs none, so it falls through.
+		after["project"] = "proj-1"
+		after["condition"] = []any{map[string]any{"title": gcp.LauncherJobsConditionTitle, "expression": gcp.LauncherJobsCondition("proj-1", testCover.Region), "description": gcp.LauncherJobsConditionDescription}}
 	case typ == "google_project_iam_member" && role == dynamicSecretsRole(IntakeSecretsRole):
 		after["project"] = "proj-1"
 		after["condition"] = dynamicSecretsCondition()
@@ -789,12 +797,19 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 			// X8. The role's own permission list is what keeps the reach to
 			// the predict and nothing of the platform (RolePermissions).
 			customKey + CredentialsVertexRole: true,
+			// The Batch link's two reads (BR5, D3102 as amended, R9): the job
+			// read, under the Fugaro job-name condition the launchers' Batch
+			// Job Editor carries, and the instance read Check 830 named as the
+			// cross-check. They are the SERVICE's and no job's or person's: the
+			// withdrawal R16 revokes exactly them again.
+			customKey + BatchLinkJobRole:      true,
+			customKey + BatchLinkInstanceRole: true,
 		},
 	}
 	for typ, row := range grantRules {
 		for key, w := range row {
 			if (w&toCredentials != 0) != allowed[typ][key] {
-				t.Errorf("%s %s: toCredentials is %v, want %v — the service's account holds the bundle's accessor, its two custom roles, the dynamic class's reader half, the issuer's own minter row and the runs bucket's object access, and no other role of the installation", typ, key, w&toCredentials != 0, allowed[typ][key])
+				t.Errorf("%s %s: toCredentials is %v, want %v — the service's account holds the bundle's accessor, its two custom roles, the dynamic class's reader half, the issuer's own minter row, the runs bucket's object access and the Batch link's two reads, and no other role of the installation", typ, key, w&toCredentials != 0, allowed[typ][key])
 			}
 		}
 	}
