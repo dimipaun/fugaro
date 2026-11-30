@@ -2684,13 +2684,6 @@ export function haltLineOf(reply: unknown): string {
   return refusal === '' ? HALT_UNREADABLE : refusal
 }
 
-/** MoreView is the drawn More menu and the writes this file makes to it. */
-export interface MoreView {
-  readonly root: DomElement
-  /** close folds the menu and, when asked, hands the focus back to the button. */
-  close(focusButton: boolean): void
-}
-
 /**
  * drawMore draws the header's More menu (the late-november plan's HM1, D3544): a
  * button at the row's right end whose menu holds the console's rare
@@ -2719,7 +2712,7 @@ export function drawMore(
   document: Document,
   roles: Gate,
   bridge: HaltBridge,
-): MoreView {
+): DomElement {
   const factory = surface.factory
   const root = factory.create('div')
   root.setAttribute('class', MORE_CLASS)
@@ -2809,7 +2802,7 @@ export function drawMore(
     close(false)
   })
 
-  return { root, close }
+  return root
 }
 
 // ---------------------------------------------------------------------------
@@ -3852,7 +3845,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   // withholds the kill controls draws none of it: its one item is the halt, so a
   // More button with an empty menu would be a control that does nothing.
   if (!hidesView(gate.compatibility, 'kill')) {
-    header.append(drawMore(surface, document, roles, haltBridge).root)
+    header.append(drawMore(surface, document, roles, haltBridge))
   }
 
   // The view on screen is marked from the first paint, not only after the first
