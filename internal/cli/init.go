@@ -3924,7 +3924,7 @@ func (r *initRun) rootMovedInput(root string, vars []byte) string {
 // fails is said and no more: a fingerprint is what makes the next run fast, and
 // never a reason for this one to stop converging.
 func (r *initRun) settleRootFingerprint(ctx context.Context, c *infra.Clients, bucket string, wd *infra.Workdir, raw map[string]json.RawMessage) {
-	if c == nil || c.Storage == nil || r.o.planOnly || r.rootDeferred || !(r.rootApplied || r.rootPlanEmpty) {
+	if c == nil || c.Storage == nil || r.o.planOnly || r.rootDeferred || r.rootSkipped || !(r.rootApplied || r.rootPlanEmpty) {
 		return
 	}
 	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" && !r.gateUnderway() {
@@ -3944,7 +3944,13 @@ func (r *initRun) settleRootFingerprint(ctx context.Context, c *infra.Clients, b
 		return
 	}
 	fp.Outputs = doc
-	if err := rootFingerprints(c, bucket).Write(ctx, fp); err != nil {
+	store := rootFingerprints(c, bucket)
+	// A record that already says this is left alone: a step with nothing to
+	// change writes nothing (D3464), and the object is one the next run reads.
+	if stored, _, ok, err := store.Read(ctx, fp.Root); err == nil && ok && stored.Hash == fp.Hash && bytes.Equal(stored.Outputs, doc) {
+		return
+	}
+	if err := store.Write(ctx, fp); err != nil {
 		fmt.Fprintf(r.stageDetail(), "the installation's fingerprint was not written: %v\n", err)
 	}
 }
