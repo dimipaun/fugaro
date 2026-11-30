@@ -1266,7 +1266,7 @@ export const CONSOLE_OPERATIONS = [
         key: 'expand',
         kind: 'planWindowPlan',
         required: false,
-        why: 'the plan word of a paged read (D3545), held to `PLAN_WINDOW_PLAN_RE`: one plan the read itself discovered, with no `/`-free path and no `..` in it. The read looks it up among the plans it found and never joins it into a path (GW2b).',
+        why: 'the plan word of a paged read (D3545), held to `PLAN_WINDOW_PLAN_RE`: one plan the read itself discovered, nested (`a/b`) or not, and never a path — no `..`, no leading or trailing `/`. The read looks it up among the plans it found and joins it into nothing (GW2b).',
       },
       {
         key: 'node',
