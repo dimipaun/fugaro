@@ -428,18 +428,18 @@ func TestLauncherGrantUpgrade(t *testing.T) {
 
 // The upgrade plan as an installation one release behind this one with two
 // launchers (one an operator) gets it from this release's update, run through
-// the guard itself: the launcher's replace passes with what
-// LauncherGrantUpgrade returns and nothing else, and the guard still refuses
-// it without that.
+// the guard itself: the launcher's replace passes once the caller has taken the
+// plan's own removes out of it (D3431), and the guard still refuses it with
+// that person's grant in it untouched.
 func TestLauncherGrantUpgradeThroughGuard(t *testing.T) {
 	const bucket = "fugaro-runs-" + hardeningProject
 	const a, o = "user:alice@example.com", "user:o@example.com"
 	p := &tf.Plan{ResourceChanges: []tf.ResourceChange{launcherReplace(bucket, a, "delete", "create")}}
-	if err := tf.Guard(p, nil); err == nil {
-		t.Fatal("the guard admits the replace with no allow-list: this test no longer proves anything")
+	if err := tf.Guard(p, tf.RemovalFacts{}); err == nil {
+		t.Fatal("the guard admits the replace of a person's grant with no list: this test no longer proves anything")
 	}
-	allowed := LauncherGrantUpgrade(p, bucket, []string{a, o}, []string{o})
-	if err := tf.Guard(p, append(HardeningAllowDelete(p, []string{a, o}, []string{o}), allowed...)); err != nil {
+	allowed := append(HardeningAllowDelete(p, []string{a, o}, []string{o}), LauncherGrantUpgrade(p, bucket, []string{a, o}, []string{o})...)
+	if err := tf.Guard(tf.WithoutRemovals(p, allowed), tf.RemovalFacts{}); err != nil {
 		t.Fatalf("the upgrade plan is refused: %v", err)
 	}
 	if got := LauncherGrantUpgradeBanner(allowed); !strings.Contains(got, "  "+a+"\n") || !strings.Contains(got, "tokens/") || !strings.Contains(got, "issues/") {

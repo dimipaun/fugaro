@@ -366,7 +366,7 @@ func reasons(rets []infra.Retirement) string {
 //
 // The gate reads the attribute, never "the set contains a job": a job whose
 // state says false was already lowered by the user who followed
-// docs/gcp-setup.md, and their documented --allow-delete flow must keep
+// docs/gcp-setup.md, and their documented --allow-job-delete flow must keep
 // working. That includes the difference between a value and its absence
 // (ProtectedRead): Protected is true for a job whose state carries no
 // deletion_protection at all, the conservative default the *removal* set
@@ -522,7 +522,13 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 		// caller passes no imports at all (retireSharedRoot).
 		fmt.Fprintln(r.w, im.Bindings.String())
 	}
-	if err := r.guard(ctx, c, plan, retireAllowDelete(plan, rets, r.o.allowDelete)); err != nil {
+	if err := r.guard(ctx, c, plan, retireAllowDelete(plan, rets)); err != nil {
+		if _, deferred := r.guardDeferred(err); deferred {
+			// D3450: a job this plan removes has a run executing on it, so the
+			// retirement's apply is left for a later update. The residue is
+			// recorded (leftover) because the state removal above already ran.
+			return leftover(nil)
+		}
 		return leftover(err)
 	}
 	fmt.Fprintf(r.w, "the plan above is the retirement's: %s. Deleting:\n", counts.String())
@@ -885,7 +891,7 @@ func (r *initRun) retireAdmit(ctx context.Context, t *tf.TF, rets []infra.Retire
 	// CREATES: a replace is a removal and a create at once, and the cover never
 	// looks inside a change it refuses for its delete (tf.WithoutRemovals).
 	if pl != nil {
-		if why := r.notCovered(tf.WithoutRemovals(pl, retireAllowDelete(pl, rets, nil)), imports); why != "" {
+		if why := r.notCovered(tf.WithoutRemovals(pl, retireAllowDelete(pl, rets)), imports); why != "" {
 			fmt.Fprintf(r.w, "  %s\n", why)
 			return r.retireConfirm(rets, spec, undone)
 		}
@@ -1172,9 +1178,9 @@ func (r *initRun) retireWhat(spec infra.RepoSpec, rets []infra.Retirement) strin
 }
 
 // retireAllowDelete is the guard's allow-list for a retirement: the plan's
-// own deletes of the retirement's addresses, intersected with --allow-delete
-// when the user gave one, so naming addresses can only narrow what may be
-// destroyed and never widen it (design §3.3, §4.2d).
+// own deletes of the retirement's addresses, so what may be destroyed is the
+// retirement's and never wider (design §3.3, §4.2d; the flag that once
+// narrowed this list is gone, D3431).
 //
 // The re-pointed grants are added on top and are not the flag's to narrow
 // (infra.RepointedGrantAllowDelete): the plan a retirement runs is the
@@ -1183,22 +1189,8 @@ func (r *initRun) retireWhat(spec infra.RepoSpec, rets []infra.Retirement) strin
 // own `--retire` refused — the dead end the owner's run of 2026-11-27 read.
 // They are replaces the run still declares on both sides, not
 // retirements, so the set this list is bounded to is untouched.
-func retireAllowDelete(plan *tf.Plan, rets []infra.Retirement, flag []string) []string {
-	computed := infra.RetireAllowDelete(plan, rets)
-	out := computed
-	if len(flag) > 0 {
-		named := make(map[string]bool, len(flag))
-		for _, a := range flag {
-			named[a] = true
-		}
-		out = nil
-		for _, a := range computed {
-			if named[a] {
-				out = append(out, a)
-			}
-		}
-	}
-	return append(out, infra.RepointedGrantAllowDelete(plan)...)
+func retireAllowDelete(plan *tf.Plan, rets []infra.Retirement) []string {
+	return append(infra.RetireAllowDelete(plan, rets), infra.RepointedGrantAllowDelete(plan)...)
 }
 
 // deleteList is the plan's deletes, one address a line: what the second
