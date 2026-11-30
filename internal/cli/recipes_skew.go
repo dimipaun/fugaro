@@ -1032,10 +1032,11 @@ const bitbucketTokenSince = "0.24.0"
 // reads the bundle's key-credential family (config.CredentialSecret,
 // config.CredentialBySecret, D1670 of docs/model-crafts, MC23): the entries
 // credential-<name>-key, each holding one declared credential's key — the
-// service-served half of the types config.CredentialServingPath answers
-// CredentialPathCredsvc for, offered to a craft's calls at the tier of a paid
-// API key exactly as the project's own Anthropic key is. It is the family's own
-// entry of the same kind as providerEntrySince above, and a constant of its own
+// service-served key credentials that are NOT a model provider's
+// (`<name> --type anthropic`, KS11), offered to a craft's calls at the tier of
+// a paid API key exactly as the project's own Anthropic key is. It is the
+// family's own entry of the same kind as providerEntrySince above, and a
+// constant of its own
 // for the reason that entry's comment gives: the loader refuses the WHOLE
 // document for a key it does not know, so the release a document is readable by
 // is decided by the newest entry it holds and not by one release for the
@@ -1044,11 +1045,10 @@ const bitbucketTokenSince = "0.24.0"
 // `fugaro creds set` is the bundle's only writer, so the guard is at that write
 // too (creds.go's refuseAnEntryTheServiceCannotRead, which judges the release
 // that SERVES the document rather than the installation's pin). It is the
-// guard's third entry and not a second writer: a RUNNER-path key type has been
-// refused at that write since KS2 (D1670 reversed by D2975) and its key is
-// written into repoCredentialSince's family instead, so the entries of THIS
-// family are the service-served credentials' alone and no write of a provider
-// key adds one.
+// guard's third entry and not a second writer: a PROVIDER key type has been
+// refused at that write (D1670 reversed by D2975) and its key is written into
+// repoCredentialSince's family instead, so the entries of THIS family are the
+// credentials that are not a provider's key and no write of one adds an entry.
 //
 // It names 0.26.0, the release this work ships in, and it is the first constant
 // of this file whose reader has never been in a released image: MC22's

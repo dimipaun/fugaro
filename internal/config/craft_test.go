@@ -310,9 +310,10 @@ func TestNewPoolDefaultsToOnlyOwner(t *testing.T) {
 }
 
 // poolCrossingMembers is the credentials block the crossing tests read: two
-// subscriptions and a key on the credentials service's path, and a route on the
-// run's own gateway's, so a pool can be written on either side of the seam and
-// with a member between the crossing's two.
+// subscriptions, a key and a PROVIDER key on the credentials service's path —
+// that last one since KS11 (D1634 reversed by D2975) — and the built-in vertex
+// on the run's own gateway's, so a pool can be written on either side of the
+// seam and with a member between the crossing's two.
 func poolCrossingMembers() []Credential {
 	return []Credential{
 		{Name: "sub-one", Type: CredentialTypeClaudeOAuth},
@@ -328,17 +329,21 @@ func poolCrossingMembers() []Credential {
 // the first member's. The order is what makes the refusal necessary rather than
 // tidy: failover walks the list (D1632), and neither half can walk a list that
 // reaches into the other (F7, F20).
+//
+// The two halves the crossings are made of are the service's members above and
+// the built-in vertex since KS11 (D1634 reversed by D2975): a provider key is
+// the service's now, which is the case the last block below pins.
 func TestPoolCannotCrossTheTwoPaths(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		members []string
 		at      int
 	}{
-		{"a subscription then a route", []string{"sub-one", "router-one"}, 1},
-		{"a route then a subscription", []string{"router-one", "sub-one"}, 1},
+		{"a subscription then the built-in vertex", []string{"sub-one", CredentialVertex}, 1},
+		{"the built-in vertex then a subscription", []string{CredentialVertex, "sub-one"}, 1},
 		{"an API key then the built-in vertex", []string{"key-one", CredentialVertex}, 1},
-		{"a crossing behind two members of one half", []string{"sub-one", "sub-two", "router-one"}, 2},
-		{"a crossing, and then the half it started on", []string{"router-one", "sub-one", "key-one"}, 1},
+		{"a crossing behind two members of one half", []string{"sub-one", "sub-two", CredentialVertex}, 2},
+		{"a crossing, and then the half it started on", []string{CredentialVertex, "sub-one", "key-one"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ps := ValidatePoolPaths([]Pool{{Name: "mixed", Members: tc.members}}, poolCrossingMembers())
@@ -349,6 +354,13 @@ func TestPoolCannotCrossTheTwoPaths(t *testing.T) {
 				t.Errorf("the refusal is at %q, want %q: the member the pool's own order crosses at", ps[0].Path, want)
 			}
 		})
+	}
+	// A provider key beside a subscription is one half since KS11, so it is a
+	// list the service walks: the crossing D1668 refuses is nowhere in it, and a
+	// pool that was refused when the key was the run's own gateway's is written
+	// now.
+	if ps := ValidatePoolPaths([]Pool{{Name: "mixed", Members: []string{"sub-one", "router-one"}}}, poolCrossingMembers()); len(ps) != 0 {
+		t.Errorf("a pool naming a subscription and a provider key is refused a crossing: %v", ps)
 	}
 	// A pool this document does not define a member of is reported for that and
 	// not also for a crossing: a name no layer places is not a half, and the
@@ -385,7 +397,7 @@ func TestPoolCannotCrossTheTwoPaths(t *testing.T) {
 // the pools on every write of that file (internal/cli's derivePathPools), so the
 // file is never left carrying a crossing and no read ever has to refuse one.
 func TestTheCrossingRefusalHoldsAtTheDoorAndTheNodesRead(t *testing.T) {
-	pool := Pool{Name: "mixed", Members: []string{"sub-one", "router-one"}, Owner: "owner@example.com"}
+	pool := Pool{Name: "mixed", Members: []string{"sub-one", CredentialVertex}, Owner: "owner@example.com"}
 	if ps := ValidatePools([]Pool{pool}, poolCrossingMembers()); len(ps) != 0 {
 		t.Errorf("ValidatePools refuses a pool an earlier release wrote: %v — the installation's own load has to read the file `fugaro update` splits", ps)
 	}
@@ -407,16 +419,15 @@ func TestTheCrossingRefusalHoldsAtTheDoorAndTheNodesRead(t *testing.T) {
 // reads the same thing whichever door they met it at.
 func TestCrossPathPoolRefusedWithTheSplitSentence(t *testing.T) {
 	creds := []Credential{
-		{Name: "openrouter-x", Type: CredentialTypeOpenRouter},
 		{Name: "anthropic-y", Type: CredentialTypeAnthropic},
 	}
-	const want = "members anthropic-y and openrouter-x are served by different halves of a run (anthropic-y's type is served by the credentials service, openrouter-x's by the run's own gateway), and a pool's order can therefore mean nothing: name two pools, one per half, and let each craft's access name the one its stages need"
+	const want = "members anthropic-y and vertex are served by different halves of a run (anthropic-y's type is served by the credentials service, vertex's by the run's own gateway), and a pool's order can therefore mean nothing: name two pools, one per half, and let each craft's access name the one its stages need"
 	for _, tc := range []struct {
 		name    string
 		members []string
 	}{
-		{"a route then a key", []string{"openrouter-x", "anthropic-y"}},
-		{"a key then a route", []string{"anthropic-y", "openrouter-x"}},
+		{"a key then the built-in", []string{"anthropic-y", CredentialVertex}},
+		{"the built-in then a key", []string{CredentialVertex, "anthropic-y"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pool := Pool{Name: "mixed", Members: tc.members, Owner: "owner@example.com"}
@@ -435,10 +446,11 @@ func TestCrossPathPoolRefusedWithTheSplitSentence(t *testing.T) {
 }
 
 // TestPoolOfOnePathStillAdmitsEveryMemberOfIt is the other half of the rule, and
-// the reason it is about the PATH rather than about a type: a subscription and
-// an API key are one path — the credentials service, which selects between them
-// by tier (D154, D1626) — and a route and the built-in vertex are the other, so
-// every member of a half may be listed, however many, in whatever order.
+// the reason it is about the PATH rather than about a type: a subscription, an
+// API key and a provider key are one path — the credentials service, which
+// selects between them by tier (D154, D1626; a provider key since KS11, D1634
+// reversed by D2975) — and the built-in vertex is the other, so every member of
+// a half may be listed, however many, in whatever order.
 func TestPoolOfOnePathStillAdmitsEveryMemberOfIt(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -447,7 +459,7 @@ func TestPoolOfOnePathStillAdmitsEveryMemberOfIt(t *testing.T) {
 		{"a subscription and an API key", []string{"sub-one", "key-one"}},
 		{"two subscriptions and the key beside them", []string{"sub-one", "sub-two", "key-one"}},
 		{"the key first and a subscription after it", []string{"key-one", "sub-one"}},
-		{"a route and the built-in vertex", []string{"router-one", CredentialVertex}},
+		{"a provider key and the key beside it", []string{"router-one", "key-one"}},
 		{"the built-in alone", []string{CredentialVertex}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

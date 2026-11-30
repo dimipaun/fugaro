@@ -368,22 +368,25 @@ func stageAccountUnderOtherAuth(auth string, stages map[string]string, path stri
 	return ps
 }
 
-// The two paths a credential can be served by (F7, D1634), and the vocabulary
-// the whole plan speaks with: a pool's members are not a candidate list of one
+// The two paths a credential can be served by (F7), and the vocabulary the
+// whole plan speaks with: a pool's members are not a candidate list of one
 // selection, they are credentials each served by the half of a run that can
-// reach it. The credentials service holds the Claude OAuth and Anthropic-key
-// members and selects among them by tier; a run's own gateway sends the
-// OpenRouter and Vertex members, whose key or platform credential the job
-// holds. It lives here, beside the mix rules, because the readers that have to
-// place a credential — a pool's own read, the run's launch, the credentials
-// service's own candidate list — must not answer it differently.
+// reach it. The credentials service holds every MODEL key — the Claude OAuth
+// and Anthropic-key members and, since KS11 (D1634 reversed by D2975), the
+// OpenRouter one, which it serves per repository out of the bundle and selects
+// among by tier — and a run's own gateway is left the built-in Vertex, whose
+// platform credential the job holds. It lives here, beside the mix rules,
+// because the readers that have to place a credential — a pool's own read, the
+// run's launch, the credentials service's own candidate list — must not answer
+// it differently.
 const (
 	// CredentialPathCredsvc is the credentials service: OAuth before API key,
-	// tier order, one credential sticky per run (D154, D1634).
+	// tier order, one credential sticky per run (D154).
 	CredentialPathCredsvc = "credsvc"
 	// CredentialPathRunner is the run's own gateway, which is where a member
-	// whose credential the job holds is sent: failover at a stage boundary,
-	// never by retrying a call (F20, D1634, D1635).
+	// whose credential the job holds is sent — the built-in Vertex, whose
+	// credential is the project's own GCP identity rather than a key: failover
+	// at a stage boundary, never by retrying a call (F20, D1634, D1635).
 	CredentialPathRunner = "runner"
 )
 
@@ -392,11 +395,17 @@ const (
 // serves. Every type this release ships has one (ValidateCredentials refuses
 // the two that do not), and a type nothing places is "" rather than a guess:
 // the readers above place what they can and refuse the rest.
+//
+// A model provider's key is the service's since KS11 (D1634 reversed by
+// D2975): its value is entered into the bundle, one entry per repository
+// (D3008), and no job mounts it any more. That it is a PROVIDER's key rather
+// than Anthropic's own is a different question, and ProviderKeyCredentialType
+// is where it is answered.
 func CredentialServingPath(typ string) string {
 	switch typ {
-	case CredentialTypeClaudeOAuth, CredentialTypeAnthropic:
+	case CredentialTypeClaudeOAuth, CredentialTypeAnthropic, CredentialTypeOpenRouter:
 		return CredentialPathCredsvc
-	case CredentialTypeOpenRouter, CredentialTypeVertex:
+	case CredentialTypeVertex:
 		return CredentialPathRunner
 	}
 	return ""

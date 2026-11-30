@@ -33,6 +33,13 @@ import (
 // order would have served first — which changes nothing about what that craft
 // was served by, and is a fact about the pool rather than a guess at a spending
 // or egress path.
+//
+// The halves are read LIVE off config.CredentialServingPath and not frozen at
+// the release that wrote this step, which is what makes the step follow KS11:
+// a provider member is the service's half since the flip (D1634 reversed by
+// D2975), so a version-8 node whose pool names a subscription and a provider
+// key no longer crosses at all — it converges by its number alone — and only a
+// pool that still names the built-in vertex is split.
 
 // PoolSplit is one crossed pool's answer: the pool the document wrote, and the
 // pools that replace it, by the path that serves each.
@@ -218,16 +225,22 @@ func craftHalf(crafts config.Crafts, routing *config.Routing, providers map[stri
 	}
 	route, _, ok := config.RoutingClaudeFor(sw, model, providers)
 	if ok && (route != config.RouteDirect || isClaudeModel(model)) {
-		if route == config.RouteDirect {
-			return config.CredentialPathCredsvc
-		}
-		return config.CredentialPathRunner
+		// Every Claude call this switch places is the credentials service's
+		// since KS11 (D1634 reversed by D2975), routed or direct: a routed one
+		// goes out through the service, which holds the provider's key and
+		// forwards the call to the provider's own address, and a direct one is
+		// Anthropic's own key, which the service served before the flip too. A
+		// routed CLAUDE model is the exception D150 keeps — that call waits for
+		// Check 50 and no route serves it yet — and the half its key would be
+		// served on is the service's, which is also the half its provider member
+		// is on now.
+		return config.CredentialPathCredsvc
 	}
 	// A model of another kind is served by the provider entry that claims it,
-	// and a provider route is always the run's own gateway: the job holds that
-	// member's key, and the credentials service never sees it (F7, D1634).
+	// which is the same half for the same reason: the service serves a routed
+	// call from the entry the repository's own key is copied into.
 	if _, _, ok := config.ProviderFor(providers, model); ok {
-		return config.CredentialPathRunner
+		return config.CredentialPathCredsvc
 	}
 	return ""
 }

@@ -1045,8 +1045,13 @@ func migrateV10ToV11(raw json.RawMessage) (json.RawMessage, Change, error) {
 // through config.CredentialServingPath, the order is the pool's own member
 // order, and the craft's half is its model — the node's crafts block, with the
 // inheritance config.CraftParent applies — resolved through the node's own
-// routing switch and providers block. A step may read nothing but the node, and
-// this one does not: a rung the node does not carry (the installation's
+// routing switch and providers block. The halves are read LIVE and not frozen
+// at the release that wrote this step, which is what makes it follow KS11
+// (D1634 reversed by D2975): a provider member is the credentials service's
+// half since the flip, so a version-8 node whose pool names one beside a
+// subscription crosses no longer and converges by its number alone. A step may
+// read nothing but the node, and this one does not: a rung the node does not
+// carry (the installation's
 // agent.models.<role>) is not its to read, and where the node resolves nothing
 // the craft keeps the half the pool's first member is on, which is what the
 // config side answers for the same craft.

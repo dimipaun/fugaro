@@ -437,6 +437,12 @@ func TestShapeFreeFloorIsTheVersionAfterTheRepublishBump(t *testing.T) {
 // absence of an owner (F37): a pool written now must name one where it is
 // published, so "no owner" and "open to everyone" must not be the same piece of
 // text. The pool that does name an owner keeps it, and its roster, untouched.
+//
+// The fixture's claude pool names a provider key beside the built-in vertex,
+// and the flip made that a crossing (KS11, D1634 reversed by D2975): the
+// service holds the provider key and the run's own gateway holds vertex, so the
+// v8-to-v9 step splits the pool and both halves are the ownerless pools this
+// test is about.
 func TestMigratedPoolStaysLegacyOpen(t *testing.T) {
 	raw := migrateFixture(t, "policy-v4-craft-pools.json")
 	migrated, _, err := Migrate(raw)
@@ -451,18 +457,24 @@ func TestMigratedPoolStaysLegacyOpen(t *testing.T) {
 	for _, pool := range p.CraftPools {
 		pools[pool.Name] = pool
 	}
-	open, ok := pools["claude"]
+	open, ok := pools["claude-claude"]
 	if !ok {
 		t.Fatalf("the migrated node lost the claude pool: %+v", p.CraftPools)
 	}
 	if !open.LegacyOpen {
-		t.Errorf("pools.claude = %+v, want the legacy-open marker the migration writes", open)
+		t.Errorf("pools.claude-claude = %+v, want the legacy-open marker the migration writes", open)
 	}
 	if open.Owner != "" {
-		t.Errorf("pools.claude.owner = %q, want none: no step may invent an owner from a node that names none", open.Owner)
+		t.Errorf("pools.claude-claude.owner = %q, want none: no step may invent an owner from a node that names none", open.Owner)
 	}
 	if !open.Serves("stranger@example.com") {
 		t.Error("the migrated legacy-open pool serves nobody, so an installation's shared token stopped being served by the upgrade")
+	}
+	// The vertex half is the same pool's other side, and the marker is written
+	// there too: it is the same ownerless pool the node wrote, split in two.
+	other, ok := pools["claude-provider"]
+	if !ok || !other.LegacyOpen || !slices.Equal(other.Members, []string{"vertex"}) {
+		t.Errorf("pools.claude-provider = %+v (present %v), want the vertex half, legacy-open as the pool it came from", other, ok)
 	}
 	// Publishable as it stands: the marker is what the published node's rule
 	// reads, so `fugaro update`'s republish of the migrated node goes through
@@ -484,8 +496,10 @@ func TestMigratedPoolStaysLegacyOpen(t *testing.T) {
 
 	// The marker is written, not inferred: a reader of the node — the console,
 	// a hand edit, the next migration — has to be able to tell a pool that
-	// predates owners from one whose owner the operator has yet to name.
-	if !bytes.Contains(migrated, []byte(`"legacy_open": true`)) {
+	// predates owners from one whose owner the operator has yet to name. It is
+	// read out of the split's own entry here, which the step wrote whole, so the
+	// spelling is the encoder's and not the spacing the owner's document had.
+	if !bytes.Contains(migrated, []byte(`"legacy_open":true`)) {
 		t.Errorf("the migrated node does not spell the marker:\n%s", migrated)
 	}
 }
@@ -522,8 +536,8 @@ func TestMigrationFromPreviousVersionConverges(t *testing.T) {
 	if p.Version != Version {
 		t.Errorf("the migrated node is version %d, want %d", p.Version, Version)
 	}
-	if len(p.CraftPools) != 2 || len(p.CraftCredentials) != 1 || p.Crafts == nil || p.Crafts.Coder.Access != "claude" {
-		t.Errorf("the migrated node's craft blocks = %+v / %+v / %+v, want the pools, the credentials and the access the node carried", p.CraftPools, p.CraftCredentials, p.Crafts)
+	if len(p.CraftPools) != 3 || len(p.CraftCredentials) != 1 || p.Crafts == nil || p.Crafts.Coder.Access != "claude-claude" {
+		t.Errorf("the migrated node's craft blocks = %+v / %+v / %+v, want the pools, the credentials and the access the node carried — split where the flip made a pool cross (KS11)", p.CraftPools, p.CraftCredentials, p.Crafts)
 	}
 	if !slices.Equal(p.AllowRepos, []string{"github/owner/repo-a"}) || p.Budget.PerRunUSD != 5 {
 		t.Errorf("the migrated node's policy = %+v, want the policy the node carried", p)

@@ -259,12 +259,13 @@ func TestCheckMixBudgetIsTheModeClause(t *testing.T) {
 	}
 }
 
-// TestPoolServingPathsPlacesEveryMemberOnItsOwnPath pins D1634's reading: an
-// OAuth or Anthropic-key member is served by the credentials service, an
-// OpenRouter or Vertex member by the run's own gateway, a pool of one kind is a
-// list one path can walk, and a pool of two kinds is one that can only fail
-// over at a stage boundary (F7). The built-in vertex is placed without being
-// defined, which is what makes it usable as a pool's last member (D1624).
+// TestPoolServingPathsPlacesEveryMemberOnItsOwnPath pins the plan's ruling as
+// KS11 leaves it: an OAuth, Anthropic-key or provider-key member is served by
+// the credentials service (D1634 reversed by D2975 for the last of the three),
+// the built-in vertex by the run's own gateway, a pool of one kind is a list one
+// path can walk, and a pool of two kinds is one that can only fail over at a
+// stage boundary (F7). The built-in vertex is placed without being defined,
+// which is what makes it usable as a pool's last member (D1624).
 func TestPoolServingPathsPlacesEveryMemberOnItsOwnPath(t *testing.T) {
 	creds := []Credential{
 		{Name: "acme-oauth", Type: CredentialTypeClaudeOAuth},
@@ -276,10 +277,10 @@ func TestPoolServingPathsPlacesEveryMemberOnItsOwnPath(t *testing.T) {
 		member []string
 		paths  []string
 	}{
-		{"the service's own two types", []string{"acme-oauth", "acme-key"}, []string{CredentialPathCredsvc}},
-		{"a gateway member alone", []string{"acme-router"}, []string{CredentialPathRunner}},
+		{"the service's own three types", []string{"acme-oauth", "acme-key", "acme-router"}, []string{CredentialPathCredsvc}},
+		{"a provider key alone", []string{"acme-router"}, []string{CredentialPathCredsvc}},
 		{"the built-in vertex", []string{"vertex"}, []string{CredentialPathRunner}},
-		{"one of each", []string{"acme-oauth", "acme-router"}, []string{CredentialPathCredsvc, CredentialPathRunner}},
+		{"one of each", []string{"acme-oauth", "vertex"}, []string{CredentialPathCredsvc, CredentialPathRunner}},
 		{"a repeat is one path", []string{"acme-oauth", "acme-oauth", "acme-key"}, []string{CredentialPathCredsvc}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -307,7 +308,7 @@ func TestCredentialServingPathPlacesOnlyTheTypesThatShip(t *testing.T) {
 	for _, tc := range []struct{ typ, want string }{
 		{CredentialTypeClaudeOAuth, CredentialPathCredsvc},
 		{CredentialTypeAnthropic, CredentialPathCredsvc},
-		{CredentialTypeOpenRouter, CredentialPathRunner},
+		{CredentialTypeOpenRouter, CredentialPathCredsvc},
 		{CredentialTypeVertex, CredentialPathRunner},
 		{CredentialTypeOpenAI, ""},
 		{CredentialTypeCodexOAuth, ""},
@@ -400,11 +401,13 @@ var poolCreds = []Credential{
 // stands on: the members in the order the pool lists them — the order is what
 // failover walks (D1632), so a set would lose the only thing the list is for —
 // each with the type it was defined with and the path that serves it, and the
-// built-in vertex placed without any layer defining it (D1624).
+// built-in vertex placed without any layer defining it (D1624). A provider key
+// is the credentials service's path since KS11 (D1634 reversed by D2975), and
+// the built-in vertex is the only member the run's own gateway is left.
 func TestPoolMembersKeepTheOrderAndCarryTheType(t *testing.T) {
 	p := Pool{Name: "acme-pool", Members: []string{"acme-router", "vertex", "acme-oauth", "acme-key"}}
 	want := []PoolMember{
-		{Name: "acme-router", Type: CredentialTypeOpenRouter, Path: CredentialPathRunner},
+		{Name: "acme-router", Type: CredentialTypeOpenRouter, Path: CredentialPathCredsvc},
 		{Name: "vertex", Type: CredentialTypeVertex, Path: CredentialPathRunner},
 		{Name: "acme-oauth", Type: CredentialTypeClaudeOAuth, Path: CredentialPathCredsvc},
 		{Name: "acme-key", Type: CredentialTypeAnthropic, Path: CredentialPathCredsvc},
