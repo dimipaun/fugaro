@@ -13,7 +13,10 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +25,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // personGcloudStub replaces the mint's two process seams for one test: what
@@ -369,7 +373,9 @@ func TestPersonADCDocumentReadsTheOneTheLibrariesWould(t *testing.T) {
 // TestPersonMintDoRetriesOnceWithTheGcloudToken is the version skew: a service
 // deployed before this release refuses the token the ADC login minted, and the
 // person's call is made once more with the gcloud minted one rather than left
-// stranded. Only that answer is retried.
+// stranded. Cloud Run's IAM front door answers a token whose audience it does
+// not recognise with 401 before the service sees it, so that status is retried
+// the same way. Only those two answers are.
 func TestPersonMintDoRetriesOnceWithTheGcloudToken(t *testing.T) {
 	call := func(t *testing.T, srv *httptest.Server, tokens *[]string) func(context.Context, string) (*http.Response, error) {
 		t.Helper()
@@ -398,30 +404,32 @@ func TestPersonMintDoRetriesOnceWithTheGcloudToken(t *testing.T) {
 		return srv, seen
 	}
 
-	t.Run("the service refuses the ADC token", func(t *testing.T) {
-		srv, seen := serve(http.StatusForbidden, http.StatusOK)
-		defer srv.Close()
-		tokens := &[]string{}
-		m := personMint{Token: adcTokenFixture, Gcloud: func(context.Context) (string, error) { return gcloudTokenFixture, nil }}
+	for _, refused := range []int{http.StatusForbidden, http.StatusUnauthorized} {
+		t.Run(fmt.Sprintf("the service refuses the ADC token with %d", refused), func(t *testing.T) {
+			srv, seen := serve(refused, http.StatusOK)
+			defer srv.Close()
+			tokens := &[]string{}
+			m := personMint{Token: adcTokenFixture, Gcloud: func(context.Context) (string, error) { return gcloudTokenFixture, nil }}
 
-		resp, err := personMintDo(context.Background(), m, call(t, srv, tokens))
-		if err != nil {
-			t.Fatalf("the call: %v", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("the call answered %d, want the second attempt's answer", resp.StatusCode)
-		}
-		if len(*tokens) != 2 {
-			t.Fatalf("the call was presented %q, want the ADC token and then the gcloud one", *tokens)
-		}
-		if (*tokens)[0] != adcTokenFixture || (*tokens)[1] != gcloudTokenFixture {
-			t.Errorf("the call was presented %q, want the ADC token and then the gcloud one", *tokens)
-		}
-		if len(*seen) != 2 || (*seen)[1] != "Bearer "+gcloudTokenFixture {
-			t.Errorf("the service was sent %q, want the gcloud token's bearer second", *seen)
-		}
-	})
+			resp, err := personMintDo(context.Background(), m, call(t, srv, tokens))
+			if err != nil {
+				t.Fatalf("the call: %v", err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("the call answered %d, want the second attempt's answer", resp.StatusCode)
+			}
+			if len(*tokens) != 2 {
+				t.Fatalf("the call was presented %q, want the ADC token and then the gcloud one", *tokens)
+			}
+			if (*tokens)[0] != adcTokenFixture || (*tokens)[1] != gcloudTokenFixture {
+				t.Errorf("the call was presented %q, want the ADC token and then the gcloud one", *tokens)
+			}
+			if len(*seen) != 2 || (*seen)[1] != "Bearer "+gcloudTokenFixture {
+				t.Errorf("the service was sent %q, want the gcloud token's bearer second", *seen)
+			}
+		})
+	}
 
 	t.Run("a gcloud minted token carries no second attempt", func(t *testing.T) {
 		srv, _ := serve(http.StatusForbidden)
@@ -501,6 +509,84 @@ func TestPersonMintTokensAnswerTheTwoIdentitiesOfOneMint(t *testing.T) {
 	if asked != 1 {
 		t.Errorf("the mint was made %d times, want once: a read presents two tokens of one mint, not two mints", asked)
 	}
+}
+
+// TestPersonMintTokensRemintsNearExpiry: a process that holds one provider for
+// longer than an ID token lives -- a long `fugaro update` -- must present a
+// fresh token rather than an expired one, so the cache re-mints once the token
+// it holds is within personMintRefreshSkew of its `exp`. A token whose `exp`
+// cannot be read is kept for the life of the closure, which is all a token of
+// unknown life allows.
+func TestPersonMintTokensRemintsNearExpiry(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	old := personMintNow
+	personMintNow = func() time.Time { return now }
+	t.Cleanup(func() { personMintNow = old })
+
+	asked := 0
+	present, _ := personMintTokens(func(context.Context) (personMint, error) {
+		asked++
+		return personMint{Token: personJWTFixture(t, now.Add(time.Hour))}, nil
+	})
+	first, err := present(context.Background())
+	if err != nil {
+		t.Fatalf("present: %v", err)
+	}
+	if again, err := present(context.Background()); err != nil || again != first {
+		t.Fatalf("present = %q, %v; want the cached token %q", again, err, first)
+	}
+	if asked != 1 {
+		t.Fatalf("the mint was made %d times, want once while the token is fresh", asked)
+	}
+	// Past exp minus the skew: the cached token is minted again.
+	now = now.Add(time.Hour - personMintRefreshSkew + time.Minute)
+	fresh, err := present(context.Background())
+	if err != nil {
+		t.Fatalf("present near expiry: %v", err)
+	}
+	if asked != 2 {
+		t.Errorf("the mint was made %d times, want a second one near the token's exp", asked)
+	}
+	if fresh == first {
+		t.Errorf("present answered the near-expiry token %q, want a freshly minted one", fresh)
+	}
+}
+
+// TestPersonMintTokensKeepsATokenOfUnknownExpiry: a token this code cannot read
+// an `exp` from is cached for the life of the closure rather than minted on
+// every call.
+func TestPersonMintTokensKeepsATokenOfUnknownExpiry(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	old := personMintNow
+	personMintNow = func() time.Time { return now }
+	t.Cleanup(func() { personMintNow = old })
+
+	asked := 0
+	present, _ := personMintTokens(func(context.Context) (personMint, error) {
+		asked++
+		return personMint{Token: adcTokenFixture}, nil
+	})
+	for i := 0; i < 3; i++ {
+		now = now.Add(30 * time.Minute)
+		if got, err := present(context.Background()); err != nil || got != adcTokenFixture {
+			t.Fatalf("present, ask %d = %q, %v", i+1, got, err)
+		}
+	}
+	if asked != 1 {
+		t.Errorf("the mint was made %d times, want once: a token with no readable exp is cached", asked)
+	}
+}
+
+// personJWTFixture is a token shaped like the ID token Google mints, carrying
+// only the claim personTokenExpiry reads: three dot-separated parts and a
+// payload with an `exp`. It is not a credential and is signed by nothing.
+func personJWTFixture(t *testing.T, exp time.Time) string {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{"exp": exp.Unix()})
+	if err != nil {
+		t.Fatalf("the payload fixture: %v", err)
+	}
+	return "a-fixture-jwt-header." + base64.RawURLEncoding.EncodeToString(payload) + ".a-fixture-signature"
 }
 
 // TestPersonMintTokensAlternateRefusesAMintWithOneWay: a machine whose token

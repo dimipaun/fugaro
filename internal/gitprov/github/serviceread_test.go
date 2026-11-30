@@ -248,19 +248,23 @@ func TestServiceReadTokensRepoIsAFreshCacheForOneRepository(t *testing.T) {
 
 // TestServiceReadTokensAsksAgainWithTheSecondIdentity: a credentials service
 // deployed before the person's ADC audience existed answers the ADC-minted token
-// with its identity refusal (403), and the read is asked again with the
-// alternate identity -- the same person's gcloud token -- so an installation one
-// release behind serves the read instead of stranding the person. A service that
-// means its refusal still refuses, after that one ask, and a client with no
-// second identity asks once and keeps the refusal.
+// with its identity refusal (403), and Cloud Run's IAM front door answers a
+// token whose audience it does not recognise with 401 before the service sees
+// it. Either way the read is asked again with the alternate identity -- the
+// person's gcloud token -- so an installation one release behind serves the read
+// instead of stranding the person. A service that means its refusal still
+// refuses, after that one ask, and a client with no second identity asks once
+// and keeps the refusal.
 func TestServiceReadTokensAsksAgainWithTheSecondIdentity(t *testing.T) {
 	cases := []struct {
 		name   string
+		status int    // the status the first identity earns
 		admits string // the identity the service admits; "" means it admits none
 		want   string
 	}{
-		{name: "the service one release behind", admits: "the-gcloud-token", want: "the-read-token"},
-		{name: "a service that means its refusal", admits: "", want: ""},
+		{name: "the service one release behind", status: http.StatusForbidden, admits: "the-gcloud-token", want: "the-read-token"},
+		{name: "the front door refuses the ADC token", status: http.StatusUnauthorized, admits: "the-gcloud-token", want: "the-read-token"},
+		{name: "a service that means its refusal", status: http.StatusForbidden, admits: "", want: ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -269,7 +273,7 @@ func TestServiceReadTokensAsksAgainWithTheSecondIdentity(t *testing.T) {
 				id := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 				asked = append(asked, id)
 				if id != c.admits {
-					w.WriteHeader(http.StatusForbidden)
+					w.WriteHeader(c.status)
 					_, _ = w.Write([]byte(`{"error":"caller_not_admitted","message":"refused"}`))
 					return
 				}
@@ -280,8 +284,9 @@ func TestServiceReadTokensAsksAgainWithTheSecondIdentity(t *testing.T) {
 				})
 			}))
 			defer srv.Close()
-			// The two identities are the same person's token minted two ways, as
-			// internal/cli's person mint answers them.
+			// The two identities are the caller's token minted two ways, as
+			// internal/cli's person mint answers them; they need not be the same
+			// account.
 			s := &ServiceReadTokens{
 				URL:              srv.URL,
 				Repository:       testReadRepo,

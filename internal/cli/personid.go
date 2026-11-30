@@ -23,6 +23,7 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -176,7 +177,12 @@ func personIdentity(ctx context.Context, url, what string) (personMint, error) {
 	if doc := personADCDocument(); len(doc) != 0 {
 		if tok, ok := personADCExchange(cctx, doc); ok {
 			return personMint{Token: tok, Gcloud: func(ctx context.Context) (string, error) {
-				return personGcloudIdentity(ctx, url, what)
+				// The fallback is bounded exactly as the direct path is: it runs
+				// gcloud, and a child that never answers must not hold the call
+				// that presented the first token.
+				gctx, cancel := context.WithTimeout(ctx, reviewIdentityTimeout)
+				defer cancel()
+				return personGcloudIdentity(gctx, url, what)
 			}}, nil
 		}
 	}
@@ -229,25 +235,32 @@ func personGcloudIdentity(ctx context.Context, url, what string) (string, error)
 // personMintTokens adapts a person mint to the two identity functions a
 // credentials service client asks for: the token to present, and the alternate
 // to present when the service refuses it (personMint.Gcloud). A read mint asks
-// the second one after a 403 and only then, so a service deployed before the
-// ADC audience was added still mints the person a token, and an installation
-// that admits the ADC token is never asked for the gcloud one.
+// the second one after the service's identity refusal and only then, so a
+// service deployed before the ADC audience was added still mints the person a
+// token, and an installation that admits the ADC token is never asked for the
+// gcloud one.
 //
-// The mint itself is asked lazily and once: a caller that never reads a
-// repository mints nothing, and two repositories share one answer.
+// The mint itself is asked lazily, and asked again once the token it answered is
+// near its `exp`: a process that holds one provider for longer than an ID token
+// lives — a long `fugaro update` — would otherwise present an expired one. A
+// token whose `exp` cannot be read is cached for the life of the closure, which
+// is what this did before and is all a token of unknown life allows.
 func personMintTokens(mint func(ctx context.Context) (personMint, error)) (present, alternate func(context.Context) (string, error)) {
 	var mu sync.Mutex
 	var first *personMint
+	var expires time.Time
 	load := func(ctx context.Context) (personMint, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if first == nil {
-			m, err := mint(ctx)
-			if err != nil {
-				return personMint{}, err
-			}
-			first = &m
+		if first != nil && (expires.IsZero() || personMintNow().Before(expires.Add(-personMintRefreshSkew))) {
+			return *first, nil
 		}
+		m, err := mint(ctx)
+		if err != nil {
+			return personMint{}, err
+		}
+		first = &m
+		expires = personTokenExpiry(m.Token)
 		return *first, nil
 	}
 	present = func(ctx context.Context) (string, error) {
@@ -270,21 +283,56 @@ func personMintTokens(mint func(ctx context.Context) (personMint, error)) (prese
 	return present, alternate
 }
 
+// personMintRefreshSkew is how long before its `exp` a cached person token is
+// minted again: a token presented in the last minutes of its hour can expire
+// between the mint and the service reading it.
+const personMintRefreshSkew = 5 * time.Minute
+
+// personMintNow is the clock the mint's cache reads, and a package variable
+// because a test moves it past a token's `exp`: no test waits an hour.
+var personMintNow = time.Now
+
+// personTokenExpiry is the `exp` claim of a person's own ID token and nothing
+// else: the signature is not verified here (Google signed it, and this is when
+// the token this machine already holds stops being one), and a token this code
+// cannot read answers the zero time, which means "no known expiry" rather than
+// "expired".
+func personTokenExpiry(tok string) time.Time {
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return time.Time{}
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return time.Time{}
+	}
+	var claims struct {
+		Exp int64 `json:"exp"`
+	}
+	if json.Unmarshal(raw, &claims) != nil || claims.Exp == 0 {
+		return time.Time{}
+	}
+	return time.Unix(claims.Exp, 0)
+}
+
 // personMintDo makes one call to the credentials service with a person's own
-// identity, and makes it ONCE MORE with the gcloud-minted token when the
-// service answers its identity refusal to a token ADC minted (personMint).
+// identity, and makes it ONCE MORE with the gcloud-minted token when the service
+// answers its identity refusal to a token ADC minted (personMint).
 //
-// Only that answer is retried, and it is the service's own decision: 403 is
-// `credsvc: the caller's ID token is for another audience` or a caller its
-// lists do not hold, and a second token of the SAME account is the one thing
-// that can differ there. A 5xx, an unreachable service or a body that could not
-// be read is not retried — the call is not made twice for those, and a retry
-// nothing answered is the caller's business (askRetry's rule). An alternate
-// mint that fails leaves the service's OWN answer standing, which is the answer
-// the caller already knows how to read.
+// Two answers are retried, and both mean the same thing to this caller: the
+// credentials service's own identity refusal (403 — `credsvc: the caller's ID
+// token is for another audience`, or a caller its lists do not hold) and Cloud
+// Run's IAM front door refusing the token before the service sees it (401, which
+// is what it answers for an ID token whose audience it does not recognise — the
+// front door admits no ADC-minted token, and there is nothing to prove it does).
+// A second token is the one thing that can differ there. A 5xx, an unreachable
+// service or a body that could not be read is not retried — the call is not made
+// twice for those, and a retry nothing answered is the caller's business
+// (askRetry's rule). An alternate mint that fails leaves the service's OWN
+// answer standing, which is the answer the caller already knows how to read.
 func personMintDo(ctx context.Context, m personMint, call func(ctx context.Context, token string) (*http.Response, error)) (*http.Response, error) {
 	resp, err := call(ctx, m.Token)
-	if err != nil || m.Gcloud == nil || resp.StatusCode != credsvc.StatusUnverified {
+	if err != nil || m.Gcloud == nil || !personIdentityRefused(resp.StatusCode) {
 		return resp, err
 	}
 	alt, err := m.Gcloud(ctx)
@@ -293,6 +341,14 @@ func personMintDo(ctx context.Context, m personMint, call func(ctx context.Conte
 	}
 	resp.Body.Close()
 	return call(ctx, alt)
+}
+
+// personIdentityRefused reports whether a service's answer is one a second
+// identity can answer: the credentials service's own identity refusal (403) or
+// Cloud Run's IAM front door refusing the ID token before the service sees it
+// (401). Every other status is the caller's business and is not retried.
+func personIdentityRefused(status int) bool {
+	return status == credsvc.StatusUnverified || status == http.StatusUnauthorized
 }
 
 // The Application Default Credentials the mint reads: the one file the Google
