@@ -704,25 +704,43 @@ func IsServiceHeldModelEnv(env, served string, stageAccount bool) bool {
 // IsServiceHeldModelSecret is IsServiceHeldModelEnv asked of a LOGICAL secret
 // name rather than of the variable a job mounts it as: whether the credentials
 // service serves the model credential to a repository whose root planned the
-// arm served (a value of ModelSecretsServedValues) -- the Anthropic key, or a
-// Claude OAuth token, the bare default account's or a named account's.
+// arm served (a value of ModelSecretsServedValues). It exists for the readers
+// that have a secret's own name and no job, which is every reader of a
+// repository's "still missing" list and of the containers its configuration no
+// longer mounts.
 //
-// It exists for the readers that have a secret's own name and no job, which is
-// every reader of a repository's "still missing" list and of the containers its
-// configuration no longer mounts: those ask whether the name is one the service
-// holds, and the two arms answer as they do for the variable (`all` serves
-// every model credential the job mounts, `anthropic` the two Claude names,
-// anything else nothing -- the fail-closed direction).
+// Two facts answer it, and a caller passes both because neither is enough:
 //
-// A provider's key is the third model credential and is deliberately not one
-// of these. Its logical name is the owner's own (a provider's .secret, or a key
-// credential's derived name), so which half of the family serves it is a
-// question about the variable the job mounts it as, and IsServiceHeldModelEnv
-// is the only reader that can answer it. stageAccount is absent for the same
-// reason: it is a fact of one job, and the `anthropic` arm it excepts is not
-// the arm any repository root is planned with (`all` is, where no job's
-// account is excepted).
-func IsServiceHeldModelSecret(served, logical string) bool {
+//   - the two Claude names (AnthropicSecret, ClaudeOAuthSecret) BY NAME, for
+//     the arms that serve them (`all` and `anthropic`; anything else nothing --
+//     the fail-closed direction). A container of one of those names is served
+//     whether or not the job mounts it, which is what a cascade repository
+//     needs: its job mounts no model credential at all, so nothing was dropped
+//     and the names are the whole of the evidence.
+//   - dropped, the logical names of the model mounts the arm's drop took
+//     (infra's ServedModelSecrets, recorded by dropModelMounts as it takes
+//     them). This is what answers for a PROVIDER's key, whose logical name is
+//     the owner's own (a provider's .secret, or a key credential's derived
+//     name) and says nothing by itself about being a model credential: the
+//     variable the job mounted it as is the only thing that knows
+//     (IsProviderKeyEnv), and dropped is that answer, taken env by env by the
+//     same predicate the mount drop and the module's `all` arm read.
+//
+// A provider's key under `anthropic` is the case the two must not disagree on:
+// R6/D1634 keeps its mount (the run's own route forwards the call on it rather
+// than attaching the key), so the drop takes no provider key there and none is
+// in dropped -- while under `all`, which serves every model credential the job
+// mounts, the mount goes and its name is. So a caller asks the arm through
+// dropped rather than guessing at the name.
+//
+// stageAccount is absent because it is a fact of one job and not of the
+// repository these readers answer for: the `anthropic` arm it excepts is one no
+// repository root is planned with, and a mount it kept is a mount the drop did
+// not take, which dropped already says.
+func IsServiceHeldModelSecret(served, logical string, dropped []string) bool {
+	if slices.Contains(dropped, logical) {
+		return true
+	}
 	if served != ModelSecretServedAll && served != ModelSecretServedAnthropic {
 		return false
 	}

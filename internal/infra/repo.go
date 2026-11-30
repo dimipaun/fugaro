@@ -492,10 +492,13 @@ func SecretCommands(spec RepoSpec, versions map[string]bool, bin, door string, q
 		// configuration mounts the name (dropModelMounts), and what the run
 		// reads at call time is the installation's entry rather than anything
 		// this repository stores. The arm is the one the plan itself was built
-		// with, so the step and the drop are one answer -- and the container is
-		// untouched, so `fugaro secrets set` still stores a value an
-		// un-served day would read.
-		if config.IsServiceHeldModelSecret(spec.ModelSecretsServed, logical) {
+		// with and the dropped names are the ones its drop took, so the step
+		// and the drop are one answer -- a provider key the `all` arm serves is
+		// no step beside the two Claude names, while under `anthropic` it keeps
+		// its mount and its step (R6, D1634) -- and the container is untouched,
+		// so `fugaro secrets set` still stores a value an un-served day would
+		// read.
+		if config.IsServiceHeldModelSecret(spec.ModelSecretsServed, logical, spec.ServedModelSecrets()) {
 			continue
 		}
 		st := SecretStep{Name: logical, What: spec.Secrets[logical], Optional: OptionalSecret(logical)}

@@ -6,7 +6,11 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // A model credential the credentials service serves this repository is not
@@ -17,17 +21,24 @@ import (
 // -- nor put its container's note on the screen (the owner's report of
 // 2026-11-30, whose own repository the service serves).
 //
-// The two rigs below are modelFlipRig's world -- the installation publishes an
-// allow-list, the service is deployed, the bundle holds the key, the
-// repository's root is applied -- with the container the release before the
-// flip created: labelled, and holding no version, which is exactly the state
-// the run used to ask the owner to fill. served=false is the same world
-// without the service, where everything above stays as it always was.
+// Both halves of the arm are read here, because `all` takes both: the two
+// Claude credentials, which the rule knows by name, and a model provider's
+// key, whose logical name is the owner's own and says nothing about being a
+// model credential -- so the rule is asked with the names the drop took
+// (infra.ServedModelSecrets) and not by looking at the name
+// (config.IsServiceHeldModelSecret). The provider rows are what go red if it
+// looks at the name.
+//
+// Every rig below is a world the service really serves (the credentials rig's
+// installation, its bundle and the project's allow-list) or one where it
+// serves nothing at all, and the state of each is the release before the
+// switch's: labelled containers, holding no version, which is exactly what the
+// run used to ask the owner to fill.
 //
 // Mutation (run, restore): drop the served clause from
 // config.IsServiceHeldModelSecret (or the skip in infra.SecretCommands) and
-// the served rows list the key again; drop needsAnthropicKey's own guard and
-// the hidden prompt and doctor's note disagree with the list.
+// the served rows list the key again; ask the rule by name alone -- drop the
+// `dropped` clause -- and the provider key's row is the one that goes red.
 func TestUpdateAsksNoModelKeyOfARepositoryTheServiceServes(t *testing.T) {
 	servedKeyRig(t, true)
 	before := logNames(t, "update")
@@ -68,6 +79,12 @@ func TestUpdateAsksNoModelKeyOfARepositoryTheServiceServes(t *testing.T) {
 	if n := len(line); n >= 140 {
 		t.Errorf("the note is %d characters long, and a message a person reads stays under 140: %q", n, line)
 	}
+	// The screen says the name and the log says which container it is: the ID
+	// is what a rerun after a failed delete needs, and it costs the screen no
+	// length (printRetireNotes).
+	if !strings.Contains(log, standaloneSecret) || !strings.Contains(log, gcp.SecretID(mustSlug("bitbucket", "acme/sandbox"), standaloneSecret)) {
+		t.Errorf("the note about %s is in the log without its Secret Manager ID, so a reader cannot tell which container holds the value:\n%s", standaloneSecret, log)
+	}
 
 	// And the same list in --json, which is the one a reader outside this
 	// binary consumes: the key is in neither field the run reports.
@@ -98,12 +115,93 @@ func TestUpdateAsksNoModelKeyOfARepositoryTheServiceServes(t *testing.T) {
 	}
 }
 
+// The provider key is the same two facts about a name the rule cannot
+// recognize: a logical name of the owner's own, which the `all` arm's drop
+// takes like the Claude key's -- so it is no "Still missing" step and its
+// container's note is no screen line, and the row below is what reads the
+// difference between a rule asked with the drop's names and one asked by name.
+//
+// The world is the one KS13's widening is read in (the converge test's first
+// row): an installation whose service is at the release that reads provider
+// entries, a bundle holding this repository's entry for the provider its
+// config names, and a project publishing an allow-list -- so the arm really is
+// `all`, and a provider key that is a step here is one a switched repository
+// would be asked to store while no run of it could ever read it.
+func TestUpdateAsksNoProviderKeyOfARepositoryTheServiceServes(t *testing.T) {
+	r := servedProviderKeyRig(t)
+	slug := mustSlug("bitbucket", "acme/sandbox")
+	label, err := gcp.RepoLabel(slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.sm.Seed(gcp.SecretID(slug, servedProviderKey), map[string]string{
+		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelSecret: servedProviderKey,
+	}, nil)
+	before := logNames(t, "update")
+	out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
+	if err != nil {
+		t.Fatalf("the served repository's own update failed: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
+	}
+	text := out + errOut
+	if strings.Contains(text, "secrets set "+servedProviderKey) {
+		t.Errorf("the served repository is asked to store a provider key its own runs read from the service:\n%s", text)
+	}
+	for _, l := range strings.Split(text, "\n") {
+		if strings.Contains(l, servedProviderKey) && strings.Contains(l, "no longer mounted") {
+			t.Errorf("the served provider key's container is on the screen, where the run has nothing for the owner to do about it: %q", l)
+		}
+	}
+	log := logsAdded(t, before, "update")
+	if !strings.Contains(log, servedProviderKey) || !strings.Contains(log, "no longer mounted by any job") {
+		t.Errorf("the note about the served provider key's container is in neither the screen nor the log, so nothing says the container is still there:\n%s", log)
+	}
+	jstr, jerrOut, jerr := executeStdin(t, "", "update", "--repo", "--plan-only", "--json")
+	if jerr != nil {
+		t.Fatalf("the served repository's own update failed in --json: %v\nstdout:\n%s\nstderr:\n%s", jerr, jstr, jerrOut)
+	}
+	var doc struct {
+		Missing  []string `json:"missing"`
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(jstr), &doc); err != nil {
+		t.Fatalf("--json did not answer with the result document: %v\n%s", err, jstr)
+	}
+	for _, m := range doc.Missing {
+		if strings.Contains(m, servedProviderKey) {
+			t.Errorf("--json lists the served provider key as missing: %q", m)
+		}
+	}
+	pkept := false
+	for _, w := range doc.Warnings {
+		if strings.Contains(w, servedProviderKey) && strings.Contains(w, "no longer mounted") {
+			pkept = true
+		}
+	}
+	if !pkept {
+		t.Errorf("--json carries no note about the served provider key's container: %v", doc.Warnings)
+	}
+}
+
 // The other half, and the one that keeps the rows above from being vacuous:
-// with no credentials service for this repository the key is missing exactly
-// as it was, on the screen and in res.Missing, and the run tells the owner the
-// command that stores it.
+// with no credentials service for this repository the keys are missing exactly
+// as they were, on the screen and in res.Missing, and the run tells the owner
+// the command that stores each. The provider key is named beside the Claude
+// key, because this repository's jobs mount it and nothing serves it: what the
+// rows above keep off the list is what the service serves, and no more.
 func TestUpdateStillListsTheKeyWhereTheServiceDoesNotServeIt(t *testing.T) {
-	servedKeyRig(t, false)
+	r := servedKeyRig(t, false)
+	// The provider of the key the same repository's jobs mount, declared
+	// without the bundle entry R12 would need: this is the world where the
+	// service serves this repository nothing, provider key included.
+	r.appendConfig(t, providerServedProviders)
+	slug := mustSlug("bitbucket", "acme/sandbox")
+	label, err := gcp.RepoLabel(slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.sm.Seed(gcp.SecretID(slug, servedProviderKey), map[string]string{
+		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelSecret: servedProviderKey,
+	}, nil)
 	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
 	text := out + errOut
 	if err != nil {
@@ -115,6 +213,9 @@ func TestUpdateStillListsTheKeyWhereTheServiceDoesNotServeIt(t *testing.T) {
 	if !strings.Contains(text, "secrets set "+config.AnthropicSecret) {
 		t.Errorf("the run does not name the command that stores the key:\n%s", text)
 	}
+	if !strings.Contains(text, servedProviderKey) || !strings.Contains(text, "secrets set "+servedProviderKey) {
+		t.Errorf("a repository the service serves nothing of is no longer asked for the provider key its own jobs mount:\n%s", text)
+	}
 	jstr, jerrOut, jerr := executeStdin(t, "", "update", "--repo", "--no-build", "--plan-only", "--json")
 	if jerr != nil {
 		t.Fatalf("the unserved repository's own update failed in --json: %v\nstdout:\n%s\nstderr:\n%s", jerr, jstr, jerrOut)
@@ -125,14 +226,20 @@ func TestUpdateStillListsTheKeyWhereTheServiceDoesNotServeIt(t *testing.T) {
 	if err := json.Unmarshal([]byte(jstr), &doc); err != nil {
 		t.Fatalf("--json did not answer with the result document: %v\n%s", err, jstr)
 	}
-	found := false
+	found, pfound := false, false
 	for _, m := range doc.Missing {
 		if strings.Contains(m, config.AnthropicSecret) {
 			found = true
 		}
+		if strings.Contains(m, servedProviderKey) {
+			pfound = true
+		}
 	}
 	if !found {
 		t.Errorf("--json no longer lists the key of a repository the service does not serve: %v", doc.Missing)
+	}
+	if !pfound {
+		t.Errorf("--json no longer lists the provider key of a repository the service does not serve: %v", doc.Missing)
 	}
 }
 
@@ -142,16 +249,19 @@ func TestUpdateStillListsTheKeyWhereTheServiceDoesNotServeIt(t *testing.T) {
 // is the label the container carries.
 const standaloneSecret = "app-signing-key"
 
+// servedProviderKey is the logical name a model provider's key of this
+// repository is stored under -- the `secret:` of the providers block
+// (providerServedProviders) and the owner's own name for it, which says
+// nothing about being a model credential: the rows above reach it through the
+// drop's own record alone.
+const servedProviderKey = "openrouter-api-key"
+
 // servedKeyRig is modelFlipRig's world with the containers of a repository
 // whose key was stored for it before the flip: anthropic-api-key, labelled and
 // with no version -- the container `fugaro secrets set` wrote and Terraform
 // keeps -- and one application secret's, which no job of this configuration
 // mounts either. served decides whether the installation has the credentials
 // service at all: false is the same world with the probe answering no block.
-//
-// It returns the checkout's directory as well, because the two rows above run
-// the command twice (the text one and the --json one) and the second has to
-// run in the same checkout.
 func servedKeyRig(t *testing.T, served bool) *initRig {
 	t.Helper()
 	r := modelFlipRig(t, config.AuthAPIKey, config.AnthropicSecret, config.BudgetEnforce, served, modelAccessorAddr(config.AnthropicSecret))
@@ -188,5 +298,34 @@ func servedKeyRig(t *testing.T, served bool) *initRig {
 	// way: this row is about what the run SAYS about a container nothing
 	// mounts, not about a value to store.
 	r.sm.Seed(gcp.SecretID(slug, standaloneSecret), labels(standaloneSecret), []byte("value"))
+	return r
+}
+
+// servedProviderKeyRig is the world a provider key is served in, and it is the
+// converge test's first row read for what the run SAYS rather than for the
+// tfvars it writes: the credentials service at the release that reads provider
+// entries (providerEntriesSince), a bundle holding this repository's entry for
+// the provider its config names, and a project publishing an allow-list -- the
+// three conditions R12 reads and KS13's widening needs. The repository root's
+// applied tfvars are the previous release's `anthropic`, which is the state a
+// switched repository converges from.
+func servedProviderKeyRig(t *testing.T) *imagesRig {
+	t.Helper()
+	slug, err := task.Slug("bitbucket", "acme/sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := credentialsRig(t)
+	r.repoReady(t)
+	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
+	r.appendConfig(t, providerServedProviders)
+	credentialsOutputs(t, r)
+	putSwitchBundle(t, r.initRig, []byte(providerServedBundle(t, providerEntry(t, providerServedProvider))))
+	r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	r.db.Set(projectpolicy.PathShared(), currentPolicyNodeServing())
+	seedRepoRootVars(t, slug, `{"repo":{"model_secrets_served":"`+config.ModelSecretServedAnthropic+`"}}`)
+	seedInstallationTfvars(t, &initEngine{lc: &localcfg.Config{GCPProject: initProject}}, credentialsImageAt(providerEntriesSince))
+	r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
+	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML(providerServedDoc, config.AuthAPIKey, "aurora", "")))
 	return r
 }
