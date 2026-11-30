@@ -15,6 +15,8 @@
 - **No agent-run step in this plan touches a secret, and none of them is a live action.** The sandbox installation is the only installation any of this runs against; **the `belong` installation is never touched** (`belong` holds `edgeappinc/edgeserver` and `edgeappinc/edgeweb`: no agent touches it, ever). Nothing here produces, stores, reads or transmits a credential.
 - **No file under `.github/workflows/` is added or edited by this plan.** If a phase ever needs one, it is staged under `docs/pending-workflows/` and applied by the owner, which is the rule the v1 console plan's phase 4 already follows for the signing workflow.
 
+**Amended 2026-10-24, by the console dependency graph work (GV0.1): the gate stands, and one sentence above has moved.** The owner's answer GD2 of 2026-10-22, confirmed by that reconciliation's ruling (b), has the console write the roadmap itself, so the third of phase V2.5's tasks no longer "writes nothing": V2.5.3 is superseded by GV3.2, and the roadmap move becomes a **second** write beside D22's launch — planned rather than excluded, and **blocked** until the coordinator's project record exists and a route into it is designed (F30, ruling (a); [reconciliation](../console-dependency-graph/reconciliation.md) and [the console dependency graph plan](../console-dependency-graph/implementation-plan.md)). Nothing else moves: no task here is approved by that answer, the first slice is still V2.5.1 alone, and the gate stands exactly as written.
+
 ## 1. What this plan is
 
 The second spec asks for six new things (design §1's findings F1–F33). Four of them need **reads that do not exist yet**, one is a **write path**, and one is a **skill upgrade**. This plan orders the work so that:
@@ -134,6 +136,8 @@ Two recorded sets (V2.1.2) compared against each other and against the graph's f
 *Independent merge:* yes.
 
 ### Phase V2.5 — the world-changing tasks (the launch, which D22 answered; cancel and retry, unscheduled by D34; and one read-only affordance, which D30 answered)
+
+**Superseded in part, 2026-10-24, by the console dependency graph work (GV0.1): the phase's third task is a write now, and it is blocked.** The owner's answer GD2 of 2026-10-22 has the console write the roadmap itself, so D30's read-only "copy the change" affordance is GV3.2's move instead — waiting on the coordinator's project record and a route into it (F30, ruling (a)); the heading above still calls that third task a read-only affordance, and that is the half this note replaces. V2.5.1 is unchanged and V2.5.2 stays unscheduled by D34.
 
 **The first slice of this phase is V2.5.1 and nothing else.** **No task in the first slice builds a cancel or retry spawn, and neither command gets an allow-list entry**: the owner answered D34 on 2026-10-16 with "not yet", each write widens the spawn allow-list, and `fugaro cancel` has no confirmation of its own to inherit (F8). V2.5.2's text is kept below, in its own **unscheduled and unapproved** section, so the owner can see what the pair would cost when he revisits the answer; V2.5.3 stays where it is — **D30 is answered (2026-10-15/16: a read-only roadmap with a "copy the change" command, and no drag-and-drop write)**, so it waits on the same owner approval gate as every other task here.
 

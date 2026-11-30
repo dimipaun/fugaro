@@ -78,8 +78,10 @@ removal and not a separate one.
   tag-mover grants a repository image needed, and the build account's submitter role for this path
   (`deploy/terraform/gcp/modules/repo/build.tf:5`), leave the module. The repository's own Artifact
   Registry repository (`deploy/terraform/gcp/modules/repo/registry.tf:10`) **does not**: the owner ruled
-  that it stays in the configuration with its `prevent_destroy`, so an ordinary converge produces it
-  exactly as it does today and no `--retire` takes it either (D1201). The **shared** registry
+  that it stays in the configuration, so an ordinary converge produces it exactly as it does today and
+  no `--retire` takes it either (D1201). It carries **no** `prevent_destroy` since ground-rules DG3
+  (D3430): an Artifact Registry repository is recreatable, and a lifecycle block on one would abort the
+  very apply the managed gate admits. The **shared** registry
   (`deploy/terraform/gcp/modules/installation/registry.tf:93`) and the **base** registry stay for the
   reason they always did: a catalog build writes into the shared one and reads the base's.
 - **Readiness stops asking for a repository image.** `MissingImage`
@@ -238,14 +240,15 @@ The removal changes the **configuration**; the objects the old configuration cre
 They are destroyed by the flow the tree already has and by nothing else:
 
 - **`deletion_protection` stays, and what an ordinary converge does with it is the point.** The check
-  job keeps `deletion_protection = true` (`deploy/terraform/gcp/modules/repo/check.tf:27`) and the
-  repository's registry keeps `prevent_destroy = true`
-  (`deploy/terraform/gcp/modules/repo/registry.tf:10`) — the registry's guard is now protecting a
-  resource that **stays in the configuration** (D1201), so nothing in this release asks it to destroy
-  one. The guard is the **object's**, not the file's: R4 takes the check job out of the configuration,
-  and the job that is still running carries the flag, which is why this is a retirement and not a
-  delete. What the flag means for a job is not lost either — a repository's workflow jobs, which stay,
-  carry the same `!var.allow_job_delete` (`deploy/terraform/gcp/modules/workflow/job.tf:15`).
+  job keeps `deletion_protection = true` (`deploy/terraform/gcp/modules/repo/check.tf:27`) — the guard an
+  ordinary converge still meets, and the reason R4's is a retirement rather than a delete. It is the
+  **object's**, not the file's: R4 takes the check job out of the configuration, and the job that is
+  still running carries the flag. The repository's registry carries no `prevent_destroy` any more
+  (`deploy/terraform/gcp/modules/repo/registry.tf:10`): ground-rules DG3 (D3430) takes it off, because
+  an Artifact Registry repository is recreatable — so the registry's staying in the configuration
+  (D1201) is the owner's ruling and no longer a lifecycle block. What the flag means for a job is not
+  lost either — a repository's workflow jobs, which stay, carry the same `!var.allow_job_delete`
+  (`deploy/terraform/gcp/modules/workflow/job.tf:15`).
 - **So an ordinary converge of that repository stops before its apply, and the Scheduler survives that
   run with it.** The retired check job's state says `deletion_protection = true`, so
   `blockingJobs` (`internal/cli/init_retire.go:305`) names it and the run refuses with

@@ -125,6 +125,11 @@ func oldFlow(cfg string) string {
 // (R20, RT2): the harness states the fixture's tighten-only agent keys in that
 // layer too (testutil.SanctionAgent), so the layer's hash moves and nothing
 // else does — the fixture's review_rounds of 2 stands, as it did before.
+//
+// And once more when the run's last verify became the whole run's (TV2,
+// docs/in-run-targeted-verify): the record's verify table and the report's are
+// the stage's own since-scope test and the run's final one, so the table has a
+// second passing row and the record a second entry with scope "run".
 func TestNoPolicyIsM9aBehaviour(t *testing.T) {
 	h := newHarness(t, oldFlowCfg(t), nil)
 	checkGolden(t, h, "nopolicy", false)

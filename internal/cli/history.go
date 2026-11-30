@@ -15,6 +15,7 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -233,10 +234,20 @@ func runHistorySweep(ctx context.Context, cmd *cobra.Command, getenv func(string
 	if err != nil {
 		return remote(err)
 	}
+	sweepWarn := func(s string) { fmt.Fprintln(cmd.ErrOrStderr(), "sweep: "+oneLine(s)) }
 	sw := &budget.Sweeper{
 		DB: db, Execs: be, JobOf: gcp.JobName, Now: now,
 		Auth: &budget.AuthAdmin{Endpoint: idURL, Project: env[envFirebaseFP], HTTP: authHTTP},
-		Warn: func(s string) { fmt.Fprintln(cmd.ErrOrStderr(), "sweep: "+oneLine(s)) },
+		Warn: sweepWarn,
+		// The listing is bounded by the longest a run may be live
+		// (backend.ActiveSince, D3540), so the pass costs the runs that can
+		// still be going and never the history the bucket retains. The bound
+		// is computed here because the sweep's Execs seam is only List, and
+		// the name is the backend this listing is of -- the client is Cloud
+		// Run's whatever the installation's runs are.
+		Since: backend.ActiveSince(ctx, be, launchBackend(be), now(), func(format string, args ...any) {
+			sweepWarn(fmt.Sprintf(format, args...))
+		}),
 	}
 	rep, err := sw.Sweep(ctx)
 	for _, r := range rep.Removed {

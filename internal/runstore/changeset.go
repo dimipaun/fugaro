@@ -68,11 +68,14 @@ type ChangeSetMember struct {
 	// answers on the MEMBER's record (D2), so a step settling a whole set (D3)
 	// takes the commit from here.
 	HeadSHA string `json:"head_sha,omitempty"`
-	// Verified is whether a clean-tree test passed on HeadSHA, as the run that
-	// wrote the record read its own verify table (the rule the runner's own
-	// pushedVerified keeps). A verdict whose commit nothing verified is one no
-	// settle acts on, and that table lives under the run that pushed, where a
-	// reader of the member's prefix cannot see it.
+	// Verified is whether a clean-tree test that verified the whole run passed
+	// on HeadSHA, as the run that wrote the record read its own verify table
+	// (the rule the runner's own pushedVerified keeps, TV2,
+	// docs/in-run-targeted-verify: a stage's verify covers only the change
+	// since the last passing one and is no proof of the commit). A verdict
+	// whose commit nothing verified is one no settle acts on, and that table
+	// lives under the run that pushed, where a reader of the member's prefix
+	// cannot see it.
 	Verified bool `json:"verified,omitempty"`
 	// At is when the record was last written, UTC.
 	At time.Time `json:"at"`

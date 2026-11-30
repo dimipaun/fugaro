@@ -209,13 +209,14 @@
     "revokeDocument": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["project", "at", "device", "keychain_item", "wrote", "refused", "warnings"],
+      "required": ["project", "at", "device", "keychain_item", "wrote", "retired", "refused", "warnings"],
       "properties": {
         "project": { "type": "string" },
         "at": { "type": "string", "format": "date-time" },
         "device": { "$ref": "#/$defs/device" },
         "keychain_item": { "type": "string", "minLength": 1 },
         "wrote": { "type": "array", "items": { "type": "string" } },
+        "retired": { "type": "array", "items": { "type": "string" }, "description": "What the retirement sweep took away with the revoked device (J5c): the MAC keys of the pairings no device node names any more, as the paths deleted. It is separate from wrote, which is the revoked device's own footprint in M4's order, because these are other pairings' keys and a reader has to tell the two apart. A path here, never a key." },
         "refused": { "type": "array", "items": { "type": "string" } },
         "warnings": { "type": "array", "items": { "type": "string" } }
       }

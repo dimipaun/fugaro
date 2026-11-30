@@ -314,10 +314,11 @@ readiness branches that decide between them.
   their `allowedTypes` entries. The derived image name (`internal/infra/spec.go:1019`) and
   `registryPath` (`internal/infra/spec.go:757`) go from the job's image; `catalogJobImage` (`:799`)
   becomes the only producer.
-  The repository's Artifact Registry repository stays **in the configuration** and its object is
-  destroyed only by the owner's `--retire` run (D1194): its `prevent_destroy`
-  (`deploy/terraform/gcp/modules/repo/registry.tf:10`) is **not** touched. The check job's own
-  `deletion_protection` (`deploy/terraform/gcp/modules/repo/check.tf:27`) leaves with the job, and the
+  The repository's Artifact Registry repository stays **in the configuration**, and its object is
+  destroyed only by the owner's `--retire` run (D1194). Its `prevent_destroy` left the file in
+  ground-rules DG3 (D3430): a registry repository is recreatable, so no lifecycle block may stand on
+  one (`deploy/terraform/gcp/modules/repo/registry.tf`), and R4 does not touch the file. The check job's
+  own `deletion_protection` (`deploy/terraform/gcp/modules/repo/check.tf:27`) leaves with the job, and the
   guard's meaning does not: the workflow job that stays carries the same one
   (`deploy/terraform/gcp/modules/workflow/job.tf:15`, `!var.allow_job_delete`), so an ordinary converge
   still cannot delete a job. The build account
@@ -337,7 +338,8 @@ readiness branches that decide between them.
   `outputs.tf`, `internal/infra/tf/cover.go`, the spec test, the regenerated goldens, and
   `internal/cli/docs_repo_image_removal_test.go` where its retirement assertion still names the check
   job (§4). **`deploy/terraform/gcp/modules/repo/registry.tf` is not in this list** (D1201): the file
-  and its `prevent_destroy` stay exactly as they are.
+  stays, and the one line of it a later change took off — its `prevent_destroy` — went in ground-rules
+  DG3 (D3430).
 - **SEC.** It is a Terraform deployment: an independent reviewer reads the plan's destroy list line by
   line, and `terraform plan` on the `installation` and `repo` roots is the evidence — never a widened
   cover table.
@@ -481,8 +483,9 @@ readiness branches that decide between them.
      (`internal/cli/init_retire.go:305`, `:327`). **Then**: the per-repository check job is gone from the
      job list and its Scheduler from `gcloud scheduler jobs list` — the Scheduler is the one object the
      `--retire` run's own apply destroys, an ordinary converge never reaching it (spec §4) — the
-     repository's own registry **still exists and is still in the configuration** with its
-     `prevent_destroy` (D1201: no step of this check and no part of the retirement destroys it), and the
+     repository's own registry **still exists and is still in the configuration** (D1201: no step of this
+     check and no part of the retirement destroys it; it carries no `prevent_destroy` since ground-rules
+     DG3, D3430), and the
      installation's shared registry is untouched otherwise;
   7. **the undo**: the pin's commit reverted and the run's branch deleted, the entry left in the catalog
      (it is what the sandbox runs from now on), and the check's own dollars recorded.

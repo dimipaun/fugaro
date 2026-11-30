@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/spf13/cobra"
 )
 
 // TestChecklistHasCheck52: docs/gcp-live-checklist.md must carry the UNVERIFIED
@@ -1409,33 +1407,15 @@ func chk49MustContain(t *testing.T, got, part string, want []string) {
 	}
 }
 
-// TestChecklistHasCheck50: docs/gcp-live-checklist.md must carry phase 1b's
-// owner-run check (design project-centric.md §6.2 and §11; plan
-// 2026-10-14-project-centric.md Task 1b.4) as one owner-run, not-yet-run,
-// installation-`fugaro`-only check numbered 50 — with its row in the check
-// list and Check 43's guard block (the three hard stops and the project
-// pinning) inside its section, so a reader cannot mistake it for something CI
-// covers and no step of it can run against a project other than fugaro-dev.
-//
-// The owner runs this document against the live installation and it spends
-// real money on both sides of the comparison (Anthropic tokens and provider
-// credit), so the assertions below are per-line: each is a fact the section
-// must state — a stop it can take, a flag a command must carry, a FACT it
-// records, a step of its Restore — and each of the hand mutations the plan's
-// task names fails one of them rather than passing on the heading alone.
-//
-// Three claims this section exists for are pinned in their own words, because
-// each is the reason the check is written rather than assumed:
-//
-//   - the number it settles (step 5): the reviewer's own cache_read and
-//     cache_write_5m counts for the routed run against the direct one, and the
-//     two cost.model_usd figures — the sentence doctor's routing-cache-markers
-//     check and docs/multi-model.md leave unmeasured until this check runs;
-//   - the two halves a routed call needs, neither routing alone (step 3): the
-//     route entry's explicit claim and the switch, both resolved through
-//     pricing.RouteIDFor by config.RoutingClaudeFor;
-//   - where a failure lands (0.8.0.x): the design's conclusion does not change
-//     and the docs do, which is a patch-line change and not a re-cut.
+// The owner runs this section against the live installation and it spends real
+// money on both sides of the comparison (Anthropic tokens and provider
+// credit), so the assertions below are per-claim: the ONE figure the check
+// records, the script that measures it, the two halves a routed call needs,
+// and the restore. The stale premise it was written on — a job mounting
+// ANTHROPIC_API_KEY, a secret version disabled and re-enabled, and the
+// `agent.auth` note an old step read a message from — is asserted ABSENT
+// instead, because every model key now reaches a run through the credentials
+// service and the section must measure the installation as it is now.
 func TestChecklistHasCheck50(t *testing.T) {
 	const path = "../../docs/gcp-live-checklist.md"
 	data, err := os.ReadFile(path)
@@ -1443,7 +1423,7 @@ func TestChecklistHasCheck50(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := string(data)
-	// The heading itself carries the four markers the plan's Task 1b.4 fixes
+	// The heading carries the four markers the plan's Task 1b.4 fixes
 	// ("installation fugaro only, never belong; run by you; NOT RUN"), so it is
 	// asserted as a whole rather than as four substrings that would also pass
 	// on the heading alone.
@@ -1453,802 +1433,176 @@ func TestChecklistHasCheck50(t *testing.T) {
 	if i := strings.Index(body, "\n"); i != -1 {
 		body = body[i+1:]
 	}
-	chk50MustContain(t, body, "body", []string{
-		"**Never `belong`**",
-		"you run every command",
-		"no agent runs any step of this check",
-		// The phase and its release: phase 1b ships inside 0.8.0 (R6).
-		"0.8.0",
-	})
 
-	// Its row in the check list (the summary table), not only the section.
+	mustContain := func(part, got string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("the Check 50 section's %s is missing %q", part, w)
+			}
+		}
+	}
+
+	// The row is how an owner finds the check at all, so it is read from the
+	// document rather than from the section.
 	var row string
 	for _, line := range strings.Split(doc, "\n") {
-		if strings.HasPrefix(line, "| 50 |") {
+		if strings.HasPrefix(line, "| 50 | ") {
 			row = line
 			break
 		}
 	}
 	if row == "" {
-		// Not Fatal: the guard-block pins below must still run, so the first
-		// red run reports the table row and the unguarded section together —
-		// which is the state this task's red step is written against.
-		t.Error("the check list has no `| 50 |` row")
-	} else {
-		chk50MustContain(t, row, "row", []string{
-			"See \"Check 50\" below",
-			"**USER-RUN, NOT RUN.**",
-			"never `belong`",
-			"sandbox repository only",
-			// The release mapping: a step-5 failure is a docs-and-help-text change
-			// on the 0.8.0 line, not a re-cut of 0.8.0 and not a 0.9.0 item.
-			"0.8.0.x",
-			// What the check settles, named in the row too: the number is the point.
-			"cache reads",
-			// The row must carry the section's own reading of the two binaries:
-			// Task 1b.3 shipped with phase 1b, so *this* binary prints the
-			// note that names the switch, and the record "Task 1b.3 not in
-			// this binary" is for one older than that release. An owner who
-			// reads only the row must neither meet the older note as this
-			// check's failure nor record the message this binary does print
-			// as missing.
-			"**this binary prints**",
-			"Task 1b.3 not in this binary",
-		})
-		// The row may still SAY the switch is what the message names — that
-		// is what Task 1b.3's message does — but it may not say this binary
-		// cannot print it, which is the phrasing below.
-		for _, old := range []string{
-			"cannot print",
-			"refused with a message that names the switch",
-		} {
-			if strings.Contains(row, old) {
-				t.Errorf("the Check 50 row still says %q: Task 1b.3 shipped with phase 1b, so this binary's missing-key note names the switch and the row must not deny it", old)
-			}
-		}
+		t.Fatal("docs/gcp-live-checklist.md carries no `| 50 |` row: the row is how the owner finds the check")
 	}
+	mustContain("row", row,
+		`See "Check 50" below`,
+		"**USER-RUN, NOT RUN.**",
+		"never `belong`",
+		"sandbox repository only",
+		"cache reads",
+		"scripts/live-checks/check50.sh",
+	)
 
-	// Step 2's heading names the safeguard. It used to hedge it with "once Task
-	// 1b.3 ships", which the tree the check ships against makes false: 1b.3
-	// shipped with phase 1b and this binary prints the message the step asks
-	// for.
-	var step2Head string
-	for _, line := range strings.Split(section, "\n") {
-		if strings.HasPrefix(line, "### 2.") {
-			step2Head = line
-			break
-		}
-	}
-	if !strings.Contains(step2Head, "the safeguard, which names the switch") {
-		t.Errorf("the Check 50 step 2 heading does not name the switch-naming safeguard (%q): the step's second half is that message, and an owner reading the heading has to know the message is this binary's", step2Head)
-	}
-	if strings.Contains(step2Head, "1b.3") {
-		t.Errorf("the Check 50 step 2 heading still defers the safeguard to Task 1b.3 (%q): 1b.3 shipped with phase 1b, so this binary prints the note that names the switch", step2Head)
-	}
-
-	// Check 43's guard block inside the section — the three hard stops and the
-	// project pinning, not merely a ${P:?...}.
-	chk50MustContain(t, section, "section", []string{
-		"P=fugaro-dev",
-		`[ "$P" = fugaro-dev ] && [ -n "$L" ] && [ -n "$JOB" ] && [ -n "$C" ] && [ -n "$TASK" ] && [ -n "$TASK50" ] && [ -n "$START" ] \`,
-		// C is the operator's project config, and it is the block's and not
-		// step 1's: step 7 restores it in a later shell, where step 1's shell
-		// is gone.
-		"C=$HOME/.config/fugaro/projects/fugaro.yaml",
-		`|| { echo "Check 50 stopped: re-run the whole setup block`,
-		`fugaro doctor --project fugaro --all | grep -q '^project: .*(GCP fugaro-dev,'`,
-		`|| { echo "Check 50 stopped: this is not the fugaro-dev installation" >&2; exit 1; }`,
-		`git remote get-url origin | grep -Eq '[:/]edgeappinc/fugarosandbox(\.git)?$'`,
-		`|| { echo "Check 50 stopped: this checkout's origin is not the sandbox" >&2; exit 1; }`,
-		// The block is re-run at the start of every step, and pasted into a
-		// file: an interactive zsh does not honour its `#` comments.
-		"RE-RUN THIS WHOLE BLOCK at the start of every",
-		"Paste the block into a file, not straight into an interactive zsh",
-	})
-
-	// The switch the check is about, and the three values it accepts, with the
-	// absent-means-direct default (D1b) and the repository's inability to write
-	// it (D1a).
-	chk50MustContain(t, section, "section", []string{
-		"`routing.claude`",
-		"`direct`",
-		"`openrouter`",
-		"`auto`",
-		"absent",
-		"a repository cannot write it",
-		"allow_data_to",
-		// Routing exists only with the gateway: with the budget off there is
-		// nothing for the switch to act on.
-		"Routing exists only with the gateway",
-		// Task 1b.3 (doctor's routing-cache-markers info, validate's
-		// resolution line, the missing-key message) is ordered before this
-		// check's task and **has shipped with phase 1b** (#441): the section
-		// says so, and says what a binary *older* than that release records
-		// when its output is missing — not produced, rather than a failure.
-		// Without these the owner reaches step 3 with no line to paste while
-		// this test stays green.
-		"Task 1b.3's, and 1b.3 has shipped",
-		"prints the `routing-cache-markers` info",
-		"A binary older than the release phase 1b ships in prints neither",
-		"recorded as *not produced*",
-		"if the `fugaro validate` you ran prints no resolution line at all, record this FACT as *not produced* and go on",
-		"the line itself is Task 1b.3's, which shipped with phase 1b",
-		// What "not landed" looks like is per step, and the opener says which
-		// each one is: step 3's line is simply absent, step 2's note IS
-		// printed and only fails to name the switch — which is why step 2
-		// records its own word and not "not produced".
-		`"not landed" looks like differs by the step`,
-		"so step 2 records this FACT as",
-	})
-
-	// The steps, in order, and the closing paragraph.
-	chk50MustContain(t, section, "section", []string{
-		"### 1. Setup and guard",
-		"### 2. The refusal, unclaimed",
-		"### 3. ",
-		"### 4. ",
-		"### 5. ",
-		"### 6. ",
-		"### 7. Restore",
-		"**Paste back:** every `FACT` line above, never a key and never a token.",
-	})
-
-	// Each step's FACT lines, pinned INDIVIDUALLY and counted: a total count
-	// alone passes when one step's line is deleted and another's is added, and
-	// a step whose lines were turned into "Note:" would keep the count too.
-	chk50Facts := []struct {
-		step string
-		want []string
-	}{
-		{"### 1.", []string{
-			"**FACT:** the state as recorded",
-			// The records belong to one attempt, and the step says which two
-			// checks proved it: no record was left over from an earlier attempt
-			// (the block refuses on one), and the copy step 7 restores from is
-			// the operator's config as it stands.
-			"**FACT:** the block's own `date -r`-guarded refusal did **not** fire",
-		}},
-		{"### 2.", []string{
-			"**FACT:** the two refusals verbatim",
-			"**FACT:** that message verbatim",
-		}},
-		{"### 3.", []string{
-			"**FACT:** the publish's printed diff",
-			"**FACT:** `fugaro validate`'s resolution line verbatim",
-			"**FACT:** the repository's refusal verbatim",
-			"**FACT:** the job's environment now names `FUGARO_MODEL_PRICES`",
-		}},
-		{"### 4.", []string{
-			"**FACT:** for the reviewer's own `model call` lines in each run",
-			"**FACT:** `cost.model_usd` and `cost.reported_usd`",
-		}},
-		{"### 5.", []string{
-			// ONE number, named first: the rest of the line is what it is read
-			// against, and a FACT that asks for four counts and two costs leaves
-			// the owner with no figure to report.
-			"**FACT:** the ONE number first",
-			"**FACT:** the two `cost.model_usd` figures",
-		}},
-		{"### 6.", []string{
-			"**FACT:** which route each of the two runs took",
-			"**FACT:** that the version of `$KEY`",
-		}},
-		{"### 7.", []string{
-			"**FACT:** the restore is complete",
-			// The records are removed only once the restore has succeeded, and
-			// the step says so: a record left behind is what the next run reads
-			// as its own.
-			"**FACT:** this attempt's records are gone",
-			"**FACT:** the sandbox still runs",
-		}},
-	}
-	total := 0
-	for _, tc := range chk50Facts {
-		step := chk50Step(t, section, tc.step)
-		if n := strings.Count(step, "**FACT:**"); n != len(tc.want) {
-			t.Errorf("the Check 50 section's %s step carries %d FACT lines, want exactly the %d pinned below: a step's own FACT lines are what the owner pastes back for it", tc.step, n, len(tc.want))
-		}
-		total += len(tc.want)
-		for _, w := range tc.want {
-			if !strings.Contains(step, w) {
-				t.Errorf("the Check 50 section's %s step is missing its FACT line %q", tc.step, w)
-			}
-		}
-	}
-	if n := strings.Count(section, "**FACT:**"); n != total {
-		t.Errorf("the Check 50 section carries %d FACT lines and the per-step pins above account for %d: every FACT line belongs to a step, and an unpinned one is a line nothing guards", n, total)
-	}
-	if head := section[:strings.Index(section, "### 1.")]; strings.Contains(head, "**FACT:**") {
-		t.Error("the Check 50 section has a FACT line before its first step, which no per-step pin above reaches")
-	}
-
-	// The number this check exists to record: the cache fields, both ways, and
-	// the cost beside them. A section that only says "compare the runs" records
-	// nothing, which is the failure mode the plan's step 5 is written against.
-	chk50MustContain(t, chk50Step(t, section, "### 5."), "step 5", []string{
-		"`cache_read`",
+	// The one question and the one figure that answers it: the routed run's own
+	// cache_read, with the token counts and the two cost figures read against
+	// it. A routed senior that reports no cache read is charged the full input
+	// rate, which is what the design's §6.2 leaves open.
+	mustContain("body", body,
+		"**The number this check records is ONE figure: the routed run's own `cache_read`.**",
 		"`cache_write_5m`",
+		"`serving_model`",
+		"`priced_as`",
+		"`route`",
 		"`cost.model_usd`",
-		"full input rate",
-		// A direct run with no cache field is not a baseline, and saying so is
-		// what stops a zero being read as the route's doing.
-		"not a baseline",
-	})
-
-	// The failure's own landing place: the docs change, the design's
-	// conclusion does not, and it is a patch-line change.
-	chk50MustContain(t, section, "section", []string{
-		"**Where a failure lands (0.8.0.x).**",
-		"the design's conclusion does not change but the docs do",
+		"`cost.reported_usd`",
+		"charged the full input rate",
 		"`docs/multi-model.md`",
-		"0.8.0.x",
-		// A failure does not stop the check or unship the switch.
-		"A failure here is not a stop for the rest of the check",
-	})
+		"`routing-cache-markers`",
+		"`fugaro doctor --all`",
+		"reviewer stage",
+	)
 
-	// The two halves a routed call needs, and the resolver they share: the
-	// route entry's explicit claim, the switch, pricing.RouteIDFor behind
-	// config.RoutingClaudeFor — so a reader cannot think the switch alone
-	// routes, or that a spelling is derived rather than read from the map.
-	chk50MustContain(t, section, "section", []string{
-		"neither routes on its own",
-		"internal/config/routing.go",
-		"internal/pricing/canonical.go",
+	// The script is how it is run, at the owner's own terminal; its test drives
+	// every step of it against fakes, which is where its own rows are pinned.
+	mustContain("body", body,
+		"`scripts/live-checks/check50.sh`",
+		"`scripts/live-checks/check50_test.sh`",
+		"`go test ./scripts`",
+		"--sandbox",
+		"--dry-run",
+		"installation `fugaro`",
+		"`fugaro-dev`",
+		"`us-east5`",
+		"`openrouter`",
+		"**Never `belong`**",
+	)
+
+	// One mode, a default for every value, and the one value that has none: the
+	// sandbox checkout's path, because every write lands in it.
+	mustContain("body", body,
+		"**One mode, and a default for every value.**",
+		"the one value with no default is the sandbox checkout's path",
+		"a missing one is refused with the single line that says what to export",
+	)
+
+	// A row it cannot measure is INFO rather than a failure — including a run
+	// whose reviewer stage produced no line at all, which is neither a zero nor
+	// a pass.
+	mustContain("body", body,
+		"**A row the check cannot measure reads INFO, never FAIL.**",
+		"*not produced*",
+	)
+
+	// The two halves a routed call needs — the route entry's claim and the
+	// published switch — neither routing on its own, resolved through
+	// config.RoutingClaudeFor and pricing.RouteIDFor, with a repository's
+	// config still refused a `routing:` key (D1a) and `allow_data_to` still the
+	// safeguard on the provider path (D1b).
+	mustContain("body", body,
+		"**The two halves a routed call needs, and neither routes on its own.**",
+		"`routing.claude`",
+		"`via: openrouter`",
+		"`allow_data_to`",
+		"D1a",
+		"D1b",
+		"`fugaro project policy publish`",
 		"`config.RoutingClaudeFor`",
+		"`internal/config/routing.go`",
 		"`RouteIDFor`",
-		// The measured rows the switch may name, and the refusal for every
-		// other Claude ID.
-		"anthropic/claude-sonnet-5.5",
-		"claude-sonnet-5-5",
-		"no route's own ID has been measured for it",
-	})
+		"`internal/pricing/canonical.go`",
+		"`dec.KnownFields(true)`",
+		"`FUGARO_MODEL_PRICES`",
+	)
 
-	// Every `fugaro run` carries one of the block's two tasks and the sandbox's
-	// base branch: a launch with no task is refused before any gate, and the
-	// sandbox repository has no `main`. Which task is not free either — the two
-	// runs step 5 compares carry the committing one, and the check's other runs
-	// carry the no-change one — which the step pins below hold.
-	var runs int
-	for _, line := range fugaroCommands(section) {
-		if strings.HasPrefix(line, "fugaro run ") {
-			runs++
-			if !strings.Contains(line, `"$TASK"`) && !strings.Contains(line, `"$TASK50"`) {
-				t.Errorf("the Check 50 section has a `fugaro run` with no task: %q — the launcher refuses a taskless launch before any policy gate, so this step never reaches what it is there to produce", line)
-			}
-			if !strings.Contains(line, "--ref master") {
-				t.Errorf("the Check 50 section has a `fugaro run` that does not pass `--ref master`: %q — the sandbox's base branch is master and the runner's fetch of a branch that does not exist fails the run", line)
-			}
-		}
-	}
-	if runs < 4 {
-		t.Errorf("the Check 50 section has %d `fugaro run` lines, want at least 4 (the direct and routed comparison runs, the two `auto` runs, and the restore's confirmation run)", runs)
-	}
+	// No mounted key and no secret version moved: the direct run is whatever
+	// the credentials service serves a Claude call from now, and the absence of
+	// the `route` attribute on a direct line is the evidence it went to
+	// Anthropic.
+	mustContain("body", body,
+		"**The direct run is whatever the credentials service serves a Claude call from now.**",
+		"No job mounts a model key any more",
+		"nothing here disables or re-enables a secret version",
+		"**no `route` attribute**",
+		"`internal/gateway/log.go`",
+		"**not a baseline**",
+		"`internal/runner/runner.go`",
+	)
 
-	// Every command that acts on a project names it, and no gcloud/fugaro
-	// command interpolates an unguarded ${VAR}: an empty variable there is an
-	// empty argument gcloud resolves from its ambient configuration.
-	unguarded := regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*\}`)
-	for _, line := range sectionCommands(section) {
-		if strings.HasPrefix(line, "gcloud ") &&
-			!strings.Contains(line, `--project="${P:?}"`) &&
-			!strings.Contains(line, `"${P:?}"`) &&
-			!strings.Contains(line, `projects/${P:?}`) {
-			t.Errorf("the Check 50 section has a gcloud command that does not name the project: %q", line)
-		}
-		if m := unguarded.FindString(line); m != "" {
-			t.Errorf("the Check 50 section has an unguarded %s in a command: %q", m, line)
-		}
-	}
-	var sawDoctor bool
-	for _, line := range fugaroCommands(section) {
-		if strings.HasPrefix(line, "fugaro doctor --project fugaro") {
-			sawDoctor = true
-			continue
-		}
-		// The installation is named wherever the command can be told which one
-		// to act on. `fugaro validate` is the exception it has to be: it has no
-		// --project flag at all (it resolves the project from the checkout, the
-		// way `fugaro doctor` does without the flag), so a line that carried one
-		// would be a command line nobody can run — which the flag check below
-		// also fails on.
-		if cmd := fugaroCommandFor(line); cmd == nil || cmdHasFlag(cmd, "project") {
-			if !strings.Contains(line, "--project fugaro") {
-				t.Errorf("the Check 50 section has a fugaro command that does not name the installation: %q", line)
-			}
-		}
-		if m := unguarded.FindString(line); m != "" {
-			t.Errorf("the Check 50 section has an unguarded %s in a fugaro command: %q", m, line)
-		}
-	}
-	if !sawDoctor {
-		t.Error("the Check 50 section's guard block is not read as a command, so nothing checks that it pins the installation")
-	}
+	// The restore is the one destructive moment: every write is put back by its
+	// own arm, a dirty checkout is refused, and a restore that cannot finish
+	// prints STILL PUBLISHED rather than reporting success.
+	mustContain("body", body,
+		"**The restore is the one destructive moment, and it says what it did.**",
+		"byte-for-byte",
+		"`no-policy`",
+		"`policy-no-routing`",
+		"`policy-routing`",
+		"`fugaro update --repo .`",
+		"is dirty is refused before anything is written",
+		"**STILL PUBLISHED**",
+		"**Two of the restore arms can be refused by design**",
+		"`buildProjectPolicy`",
+		"`internal/cli/project_cmd.go`",
+	)
 
-	// Every `fugaro` command the check shows is one this binary has: the
-	// subcommands resolve in the cobra tree and each --flag belongs to that
-	// command or one of its ancestors (TestDocsProjectLayerCommandsExist's rule,
-	// over this section). The owner runs these by hand, so a flag that does not
-	// exist is a step that stops at "unknown flag" — the reason this check is
-	// here is the review of this change, which found `fugaro validate --project
-	// fugaro` in the section: validate declares no --project, and the rule above
-	// had required one on every line.
-	flagRE := regexp.MustCompile(`--([a-z][a-z-]*)`)
-	for _, line := range fugaroCommands(section) {
-		cmd := fugaroCommandFor(line)
-		if cmd == nil {
-			t.Errorf("the Check 50 section has a `fugaro` line that is not a command this binary has: %q", line)
-			continue
-		}
-		for _, m := range flagRE.FindAllStringSubmatch(commandPart(line), -1) {
-			if !cmdHasFlag(cmd, m[1]) {
-				// The line as the doc writes it, and the command it resolves
-				// to: the two differ only for the retired spelling, and naming
-				// both is what says which door the flag was looked for on.
-				t.Errorf("the Check 50 section's %q shows --%s, which %s does not declare: the owner would meet 'unknown flag' at that step", commandPart(line), m[1], cmd.CommandPath())
-			}
-		}
-	}
+	// Never a value: the check reads names, versions and log lines, and no line
+	// of it reads, prints or records a key.
+	mustContain("body", body,
+		"**Every record is read, never a value.**",
+		"**never a value** here",
+	)
 
-	// Step 7's Restore is the one destructive block in this check: step 3
-	// published the switch, so a `--delete` that runs whatever the state was
-	// would delete a policy the owner had published and never asked this check
-	// to touch. Step 1 therefore RECORDS the pre-check policy state and step 7
-	// branches on that record, refusing when it is missing.
-	step1 := chk50Step(t, section, "### 1.")
-	step7 := chk50Step(t, section, "### 7.")
-	stateFile := "/tmp/chk50-policy-state-before.txt"
-	chk50MustContain(t, step1, "step 1", []string{stateFile})
-	if !regexp.MustCompile(`(?m)^[^#\n]*>[^|\n]*` + regexp.QuoteMeta("chk50-policy-state-before.txt")).MatchString(step1) {
-		t.Errorf("Check 50 step 1 does not WRITE the pre-check policy state to %s: step 7 branches on that record, and a restore whose record nothing writes is a restore that guesses", stateFile)
-	}
-	chk50MustContain(t, step7, "step 7", []string{
-		stateFile,
-		"no-policy",
-		"policy-no-routing",
-		"policy-routing",
-		"--remove-routing",
-		"exit 1",
-	})
-	if !strings.Contains(step7, `case "$(cat "$STATE")" in`) {
-		t.Error("Check 50 step 7 does not branch on the state step 1 recorded: the three restores (delete, drop the switch, republish) are chosen by that record and by nothing else")
-	}
-	// Every `--delete` in the step's own blocks must sit inside the ONE arm
-	// that tests the recorded state: a plain line whose only guard is a
-	// trailing comment runs whatever the state was, and a destructive command
-	// that has escaped its arm is the worst thing this check can ship.
-	for _, f := range chk50DeleteFindings(step7) {
-		t.Error(f)
-	}
-	// The scan's own teeth, checked as mutations of the real text: each of
-	// these is a way the destructive call has escaped its arm, and each must
-	// be reported. The third is why the rule is about QUOTES and not about the
-	// line's first word: `echo restoring; fugaro … --delete …` is a command
-	// line whose message merely starts with `echo`, and a "skip anything
-	// starting with echo" rule walked straight past it — as it did past the
-	// step's own `|| { echo "STOP: … --delete … not succeed" >&2; exit 1; }`
-	// failure handlers, which are why the flag inside a message is skipped at
-	// all.
-	for _, mut := range []struct{ name, old, new string }{
-		{"an unconditional --delete after the copy of the operator's config",
-			`cp "$C.before-50" "$C"`, "cp \"$C.before-50\" \"$C\"\nfugaro project policy publish --delete --project fugaro"},
-		{"an unconditional --delete after the case block",
-			"esac\n", "esac\nfugaro project policy publish --delete --project fugaro\n"},
-		{"an --delete on an echo-prefixed line before the case",
-			`case "$(cat "$STATE")" in`, "echo restoring; fugaro project policy publish --delete --yes --project fugaro\ncase \"$(cat \"$STATE\")\" in"},
-		{"an --delete inside the policy-no-routing arm",
-			"    if fugaro project policy publish --remove-routing --project fugaro; then",
-			"    fugaro project policy publish --delete --project fugaro\n    if fugaro project policy publish --remove-routing --project fugaro; then"},
-	} {
-		if !strings.Contains(step7, mut.old) {
-			t.Errorf("the mutation %q no longer applies to Check 50 step 7 (%q is not in it): the scan below is then untested against that escape", mut.name, mut.old)
-			continue
-		}
-		if f := chk50DeleteFindings(strings.Replace(step7, mut.old, mut.new, 1)); len(f) == 0 {
-			t.Errorf("the --delete scan does not report %s: the destructive command can leave its arm and the check still passes", mut.name)
-		}
-	}
-	// And the missing-record case stops the step instead of guessing: the test
-	// of the record is followed by an `exit`, in the same branch — a guard whose
-	// message says "STOP" and then runs on is not a stop.
-	var guarded bool
-	for _, block := range chk49FencedBlocks(step7) {
-		lines := strings.Split(block, "\n")
-		for i, line := range lines {
-			if !strings.Contains(line, "[ ! -s ") || !strings.Contains(line, "STATE") {
-				continue
-			}
-			for j := i + 1; j < len(lines) && j <= i+5; j++ {
-				if strings.HasPrefix(strings.TrimSpace(lines[j]), "exit ") {
-					guarded = true
-				}
-			}
-		}
-	}
-	if !guarded {
-		t.Errorf("Check 50 step 7 does not refuse (exit) when the recorded state is missing or unreadable (no `exit` follows the `[ ! -s ... ]` test in %s): guessing the restore is the destructive case this check must never run", stateFile)
-	}
-	// The one destructive arm must not REPORT a deletion that did not happen.
-	// `--delete` without `--yes` asks for the typed confirmation ("Type fugaro
-	// to confirm") and, with stdin not a terminal — which is what the check's
-	// own "keep the block in one file and run bash chk50.sh" convention gives
-	// it — fails outright instead. An arm that echoes its result without
-	// running the command under a status test reports the restore as done
-	// while the policy this check published is still published, and this is
-	// the check's only destructive moment.
-	chk50MustContain(t, step7, "step 7", []string{
-		// What the operator will be asked, named where the command is.
-		"Type fugaro to confirm",
-		// And the guard itself: the delete runs under a test of its status.
-		"if fugaro project policy publish --delete --project fugaro; then",
-		// The failure says the deletion did NOT happen, so no one reads this
-		// arm as a completed restore.
-		"STILL PUBLISHED",
-	})
-	for _, arm := range []string{
-		"if fugaro project policy publish --remove-routing --project fugaro; then",
-		"if fugaro project policy publish --project fugaro; then",
-	} {
-		if !strings.Contains(step7, arm) {
-			t.Errorf("Check 50 step 7 does not test its command's status in one of its restore arms (%q): an arm that echoes its result without checking reports a restore that did not happen", arm)
-		}
-	}
+	// Where a failure lands, and that it is not a stop for the rest of the
+	// check: the docs change and the design's conclusion does not.
+	mustContain("body", body,
+		"**Where a failure lands.**",
+		"changes documentation and help text only",
+		"the design's conclusion does not change",
+		"**A failure here is not a stop for the rest of the check**",
+		"**Paste back:**",
+	)
 
-	// TWO OF THE ARMS CAN BE REFUSED BY DESIGN, and a STOP that calls that an
-	// outage leaves the check's own switch published. This step restores the
-	// operator's config first and then asks the CLI to drop or republish the
-	// routing block: buildProjectPolicy refuses `--remove-routing` when that
-	// config writes a routing.claude switch of its own (`case !silent &&
-	// removeRouting`) and refuses a plain republish when the config names no
-	// Claude switch while the published node routes Claude
-	// (`nodeRoutesClaude(old)`). Either way the arm fails — and what is still
-	// published is the `routing.claude: via openrouter` step 3 published, which
-	// routes every Claude senior in the project through the provider at
-	// provider fees. So the step says what those two refusals are and what to
-	// do about them, in the prose the owner reads before running the block and
-	// in each arm's own failure message.
-	chk50MustContain(t, step7, "step 7", []string{
-		"internal/cli/project_cmd.go",
-		// What the refusal leaves behind, named as the money it costs.
-		"routes every Claude senior in this project through the provider at provider fees",
-		// And the remedy, not just a STOP.
-		"comment out",
-	})
-	if s := chk50Step(t, section, "### 7."); !strings.Contains(s, "disagree about the switch") {
-		t.Error("Check 50 step 7 does not say the config it puts back and the policy it restores can disagree about the switch: both refusals above are by design, and step 1 prints both halves while nothing has been changed yet, so the prose is where the owner can still avoid the arm")
-	}
-	// And the step's own record of the other half: the node's routing member,
-	// printed beside the config's `routing:` line, so the two can be compared
-	// before a step changes anything.
-	chk50MustContain(t, step1, "step 1", []string{"jq -c '.policy.routing'"})
-
-	// STEP 7'S FACT ASKS FOR TWO THINGS NO COMMAND IN IT PRODUCED: the job's
-	// environment names and the state of the key container's version. A FACT whose
-	// evidence the step never reads is a line the owner cannot paste back, so
-	// the step reads both (read-only, after the restore, before the records are
-	// removed).
-	chk50MustContain(t, step7, "step 7", []string{
-		`gcloud run jobs describe "${JOB:?}"`,
-		"gcloud secrets versions describe",
-		`grep -E '^state:'`,
-	})
-
-	// The `route` attribute is emitted only for a call that went to a provider
-	// (`cl.route = rt.provider.Name` inside `if rt.provider != nil`, and the
-	// log appends the attribute only when it is non-empty), so the DIRECT
-	// run's reviewer line carries no `route` at all: its absence is what says
-	// the call went to Anthropic. A FACT that asks for `route` on both runs
-	// names a field the baseline never prints.
-	for _, tc := range []struct{ step, marker string }{
-		{"### 4.", "step 4"},
-		{"### 6.", "step 6"},
-	} {
-		if s := chk50Step(t, section, tc.step); !strings.Contains(s, "no `route` attribute") {
-			t.Errorf("Check 50 %s does not say the direct run's line carries no `route` attribute: the gateway emits that attribute only for a call that went to a provider, so the FACT names a field the direct run never prints", tc.marker)
-		}
-	}
-
-	// THE RECORDS BELONG TO ONE ATTEMPT, and the destructive arm is why. The
-	// scenario the pins below exist for: run the check while no policy is
-	// published, publish a real policy, run the check again — a `no-policy`
-	// word kept from the first attempt deletes the policy published since. So
-	// the guard writes a start marker, step 1 writes the records fresh and
-	// REFUSES when they are already there (naming them and the command to
-	// remove them), step 7 refuses to restore from a record older than the
-	// marker, and step 7 removes every record once the restore has succeeded.
-	chk50MustContain(t, section, "section", []string{
-		"START=/tmp/chk50-run-started-at",
-		`[ -e "$START" ] || : > "$START"`,
-		`[ -n "$START" ]`,
-	})
-	chk50MustContain(t, step1, "step 1", []string{
-		// A failed or unset command must stop the block, not write an empty
-		// record that step 7 would then branch on.
-		"set -u",
-		"left from an earlier attempt",
-		"rm -f ",
-		"jq -e .",
-		"/tmp/chk50-policy-before.json",
-		"/tmp/chk50-sandbox-yaml-before.txt",
-		`"$C.before-50"`,
-	})
-	chk50MustContain(t, step7, "step 7", []string{
-		"set -u",
-		"older than this attempt's start marker",
-		// The copy of the operator's config is what the republish arm reads:
-		// an unchecked `cp` leaves the check's own switch in place and the
-		// arm then republishes THAT under a message saying it is step 1's.
-		`cp "$C.before-50" "$C" ||`,
-		"records: removed",
-	})
-
-	// Step 5 records ONE number, and the task both runs carry is one that
-	// commits: a run whose agent commits nothing is recorded not-ready ("the
-	// agent made no commits"), and whether its reviewer stage makes a model
-	// call at all is UNVERIFIED — the baseline must not rest on it.
-	chk50MustContain(t, chk50Step(t, section, "### 5."), "step 5", []string{
-		"**The number this check records is ONE figure:**",
-		"the routed run's own `cache_read`",
-	})
-	chk50MustContain(t, section, "section", []string{
-		"TASK50=",
-		"UNVERIFIED",
-		"record this as *not produced*",
-	})
-	chk50MustContain(t, chk50Step(t, section, "### 4."), "step 4", []string{
-		"internal/runner/runner.go",
-	})
-	for _, tc := range []struct{ step, marker string }{
-		{"### 4.", "step 4"},
-		{"### 6.", "step 6"},
-	} {
-		if s := chk50Step(t, section, tc.step); !strings.Contains(s, `fugaro run "$TASK50"`) {
-			t.Errorf("Check 50 %s does not run the comparison's task ($TASK50): the guard's no-change TASK leaves the agent with nothing to commit, and a run that commits nothing is not the run this check's number is read from", tc.marker)
-		}
-	}
-
-	// Task 1b.3 shipped with phase 1b, so its output is this binary's — and
-	// every FACT line that names it still has a record for the binary that
-	// predates the release, because a check may be run against an older
-	// install. What "not landed" looks like is per step, and asking them for
-	// the same word would be wrong: step 3's resolution line is simply absent
-	// from such a binary, while step 2's missing-key note IS printed — it is
-	// the note that names no switch (anthropicKeyNeeded, and the older
-	// MissingAnthropicKey it quotes) — so step 2 records this FACT as
-	// "Task 1b.3 not in this binary". A step that stops, or that reads as if
-	// the older binary's form must exist, contradicts the opener and leaves
-	// the owner with a check that cannot be finished.
-	for _, tc := range []struct{ step, marker, want, why string }{
-		{"### 2.", "step 2", "Task 1b.3 not in this binary",
-			"this binary does print a missing-key note; it only does not name the switch, so a binary without 1b.3 is not silent here"},
-		{"### 3.", "step 3", "not produced",
-			"this binary prints no resolution line at all"},
-	} {
-		if s := chk50Step(t, section, tc.step); !strings.Contains(s, tc.want) {
-			t.Errorf("Check 50 %s does not record Task 1b.3's absent output as %q (%s): the opener rules that a step whose output the task has not landed to print is recorded and not treated as a failure, and this step must say the same", tc.marker, tc.want, tc.why)
-		}
-	}
-	// "the old one that names no switch" is only actionable if the step names
-	// the message it means: without it the owner cannot tell 1b.3's absence
-	// from a wrong answer, which the same step calls a failure.
-	if s := chk50Step(t, section, "### 2."); !strings.Contains(s, "anthropicKeyNeeded") || !strings.Contains(s, "not a failure") {
-		t.Error("Check 50 step 2 does not name both the message it records as \"Task 1b.3 not in this binary\" (anthropicKeyNeeded) and that the record is \"not a failure\": the old note is what tells the owner this is 1b.3's absence rather than the wrong answer the step stops on")
-	}
-
-	// No step handles a secret VALUE: the check reads a version number, a set
-	// of env names, log lines and result.json. The provider key and the
-	// Anthropic key are both never read, printed or recorded here.
-	for _, dead := range []string{
-		"gcloud secrets versions access", "gcloud secrets create", "--data-file",
-		"print-access-token", "ANTHROPIC_API_KEY=", "OPENROUTER_API_KEY=",
-	} {
-		if strings.Contains(section, dead) {
-			t.Errorf("the Check 50 section handles a secret value (%q): this check reads a version number and env names, never a value", dead)
-		}
-	}
-	chk50MustContain(t, section, "section", []string{
-		"never a value",
-	})
-
-	// The section's code citations, resolved against the tree by the SYMBOL
-	// each one names. Check 50 is the section this PR writes, so its citations
-	// are the ones a reader of this PR follows.
-	checkCitations(t, section, "Check 50 section", chk50Citations)
-	chkNoLineCites(t, section, "Check 50 section")
-
-	// The numbering ruling names the number, so a later plan does not take it —
-	// and says Task 1b.3's output is in this binary, so a reader is not sent to
-	// record an output this tree does produce as missing. It said the opposite
-	// ("not in this binary yet") until the three outputs shipped: doctor.go's
-	// routing-cache-markers info, validate.go's resolution line, and the
-	// missing-key note that names the switch.
-	ruling := strings.Join(strings.Fields(doc), " ")
-	if !strings.Contains(ruling, "Check 50 is phase 1b's") {
-		t.Error("the Numbering ruling does not name Check 50 as phase 1b's")
-	}
-	if !strings.Contains(ruling, "Task 1b.3's output, which **has shipped**") {
-		t.Error("the Numbering ruling does not say `fugaro doctor`'s routing-cache-markers info is Task 1b.3's and has shipped: doctor.go prints it and validate.go prints the resolution line, so a ruling that calls them missing sends the owner to record present output as absent")
-	}
-	if strings.Contains(ruling, "not in this binary yet") {
-		t.Error("the Numbering ruling still says Task 1b.3's output is `not in this binary yet`: internal/cli/doctor.go prints the routing-cache-markers info and internal/cli/validate.go prints the resolution line, so the ruling denies an output this tree produces")
-	}
-
-	// The three claims the section carried while Task 1b.3 was unshipped, and
-	// which the tree the check ships against makes false. Any of them coming
-	// back means the checklist tells the owner to record present output as
-	// absent, so they are refused here by name and not only through the
-	// positive pins above. The section's own reading is the other way round:
-	// the outputs are this binary's, and the older binary is the exception the
-	// record is written for.
+	// The premise this check was written on is gone: a mounted ANTHROPIC_API_KEY
+	// with its secret version, and the `agent.auth` note the old steps read a
+	// message from. Every model key now reaches a run through the credentials
+	// service (IS6, IS7), so a section that still disables a secret version or
+	// stops on that note is measuring a job that no longer exists.
 	for _, stale := range []string{
-		"1b.3 has not shipped",
-		"this binary prints no `routing-cache-markers` info",
-		"this binary's `fugaro validate` prints no routing-resolution line at all",
+		"claudeDirectKeyNote",
+		"agent.auth",
+		"anthropicKeyNeeded",
+		"Task 1b.3",
+		"gcloud secrets versions",
+		"ANTHROPIC_API_KEY",
 	} {
 		if strings.Contains(section, stale) {
-			t.Errorf("the Check 50 section says %q: Task 1b.3 shipped with phase 1b, so this binary prints doctor's `routing-cache-markers` info and validate's resolution line, and a section that calls them missing has the owner record them as not produced", stale)
+			t.Errorf("the Check 50 section still says %q: the check's premise was a job that mounts ANTHROPIC_API_KEY and an `agent.auth` note, and every model key now reaches a run through the credentials service", stale)
 		}
 	}
-}
 
-// chk50StepMarkers is the Check 50 section's steps in the order they appear,
-// with the closing paragraph as the last boundary so step 7's slice ends where
-// the section's FACT walk should.
-var chk50StepMarkers = []string{
-	"### 1.", "### 2.", "### 3.", "### 4.", "### 5.", "### 6.", "### 7.",
-	"**Paste back:**",
-}
-
-// chk50Step returns one step of the Check 50 section: from its marker to the
-// next step's, so a FACT line is attributed to the step that carries it rather
-// than to the section as a whole. A marker that is missing, or out of order,
-// fails the test: the pins below are only as good as the slicing.
-func chk50Step(t *testing.T, section, marker string) string {
-	t.Helper()
-	i := -1
-	for k, m := range chk50StepMarkers {
-		if m == marker {
-			i = k
-			break
-		}
-	}
-	if i < 0 {
-		t.Fatalf("chk50Step(%q): not one of the Check 50 section's step markers", marker)
-	}
-	from := strings.Index(section, marker)
-	if from < 0 {
-		t.Fatalf("the Check 50 section has no %q step", marker)
-	}
-	to := len(section)
-	for _, next := range chk50StepMarkers[i+1:] {
-		if j := strings.Index(section[from+len(marker):], next); j >= 0 {
-			to = from + len(marker) + j
-			break
-		}
-	}
-	if to <= from {
-		t.Fatalf("the Check 50 section's %q step is empty: %q must come after it", marker, chk50StepMarkers[i+1])
-	}
-	return section[from:to]
-}
-
-// chk50DeleteFindings reports every `--delete` in the Check 50 step 7 blocks
-// that a shell would run somewhere other than the one arm of the case that
-// tests the state step 1 recorded. Each item is a failure message; an empty
-// result means the destructive call is where it belongs. It is a function of
-// the text so the test can also run it over mutations of the real block.
-func chk50DeleteFindings(step7 string) []string {
-	var out []string
-	armRE := regexp.MustCompile(`^(no-policy|policy-no-routing|policy-routing)\)`)
-	for _, block := range chk49FencedBlocks(step7) {
-		lines := strings.Split(block, "\n")
-		for i, line := range lines {
-			// A `--delete` inside quotes is text in a message — the failure
-			// handlers below say `echo "STOP: --delete did not succeed …"`, and
-			// a `--yes` line is quoted in Check 49's prose — while an UNQUOTED
-			// one is an argument to something this block runs. Any line whose
-			// quotes are unclosed is held to the rule as well: a scanner that
-			// cannot read the line must not wave it through.
-			if !chk50Unquoted(line, "--delete") {
-				continue
-			}
-			arm := ""
-			for j := i - 1; j >= 0; j-- {
-				if m := armRE.FindStringSubmatch(strings.TrimSpace(lines[j])); m != nil {
-					arm = m[1]
-					break
-				}
-			}
-			if arm != "no-policy" {
-				out = append(out, fmt.Sprintf("Check 50 step 7 runs %q and it is not inside the branch that tests the state step 1 recorded (it is in the %q arm, or in no arm at all): --delete may run only when step 1 recorded that no policy was published", strings.TrimSpace(line), arm))
-			}
-		}
-	}
-	return out
-}
-
-// chk50Unquoted reports whether token occurs in line outside single and double
-// quotes, i.e. whether a shell would read it as an argument rather than as part
-// of a message. An odd number of quotes leaves the line "open" at its end, and
-// the token is then treated as unquoted — the strict reading.
-func chk50Unquoted(line, token string) bool {
-	// A whole-line comment is not a command either: the step's own block
-	// explains the arm rule in one.
-	if t := strings.TrimSpace(line); strings.HasPrefix(t, "#") {
-		return false
-	}
-	var inSingle, inDouble bool
-	for i := 0; i < len(line); {
-		switch c := line[i]; {
-		case c == '\\' && !inSingle && i+1 < len(line):
-			i += 2
-			continue
-		case c == '\'' && !inDouble:
-			inSingle = !inSingle
-		case c == '"' && !inSingle:
-			inDouble = !inDouble
-		case !inSingle && !inDouble && strings.HasPrefix(line[i:], token):
-			return true
-		}
-		i++
-	}
-	return false
-}
-
-// commandPart is the command half of a section line: everything before the
-// first pipe, since what follows it belongs to another program (`grep`, `jq`)
-// whose flags are not the fugaro command's.
-func commandPart(line string) string {
-	before, _, _ := strings.Cut(line, " | ")
-	return before
-}
-
-// fugaroCommandFor resolves a `fugaro …` line to the command the check means
-// the owner to run, or nil when the line names no command of this binary. The
-// words after `fugaro` are walked down the cobra tree until one is not a
-// subcommand — a flag, an argument such as a run name or a checkout path, or
-// one of the `<placeholder>` forms those lines use — and the last command that
-// resolved is the one whose flags the line is held to.
-func fugaroCommandFor(line string) *cobra.Command {
-	rest := strings.TrimPrefix(strings.TrimSpace(stripCommandPrefix(commandPart(line))), "fugaro ")
-	cur := NewRootCmd()
-	// The words walked are the doc's own, and no line needs a translation any
-	// more: the last live document that wrote the retired spelling of the
-	// repository door is docs/gcp-live-checklist.md, and W2.6 renamed it, so
-	// `docCommandWords` (which mapped that word onto the front door) is gone
-	// with it. A line that writes the tombstone is a line this walk resolves to
-	// the tombstone, which declares no flags — and the census in
-	// docs_live_init_census_test.go is the check that fails first.
-	for _, f := range strings.Fields(rest) {
-		if strings.HasPrefix(f, "-") {
-			break
-		}
-		next, _, err := cur.Find([]string{f})
-		if err != nil {
-			// Neither a subcommand of cur nor an argument it takes: the line
-			// names something this binary has no command for.
-			return nil
-		}
-		if next == cur {
-			break
-		}
-		cur = next
-	}
-	if cur == nil {
-		return nil
-	}
-	return cur
-}
-
-// chk50MustContain fails the test for each want that is not in got, naming the
-// part of the section (its body, its table row, the whole section) that should
-// hold it.
-func chk50MustContain(t *testing.T, got, part string, want []string) {
-	t.Helper()
-	for _, w := range want {
-		if !strings.Contains(got, w) {
-			t.Errorf("the Check 50 section's %s is missing %q", part, w)
-		}
-	}
+	checkCitations(t, section, "Check 50 section", chk50Citations)
+	chkNoLineCites(t, section, "Check 50 section")
 }
 
 // chk49Citations are the code citations the Check 49 section makes in full.
@@ -2314,47 +1668,28 @@ var chk49Citations = []chkCitation{
 // chk50Citations are the code citations the Check 50 section makes in full,
 // resolved against the tree by checkCitations.
 var chk50Citations = []chkCitation{
-	{"internal/runner/routing.go", "func (r *run) applyRouting"},
-	{"internal/runner/routing.go", "r.gatewayOn()"},
-	{"internal/runner/routing.go", "config.RouteAuto"},
-	{"internal/config/routing.go", "func CheckRouting"},
+	// The two halves a routed call needs, neither routing on its own: the
+	// switch's own resolution and the route's canonical spelling.
 	{"internal/config/routing.go", "func RoutingClaudeFor"},
-	{"internal/config/config.go", "const MissingAnthropicKey"},
+	{"internal/pricing/canonical.go", "func RouteIDFor"},
+	// D1a: a repository's config has no shape for a routing key and is refused
+	// rather than ignored.
 	{"internal/config/config.go", "dec.KnownFields(true)"},
+	// The price of the ID the switch sends travels through the job's
+	// environment, which is where a routed run is charged from.
 	{"internal/pricing/overrides.go", "EnvName = \"FUGARO_MODEL_PRICES\""},
 	{"internal/infra/spec.go", "env[ModelPricesEnv]"},
-	{"internal/cli/cloud.go", "\"project\", \"\", \"the Fugaro project"},
-	{"internal/cli/doctor.go", "\"project: %s (GCP %s, %s)\\n\""},
-	// Step 2's "the old note that names no switch": the message a binary
-	// without Task 1b.3 prints, and the reason the step records it instead of
-	// stopping on it.
-	{"internal/cli/validate.go", "const anthropicKeyNeeded"},
-	{"internal/cli/validate.go", "const anthropicKeyNoEnforce"},
-	{"internal/cli/validate.go", "msg := anthropicKeyNeeded"},
-	{"internal/cli/validate.go", "\"note: \"+n.String()"},
-	{"internal/cli/validate.go", "never a warning or a refusal"},
-	// Step 7's `no-policy` arm: --delete without --yes asks for the typed
-	// confirmation (confirmTyped) and fails when stdin is not a terminal.
-	{"internal/cli/project_cmd.go", "confirmRemoval(cmd, lc, o.yes"},
-	{"internal/cli/budget.go", "func confirmTyped"},
-	{"internal/cli/budget.go", "\"Type %s to confirm: \""},
-	// Steps 4 and 6: the `route` attribute exists only for a provider call.
+	// The `route` attribute exists only for a provider call, so its absence on a
+	// direct line is the evidence the call went to Anthropic.
 	{"internal/gateway/log.go", "is the Anthropic upstream"},
 	{"internal/gateway/log.go", "attrs = append(attrs, \"route\", c.route)"},
-	{"internal/gateway/forward.go", "cl.route = rt.provider.Name"},
-	// Step 4: why the two compared runs carry a task that COMMITS — a run with
-	// nothing ahead of its base is failed with this message, so a no-change run
-	// is not the run step 5's number is read from.
-	{"internal/runner/runner.go", "r.failWithClass(failure.NoCommits, \"the agent made no commits\")"},
-	// Step 7's two by-design refusals: `--remove-routing` beside a config that
-	// writes the switch, and a republish from a config that names no Claude
-	// switch while the published node routes Claude. Either one fails the arm
-	// and leaves the check's own switch published, so the step names them where
-	// the arms run.
+	// Why the two compared runs carry a task that COMMITS: a run with nothing
+	// ahead of its base is recorded not-ready, so a no-change run is not the run
+	// the one figure is read from.
+	{"internal/runner/runner.go", "the agent made no commits"},
+	// The two restore arms that can be refused by design, which leave the
+	// check's own switch published.
 	{"internal/cli/project_cmd.go", "func buildProjectPolicy"},
-	{"internal/cli/project_cmd.go", "nodeRoutesClaude(old)"},
-	{"internal/cli/project_cmd.go", "case !silent && removeRouting"},
-	{"internal/cli/project_policy_test.go", "--remove-routing beside a config that writes the switch"},
 }
 
 // chk52Citations are the code citations the Check 52 section makes in full,

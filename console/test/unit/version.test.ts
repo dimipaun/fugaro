@@ -32,7 +32,9 @@
 //     dropped where it was read, and there is nothing left in the model for a
 //     screen to draw.
 
-import { readFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
@@ -739,31 +741,37 @@ describe('orchestratorMapSupported', () => {
 // ---------------------------------------------------------------------------
 
 describe('planStatusNoMergesSupported', () => {
-  it('names no release, because no release carries `plan status --no-merges` yet', () => {
-    // **The same idiom as the orchestrator map's floor above**: the flag is on
-    // this tree -- IR2 of the indexed-reads plan added it
-    // (`internal/cli/plan_status.go`) and it is in no tag -- so the constant is
-    // `null`, and what a `null` means to a reader is the single read the console
-    // has always made rather than a version this console guessed at. A release
-    // that ships the flag sets this constant to its own version in a one-line
-    // pull request, and this case fails then, which is the point: the line that
-    // changes is the line a reviewer reads.
-    expect(PLAN_STATUS_NO_MERGES_CLI_FLOOR).toBeNull()
+  it('names 0.28.0, the release that first carries `plan status --no-merges`', () => {
+    // **The row moved from the unreleased set to the set floors** (CF2, D3539):
+    // `internal/cli/plan_status.go` registers the flag, and `git tag --contains`
+    // puts the first release carrying it at v0.28.0, so the constant names it and
+    // the Graph's first paint passes the flag on every installation at or above
+    // that release. The value is pinned as read and in the module's own text, so
+    // a release that moves it is a line a reviewer reads.
+    expect(PLAN_STATUS_NO_MERGES_CLI_FLOOR).toBe('0.28.0')
     const source = readFileSync(join(__dirname, '..', '..', 'src', 'shared', 'version.ts'), 'utf8')
-    expect(source).toContain('export const PLAN_STATUS_NO_MERGES_CLI_FLOOR: string | null = null')
+    expect(source).toContain("export const PLAN_STATUS_NO_MERGES_CLI_FLOOR: string | null = '0.28.0'")
   })
 
-  it('answers no for every version while the constant is unset, and is the patch comparison once one names itself', () => {
-    // The state this console is in: the Graph's first paint passes no
-    // `--no-merges` at all and the source refuses the argument, so an
-    // installation gets today's single read whatever its CLI is.
-    for (const line of ['0.30.0', '0.31.0', '1.0.0', 'dev', '']) {
+  it('admits the floor and every line above it, and refuses every line below', () => {
+    // The comparison is `meetsCliFloor`'s -- below the floor is not supported
+    // however close, the floor itself and everything above it are, and a line
+    // that cannot be placed at all (a `dev` build, an empty line) is not.
+    for (const line of ['0.28.0', '0.30.0', '0.31.0', '1.0.0', '0.28.0+build.7']) {
+      expect(planStatusNoMergesSupported(line), line).toBe(true)
+    }
+    for (const line of ['0.27.9', '0.28.0-rc.1', 'dev', '']) {
       expect(planStatusNoMergesSupported(line), line).toBe(false)
     }
-    // ...and the branch a release takes: the constant becomes the version whose
-    // flag lands, and the comparison is `meetsCliFloor`'s -- below the floor is
-    // not supported however close, the floor itself and everything above it are,
-    // and a line that cannot be placed at all is not.
+  })
+
+  it('is the patch comparison the other floors are, once a release names itself', () => {
+    // The floor is driven as an argument here so the parameter's own branch is
+    // exercised: a `null` floor refuses every version, and a named one is
+    // `meetsCliFloor`'s shape (`planStatusNoMergesSupported`'s note).
+    for (const line of ['0.30.0', '1.0.0', 'dev', '']) {
+      expect(planStatusNoMergesSupported(line, null), line).toBe(false)
+    }
     const floor = '0.33.0'
     for (const line of ['0.32.9', '0.33.0-rc.1', 'dev', '']) {
       expect(planStatusNoMergesSupported(line, floor), line).toBe(false)
@@ -771,6 +779,60 @@ describe('planStatusNoMergesSupported', () => {
     for (const line of ['0.33.0', '0.33.1', '0.34.0', '1.0.0', '0.33.0+build.7']) {
       expect(planStatusNoMergesSupported(line, floor), line).toBe(true)
     }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The floor audit (CF2, D3539): `scripts/floors-release.mjs` reads version.ts
+// and floors-table.json and names any floor still null whose command a tag
+// already carries.
+// ---------------------------------------------------------------------------
+
+describe('floors-release', () => {
+  /** floorFixture writes a minimal tree -- a version.ts and one Go file -- that
+   * `floors-release.mjs --root` audits against the real table. The Go file for
+   * RECIPES_CLI_FLOOR is left out on purpose: a null floor whose registration is
+   * not in the tree must print nothing, which is the check the fixture proves. */
+  function floorFixture(noMerges: string): string {
+    const root = mkdtempSync(join(tmpdir(), 'floors-'))
+    mkdirSync(join(root, 'console', 'src', 'shared'), { recursive: true })
+    mkdirSync(join(root, 'internal', 'cli'), { recursive: true })
+    writeFileSync(
+      join(root, 'console', 'src', 'shared', 'version.ts'),
+      `export const PLAN_STATUS_NO_MERGES_CLI_FLOOR: string | null = ${noMerges}\n` +
+        `export const RECIPES_CLI_FLOOR: string | null = null\n`,
+    )
+    writeFileSync(join(root, 'internal', 'cli', 'plan_status.go'), '\tf.BoolVar(&o.noMerges, "no-merges", false, "spawn no gh")\n')
+    return root
+  }
+
+  const script = join(__dirname, '..', '..', 'scripts', 'floors-release.mjs')
+
+  it('names one line for a null floor whose registration is in the tree, and names the tag', () => {
+    // **The red step**: with the floor null and the flag registered, the audit
+    // lists it with the tag the table records, so a release cut reads which floor
+    // to set. RECIPES_CLI_FLOOR is null too, and prints nothing: its Go file is
+    // not in the fixture, so its registration is absent -- a null floor whose
+    // command the tree does not carry is no one's to set.
+    const root = floorFixture('null')
+    const out = execFileSync('node', [script, '--root', root], { encoding: 'utf8' })
+    const lines = out.trim().split('\n')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('PLAN_STATUS_NO_MERGES_CLI_FLOOR')
+    expect(lines[0]).toContain('v0.28.0')
+    expect(lines[0]).toContain('set the floor to 0.28.0')
+  })
+
+  it('exits non-zero under --check only while the required floor is null', () => {
+    // --check is the release cut's switch: a required floor (NO_MERGES, the one
+    // this spec needs) left null fails it, and the other rows' lines are printed
+    // without a refusal. The table marks NO_MERGES required; the fixture's second
+    // run sets it, and the exit is zero with nothing to print.
+    const nullRun = spawnSync('node', [script, '--check', '--root', floorFixture('null')], { encoding: 'utf8' })
+    expect(nullRun.status).not.toBe(0)
+    const setRun = spawnSync('node', [script, '--check', '--root', floorFixture("'0.28.0'")], { encoding: 'utf8' })
+    expect(setRun.status).toBe(0)
+    expect(setRun.stdout.trim()).toBe('')
   })
 })
 

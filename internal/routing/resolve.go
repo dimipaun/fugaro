@@ -21,8 +21,6 @@ import (
 // What a caller may rely on is what the answer is NOT: a table with no matching
 // entry answers ErrNoEntry and never "the first entry", because falling back to
 // whatever credential is around is the behaviour the table replaces (R1, R22).
-// The stub this file replaces (resolve_stub.go) answers the first entry, and
-// that difference is RT1's red step.
 
 // resolve is the resolver's body: the entry that routes model, the most specific
 // match winning, or ErrNoEntry when no entry claims it.
@@ -88,11 +86,7 @@ func moreSpecific(a, b string) bool {
 	return len(pa) > len(pb)
 }
 
-// Resolve is assigned here and not in resolve_stub.go, whose init waits for a
-// real one (if Resolve == nil). This assignment is unconditional, so the real
-// resolver stands whichever order the toolchain presented the two files in: the
-// stub's guard finds Resolve taken and leaves it, and an init that ran first
-// would be overwritten by this one.
+// Resolve is assigned here with a plain assignment:
 func init() {
 	Resolve = resolve
 }

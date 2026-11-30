@@ -29,10 +29,15 @@
 // row of every historical run would be reporting the console's own reader rather
 // than the run.
 //
-// The document is `test/fixtures/run-fallback.json`, invented from the structs
-// (`internal/cli/diagnose.go`'s `Diagnosis` and `internal/runstore`'s
-// `StageTiming`, `Switch` and `Cost`) because no recording carries a switch log:
-// the fixture's own note in `fixture.test.ts` says what each case in it is for.
+// The document is `test/fixtures/run-fallback.json`, recorded: I1's end-to-end
+// test (`internal/cli/chain_end_to_end_test.go`) launches a run of the fixture
+// installation the update migrated, drives three of its stages through the
+// run's own gateway and the credentials service, and writes this document with
+// the command's own writer (`internal/cli/diagnose.go`'s `printDiagnosis`).
+// Everything in it is that run's -- the sources, the flags, the one switch the
+// service wrote and the money the gateway settled -- and the fixture's own note
+// in `fixture.test.ts` says what it is for. The four shapes of a switch row,
+// which one hermetic run cannot produce together, are written inline below.
 // The Live half of the task -- `auth` read as `-` draws no auth mode -- is the
 // last describe, over the committed synthetic feed through the real decoder.
 
@@ -149,13 +154,14 @@ describe('the Run screen: the source of each step', () => {
     const spend = all(theRunScreen(), 'run-spend-stages')[0]
     if (spend === undefined) throw new Error('the fixture draws no spend-by-stage panel')
     // Three stages, and the two cells are drawn per stage: the pool stage's kind
-    // and name, the anthropic stage's kind alone -- the two kinds that are one
-    // credential of the project carry an empty name, and an empty name is not an
-    // absent one -- and nothing at all on the third, which the service answered
-    // no call of. The kind is the record's own word and not a lookup in this
-    // console's table.
+    // and name (the shared pool the migration wrote, by its own name), the
+    // anthropic stage's kind alone -- a kind that is one credential of the
+    // project carries an empty name, and an empty name is not an absent one --
+    // and nothing at all on the third, which the service answered no call of.
+    // The kind is the record's own word and not a lookup in this console's
+    // table.
     expect(texts(spend, 'run-source-kind')).toEqual(['pool', 'anthropic'])
-    expect(texts(spend, 'run-source-name')).toEqual(['team'])
+    expect(texts(spend, 'run-source-name')).toEqual(['cascade'])
     // Each row carries the source cells of its own stage, so the third row --
     // the one with neither new member -- is the only row without one.
     const rows = all(spend, 'run-spend-stage')
@@ -181,28 +187,49 @@ describe('the Run screen: the source of each step', () => {
 // ---------------------------------------------------------------------------
 
 describe('the Run screen: the credential switch log', () => {
-  it('lists every move with its reason and what the move cost in cache', () => {
+  it('lists the move the service wrote, with its reason and what the move cost in cache', () => {
     const tree = theRunScreen()
     const switches = all(tree, 'run-switches')[0]
     if (switches === undefined) throw new Error('the fixture draws no switch panel')
-    // The record's own order, which is the order the gateway settled them in.
-    // The first move has no `from`: the call started on the credential that
-    // answered it, which the service writes as an empty one and the console says
-    // in words rather than drawing a blank.
-    expect(texts(switches, 'run-switch-from')).toEqual([
-      'started here',
-      'team-shared',
-      'alice',
-      'team-shared',
+    // The recorded run's own log: one move. The pool's member answered the
+    // stage's call with a usage limit, the service marked it and moved the call
+    // to the chain's next source, and both names are the service's own words --
+    // a member's name and the credential's, which this console draws as they
+    // came.
+    expect(texts(switches, 'run-switch-from')).toEqual(['ada'])
+    expect(texts(switches, 'run-switch-to')).toEqual([
+      'repo-credential--acme-app-dc4d4e59e884fc44--anthropic-api-key--project',
     ])
-    expect(texts(switches, 'run-switch-to')).toEqual(['team-shared', 'alice', 'team-shared', 'anthropic-key'])
-    expect(texts(switches, 'run-switch-reason')).toEqual(['exhausted', 'broken', 'exhausted', 'not_admitted'])
-    // The cache miss is an estimate charged to nothing, and the three shapes of
-    // one are drawn three ways: a figure, the record's own measured nothing, and
-    // **`n/a`** for the unmeasured tier -- where the wire's `0` is the absence of
-    // a figure and not a figure, which is the one thing the row must not draw.
-    expect(texts(switches, 'run-switch-cache')).toEqual(['$0.00', '$0.42', '$0.00', UNAVAILABLE_MARK])
-    const unmeasured = all(switches, 'run-switch-cache')[3]
+    expect(texts(switches, 'run-switch-reason')).toEqual(['exhausted'])
+    // A miss the gateway measured at nothing is a figure and not the absence of
+    // one: the call was the first of its stage, so nothing had been cached for
+    // it to re-read.
+    expect(texts(switches, 'run-switch-cache')).toEqual(['$0.00'])
+  })
+
+  it('draws the four shapes of a switch row, the unmeasured miss as n/a', () => {
+    // The shapes one hermetic run cannot produce together, written inline: a
+    // call that started on the credential that answered it (an empty `from`,
+    // which the service writes and this console says in words rather than
+    // drawing a blank), a measured cache miss, the record's own measured
+    // nothing, and **`n/a`** for the unmeasured tier -- where the wire's `0` is
+    // the absence of a figure and not a figure, which is the one thing the row
+    // must not draw.
+    const document = theDocument() as Record<string, unknown>
+    const switches = [
+      { to: 'team-shared', reason: 'exhausted' },
+      { from: 'team-shared', to: 'alice', reason: 'broken', cache_miss_usd: 0.42 },
+      { from: 'alice', to: 'team-shared', reason: 'exhausted' },
+      { from: 'team-shared', to: 'anthropic-key', reason: 'not_admitted', cache_miss_unmeasured: true },
+    ]
+    const panel = all(theRunScreen({ ...document, switches }), 'run-switches')[0]
+    if (panel === undefined) throw new Error('the document draws no switch panel')
+    // The record's own order, which is the order the gateway settled them in.
+    expect(texts(panel, 'run-switch-from')).toEqual(['started here', 'team-shared', 'alice', 'team-shared'])
+    expect(texts(panel, 'run-switch-to')).toEqual(['team-shared', 'alice', 'team-shared', 'anthropic-key'])
+    expect(texts(panel, 'run-switch-reason')).toEqual(['exhausted', 'broken', 'exhausted', 'not_admitted'])
+    expect(texts(panel, 'run-switch-cache')).toEqual(['$0.00', '$0.42', '$0.00', UNAVAILABLE_MARK])
+    const unmeasured = all(panel, 'run-switch-cache')[3]
     expect(unmeasured?.getAttribute('title')).toBe(
       "the answering tier's cache behaviour is not measured: the re-read is unknown rather than free",
     )
@@ -224,11 +251,11 @@ describe('the Run screen: what the fallback calls cost', () => {
     const tree = theRunScreen()
     const line = all(tree, 'run-ledger-fallback')[0]
     if (line === undefined) throw new Error('the fixture draws no fallback line')
-    expect(texts(line, 'run-ledger-fallback-value')).toEqual(['$2.35'])
+    expect(texts(line, 'run-ledger-fallback-value')).toEqual(['$4.00'])
     // It is a part of the model figure and not a fourth term of the total: the
     // hero is the record's own `total_usd` and nothing on this screen sums the
     // two, so the figure above it is unchanged by the line beneath it.
-    expect(texts(tree, 'run-ledger-total-value')).toEqual(['$4.41'])
+    expect(texts(tree, 'run-ledger-total-value')).toEqual(['$4.00'])
   })
 })
 
@@ -266,7 +293,7 @@ describe('the Run screen: a record with none of the new members', () => {
     const spend = all(tree, 'run-spend-stages')[0]
     if (spend === undefined) throw new Error('the legacy document draws no spend-by-stage panel')
     expect(texts(spend, 'run-spend-stage-name')).toEqual(['implement', 'review-1', 'writeback'])
-    expect(texts(spend, 'run-spend-stage-usd')).toEqual(['$2.40', '$1.10', '$0.40'])
+    expect(texts(spend, 'run-spend-stage-usd')).toEqual(['$0.00', '$4.00', '$0.00'])
   })
 
   it('reads an absent fallback figure as unavailable rather than as zero', () => {
@@ -283,7 +310,7 @@ describe('the Run screen: a record with none of the new members', () => {
     expect(model.ledger.fallback.because).toBe('the record carries no row.cost.fallback_usd')
     // And the figure the record does carry is measured, not notional and not a
     // gap: it is money the run was billed.
-    expect(buildRunModel(runInputs(theDocument())).ledger.fallback).toEqual(measured(2.35))
+    expect(buildRunModel(runInputs(theDocument())).ledger.fallback).toEqual(measured(4))
   })
 
   it('reads a document with no stages at all as a run with no fallback flag', () => {
@@ -294,7 +321,7 @@ describe('the Run screen: a record with none of the new members', () => {
     const model = buildRunModel(runInputs({ ...document, stages: [] }))
     expect(model.fallback).toBe(false)
     expect(model.spendStages).toEqual([])
-    expect(model.switches).toHaveLength(4)
+    expect(model.switches).toHaveLength(1)
   })
 
   it('keeps a measured zero and an absent key apart in the reading', () => {
@@ -315,7 +342,7 @@ describe('the Run screen: a record with none of the new members', () => {
     // no badge rather than a badge from a value the CLI never writes.
     const document = theDocument() as Record<string, unknown>
     const stages = (document['stages'] as readonly Record<string, unknown>[]).map((stage, at) =>
-      at === 0 ? { ...stage, fallback: 'true' } : stage,
+      at === 1 ? { ...stage, fallback: 'true' } : stage,
     )
     const tree = theRunScreen({ ...document, stages })
     expect(all(tree, 'run-spend-stage-fallback')).toHaveLength(0)
@@ -334,7 +361,7 @@ describe('the Run screen: a record with none of the new members', () => {
     const spend = all(theRunScreen({ ...document, stages }), 'run-spend-stages')[0]
     if (spend === undefined) throw new Error('the document draws no spend-by-stage panel')
     expect(texts(spend, 'run-source-kind')).toEqual(['pool', 'vertex'])
-    expect(texts(spend, 'run-source-name')).toEqual(['team'])
+    expect(texts(spend, 'run-source-name')).toEqual(['cascade'])
   })
 
   it('draws a stage with no source object as a row with no source cell', () => {

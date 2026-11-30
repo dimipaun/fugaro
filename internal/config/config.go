@@ -599,9 +599,11 @@ type Git struct {
 type PRSettings struct {
 	Labels    []string `yaml:"labels"`
 	Reviewers []string `yaml:"reviewers"`
-	// EarlyDraft opens the draft pull request at the first checkpoint push
-	// (or, with checkpoints off, the first verified stage end); false opens
-	// it only at finalize. Unset means true (applyDefaults).
+	// EarlyDraft opens the draft pull request at the first checkpoint push;
+	// false opens it only at finalize. A stage's own verify covers the change
+	// since the last passing one and not the branch (TV2,
+	// docs/in-run-targeted-verify), so with checkpoints off nothing opens it
+	// before finalize. Unset means true (applyDefaults).
 	EarlyDraft *bool `yaml:"early_draft"`
 	// Checkpoints pushes a first run's new commits to its branch while a
 	// stage runs, fast-forward only, so a container that dies keeps its
@@ -613,8 +615,9 @@ type PRSettings struct {
 }
 
 // EarlyDraftOn reports whether the draft pull request opens at the first
-// checkpoint push (or, with checkpoints off, the first verified stage end)
-// rather than at finalize: true unless git.pr.early_draft is false.
+// checkpoint push rather than at finalize: true unless git.pr.early_draft is
+// false. With checkpoints off it opens at finalize: a stage's own verify is
+// no proof of the branch, so nothing else opens it earlier.
 func (p PRSettings) EarlyDraftOn() bool { return p.EarlyDraft == nil || *p.EarlyDraft }
 
 // CheckpointsOn reports whether a first run pushes its new commits while a
@@ -1376,11 +1379,34 @@ type Resources struct {
 	Memory string `yaml:"memory"`
 }
 
+// DefaultProfileTimeoutClass is the task timeout class a profile that names
+// none is read and written with. Six hours is the class the docs, the fixtures
+// and every profile an operator has carry, and it is the value internal/cli's
+// defaultProfileTimeoutClass writes where `fugaro update` creates a profile.
+//
+// It exists because the key is on its way out and a profile must not stop
+// stating it before the release that reads profiles without it (F8, F22 —
+// docs/job-model/reconciliation.md): release N writes timeout_class for every
+// profile it publishes, so a release N−1 reader — whose validTimeoutClass
+// refuses a profile naming no class — validates the policy of an installation
+// that has not updated.
+const DefaultProfileTimeoutClass = "6h"
+
 // JobProfile is the shape of one project job (design project-centric §4.1):
 // what Cloud Run fixes per job and one workflow's selection picks by name.
 // It is declared once, here, and carried in two documents — the operator's
 // config file (localcfg.Config.Profiles) and the project policy
 // (projectpolicy.Profile, which embeds this type) — so the two cannot drift.
+//
+// A profile is cpu and memory (docs/job-model/spec.md item 1). The other five
+// keys are retired: timeout_class, provider, secrets, allow_repos and
+// claude_accounts describe the job per (profile, provider, account) that this
+// shape grew around, and the job becomes (profile, catalog entry) with the
+// run's own timeouts.total as the bound. Until that switch lands this release
+// still reads the provider (it names the job and the git credential the job
+// holds) and the class (the job's task timeout) — and it keeps WRITING all
+// five at their current or default values for as long as a release N−1 reader
+// is out there, which is what WithRetiredDefaults is for.
 //
 // CPU and Memory are the same two fields Resources carries, and Cloud Run's
 // own limits are checked against them (internal/backend/gcp.CheckResources):
@@ -1390,6 +1416,8 @@ type Resources struct {
 // becomes the job's task timeout — plus backend.TaskTimeoutSlack, the same
 // sum internal/infra deploys the job with — so Cloud Run's 168h ceiling
 // applies to the sum, which is what projectpolicy.validTimeoutClass bounds.
+// A profile that names none is not refused: it reads and writes
+// DefaultProfileTimeoutClass.
 // Secrets are logical secret NAMES the job mounts, never values — the policy
 // node is readable by every run token. AllowRepos is the profile's admission
 // list (design §4.1): the key absent means the project's allow_repos applies,
@@ -1477,7 +1505,12 @@ func (p *JobProfile) UnmarshalYAML(node *yaml.Node) error {
 	if err := node.Decode(&v); err != nil {
 		return err
 	}
-	*p = JobProfile(v)
+	// The profile is read with the retired keys at their default values: a
+	// reader of this config takes the class straight off it (internal/infra's
+	// ProjectJobs parses it to build the job, internal/cli's launcher to override
+	// its timeout), so a profile that names none must not read as "" — and the
+	// node this config publishes carries what a release N−1 reader needs.
+	*p = JobProfile(v).WithRetiredDefaults()
 	// A null value is short-circuited by yaml.v3 before any unmarshaler sees
 	// it, so the key's presence is read off the node itself: written with
 	// nothing under it is not the same state as absent.
@@ -1495,6 +1528,21 @@ func (p *JobProfile) UnmarshalYAML(node *yaml.Node) error {
 // the absent key (localcfg, and projectpolicy's node-side check for the same
 // value written as JSON).
 func (p JobProfile) AllowReposWritten() bool { return p.allowReposWritten }
+
+// WithRetiredDefaults returns the profile with the retired keys at the values
+// this release writes for a release N−1 reader (F8, F22). One key needs a
+// value put back: timeout_class, which DefaultProfileTimeoutClass fills when
+// the profile names none. The other four need nothing — provider is still
+// required of a profile a policy carries (projectpolicy's providerRequired),
+// so it is written at the value the profile names — and the three lists'
+// absence IS their default, because the node refuses a list written with
+// nothing in it.
+func (p JobProfile) WithRetiredDefaults() JobProfile {
+	if p.TimeoutClass == "" {
+		p.TimeoutClass = DefaultProfileTimeoutClass
+	}
+	return p
+}
 
 // Timeouts bound a run (design §4.5).
 type Timeouts struct {

@@ -180,10 +180,9 @@ type ResolveFunc func(table Table, model string) (Entry, error)
 // — refuse the call — is the point of the table. Falling back to "whatever
 // credential is around" is the behaviour the table replaces.
 //
-// It is a variable because the contract ships before the resolver: C1 declares
-// it and a stub answers the first entry (resolve_stub.go), RT1 assigns the real
-// one, and I1 deletes the stub. The stub's file sorts after the real
-// resolver's, so the real assignment wins.
+// It is a variable because C1's contract declared it before RT1 supplied the
+// body, so the sides that call it can be written and compiled against the
+// signature; resolve.go assigns the real one.
 var Resolve ResolveFunc
 
 // ErrNoEntry is the answer for a model no entry of the table matches. It is a

@@ -537,7 +537,7 @@ func (s *Server) grantResume(ctx context.Context, w http.ResponseWriter, caller 
 	// The pool the resumed run's credentials are decided from is the one the
 	// PAUSED run's launcher resolves for this project, out of the pool its own
 	// launch named (PL6, D3191): the orchestrator's designation decides nothing.
-	pool, _, err := launcherPool().LauncherPool(ctx, rec.Launcher, rec.Pool)
+	pool, _, err := designatedPool(ctx, rec.Launcher, rec.Pool)
 	if err != nil {
 		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable,
 			"the pool a resumed run draws on could not be resolved")

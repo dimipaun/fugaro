@@ -57,9 +57,10 @@ package credsvc
 // bundle's App key, minted as the App ID the call carries, or the bundle's
 // Bitbucket credential — and the variables and names it declares are the ones a
 // call is answered with. Nothing of the call names a repository, a workflow or a
-// ref: the repository is the verified run identity's, the workflow is the job
-// account's (which is the launcher-written task's, JobAccount), and the ref is
-// the default branch and never the branch the run itself pushes.
+// ref: the repository is the verified run identity's, the workflow is the run's
+// own claim where its identity carries one and the job account's row where it
+// does not (workflowOf, F16, RS6), and the ref is the default branch and never
+// the branch the run itself pushes.
 //
 // The record above is then a FALLBACK, and for one state only: a code host that
 // could not be reached. A host that answered — with a file this release cannot
@@ -85,11 +86,14 @@ package credsvc
 //     verified run identity's; version 2's allow-list is checked against
 //     JobAccount.Repo, the same repository in the spelling the published policy
 //     speaks. Neither is a field of the call.
-//   - the WORKFLOW is JobAccount.Workflow, the workflow whose job this account
-//     is (JobAccountsFor built it from the same pair the deployer derived the
-//     account's name from), never X-Fugaro-Run-Job, which is the caller's claim
-//     and decides nothing anywhere in this service — one workflow's job is never
-//     served another's secrets, which is what G19 is.
+//   - the WORKFLOW is the RUN's claim where its identity carries one (C-RS's
+//     `workflow`, RS7) and the account's own row where it does not (the job
+//     release N's launcher bound, JobAccount.Workflow; JobAccountsFor built it
+//     from the same pair the deployer derived the account's name from) —
+//     workflowOf decides the one from the other and never reads
+//     X-Fugaro-Run-Job, which is the caller's claim and decides nothing anywhere
+//     in this service. One workflow's run is never served another's secrets,
+//     which is what G19 is.
 //   - the CONTAINER is the record's entry for the variable the call names
 //     (version 1), or the project container the name builds (version 2), and
 //     nothing a caller sends can reach a container the record does not hold.
@@ -669,6 +673,31 @@ func ownerName(canonical string) string {
 	return rest
 }
 
+// workflowOf answers the workflow whose secrets a call is served for: the run's
+// own claim where its verified identity carries one (C-RS's `workflow`, F16,
+// RS7), and the calling job account's own row where it does not.
+//
+// The claim is what a profile job's run has and what release N's per-repository
+// job account does not: a job becomes (profile, catalog entry) and carries no
+// workflow (spec item 2), so its launcher names the workflow in the claim set
+// and the account that used to carry it is a row a profile job has none of. The
+// second arm is therefore not a value's fallback but the release-behind
+// admission, and it answers exactly what every call was served before the claim
+// set existed — an account whose identity predates it (RS7's ticket) is read as
+// the zero scope C-RS's stub answers, and the account IS the job (server.go's
+// JobAccount.Workflow). A claim set that carries a workflow decides, so an
+// account's row can never be read INSTEAD of the run's own claim.
+//
+// What is read is the claims' workflow and the deployment's row, and never
+// X-Fugaro-Run-Job: the header is text the caller writes and decides nothing
+// here (G19).
+func workflowOf(id Identity, accountWorkflow string) string {
+	if scope := runScopeSource.RunScope(id); scope.Workflow != "" {
+		return scope.Workflow
+	}
+	return accountWorkflow
+}
+
 // workflowSecrets answers one workflow-secrets call.
 //
 // Everything before this is the call's admission and nothing here repeats it:
@@ -695,6 +724,11 @@ func (s *Server) workflowSecrets(ctx context.Context, w http.ResponseWriter, r *
 		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnverified, ErrorUnverifiedRunIdentity, workflowSecretNotThisJob)
 		return
 	}
+	// The workflow is the RUN's, resolved once, before any record or container
+	// is reached: the route serves one workflow of one repository and which one
+	// that is is a fact about the run (F16, RS6), not about the job it happens
+	// to run on.
+	ja.Workflow = workflowOf(id, ja.Workflow)
 	req, err := readWorkflowSecretsRequest(r)
 	if err != nil {
 		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
@@ -943,10 +977,11 @@ func (s *Server) workflowSecretsFromFile() bool {
 // fugaro.yaml at its DEFAULT branch and answers the secrets its workflow
 // declares there (D3459).
 //
-// The repository is the account's canonical name and the workflow is the
-// account's (JobAccount, which is the launcher-written task's), so nothing a
-// call carries decides either; the ref is the empty string, which is the
-// default branch and never the branch the run itself pushes.
+// The repository is the account's canonical name and the workflow is the one
+// workflowOf resolved for the call — the run's claim, the account's row where
+// it carries none — so nothing a call carries decides either; the ref is the
+// empty string, which is the default branch and never the branch the run itself
+// pushes.
 //
 // declared=false is a file that holds no such workflow, which the caller
 // answers the way the record path answers it. The two errors are the reader's:

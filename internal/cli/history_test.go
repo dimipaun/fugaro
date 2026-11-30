@@ -101,6 +101,59 @@ func TestHistorySweepKeepsARunTheExecutionListingDoesNotName(t *testing.T) {
 	}
 }
 
+// TestHistorySetsTheSweepBound: the history job bounds the sweep's execution
+// listing by the longest a run may be live (backend.ActiveSince, D3540), so an
+// installation whose bucket retains a month of terminal executions costs the
+// same sweep as one that holds a day's. The fixture's fake pages a hundred
+// executions at a time and honours no Since (Cloud Run's list API has no such
+// filter, F25), so the executions listings the job made are what shows the
+// bound: the client stops at the first execution minted before it.
+//
+// The bound is set where the backend is built (the sweep's Execs seam is only
+// List), which is what this pins: an unwired Sweeper would keep the zero bound
+// and page through the month.
+//
+// Mutation caught: dropping the Since the job computes, which pages the whole
+// month and makes the pass scale with the history it is there to forget.
+func TestHistorySetsTheSweepBound(t *testing.T) {
+	f := newHistoryFixture(t)
+	job := gcp.JobName(appSlug, "web")
+	// A month of terminal executions the sweep has no business reading,
+	// started before the run that is going so the fake's newest-first order
+	// still puts the live one on the first page.
+	old := time.Now().Add(-30 * 24 * time.Hour)
+	for i := 0; i < 250; i++ {
+		exec := f.run.Start(job)
+		f.run.SetCreated(exec, old)
+		f.run.SetState(exec, backend.StateSucceeded)
+	}
+	f.entry("20261002-090000-aaaa", 2*time.Hour) // nothing reports it: removed
+	f.entry("20261002-090100-bbbb", 2*time.Hour) // its execution is going: kept
+	live := f.run.StartWithEnv(job, map[string]string{"FUGARO_RUN": appSlug + "/20261002-090100-bbbb"})
+	f.run.SetCreated(live, time.Now().Add(-time.Minute))
+	f.run.SetState(live, backend.StateRunning)
+
+	out, _, err := execute(t, "budget", "history", "--sweep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.db.Value("agents/"+appSlug+"/20261002-090000-aaaa") != nil {
+		t.Fatalf("the sweep kept a run nothing reports and no heartbeat covers\n%s", out)
+	}
+	if f.db.Value("agents/"+appSlug+"/20261002-090100-bbbb") == nil {
+		t.Fatalf("the sweep removed a run whose own execution is going\n%s", out)
+	}
+	var lists int
+	for _, r := range f.run.Requests() {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.Path, "/executions") {
+			lists++
+		}
+	}
+	if lists != 1 {
+		t.Errorf("%d executions listings, want 1: the bound stops the listing at the first execution older than the run lifetime, never paging a month of terminal ones", lists)
+	}
+}
+
 // TestHistoryPrintsPairingNodesDeleted: the sweep deletes the pairing/<uid>
 // node of the p~ user it deletes (decision 2), and this line is what an
 // operator reads afterwards. A node that is gone and not counted is a deletion

@@ -675,7 +675,7 @@ func loadRows(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time) ([]
 	if err != nil {
 		return nil, err
 	}
-	return readRefRows(ctx, env, f, refs, live, now, warnf)
+	return readRefRows(ctx, env, f, refs, live, nil, now, warnf)
 }
 
 // lsWarnf is the writer a listing's notes and warnings go through: they are
@@ -751,7 +751,11 @@ func selectRefs(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time, w
 // names an execution that isn't the run's, is an error row with a warning. Any
 // other failed read but absence fails the whole listing: ls never shows a
 // status guessed from a partial read. live is the set of a live listing, whose
-// executions are the join's, and nil otherwise.
+// executions are the join's, and nil otherwise. stale is the entries an
+// index-answered page carries as active and that no run can be: their rows say
+// so, they floor no listing and no execution of them is followed
+// (staleActiveEntries), and it is nil for every other listing, which has no
+// index entry to read.
 //
 // The order of what it returns is the listing's own -- created descending, then
 // the run reference descending. refs is what a listing asked for and comes back
@@ -760,7 +764,7 @@ func selectRefs(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time, w
 // the rows in the order they came in: --after resolves a run id to that index
 // sort key, and rows printed in another order would drop the runs between two
 // pages.
-func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, live *liveSet, now time.Time, warnf func(string, ...any)) ([]runview.Row, error) {
+func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, live *liveSet, stale map[lsRef]bool, now time.Time, warnf func(string, ...any)) ([]runview.Row, error) {
 	// The bucket's objects, for every run, through the run cache when this
 	// listing asked for it. One flat listing per repository carries every
 	// run's cached objects' generations, so the runs the previous listing
@@ -786,6 +790,7 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 	errs := make([]error, len(refs))
 	parallel(len(refs), func(i int) {
 		runs[i], errs[i] = readRunVia(ctx, env, readers[refs[i]], refs[i].slug, refs[i].id, f.pr, useCache)
+		runs[i].in.StaleActive = stale[refs[i]]
 	})
 	if err := errors.Join(errs...); err != nil {
 		return nil, remote(err)
@@ -841,7 +846,7 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 	switch {
 	case live != nil:
 		execs = live.execs
-	case f.runRef == "" && slices.ContainsFunc(runs, func(r runObjects) bool { return r.execution != "" }):
+	case f.runRef == "" && slices.ContainsFunc(runs, func(r runObjects) bool { return r.execution != "" && !r.in.StaleActive }):
 		// The floor is the oldest run joined and not the flags' own --since:
 		// the page of an index-answered listing is the newest runs plus every
 		// active one whatever its age (D3203), so a floor taken from --since
@@ -849,6 +854,11 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 		// trusted as the whole of them, and that run joins with no execution at
 		// all -- an infra_error where the execution says running, a preempted
 		// run stripped of what the execution derived.
+		//
+		// A stale entry floors nothing and asks for no listing either: it is
+		// the entry the index still carries as active and no run can be, its
+		// own start is one the listing has no business reading back to, and no
+		// execution of it is followed (staleActiveEntries, F27).
 		lf := backend.ListFilter{}
 		lf.Since = executionsSince(runs)
 		list, err := env.be.List(ctx, lf)
@@ -1230,8 +1240,13 @@ func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilt
 	// avoid -- the index has already said which runs to read, so asking the
 	// bucket for the generations of all of them would be reading the window
 	// again by another name.
+	//
+	// The entries the index still carries as active and that no run can be are
+	// read before the rows, and they are handed to the read: they floor no
+	// listing and no execution of them is followed (F27).
 	f.noCache = true
-	rows, err := readRefRows(ctx, env, f, refs, nil, now, lsWarnf(f.warn))
+	warnf := lsWarnf(f.warn)
+	rows, err := readRefRows(ctx, env, f, refs, nil, staleActiveEntries(ctx, env, entries, now, warnf), now, warnf)
 	if err != nil {
 		return lsRead{}, false
 	}
@@ -1663,14 +1678,66 @@ func readRecord(ctx context.Context, s *runstore.Store, rd runcache.Reader) (*ru
 	return &rec, nil
 }
 
+// staleActiveEntries is the entries of an index page the index still carries as
+// active and that cannot be a run in flight: each one's run ID is older than
+// backend.ActiveSince -- the earliest a run that is still going can have been
+// minted (D3540) -- so the run has ended and the entry is what the index last
+// wrote about it. The rows of a listing say so (runview.DerivedStale), and the
+// read behind them treats the entry as the record of a run and never as a run
+// that is going: an entry left behind by a fold that has not caught up with the
+// run's end must not pull every listing back to its own start, and an execution
+// the listing then lacks is not one the platform has lost (F27).
+//
+// The backend is asked only when the page carries an entry marked active at all:
+// a run's liveness is the index's word about it, and a jobs read for a page with
+// none of them buys an answer no row can use. A run ID the reader cannot place
+// is not a moment to bound anything by, and it is read as an ordinary entry,
+// which is the listing's own tolerance for one (executionsSince).
+func staleActiveEntries(ctx context.Context, env *cloudEnv, entries []runindex.Entry, now time.Time, warnf func(string, ...any)) map[lsRef]bool {
+	stale := map[lsRef]bool{}
+	asked := false
+	since := time.Time{}
+	for _, e := range entries {
+		if e.Status != runstore.StatusRunning || e.Slug == "" || e.RunID == "" {
+			continue
+		}
+		if !asked {
+			// The live set's own bound and its own warning: a failed timeout
+			// read falls back to the run cap inside ActiveSince, never to a
+			// bound drawn from history, and the listing says which bound it
+			// used.
+			since = backend.ActiveSince(ctx, env.be, launchBackend(env.be), now, func(format string, args ...any) {
+				warnf(format+"\n", args...)
+			})
+			asked = true
+		}
+		at, err := runstore.RunTime(e.RunID)
+		if err != nil {
+			continue
+		}
+		if at.Before(since) {
+			stale[lsRef{e.Slug, e.RunID}] = true
+		}
+	}
+	return stale
+}
+
 // executionsSince is the floor a listing of these runs' executions is read
-// from: an hour before the oldest run among them, since a run ID is minted
-// before its launch only by moments (readRefRows). Zero -- no floor, the
+// from: an hour before the oldest ordinary run among them, since a run ID is
+// minted before its launch only by moments (readRefRows). Zero -- no floor, the
 // listing read whole -- when a run ID carries no moment, which is still a
 // superset of the runs joined and so still a listing none of them falls outside.
+//
+// A stale entry is not one of the runs the listing is for: it is the active
+// entry of an index past the longest a run may be live, so its own start would
+// floor the listing at a history it has no execution in -- one bad entry
+// widening every listing (F27, staleActiveEntries).
 func executionsSince(runs []runObjects) time.Time {
 	oldest := time.Time{}
 	for _, r := range runs {
+		if r.in.StaleActive {
+			continue
+		}
 		at, err := runstore.RunTime(r.in.RunID)
 		if err != nil {
 			return time.Time{}
@@ -1694,6 +1761,15 @@ func executionsSince(runs []runObjects) time.Time {
 func followExecution(ctx context.Context, env *cloudEnv, r *runObjects, execs map[string]backend.Execution, listed bool, warnf func(string, ...any)) error {
 	in, s, name := &r.in, r.store, r.execution
 	if name == "" || in.Problem != "" {
+		return nil
+	}
+	// A stale entry is not followed at all: the run it names cannot still be
+	// going, so no execution of it is joined. The listing is read for the runs
+	// that can be, and an execution the whole of it lacks reads back as an
+	// absence -- "the platform no longer holds it", an infra_error -- where the
+	// index's own word about the run is what the listing has (F27,
+	// staleActiveEntries).
+	if in.StaleActive {
 		return nil
 	}
 	// The run's service account can write both objects: follow only the
