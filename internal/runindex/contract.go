@@ -79,6 +79,12 @@ var Indexes = []string{
 	"slug_pr_updated_at",
 	"slug_requested_by_updated_at",
 	"slug_batch_updated_at",
+	// The per-plan row's other half, and the one key here that names the
+	// document name: a plan read under a window orders by the run id, which is
+	// the name and not the sort key, and a range is the one thing Firestore's
+	// index merging does not serve -- so the direction the name is wanted in
+	// has to be declared rather than implied by the row's last field.
+	"slug_plan_task___name__",
 }
 
 // IndexAddress is one of Indexes' addresses in the Firebase root's state

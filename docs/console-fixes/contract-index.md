@@ -216,17 +216,16 @@ the document read still what refuses a run id nothing knows. `Filter.After` is
 that run id, and `Page.Next` is the cursor the caller hands back as the next run
 id.
 
-Firestore indexes every single field automatically, so a query ordered by
-`updated_at` alone needs nothing. A query that also filters needs a composite
-index, and these are the ones the index's readers make — the closed list RI2
-declares as `google_firestore_index` resources. Firestore appends the document
-name to each as its final sort key.
-
-Each row above is made **twice**: once as it stands, and once with the document
-name's order where its `updated_at` order is (`slug` ASC, `__name__` DESC, and
-so on). The order is half of each composite index and a window reads the name's,
-so RI2's list carries both halves of every row. A window with no equality filter
-beside it is served by the automatic single-field indexes and adds nothing.
+Each row below is one composite index, and Firestore appends the document name
+to each as its final sort key **in the direction of the index's last field**.
+Every row that ends `updated_at` DESC therefore carries the name descending —
+the direction a page with no window ties on — and a read that *is* ordered by
+the name needs nothing declared where it filters by equality alone, because the
+automatic single-field index for that equality carries the name in the field's
+own direction (`runs stats --since` is one). A range is the one thing index
+merging cannot serve, so the plan's windowed page — the one read here that
+orders by the name over a range — is the one read whose name's direction is
+worth a row of its own.
 
 | Fields (in order) | The query it serves |
 | --- | --- |
@@ -235,6 +234,7 @@ beside it is served by the automatic single-field indexes and adds nothing.
 | `slug` ASC, `status` ASC, `updated_at` DESC | a repository's runs in one state: `--state` |
 | `plan_task` ASC, `updated_at` DESC | one plan task's runs: `plan status`, `graph` |
 | `slug` ASC, `plan_task` ASC, `updated_at` DESC | a plan's runs in one repository: `plan status` |
+| `slug` ASC, `plan_task` ASC, `__name__` DESC | the same plan's runs under a window, ordered by the run id (D3535) |
 | `pr` ASC, `updated_at` DESC | one pull request's runs, unbounded by repository (D3204) |
 | `requested_by` ASC, `updated_at` DESC | one identity's runs, unbounded by repository |
 | `batch` ASC, `updated_at` DESC | one batch's runs, unbounded by repository |

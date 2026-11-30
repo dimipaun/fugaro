@@ -785,7 +785,7 @@ func workspaceReadMissing(managed map[string]bool, lc *localcfg.Config) bool {
 
 // firebaseRootWait is RI2's and WS1's question at the plain update's own door,
 // and the reason it is answered no. Two things are the Firebase root's and only
-// an apply of that root makes them: the eleven composite indexes the run
+// an apply of that root makes them: the twelve composite indexes the run
 // index's reads are served by (F10, RI2), and the workspace's read of a member's
 // database (WS1, D2988). So a converged installation — F34's skip, and its
 // caller has already read that this machine's config records the database —
