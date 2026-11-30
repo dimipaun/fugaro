@@ -558,7 +558,8 @@ func planIndexByTask(ctx context.Context, reader runindex.Reader, plans []plan.P
 // whatever order the index answers in. One query is one page of the index (the
 // reader pages internally: Filter.Limit is 0, every match), and the queries are
 // made at planIndexWorkers at once, because each is a network round trip and
-// there are as many of them as the plans hold tasks.
+// there are as many of them as the read has plans and pull requests to ask
+// about — a handful, since D3535, where it used to be one per task.
 //
 // An error is returned as it is read: a join built from the queries that
 // happened to succeed would print a short list, which is the one thing a
@@ -802,9 +803,10 @@ func releaseLabel(r plan.StateRelease) string {
 }
 
 // planIndexWorkers is how many index queries one read makes at once. Each is a
-// network round trip of its own and there are as many of them as the plans hold
-// tasks, so they are made together; the width is this command's own rather than
-// a listing's, because it is one graph's join and not a scan.
+// network round trip of its own and there are as many of them as the read has
+// plans and pull requests to ask about, so they are made together; the width is
+// this command's own rather than a listing's, because it is one graph's join and
+// not a scan.
 const planIndexWorkers = 8
 
 // planIndexTable is the history the estimate is drawn from: the table the
