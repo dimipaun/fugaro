@@ -432,8 +432,6 @@ const CLOSED_VOCABULARY: Readonly<Record<string, Readonly<Record<string, Entry>>
       reason:
         'the parameter of the `claimLine` helper itself; every call site passes one of this file\'s own term constants (`LICENCE_ORGANISATION_TERM`, `LICENCE_TIER_TERM`, ... `LICENCE_FEATURES_TERM`), which are the console\'s words for what the value beside them is',
     },
-    'read.sentence':
-      'the sentence `licenceSaveOutcomeOf` read out of one `licence.save` reply: this file\'s own word for a write that happened (`LICENCE_SAVED_WORD`), the store\'s refusal **through `sanitizeRefusal`** (the verifier\'s own sentence for a key that does not verify, which is the one thing an operator has to be able to read unparaphrased), or this file\'s `LICENCE_UNREADABLE_WORD` for a reply nobody can read -- so no string a document chose reaches the sink',
   },
   // The seats section (S4.2) draws the estimate `fugaro seats --json` publishes
   // beside the seats the licence key carries. It reads its own reply, takes the
