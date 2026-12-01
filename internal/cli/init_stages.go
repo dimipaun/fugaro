@@ -1409,7 +1409,7 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 
 // writeCarriedCredentials writes the carried block back into the installation
 // root's tfvars, with the members this side composes out of the local config —
-// the two job tables, and the identity half's three names — brought up to date,
+// the three job tables, and the identity half's three names — brought up to date,
 // and returns the document it wrote.
 //
 // The document goes back on disk BEFORE anything that can fail and return.
