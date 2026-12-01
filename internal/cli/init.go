@@ -205,11 +205,15 @@ type initOptions struct {
 	// the run's own progress stays on stderr, where --json already puts it.
 	events bool
 
-	// --repo: onboard the repository of a checkout.
-	repo, noBuild, allowJobDelete bool
-	// retire is --retire: run the retirement a config change needs, behind
-	// two typed confirmations --yes cannot cover (init_retire.go).
-	retire      bool
+	// --repo: converge the repository of a checkout. The flag is hidden and
+	// deprecated since UO4a (D3461) -- plain `fugaro update` covers every
+	// repository of the project -- and still works.
+	repo bool
+	// noBuild keeps the first image builds off. It is no flag any more (UO4a):
+	// only the project's own enrolment sets it, which must not offer a build
+	// for a repository the user is not looking at
+	// (project_enroll_converge.go).
+	noBuild     bool
 	githubAppID string
 	checkApp    bool // --check-github-app
 
@@ -418,6 +422,26 @@ const retiredCredentialsFlag = "provision-credentials"
 // keeps the retired name out of the help.
 const retiredManagedFlag = "managed"
 
+// The three flags UO4a removes (D3420, D3421): the escape hatches of the
+// per-repository update. A plain `fugaro update` moves every repository's jobs
+// to the shared ones, converges its records and retires the roots those replace
+// (UO2), so --no-build and --allow-job-delete have nothing left to switch and
+// --retire nothing left to ask for. They join the retired names above: each is
+// REMOVED rather than aliased, and the SetFlagErrorFunc below answers its own
+// spelling with a sentence naming what does the job now instead of letting
+// pflag's bare "unknown flag" leave a reader guessing whether they mistyped it.
+// Written once each, and read by the test that pins the removal.
+const (
+	retiredNoBuildFlag        = "no-build"
+	retiredAllowJobDeleteFlag = "allow-job-delete"
+	retiredRetireFlag         = "retire"
+)
+
+// repoFlagNote is the one line `--repo` prints (UO4a, D3461): the flag is
+// hidden and deprecated, still works, and the reader is told which command
+// covers the whole project rather than one checkout of it.
+const repoFlagNote = "--repo is deprecated: plain `fugaro update` covers every repository of the project, their records and the retirement of their old roots"
+
 // budgetFlagHelp is --budget's help, and on `fugaro update` it carries the two
 // things that door does with the budget besides recording it: an installation
 // the managed read answers is not managed is refused, with the one command that
@@ -498,6 +522,7 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 				//
 				// The installation is the checkout at PATH, which is the one
 				// runInitRepo acts on and not the working directory's.
+				fmt.Fprintln(r.w, repoFlagNote)
 				if err = refuseUpdateBelowTheStamp(cmd, o, stampDoor{dir: repoDir(args)}); err == nil {
 					err = runInitRepo(r, args)
 				}
@@ -567,6 +592,18 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 		}
 		if err.Error() == "unknown flag: --"+retiredCredentialsFlag {
 			return userErr("--%s is gone: fugaro update deploys the credentials service on every installation now, so there is no opt-in for the flag to be, and passing it does nothing a plain fugaro update does not do (fugaro update --help)", retiredCredentialsFlag)
+		}
+		// The three flags UO4a removed answer with one shape (D3421): each is
+		// gone because the update covers every repository whole, and what it
+		// used to switch is what a plain `fugaro update` does now.
+		if err.Error() == "unknown flag: --"+retiredNoBuildFlag {
+			return userErr("--%s is gone: fugaro update moves every repository to the shared jobs and converges its records, so there is no per-repository build to skip (fugaro update --help)", retiredNoBuildFlag)
+		}
+		if err.Error() == "unknown flag: --"+retiredAllowJobDeleteFlag {
+			return userErr("--%s is gone: a job the configuration no longer declares is deleted by the retirement that comes with the update, and no flag lowers a job's protection for it (fugaro update --help)", retiredAllowJobDeleteFlag)
+		}
+		if err.Error() == "unknown flag: --"+retiredRetireFlag {
+			return userErr("--%s is gone: fugaro update retires the roots a shared-job profile replaced by itself, behind the confirmations it asks at your own terminal (fugaro update --help)", retiredRetireFlag)
 		}
 		if err.Error() == "unknown flag: --"+retiredManagedFlag {
 			// One sentence for both doors (R3): the flag was fugaro setup's,
@@ -666,18 +703,26 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 	f.BoolVar(&o.coordinator, "coordinator", false, "with --firebase-project, opt the installation in to the coordinator's aggregation job (docs/coordinator, P5): the fugaro-coordinator service account, its roles/firebasedatabase.admin on the Firebase project (IAM cannot scope it to the coordinator's subtree; the job's own code does), roles/storage.objectViewer on the runs bucket, and — once the history image exists and the local config records a GitHub App ID — the Cloud Run job that holds the App key, its accessor on that one secret and a Scheduler job that runs it every 15 minutes. Nothing creates any of it by default. The opt-in is recorded in the local config (terraform.coordinator) once the apply has created the account, so later runs keep it. No flag covers it, it is confirmed at a real terminal, and a coding agent's session is refused. It excludes --repo and the flags that only read or only stop (--forget, --print-vars, --config-only, --publish-config)")
 	f.BoolVar(&o.ask, "ask", false, "ask for the confirmations a managed project's gate would have stood in for, one step at a time: without it a managed project takes no confirmation at all (the ruling of 2026-11-01), and this is the flag that puts them back for one run — the review's own question, and each step's own, the billable builds included. It never weakens the gate, which judges every document and refuses in its own sentence before any prompt, and it never stands in for a confirmation: the step's own question is asked, and a no is a no. In a project whose marks do not answer \"managed\" it changes nothing and says so, and where no prompt can be answered — a coding agent's session, --json, no terminal — it refuses the run rather than letting the gate's verdict stand in: a confirmation nobody can answer is never a silent proceed. `fugaro update --ask` turns on one thing more, on any project: it asks for each repository's missing secret values by name with a hidden prompt, where without the flag the stage prints the `fugaro secrets set` line for each and asks nothing — a coding agent's session and --json ask for none there either, and with no terminal it fails at once with that line rather than waiting for a value. It also asks which agent.auth the project takes when the repositories it migrates write different ones (the default is the most common value)")
 	f.BoolVar(&o.asJSON, "json", false, "print the result as JSON on stdout (progress goes to stderr)")
-	f.BoolVar(&o.repo, "repo", false, "onboard the repository of the checkout at PATH (default: the current directory) instead of the installation")
+	// --repo is hidden and deprecated (UO4a, D3461): plain `fugaro update`
+	// covers every repository of the project -- their job moves, their records
+	// and the retirement of the roots a shared-job profile replaced -- so the
+	// flag is left for the reader standing in the one checkout and says so in
+	// one line when it is passed (repoFlagNote). It keeps its meaning: PATH's
+	// repository's own records, and no project-level Terraform.
+	f.BoolVar(&o.repo, "repo", false, "with PATH: converge the repository of the checkout at PATH (default: the current directory) instead of the installation")
 	f.BoolVar(&o.checkApp, "check-github-app", false, "let the GitHub App pre-check read the App's private key from Secret Manager with your own credentials (held in memory only, for one signed token; refused in a coding agent's session; GODEBUG=http2debug would print the token, so unset it); without it "+d.name+" checks only with the key you typed in this run")
 	f.StringVar(&o.githubAppID, "github-app-id", "", "the GitHub App's ID, for a GitHub repository (not a secret; recorded in the local config; "+d.name+" asks once at a terminal)")
-	f.BoolVar(&o.noBuild, "no-build", false, "with --repo: don't offer the first image builds")
-	f.BoolVar(&o.allowJobDelete, "allow-job-delete", false, "with --repo: lower the jobs' deletion protection, for offboarding")
-	f.BoolVar(&o.retire, "retire", false, "with --repo: run the retirement this config change needs (a workflow or a named account removed, a secret no longer mounted): remove the protected addresses from Terraform's state (destroying nothing), apply, then delete the orphaned Cloud Run jobs through the API. Both confirmations are a real terminal's, and nothing is typed at them; no flag, --json, a pipe and a coding agent cover neither. Excludes --plan-only, --print-vars and --forget, which read or forget rather than apply")
 	// The other door's flags are declared above and hidden here: a user
 	// reading this door's help must not be offered a flag it refuses, and
 	// --non-interactive's own list of what a run needs must not gain one.
 	for _, ff := range d.foreign {
 		_ = f.MarkHidden(ff.name)
 	}
+	// --repo is hidden too, and for the same reason the retired names above
+	// are refused by name: the help must send a reader to the command that
+	// covers the whole project rather than offer the one checkout's own
+	// (UO4a, D3461).
+	_ = f.MarkHidden("repo")
 	return cmd
 }
 
@@ -2448,16 +2493,6 @@ func checkFirebaseProject(fp, gcpProject string) error {
 // --managed until 0.10.0 (managedDeployerShipped), went with the flag (T2c,
 // D2214), because every creating run records its budget now.
 func (o *initOptions) check() error {
-	if o.noBuild || o.allowJobDelete || o.retire {
-		// The door, not `update`: check() runs for both doors, and neither flag
-		// set is foreign to either of them -- setupDoor.foreign is --forget
-		// alone. What these three want is the --repo converge, which both doors
-		// take and which never reaches check() at all (RunE's `case o.repo`
-		// hands it to runInitRepo). A first-run user reading "fugaro update
-		// --repo" would be sent to the other door for a command their own would
-		// have run.
-		return userErr("--no-build, --allow-job-delete and --retire are for %s --repo", o.doorProgram())
-	}
 	if err := o.checkAppID(); err != nil {
 		return err
 	}
@@ -5948,27 +5983,13 @@ func (o *initOptions) checkRepo() error {
 		return err
 	}
 	n := 0
-	if o.retire && o.planOnly {
-		// terraform state rm is a change to the state, and --plan-only's
-		// contract is that it creates and changes nothing (design §3.3).
-		return userErr("--retire and --plan-only exclude one another: retiring removes addresses from Terraform's state, and --plan-only changes nothing. Run --plan-only first to read the predicted retirement, then --retire to run it")
-	}
-	if o.retire && o.printVars {
-		// --print-vars writes the tfvars and returns before the first cloud
-		// call -- no discovery, no state, no plan -- so a --retire that came
-		// with it would print the file and drop the retirement silently.
-		return userErr("--retire and --print-vars exclude one another: --print-vars writes the tfvars and stops before the state is read, so the retirement would be dropped. Run --print-vars on its own, then --retire")
-	}
-	for _, b := range []bool{o.planOnly, o.printVars, o.forget, o.retire} {
+	for _, b := range []bool{o.planOnly, o.printVars, o.forget} {
 		if b {
 			n++
 		}
 	}
 	if n > 1 {
-		return userErr("--plan-only, --print-vars, --forget and --retire exclude one another")
-	}
-	if o.forget && (o.allowJobDelete || o.noBuild || o.retire) {
-		return userErr("--forget only removes the repository from Terraform's state; it takes no --allow-job-delete, --no-build or --retire")
+		return userErr("--plan-only, --print-vars and --forget exclude one another")
 	}
 	if set := o.installationFlags(); len(set) > 0 {
 		return userErr("%s set(s) up the installation, not a repository: run fugaro setup with it, then fugaro update --repo", strings.Join(set, ", "))
@@ -6352,7 +6373,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 			return initErr(err)
 		}
 	}
-	rootOpts := infra.RepoRootOptions{AllowJobDelete: o.allowJobDelete}
+	rootOpts := infra.RepoRootOptions{}
 	if o.printVars {
 		data, err := infra.RepoRootVars(spec, rootOpts)
 		if err != nil {
@@ -6544,7 +6565,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
 			return err
 		}
-		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, rootOpts, r.o.retire); err != nil {
+		if err := r.retireSharedRoot(ctx, c, t, wd, lc, spec, inst.StateBucket, slug, rootOpts, r.retireByItself()); err != nil {
 			return err
 		}
 		if !embedded {
@@ -7410,10 +7431,10 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 		return infra.RepoSpec{}, nil, userErr("writing the imports: %v", err)
 	}
 	// The retirement, read once, from the run's first plan (design §3.1a,
-	// §4.2): the state, the labels, the union, the summary -- and, with
-	// --retire, the whole guarded flow in place of the ordinary plan below.
-	// It has to be here, before t.Plan: in the case that matters no plan
-	// exists until the protected addresses have left the state.
+	// §4.2): the state, the labels, the union, the summary -- and, where the
+	// run may make it, the whole guarded flow in place of the ordinary plan
+	// below. It has to be here, before t.Plan: in the case that matters no
+	// plan exists until the protected addresses have left the state.
 	// rets outlives the block: a plan that aborts on prevent_destroy is
 	// told whether the aborting address is one of them (retireAborted).
 	var rets []infra.Retirement
@@ -7437,25 +7458,31 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 		}
 		if len(rets) > 0 {
 			r.retired = true
-			if r.o.retire {
-				if err := r.retirePlan(ctx, c, t, wd, ready, rets, opts, im); err != nil {
-					return infra.RepoSpec{}, nil, err
-				}
-				r.recordUpdate(ctx, lc, rets)
-				return ready, missing, nil
-			}
 			// A managed project retires this set by itself (issue #1794): no
-			// prompt, no typed confirmation, no --retire, because the whole
+			// prompt, no typed confirmation, no flag, because the whole
 			// upgrade is the one command the user knows. It answers false for
 			// every set that is not all derived addresses of this repository,
 			// for an unmanaged project and for a session the gate cannot
-			// confirm -- and then the refusal below is what a plain run has
-			// always read.
+			// confirm.
 			auto, err := r.retireManaged(ctx, c, t, wd, ready, rets, opts, im)
 			if err != nil {
 				return infra.RepoSpec{}, nil, err
 			}
 			if auto {
+				r.recordUpdate(ctx, lc, rets)
+				return ready, missing, nil
+			}
+			// An unmanaged project retires it with the two typed
+			// confirmations in the gate's place (UO4a, D3421): the flag that
+			// used to ask for this run is gone, so what it asked for is what
+			// a plain update does wherever a person is at the terminal to
+			// confirm it. A run nobody can ask -- --json, a pipe, a coding
+			// agent's session -- retires nothing, which the summary above
+			// has already named along with what is left to retire.
+			if r.retireByItself() {
+				if err := r.retirePlan(ctx, c, t, wd, ready, rets, opts, im); err != nil {
+					return infra.RepoSpec{}, nil, err
+				}
 				r.recordUpdate(ctx, lc, rets)
 				return ready, missing, nil
 			}
@@ -7502,9 +7529,6 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 		plan, err := t.Show(ctx, infra.PlanFile)
 		if err != nil {
 			return nil, remote(err)
-		}
-		if opts.AllowJobDelete {
-			fmt.Fprintln(r.w, "⚠ --allow-job-delete: this plan lowers the deletion protection of "+spec.Name+"'s jobs, for offboarding")
 		}
 		r.planBlock(plan)
 		fmt.Fprintln(r.w, im.Bindings.String())

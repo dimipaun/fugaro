@@ -53,22 +53,41 @@ var (
 	retireDeletePoll  = 2 * time.Second
 )
 
+// retireByItself is whether this run takes the retirement rather than reports
+// it: it removes the protected addresses from Terraform's state, applies and
+// deletes the orphaned jobs.
+//
+// Retirement has no flag any more (UO4a, D3420/D3431): --retire is gone, and
+// `fugaro update` retires each remaining root itself (D3421). What is left of
+// the flag's old meaning is the one thing it really carried -- the answer the
+// two typed confirmations need -- so a run takes the retirement when it has a
+// person at its terminal to ask (canType), and a reading run (--plan-only)
+// never does.
+//
+// A run that cannot ask reads the set and names it instead, exactly as
+// retireManaged refuses to retire for the same reason, and the next update at
+// a terminal makes the retirement.
+func (r *initRun) retireByItself() bool {
+	return !r.o.planOnly && r.canType()
+}
+
 // readRetirements is the retirement set of design §3.1a, read before the
 // plan: the state's addresses, the labelled jobs and containers Orphans
 // finds in the cloud, their union, and the state's own values filled into
 // the rows the state holds. It is read-only, so it runs under --plan-only
 // too, and it prints the summary whenever the set is non-empty.
 //
-// A state that cannot be read is a warning on a run without --retire, and a
-// failure with it. The ordinary run reads the state for one thing only -- to
-// explain a retirement it is predicting -- so a state it cannot read narrows
-// what it can see instead of stopping it, which is exactly the rule design
-// §3.1a gives the label calls: a false negative, never a false positive, and
-// never silent. The summary above all may not claim "nothing retired" when
-// the run could not look. --retire is the difference that matters: it removes
-// addresses from the state, so it must not guess at the set -- a state it
-// cannot read stops it, and so does a label call that did not answer (M-4,
-// below). An abandoned run is not a degradation either.
+// A state that cannot be read is a warning on a run that only reports the
+// retirement, and a failure on one that makes it. The reporting run reads the
+// state for one thing only -- to explain a retirement it is predicting -- so a
+// state it cannot read narrows what it can see instead of stopping it, which is
+// exactly the rule design §3.1a gives the label calls: a false negative, never
+// a false positive, and never silent. The summary above all may not claim
+// "nothing retired" when the run could not look. A run that acts is the
+// difference that matters (retireByItself): it removes addresses from the
+// state, so it must not guess at the set -- a state it cannot read stops it,
+// and so does a label call that did not answer (M-4, below). An abandoned run
+// is not a degradation either.
 func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.TF, spec infra.RepoSpec) ([]infra.Retirement, error) {
 	// Whether this read saw everything the set is computed from. It is what
 	// keeps "nothing to retire" and "could not look" apart when the set comes
@@ -77,7 +96,7 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 	r.retireLooked = true
 	st, err := t.ShowState(ctx)
 	if err != nil {
-		if r.o.retire || ctx.Err() != nil {
+		if r.retireByItself() || ctx.Err() != nil {
 			return nil, remote(err)
 		}
 		r.warn(fmt.Sprintf("could not read %s's Terraform state (%v); a retirement cannot be predicted, so an address the state holds and the configuration no longer produces will not be named. Read it by hand with terraform show -json in the repository root's workdir", spec.Name, err))
@@ -89,8 +108,8 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 	if err != nil {
 		return nil, initErr(err)
 	}
-	// M-4: --retire acts on the set -- it removes protected addresses from
-	// Terraform's state -- so it may not run on a set read without the labels.
+	// M-4: a run that acts on the set -- it removes protected addresses from
+	// Terraform's state -- may not run on a set read without the labels.
 	// §3.1a's degradation is for the ordinary run and does not extend here:
 	// without the answer, Retirements cannot tell a live container of this
 	// repository that no job mounts any more from one that is retired, so it
@@ -98,10 +117,10 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 	// (design §4.2a). The container would keep its value and its labels and
 	// lose Terraform's management, silently -- a false positive, the one
 	// outcome §3.1a forbids. So the run refuses and names the call it could
-	// not make, and the reader decides: fix the permission, or rerun without
-	// the flag and read the plan as it is.
-	if len(warnings) > 0 && r.o.retire {
-		return nil, remote(fmt.Errorf("--retire removes protected addresses from Terraform's state, so it will not run on a retirement set read without the labels:\n  %s\nWithout the answer the run cannot tell a live container of this repository from a retired one, and the removal would release the live one from Terraform's management without deleting or saying anything else. Nothing was removed from the state, nothing was deleted and nothing was confirmed. Rerun when the call named above answers, or rerun without --retire to read the plan and the summary as they are", strings.Join(warnings, "\n  ")))
+	// not make, and the reader decides: fix the permission, or read the plan
+	// and the summary as they are.
+	if len(warnings) > 0 && r.retireByItself() {
+		return nil, remote(fmt.Errorf("this run retires what the configuration no longer produces, so it will not run on a retirement set read without the labels:\n  %s\nWithout the answer the run cannot tell a live container of this repository from a retired one, and the removal would release the live one from Terraform's management without deleting or saying anything else. Nothing was removed from the state, nothing was deleted and nothing was confirmed. Rerun when the call named above answers to read the plan and the summary as they are", strings.Join(warnings, "\n  ")))
 	}
 	if len(warnings) > 0 {
 		// A label call that did not answer is the same shape of hole: the
@@ -123,16 +142,16 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 	infra.FillFromState(st, rets)
 	r.retireSet = rets
 	if len(rets) == 0 {
-		// --retire with nothing to retire used to be silent, and a flag that
-		// does nothing without saying so reads as a flag that was ignored
-		// (review round 2, nit). The ordinary path below is what runs; this
-		// line is the whole of what the flag had to say.
+		// A run that retires says so when it finds nothing: a step that runs
+		// and leaves no trace reads as one that was skipped (review round 2,
+		// nit). The ordinary path below is what runs; this line is the whole
+		// of what the retirement had to say.
 		//
 		// The set is the state's here, and the labels were answered: a label
 		// call that did not answer stopped the run above (M-4), which is why
 		// this line may say "the labels found no orphan" as a fact.
-		if r.o.retire {
-			fmt.Fprintf(r.w, "Nothing to retire: every address in %s's Terraform state is one the configuration still produces, and the labels found no orphan of this repository, so --retire has nothing to remove from the state, nothing to delete through the Cloud Run API and nothing to confirm.\n", spec.Name)
+		if r.retireByItself() {
+			fmt.Fprintf(r.w, "Nothing to retire: every address in %s's Terraform state is one the configuration still produces, and the labels found no orphan of this repository, so there is nothing to remove from the state, nothing to delete through the Cloud Run API and nothing to confirm.\n", spec.Name)
 		}
 		return nil, nil
 	}
@@ -338,16 +357,11 @@ func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.R
 		n, plural(n, "address", "addresses"), plural(n, "it", "them"))
 	fmt.Fprintln(w, "  2. plan, show the plan's own counts and its full delete list, and ask again — answered by the person at a real terminal.")
 	fmt.Fprintf(w, "  3. apply, then delete the %d orphaned %s through the API.\n", len(api), deletedKinds(api))
-	// A whole root is retired by the update that enrols the repository (M2):
-	// the flow runs inside `fugaro update` itself and asks its confirmations
-	// there, so naming --retire would send the reader to a flag they do not
-	// need and -- on the shared path, where no plan of the repository's own
-	// runs -- to a command that is not what retires it.
-	next := retireNextCommand
-	if r.retireWholeRoot {
-		next = "fugaro update --repo ."
-	}
-	fmt.Fprintf(w, "\nNext command:\n  %s\n", next)
+	// Retirement is `fugaro update`'s own step now, from the checkout as much
+	// as from anywhere else (UO4a, D3421): the walk retires every enrolled
+	// repository's root in the one run, so the command that makes this
+	// retirement is the plain update and never a flag beside it.
+	fmt.Fprint(w, "\nNext command:\n  fugaro update\n")
 	return gone, keptCount
 }
 
@@ -458,9 +472,6 @@ func blockingJobs(stateAddrs []string, rets []infra.Retirement) []infra.Retireme
 	return out
 }
 
-// retireNextCommand is the command the summary and both refusals name.
-const retireNextCommand = "fugaro update --repo . --retire"
-
 // retireRefusal is the gate's refusal: the run stops before the apply it
 // cannot finish, names the addresses and the one command that can.
 func retireRefusal(blocked []infra.Retirement) error {
@@ -468,9 +479,9 @@ func retireRefusal(blocked []infra.Retirement) error {
 	for _, b := range blocked {
 		addrs = append(addrs, b.Address+" ("+b.Job+")")
 	}
-	return userErr("this change retires %d Cloud Run %s that no apply can delete: the state says deletion_protection = true and the %s left fugaro.yaml, so nothing is left to lower it:\n  %s\nRerun with --retire: it removes %s from Terraform's state first (destroying nothing), applies, then deletes %s through the Cloud Run API:\n  %s",
+	return userErr("this change retires %d Cloud Run %s that no apply can delete: the state says deletion_protection = true and the %s left fugaro.yaml, so nothing is left to lower it:\n  %s\nRerun at a terminal: `fugaro update` removes %s from Terraform's state first (destroying nothing), applies, then deletes %s through the Cloud Run API:\n  %s",
 		len(blocked), plural(len(blocked), "job", "jobs"), plural(len(blocked), "job has", "jobs have"),
-		strings.Join(addrs, "\n  "), plural(len(blocked), "it", "them"), plural(len(blocked), "it", "them"), retireNextCommand)
+		strings.Join(addrs, "\n  "), plural(len(blocked), "it", "them"), plural(len(blocked), "it", "them"), "fugaro update")
 }
 
 // retirePlan is the retirement's own flow, in place of the ordinary plan:
@@ -488,12 +499,6 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	if err := retireBlockers(spec, r.retireState, rets, wd.Root); err != nil {
 		return err
 	}
-	if opts.AllowJobDelete {
-		// The ordinary plan's own banner (planRepo), which the retirement's
-		// path replaces: --allow-job-delete keeps its meaning here.
-		fmt.Fprintln(r.w, "⚠ --allow-job-delete: this plan lowers the deletion protection of "+spec.Name+"'s jobs, for offboarding")
-	}
-
 	// 1. The prediction, confirmed. Nothing has left the state yet, so the
 	//    summary on the log is the only place the kept secrets and the job
 	//    delete are named before they happen, and the banner is one line of
@@ -619,7 +624,8 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 //
 // It answers whether the retirement was made HERE, and every reason it answers
 // false is a reason a person is still needed; each of them keeps today's
-// behaviour exactly, which for a plain run is the refusal that names --retire:
+// behaviour exactly, which for a plain run is the refusal that names the
+// addresses the run will not retire by itself:
 //
 //   - the run is not a managed project's (the marks were never read, or a step
 //     before this one found them gone): an unmanaged project is unchanged.
@@ -686,9 +692,10 @@ func (r *initRun) retireManaged(ctx context.Context, c *infra.Clients, t *tf.TF,
 // It runs inside `fugaro update` and asks its confirmations there: CLAUDE.md's
 // HARD RULE is that the one documented command is the whole upgrade, and the
 // acceptance is explicit that the confirmation this retirement needs is never a
-// second command. `--retire` keeps its meaning on this path too -- the flag
-// that makes a run take the retirement rather than report it -- so a person who
-// reads the summary can type the command the summary names.
+// second command. Since UO4a (D3421) that is the plain update and no flag
+// beside it: a run with a person at its terminal takes the retirement, and one
+// that cannot ask reports it and leaves it to the next update (the `act`
+// argument, r.retireByItself).
 //
 // What it deliberately does not do:
 //
@@ -712,9 +719,8 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 	names, err := infra.RepoStateObjects(ctx, c, stateBucket, slug)
 	if err != nil {
 		if act {
-			// --retire acts on the set, so it may not act on a set it could
-			// not read -- readRetirements' own rule for a state that would
-			// not open.
+			// A run that retires may not act on a set it could not read --
+			// readRetirements' own rule for a state that would not open.
 			return remote(err)
 		}
 		r.warn(fmt.Sprintf("could not list %s's Terraform state in gs://%s (%v), so nothing is retired here; a later update retires it once that read answers", spec.Name, stateBucket, err))
@@ -789,7 +795,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, t *tf.
 	if !holds {
 		return nil
 	}
-	if !r.o.retire && !r.canType() {
+	if !r.canType() {
 		// A run that cannot ask: --yes is not an answer to a retirement, and
 		// neither is --json, a pipe, --non-interactive or an agent's session
 		// (retireConfirm's own rule, asked here so that nothing is removed
@@ -1043,7 +1049,7 @@ func retireUndone(action string, removed []string) string {
 	}
 	return fmt.Sprintf("%s; %d %s had already left Terraform's state (nothing was destroyed) and %s out of it: %s. Rerun %s to finish",
 		action, len(removed), plural(len(removed), "address", "addresses"),
-		plural(len(removed), "stays", "stay"), strings.Join(removed, ", "), retireNextCommand)
+		plural(len(removed), "stays", "stay"), strings.Join(removed, ", "), "fugaro update")
 }
 
 // retireBlockers refuses a retirement the run cannot finish, before anything
@@ -1086,7 +1092,7 @@ func retireBlockers(spec infra.RepoSpec, stateAddrs []string, rets []infra.Retir
 		fmt.Fprintf(&b, "\n  %s (%s): the state's own values carry no name for it, and fugaro never guesses one. Find it by its labels, then delete it by hand: %s\n    the state still holds the address, so take it out too, or the rerun's state removal refuses it and the same refusal comes back: `terraform state rm '%s'` in %s destroys nothing.",
 			ret.Address, region, gcloudJobList(spec.GCPProject, region, infra.OrphanLabels(spec)), ret.Address, workdir)
 	}
-	b.WriteString("\nThen rerun " + retireNextCommand + ": with the job gone, and its address out of Terraform's state, the state removal, the plan and the apply can run.")
+	b.WriteString("\nThen rerun fugaro update: with the job gone, and its address out of Terraform's state, the state removal, the plan and the apply can run.")
 	return userErr("%s", b.String())
 }
 
@@ -1116,8 +1122,8 @@ func (r *initRun) retireResidue(spec infra.RepoSpec, rets []infra.Retirement, re
 		fmt.Fprintf(r.w, "  the Cloud Run job %s (%s) still has to be deleted through the API: %s\n",
 			ret.Job, region, gcloudJobDelete(spec.GCPProject, region, ret.Job))
 	}
-	fmt.Fprintf(r.w, "Rerun %s: %s plans and applies what is left, then deletes the orphaned jobs. It is safe to rerun (%s).\n",
-		retireNextCommand, retireNextCommand, "the addresses already out of the state are not removed twice")
+	fmt.Fprintf(r.w, "Rerun %s: it plans and applies what is left, then deletes the orphaned jobs. It is safe to rerun (%s).\n",
+		"fugaro update", "the addresses already out of the state are not removed twice")
 }
 
 // retireLeftover is what a run that applied its retirement owes when a later
@@ -1360,16 +1366,16 @@ func retireAborted(rets []infra.Retirement, addr, workdir string) error {
 		where = "\n  " + addr
 	}
 	if slices.ContainsFunc(rets, func(r infra.Retirement) bool { return r.Address == addr }) && addr != "" {
-		return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction, and this change retires it.%s\nRerun with --retire: it removes the protected addresses from Terraform's state (destroys nothing), applies, and deletes the orphaned jobs through the Cloud Run API:\n  %s", addr, where, retireNextCommand)
+		return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction, and this change retires it.%s\nRerun at a terminal: `fugaro update` removes the protected addresses from Terraform's state (destroys nothing), applies, and deletes the orphaned jobs through the Cloud Run API.", addr, where)
 	}
 	if keeps, never := neverDestroyed(addr); never {
-		return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction.%s\nfugaro read no retirement for this address, so --retire would remove nothing here and the same plan would abort in the same place. Fugaro never destroys this resource -- the block is that promise, not a line to delete -- so only you can say which side is wrong:\n  - Terraform is holding a resource that should go: leave it in GCP and take it out of Terraform's state: `terraform state rm '%s'` in %s destroys nothing and keeps %s; then rerun `fugaro update --repo`.\n  - the resource should stay: revert the configuration change that asked for its destruction, then rerun.", nonEmpty(addr, "a resource"), where, addr, workdir, keeps)
+		return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction.%s\nfugaro read no retirement for this address, so a retirement would remove nothing here and the same plan would abort in the same place. Fugaro never destroys this resource -- the block is that promise, not a line to delete -- so only you can say which side is wrong:\n  - Terraform is holding a resource that should go: leave it in GCP and take it out of Terraform's state: `terraform state rm '%s'` in %s destroys nothing and keeps %s; then rerun `fugaro update --repo`.\n  - the resource should stay: revert the configuration change that asked for its destruction, then rerun.", nonEmpty(addr, "a resource"), where, addr, workdir, keeps)
 	}
 	rm := "the address named in Terraform's error"
 	if addr != "" {
 		rm = "'" + addr + "'"
 	}
-	return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction.%s\nfugaro read no retirement for this address, so --retire would remove nothing here and the same plan would abort in the same place. Only you can say which side is wrong:\n  - Terraform is holding a resource that should go: take it out of Terraform's state with `terraform state rm %s` in %s -- that destroys nothing; then rerun `fugaro update --repo`.\n  - the resource should stay: revert the configuration change that asked for its destruction, then rerun.", nonEmpty(addr, "a resource"), where, rm, workdir)
+	return userErr("the plan was refused: %s carries lifecycle.prevent_destroy, so Terraform will not plan its destruction.%s\nfugaro read no retirement for this address, so a retirement would remove nothing here and the same plan would abort in the same place. Only you can say which side is wrong:\n  - Terraform is holding a resource that should go: take it out of Terraform's state with `terraform state rm %s` in %s -- that destroys nothing; then rerun `fugaro update --repo`.\n  - the resource should stay: revert the configuration change that asked for its destruction, then rerun.", nonEmpty(addr, "a resource"), where, rm, workdir)
 }
 
 // neverDestroyedTypes are the resource types fugaro never destroys, each
@@ -1471,11 +1477,11 @@ func (r *initRun) retireDelete(ctx context.Context, c *infra.Clients, spec infra
 			outcome = "apply ok, job delete still running"
 		}
 		fmt.Fprintf(r.w, "%s: %v\n", outcome, err)
-		fmt.Fprintf(r.w, "apply ok, and the job is out of Terraform's state and fugaro.yaml; %s\n", retireNextCommand)
+		fmt.Fprint(r.w, "apply ok, and the job is out of Terraform's state and fugaro.yaml; rerun fugaro update to re-attempt the delete\n")
 		r.retireFailed(err)
 		if firstErr == nil {
 			firstErr = userErr("%s for Cloud Run job %s (%s): %v\nRerun %s: it re-attempts the delete, which is safe (%s)",
-				outcome, ret.Job, region, err, retireNextCommand, "the job is out of state and the plan is clean")
+				outcome, ret.Job, region, err, "fugaro update", "the job is out of state and the plan is clean")
 		}
 	}
 	return firstErr
@@ -1509,10 +1515,10 @@ func (r *initRun) deleteReleasedContainer(ctx context.Context, c *infra.Clients,
 		return nil
 	}
 	fmt.Fprintf(r.w, "apply ok, container delete failed: %v\n", err)
-	fmt.Fprintf(r.w, "apply ok, and the container is out of Terraform's state and fugaro.yaml; %s\n", retireNextCommand)
+	fmt.Fprint(r.w, "apply ok, and the container is out of Terraform's state and fugaro.yaml; rerun fugaro update to re-attempt the delete\n")
 	r.retireFailed(err)
 	return userErr("apply ok, container delete failed for Secret Manager container %s (%s): %v\nRerun %s: it re-attempts the delete, which is safe (%s)",
-		ret.SecretID, ret.Address, err, retireNextCommand, "the container is out of state and the plan is clean")
+		ret.SecretID, ret.Address, err, "fugaro update", "the container is out of state and the plan is clean")
 }
 
 // retireFailed records a delete that did not finish, so --json says the same
