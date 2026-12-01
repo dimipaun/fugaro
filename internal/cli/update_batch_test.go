@@ -355,27 +355,22 @@ func TestTheComputeStageUnderUpdateAsksNothing(t *testing.T) {
 	}
 }
 
-// TestTheComputeStageUnderUpdateIsRefusedInAnAgentSession: the fence is the
-// session's (D1555). A coding agent's update is refused before anything of this
-// root runs — no tfvars, no init, no plan, no apply — and what it reads is the
-// command its operator runs themselves.
-func TestTheComputeStageUnderUpdateIsRefusedInAnAgentSession(t *testing.T) {
+// TestTheComputeStageUnderUpdateRunsInAnAgentSession: a coding agent's update
+// reaches every stage of its door (D3425), the compute root included, so the
+// operator's opt-in fact is the authorization here as it is at a terminal.
+func TestTheComputeStageUnderUpdateRunsInAnAgentSession(t *testing.T) {
 	r := updateBatchRig(t)
 	computeProvisioned(t, r)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
 	agentSession(t)
 	fakeTerminal(t)
 
-	out, errOut, err := executeStdin(t, "", "update")
-	if err == nil {
-		t.Fatalf("a coding agent's session applied the compute root:\n%s", out)
+	out, _, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
-	got := out + errOut + ErrorText(err)
-	if !strings.Contains(got, "CLAUDECODE") {
-		t.Errorf("the refusal does not name the session's marker: %s", got)
-	}
-	if calls := computeCalls(t, r); len(calls) != 0 {
-		t.Errorf("a coding agent's session reached the compute root: %q", calls)
+	if calls := subcommands(computeCalls(t, r)); !slicesContains(calls, "apply") {
+		t.Errorf("a coding agent's update did not apply the compute root: %q\n%s", calls, out)
 	}
 }
 

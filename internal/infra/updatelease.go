@@ -448,6 +448,9 @@ func (l *UpdateLease) lose(ctx context.Context, cause error) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.lost == nil {
+		if leaseTaken(cause) {
+			cause = nil
+		}
 		_, there, _ := l.store.state(ctx)
 		holder := UpdateLeaseHolder{}
 		if there {
