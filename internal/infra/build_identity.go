@@ -64,11 +64,11 @@ const buildIdentityGitSecretRowPrefix = "module.installation.google_secret_manag
 // (D3330): each delete in p at one of those addresses, and nothing else.
 //
 // It exists because that delete is this program's own decision and must not
-// cost the operator a flag or a second command (CLAUDE.md's HARD RULE about
+// cost the operator a second command (CLAUDE.md's HARD RULE about
 // `fugaro update`): the apply that lands the change plans the destroy of every
 // instance the installation's state holds, the guard refuses a delete no list
 // names, and without this list an installation at the release behind would stop
-// at `fugaro update --allow-delete <address>` — the step the hard rule forbids.
+// at that refusal — the step the hard rule forbids.
 // For a managed project the same addresses reach the gate as this binary's own
 // removals (init's gateStep, beside infra.IdentityAllowDelete's rows), where
 // GuardManaged admits them rather than warning about an unannounced removal.

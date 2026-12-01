@@ -476,38 +476,6 @@
           "docs/desktop-console/spec.md"
         ]
       }
-    },
-    {
-      "id": "R-window-fields",
-      "title": "amend the window contract: a per-node field",
-      "run": null,
-      "version": null,
-      "tier": "trivial",
-      "size": 0.5,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "docs/console-fixes-late-nov/contract-window.md",
-          "console/src/shared/planwindow.ts"
-        ]
-      },
-      "kind": "contract_change"
-    },
-    {
-      "id": "R-halt-count",
-      "title": "amend the halt contract: the count's argv",
-      "run": null,
-      "version": null,
-      "tier": "trivial",
-      "size": 0.5,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "docs/console-fixes-late-nov/contract-halt.md",
-          "console/src/shared/halt.ts"
-        ]
-      },
-      "kind": "contract_change"
     }
   ],
   "edges": [
@@ -657,16 +625,6 @@
       "reason": "one file each: main/confirm.ts, ipc.ts, spec"
     },
     {
-      "task": "R-window-fields",
-      "needs": "C-WINDOW",
-      "reason": "amends a file C-WINDOW creates"
-    },
-    {
-      "task": "R-halt-count",
-      "needs": "C-HALT",
-      "reason": "amends a file C-HALT creates"
-    },
-    {
       "task": "ED2b",
       "needs": "ED2a",
       "reason": "the one operation it calls"
@@ -735,28 +693,5 @@
       "reason": "the allow-list needs the argv, not the flags' code"
     }
   ],
-  "contract_changes": [
-    {
-      "change": "R-window-fields",
-      "contract": "C-WINDOW",
-      "raised_by": "GW3",
-      "reason": "if the renderer needs a per-node field to place a more node",
-      "affects": [
-        "GW2a",
-        "GW2b",
-        "GW3",
-        "RW"
-      ]
-    },
-    {
-      "change": "R-halt-count",
-      "contract": "C-HALT",
-      "raised_by": "HM2",
-      "reason": "if budget show --all --json cannot give the count",
-      "affects": [
-        "HM2",
-        "RH"
-      ]
-    }
-  ]
+  "contract_changes": []
 }
