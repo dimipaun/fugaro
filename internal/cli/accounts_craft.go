@@ -469,7 +469,7 @@ func accountsAccessWrite(cmd *cobra.Command, lc *localcfg.Config, target setting
 	if err := settingsReparse(target, e.New); err != nil {
 		return err
 	}
-	if err := settingsLayerGate(cmd, target, o, row.Key, e.Old, e.New); err != nil {
+	if err := settingsLayerGate(cmd, target, o, row.Key, "", e.Old, e.New); err != nil {
 		return err
 	}
 	if err := applySettingsEdit(cmd, lc, e); err != nil {

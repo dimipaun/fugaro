@@ -246,6 +246,8 @@ run_bounded() { # run_bounded SECONDS KEY CMD...
 # this run's; HOME is left alone, so the client the diagnosis starts finds the
 # same login it would on this machine.
 probe_env() { # probe_env CMD...
+  # Outside any checkout: an update run from one refuses at once, before a run starts, so there would be no log and no failure line to measure.
+  cd "$SCRATCH" || return 1
   env \
     HOME="$HOME" \
     XDG_STATE_HOME="$SCRATCH/state" \
