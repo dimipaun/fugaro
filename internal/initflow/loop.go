@@ -118,6 +118,21 @@ type Options struct {
 	// the same command, and no step runs outside the loop that the line must
 	// wait for — only the blocks the run owes.
 	DeferClosingLine bool
+	// SharedState says the caller's stages drive one machine's state — one
+	// engine, one writer, one workdir — and so may not run together even
+	// where the graph leaves them free of each other. A wave's stages are
+	// then run one at a time, in the canonical order, except that a stage
+	// which waived a need of another stage of the same wave goes ahead of the
+	// one it waived: not waiting for that stage is the whole of what its
+	// Early answer said, and a serial run says it as the order rather than as
+	// a race. `fugaro update` sets it.
+	//
+	// The graph still decides the order and the account either way, so a
+	// caller that sets this gets the same result and the same lines as one
+	// that does not; what it gives up is the wall clock. It is a caller's
+	// statement about its own stages and not a switch on the scheduler: a
+	// caller whose stages are independent leaves it false.
+	SharedState bool
 	// Program is the command the run's own lines name: the front door the
 	// caller is running ("fugaro setup", "fugaro update"). The loop is
 	// behind both and cannot know which one it is, so it never names a
@@ -844,9 +859,20 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		if len(wave) == 0 {
 			break
 		}
+		if l.o.SharedState {
+			// One stage at a time, and the waiving stage first: see
+			// Options.SharedState. Everything else about the wave — the lines
+			// that go up, the stops it reads, the order its turns settle in —
+			// is the concurrent run's.
+			sortWave(ctx, wave, needs, stages)
+		}
 		turns := make([]turn, len(wave))
 		var wg sync.WaitGroup
 		for i, s := range wave {
+			if l.o.SharedState {
+				turns[i] = l.turnOf(ctx, s, stops)
+				continue
+			}
 			// The line in flight goes up before the stage is looked at — its
 			// check and its plan are seconds, and the apply behind them is
 			// minutes — and it goes up here rather than in the stage's own
@@ -926,6 +952,50 @@ func (l *loop) ready(ctx context.Context, s Stage, needs []string, settled map[s
 		}
 	}
 	return true
+}
+
+// sortWave puts a wave of a serial run in the order it runs: the canonical
+// order it was built in, except that a stage which answered its own Early
+// question about another stage of the same wave goes ahead of it. The answer
+// is asked here and not in ready, because here it is the two of them that are
+// both ready and what it decides is which goes first. A stable sort, so
+// everything the waiver says nothing about keeps the order it came in.
+func sortWave(ctx context.Context, wave []Stage, needs [][]string, stages []Stage) {
+	needsOf := make(map[string][]string, len(stages))
+	for i, s := range stages {
+		needsOf[s.Name()] = needs[i]
+	}
+	ahead := make([][]bool, len(wave))
+	for i, a := range wave {
+		ahead[i] = make([]bool, len(wave))
+		e, ok := a.(Early)
+		if !ok {
+			continue
+		}
+		for j, b := range wave {
+			if i != j && slices.Contains(needsOf[a.Name()], b.Name()) && e.RunsBefore(ctx, b.Name()) {
+				ahead[i][j] = true
+			}
+		}
+	}
+	at := make([]int, len(wave))
+	for i := range at {
+		at[i] = i
+	}
+	slices.SortStableFunc(at, func(x, y int) int {
+		switch {
+		case ahead[x][y]:
+			return -1
+		case ahead[y][x]:
+			return 1
+		}
+		return 0
+	})
+	sorted := make([]Stage, len(wave))
+	for i, k := range at {
+		sorted[i] = wave[k]
+	}
+	copy(wave, sorted)
 }
 
 // turn is what one stage's own goroutine did, made where it ran and settled by

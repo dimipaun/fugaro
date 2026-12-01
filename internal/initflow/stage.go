@@ -361,12 +361,16 @@ var order = []slot{
 	{name: Rules, needs: []string{Repository}},
 	// The owner's own cache-price keys are renamed before the node that is
 	// built from that config is published, so the published copy and the file
-	// say the same thing about the same price.
+	// say the same thing about the same price; the policy stage says so as a
+	// need of its own, which is what makes the order rather than describing it.
 	{name: ModelPrices, needs: []string{Repository}},
 	// The policy node is what every run of the project is admitted by, and
 	// the repository stage is the last writer of the installation those runs
-	// read it against.
-	{name: Policy, needs: []string{Repository, Rules}},
+	// read it against. The price keys are renamed before it for the reason
+	// ModelPrices gives, and that rename is a need here and not an order in a
+	// table: two stages the graph leaves free of each other run at once, and
+	// the node would then carry whichever names it happened to read first.
+	{name: Policy, needs: []string{Repository, Rules, ModelPrices}},
 	// The credentials service's image moves after the node does, and nothing
 	// else in the run is between them: the service refuses a node its own
 	// binary does not understand, so the node has to be this release's before
@@ -383,18 +387,21 @@ var order = []slot{
 	// reads it has been replaced (ImageMapRetire's own comment, U1c, D3376 as
 	// amended): the release behind's credentials service reads image_map and
 	// finds no map on a node that carries only repo_images, so the two moves
-	// are this order and no other.
-	{name: ImageMapRetire, needs: []string{CredentialsService}},
+	// are this order and no other. It is after the copy as well, which is the
+	// service's own window: the copy writes the document the replaced service
+	// loads, and the member leaves the node only once that document is the one
+	// it reads.
+	{name: ImageMapRetire, needs: []string{CredentialsService, CredentialsCopy}},
 	// The required-CLI stamp is raised last of the stages that write anything
 	// a deployed reader sees (R1, D3267): it names this release as the oldest
 	// that may act on the project, so a stamp raised before the run had
 	// converged would refuse that same run's own remaining work — an older
 	// binary is what the node stops, but a run holding a half-finished
-	// installation is one the person would have to finish by hand. It needs
-	// the policy node and the rules it is read under, which are the two the
-	// stage names as its own reason for waiting (needs records why, and F2's
-	// gating is linear: these do not gate anything themselves).
-	{name: VersionStamp, needs: []string{Policy, Rules}},
+	// installation is one the person would have to finish by hand. So it is
+	// the last of the stages that write a deployed reader's document, and it
+	// says so: the policy node and the rules it is read under, and the two the
+	// credentials service's own writes end with.
+	{name: VersionStamp, needs: []string{Policy, Rules, CredentialsCopy, ImageMapRetire}},
 	// The workspace's own project's root, before the record it serves: what it
 	// creates is the identity the workspace's own service runs as, and the
 	// record stage publishes the node that service reads. It needs the
@@ -414,8 +421,11 @@ var order = []slot{
 	// policy stage, because which kind the member's own copy serves is a
 	// question asked of the node that stage publishes, and it needs the
 	// installation's own stages for the database it writes into — the same
-	// two the workspace record needs and for the same reason.
-	{name: CredentialsRoute, needs: []string{Installation2, Policy}},
+	// two the workspace record needs and for the same reason. It is derived
+	// from the membership key and pin the workspace record declares, so it
+	// waits for that record too, which is what "right after it" means once
+	// the table's own sequence is no longer what gates a stage.
+	{name: CredentialsRoute, needs: []string{Installation2, Policy, Workspace}},
 	// The L8 migration edits the local layer file, and the layer stage is
 	// what publishes it: the two are one hand-off in one order, so the
 	// migration comes first and a repository's record is written only once
@@ -427,8 +437,11 @@ var order = []slot{
 	// published before the refresh that reads it: the checkout stage's cloud
 	// step builds this checkout's images off the layer that applies, and a
 	// layer published after it would leave the run building from the one the
-	// owner just replaced.
-	{name: Layer, needs: []string{Repository}},
+	// owner just replaced. It waits for the lift for the reason Lift gives and
+	// not because the table lists it second: the document it publishes is the
+	// one the migration just wrote, and a publish racing the edit would land
+	// whichever text it read first (update_in_flight_test.go has the run).
+	{name: Layer, needs: []string{Repository, Lift}},
 	// The checkout's own step (the cloud step) runs after the
 	// repository stage: the images it refreshes are that repository's, and the
 	// onboarding the repository stage does is what the refresh builds for. The
@@ -467,11 +480,13 @@ var order = []slot{
 	// that says nobody was at the terminal (the setup door). What fences the
 	// write is the session, not a question: a coding agent's run writes no
 	// unit at all, and the drift stays visible through `fugaro doctor`.
-	{name: Unit, needs: []string{Repository, Policy}, noYes: true},
+	{name: Unit, needs: []string{Repository, Policy, Checkout}, noYes: true},
 	// The compute backend's provisioning is money, permanent and owner-run,
 	// so --yes never covers it; it comes last, after every stage that
-	// builds the identity, the registry and the installation it reads.
-	{name: Compute, needs: []string{Repository}, noYes: true},
+	// builds the identity, the registry and the installation it reads — the
+	// policy node the jobs it launches are admitted by, and the repository
+	// whose images they run.
+	{name: Compute, needs: []string{Repository, Policy}, noYes: true},
 }
 
 // runCovered are the stages whose ordinary steps the run's one confirmation
