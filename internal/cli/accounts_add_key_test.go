@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
@@ -1151,16 +1150,17 @@ const accountsAddKeyCredentialDeclaredLocal = addRigLocal + `credentials:
 // credential. Making one is three writes and not one — the account's
 // declaration, the entry in the credentials block, and the pool membership or
 // craft access that spends through it — so what a session may do is decided per
-// write rather than for the command: the declaration is the session's, and
-// every write that would make the name a spending or data-egress grant is
-// refused there whatever is passed (F12/D1628, F22/D1636), the value included.
+// write rather than for the command: the declaration is the session's, and the
+// writes that would make the name spendable or send it anywhere are refused
+// whatever is passed (F12/D1628, F22/D1636), the value included. The pool
+// membership is the one of the three AG3 lifted (D3425 as amended) and it is
+// TestPoolWritesLandInAgentSession's subject in full.
 //
-// The four cases below are the four writes. Two of them are a world each: the
-// credential entry is refused by the managed project's own rule where the gate
-// is consulted and by the file's marker fence in an installation that is not
-// managed, and a build that fenced only one of the two would pass a test that
-// pinned the other. The pool's own write is TestPoolWritesRefuseInAgentSession's
-// subject in full; it is here because a key credential is what its members are.
+// The three cases below are the other three writes. Two of them are a world
+// each: the credential entry is refused by the managed project's own rule where
+// the gate is consulted and by the file's marker fence in an installation that
+// is not managed, and a build that fenced only one of the two would pass a test
+// that pinned the other.
 func TestKeyCredentialWritesRefuseInAgentSession(t *testing.T) {
 	t.Run("the credential entry is refused where the gate is consulted", func(t *testing.T) {
 		r := newManagedAddRig(t, addRigLocal, addMarksManaged)
@@ -1219,32 +1219,6 @@ func TestKeyCredentialWritesRefuseInAgentSession(t *testing.T) {
 		}
 		if len(writes.created) != 0 || len(writes.added) != 0 {
 			t.Errorf("the session stored the key: created %v, added %v", writes.created, writes.added)
-		}
-	})
-
-	// The pool's fence names the marker it refused under, so this leg is held
-	// over agentenv.Markers itself — a marker the tree adds is one this write is
-	// held to — and it is the cheap half of the test: a config and no cloud.
-	t.Run("a pool that would list the credential is refused", func(t *testing.T) {
-		for _, marker := range agentenv.Markers {
-			t.Run(marker, func(t *testing.T) {
-				path := accountsPoolHome(t, "")
-				before := readFileString(t, path)
-				t.Setenv(marker, "1")
-
-				out, errOut, err := execute(t, "accounts", "pool", "add", "paid", "router-one")
-				if err == nil {
-					t.Fatalf("a session wrote a pool:\n%s\n%s", out, errOut)
-				}
-				for _, want := range []string{marker, "nothing was written"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal does not say %q: %v\n%s\n%s", want, err, out, errOut)
-					}
-				}
-				if got := readFileString(t, path); got != before {
-					t.Errorf("the refused pool changed the file:\n%s", got)
-				}
-			})
 		}
 	})
 

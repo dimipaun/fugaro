@@ -15,6 +15,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 )
@@ -309,6 +310,323 @@ func TestRetryMintsFresh(t *testing.T) {
 	if _, err := token.Exchange(context.Background(), e.cfg(), second); err != nil {
 		t.Fatalf("the fresh token does not exchange: %v", err)
 	}
+}
+
+func bucket(t *testing.T) (*gcpfake.GCS, *blobx.Bucket) {
+	t.Helper()
+	g := gcpfake.NewGCS(t)
+	g.AddBucket("runs", 1, nil)
+	return g, g.Bucket(t, "runs")
+}
+
+func TestTokenObjectKey(t *testing.T) {
+	// tokens/, out of runs/ (§7.2, D16): one constant, the prefix the grants
+	// name. A key back under runs/ is a key the job may delete.
+	if got := token.ObjectKey("aurora-app", "r1"); got != "tokens/aurora-app/r1/budget-token" || token.ObjectPrefix != "tokens" {
+		t.Fatal(got)
+	}
+}
+
+func TestTokenObjectCreateIfAbsent(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, b := bucket(t)
+	c := claims()
+	first := e.mint(t, c, t0)
+	if err := token.PutObject(ctx, b, c.Slug, c.Run, first, sealKey(1)); err != nil {
+		t.Fatal(err)
+	}
+	second := e.mint(t, c, t0.Add(time.Minute))
+	if err := token.PutObject(ctx, b, c.Slug, c.Run, second, sealKey(2)); !errors.Is(err, token.ErrObjectExists) {
+		t.Fatalf("second put: %v", err)
+	}
+	if got, err := token.TakeObject(ctx, b, c.Slug, c.Run, sealKey(1)); err != nil || got != first {
+		t.Fatalf("the object was replaced (err %v)", err)
+	}
+	// A token that names another run never goes into this run's object.
+	other := c
+	other.Run = "someone-elses"
+	foreign := e.mint(t, other, t0)
+	if err := token.PutObject(ctx, b, "aurora-app", "fresh-run", foreign, sealKey(3)); !errors.Is(err, token.ErrTokenMismatch) {
+		t.Fatalf("foreign token: %v", err)
+	}
+}
+
+// TestPutObjectNeverWritesPlaintext: the launcher seals every token object;
+// a missing or short key writes nothing at all, rather than the token in the
+// clear (§7.4: a plaintext object is the exposure the seal closes).
+//
+// Mutation (run, restored): let PutObject write the token plaintext when the
+// key is empty — this test fails on "wrote".
+func TestPutObjectNeverWritesPlaintext(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, b := bucket(t)
+	c := claims()
+	tok := e.mint(t, c, t0)
+	for _, key := range [][]byte{nil, {}, sealKey(4)[:16]} {
+		if err := token.PutObject(ctx, b, c.Slug, c.Run, tok, key); !errors.Is(err, token.ErrSealKey) {
+			t.Fatalf("PutObject with a %d-byte key = %v, want ErrSealKey", len(key), err)
+		}
+		if _, _, err := b.Read(ctx, token.ObjectKey(c.Slug, c.Run)); !errors.Is(err, blobx.ErrNotExist) {
+			t.Fatalf("PutObject with a %d-byte key wrote an object: %v", len(key), err)
+		}
+	}
+}
+
+// TestTakeObjectNeverDeletes is §7.2's read-only take (D16): the job's grant
+// on tokens/ has no delete, so the take issues none — a delete that fails
+// cannot fail the take, the object stays for the lifecycle rule, and a second
+// take with the same key reads the same token (consume-once rests on the key).
+//
+// Mutation (run, restored): put the delete back into TakeObject — the take
+// fails under the refused deletes and this test fails.
+func TestTakeObjectNeverDeletes(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	g, b := bucket(t)
+	c := claims()
+	tok := e.mint(t, c, t0)
+	key := sealKey(5)
+	if err := token.PutObject(ctx, b, c.Slug, c.Run, tok, key); err != nil {
+		t.Fatal(err)
+	}
+	g.FailObjectDeletes(1000)
+	for i := range 2 {
+		got, err := token.TakeObject(ctx, b, c.Slug, c.Run, key)
+		if err != nil || got != tok {
+			t.Fatalf("take %d: %v", i, err)
+		}
+	}
+	if _, _, err := b.Read(ctx, token.ObjectKey(c.Slug, c.Run)); err != nil {
+		t.Fatalf("the object is gone after a read-only take: %v", err)
+	}
+}
+
+// TestTakeObjectWithNoKeyReadsNothing: a run with no seal key reads no token
+// at all, whatever the object holds — a plaintext token (which Fugaro never
+// writes) included — and a missing object is ErrNoToken, the one answer the
+// caller words for itself.
+//
+// Mutation (run, restored): let openToken return a plaintext object's bytes
+// when no key is presented — this test fails on the plaintext row.
+func TestTakeObjectWithNoKeyReadsNothing(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, b := bucket(t)
+	c := claims()
+	if _, err := token.TakeObject(ctx, b, c.Slug, c.Run, nil); !errors.Is(err, token.ErrNoToken) {
+		t.Fatalf("no object: %v", err)
+	}
+	tok := e.mint(t, c, t0)
+	if _, err := b.Create(ctx, token.ObjectKey(c.Slug, c.Run), []byte(tok), "text/plain"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := token.TakeObject(ctx, b, c.Slug, c.Run, nil)
+	if !errors.Is(err, token.ErrNotSealed) || got != "" {
+		t.Fatalf("a plaintext object with no key = (%v, %v), want ErrNotSealed and no token", got != "", err)
+	}
+	if strings.Contains(err.Error(), tok) {
+		t.Fatal("the refusal carries the token")
+	}
+}
+
+func TestTakeObjectRefusesAMismatchedToken(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, b := bucket(t)
+	other := claims()
+	other.Run = "other-run"
+	key := sealKey(6)
+	// Sealed for the victim's name (a bypass of PutObject's own check).
+	env, err := token.Seal(key, token.ObjectKey("aurora-app", "victim"), []byte(e.mint(t, other, t0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Create(ctx, token.ObjectKey("aurora-app", "victim"), env, "application/octet-stream"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := token.TakeObject(ctx, b, "aurora-app", "victim", key); !errors.Is(err, token.ErrTokenMismatch) {
+		t.Fatalf("err = %v", err)
+	}
+	junk, err := token.Seal(key, token.ObjectKey("aurora-app", "junk"), []byte("not a jwt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Create(ctx, token.ObjectKey("aurora-app", "junk"), junk, "application/octet-stream"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := token.TakeObject(ctx, b, "aurora-app", "junk", key); !errors.Is(err, token.ErrTokenInvalid) {
+		t.Fatalf("junk: %v", err)
+	}
+}
+
+func TestDeleteObject(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, b := bucket(t)
+	c := claims()
+	if err := token.DeleteObject(ctx, b, c.Slug, c.Run); err != nil {
+		t.Fatalf("a missing object: %v", err)
+	}
+	if err := token.PutObject(ctx, b, c.Slug, c.Run, e.mint(t, c, t0), sealKey(7)); err != nil {
+		t.Fatal(err)
+	}
+	if err := token.DeleteObject(ctx, b, c.Slug, c.Run); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := token.TakeObject(ctx, b, c.Slug, c.Run, sealKey(7)); !errors.Is(err, token.ErrNoToken) {
+		t.Fatal(err)
+	}
+}
+
+// A refused delete (gocloud maps the GCS 403 to NotFound) must not read as
+// "the object was already gone": a replayable token left behind by a
+// refused cleanup is a security-relevant miss, not a benign no-op
+// (docs/bucket-iam/spec.md §2.3).
+func TestDeleteObjectForbiddenIsNotSilentSuccess(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	g, b := bucket(t)
+	c := claims()
+	if err := token.PutObject(ctx, b, c.Slug, c.Run, e.mint(t, c, t0), sealKey(8)); err != nil {
+		t.Fatal(err)
+	}
+	g.DenyWrites("runs", token.ObjectKey(c.Slug, c.Run))
+	if err := token.DeleteObject(ctx, b, c.Slug, c.Run); !errors.Is(err, blobx.ErrForbidden) {
+		t.Fatalf("a refused delete = %v, want ErrForbidden", err)
+	}
+	// Still there: a refused delete is not silent success.
+	if _, _, err := b.Read(ctx, token.ObjectKey(c.Slug, c.Run)); err != nil {
+		t.Fatalf("the token object should still be there: %v", err)
+	}
+}
+
+// A delete that fails for any other reason (the 503 of an overloaded backend,
+// not the 403 of a grant) is reported too, and it is neither ErrForbidden nor
+// silent success: the launcher's cleanup must not report a token removed that
+// is still in the bucket.
+func TestDeleteObjectReportsOtherFailures(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	g, b := bucket(t)
+	c := claims()
+	if err := token.PutObject(ctx, b, c.Slug, c.Run, e.mint(t, c, t0), sealKey(9)); err != nil {
+		t.Fatal(err)
+	}
+	g.FailObjectDeletes(1)
+	err := token.DeleteObject(ctx, b, c.Slug, c.Run)
+	if err == nil || errors.Is(err, blobx.ErrForbidden) {
+		t.Fatalf("a delete the backend refused with 503 = %v, want a plain failure", err)
+	}
+	if !strings.Contains(err.Error(), "deleting the token object failed") {
+		t.Errorf("err = %v, want it to say the delete failed", err)
+	}
+	if _, _, rerr := b.Read(ctx, token.ObjectKey(c.Slug, c.Run)); rerr != nil {
+		t.Fatalf("the object should still be there: %v", rerr)
+	}
+}
+
+// A put that fails other than by finding the object already there is reported
+// with the bucket's own status, and nothing of it is left: the launcher
+// replaces an earlier attempt's object only under its own key (D17), so a
+// create the grant refuses must not read as a written token.
+func TestPutObjectReportsAWriteFailure(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	g, b := bucket(t)
+	c := claims()
+	g.DenyWrites("runs", token.ObjectPrefix)
+	err := token.PutObject(ctx, b, c.Slug, c.Run, e.mint(t, c, t0), sealKey(11))
+	if err == nil || errors.Is(err, token.ErrObjectExists) {
+		t.Fatalf("a create the grant refuses = %v, want a plain failure", err)
+	}
+	if !strings.Contains(err.Error(), "writing the token object failed") {
+		t.Errorf("err = %v, want it to say the write failed", err)
+	}
+	if _, _, rerr := b.Read(ctx, token.ObjectKey(c.Slug, c.Run)); !errors.Is(rerr, blobx.ErrNotExist) {
+		t.Fatalf("a refused create left an object: %v", rerr)
+	}
+}
+
+// ObjectPresent's three answers, and the one it must never give: a refused
+// read is not "no token object". A job account whose tokens/ grant is missing
+// — the repository not re-applied since the budget token moved there — is
+// refused exactly the way a missing object is reported (gocloud folds the GCS
+// 403 into gcerrors.NotFound), so the caller that asks this question to decide
+// whether a budget-on run may go on (the runner's refuseStrayToken) would be
+// answered "absent" and let the run continue with no session and no kill
+// switch. The read is strict, and a 403 is the error, as in DeleteObject.
+func TestObjectPresent(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c := claims()
+	key := token.ObjectKey(c.Slug, c.Run)
+	t.Run("an absent object is false, no error", func(t *testing.T) {
+		_, b := bucket(t)
+		present, err := token.ObjectPresent(ctx, b, c.Slug, c.Run)
+		if present || err != nil {
+			t.Fatalf("ObjectPresent of nothing = %v, %v", present, err)
+		}
+	})
+	t.Run("a present object is true", func(t *testing.T) {
+		_, b := bucket(t)
+		if err := token.PutObject(ctx, b, c.Slug, c.Run, e.mint(t, c, t0), sealKey(9)); err != nil {
+			t.Fatal(err)
+		}
+		present, err := token.ObjectPresent(ctx, b, c.Slug, c.Run)
+		if !present || err != nil {
+			t.Fatalf("ObjectPresent of the token object = %v, %v", present, err)
+		}
+	})
+	// A present object whose read is refused: the state of a job whose
+	// tokens/ grant is missing. Not (false, nil), which reads as "this run
+	// was never given a token".
+	t.Run("a refused read of a present object is an error, not false", func(t *testing.T) {
+		g, b := bucket(t)
+		if err := token.PutObject(ctx, b, c.Slug, c.Run, e.mint(t, c, t0), sealKey(9)); err != nil {
+			t.Fatal(err)
+		}
+		g.FailObjectGetsAfter("runs", key, 0)
+		present, err := token.ObjectPresent(ctx, b, c.Slug, c.Run)
+		if err == nil {
+			t.Fatalf("a refused read of the token object = %v, nil: it reads as \"no token object\"", present)
+		}
+		if present {
+			t.Fatalf("ObjectPresent of a refused read = true, %v", err)
+		}
+		if !errors.Is(err, blobx.ErrForbidden) {
+			t.Fatalf("a refused read = %v, want ErrForbidden", err)
+		}
+	})
+	// The job account's view of a missing object: no list permission, so GCS
+	// answers 403, not 404. The primitive reports that 403 as it is
+	// (ErrForbidden), never as absence and never as presence; what a 403
+	// means is the caller's question (the runner's refuseStrayToken).
+	t.Run("a missing object read without list permission is ErrForbidden", func(t *testing.T) {
+		g, b := bucket(t)
+		g.AnswerMissingAs403("runs", token.ObjectPrefix+"/")
+		present, err := token.ObjectPresent(ctx, b, c.Slug, c.Run)
+		if present || !errors.Is(err, blobx.ErrForbidden) {
+			t.Fatalf("ObjectPresent of a missing object, no list = %v, %v; want false, ErrForbidden", present, err)
+		}
+	})
+	// The read is a STRICT one: the same 403 answers the same way whether it
+	// is the presence check that meets it or the object's bytes are wanted.
+	// (The fake's own deny knob, DenyWrites, is a write-only refusal and must
+	// not make this read fail: the grant a job holds on tokens/ is read-only,
+	// so a refused *write* says nothing about the read.)
+	t.Run("a write-only refusal does not make the read fail", func(t *testing.T) {
+		g, b := bucket(t)
+		if err := token.PutObject(ctx, b, c.Slug, c.Run, e.mint(t, c, t0), sealKey(9)); err != nil {
+			t.Fatal(err)
+		}
+		g.DenyWrites("runs", token.ObjectPrefix+"/")
+		present, err := token.ObjectPresent(ctx, b, c.Slug, c.Run)
+		if !present || err != nil {
+			t.Fatalf("ObjectPresent with writes denied = %v, %v", present, err)
+		}
+	})
 }
 
 func TestExchangeGivesTheRunsIdentity(t *testing.T) {

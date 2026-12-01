@@ -361,7 +361,7 @@ func workflowApply(cmd *cobra.Command, w workflowWrite) error {
 	// `settings set --layer repo` reads it: a repository's own file is the one
 	// document a session may write, so a session reads no marks here, and the
 	// owner's terminal reads them and writes on the gate's verdict.
-	managed, gate, err := settingsManagedStep(cmd.Context(), w.lc, w.sel.Path, w.target, w.target.keyPath[1], false, "", w.old, w.next, w.subcommand, settingsGateReads(cmd, w.o.yes, w.o.ask, false))
+	managed, gate, err := settingsManagedStep(cmd.Context(), w.lc, w.sel.Path, w.target, w.target.keyPath[1], "", false, w.old, w.next, w.subcommand, settingsGateReads(cmd, w.o.yes, w.o.ask, false))
 	if err != nil {
 		return err
 	}
@@ -455,11 +455,11 @@ const layerExecutableRefusal = "nothing was written: the layer changes commands 
 // session meets settingsProfilesRule over this same document, is refused by it
 // and leaves the refusal in the record (D1025), and a sentence printed before
 // that read would be an answer with no record behind it.
-func settingsLayerGate(cmd *cobra.Command, target settingsTarget, o settingsWriteOptions, key string, old, newData []byte) error {
+func settingsLayerGate(cmd *cobra.Command, target settingsTarget, o settingsWriteOptions, key, keep string, old, newData []byte) error {
 	if target.kind != settingsDocLayer {
 		return nil
 	}
-	if err := settingsLayerReservedGate(cmd, target, key, old, newData); err != nil {
+	if err := settingsLayerReservedGate(cmd, target, key, keep, old, newData); err != nil {
 		return err
 	}
 	return layerExecutableGate(cmd, target, o, old, newData)

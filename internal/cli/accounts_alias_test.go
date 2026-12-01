@@ -103,7 +103,7 @@ func TestAccountsAliasSetWritesAndConverges(t *testing.T) {
 	node["claude_account_stages"] = map[string]any{"review": "team-b"}
 	r.db.Set(projectpolicy.PathShared(), node)
 
-	out, _, err := execute(t, "accounts", "alias", "set", "reviewer", "team-b", "--yes")
+	out, _, err := execute(t, "accounts", "alias", "set", "reviewer", "team-b")
 	if err != nil {
 		t.Fatalf("accounts alias set: %v\nstdout:\n%s", err, out)
 	}
@@ -137,53 +137,54 @@ func TestAccountsAliasSetWritesAndConverges(t *testing.T) {
 	}
 }
 
-// TestAccountsAliasWritesRefusedInAgentSession: moving an alias decides which
-// credential this project's stages spend, so both leaves are the owner's own
-// step at their own terminal and a coding agent's session is refused whatever
-// --yes says (D2097, the no-prompt policy D1540). The loop is over agentMarkers
-// itself rather than a copy, so a marker the tree adds is one these commands are
-// held to, and over both leaves because both are the same write to the same
-// block: an rm a session could make silently would leave the keys naming a name
-// the file no longer defines, which is the state the loader refuses.
+// TestAccountsAliasWritesInAgentSession: moving an alias decides which
+// credential this project's stages spend, and that is the pick D3425 hands a
+// coding agent's session (AG3): the alias names one of the accounts this config
+// already declares, both keep their credentials, and no value is entered. The
+// loop is over agentMarkers itself rather than a copy, so a marker the tree adds
+// is one these commands are held to, and over both leaves because both are the
+// same write to the same block.
 //
-// What the sentence has to carry is the marker as well as the command: the write
-// path's own refusal is a second fence behind this one, so an outcome-only test
-// would stay green over a deleted call site. The file is byte-identical
-// afterwards, and nothing is printed but the sentence — the refusal is the first
-// thing either leaf does, which is why no diff is offered here.
-func TestAccountsAliasWritesRefusedInAgentSession(t *testing.T) {
-	aliasFixture(t, "")
-	before := aliasConfig(t)
+// The pick is what the session makes; the converge behind it is the
+// installation's and is left for the person in the run's own words
+// (accountsSessionConvergeLeft).
+//
+// The two leaves get their own rig because the removal requires that no choice
+// key names the alias — the requirement is its own test above — and the set
+// leaf is written over a fixture where both do.
+func TestAccountsAliasWritesInAgentSession(t *testing.T) {
 	for _, marker := range agentMarkers {
-		for _, tc := range []struct {
-			name string
-			args []string
-			want string
-		}{
-			{"set", []string{"accounts", "alias", "set", "reviewer", "team-b"}, "fugaro accounts alias set reviewer team-b"},
-			{"rm", []string{"accounts", "alias", "rm", "reviewer"}, "fugaro accounts alias rm reviewer"},
-		} {
-			t.Run(marker+"/"+tc.name, func(t *testing.T) {
-				t.Setenv(marker, "1")
+		t.Run(marker+"/set", func(t *testing.T) {
+			r := newAddRigWith(t, aliasRigLocal)
+			node := addPolicyNode()
+			node["default_claude_account"] = "team-a"
+			node["claude_account_stages"] = map[string]any{"review": "team-a"}
+			r.db.Set(projectpolicy.PathShared(), node)
+			t.Setenv(marker, "1")
 
-				out, errOut, err := execute(t, append(tc.args, "--yes")...)
-				if err == nil {
-					t.Fatalf("the write was admitted in a coding agent's session:\n%s\n%s", out, errOut)
-				}
-				if ExitCode(err) != ExitUserError {
-					t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-				}
-				if !strings.Contains(err.Error(), marker) {
-					t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-				}
-				if !strings.Contains(err.Error(), tc.want) {
-					t.Errorf("the refusal does not print the command to run at a terminal (%q): %v", tc.want, err)
-				}
-				if after := aliasConfig(t); after != before {
-					t.Errorf("the refusal wrote the file anyway:\n%s", after)
-				}
-			})
-		}
+			out, _, err := execute(t, "accounts", "alias", "set", "reviewer", "team-b")
+			accountsSessionConvergeLeft(t, err, "accounts alias")
+			if got := r.addLocal(t).ClaudeAccountAliases["reviewer"]; got != "team-b" {
+				t.Errorf("claude_account_aliases.reviewer = %q, want team-b: the write did not land\n%s", got, out)
+			}
+		})
+
+		t.Run(marker+"/rm", func(t *testing.T) {
+			local := strings.Replace(aliasRigLocal, "default_claude_account: reviewer", "default_claude_account: team-a", 1)
+			local = strings.Replace(local, "review: { claude_account: reviewer }", "review: { claude_account: team-a }", 1)
+			r := newAddRigWith(t, local)
+			node := addPolicyNode()
+			node["default_claude_account"] = "team-a"
+			node["claude_account_stages"] = map[string]any{"review": "team-a"}
+			r.db.Set(projectpolicy.PathShared(), node)
+			t.Setenv(marker, "1")
+
+			out, _, err := execute(t, "accounts", "alias", "rm", "reviewer")
+			accountsSessionConvergeLeft(t, err, "accounts alias")
+			if _, still := r.addLocal(t).ClaudeAccountAliases["reviewer"]; still {
+				t.Errorf("claude_account_aliases.reviewer survived the removal:\n%s", out)
+			}
+		})
 	}
 }
 
@@ -209,7 +210,7 @@ pools:
 		{"unknown", "second", "nope", "is not defined here"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, errOut, err := execute(t, "accounts", "alias", "set", tc.alias, tc.target, "--yes")
+			out, errOut, err := execute(t, "accounts", "alias", "set", tc.alias, tc.target)
 			if err == nil {
 				t.Fatalf("accounts alias set %s %s was admitted:\n%s\n%s", tc.alias, tc.target, out, errOut)
 			}
@@ -231,7 +232,7 @@ func TestAccountsAliasRmRefusedWhileAKeyNamesIt(t *testing.T) {
 	aliasFixture(t, "")
 	before := aliasConfig(t)
 
-	out, errOut, err := execute(t, "accounts", "alias", "rm", "reviewer", "--yes")
+	out, errOut, err := execute(t, "accounts", "alias", "rm", "reviewer")
 	if err == nil {
 		t.Fatalf("the alias was removed while default_claude_account and stages.review.claude_account still name it:\n%s\n%s", out, errOut)
 	}
@@ -269,7 +270,7 @@ func TestAccountsAliasRmRemovesAndConverges(t *testing.T) {
 	node["claude_account_stages"] = map[string]any{"review": "team-a"}
 	r.db.Set(projectpolicy.PathShared(), node)
 
-	out, _, err := execute(t, "accounts", "alias", "rm", "reviewer", "--yes")
+	out, _, err := execute(t, "accounts", "alias", "rm", "reviewer")
 	if err != nil {
 		t.Fatalf("accounts alias rm: %v\nstdout:\n%s", err, out)
 	}

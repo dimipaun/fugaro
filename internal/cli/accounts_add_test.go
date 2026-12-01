@@ -324,8 +324,9 @@ func TestAccountsAddConfirmsTheRotationItMakes(t *testing.T) {
 // TestSettingsWritesTheAccountChoiceKeys is D873's three keys on the generic
 // write path (spec §11.1): each resolves, each is the local config's alone, a
 // layer or a value a key refuses leaves the file byte-identical, and turning
-// `claude_account_auto` on is the sensitive direction — a coding agent's
-// session cannot make it, and the owner's own terminal is asked nothing
+// `claude_account_auto` on is the account pick D3425 hands a coding agent's
+// session (AG3) — it names an account this config already declares and no
+// budget moves, so a session writes it and no terminal is asked anything
 // (D846, D875, D1552, D1555).
 func TestSettingsWritesTheAccountChoiceKeys(t *testing.T) {
 	_, localPath := settingsWriteHomeWith(t, "\nclaude_accounts:\n  team-b:\n    allow_data_to: [acme/app]\n")
@@ -403,26 +404,21 @@ func TestSettingsWritesTheAccountChoiceKeys(t *testing.T) {
 		t.Error("a refused value changed the local config")
 	}
 
-	// Off is the default and the ordinary write; on is the sensitive
-	// direction, whose fence is the coding agent's session rather than a
-	// terminal (D1552, D1555): nothing is written there, and the owner's own
-	// session is asked nothing for it.
+	// Off is the default and the ordinary write; on decides which account the
+	// project spends without a person choosing each time, which is the pick
+	// D3425 hands a coding agent's session (AG3): the write lands there, and
+	// no terminal is asked anything for it (D1552, D1555).
 	agentSession(t)
-	_, _, err = execute(t, "settings", "set", "claude_account_auto", "true", "--layer", "local")
-	if err == nil {
-		t.Fatal("turning claude_account_auto on was written in an agent session")
+	if _, _, err := execute(t, "settings", "set", "claude_account_auto", "true", "--layer", "local"); err != nil {
+		t.Fatalf("a coding agent's session was refused turning claude_account_auto on: %v", err)
 	}
-	if !strings.Contains(err.Error(), "coding agent's session") {
-		t.Errorf("the refusal does not say what refused it: %v", err)
-	}
-	if readFileString(t, localPath) != written {
-		t.Error("a refused claude_account_auto write changed the local config")
+	if lc, err := localcfg.Parse([]byte(readFileString(t, localPath))); err != nil {
+		t.Fatalf("the edited file does not read back: %v", err)
+	} else if !lc.ClaudeAccountAuto {
+		t.Error("claude_account_auto was not written true in an agent session")
 	}
 	noAgentSession(t)
 	noTerminal(t)
-	if _, _, err := execute(t, "settings", "set", "claude_account_auto", "true", "--layer", "local"); err != nil {
-		t.Fatalf("turning claude_account_auto on asked for an answer: %v", err)
-	}
 	if _, _, err := execute(t, "settings", "set", "claude_account_auto", "false", "--layer", "local"); err != nil {
 		t.Fatalf("settings set claude_account_auto false: %v", err)
 	}

@@ -3070,18 +3070,17 @@ func reviewAgainstTaskSwitched(value bool) *config.Config {
 // either way: the way out with no image to move is to remove the key, and the
 // refusal says so.
 //
-// The judge is the workflow's build record, as every checkImageSince gate's is:
-// one release below the constant is refused. The admitted side is the identity
-// floor now (identitySince, the later of the two): every launch asks the
-// installation's service for its ticket (LM18), so the release the constant
-// itself draws can no longer be launched at all.
+// The judge is the workflow's build record, as every checkImageSince gate's is,
+// and the boundary is the constant's own: one release below is refused, the
+// constant and one above pass.
 func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 	for _, c := range []struct {
 		rel     string
 		refused bool
 	}{
 		{shiftRelease(t, reviewSpecSince, -1), true},
-		{identitySince, false},
+		{reviewSpecSince, false},
+		{shiftRelease(t, reviewSpecSince, 1), false},
 	} {
 		t.Run(c.rel, func(t *testing.T) {
 			f := newCloudFixture(t)
