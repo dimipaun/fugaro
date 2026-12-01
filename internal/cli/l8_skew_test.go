@@ -195,11 +195,17 @@ func TestL8GateRefusesAnOlderImage(t *testing.T) {
 		// the release every image gate names: the subject, what the image has
 		// to know, and the release where it is not l8Since's own.
 		want []string
+		// releaseB is what release B's own launch refusal says where the
+		// image gate admits it: the default branch's lifted key and its
+		// .fugaro/recipes/ are refused on every image of release A or later,
+		// by the repository's file and not by the image (XB2).
+		releaseB string
 	}{
 		{
 			name:     "lifted-key",
 			launch:   l8LiftedKeyLaunch,
 			admitted: liftRefusalSince,
+			releaseB: "is the project's choice (D3237)",
 			want: []string{
 				"fugaro.yaml's agent.models.background on the default branch of acme/other",
 				"whose runner knows a repository's fugaro.yaml with the keys the project owns dropped and named",
@@ -208,6 +214,7 @@ func TestL8GateRefusesAnOlderImage(t *testing.T) {
 		{
 			name:     "recipes-folder",
 			admitted: l8Since,
+			releaseB: "still holds .fugaro/recipes/",
 			launch:   l8RecipesFolderLaunch,
 			want: []string{
 				".fugaro/recipes/ on the default branch of acme/other",
@@ -256,6 +263,12 @@ func TestL8GateRefusesAnOlderImage(t *testing.T) {
 				t.Run(tc.rel, func(t *testing.T) {
 					f, err := c.launch(t, tc.rel)
 					if !tc.refused {
+						if c.releaseB != "" {
+							if err == nil || !strings.Contains(err.Error(), c.releaseB) {
+								t.Fatalf("release %s: err = %v, want release B's refusal %q", tc.rel, err, c.releaseB)
+							}
+							return
+						}
 						if err != nil {
 							t.Fatalf("release %s: err = %v, want launched", tc.rel, err)
 						}
@@ -354,38 +367,37 @@ func TestL8SinceHasAReleaseBullet(t *testing.T) {
 	}
 }
 
-// TestLaunchNamesLiftedKeys is the other half of S5: a launch prints each lifted
-// key its default branch writes, once, and a repository that writes none is
-// printed nothing. The launch itself goes through — C1's note decides nothing,
-// and release A's keys still decode and still validate — which is why the notes
-// are read off stderr of a launch that succeeded, on the image of the release
-// whose reader stops dropping them (liftRefusalSince, XB4): below it a
-// repository writing a lifted key is refused rather than noted.
-func TestLaunchNamesLiftedKeys(t *testing.T) {
+// TestLaunchRefusesLiftedKeysAndNamesNone: on the image of release B
+// (liftRefusalSince) a launch whose repository writes a lifted key on its
+// default branch is refused at once, naming the first key and the count of the
+// rest (XB2); a repository that writes none launches and prints no note, because
+// release A's note is a release behind the gate.
+func TestLaunchRefusesLiftedKeysAndNamesNone(t *testing.T) {
 	const note = "note: the default branch of acme/other writes a key the project now owns: "
 	for _, c := range []struct {
-		name  string
-		agent string
-		want  []string
+		name    string
+		agent   string
+		refused string
 	}{
-		{"two keys", l8AgentKeys, []string{"agent.model is the project's choice (D3237)", "agent.models.background is the project's choice (D3237)"}},
-		{"none", "agent: { auth: api-key }\n", nil},
+		{"two keys", l8AgentKeys, "agent.model is the project's choice (D3237)"},
+		{"none", "agent: { auth: api-key }\n", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newCloudFixture(t)
 			l8Checkout(t, f, map[string]string{"fugaro.yaml": l8Head + c.agent + l8Workflow})
 			writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", l8Base(liftRefusalSince))
 			_, errOut, err := execute(t, "run", "--run-id", "20261124-100000-abcd", "A task")
-			if err != nil {
-				t.Fatalf("err = %v, want the launch: the note is not a refusal", err)
-			}
-			if got := strings.Count(errOut, note); got != len(c.want) {
-				t.Fatalf("the launch printed %d notes, want %d:\n%s", got, len(c.want), errOut)
-			}
-			for _, why := range c.want {
-				if got := strings.Count(errOut, note+why); got != 1 {
-					t.Errorf("the notes name %q %d times, want once:\n%s", why, got, errOut)
+			if c.refused != "" {
+				if err == nil || !strings.Contains(err.Error(), c.refused) {
+					t.Fatalf("err = %v, want the launch refused naming %q", err, c.refused)
 				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("err = %v, want the launch of a repository that writes no lifted key", err)
+			}
+			if strings.Contains(errOut, note) {
+				t.Fatalf("the launch printed a lifted-key note for a repository that writes none:\n%s", errOut)
 			}
 		})
 	}
