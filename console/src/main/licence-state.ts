@@ -117,7 +117,9 @@ export function licenceStateOf(reply: LicenceReply): ProductLicenceState {
  * out of a key, and **no figure appears in it** (D430, T22). So it names the
  * lapse, it names the Project tab's Licence key section -- the screen §5.6 keeps
  * ungated, which is what makes the sentence a way out rather than a dead end --
- * and it carries no day, no seat count and nothing else the reply held.
+ * and it carries no day, no seat count and nothing else the reply held. The way
+ * out is the section's **Edit** control, which opens the dialog a renewed key is
+ * pasted into (D3536): the section keeps no box of its own.
  *
  * It is deliberately **not** a verifier's sentence. The verifier's refusals are
  * about a key that does not verify, and this is not that: the key verified and
@@ -125,7 +127,7 @@ export function licenceStateOf(reply: LicenceReply): ProductLicenceState {
  * operator to check a key that is not broken.
  */
 export const LAPSE_REFUSAL =
-  'the licence key has lapsed, so this console cannot start a run or change a setting: paste a renewed key in the Project tab’s Licence key section'
+  'the licence key has lapsed, so this console cannot start a run or change a setting: choose Edit in the Project tab’s Licence key section'
 
 /** lapsed throws the lapse's refusal. A handler refuses by throwing and
  * `dispatch` turns the throw into the reply, which is the one path every refusal

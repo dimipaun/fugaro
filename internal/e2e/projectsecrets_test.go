@@ -88,7 +88,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
-	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -195,10 +194,6 @@ type psRig struct {
 	// shipped workflow-secrets route, and nothing else.
 	svc  *httptest.Server
 	meta *httptest.Server
-
-	// custom is the identity the service answers a claim with: what the
-	// launcher's signer minted (svcCustom).
-	custom string
 
 	mu    sync.Mutex
 	calls []psCall
@@ -350,10 +345,6 @@ func (r *psRig) serve(t *testing.T) {
 		t.Fatalf("the workflow-secrets route would not start: %v", err)
 	}
 	r.svc = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path == identitywire.ClaimPath {
-			r.answerClaim(w, req)
-			return
-		}
 		if req.URL.Path != credsvc.WorkflowSecretsPath {
 			http.Error(w, "this installation serves no other route to these runs", http.StatusNotFound)
 			return
@@ -382,39 +373,6 @@ func (r *psRig) serve(t *testing.T) {
 		_, _ = io.WriteString(w, "job-id-token-from-the-metadata-stand-in")
 	}))
 	t.Cleanup(r.meta.Close)
-}
-
-// svcCustom is the identity the service answers a claim with: the run's custom
-// token, which the rig's launcher minted and the service minted in the real
-// world (LM18).
-func (r *psRig) svcCustom(custom string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.custom = custom
-}
-
-// answerClaim is the service's own route to a run's identity (LM7): the ticket
-// the launch was issued comes back as the custom token this rig's signer
-// minted, which is what the run then exchanges.
-func (r *psRig) answerClaim(w http.ResponseWriter, req *http.Request) {
-	var ask identitywire.ClaimRequest
-	if err := json.NewDecoder(req.Body).Decode(&ask); err != nil {
-		http.Error(w, "the claim could not be read", http.StatusBadRequest)
-		return
-	}
-	if ask.Ticket != psTicketFixture {
-		http.Error(w, "not this launch's ticket", http.StatusForbidden)
-		return
-	}
-	r.mu.Lock()
-	custom := r.custom
-	r.mu.Unlock()
-	if custom == "" {
-		http.Error(w, "no identity was minted", http.StatusServiceUnavailable)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(identitywire.ClaimResponse{Token: custom, ExpiresAt: time.Now().Add(time.Hour)})
 }
 
 // psCall is one call the route answered, as the runner's two questions and the
@@ -1010,11 +968,12 @@ type psRun struct {
 	deps  runner.Deps
 	agent *psAgent
 	store *runstore.Store
+	key   []byte
 }
 
 // newRun builds the run's job as the launcher would leave it: the checkout's
-// own files as the remote, the runs bucket, and the environment a switched job
-// carries -- the ticket the launch was issued and the service's address.
+// own files as the remote, the runs bucket with the run's sealed token in it,
+// and the environment a switched job carries.
 func (r *psRig) newRun(t *testing.T) *psRun {
 	t.Helper()
 	files, layer := liftPins(psRunFiles(t))
@@ -1065,18 +1024,22 @@ func (r *psRig) newRun(t *testing.T) *psRun {
 	return run
 }
 
-// attachBackend gives the job the launcher's own halves: the ticket an issuer
-// answered the launch with, and the identity the budget session opens with --
-// claimed from the service this rig serves, which is the smallest world in
-// which `r.sess` exists at all, and what a fetch presents to the service.
+// attachBackend gives the job the launcher's own halves: the signer that mints
+// this run's identity, the identity the budget session opens with, and the
+// sealed token waiting in the runs bucket. It is the smallest world in which
+// `r.sess` exists at all, which is what a fetch presents to the service.
 func (r *psRun) attachBackend(t *testing.T, bucket *blob.Bucket) {
 	t.Helper()
 	iam := gcpfake.NewIAMCredentials(t)
 	iam.AddSigner(testutil.BudgetSigner)
 	itk := gcpfake.NewIdentityToolkit(t, iam, r.rig.budget.APIKey, psFirebaseProject)
+	r.key = make([]byte, token.KeySize)
+	for i := range r.key {
+		r.key[i] = 0x5a + byte(i)
+	}
 	r.deps.Backend = runner.Backend{
 		RTDBURL: r.rig.db.URL, APIKey: r.rig.budget.APIKey,
-		Ticket: psTicketFixture,
+		TokenMarked: true, TokenKey: r.key,
 		Tune: func(c *budget.Config) {
 			c.IdentityURL, c.SecureTokenURL = itk.URL, itk.URL
 			c.HeartbeatEvery, c.RetryEvery, c.CapRetryWait = psHeartbeat, 20*time.Millisecond, 30*time.Millisecond
@@ -1099,9 +1062,9 @@ func (r *psRun) attachBackend(t *testing.T, bucket *blob.Bucket) {
 		t.Fatal(err)
 	}
 	r.deps.Bucket = blobx.Wrap(bucket)
-	// The identity is the service's answer to the claim the job's ticket makes
-	// (LM7): the rig's stand-in hands over what this signer minted.
-	r.rig.svcCustom(custom)
+	if err := token.PutObject(context.Background(), r.deps.Bucket, psSlug, runID, custom, r.key); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // run is the whole loop, and nothing more: the sandbox recipe's two stages.

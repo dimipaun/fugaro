@@ -233,10 +233,28 @@ func profileJobKey(profile, entry string) (slug, second string) {
 	return "profile\x00" + profile, entry
 }
 
-// profileJobName is the derivation of a profile job's name: the readable
-// fugaro-p-<profile>-<entry> plus the hash of the pair, built with derive
-// exactly as JobName and ProjectJobName are, so the length limit and the
-// collision behaviour are the same.
+// ProfileJobName is the Cloud Run job of (profile, catalog entry) (spec item 2,
+// F1 and F13): the readable fugaro-p-<profile>-<entry> above plus the hash of
+// the pair, built with derive exactly as JobName and ProjectJobName are, so the
+// length limit and the collision behaviour are the same.
+//
+// The entry is part of every name, the catalog's default entry included (F13):
+// the name before it was fugaro-p-<profile>, which this function refuses rather
+// than computes, because a job that carries no entry cannot be told from a job
+// whose entry is the default one.
+//
+// The name is written, never read back, for projectStem's reason: the profile
+// and the entry both hold hyphens, derive truncates the readable part, and
+// "fugaro-p-" is also the legacy stem of an owner named "p", so a reader that
+// must know which (profile, entry) a run landed on computes these names from
+// the policy and the project layer's mapping and compares (J1's runner, J3's
+// launcher). A parse would be a second, weaker rule.
+//
+// The hash input is the pair under its own domain — "profile\0"+profile and
+// entry — so no other name kind of this package can equal it. ProjectJobName,
+// whose triple hashes <profile>\0<provider>\0<account>, stays for the per-account
+// jobs until J5 and for the Batch backend (F11); the two are separate namespaces
+// even where a caller's bytes could be read either way.
 //
 // It panics on an empty entry rather than compute fugaro-p-<profile>, which is
 // the shape of the name before every job carried an entry (F13) and would read
@@ -244,19 +262,13 @@ func profileJobKey(profile, entry string) (slug, second string) {
 // — the one `fugaro update` writes on the pinned base image (D2305) and the
 // image of every workflow that names none — and a caller that passes nothing is
 // a bug, not a name to invent.
-func profileJobName(profile, entry string) string {
+func ProfileJobName(profile, entry string) string {
 	if entry == "" {
 		panic(fmt.Sprintf("gcp.ProfileJobName: empty entry for profile %q: every job name carries a catalog entry (F13), and fugaro-p-%s is the shape of the name before it did — pass the catalog's default entry", profile, profile))
 	}
 	slug, second := profileJobKey(profile, entry)
 	return derive(profileJobStem(profile, entry), slug, second, maxJobName, jobHashHex)
 }
-
-// The seam jobname_stub.go declares, answered by the derivation above from J2b
-// on: the stub holds the declaration alone, so this is the one assignment, and
-// it is unconditional — this file is the answer whichever order the toolchain
-// presents the two files' init functions in.
-func init() { ProfileJobName = profileJobName }
 
 // SecretID is the Secret Manager secret holding a repository's logical
 // secret (a workflow secret's name, or one of config.ReservedSecrets),

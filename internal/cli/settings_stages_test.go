@@ -228,24 +228,27 @@ func TestSettingsSetRefusesAStageAccountThatCoversLess(t *testing.T) {
 	}
 }
 
-// TestSettingsSetRefusesAStageAccountInACodingAgentsSession: the credential
-// -routing fence holds for this key as it does for every write outside a
-// repository — a coding agent's session writes nothing, --yes included.
-func TestSettingsSetRefusesAStageAccountInACodingAgentsSession(t *testing.T) {
+// TestSettingsSetWritesAStageAccountInACodingAgentsSession: this key decides
+// which credential a stage spends, and that pick is a coding agent's session's
+// (D3425 as amended, AG3) — it names an account the config already declares,
+// both keep their credentials, and no value is entered. The fence the session
+// used to meet is gone, so the write lands at --layer local, the only layer that
+// may name an account.
+func TestSettingsSetWritesAStageAccountInACodingAgentsSession(t *testing.T) {
 	_, localPath := settingsStageHome(t)
-	before := readFileString(t, localPath)
 	for _, k := range agentMarkers {
 		t.Setenv(k, "1")
 	}
-	_, _, err := execute(t, "settings", "set", "stages.review.claude_account", "acme-wide", "--layer", "local")
-	if err == nil {
-		t.Fatal("a coding agent's session wrote the stage account")
+	out, _, err := execute(t, "settings", "set", "stages.review.claude_account", "acme-wide", "--layer", "local")
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused an account pick: %v\n%s", err, out)
 	}
-	if !strings.Contains(err.Error(), "coding agent's session") {
-		t.Errorf("the refusal is not the session's own: %v", err)
+	lc, err := localcfg.Parse([]byte(readFileString(t, localPath)))
+	if err != nil {
+		t.Fatalf("the edited file does not read back: %v", err)
 	}
-	if readFileString(t, localPath) != before {
-		t.Error("the refused write changed the local config")
+	if got := lc.ClaudeAccountStages["review"].ClaudeAccount; got != "acme-wide" {
+		t.Errorf("stages.review.claude_account = %q, want acme-wide", got)
 	}
 }
 

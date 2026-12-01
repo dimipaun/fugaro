@@ -22,11 +22,11 @@ const repoRecipe = "version: 1\nname: mine\nsteps:\n  - review: { max_rounds: 1 
 // this file's launches write carries a copy — that is what a repository's own
 // recipe reaches a run as (D3303, R7) — so a fixture whose launch must reach
 // its own subject, rather than be refused on the image, writes this base
-// rather than the releaseIdentity the package's other fixtures use.
+// rather than the releaseSeal the package's other fixtures use.
 const releaseCopy = "ghcr.io/dimipaun/fugaro-base:" + recipeCopySince
 
 // seedChosenRootOnACopyImage is seedChosenRoot for a follow-up whose task will
-// carry a copy: the record seedChosenRoot writes names releaseIdentity, and the
+// carry a copy: the record seedChosenRoot writes names releaseSeal, and the
 // release-A gate would refuse the copy before the follow-up's own subject.
 func seedChosenRootOnACopyImage(t *testing.T, f *cloudFixture, chosen *runstore.RecipeRecord) {
 	t.Helper()
@@ -247,7 +247,7 @@ func TestNoTaskCarriesARepoRecipe(t *testing.T) {
 				f := newCloudFixture(t)
 				projectRecipesFixture(t, f, map[string]string{"mine": repoRecipe})
 				recipeCheckout(t, f, "", map[string]string{recipe.RepoPath("mine"): repoRecipe})
-				writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
+				writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseSeal)
 				id := wallRunIDAt(0, "120000", "b001")
 				if _, _, err := execute(t, "run", "--run-id", id, "--recipe", "mine", "A task"); err != nil {
 					t.Fatal(err)
@@ -407,7 +407,7 @@ func TestLaunchPrintsTheCleanupLines(t *testing.T) {
 	f := newCloudFixture(t)
 	projectRecipesFixture(t, f, map[string]string{"mine": repoRecipe})
 	recipeCheckout(t, f, "", map[string]string{recipe.RepoPath("mine"): repoRecipe})
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseSeal)
 
 	_, errOut, err := execute(t, "run", "--run-id", "20261124-120000-c001", "--recipe", "mine", "A task")
 	if err != nil {

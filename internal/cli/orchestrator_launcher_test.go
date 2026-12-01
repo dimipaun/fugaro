@@ -409,8 +409,8 @@ func TestRunLauncherTakesNoJobFromItsWorkingDirectory(t *testing.T) {
 			if _, err := s.ReadClaim(ctx); !errors.Is(err, runstore.ErrNotFound) {
 				t.Errorf("the refused launch took the launch claim: %v", err)
 			}
-			if n := len(askedTickets(t, f.service)); n != 0 {
-				t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+			if tok := readToken(t, f.cloudFixture, runID); tok != "" {
+				t.Errorf("the refused launch minted a budget token: %s", tok)
 			}
 			if calls := f.run.RunRequests(); len(calls) != 0 {
 				t.Errorf("the refused launch asked Cloud Run for %d job(s): %+v", len(calls), calls)
@@ -468,6 +468,18 @@ func TestRunLauncherPassesTheCommandsLaunchGates(t *testing.T) {
 				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, titlesSince, -1))
 			},
 			want: []string{"a job title (--title, kept by --pr follow-ups and --retry) needs a job image", "fugaro " + titlesSince},
+		},
+		{
+			name: "the seal's gate",
+			// The daemon's installation mints its budget tokens (the fixture's
+			// mode is enforce), so a launch here seals whatever it starts and
+			// is judged against an image whose runner can read the seal. The
+			// image is the oldest that still carries the title above, so this
+			// is the seal's refusal and not the title's.
+			prepare: func(t *testing.T, f *launcherFixture) {
+				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+titlesSince)
+			},
+			want: []string{"sealed budget token", "fugaro " + sealSince},
 		},
 		{
 			name: "the owner's review-level floor",
@@ -971,12 +983,11 @@ func TestResidentLauncherStartsTheRecordedAttempt(t *testing.T) {
 	if rec.LaunchedBy != "dana@example.com" {
 		t.Errorf("the launch record says launched_by %q, and a resident launch is the person the run's own task names (dana@example.com)", rec.LaunchedBy)
 	}
-	// The ask: the resident launcher asks the installation's credentials
-	// service for the run's identity, and names the task's requested_by as the
-	// launcher rather than a service account or whatever git config a container
-	// might have.
-	if who := oneAskedTicket(t, f.cloudFixture).Launcher; who != "dana@example.com" {
-		t.Errorf("the run's identity is asked for launcher %q, and the task the node recorded names dana@example.com", who)
+	// The mint: sealed in the bucket, handed to the execution by the marker,
+	// and attributed to the task's requested_by rather than to a service
+	// account or to whatever git config a container might have.
+	if tok := tokenClaim(t, launchedToken(t, f.cloudFixture, runID), "rb"); tok != "dana@example.com" {
+		t.Errorf("the run's identity is attributed to %q, and the task the node recorded names dana@example.com", tok)
 	}
 	// A second call for the same run id — the next tick re-issuing the same
 	// attempt, which is what a resident pass does with a run it cannot see
@@ -1025,8 +1036,8 @@ func TestResidentLauncherRefusesARunThatNamesNobody(t *testing.T) {
 	if n := len(f.run.Executions()); n != 0 {
 		t.Errorf("the run was started %d time(s) for a task that names nobody", n)
 	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+	if raw := readToken(t, f.cloudFixture, runID); raw != "" {
+		t.Error("a budget token was minted for a run that names nobody")
 	}
 	if _, err := f.runStore(t, runID).ReadLaunch(ctx); err == nil {
 		t.Error("a launch was recorded for a run that names nobody")
@@ -1124,8 +1135,8 @@ func TestResidentLauncherRefusesATaskTheItemDoesNotApprove(t *testing.T) {
 			if n := len(f.run.Executions()); n != 0 {
 				t.Errorf("the run was started %d time(s) for a task the item does not approve", n)
 			}
-			if n := len(askedTickets(t, f.service)); n != 0 {
-				t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+			if raw := readToken(t, f.cloudFixture, runID); raw != "" {
+				t.Error("a budget token was minted for a task the item does not approve")
 			}
 			if _, err := f.runStore(t, runID).ReadLaunch(ctx); err == nil {
 				t.Error("a launch was recorded for a task the item does not approve")
@@ -1391,8 +1402,8 @@ func TestResidentLauncherStartsNothingForAFieldTheItemCannotDeclare(t *testing.T
 			if n := len(f.run.Executions()); n != 0 {
 				t.Errorf("the run was started %d time(s) for a task carrying %s", n, tc.field)
 			}
-			if n := len(askedTickets(t, f.service)); n != 0 {
-				t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+			if raw := readToken(t, f.cloudFixture, runID); raw != "" {
+				t.Error("a budget token was minted for a task carrying a field the item cannot declare")
 			}
 			if _, err := f.runStore(t, runID).ReadLaunch(ctx); err == nil {
 				t.Error("a launch was recorded for a task carrying a field the item cannot declare")
@@ -1517,7 +1528,7 @@ func TestResidentLauncherRefusesANamedAccountThisDeploymentCannotSee(t *testing.
 	if n := len(f.run.Executions()); n != 0 {
 		t.Errorf("the run was started %d time(s) on an account its stored task does not name", n)
 	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+	if raw := readToken(t, f.cloudFixture, runID); raw != "" {
+		t.Error("a budget token was minted for a run that was not started")
 	}
 }

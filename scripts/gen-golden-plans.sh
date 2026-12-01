@@ -126,6 +126,17 @@ golden=$repo/internal/infra/tf/testdata/golden
 # account handed over as mobile_account: the device-only signer, and the one
 # grant that names it, are planned and covered there, and every other Firebase
 # golden here plans neither.
+# The job model's own job (J2b, module.profile_job) is planned in every
+# installation golden whose fixture carries the root's `profile_jobs`: one job
+# per (profile, catalog entry), on the one account every profile job runs as —
+# installation, installation-accounts, installation-managed,
+# installation-coordinator, installation-eu and installation-viewers, and
+# installation-adopt, derived from installation. It holds nothing (no mount, no
+# grant, no account of its own) and is covered by internal/infra/tf's
+# TestGoldenInstallationHasOneProfileJobPerProfileEntry. A fixture that carries
+# no `profile_jobs` — installation-credentials, -mobile, -voice and -review, and
+# every firebase one — plans none: those declarations belong to the local config
+# and the project layer, never to a repository.
 for pair in installation:installation installation-accounts:installation installation-managed:installation installation-credentials:installation installation-mobile:installation installation-voice:installation installation-review:installation installation-coordinator:installation installation-viewers:installation installation-eu:installation repo:repo firebase:firebase firebase-same-project:firebase firebase-coordinator:firebase firebase-viewers:firebase firebase-mobile:firebase firebase-eu:firebase firebase-issuer:firebase; do
   r=${pair%%:*}
   root=${pair##*:}

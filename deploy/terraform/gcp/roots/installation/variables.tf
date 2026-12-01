@@ -568,13 +568,17 @@ variable "orchestrator" {
 }
 
 # The switch on the minter rows that are not the issuer's (launcher-does-not-mint
-# plan task LM12, D3121, R8): here it gates the resident orchestrator's row on
-# the runs' signer, in the module's orchestrator.tf. The people's row in the
-# Firebase root shared this name until LM18 took it out of that module with the
-# switch's other half, so this root's own switch is the only one left. ON is the
-# whole of what makes the update carrying this change a plan with nothing new in
-# it, and what it never gates is the ISSUER's row: that row is what keeps the
-# installation able to mint a run's identity while the grant moves (R8).
+# plan task LM12, D3121, R8), and it is the FIREBASE root's own switch under the
+# same name: there it gates the people's row — the launchers' and the operators'
+# fugaroTokenMinter grant on the runs' signer (LM11) — and here the resident
+# orchestrator's row on that same signer, in the module's orchestrator.tf. One
+# name in both roots, because the plan that moves the grant to the credentials
+# service turns both off at once (LM14: `fugaro update` applies both roots with
+# the switch off once the service has proved it signs as this signer, and the
+# two rows are gone together). ON is the whole of what makes the update carrying
+# this change a plan with nothing new in it, and what it never gates is the
+# ISSUER's row: that row is what keeps the installation able to mint a run's
+# identity while the grant moves (R8).
 variable "people_minter" {
   type     = bool
   default  = true

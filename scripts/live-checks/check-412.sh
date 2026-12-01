@@ -178,6 +178,8 @@ remove_scratch() {
     return 0
   fi
   rm -rf "$SCRATCH" 2>/dev/null || true
+  # A child the diagnosis started can write its cache once more after the first pass.
+  if [ -e "$SCRATCH" ]; then sleep 2; rm -rf "$SCRATCH" 2>/dev/null || true; fi
   if [ ! -e "$SCRATCH" ]; then SCRATCH_REMOVED=yes; fi
 }
 
@@ -252,6 +254,8 @@ run_bounded() { # run_bounded SECONDS KEY CMD...
 }
 
 probe_env() { # probe_env CMD...
+  # Outside any checkout: an update run from one refuses at once, before a run starts, so there would be no log and no failure line to measure.
+  cd "$SCRATCH" || return 1
   env \
     HOME="$HOME" \
     XDG_STATE_HOME="$SCRATCH/state" \
