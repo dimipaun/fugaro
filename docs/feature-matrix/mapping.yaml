@@ -352,6 +352,8 @@ excluded:
     reason: "Fixes to the console's existing windows and dialogs, not a capability of their own."
   - spec: job-model
     reason: "Plumbing under the shared jobs already mapped: which job a run targets and what it may reach, with no user-facing surface of its own."
+  - spec: stalled-pr-follow-up
+    reason: "Planned and not built: nothing ships until its tasks merge, and then it extends the orchestrator row."
   - spec: update-overhaul
     reason: "Makes the existing update faster and quieter, not a capability of its own."
   - spec: gitlab-support

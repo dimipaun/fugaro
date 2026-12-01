@@ -66,7 +66,9 @@ func TestDocsUsageLimitSwitchKeepsATriedListAndNeverLoops(t *testing.T) {
 // the switch actually work: a follow-up is served from the same pool as the run
 // it continues by design, so the relaunch command must name --pool explicitly,
 // in both the follow-up and the fresh-launch (no PR yet) cases, or it would
-// silently retry the very pool that just hit its limit (CS12).
+// silently retry the very pool that just hit its limit (CS12). It is the only
+// flag the pages may name: --token is retired (D3176), so no page of the
+// working skill names it, or an auth mode, at all (DOC4).
 func TestDocsUsageLimitSwitchRequiresExplicitPool(t *testing.T) {
 	followup := readSkillFile(t, "../../plugin/skills/working/reference/followup.md")
 	if !strings.Contains(followup, "served from the same pool as the previous run by design") {
@@ -75,23 +77,26 @@ func TestDocsUsageLimitSwitchRequiresExplicitPool(t *testing.T) {
 	if !strings.Contains(followup, "fugaro run --pr N --repo <owner/name> --pool NAME --run-id <id> --json") {
 		t.Error("followup.md's pool-switch relaunch no longer names --pool explicitly")
 	}
-	// The switch has to name a command that works in the installation it is
-	// prescribed for: --pool is refused where no chain of the run's models
-	// names the launcher's pool, which is every `oauth` chain the migration
-	// writes (its sources are the account pools, R4) and every installation
-	// whose table does not serve the repository yet. --token is the flag that
-	// still names the account there (D3176 as amended, CS12), so the skill
-	// names both and the CLI refuses either with a fix naming the other.
-	diagnose := readSkillFile(t, "../../plugin/skills/working/reference/diagnose.md")
-	if !strings.Contains(diagnose, "`--token NAME` where no chain of the run's models names the launcher's pool") {
-		t.Error("diagnose.md's usage-limit switch no longer names --token for the installation where --pool resolves to nothing")
-	}
-	if !strings.Contains(followup, "`--token NAME` for an `oauth` repository's account") {
-		t.Error("followup.md's usage-limit switch no longer names --token for an oauth repository's account")
-	}
 	launch := readSkillFile(t, "../../plugin/skills/working/reference/launch.md")
 	if !strings.Contains(launch, "fugaro run --repo <owner/name> --workflow <name> --ref <base-branch> --pool NAME --run-id <id> --json") {
 		t.Error("launch.md's no-PR-yet relaunch no longer names --pool explicitly")
+	}
+	// The acceptance of DOC4: no page of the working skill names --token or an
+	// auth mode (agent.auth), the vocabulary model-credentials-routing retires
+	// (CS12, D3176). A page that offers either sends the agent to a flag or a
+	// key the release no longer honours.
+	for _, path := range []string{
+		"../../plugin/skills/working/SKILL.md",
+		"../../plugin/skills/working/reference/diagnose.md",
+		"../../plugin/skills/working/reference/launch.md",
+		"../../plugin/skills/working/reference/followup.md",
+	} {
+		doc := readSkillFile(t, path)
+		for _, gone := range []string{"--token", "agent.auth"} {
+			if strings.Contains(doc, gone) {
+				t.Errorf("%s still names %q: DOC4 retires it (CS12, D3176)", path, gone)
+			}
+		}
 	}
 }
 
@@ -155,16 +160,15 @@ func TestDocsUsageLimitSwitchNamesTheAccountsCommand(t *testing.T) {
 // TestDocsUsageLimitSwitchSeedsTriedListFromOAuthAccount pins task 9b round
 // 2 review comment #2: the skill must identify the account that actually
 // failed from row.oauth_account, not assume it, and seed the tried list
-// with it; "" means the default account (runview.Join falls back to the
-// launching task's own account when a run died before recording one,
+// with it; "" means the pool's default account (runview.Join falls back to
+// the launching task's own account when a run died before recording one,
 // round 3 comment #3, so this no longer needs its own "or predates the
-// field" caveat), and a checkout's agent.oauth_token is the same fallback.
+// field" caveat).
 func TestDocsUsageLimitSwitchSeedsTriedListFromOAuthAccount(t *testing.T) {
 	diagnose := readSkillFile(t, "../../plugin/skills/working/reference/diagnose.md")
 	for _, want := range []string{
 		"row.oauth_account",
 		"falling back to the launching task's own account when a run died before ever recording one",
-		"agent.oauth_token",
 		"seed a tried list for this task with it",
 	} {
 		if !strings.Contains(diagnose, want) {
@@ -214,13 +218,14 @@ func TestDocsUsageLimitSwitchSaysAMissIsSafe(t *testing.T) {
 	}
 }
 
-// TestDocsUsageLimitSwitchOnlyForOAuthWorkflows pins review comment #6: the
-// switch only ever applies to a workflow whose agent.auth is oauth, the
-// same rule claudeAccountAllowed enforces at launch.
-func TestDocsUsageLimitSwitchOnlyForOAuthWorkflows(t *testing.T) {
+// TestDocsUsageLimitSwitchOnlyForAPersonalPool pins review comment #6,
+// reworded for model-credentials-routing (DOC4): the switch only ever
+// applies to a run whose calls went out on a personal Claude account drawn
+// from the pool the launcher named, never one the credentials service chose.
+func TestDocsUsageLimitSwitchOnlyForAPersonalPool(t *testing.T) {
 	diagnose := readSkillFile(t, "../../plugin/skills/working/reference/diagnose.md")
-	if !strings.Contains(diagnose, "applies only to a workflow whose `agent.auth` is `oauth`") {
-		t.Error("reference/diagnose.md no longer scopes the usage-limit switch to agent.auth: oauth workflows")
+	if !strings.Contains(diagnose, "applies only to a run whose calls went out on a personal Claude account drawn from the pool the launcher named") {
+		t.Error("reference/diagnose.md no longer scopes the usage-limit switch to a personal Claude account drawn from the launcher's pool")
 	}
 }
 
@@ -277,23 +282,24 @@ func TestDocsSkillSummaryDoesNotRestateTheOldLooseTrigger(t *testing.T) {
 	}
 }
 
-// TestDocsUsageLimitSwitchDoesNotApplyToACascadeRun is Task C1.22's change to
-// §5. The switch is a *personal* Claude subscription's: the section already
-// scopes itself to `agent.auth: oauth`, and a `cascade` workflow is a second
-// auth that can run out of Claude headroom without being one — its tier A is a
-// subscription token the credentials service holds and chooses, not an account
-// this machine's local config admits, so `fugaro accounts ls` cannot answer
-// what it may use and `--pool NAME` cannot name what the service will pick.
-// The paragraph is what stops the section's advice being followed for a run it
-// does not fit: a cascade run that ran out of tier A is the *service's*
-// business (it marks the credential and switches to the next tier), and the
-// skill sends the user to the runbook rather than to the account switch.
-func TestDocsUsageLimitSwitchDoesNotApplyToACascadeRun(t *testing.T) {
+// TestDocsUsageLimitSwitchDoesNotApplyToAServiceChosenPool is Task C1.22's
+// change to §5, reworded for model-credentials-routing (DOC4). The switch is a
+// *personal* Claude subscription's: the section scopes itself to an account
+// drawn from the pool the launcher named, and a run the credentials service
+// served from a pool of its own is a second case that can run out of Claude
+// headroom without being one — the service holds and chooses that pool's
+// member, not an account this machine's local config admits, so `fugaro
+// accounts ls` cannot answer what it may use and `--pool NAME` cannot name what
+// the service will pick. The paragraph is what stops the section's advice being
+// followed for a run it does not fit: such a run that ran out of headroom is
+// the *service's* business (it marks the credential and moves to the next
+// source in the chain), and the skill sends the user to the runbook rather than
+// to the account switch.
+func TestDocsUsageLimitSwitchDoesNotApplyToAServiceChosenPool(t *testing.T) {
 	diagnose := readSkillFile(t, "../../plugin/skills/working/reference/diagnose.md")
 	section := docSection(t, "plugin/skills/working/reference/diagnose.md", diagnose, "## 5. A Claude usage limit")
 	flat := flattenDoc(section)
 	for _, want := range []string{
-		"`agent.auth` is `cascade`",
 		"the credentials service",
 		"docs/credentials-service/runbook.md",
 		"`fugaro accounts ls` cannot answer",

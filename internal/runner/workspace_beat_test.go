@@ -179,9 +179,6 @@ func TestTheWorkspaceBeatCarriesNoSlip(t *testing.T) {
 	b := newCascade(t, cascadeConfig(t), &cascadeService{})
 	b.deps.Env = append(filterEnv(b.deps.Env, runner.SlipEnv), runner.SlipEnv+"="+slipID)
 	b.fake.Func = func(r *http.Request, _ []byte) anthropicfake.Reply {
-		if rep, ok := b.claimRoute(t, r); ok {
-			return rep
-		}
 		if r.URL.Path == credsvc.SlipClaimPath {
 			return svc.answer(r)
 		}

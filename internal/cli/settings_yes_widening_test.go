@@ -56,9 +56,13 @@ func TestSettingsSetWideningWithoutYesWritesAndAsksNothing(t *testing.T) {
 }
 
 // TestSettingsSetAgentSessionWithYesIsRefused: the fence comes first and --yes
-// never lifts it (D1107). The loop is over agentenv.Markers itself rather than
-// a copy, so a marker the tree adds is one this rule is held to, and nothing is
-// written under any of them.
+// never lifted it (D1107) — and for this key it is the fence AG3 keeps, because
+// raising a budget is one of the two classes a session may not write (D3425 as
+// amended). The sentence names the key and says what the write is; it prints no
+// marker and no command, because the class is a rule about the write and not a
+// session's mistake to undo. The loop is over agentenv.Markers itself rather
+// than a copy, so a marker the tree adds is one this rule is held to, and
+// nothing is written under any of them.
 func TestSettingsSetAgentSessionWithYesIsRefused(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		t.Run(marker, func(t *testing.T) {
@@ -70,16 +74,13 @@ func TestSettingsSetAgentSessionWithYesIsRefused(t *testing.T) {
 
 			out, _, err := execute(t, "settings", "set", "budget.per_run_usd", "50", "--layer", "repo")
 			if err == nil {
-				t.Fatal("--yes lifted the agent-session fence for a widening")
+				t.Fatal("a coding agent's session raised a budget")
 			}
 			if ExitCode(err) != ExitUserError {
 				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
 			}
-			if !strings.Contains(err.Error(), marker) {
-				t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-			}
-			if !strings.Contains(err.Error(), "fugaro settings set budget.per_run_usd 50 --layer repo") {
-				t.Errorf("the refusal does not print the command to run at a terminal: %v", err)
+			if !strings.Contains(err.Error(), "budget.per_run_usd") || !strings.Contains(err.Error(), "raises a budget") {
+				t.Errorf("the refusal does not say which budget it refuses to raise: %v", err)
 			}
 			if !strings.Contains(out, "+   per_run_usd: 50") {
 				t.Errorf("the refusal does not print the diff:\n%s", out)
@@ -154,47 +155,33 @@ func TestSettingsSetARowTypedKeyWithYesWrites(t *testing.T) {
 	}
 }
 
-// TestSettingsSetAgentSessionRefusesARowTypedKey: a list the registry marks
+// TestSettingsSetAgentSessionAddsARowTypedKey: a list the registry marks
 // widening (verifier_accounts, D2603) takes --add and nothing else, and the
-// other two tests here write scalars — so this is the surface a person's
-// `settings set` reaches it through, and what the test pins is the refusal a
-// coding agent's session reads on it: the marker, the diff, the sentence
-// telling the person the command to run themselves, and a file byte-unchanged.
+// other tests here write scalars — so this is the surface a person's
+// `settings set` reaches it through. A coding agent's session writes it
+// (D3425 as amended, AG3): the list says who verifies a run's work, which is
+// neither a budget nor where a credential may be sent.
 //
-// What it does NOT pin is the classification, and it says so here rather than
-// leaving a reader to infer it from the refusal: in an unmanaged project the
-// fence trips on the session and the file's kind (D1012) whatever the typed
-// flag holds, and the flag is what the row's own TypedWhy moves. That half is
-// TestSettingsWriteARowTypedAddIsRefusedWhereTheGateStands, which hands the
-// fence a standing gate so that the classification is the only thing that can
-// refuse the edit.
-func TestSettingsSetAgentSessionRefusesARowTypedKey(t *testing.T) {
+// TestSettingsWriteARowTypedAddIsRefusedWhereTheGateStands is the other half,
+// and it pins the write path's own fence for a caller that has NOT lifted its
+// writes for a session — the shape every command but this family's still has.
+func TestSettingsSetAgentSessionAddsARowTypedKey(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		t.Run(marker, func(t *testing.T) {
 			noTerminal(t)
 			_, localPath := settingsWriteHome(t)
 			settingsWriteCheckout(t, settingsRepoYAML(""))
-			before := readFileString(t, localPath)
 			t.Setenv(marker, "1")
 
 			out, _, err := execute(t, "settings", "set", "verifier_accounts", "--add", settingsProbeItems["verifier_accounts"], "--layer", "local")
-			if err == nil {
-				t.Fatal("a coding agent's session added a verifier account")
+			if err != nil {
+				t.Fatalf("a coding agent's session was refused a key AG3 hands it: %v\n%s", err, out)
 			}
-			if ExitCode(err) != ExitUserError {
-				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-			}
-			if !strings.Contains(err.Error(), marker) {
-				t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-			}
-			if !strings.Contains(err.Error(), "fugaro settings set verifier_accounts --add "+settingsProbeItems["verifier_accounts"]) {
-				t.Errorf("the refusal does not print the command to run at a terminal: %v", err)
+			if got := readFileString(t, localPath); !strings.Contains(got, settingsProbeItems["verifier_accounts"]) {
+				t.Errorf("the local config does not carry the added item:\n%s", got)
 			}
 			if !strings.Contains(out, "+   - "+settingsProbeItems["verifier_accounts"]) {
-				t.Errorf("the refusal does not print the diff:\n%s", out)
-			}
-			if readFileString(t, localPath) != before {
-				t.Error("the file changed in a coding agent's session")
+				t.Errorf("the write does not print the diff it made:\n%s", out)
 			}
 		})
 	}
@@ -209,12 +196,13 @@ func TestSettingsSetAgentSessionRefusesARowTypedKey(t *testing.T) {
 // is never admitted by a real gate (D1026, settingsOwnerOnlyRefusal), so no
 // session reaches the fence with Typed true on a project whose gate stands.
 //
-// The pair is what makes the flag load-bearing: the same edit with the
-// classification cleared writes the file, because the gate's standing answer is
-// the one fact that lifts the session's refusal. Drop the arm that types a
-// row's --add and the first half stops being refused — the mutation the CLI
-// test above cannot catch, since an unmanaged project refuses both spellings
-// for the session's own reason.
+// The pair is what makes the flag load-bearing for a caller that has not lifted
+// its writes: the same edit with the classification cleared writes the file,
+// because the gate's standing answer is the one fact that lifts the session's
+// refusal. The family that writes through `settings set` passes AgentWrite and
+// is judged by AgentRefusal instead (D3425 as amended, AG3), so what this
+// fixture pins is the shape every other kind of write still has, not the
+// command the sentence above names.
 func TestSettingsWriteARowTypedAddIsRefusedWhereTheGateStands(t *testing.T) {
 	row, ok := settings.Lookup("verifier_accounts")
 	if !ok || row.TypedWhy == "" {
@@ -273,9 +261,10 @@ func TestSettingsWriteARowTypedAddIsRefusedWhereTheGateStands(t *testing.T) {
 }
 
 // TestSettingsUnsetAgentSessionWithYesIsRefused: the fence is the write path's
-// and not `set`'s — `unset` goes through the same refusal, so --yes lifts it
-// there neither. The loop is over agentenv.Markers itself, and nothing is
-// written under any of them.
+// and not `set`'s — `unset` meets the same refusal — and the removal of a
+// ceiling is the class AG3 keeps, because it hands the decision back to a looser
+// layer exactly as raising the cap does (D3425 as amended). The loop is over
+// agentenv.Markers itself, and nothing is written under any of them.
 func TestSettingsUnsetAgentSessionWithYesIsRefused(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		t.Run(marker, func(t *testing.T) {
@@ -287,16 +276,13 @@ func TestSettingsUnsetAgentSessionWithYesIsRefused(t *testing.T) {
 
 			out, _, err := execute(t, "settings", "unset", "budget.per_run_usd", "--layer", "repo")
 			if err == nil {
-				t.Fatal("--yes lifted the agent-session fence for a widening unset")
+				t.Fatal("a coding agent's session removed a ceiling")
 			}
 			if ExitCode(err) != ExitUserError {
 				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
 			}
-			if !strings.Contains(err.Error(), marker) {
-				t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-			}
-			if !strings.Contains(err.Error(), "fugaro settings unset budget.per_run_usd --layer repo") {
-				t.Errorf("the refusal does not print the command to run at a terminal: %v", err)
+			if !strings.Contains(err.Error(), "budget.per_run_usd") || !strings.Contains(err.Error(), "hands the decision back") {
+				t.Errorf("the refusal does not say which ceiling it refuses to remove: %v", err)
 			}
 			if !strings.Contains(out, "-   per_run_usd: 10") {
 				t.Errorf("the refusal does not print the diff:\n%s", out)

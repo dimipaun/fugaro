@@ -114,6 +114,13 @@ func (r *run) checkoutFollowUp(ctx context.Context, repo *gitops.Repo) error {
 // (settleTree's checkoutTree): a tree that cannot be fetched is a tree this run
 // does not work on, and reading it here would make a broken checkout look like a
 // configuration this run cannot use.
+//
+// The ref is read in release A's naming mode whatever it is (XB2, R2): a
+// follow-up's base and a review's are refs like any other, so a file that still
+// writes a lifted key resolves without it and the run names the key in its log
+// (config.Resolve, noteLifted). Release B's refusal is the default branch's
+// alone — a repository fixes its file there and in-flight pull requests go on —
+// and it is read where the run's own configuration is not (baseRigor).
 func (r *run) readBaseConfig(ctx context.Context) (*config.Config, error) {
 	ref := r.spec.Ref
 	rev := "origin/" + ref

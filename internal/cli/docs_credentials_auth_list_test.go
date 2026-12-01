@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // TestDocsCredentialsAuthListNamesCascade: agent.auth gained a fourth value
@@ -21,17 +22,26 @@ import (
 // fourth section below reads it for the fact CM3 owes instead, until CM25's own
 // rewrite of this test lands.
 //
+// The setup skill's own copy of the list moved with DOC4 of
+// docs/model-credentials-routing: the second decision no longer offers an auth
+// mode but a routing chain, so sections 2 and 5 below read that vocabulary
+// (routing.Kinds, the closed source set) instead of config.AgentAuths. What the
+// README and the reconciliation still carry is the retired list, and the pin on
+// it stands until DOC2/DOC3 rewrite those documents.
+//
 // The list is read from config.AgentAuths (internal/config/defaults.go) — the
 // one list the validator, the layer's own defaults.agent.auth key and the
 // launcher's check of a run's spec all read — rather than spelled out here, so
-// a fifth value fails this test in all five documents at once rather than
-// leaving them to be found by eye.
+// a fifth value fails this test in the documents that still name it at once
+// rather than leaving them to be found by eye. The sources are read from
+// routing.Kinds for the same reason.
 //
-// Mutation (run, restored): drop "cascade" from README.md's auth comment, from
-// the setup skill's decision line, from the reference's §2 table, or restore
-// §1.2's "has three values, not four" heading — each fails, naming the document
-// it reads. Write `auth:` back into internal/config/example.yaml's agent block
-// and the fourth section fails on the retired key it offers.
+// Mutation (run, restored): drop "cascade" from README.md's auth comment or
+// from the reference's §2 table, restore §1.2's "has three values, not four"
+// heading, or drop a source from the skill's routing decision or the
+// reference's source table — each fails, naming the document it reads. Write
+// `auth:` back into internal/config/example.yaml's agent block and the fourth
+// section fails on the retired key it offers.
 func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 	auths := quoted(sourceValues(t, "internal/config/defaults.go", readDoc(t, "internal/config/defaults.go"),
 		`AgentAuths = \[\]string\{([^}]*)\}`)[0])
@@ -55,19 +65,20 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 	namesEveryAuth(t, "README.md's fugaro.yaml example", readmeLine, auths)
 
 	// 2. The setup skill's own decision list, which is what the skill asks the
-	// user to choose between.
+	// user to choose between. Since DOC4 of docs/model-credentials-routing it
+	// offers the routing chain's sources, one per value of routing.Kinds.
 	skill := readDoc(t, "plugin/skills/setup/SKILL.md")
 	var decision string
 	for _, line := range strings.Split(skill, "\n") {
-		if strings.HasPrefix(line, "2. `agent.auth`:") {
+		if strings.HasPrefix(line, "2. **Where each model is reached**") {
 			decision = line
 			break
 		}
 	}
 	if decision == "" {
-		t.Fatal("plugin/skills/setup/SKILL.md carries no `2. `agent.auth`` decision line: the decision moved and this scan no longer reads it")
+		t.Fatal("plugin/skills/setup/SKILL.md carries no `2. **Where each model is reached**` decision line: the decision moved and this scan no longer reads it")
 	}
-	namesEveryAuth(t, "plugin/skills/setup/SKILL.md's agent.auth decision", decision, auths)
+	namesEverySource(t, "plugin/skills/setup/SKILL.md's routing decision", decision)
 
 	// 3. The credentials bundle's reconciliation §1.2, which is the document
 	// that wins over spec.md and which counted the values out loud.
@@ -108,17 +119,17 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 	}
 
 	// 5. The setup skill's reference on the decision — §2's own table, which is
-	// the one place the per-value facts (which secret exists, whether a gateway
-	// and its caps apply) are stated, and the place SKILL.md's decision line
-	// sends the agent to ("this reference" for each topic's options and what to
-	// recommend). A value missing from the table is a value the agent has no
+	// the one place the per-source facts (where it comes from, when to
+	// recommend it) are stated, and the place SKILL.md's decision line sends
+	// the agent to ("this reference" for each topic's options and what to
+	// recommend). A source missing from the table is a source the agent has no
 	// facts for, and the one it would silently drop when the user's evidence
-	// points at cascade.
+	// points at it.
 	reference := readDoc(t, "plugin/skills/setup/reference/decisions.md")
 	var table []string
 	inTable := false
 	for _, line := range strings.Split(reference, "\n") {
-		if strings.HasPrefix(line, "## 2. `agent.auth`") {
+		if strings.HasPrefix(line, "## 2. Where each model is reached") {
 			inTable = true
 			continue
 		}
@@ -137,79 +148,32 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 		t.Fatal("plugin/skills/setup/reference/decisions.md carries no table under §2: the table moved and this scan no longer reads it")
 	}
 	rows := strings.Join(table, "\n")
-	for _, auth := range auths {
-		if !strings.Contains(rows, "| `"+auth+"` |") {
-			t.Errorf("plugin/skills/setup/reference/decisions.md's §2 table has no row for %q (config.AgentAuths): a value the skill offers without its facts", auth)
+	for _, k := range routing.Kinds {
+		if !strings.Contains(rows, "`"+string(k)) {
+			t.Errorf("plugin/skills/setup/reference/decisions.md's §2 table has no row for %q (routing.Kinds): a source the skill offers without its facts", k)
 		}
 	}
 }
 
-// TestSetupSkillCascadeOfferIsPinnedToC119: the setup skill offers
-// `agent.auth: cascade` — the value TestDocsCredentialsAuthListNamesCascade
-// requires the skill's decision line and its reference's §2 table to carry,
-// because it is on config.AgentAuths — and the value is a preview until plan
-// Task C1.19's launch wiring is in a release. The validator knows it and the
-// config reader accepts it (cascadeSince), and C1.19 is what teaches a runner
-// to carry it (GatewayOn, the service upstream, the O2 switch); before that
-// release reaches an installation's job image, a `cascade` file whose
-// effective mode is on passes `fugaro validate` and a launch and then dies in
-// the job, on the runner's own `unknown agent auth "cascade"` — the gap
-// config.CheckCascadeGateway's comment states from the validator's side, and
-// the reason the skill's offer cannot reach a release uncoupled from C1.19.
-//
-// The pin is the pair: this test reads the offer (the skill's decision line,
-// without which there is nothing to pin), the plan's C1.19 task, and the release
-// checklist's `cascadeSince` bullet — the line a release is verified against
-// before it is tagged — and requires the two documents to name the offer. So
-// the dependency cannot be dropped from either while the skill still offers the
-// value, and the offer cannot be withdrawn from the skill while the documents
-// still state what it owes.
-//
-// Mutation (run, restored): delete the paragraph naming plugin/skills/setup from
-// the plan's C1.19 task, or the sentence naming it from docs/release.md's
-// `cascadeSince` bullet, and the section reading it fails; drop `cascade` from
-// the skill's decision line and the first section fails, naming the skill.
-func TestSetupSkillCascadeOfferIsPinnedToC119(t *testing.T) {
-	auth := config.AuthCascade
-
-	// 1. The offer itself: the skill's decision line, the same one the test
-	// above reads.
-	skill := readDoc(t, "plugin/skills/setup/SKILL.md")
-	var decision string
-	for _, line := range strings.Split(skill, "\n") {
-		if strings.HasPrefix(line, "2. `agent.auth`:") {
-			decision = line
-			break
+// namesEverySource requires the enumeration of routing sources in text to
+// carry every kind (routing.Kinds), the vocabulary the setup skill offers in
+// place of agent.auth's values since DOC4 of docs/model-credentials-routing.
+// It reads only the enumeration — the span between the two markers below — not
+// the whole line: the line ends with a recommendation about `vertex` outside
+// the list, and a contains check over all of it passes after `vertex` is
+// dropped from the enumeration itself.
+func namesEverySource(t *testing.T, where, text string) {
+	t.Helper()
+	const after, before = "an ordered chain of sources", "first that may serve wins"
+	list := between(text, after, before)
+	if list == text {
+		t.Errorf("%s no longer spells its source list between %q and %q: the enumeration moved and this scan no longer reads it", where, after, before)
+		return
+	}
+	for _, k := range routing.Kinds {
+		if !strings.Contains(list, string(k)) {
+			t.Errorf("%s does not name %q in its source list (routing.Kinds): a source the skill offers without its facts", where, k)
 		}
-	}
-	if decision == "" {
-		t.Fatal("plugin/skills/setup/SKILL.md carries no `2. `agent.auth`` decision line: the offer moved and this scan no longer reads it")
-	}
-	if !strings.Contains(decision, "`"+auth+"`") {
-		t.Fatalf("plugin/skills/setup/SKILL.md's decision line does not offer %q, so there is nothing for the documents below to owe: %q", auth, decision)
-	}
-
-	// 2. The plan's own task for the wiring: the work that turns the offer into
-	// a value a run can use.
-	plan := readDoc(t, "docs/credentials-service/implementation-plan.md")
-	c119 := between(plan, "### Task C1.19", "### Task C1.20")
-	if c119 == plan {
-		t.Fatal("docs/credentials-service/implementation-plan.md carries no Task C1.19 block followed by C1.20: the task moved and this scan no longer reads it")
-	}
-	if !strings.Contains(c119, "plugin/skills/setup") {
-		t.Errorf("the plan's Task C1.19 does not name plugin/skills/setup: the skill offers %q and this task is what makes the offer true, so a release can carry the offer with nothing recording what it owes", auth)
-	}
-
-	// 3. The release checklist's bullet for the value, which is what the
-	// release is verified against before it is tagged (docs/release.md's
-	// "Before you tag" list).
-	release := readDoc(t, "docs/release.md")
-	bullet := between(release, "- **Verify `cascadeSince`", "\n")
-	if bullet == release || strings.TrimSpace(bullet) == "" {
-		t.Fatal("docs/release.md carries no `Verify `cascadeSince`` bullet: the checklist moved and this scan no longer reads it")
-	}
-	if !strings.Contains(bullet, "plugin/skills/setup") || !strings.Contains(bullet, "C1.19") {
-		t.Errorf("docs/release.md's `cascadeSince` bullet names the setup skill's %q offer and Task C1.19 together or not at all, and this bullet is missing one of them: the release it gates may carry the offer while no runner reads the value", auth)
 	}
 }
 

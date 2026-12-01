@@ -66,15 +66,29 @@ func liftedRefusals(notes []RetiredKeyNote, own *Config, dropped map[string]any)
 		// C1's sentence names the key itself and opens with its path, so it
 		// stands alone and takes no Path of its own: the line reads
 		// "error: <the key> is the project's choice…", not the key twice.
-		ps = append(ps, Problem{Message: n.Why})
+		ps = append(ps, Problem{Message: n.Why, Code: CodeLiftedRefused})
 	}
 	// A block the drop emptied because it named a lifted key earns no problem
 	// of its own: the key's is the same sentence, and two lines for one thing
 	// are a sentence restating another.
 	if !namesRigor(notes) && repoRigorEmpty(setsRigor(dropped), own.Rigor) {
-		ps = append(ps, Problem{Path: "rigor", Message: rigorEmptyWhy()})
+		ps = append(ps, Problem{Path: "rigor", Message: rigorEmptyWhy(), Code: CodeLiftedRefused})
 	}
 	return ps
+}
+
+// RefusesLiftedKeys is whether ps holds release B's refusal rather than a
+// problem with the file (XB1, XB2): a caller that resolves a repository's
+// default branch — the runner's own read of it, which falls back to the project
+// layer's answer for a file it merely cannot use — has to tell the one from the
+// other, and reads it here rather than matching a sentence (Problem.Code).
+func RefusesLiftedKeys(ps []Problem) bool {
+	for _, p := range ps {
+		if p.Code == CodeLiftedRefused {
+			return true
+		}
+	}
+	return false
 }
 
 // namesRigor is whether the drop took a key out of the file's rigor: block,
@@ -101,6 +115,14 @@ func rigorEmptyWhy() string {
 	k, _ := liftedRow("rigor.default")
 	return k.Why
 }
+
+// RigorEmptyWhy is rigorEmptyWhy for a caller outside this package that refuses
+// the block itself rather than a key of it: release B's launch and its validate
+// print this sentence where a repository's file writes a rigor: block that
+// leaves the repository nothing of its own (XB2, XB6). It is the same sentence
+// the refusal's own problem carries, read from the same row, so a person reads
+// one text wherever the block is met.
+func RigorEmptyWhy() string { return rigorEmptyWhy() }
 
 // repoRigorEmpty is whether a repository's own file writes a rigor: key that
 // leaves the repository nothing of its own: the key stands (set) and what it

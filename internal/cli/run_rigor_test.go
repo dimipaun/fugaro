@@ -119,8 +119,9 @@ func TestRunRefusesAModeOutsideTheVocabulary(t *testing.T) {
 // The three halves are one fact read three ways: the stored task carries the
 // request, the launcher prints no "has no effect" note (it took effect), and
 // no key exists that could have opted in — the repository schema's rigor
-// block carries the mode's two keys and nothing else, so there is no
-// `rigor.hotfix` for a launcher or a runner to read.
+// block carries no key at all from release B on (its `default` and `areas` are
+// the project's, XB3), so there is no `rigor.hotfix` for a launcher or a
+// runner to read.
 //
 // Mutation (put the old behaviour back — rigor.Rigor.PerRun() false for hotfix,
 // so Resolve's rank comparison discards a request ranking 0): the resolution
@@ -144,8 +145,8 @@ func TestRunTakesHotfixWithNoOptIn(t *testing.T) {
 	if got := rigor.Resolve(rigor.Config{}, rigor.Request{Level: rigor.Hotfix}); got.Level != rigor.Hotfix || got.From != rigor.FromRequest {
 		t.Fatalf("Resolve = (%q, %q); want hotfix from the request: this is the property the note above reads", got.Level, got.From)
 	}
-	if !slices.Equal(keys, []string{"areas", "default"}) {
-		t.Errorf("schemas/fugaro.schema.json's rigor block carries %v; want only the mode's two keys: the ruling dropped the gate D12 named, and a key that does not exist cannot opt a run in", keys)
+	if len(keys) != 0 {
+		t.Errorf("schemas/fugaro.schema.json's rigor block carries %v; want no key at all: the ruling dropped the gate D12 named, and a key that does not exist cannot opt a run in", keys)
 	}
 }
 
@@ -184,8 +185,8 @@ func TestRunTakesHotfixInAnAgentSession(t *testing.T) {
 // document a repository's fugaro.yaml is validated against would be the gate
 // the 2026-11-13 ruling dropped. The block is an `anyOf` of the level alone
 // (`rigor: critical`, the owner's ruling of 2026-11-18 on item 8's shorthand
-// half) and its mapping, so the
-// keys are the mapping branch's.
+// half) and its mapping, so the keys are the mapping branch's — which carries
+// none from release B on (XB3): `default` and `areas` are the project's.
 func repoRigorKeys(t *testing.T) []string {
 	t.Helper()
 	var doc struct {
@@ -202,7 +203,7 @@ func repoRigorKeys(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	for _, branch := range doc.Properties.Rigor.AnyOf {
-		if len(branch.Properties) > 0 {
+		if branch.Type == "object" {
 			return slices.Sorted(maps.Keys(branch.Properties))
 		}
 	}

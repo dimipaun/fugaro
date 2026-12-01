@@ -22,6 +22,16 @@ type recipesStore struct {
 	sums     map[string]string
 }
 
+// recipeFile is one file of a .fugaro/recipes/ the cleanup diff reads: the
+// repository path it is at, the recipe name its file name gives ("" where it
+// gives none, so nothing is looked up for it) and the sha256 of its text (""
+// where it could not be read).
+type recipeFile struct {
+	path string
+	name string
+	sum  string
+}
+
 // recipesCleanupLines is the diff that deletes a checkout's .fugaro/recipes/,
 // the offer validate makes (and doctor and the launch make, L5's move) once the
 // folder is no longer a recipe's home: a run resolves the project store now
@@ -43,38 +53,84 @@ type recipesStore struct {
 // nothing itself: a caller with no store in reach (--offline, no bucket) prints
 // nothing rather than a guess.
 func recipesCleanupLines(root string, store recipesStore) []config.Problem {
+	return recipesCleanupDiff(checkoutRecipeFiles(root), store)
+}
+
+// recipesCleanupDiff is the diff for one folder's files against the store: the
+// two readers of a folder hand their own listing in (checkoutRecipeFiles,
+// refRecipeFiles) and share every line, so the folder a launch refuses and the
+// folder validate offers to delete read the same way.
+func recipesCleanupDiff(files []recipeFile, store recipesStore) []config.Problem {
+	var lines []config.Problem
+	stored := 0
+	for _, f := range files {
+		if n, ok := store.storedAs(f.name, f.sum); ok {
+			lines = append(lines, config.Problem{Path: f.path, Message: "is in the project store as " + n})
+			stored++
+			continue
+		}
+		lines = append(lines, config.Problem{Path: f.path, Message: "has no copy in the project store: run `fugaro recipes publish " + quoteWord(f.path) + "` first"})
+	}
+	if len(files) > 0 && stored == len(files) {
+		lines = append(lines, config.Problem{Path: recipe.RepoDir, Message: "every file here is in the project store: remove the folder with `git rm -r " + recipe.RepoDir + "`"})
+	}
+	return lines
+}
+
+// checkoutRecipeFiles lists the folder in the checkout at root: every entry
+// os.ReadDir gives, the ones the runner never read included, because they are
+// in the diff git rm -r applies, so a folder that still holds one cannot go and
+// the publish named for it is the command that says why it cannot be stored. A
+// file the store cannot hold (a stray name, a .txt, a directory) is left to
+// that refusal rather than being guessed at here.
+func checkoutRecipeFiles(root string) []recipeFile {
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(recipe.RepoDir)))
 	if err != nil {
 		return nil
 	}
-	var lines []config.Problem
-	stored := 0
+	files := make([]recipeFile, 0, len(entries))
 	for _, e := range entries {
-		rel := recipe.RepoDir + "/" + e.Name()
-		// Everything in the folder is a file this line is about, including the
-		// ones the runner never read: they are in the diff git rm -r applies,
-		// so a folder that still holds one cannot go, and the publish named for
-		// it is the command that says why it cannot be stored. A file the store
-		// cannot hold (a stray name, a .txt, a directory) is left to that
-		// refusal rather than being guessed at here.
-		name, isYAML := strings.CutSuffix(e.Name(), ".yaml")
-		sum := ""
-		if isYAML {
+		f := recipeFile{path: recipe.RepoDir + "/" + e.Name()}
+		if name, ok := strings.CutSuffix(e.Name(), ".yaml"); ok {
+			f.name = name
 			if data, found, rerr := recipe.ReadRepoFile(root, name); rerr == nil && found {
-				sum = recipe.Sum(data)
+				f.sum = recipe.Sum(data)
 			}
 		}
-		if n, ok := store.storedAs(name, sum); ok {
-			lines = append(lines, config.Problem{Path: rel, Message: "is in the project store as " + n})
-			stored++
+		files = append(files, f)
+	}
+	return files
+}
+
+// refRecipeFiles lists the folder as a ref of the checkout at root holds it,
+// with each file's text read from that same ref: the default branch's own
+// folder, which is what release B refuses a launch on (XB2, R16), read where
+// the person's checkout happens to stand rather than where the folder is.
+// known is false for a git read that failed, which is not the same answer as a
+// folder that is not there.
+//
+// git ls-tree -r lists the files under the directory, where the working tree's
+// own listing reads a subdirectory as one entry: either way nothing of the
+// folder is left unnamed, and a path the store cannot hold is a publish line.
+func refRecipeFiles(ctx context.Context, root, ref string) (files []recipeFile, known bool) {
+	out, err := gitCmd(ctx, root, "ls-tree", "-r", "-z", "--name-only", ref, "--", recipe.RepoDir).Output()
+	if err != nil {
+		return nil, false
+	}
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p != recipe.RepoDir && !strings.HasPrefix(p, recipe.RepoDir+"/") {
 			continue
 		}
-		lines = append(lines, config.Problem{Path: rel, Message: "has no copy in the project store: run `fugaro recipes publish " + quoteWord(rel) + "` first"})
+		f := recipeFile{path: p}
+		if name, ok := strings.CutSuffix(strings.TrimPrefix(p, recipe.RepoDir+"/"), ".yaml"); ok && recipe.NameRE.MatchString(name) {
+			f.name = name
+			if data, err := gitCmd(ctx, root, "cat-file", "blob", ref+":"+p).Output(); err == nil {
+				f.sum = recipe.Sum(data)
+			}
+		}
+		files = append(files, f)
 	}
-	if len(entries) > 0 && stored == len(entries) {
-		lines = append(lines, config.Problem{Path: recipe.RepoDir, Message: "every file here is in the project store: remove the folder with `git rm -r " + recipe.RepoDir + "`"})
-	}
-	return lines
+	return files, true
 }
 
 // storedAs is the name of the lookup order whose store text has sum, if one
@@ -107,18 +163,18 @@ func (s recipesStore) storedAs(name, sum string) (string, bool) {
 // the safe way round, since a removal offered without the text in hand is the
 // one mistake that loses a recipe.
 func recipesStoreOf(ctx context.Context, env *cloudEnv, provider, repo, root string) recipesStore {
+	return recipesStoreFor(ctx, env, provider, repo, checkoutRecipeFiles(root))
+}
+
+// recipesStoreFor is recipesStoreOf for a folder a caller has already listed,
+// whichever reader listed it: the names are the folder's own file names, so a
+// store read for the default branch's folder asks about the files that are
+// there and not about the ones in the working tree.
+func recipesStoreFor(ctx context.Context, env *cloudEnv, provider, repo string, files []recipeFile) recipesStore {
 	store := recipesStore{provider: provider, repo: repo, sums: map[string]string{}}
-	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(recipe.RepoDir)))
-	if err != nil {
-		return store
-	}
 	names := map[string]bool{}
-	for _, e := range entries {
-		name, ok := strings.CutSuffix(e.Name(), ".yaml")
-		if !ok {
-			continue
-		}
-		for _, n := range recipe.LookupOrder(name, provider, repo) {
+	for _, f := range files {
+		for _, n := range recipe.LookupOrder(f.name, provider, repo) {
 			if recipe.NameRE.MatchString(n) || recipe.IsCopyName(n) {
 				names[n] = true
 			}

@@ -314,9 +314,10 @@ image under its own name.
 The block is the owner's own and is never published (D2090): it is stated in
 this machine's config, and the read of it is local.
 
-Run these at your own terminal: a repoint decides which credential this
-project's stages spend, so a coding agent's session is refused, --yes
-included.
+A repoint decides which credential this project's stages spend, and both
+accounts stay declared with their credentials: nothing is entered and nothing
+is spent that the project did not already hold, so a coding agent's session
+makes it.
 
 Usage: `fugaro accounts alias`
 
@@ -354,7 +355,6 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for rm |
-| `--yes` | bool | `false` | no | confirm the removal without a prompt |
 
 Subcommands:
 
@@ -391,7 +391,6 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for set |
-| `--yes` | bool | `false` | no | confirm the repoint without a prompt |
 
 Subcommands:
 
@@ -915,8 +914,9 @@ migration marked legacy-open are all refused before the file is touched.
 installation's own config, so the only layer it has is local, and --layer with
 any other layer is refused naming the one it does have.
 
-Run it at your own terminal: a pool decides where a project's calls may be
-spent and whose key they may carry, so a coding agent's session is refused.
+A pool names only accounts this config already declares, each with its own
+allow_data_to bounding where its key may be sent, so a coding agent's session
+declares one like any other local-config write (D3425 as amended, AG3).
 
 Usage: `fugaro accounts pool add NAME [MEMBER...]`
 
@@ -1089,8 +1089,9 @@ pool keeps its own file untouched.
 installation's own config, so the only layer it has is local, and --layer with
 any other layer is refused naming the one it does have.
 
-Run it at your own terminal: a pool decides where a project's calls may be
-spent, so a coding agent's session is refused.
+A removal takes no account away — the credentials a pool named stay declared —
+so a coding agent's session makes it like any other local-config write (D3425
+as amended, AG3).
 
 Usage: `fugaro accounts pool rm NAME`
 
@@ -1342,9 +1343,6 @@ a stage already going spends the credential it started with.
 --dry-run prints the keys the switch would rewrite, and the diff of the file it
 would write, and writes nothing.
 
-Run this at your own terminal: a switch decides which credential this project's
-stages spend, so a coding agent's session is refused, --yes included.
-
 Usage: `fugaro accounts switch FROM TO`
 
 Flags:
@@ -1353,7 +1351,6 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `--dry-run` | bool | `false` | no | print the keys the switch would rewrite and write nothing |
 | `-h`, `--help` | bool | `false` | no | help for switch |
-| `--yes` | bool | `false` | no | confirm the switch without a prompt |
 
 Subcommands:
 
@@ -8369,10 +8366,10 @@ A mode is `poc`, `startup`, `pro`, `critical` or `hotfix`, and `hotfix` is the o
 no layer sets: it is a per-run mode, reached with
 `fugaro run --mode hotfix` from wherever a run is launched — a coding
 agent's session included (the owner's ruling of 2026-11-16). A mode below what the
-project resolves to today is
-the sensitive direction, so a coding agent's session is refused it with the
-command to run at your own terminal, and your own terminal writes it and asks
-nothing.
+project resolves to today is the sensitive direction, and a coding agent's
+session lowers it like any other write into the project layer file: the mode is
+a depth and a cost, not a cap, so D3425's keep is a budget raise and an
+allow_data_to widening and this is neither.
 
 `fugaro rigor security add|rm` writes the paths a change has to touch to be
 reviewed as a security-sensitive change, and the project layer's switch that
@@ -8405,16 +8402,11 @@ reaches runs at the next `fugaro update`.
 
 `fugaro rigor floor show` prints the floor this machine's config sets,
 `fugaro rigor floor set MODE LEVELS` writes one mode's floor and
-`fugaro rigor floor unset MODE` removes it. A removal and a lowering are the
-owner's own step — a floor is a minimum, so taking a level away is a whole
-project reviewing less — and they ask nothing: the write prints what it widens
-and what it writes, and no flag stands in for the owner's own hand. Adding a
-mode the file does not carry, or a level a mode's floor does not carry, asks
-nothing either: it can only require more review.
-
-A coding agent's session is refused both directions outright, whatever the
-flags say, and is shown neither the diff nor the sentence: the command it
-should run at the owner's own terminal is what the refusal prints.
+`fugaro rigor floor unset MODE` removes it. A removal and a lowering take a
+whole project's review down a level, which the write prints before it lands; no
+flag stands in for that, and a coding agent's session makes both (D3425 as
+amended, AG3). Adding a mode the file does not carry, or a level a mode's floor
+does not carry, asks nothing either: it can only require more review.
 
 Usage: `fugaro rigor floor`
 
@@ -8446,9 +8438,6 @@ carry, is the ordinary write and asks nothing. Dropping a level is a lowering �
 a whole project reviewing less — and it asks nothing either: nothing stands in for the owner's own hand. The
 command refuses an empty LEVELS: a floor with no level in it says nothing, and
 removing the mode's entry is what `fugaro rigor floor unset` is for.
-
-A coding agent's session is refused the write outright, whatever the flags say,
-and is shown neither the diff nor the sentence.
 
 It writes one file: this machine's own project config. The change reaches the
 policy node the runner reads at the next `fugaro update`, whose policy stage
@@ -8514,10 +8503,9 @@ about the key keeps the node's floor (the floor is the member a publish must not
 lower by accident), while the empty mapping is a floor of nothing, and that is
 what takes the published floor away.
 
-A removal is the owner's own step — what it deletes is a floor, and taking it
-away is a whole project reviewing less — and it asks nothing: nothing stands in for the owner's own hand. A
-coding agent's session is refused the removal outright, whatever the flags say,
-and is shown neither the diff nor the sentence.
+A removal is the lowering direction — what it deletes is a floor, and taking it
+away is a whole project reviewing less — which the command prints before it
+writes and asks nothing for.
 
 It writes one file: this machine's own project config, and the change reaches
 the policy node at the next `fugaro update`.
@@ -8546,7 +8534,7 @@ A row is addressed by its name: `fugaro rigor security add --name NAME --match G
 
 `--always-level-3` writes the switch instead of a row: `add` turns it on and `rm` turns it off. It is the project layer file's alone — a repository's `security:` block is its own rows and nothing else — and it puts every change of every repository of the project at review level 3, which is the answer D1503 gives a `**` pattern: a pattern that matches everything is not a pattern, it is this switch.
 
-A removal, and an add that gives a row already in the list another glob, are the lowering direction: a coding agent's session is refused them with the diff and the command to run at your own terminal, and your own terminal writes them and asks nothing. Adding a row, or turning the switch on, only ever escalates more.
+A removal, and an add that gives a row already in the list another glob, are the lowering direction: your own terminal reads what they lower and asks nothing, and a coding agent's session writes them (D3425 as amended, AG3). Adding a row, or turning the switch on, only ever escalates more.
 
 With no `--layer` the write lands in this machine's own project layer file, the one `fugaro update` publishes, and it ends with `next: fugaro update`. `--layer repo` writes a checkout's own `fugaro.yaml` instead, where the rows are live once your branch is merged to the base branch — this command commits, pushes and opens nothing. `--repo` names that repository, as owner/name or as a path to its checkout; without it the checkout the command runs in is the one written. A layer the key does not have is refused naming the layers it does: `local` is not one of them.
 
@@ -8571,7 +8559,7 @@ Add one row to the security list, or turn the project layer's switch on.
 
 The row is addressed by its name. A name the list does not carry yet is added, and its glob and its category are then both required: a row with no glob is one no matcher can use, and a category outside the seven the classifier labels matches with is a row the loader refuses. A name the list already carries has its glob and its category replaced by the ones the flags state, and keeps the ones it has for a flag that is left out — so a row the list carries is corrected rather than duplicated, and one call writes one row.
 
-Giving such a row another glob is the lowering direction: the paths the row named before stop being escalated to review level 3 unless another row names them, so it is the step a coding agent's session is refused. Adding a row is not, and `--always-level-3` only puts every change of the project at review level 3.
+Giving such a row another glob is the lowering direction: the paths the row named before stop being escalated to review level 3 unless another row names them, which the command prints before it writes and asks nothing for. Adding a row only ever escalates more, and `--always-level-3` only puts every change of the project at review level 3.
 
 `--always-level-3` writes the layer file's own switch and takes no --name, --match or --category. Turning it off is `fugaro rigor security rm --always-level-3`, and no layer writes it for one repository: a repository's `security:` block is its rows and nothing else.
 
@@ -8602,7 +8590,7 @@ Remove a security path, or turn the project's always-level-3 switch off
 
 Take one row out of the security list, or turn the project layer's switch off.
 
-The row is taken away whole, by its name: a name the list does not carry is not a failure, and the command says so and writes nothing. A removal is the lowering direction — the paths the row named stop being escalated to review level 3 unless another row names them — so a coding agent's session is refused it with the diff, and your own terminal writes it and asks nothing. It is not a re-aim: a row that should name other paths is corrected with `fugaro rigor security add`, which refuses the same session for the same reason.
+The row is taken away whole, by its name: a name the list does not carry is not a failure, and the command says so and writes nothing. A removal is the lowering direction — the paths the row named stop being escalated to review level 3 unless another row names them — so the command prints the diff and asks nothing — at your own terminal and in a coding agent's session alike (D3425 as amended, AG3). It is not a re-aim: a row that should name other paths is corrected with `fugaro rigor security add`.
 
 `--always-level-3` turns the layer file's own switch off: with it off, a run of the project reaches review level 3 through the paths its list matches and the per-run `fugaro run --security` request, and nothing else. A layer that is not carrying the switch already is not a failure either.
 
@@ -8658,9 +8646,10 @@ the command that states the level here instead. `--layer local` is refused too: 
 rigor mode lands in the project layer file and nowhere else.
 
 A mode below what this project's runs resolve to today — with --repo, below what
-that repository's runs resolve to — is the sensitive direction: a coding agent's
-session is refused it with the diff and the command to run at your own terminal,
-and your own terminal writes it and asks nothing. `hotfix` is refused in either
+that repository's runs resolve to — is the sensitive direction, and a coding
+agent's session writes it (D3425 as amended, AG3): the layer's mode is a depth
+and a cost, and the two classes a session may not write are a budget raise and
+an allow_data_to widening. `hotfix` is refused in either
 form, naming `fugaro run --mode hotfix`.
 
 The command prints the review floor beside the write, and it cannot lower it:
@@ -10548,13 +10537,15 @@ repository a run is for, so an account that covers less has every run on the
 rest refused at the launch. `unset stages.<stage>.claude_account` puts the key
 back to the project's default account.
 
-Loosening a ceiling key (budget.*, governance.*, the agent caps
-agent.max_budget_usd and agent.max_run_tokens with the layer's own spellings),
-adding a name to a followup.* list or turning one of those keys on, is a
-widening, and a widening is the owner's own step: nothing is asked for it at
-your own terminal, and a coding agent's session is refused it with the command
-to run yourself (D1552). Writing outside a repository is refused in a coding
-agent's session, and no flag lifts that fence.
+Three classes a coding agent's session may not write, and they are the whole of
+what is refused it: a key that raises a budget — a ceiling key (budget.*,
+governance.*, the agent caps agent.max_budget_usd and agent.max_run_tokens with
+the layer's own spellings) loosened, or one of them removed so the layer below
+decides again — a key that widens an account's allow_data_to, and a write that
+puts more of the project's runs into the A/B sampling (ab.rate and
+ab.max_pairs_per_day raised, a challenger added). The refusal names the key and
+nothing is written (D1552, D3425 as amended). Your own terminal writes any of
+them and asks nothing for it.
 
 --dry-run says what the edit would do — the key, the layer, the file, the old
 and the new value, and whether it raises a limit — and writes nothing: no
@@ -10608,9 +10599,10 @@ indistinguishable from a deliberate pin and silently wrong the day the built-in
 changes. Nothing to remove is a no-op with a sentence and exit 0, so an
 idempotent script does not fail.
 
-Removing a ceiling key is the owner's own step: nothing is asked for it at your
-own terminal, and a coding agent's session is refused it, with the command to
-run yourself (D1552).
+Removing a ceiling key is refused a coding agent's session with the key named:
+taking the cap away hands the decision back to a looser layer, and that is a
+budget raise however it is spelled (D1552, D3425 as amended). Your own terminal
+removes it and asks nothing.
 
 Taking away a workflow's commands or image steps changes what a run of that
 repository executes as shell, so it needs --executable-changes exactly as
@@ -10956,7 +10948,6 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable; default: the local config's, and for a new config you, the authenticated user) |
 | `--alert-email` | string | "" | no | where failed image checks and rebuilds are reported (default: the local config's) |
-| `--allow-job-delete` | bool | `false` | no | with --repo: lower the jobs' deletion protection, for offboarding |
 | `--answers-file` | string | "" | no | answer the wizard's questions from one JSON document: version, gcp_project, location, region, name, rigor, budget, budget_currency, bake_repos — the questions a first run asks (--gcp-project, --location or its precise form --region, --name, --rigor, --budget with --budget-currency, and --bake-repos), with the document's version. PATH is a file, or - for stdin (what the console passes: the document reaches the child on its stdin, so no file exists for another process to change between a check and the read). A flag given beside the file wins over it, and the run says which. The file answers questions and confirms nothing: the steps that are a person's — creating the GCP project, linking its billing, every secret value — have no member here and are still taken at a real terminal without --json, so a --json run with a whole answers file applies only what needs no confirmation |
 | `--bake-repos` | bool | `false` | no | answer the bake question without a terminal: whether a repository the build can read is baked into the image its job runs (the default is yes, and an absent key means the same). --bake-repos says yes, --bake-repos=false says no, and either one writes the value into the local config this run writes, which the same run publishes. Passing neither asks the question where it can be asked — on a run that creates the installation, and nowhere else: a run with a project config keeps the answer the project's own (the published policy's) and is never asked, which is the rule for a managed project. Either way the answer takes effect in the images built from then on: the build is what bakes a repository in, so the images already built keep what they have until they are rebuilt |
 | `--base` | stringSlice | `[]` | no | copy the release's base image (the only kind: base) into the project's registry now, besides what the checkout's fugaro.yaml needs (comma-separated or repeated) |
@@ -10983,7 +10974,6 @@ Flags:
 | `--link-billing` | string | "" | no | on a first run, which creates the project: link this billing account (an ID such as 0123AB-4567CD-89EF01) to the project, at your own real terminal, where being at it is what confirms the step. This may incur charges on that account, and no flag confirms it. It never changes a project's existing billing link |
 | `--location` | string | "" | no | answer the wizard's place question without a terminal: where the installation lives, us or eu. US is the suggestion and its region is us-east5; EU's is europe-west1. The region is what the installation stores and the place is read back from it (D3080), so --region answers this same question precisely — a region typed in full, such as europe-west4 — and the two given together must agree: a run whose --location and --region name different places is refused at once, naming both. Like every question of the first run, a run that cannot ask and was given neither is refused with both flags. It is a first run's flag: a run that creates no installation — an update, a forget, a run that selects a project config, --config-only, --print-vars and --publish-config — refuses it by name, and the region itself (--region <region>) is what such a run names |
 | `--name` | string | "" | no | the project's name: for a project config setup creates, and what names an installation that has no name yet (with a config, it must be its name; an installation's name never changes; with several project configs it names the one to create or use; on a machine with no config for an installation that exists, it defaults to the installation's) |
-| `--no-build` | bool | `false` | no | with --repo: don't offer the first image builds |
 | `--no-log-isolation` | bool | `false` | no | leave Fugaro job logs in _Default instead of their own log bucket |
 | `--onboard-repo` | string | "" | no | owner/name of the checkout's origin repository (compared case-insensitively, without .git): the one opt-in that needs no terminal to wire and onboard a repository the project does not list yet, on github.com or bitbucket.org with an origin git config does not rewrite (neither it nor this flag is honoured in a coding agent's session; any other origin takes the confirmation of a person at the terminal) |
 | `--operator` | stringArray | `[]` | no | an IAM member who may start and watch runs (the operator role; repeatable; default: the local config's, and for a new config you, the authenticated user) |
@@ -10996,8 +10986,6 @@ Flags:
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--registry-cleanup` | string | "" | no | Artifact Registry cleanup: dry-run (the default), on or off |
 | `--replace-image` | stringArray | `[]` | no | KIND (history; repeatable): let the converge replace that image's tag in your registry when it names an image the release source never published (a customised or hand-pushed history:latest needs it once; the image of an earlier release needs no flag, and is moved on its own). A base kind is refused: it is pinned by digest through the remote repository, so nothing of it is ever copied over. It names the intent only: replacing is an ordinary covered step, so a person at a real terminal confirms it by being there (a pipe, --json and a coding agent's session confirm nothing) |
-| `--repo` | bool | `false` | no | onboard the repository of the checkout at PATH (default: the current directory) instead of the installation |
-| `--retire` | bool | `false` | no | with --repo: run the retirement this config change needs (a workflow or a named account removed, a secret no longer mounted): remove the protected addresses from Terraform's state (destroying nothing), apply, then delete the orphaned Cloud Run jobs through the API. Both confirmations are a real terminal's, and nothing is typed at them; no flag, --json, a pipe and a coding agent cover neither. Excludes --plan-only, --print-vars and --forget, which read or forget rather than apply |
 | `--rigor` | string | "" | no | answer the wizard's rigor question without a terminal: the project's default rigor mode, written as defaults.rigor.default of the project layer this run writes and publishes. One of poc, startup, pro or critical; pro keeps what a project that says nothing runs today, and it is not taken for you where nobody can be asked — a scripted run without this flag is refused. hotfix is not a mode a layer sets: it is an operator's own per-run mode, `fugaro run --mode hotfix`. It is a first run's flag: on a project that already has a config it is refused by name, and the one command that changes a project's default is fugaro rigor set |
 | `--runs-bucket` | string | "" | no | the runs bucket (default: the project config's, else fugaro-runs-<gcp-project>) |
 | `--scheduler-region` | string | "" | no | Cloud Scheduler region of the daily image checks (default: the region, or the nearest one Scheduler offers) |
@@ -11252,7 +11240,6 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable; default: the local config's, and for a new config you, the authenticated user) |
 | `--alert-email` | string | "" | no | where failed image checks and rebuilds are reported (default: the local config's) |
-| `--allow-job-delete` | bool | `false` | no | with --repo: lower the jobs' deletion protection, for offboarding |
 | `--answers-file` | string | "" | no | answer the wizard's questions from one JSON document: version, gcp_project, location, region, name, rigor, budget, budget_currency, bake_repos — the questions a first run asks (--gcp-project, --location or its precise form --region, --name, --rigor, --budget with --budget-currency, and --bake-repos), with the document's version. PATH is a file, or - for stdin (what the console passes: the document reaches the child on its stdin, so no file exists for another process to change between a check and the read). A flag given beside the file wins over it, and the run says which. The file answers questions and confirms nothing: the steps that are a person's — creating the GCP project, linking its billing, every secret value — have no member here and are still taken at a real terminal without --json, so a --json run with a whole answers file applies only what needs no confirmation |
 | `--ask` | bool | `false` | no | ask for the confirmations a managed project's gate would have stood in for, one step at a time: without it a managed project takes no confirmation at all (the ruling of 2026-11-01), and this is the flag that puts them back for one run — the review's own question, and each step's own, the billable builds included. It never weakens the gate, which judges every document and refuses in its own sentence before any prompt, and it never stands in for a confirmation: the step's own question is asked, and a no is a no. In a project whose marks do not answer "managed" it changes nothing and says so, and where no prompt can be answered — a coding agent's session, --json, no terminal — it refuses the run rather than letting the gate's verdict stand in: a confirmation nobody can answer is never a silent proceed. `fugaro update --ask` turns on one thing more, on any project: it asks for each repository's missing secret values by name with a hidden prompt, where without the flag the stage prints the `fugaro secrets set` line for each and asks nothing — a coding agent's session and --json ask for none there either, and with no terminal it fails at once with that line rather than waiting for a value. It also asks which agent.auth the project takes when the repositories it migrates write different ones (the default is the most common value) |
 | `--bake-repos` | bool | `false` | no | answer the bake question without a terminal: whether a repository the build can read is baked into the image its job runs (the default is yes, and an absent key means the same). --bake-repos says yes, --bake-repos=false says no, and either one writes the value into the local config this run writes, which the same run publishes. Passing neither asks the question where it can be asked — on a run that creates the installation, and nowhere else: a run with a project config keeps the answer the project's own (the published policy's) and is never asked, which is the rule for a managed project. Either way the answer takes effect in the images built from then on: the build is what bakes a repository in, so the images already built keep what they have until they are rebuilt |
@@ -11279,7 +11266,6 @@ Flags:
 | `--json` | bool | `false` | no | print the result as JSON on stdout (progress goes to stderr) |
 | `--location` | string | "" | no | answer the wizard's place question without a terminal: where the installation lives, us or eu. US is the suggestion and its region is us-east5; EU's is europe-west1. The region is what the installation stores and the place is read back from it (D3080), so --region answers this same question precisely — a region typed in full, such as europe-west4 — and the two given together must agree: a run whose --location and --region name different places is refused at once, naming both. Like every question of the first run, a run that cannot ask and was given neither is refused with both flags. It is a first run's flag: a run that creates no installation — an update, a forget, a run that selects a project config, --config-only, --print-vars and --publish-config — refuses it by name, and the region itself (--region <region>) is what such a run names |
 | `--name` | string | "" | no | the project's name: for a project config update creates, and what names an installation that has no name yet (with a config, it must be its name; an installation's name never changes; with several project configs it names the one to create or use; on a machine with no config for an installation that exists, it defaults to the installation's) |
-| `--no-build` | bool | `false` | no | with --repo: don't offer the first image builds |
 | `--no-log-isolation` | bool | `false` | no | leave Fugaro job logs in _Default instead of their own log bucket |
 | `--onboard-repo` | string | "" | no | owner/name of the checkout's origin repository (compared case-insensitively, without .git): the one opt-in that needs no terminal to wire and onboard a repository the project does not list yet, on github.com or bitbucket.org with an origin git config does not rewrite (neither it nor this flag is honoured in a coding agent's session; any other origin takes the confirmation of a person at the terminal) |
 | `--operator` | stringArray | `[]` | no | an IAM member who may start and watch runs (the operator role; repeatable; default: the local config's, and for a new config you, the authenticated user) |
@@ -11290,8 +11276,6 @@ Flags:
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--registry-cleanup` | string | "" | no | Artifact Registry cleanup: dry-run (the default), on or off |
 | `--replace-image` | stringArray | `[]` | no | KIND (history; repeatable): let the converge replace that image's tag in your registry when it names an image the release source never published (a customised or hand-pushed history:latest needs it once; the image of an earlier release needs no flag, and is moved on its own). A base kind is refused: it is pinned by digest through the remote repository, so nothing of it is ever copied over. It names the intent only: replacing is an ordinary covered step, so a person at a real terminal confirms it by being there (a pipe, --json and a coding agent's session confirm nothing) |
-| `--repo` | bool | `false` | no | onboard the repository of the checkout at PATH (default: the current directory) instead of the installation |
-| `--retire` | bool | `false` | no | with --repo: run the retirement this config change needs (a workflow or a named account removed, a secret no longer mounted): remove the protected addresses from Terraform's state (destroying nothing), apply, then delete the orphaned Cloud Run jobs through the API. Both confirmations are a real terminal's, and nothing is typed at them; no flag, --json, a pipe and a coding agent cover neither. Excludes --plan-only, --print-vars and --forget, which read or forget rather than apply |
 | `--rigor` | string | "" | no | answer the wizard's rigor question without a terminal: the project's default rigor mode, written as defaults.rigor.default of the project layer this run writes and publishes. One of poc, startup, pro or critical; pro keeps what a project that says nothing runs today, and it is not taken for you where nobody can be asked — a scripted run without this flag is refused. hotfix is not a mode a layer sets: it is an operator's own per-run mode, `fugaro run --mode hotfix`. It is a first run's flag: on a project that already has a config it is refused by name, and the one command that changes a project's default is fugaro rigor set |
 | `--runs-bucket` | string | "" | no | the runs bucket (default: the project config's, else fugaro-runs-<gcp-project>) |
 | `--scheduler-region` | string | "" | no | Cloud Scheduler region of the daily image checks (default: the region, or the nearest one Scheduler offers) |

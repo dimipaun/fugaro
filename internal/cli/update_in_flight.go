@@ -229,9 +229,8 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 // for the chain — the stage header, and the answer's source and fallback beside
 // the body (chain_wire.go) — so a job image built before this holds a gateway that
 // sends none of it, and the service has to answer that run out of the old access
-// record (MG3). The date is a fact of the integration branch's history, of the
-// kind recipes_skew.go's *Since constants carry, and this note is its only
-// reader.
+// record (MG3). The date is the same kind of fact sealRunnerIntroduced is
+// (recipes_skew.go), and this note is its only reader.
 var chainIntroduced = time.Date(2026, 11, 22, 13, 5, 8, 0, time.UTC)
 
 // runsOnTheOldRecord counts the runs in flight whose image predates the routing
@@ -1057,24 +1056,23 @@ func (e *initEngine) markerConverges(ctx context.Context) bool {
 	return err == nil && f.Managed && f.Version == managed.MarkerVersionBuilds
 }
 
-// retireTakesExecutions is whether this run can retire at all: the two ways one
-// is reached, `--retire` and a managed project's own retirement (retireManaged,
-// issue #1794), which a plain `fugaro update` runs with no flag at all and
-// behind the gate rather than behind a typed confirmation.
+// retireTakesExecutions is whether this run can retire at all: a managed
+// project's own retirement (retireManaged, issue #1794), which a plain
+// `fugaro update` makes with no flag at all and behind the gate rather than
+// behind a typed confirmation, and the retirement a run at a terminal makes
+// for a project nothing flags (UO4a, D3421: the flag that used to ask for it
+// is gone). Retirement has no flag any more, so those two are the whole of the
+// question.
 //
-// The second half is asked of the project's mark and not of the retirement the
-// repository stage has yet to read: whether this config change stops producing
-// an address is a fact of the stage's plan, which has not run when the door
-// speaks, so a managed update names the retirement whether or not this one will
-// delete anything. A run executing on a job the config no longer produces is
-// exactly the run this clause is for, and the alternative — silence over a
-// deletion that then happens — is the direction that leaves a person surprised.
+// It is asked of the project's mark and not of the retirement the repository
+// stage has yet to read: whether this config change stops producing an address
+// is a fact of the stage's plan, which has not run when the door speaks, so a
+// managed update names the retirement whether or not this one will delete
+// anything. A run executing on a job the config no longer produces is exactly
+// the run this clause is for, and the alternative — silence over a deletion
+// that then happens — is the direction that leaves a person surprised.
 func (e *initEngine) retireTakesExecutions(managed bool) bool {
-	o := e.r.o
-	if o.retire {
-		return true
-	}
-	return managed
+	return managed || e.r.retireByItself()
 }
 
 // sharedRootRetires is M2's own retirement: whether this update can take a
