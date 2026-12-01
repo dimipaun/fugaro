@@ -2,9 +2,12 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -31,13 +34,22 @@ import (
 // checkout is the branch under review's, the repository's default branch — and
 // records it at D22's first moment, bootstrap.
 //
-// It never fails the run. The level acts on nothing yet, so a base read that
-// cannot be made is a warning and a level resolved from what the run does know —
-// the project layer, which travelled with the task and did not come from any
-// branch — rather than a run that dies over a value nothing reads.
-func (r *run) bootstrapRigor(ctx context.Context) {
-	r.rigorCfg, r.rigorRev = r.baseRigor(ctx)
+// A base read that cannot be made never fails the run. The level acts on nothing
+// yet, so it is a warning and a level resolved from what the run does know — the
+// project layer, which travelled with the task and did not come from any branch
+// — rather than a run that dies over a value nothing reads. The one answer that
+// does stop the run is release B's refusal of the default branch's file
+// (baseRigor, XB2): a repository that still writes a lifted key there has a file
+// to fix before any run bootstraps from it, and the launch refuses the same
+// launch before it is paid for.
+func (r *run) bootstrapRigor(ctx context.Context) error {
+	cfg, rev, err := r.baseRigor(ctx)
+	if err != nil {
+		return err
+	}
+	r.rigorCfg, r.rigorRev = cfg, rev
 	r.recordRigor(runstore.RigorAtBootstrap, r.declaredPaths())
+	return nil
 }
 
 // finalizeRigor resolves the run's level from the paths the run's own record
@@ -217,23 +229,31 @@ func (r *run) changedPaths() []string {
 // A base that cannot be read, or whose fugaro.yaml does not resolve, falls back
 // to the project layer alone — the layer came with the task and is no branch's
 // — and names no revision, rather than falling back to the branch under
-// review's own value, which is the one answer this must never give.
-func (r *run) baseRigor(ctx context.Context) (rigor.Config, string) {
+// review's own value, which is the one answer this must never give. Release B's
+// refusal is the one answer that is not a fallback (XB2): the file a repository
+// has to fix first is read in the refusing mode below, and a run does not
+// bootstrap from it.
+func (r *run) baseRigor(ctx context.Context) (rigor.Config, string, error) {
 	if r.follow != nil || r.review {
 		// r.cfg is already the base's own file for these two: readBaseConfig
 		// fetched origin/<ref> and resolved it, so the whole configuration —
-		// the triage switch included — is what the base branch carries.
+		// the triage switch included — is what the base branch carries. The
+		// ref is the run's own (a follow-up's base, a review's), which release
+		// B reads as any other ref: dropped and named (readBaseConfig, XB2).
 		r.baseCfg = r.cfg
-		return r.cfg.RigorConfig(), "origin/" + r.cfg.Git.BaseBranch
+		return r.cfg.RigorConfig(), "origin/" + r.cfg.Git.BaseBranch, nil
 	}
 	rev, data, err := r.readBaseRigor(ctx)
 	if err != nil {
 		r.d.Log.Warn("the base branch's fugaro.yaml could not be read; the run resolves its rigor level from the project layer alone",
 			"revision", rev, "err", r.redact(err.Error()))
 		r.baseCfg = nil
-		return r.cfg.ProjectRigor(), ""
+		return r.cfg.ProjectRigor(), "", nil
 	}
-	out := ResolveConfig(data, r.spec.ProjectLayer, r.d.Project, r.spec.BaseBranch)
+	out := r.baseRigorConfig(data)
+	if err := liftedRefusal(out.Problems); err != nil {
+		return rigor.Config{}, "", err
+	}
 	switch {
 	case out.LayerErr != nil:
 		err = out.LayerErr
@@ -244,10 +264,38 @@ func (r *run) baseRigor(ctx context.Context) (rigor.Config, string) {
 		r.d.Log.Warn("the base branch's fugaro.yaml does not resolve; the run resolves its rigor level from the project layer alone",
 			"revision", rev, "err", r.redact(err.Error()))
 		r.baseCfg = nil
-		return r.cfg.ProjectRigor(), ""
+		return r.cfg.ProjectRigor(), "", nil
 	}
 	r.baseCfg = out.Cfg
-	return out.Cfg.RigorConfig(), rev
+	return out.Cfg.RigorConfig(), rev, nil
+}
+
+// baseRigorConfig resolves the file the level is read from in the mode its ref
+// earns (XB2, R2). The default branch's file is resolved in release B's refusing
+// mode: it is the file that decides what the repository may write, whatever ref
+// the run checks out, and a repository that still writes a lifted key there has
+// one to fix. A local run's base ref is resolved in release A's naming mode: it
+// has no project, so it reads the ref its own checkout was cut from rather than
+// any repository's default branch, and the drop names what it takes (D25,
+// readBaseRigor).
+func (r *run) baseRigorConfig(data []byte) ConfigResolution {
+	if r.d.Project != "" {
+		return ResolveConfigAtDefaultBranch(data, r.spec.ProjectLayer, r.d.Project, r.spec.BaseBranch)
+	}
+	return ResolveConfig(data, r.spec.ProjectLayer, r.d.Project, r.spec.BaseBranch)
+}
+
+// liftedRefusal is release B's refusal of a default branch's file as the error a
+// run cannot bootstrap past (XB2, XB1): C1's sentences, one per lifted key the
+// file writes and one for the empty rigor: block the drop leaves, joined as the
+// run's own reason. It is read off the problems' Code rather than off a sentence
+// (config.RefusesLiftedKeys), so a file that is merely invalid is still the
+// warning and the project layer's own answer below.
+func liftedRefusal(ps []config.Problem) error {
+	if !config.RefusesLiftedKeys(ps) {
+		return nil
+	}
+	return endClass{failure.ConfigInvalid, errors.New(problemsText(ps))}
 }
 
 // readBaseRigor is the file the level is read from and the revision it was read

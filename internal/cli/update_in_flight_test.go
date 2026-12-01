@@ -86,10 +86,11 @@ const (
 //
 // The run holds a layer and a recipe of its own — the layer its task carried and
 // the repository recipe it bootstrapped from — and its repository stands under a
-// cap above the project's ceiling (spec §10, acceptance 8). `update` lifts the
-// project's copies of both out from under it and lowers that cap, and the run
-// finishes on the two documents it started with: its record still names them,
-// and every write it makes afterwards still lands under the lower cap.
+// cap above the project's ceiling (spec §10, acceptance 8). `update` names the
+// repository's leftovers, writes nothing of them (release B migrates nothing,
+// D3305/XB5) and leaves the cap node where it stands, and the run finishes on the
+// two documents it started with: its record still names them, and every write it
+// makes afterwards still lands.
 func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 	// The two-repository fixture I1's other end-to-end tests run on (R22,
 	// acceptance 7): the update this test watches applies while the runs are in
@@ -187,22 +188,17 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 		t.Errorf("the update's note claims the runs are unaffected, which the budget mode's raise can make false: %q", line)
 	}
 
-	// The run finishes on its own layer and recipe: the update lifted the
-	// project's copies of both — it edited and republished the layer, and it put
-	// the repository's recipe in the store under the project's name — and the
-	// record the run bootstrapped with still names the two documents it read
-	// (spec §10, acceptance 8). The store and the layer object are the project's;
-	// the record is the run's, and no step of an update has a hand on it.
-	published, ok := liftBucketFile(t, holds.dir, config.LayerKey)
-	if !ok {
-		t.Fatalf("the bucket holds no project layer after the update")
-	}
-	if published == holds.layer {
-		t.Errorf("the update republished the layer unchanged, so the run's own copy is not read against a project that moved:\n%s", published)
-	}
-	if got, ok := liftBucketFile(t, holds.dir, recipe.ObjectKey(inFlightRecipeName)); !ok || got != holds.recipe {
-		t.Errorf("the project's store holds %q (found %v) for %s after the update, want the text the run in flight bootstrapped from:\n%s",
-			got, ok, inFlightRecipeName, holds.recipe)
+	// The run finishes on its own layer and recipe: the record it bootstrapped
+	// with still names the two documents it read, and no step of the update
+	// rewrote either — the layer object the run resolved against is the object
+	// it carried unless another stage of the run had a reason of its own to
+	// publish, and the recipe the run's record names is the repository's own
+	// file, which release B names and migrates nothing of (spec §10, acceptance
+	// 8; XB5). The store and the layer object are the project's; the record is
+	// the run's, and no step of an update has a hand on it.
+	if got, ok := liftBucketFile(t, holds.dir, recipe.ObjectKey(inFlightRecipeName)); ok && got != holds.recipe {
+		t.Errorf("the project's store holds %q for %s after the update, and the run bootstrapped from %q: release B publishes no repository recipe (XB5)",
+			got, inFlightRecipeName, holds.recipe)
 	}
 	rec, err := run.store.ReadRecord(context.Background())
 	if err != nil {
@@ -216,12 +212,15 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 		t.Errorf("the run's record names the layer %+v after the update, want %+v, the one its task carried: a run in flight finishes on its own copy",
 			rec.ProjectLayer, holds.layerRec)
 	}
-	// And the cap its repository stands under was lowered to the ceiling in the
-	// same run (B18, RC4), under a run that leases against it afterwards
-	// (laterWrites below).
-	if got := liftJSON(t, r.db.Value(budget.PathCapsRepo(run.slug))); !sameNode(got, liftJSON(t, holds.loweredCaps)) {
-		t.Errorf("the repository's cap node is %s after the update, want the lowered cap %s: the migration did not lower the node a run in flight leases against",
-			got, liftJSON(t, holds.loweredCaps))
+	// And the cap its repository stands under is the node it stood under before
+	// the run: no step of this release writes a cap node (XB5), and the node a
+	// run in flight leases against is held by the clamp at read and at the lease
+	// (RC2) — the run below leases against it afterwards and every write lands.
+	if got := liftJSON(t, r.db.Value(budget.PathCapsRepo(run.slug))); !sameNode(got, liftJSON(t, budget.RepoCaps{
+		DailyMicros: microsPtr(200_000_000), PerRunMicros: microsPtr(50_000_000), Repo: "acme/app",
+	})) {
+		t.Errorf("the repository's cap node is %s after the update, want the node it stood under before the run: release B lowers no cap",
+			got)
 	}
 
 	// The document the update deployed is this binary's, and it only ADDED to
@@ -610,7 +609,6 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 		creds   map[string]any
 		mode    string
 		managed bool
-		retire  bool
 		// extra is what a row adds to the fixture's local config and release
 		// what it makes this binary read as: only the Bitbucket proxy switch's
 		// row needs either of them, the flip being gated on the credentials
@@ -659,11 +657,6 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 		},
 		{
 			name: "the retirement a managed project runs", mode: budget.ModeEnforce, managed: true,
-			want:    []string{"1 run in flight", "retirement:", "orphaned job"},
-			notWant: []string{"budget mode", "policy:"},
-		},
-		{
-			name: "the retirement --retire asks for", mode: budget.ModeEnforce, retire: true,
 			want:    []string{"1 run in flight", "retirement:", "orphaned job"},
 			notWant: []string{"budget mode", "policy:"},
 		},
@@ -737,7 +730,7 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 				f.db.Set(projectpolicy.PathWorkspaceCredentials("aurora"), tc.creds)
 			}
 			f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
-			h := newMigrationRig(t, f, &initOptions{retire: tc.retire})
+			h := newMigrationRig(t, f, &initOptions{})
 			if tc.managed {
 				h.managedGate()
 			}
@@ -1134,15 +1127,13 @@ func startRunInFlight(t *testing.T, r *convergeRig) *inFlightRun {
 
 // inFlightHold is what the run in flight holds its own copy of — the layer its
 // task carried, the repository recipe it bootstrapped from, and the cap its
-// repository stands under — with the figures its record names the first two by
-// and the cap the update lowers the node to.
+// repository stands under — with the figures its record names the first two by.
 type inFlightHold struct {
-	dir         string
-	layer       string
-	recipe      string
-	layerRec    runstore.ProjectLayerRecord
-	recipeRec   runstore.RecipeRecord
-	loweredCaps budget.RepoCaps
+	dir       string
+	layer     string
+	recipe    string
+	layerRec  runstore.ProjectLayerRecord
+	recipeRec runstore.RecipeRecord
 }
 
 // inFlightLayer is the project layer the run's task carried: the document the
@@ -1151,17 +1142,18 @@ type inFlightHold struct {
 // flow map.
 func inFlightLayer() string { return strings.Replace(testProjectLayer, layerAgentLine, "", 1) }
 
-// holdRunInFlight is the world around the run in flight that makes acceptance 8
-// readable: the bucket holds the layer the run's task carried (dir, the document
-// the migration edits and republishes), the repository holds a recipe of its own
-// (which the migration publishes as the project's copy, PR4) and stands under a
-// cap above the project's ceiling (which RC4 lowers in place, B18). The run's
-// record is the run's own, so the test writes the two fields the runner would
-// have written at bootstrap.
+// holdRunInFlight is the world around the run in flight that acceptance 8 is
+// read over: the bucket holds the layer the run's task carried (dir, the
+// document every other step of this run works from), the repository keeps a
+// recipe of its own — the leftovers release B names and migrates nothing of
+// (XB5) — and stands under a cap above the project's ceiling, which the clamp
+// at read and at the lease holds and this update leaves where it stands. The
+// run's record is the run's own, so the test writes the two fields the runner
+// would have written at bootstrap.
 //
 // M1 is answered by a fixture here for the reason the seam exists: a test has no
 // account to read a repository with, and the case this fixture is for is what
-// the migration does to a run in flight and not how a repository is read.
+// the update does beside a run in flight and not how a repository is read.
 func holdRunInFlight(t *testing.T, r *convergeRig, run *inFlightRun, dir string) inFlightHold {
 	t.Helper()
 	old := liftRepositories
@@ -1174,10 +1166,9 @@ func holdRunInFlight(t *testing.T, r *convergeRig, run *inFlightRun, dir string)
 	}
 	t.Cleanup(func() { liftRepositories = old })
 
-	// The ceiling in this rig is the global cap on both dimensions (the run's own
-	// fixture, above), so a node above it is lowered to the global figure — which
-	// is the figure a lease already compares against (RC4's own line), so the run
-	// in flight meets the lower one at its next lease and is held to nothing new.
+	// The cap the repository stands under, above the project's ceiling: what
+	// holds it is the clamp at read and at the lease (RC2), and this update
+	// writes nothing to the node — release B migrates no cap (XB5).
 	r.db.Set(budget.PathCapsRepo(run.slug), budget.RepoCaps{
 		DailyMicros: microsPtr(200_000_000), PerRunMicros: microsPtr(50_000_000), Repo: "acme/app",
 	})
@@ -1191,9 +1182,6 @@ func holdRunInFlight(t *testing.T, r *convergeRig, run *inFlightRun, dir string)
 		},
 		recipeRec: runstore.RecipeRecord{
 			Name: inFlightRecipeName, Source: string(recipe.SourceRepo), SHA256: recipe.Sum([]byte(inFlightRecipeText)),
-		},
-		loweredCaps: budget.RepoCaps{
-			DailyMicros: microsPtr(150_000_000), PerRunMicros: microsPtr(20_000_000), Repo: "acme/app",
 		},
 	}
 	ctx := context.Background()
@@ -1752,7 +1740,7 @@ func TestGuardSkipsRootWithJobInFlight(t *testing.T) {
 	r.run.SetJob(job, nil, "")
 	r.run.Start(job)
 
-	_, _, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	_, _, err := executeStdin(t, "", "update", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v", ExitCode(err), err)
 	}

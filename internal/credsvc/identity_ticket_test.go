@@ -37,6 +37,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -986,10 +987,10 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 	// RS7 puts on the ask: the profile and the entry are both in it, truncated
 	// and hashed as every name of this installation is (F13: the entry in the
 	// segment the provider occupies today).
-	if ProfileJobName("standard", testProfileEntry) == ProfileJobName("standard", testProfileDefault) {
+	if gcp.ProfileJobName("standard", testProfileEntry) == gcp.ProfileJobName("standard", testProfileDefault) {
 		t.Errorf("the jobs of two catalog entries are one name: the entry is part of the name, and a repository's entries are different jobs")
 	}
-	if ProfileJobName("standard", testProfileEntry) == ProfileJobName("strict", testProfileEntry) {
+	if gcp.ProfileJobName("standard", testProfileEntry) == gcp.ProfileJobName("strict", testProfileEntry) {
 		t.Errorf("the jobs of two profiles are one name: the profile is part of the name, and a profile's CPU and memory are its own")
 	}
 

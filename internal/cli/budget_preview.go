@@ -290,12 +290,12 @@ func previewProjectRigor(ctx context.Context, lc *localcfg.Config) rigor.Config 
 // whose row leaves level 3 off can still run it — the figure here is the
 // mode's own answer, and the note printed beside it says the numbers are the
 // mode's defaults.
-func previewLevel3Rounds(cfg *config.Config, root string, rcp *recipe.Recipe, mode rigor.Rigor) int {
+func previewLevel3Rounds(cfg *config.Config, rcp *recipe.Recipe, mode rigor.Rigor) int {
 	if cfg == nil {
 		cfg = &config.Config{}
 	}
 	levels, _, err := config.ResolveLevels(config.LevelInputs{
-		Config: cfg, Mode: mode, Recipe: rcp, CatalogDefault: catalogDefaultRecipe(root, rcp),
+		Config: cfg, Mode: mode, Recipe: rcp, CatalogDefault: catalogDefaultRecipe(rcp),
 	})
 	if err == nil && !levels.L3.On {
 		return 0
@@ -618,7 +618,7 @@ func runBudgetPreview(cmd *cobra.Command, o *budgetPreviewOptions) error {
 		project = previewProjectRigor(ctx, lc)
 	}
 	knobs := previewKnobsOf(cfg, project, rigor.Rigor(o.mode))
-	level3 := previewLevel3Rounds(cfg, root, rr.Recipe, knobs.mode)
+	level3 := previewLevel3Rounds(cfg, rr.Recipe, knobs.mode)
 	stages := recipe.StageBound(rr.Recipe, knobs.first, knobs.rounds, level3)
 	doc := &previewDoc{Project: lc.Name, GCPProject: lc.GCPProject, Repo: repo, Slug: slug,
 		Recipe: rr.Name, Source: string(rr.Source), Runs: o.runs, Stages: stages,

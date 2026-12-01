@@ -85,7 +85,7 @@ func TestARepoUpdateInAnotherRegionIsRefused(t *testing.T) {
 	r := updateRig(t)
 	t.Chdir(repoCheckout(t, githubOrigin, checkoutYAML("github", "oauth", initProjectName, "")))
 
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build", "--region", "us-west1")
+	out, errOut, err := executeStdin(t, "", "update", "--repo", "--region", "us-west1")
 	got := typedRegionOutput(out, errOut, err)
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("update --repo --region us-west1: exit %d, want %d\n%s", ExitCode(err), ExitUserError, got)

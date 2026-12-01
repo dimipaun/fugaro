@@ -137,12 +137,11 @@ var cliStages = []cliStage{
 		build: func(e *initEngine) initflow.Stage { return newWorkspaceStage(e) }},
 	{stage: initflow.CredentialsRoute, ctor: "newCredentialsRouteStage(", self: true,
 		build: func(e *initEngine) initflow.Stage { return newCredentialsRouteStage(e) }},
-	// The migration before the layer stage, and SelfConfirming for the layer
-	// stage's reason: its writes are this machine's own layer file, the store
-	// objects and the cap nodes, and each of the three goes through
-	// confirmStageWrite, which is the gate every stage's write passes
-	// (update_lift.go, L8).
-	{stage: initflow.Lift, ctor: "newLiftStage(", self: true,
+	// The lift step before the layer stage, and not SelfConfirming, because it
+	// is not a writer at all: release B names what each repository still writes
+	// and applies nothing, so the step has no confirmation to keep and the loop
+	// runs it with no terminal like any read (update_lift.go, XB5).
+	{stage: initflow.Lift, ctor: "newLiftStage(",
 		build: func(e *initEngine) initflow.Stage { return newLiftStage(e) }},
 	{stage: initflow.Layer, ctor: "newLayerStage(", self: true,
 		build: func(e *initEngine) initflow.Stage { return newLayerStage(e) }},

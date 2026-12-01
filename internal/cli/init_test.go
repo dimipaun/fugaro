@@ -301,8 +301,9 @@ func outputsJSONWith(t *testing.T, over map[string]any) string {
 	return string(b)
 }
 
-// calls are the fake terraform's subcommands, in order ("state rm" as one).
-func (r *initRig) calls(t *testing.T) [][]string {
+// loggedCalls is every call the fake terraform recorded, whole: a call's args
+// name no root, so which root it was for is the directory it ran in.
+func (r *initRig) loggedCalls(t *testing.T) []tfCall {
 	t.Helper()
 	f, err := os.Open(r.log)
 	if os.IsNotExist(err) {
@@ -312,17 +313,35 @@ func (r *initRig) calls(t *testing.T) [][]string {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	var out [][]string
+	var out []tfCall
 	s := bufio.NewScanner(f)
 	s.Buffer(make([]byte, 1<<20), 1<<24)
 	for s.Scan() {
-		var c struct {
-			Args []string `json:"args"`
-		}
+		var c tfCall
 		if err := json.Unmarshal(s.Bytes(), &c); err != nil {
 			t.Fatal(err)
 		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// calls are the fake terraform's subcommands, in order ("state rm" as one).
+func (r *initRig) calls(t *testing.T) [][]string {
+	t.Helper()
+	var out [][]string
+	for _, c := range r.loggedCalls(t) {
 		out = append(out, c.Args)
+	}
+	return out
+}
+
+// dirs are the roots the fake terraform ran in, in order.
+func (r *initRig) dirs(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, c := range r.loggedCalls(t) {
+		out = append(out, c.Dir)
 	}
 	return out
 }

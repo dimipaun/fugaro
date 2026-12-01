@@ -77,15 +77,16 @@ func (r *initRun) guardRefusalBlock(plan *tf.Plan, facts tf.RemovalFacts, advice
 }
 
 // nextAfterRefusal is the one command that goes on after this door's refusal:
-// the retirement's own command where this run holds a retirement set, which is
-// the case the refusal was written for — the addresses the guard refuses are
-// the ones the set predicted, and --retire is the flag that removes them from
-// Terraform's state first, destroying nothing (retireNextCommand). It is ""
-// where there is no set, and the block then ends at what it refused rather than
-// naming a command that would not help.
+// the plain update, where this run holds a retirement set — the case the
+// refusal was written for. The addresses the guard refuses are the ones the set
+// predicted, and `fugaro update` at a terminal is what removes them from
+// Terraform's state first, destroying nothing, and then deletes what it
+// retired (UO4a: retirement has no flag any more, D3421). It is "" where there
+// is no set, and the block then ends at what it refused rather than naming a
+// command that would not help.
 func (r *initRun) nextAfterRefusal() string {
 	if len(r.res.Retire) > 0 || r.retired {
-		return retireNextCommand
+		return "fugaro update"
 	}
 	return ""
 }

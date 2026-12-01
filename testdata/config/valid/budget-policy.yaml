@@ -3,7 +3,6 @@ project: aurora
 git: { provider: github }
 agent:
   auth: api-key
-  model: claude-sonnet-5-5
   max_run_tokens: 2000000
 budget:
   mode: enforce

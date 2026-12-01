@@ -72,13 +72,9 @@ type initEngine struct {
 	repo      *repositoryStage
 	policy    *policyMigrateStage
 
-	// The lift stage and the layer stage after it: the migration of what a
-	// repository's own file declares into the project holds the first, and the
-	// second publishes the layer file it edited. The engine keeps both because
-	// the two are one write from the outside — the lift stage forgets the layer
-	// stage's cached read of the file it just changed, and the records it
-	// migrated are written after the loop, once the publish has landed
-	// (update_lift.go).
+	// The lift stage, which names what each repository of the project still
+	// writes that release B refuses and writes nothing of its own
+	// (update_lift.go), and the layer stage after it.
 	lift  *liftStage
 	layer *layerStage
 
@@ -242,15 +238,6 @@ func (e *initEngine) options() initflow.Options {
 		Yes: o.yes, NonInteractive: o.nonInteractive, PlanOnly: o.planOnly,
 		Terminal: r.stdinTerminal(), JSON: o.asJSON, Agent: agentMarker(os.Getenv, r.stdinTerminal()), Out: r.w,
 		Program: o.loopProgram(),
-		// Every stage of this door drives one machine's state — this engine,
-		// its clients, its workdir, the run's writer, and the run's own
-		// options, which a stage sets while it runs so the engines below it
-		// read what the loop said (engineStage.with) — and none of it is
-		// re-entrant. So the loop settles a wave in the canonical order and
-		// runs it one stage at a time: the graph buys this door the order and
-		// the account today, and two stages of it in the cloud at once wait
-		// for the engine to become a value per stage rather than one per run.
-		SharedState: true,
 		// The run's account: one line per stage and the closing line, in place
 		// of the result header and the plan view (CL5b). A run that has no
 		// reporter — --print-vars, --forget, --config-only, or a test's
@@ -413,11 +400,10 @@ func initStages(e *initEngine) []initflow.Stage {
 	// layer whose claims the older node could not carry is judged by the same
 	// installation it is published for (init_layer_stage.go).
 	//
-	// The lift stage comes immediately before it, and the order between these
-	// two is the whole of the migration's promise: the lift stage moves what a
-	// repository's own file declares into this same layer file, so the document
-	// the layer stage publishes is the one the migration just wrote, and the
-	// records it keeps wait for that publish (update_lift.go, L8, D3305).
+	// The lift stage comes immediately before it: it names what each repository
+	// of the project still writes that release B refuses — its lines are the
+	// first thing this run says about a repository, before any stage writes
+	// anything — and it writes nothing itself (update_lift.go, L8, D3305).
 	e.lift = newLiftStage(e)
 	stages = append(stages, e.lift)
 	e.layer = newLayerStage(e)
@@ -653,30 +639,20 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// leaves its step owed — and it never touches a catalog build, which
 	// `update` does not run (D1577).
 	e.clearAnsweredSteps(res)
-	// The two writes below are the project's, and a run whose update lease is
-	// another machine's has none to make (UP1b, D3478): the stages' gate is
-	// behind it, and the last stage's own Terraform command may be the one it
-	// lost the lease under, so the check is asked once more here and the run
-	// carries on without them. Nothing is lost by skipping them — the migration
-	// record is one the next update writes (update_lift.go, D3305) and the
-	// routing table is one it migrates (update_routing_migrate.go).
+	// The write below is the project's, and a run whose update lease is another
+	// machine's has none to make (UP1b, D3478): the stages' gate is behind it,
+	// and the last stage's own Terraform command may be the one it lost the
+	// lease under, so the check is asked once more here and the run carries on
+	// without it. Nothing is lost by skipping it — the routing table is one the
+	// next update migrates (update_routing_migrate.go).
 	if lost := e.r.leaseHeld(ctx); lost != nil {
 		fmt.Fprintln(e.r.notes(), lost)
 		return e.outcome(ctx, res, err)
 	}
-	// The migration records this run may write, and they are written HERE
-	// rather than by the stage that planned them: a record claims that a
-	// repository's migration has landed, and the layer half of it lands in the
-	// layer stage's publish of the document the lift stage edited, which runs
-	// after it — so a publish that was refused, skipped or never reached writes
-	// no record and the next update migrates the repository again
-	// (update_lift.go, D3305).
-	e.writeLiftRecords(ctx, res)
-	// MG2's own write, and it is here for the reason the records above are not:
-	// the routing table is what a repository's root is applied with, so the run
-	// that migrates may not carry it in the config it plans from. Every stage
-	// that plans an apply is behind this line (update_routing_migrate.go has the
-	// whole argument).
+	// MG2's own write: the routing table is what a repository's root is applied
+	// with, so the run that migrates may not carry it in the config it plans
+	// from. Every stage that plans an apply is behind this line
+	// (update_routing_migrate.go has the whole argument).
 	e.migrateRouting(res)
 	if err == nil && res != nil && e.r.o.planOnly && res.Failed == nil {
 		e.planOnlyReview(ctx, res.Stages)
@@ -1409,7 +1385,7 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 
 // writeCarriedCredentials writes the carried block back into the installation
 // root's tfvars, with the members this side composes out of the local config —
-// the two job tables, and the identity half's three names — brought up to date,
+// the three job tables, and the identity half's three names — brought up to date,
 // and returns the document it wrote.
 //
 // The document goes back on disk BEFORE anything that can fail and return.
@@ -2799,10 +2775,8 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			// LM14: the runs' identity grant moves here, after the image move
 			// above and before the apply below. The probe is what licenses it
 			// (R8), and the switch it turns off is what the apply below carries
-			// into the installation root — the resident orchestrator's row. The
-			// people's rows need no apply of their own since LM18: the Firebase
-			// module declares neither them nor their switch, so the root's own
-			// apply plans them away.
+			// into the installation root — the resident orchestrator's row —
+			// and removePeopleRows into the Firebase root.
 			moved, why := false, ""
 			if e.minterGrantOwed() {
 				moved, why = e.probeTheIssuer(ctx)
@@ -2814,7 +2788,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					fmt.Fprintf(e.r.w, "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
-			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+			outs, _, err := e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
 			}
@@ -2822,7 +2796,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				return nil
 			}
 			fmt.Fprintf(e.r.w, "the runs' identity grant moved to the credentials service: the people's minter rows and the resident orchestrator's are gone\n")
-			return nil
+			return e.removePeopleRows(ctx, outs, e.spec)
 		},
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}
