@@ -74,7 +74,7 @@ container's whole process tree at 4394 MiB; the same compile with the defaults â
 one compile and not the row above: the row is a whole step's peak on a documents-only change,
 and it is still the owner's to fill.
 
-The caps buy headroom with wall, and `timeouts.verify: 25m` is the wall the step has to stay
+The caps buy headroom with wall, and `timeouts.verify: 45m` is the wall the step has to stay
 inside: the tree invocation beside the update half, then the rest half with its own `24m`
 bound.
 
