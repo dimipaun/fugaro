@@ -62,6 +62,17 @@ import (
 // admits them.
 const BatchEnabledEnv = "FUGARO_BATCH_ON"
 
+// batchNotOptedIn is the reason both routes refuse an ask with where that input
+// is off (BR22, R17, D3112): one sentence, because the ticket route refuses an
+// ask that names a job and this route refuses the registration that follows it,
+// and a launcher that reads either is owed the same cause and the same fix —
+// the published fact, and the update that renders it into this service.
+//
+// It is the service's own text and reaches no person as it stands: the CLI acts
+// on the code and never on this (launchTicketRefusal's rule), which is why the
+// CLI's own sentence for the code names this cause too.
+const batchNotOptedIn = "this installation has not opted in to Batch, so this service serves no run on one: an operator opts the installation in and runs `fugaro update`, which deploys this service with the input on"
+
 // ErrJobNotThisRuns is the store's answer to a registration that names a job
 // other than the one the run's ticket ask named. It is a decision about the
 // CALLER and not a failure, so the route serves it as its own refusal (R19):
@@ -196,6 +207,17 @@ func (s *Server) identityJobRegister(ctx context.Context, w http.ResponseWriter,
 		// is the state I1 replaces, and a CLI bridges on the code (R7).
 		s.refuseRegister(ctx, w, caller, StatusUnavailable, identitywire.RefusalNotServed, ErrorStateUnavailable,
 			"this service holds no issuance record store that can register a job, so the registration is not served here (run `fugaro update`)")
+		return
+	}
+	if !s.cfg.Identity.BatchEnabled {
+		// R17 (D3112), the ticket route's rule one call later: this is the
+		// registration of a job on an installation that has not opted in, and
+		// the launcher is told before the record is read. The two routes refuse
+		// it with the same code and the same reason, so a launcher that reaches
+		// this route from a launch of the release behind — one that asked no
+		// ticket and so met no refusal there — is refused here all the same.
+		s.refuseRegister(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
+			requestRefused+batchNotOptedIn)
 		return
 	}
 	cl, err := readCall(r, nil)
