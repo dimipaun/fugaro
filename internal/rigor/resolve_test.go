@@ -593,14 +593,15 @@ func TestLayersIsTheSetResolveNames(t *testing.T) {
 }
 
 // TestConfiguredIsAnyLayerSettingAnything: a zero Config is the unconfigured
-// repository, and any one of the five fields opts it in.
+// repository, and any one of the five fields that states a level opts it in.
+// RepoBlock is not one of them: from release B an empty rigor: block names no
+// level, so it is no answer about this repository (TestEmptyRigorBlockOptsInNoLonger).
 func TestConfiguredIsAnyLayerSettingAnything(t *testing.T) {
 	if (Config{}).Configured("") {
 		t.Error("a zero Config reports itself configured")
 	}
 	area := []Area{{Name: "docs", Match: "docs/**", Level: POC}}
 	for name, c := range map[string]Config{
-		"repo block":    {RepoBlock: true},
 		"repo default":  {Repo: Pro},
 		"repo areas":    {RepoAreas: area},
 		"project level": {Project: Critical},
