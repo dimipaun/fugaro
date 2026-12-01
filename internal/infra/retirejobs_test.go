@@ -274,6 +274,24 @@ func TestLiveProjectJobsReadsTheProjectModulesOwnLabels(t *testing.T) {
 	if _, answered, _ := LiveProjectJobs(context.Background(), nil, "proj-1234", "us-east5"); answered {
 		t.Error("no client answered: a question never asked is not an empty list")
 	}
+
+	// The job model's own family is the other half of the same listing, and the
+	// two partition the installation's jobs: a profile job is findable by the
+	// entry label its module writes (J2b), and the shared listing above must not
+	// hand it to a delete judged by a triple it does not carry.
+	profiles, answered, warning := LiveProfileJobs(context.Background(), c, "proj-1234", "us-east5")
+	if !answered {
+		t.Fatalf("the profile listing answered nothing: %s", warning)
+	}
+	if len(profiles) != 1 || profiles[0].Name != "fugaro-p-standard-base" {
+		t.Fatalf("profile jobs = %+v; want the installation's one profile job alone", profiles)
+	}
+	if p := profiles[0]; p.Profile != "standard" || p.Entry != "base" || p.Provider != "" || p.Account != "" {
+		t.Errorf("the profile job is %+v; want the (profile, entry) its own labels name and no triple", p)
+	}
+	if _, answered, _ := LiveProfileJobs(context.Background(), nil, "proj-1234", "us-east5"); answered {
+		t.Error("no client answered the profile listing: a question never asked is not an empty list")
+	}
 }
 
 // TestProjectJobStateLabelsReadsTheStatesOwnRow: the set the API delete of a

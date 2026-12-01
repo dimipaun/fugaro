@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"encoding/json"
 	"maps"
 	"reflect"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -244,5 +246,92 @@ func TestOldProjectJobsUnchanged(t *testing.T) {
 		if job.SecretEnv == nil || job.ServiceAccount.AccountID == "" || job.BucketCondition.Expression == "" || job.Provider == "" {
 			t.Errorf("the project job %s lost a field release N deploys it with: %+v", name, job)
 		}
+	}
+}
+
+// profileJobStateDoc is an installation root's state (issue #3686's shape,
+// J2b's second family): one instance of modules/profilejob per job name given,
+// each holding the job alone — a profile job owns no service account and no
+// grant of its own, it runs on the one account the root creates — with the
+// name, the region, the labels and the deletion_protection the module writes.
+func profileJobStateDoc(names ...string) string {
+	var res []string
+	var mods []string
+	for _, name := range names {
+		mods = append(mods, `"module.profile_job[\"`+name+`\"]"`)
+		res = append(res, `{"address": "module.profile_job[\"`+name+`\"].google_cloud_run_v2_job.this", "mode": "managed", "type": "google_cloud_run_v2_job", "name": "this",
+       "values": {"name": "`+name+`", "location": "us-east5", "deletion_protection": true,
+                  "labels": {"fugaro": "managed", "fugaro_profile": "standard", "fugaro_entry": "base"}}}`)
+	}
+	var children []string
+	for i, mod := range mods {
+		children = append(children, `{"address": `+mod+`, "resources": [`+res[i]+`]}`)
+	}
+	return `{"format_version": "1.0", "values": {"root_module": {"child_modules": [` + strings.Join(children, ",") + `]}}}`
+}
+
+// profileJobsStateOf reads that state.
+func profileJobsStateOf(t *testing.T, names ...string) *tf.State {
+	t.Helper()
+	var st tf.State
+	if err := json.Unmarshal([]byte(profileJobStateDoc(names...)), &st); err != nil {
+		t.Fatal(err)
+	}
+	return &st
+}
+
+// TestProfileJobRetirementsNameThePairTheDocumentDropped: the retirement walks
+// the job model's own axis too (J2b). A profile job is one instance of
+// modules/profilejob per (profile, catalog entry), its module hard-codes the
+// same deletion_protection a project job's does, and a pair the configuration
+// stops declaring — a profile removed from the local config, an entry dropped
+// from the project layer's mapping — is the same plan: an apply that would
+// destroy what the instance owned and then fail on the protection. So the
+// instance the document dropped is a retirement, with the words that say which
+// pair it was, and the one the document still declares is not.
+func TestProfileJobRetirementsNameThePairTheDocumentDropped(t *testing.T) {
+	gone := gcp.ProfileJobName("legacy", "base")
+	kept := gcp.ProfileJobName("standard", "base")
+	vars := []byte(`{"profile_jobs": {` + quote(kept) + `: {"profile": "standard", "entry": "base", "job": ` + quote(kept) + `}}}`)
+
+	rets, err := ProjectJobRetirements(vars, profileJobsStateOf(t, gone, kept))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `module.profile_job[` + quote(gone) + `].google_cloud_run_v2_job.this`
+	if len(rets) != 1 || rets[0].Address != want {
+		t.Fatalf("the retirement names %+v; want the one instance the document dropped, %s", rets, want)
+	}
+	if rets[0].Kind != ProfileJobRetiredKind || rets[0].Cause != ProfileJobRetiredCause {
+		t.Errorf("the retirement is %+v; want it named a %s for the reason %q", rets[0], ProfileJobRetiredKind, ProfileJobRetiredCause)
+	}
+	if !ProfileJobAddress(rets[0].Address) {
+		t.Errorf("%s is not read as a profile job's address", rets[0].Address)
+	}
+	if !slices.Equal(ProjectJobInstanceNames(rets), []string{gone}) {
+		t.Errorf("the instances are %v; want the dropped pair's name alone", ProjectJobInstanceNames(rets))
+	}
+	if n := ProjectJobInstanceNames(rets, ProjectJobAxis); len(n) != 0 {
+		t.Errorf("the project axis of the retirement is %v; want none: the axes are kept apart", n)
+	}
+	if !slices.Contains(ProjectJobInstanceNames(rets, ProfileJobAxis), gone) {
+		t.Errorf("the profile axis of the retirement does not name %s: %v", gone, ProjectJobInstanceNames(rets, ProfileJobAxis))
+	}
+
+	// The axes are kept apart in the other direction too: a name the project
+	// axis declares is not a profile job of that name, and the instance the
+	// document dropped stays a retirement.
+	shared := []byte(`{"project_jobs": {` + quote(gone) + `: {"profile": "legacy", "provider": "github", "account": "", "job": ` + quote(gone) + `}}}`)
+	rets, err = ProjectJobRetirements(shared, profileJobsStateOf(t, gone))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rets) != 1 || !ProfileJobAddress(rets[0].Address) {
+		t.Errorf("the retirement is %+v; want the profile instance alone: project_jobs says nothing about it", rets)
+	}
+	// And nothing is a retirement when the document declares the pair.
+	declared := []byte(`{"profile_jobs": {` + quote(gone) + `: {"profile": "legacy", "entry": "base", "job": ` + quote(gone) + `}}}`)
+	if rets, err = ProjectJobRetirements(declared, profileJobsStateOf(t, gone)); err != nil || len(rets) != 0 {
+		t.Errorf("the retirement is %+v (err %v); want none for a pair the document declares", rets, err)
 	}
 }
