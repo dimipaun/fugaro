@@ -3251,6 +3251,10 @@ func (c *mailboxConsumer) frontAgentGo(ctx context.Context, pairing mailboxPairi
 		pass.refuse(entry.ID, code, true)
 		return c.reply(ctx, pairing, message, pass, refusal)
 	}
+	if answer.Biometric {
+		pass.refuse(entry.ID, mailboxCodeFrontAgentBiometric, true)
+		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentBiometricReply)
+	}
 	if c.memory.Spent(mailbox.ConfirmLedgerAction, action.ID) {
 		pass.refuse(entry.ID, mailbox.CodeConfirmReplayedAction, true)
 		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentReplayedReply)
