@@ -1576,14 +1576,25 @@ pass. Selecting the name before either is refused, because a launch on an
 installation that is not provisioned there fails at create: nothing was
 written, and the refusal names what doctor reports and what fixes it.
 
-Selecting cloud-run is never refused: it is the default, and it is the
-direction back.
+The checks whose fix is fugaro update alone do not refuse the selection: the
+run accounts' grants and the link's read are what the compute root the update
+applies creates, and selecting the backend is what starts that work. Such a
+selection ends with one line naming fugaro update as its next step.
 
-The switch is one key of one file: every comment and every other byte of the
-project config is kept, the old file is backed up, and the write is atomic.
-Nothing is asked and nothing confirmed -- the checks above are what stands in
-front of the change -- and a coding agent's session does not write cloud-batch
-at all (run it yourself; it is the same fence the provisioning step carries).
+An operator's selection is the installation opting IN: it writes the batch
+block's opt-in fact and publishes it for every machine of the installation.
+Anyone else's selection is local to their own machine, opts nothing in, and
+says so.
+
+Selecting cloud-run is never refused: it is the default, and it is the
+direction back. It does not withdraw the opt-in fact.
+
+The switch is one key of one file, two for an operator (the opt-in fact beside
+it): every comment and every other byte of the project config is kept, the old
+file is backed up, and the write is atomic. Nothing is asked and nothing
+confirmed -- the checks above are what stands in front of the change -- and a
+coding agent's session does not write cloud-batch at all (run it yourself; it
+is the same fence the provisioning step carries).
 
 The change reaches the next run at once, and every launch of the installation
 follows it: on cloud-batch a run's job is a VM with a Docker daemon, so a
