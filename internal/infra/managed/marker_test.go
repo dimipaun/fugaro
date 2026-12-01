@@ -2129,6 +2129,20 @@ var runAccountGrants = setOf(
 	// today the build reads its credential exactly as it did before, and this
 	// row is the grant that makes the move possible.
 	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.installation.credentials_service.name | google_service_account.build.member | for_each= | perms=`,
+	// Reviewed for J2a (the one service account every profile job runs as,
+	// design docs/job-model/spec.md item 5): the job's row once more — the same
+	// role, on the same service, to the account the installation ROOT creates
+	// (roots/installation/main.tf, this tree's one grant outside a module,
+	// gated on the credentials service as the module's rows are).
+	// roles/run.invoker carries no storage permission at all — it is the right
+	// to send a request to one Cloud Run service — and the target is the
+	// service and not the runs bucket, the project or a job. The member is the
+	// derived address of the fixed ID internal/identitywire spells for both
+	// sides (ProfileJobAccount), and it is the account's WHOLE reach: no
+	// secret grant, no bucket grant and no project role anywhere in the tree,
+	// which deploy/terraform's TestSharedAccountHasNoGrants pins in the other
+	// direction.
+	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.credentials_service.service | "serviceAccount:fugaro-profile-job@${var.project}.iam.gserviceaccount.com" | for_each= | perms=`,
 	// Reviewed for B6: the identity's other reach, and the whole of it — the
 	// writer and the installation's tag mover on the ONE shared registry every
 	// catalog image is pushed into, which are the two roles the per-repository

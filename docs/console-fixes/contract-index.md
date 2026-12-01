@@ -216,17 +216,13 @@ the document read still what refuses a run id nothing knows. `Filter.After` is
 that run id, and `Page.Next` is the cursor the caller hands back as the next run
 id.
 
-Firestore indexes every single field automatically, so a query ordered by
-`updated_at` alone needs nothing. A query that also filters needs a composite
-index, and these are the ones the index's readers make — the closed list RI2
-declares as `google_firestore_index` resources. Firestore appends the document
-name to each as its final sort key.
-
-Each row above is made **twice**: once as it stands, and once with the document
-name's order where its `updated_at` order is (`slug` ASC, `__name__` DESC, and
-so on). The order is half of each composite index and a window reads the name's,
-so RI2's list carries both halves of every row. A window with no equality filter
-beside it is served by the automatic single-field indexes and adds nothing.
+Each row below is one composite index, and Firestore appends the document name
+to each as its final sort key **in the direction of the index's last field** —
+the tiebreak a page with no window ties on. The list is exactly these rows: none
+is made a second time under the name's own order. The index's one range is the
+per-plan read (D3535), and the row that names the plan task serves it — the range
+is ordered first, as the service requires, and the repository equality is that
+row's first field — so U1 needs no new index and no new field.
 
 | Fields (in order) | The query it serves |
 | --- | --- |

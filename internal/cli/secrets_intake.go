@@ -472,7 +472,7 @@ var secretsIntakeDo = func(ctx context.Context, serviceURL string, c secretsInta
 // the wire, and the intake verifies exactly that token (credsvc.VerifyLauncher,
 // DS1.2). It is a package variable for the same reason every other seam here
 // is: no test mints a real credential.
-var secretsIntakeIdentity = func(ctx context.Context, serviceURL, what string) (string, error) {
+var secretsIntakeIdentity = func(ctx context.Context, serviceURL, what string) (personMint, error) {
 	return personIdentity(ctx, serviceURL, what)
 }
 
@@ -505,13 +505,15 @@ func secretsIntakeOver(ctx context.Context, serviceURL string, c secretsIntakeCa
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, serviceURL+c.Path, bytes.NewReader(payload))
-	if err != nil {
-		return userErr("the installation's intake address is not one a call can be made to")
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+identity)
-	resp, err := secretsIntakeClient().Do(req)
+	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, serviceURL+c.Path, bytes.NewReader(payload))
+		if err != nil {
+			return nil, userErr("the installation's intake address is not one a call can be made to")
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		return secretsIntakeClient().Do(req)
+	})
 	if err != nil {
 		return remote(fmt.Errorf("the installation's intake could not be reached at %s: %v", safetext.Field(serviceURL), err))
 	}

@@ -46,6 +46,17 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
+// Suspend is what a run does when the credentials service answers that every
+// source of its chain is exhausted and the action is pause (R19, D3185):
+// suspend the run so the service can resume it later as a new run in the same
+// chain.
+//
+// stage is the stage that was running, session the session it ran in, and ex
+// the answer of the service that decided the pause — whose instants are its
+// own figures, read by the run's log line, its record and its refusal and never
+// chosen by the job (R8, D3189).
+var Suspend func(ctx context.Context, r *run, stage, session string, ex exhaustedError) error
+
 // errSuspended ends the stage that was running when the run suspended itself.
 // It is not a failure and not a halt: the run has saved what a resume needs and
 // the service has been told so, and what follows is the run's own end — the
@@ -66,11 +77,8 @@ const pauseAskBudget = 30 * time.Second
 // work the pause would silently lose.
 const pauseLeftover = "fugaro: uncommitted work at pause"
 
-// init answers the seam C3 left for this file (suspend_stub.go). The
-// assignment is here and not left to the stub's guarded one, which runs after
-// this file and only while the seam is still nil — so the stub is the answer
-// until this file exists, and this file is the answer once it does. I2 deletes
-// the stub, and the export with it.
+// init answers the seam C3 left for this file. Nothing else assigns it: the
+// stub that stood until this file existed was deleted by I2.
 func init() { Suspend = suspendRun }
 
 // suspendRun is Suspend's implementation: the pause itself (R12, R18).

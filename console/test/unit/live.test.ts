@@ -1019,10 +1019,10 @@ describe('the run\'s word', () => {
   })
 })
 
-describe('the two write buttons the redesign draws', () => {
-  it('draws Halt project and Reap disabled, with the reason, and binds nothing to them', () => {
-    // **The console performs no write but launch-from-console.** Both controls
-    // go through `writes.ts`'s `disabledWrite`, which draws a real `button` a
+describe('the one write button the redesign draws', () => {
+  it('draws Reap disabled, with the reason, and binds nothing to it', () => {
+    // **The console performs no write but launch-from-console.** The control
+    // goes through `writes.ts`'s `disabledWrite`, which draws a real `button` a
     // reader is told about and attaches no listener of any kind -- no IPC
     // channel, no preload member, no spawn entry. The screen builds no listener
     // either: `live.ts` is a pure drawing file, and the test below reads its
@@ -1031,14 +1031,6 @@ describe('the two write buttons the redesign draws', () => {
     const runs = frame.runs.map((run) => (run.run === OAUTH_RUN ? { ...run, health: 'lost' } : run))
     const tree = renderLive(factory, buildLiveModel({ ...frame, runs }, new BurnHistory()), 'light')
 
-    const halt = one(tree, 'live-halt')
-    expect(halt.tag).toBe('button')
-    expect(halt.getAttribute('type')).toBe('button')
-    expect(halt.getAttribute('aria-disabled')).toBe('true')
-    expect(halt.getAttribute('title')).toBe(WRITE_UNAVAILABLE)
-    expect(halt.getAttribute('aria-label')).toBe(`Halt project: ${WRITE_UNAVAILABLE.toLowerCase()}`)
-    expect(halt.childNodes().map((one) => one.textContent)).toEqual(['Halt project'])
-
     const reap = one(tree, 'live-reap')
     expect(reap.tag).toBe('button')
     expect(reap.getAttribute('aria-disabled')).toBe('true')
@@ -1046,12 +1038,29 @@ describe('the two write buttons the redesign draws', () => {
     expect(reap.getAttribute('aria-label')).toBe(`Reap: ${WRITE_UNAVAILABLE.toLowerCase()}`)
     expect(reap.childNodes().map((one) => one.textContent)).toEqual(['Reap'])
 
-    // Both are drawn through `disabledWrite` and nothing else, so the attributes
+    // It is drawn through `disabledWrite` and nothing else, so the attributes
     // above are that function's and not a second drawing of the same control.
     const source = readFileSync(path.join(SRC, 'renderer', 'screens', 'live.ts'), 'utf8')
-    expect(source.includes("disabledWrite(factory, 'live-halt', 'Halt project')")).toBe(true)
     expect(source.includes("disabledWrite(factory, 'live-reap', 'Reap')")).toBe(true)
     expect(source.includes('addEventListener')).toBe(false)
+  })
+
+  it('Live draws no halt control', () => {
+    // **The panel draws no halt.** The console's one kill is the header's More
+    // menu (D3548): a second control on a project panel would be a second place
+    // to reach the same kill, and the one that stood here did nothing anyway.
+    const tree = renderLive(factory, modelOf(theLastFrame()), 'light')
+    expect(all(tree, 'live-halt')).toHaveLength(0)
+
+    const source = readFileSync(path.join(SRC, 'renderer', 'screens', 'live.ts'), 'utf8')
+    expect(source.includes('live-halt')).toBe(false)
+    expect(source.includes('Halt project')).toBe(false)
+
+    // The rules that drew and refused it went with it, in both sheets that
+    // carried them.
+    for (const sheet of ['flight-deck.css', 'screens.css']) {
+      expect(themeSheet(sheet).includes('live-halt'), `${sheet} still names live-halt`).toBe(false)
+    }
   })
 })
 
@@ -2101,8 +2110,9 @@ describe('the rendered screen', () => {
       'rx',
       'd',
     ])
-    // `aria-disabled` joins the set with the redesign: the Halt project and
-    // Reap buttons are real `button`s a reader is told are not available. The
+    // `aria-disabled` joins the set with the redesign: a write this release
+    // draws, the Reap button among them, is a real `button` a reader is told is
+    // not available. The
     // attribute describes the element to assistive technology, it schedules no
     // handler of its own, and a control that carried no text of its own would
     // still be caught by the tests that click it and watch nothing happen.
