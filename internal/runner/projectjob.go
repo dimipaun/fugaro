@@ -743,6 +743,35 @@ func ProjectJobOfPolicy(p *projectpolicy.Policy, job string) (profile, provider,
 	return "", "", "", false
 }
 
+// ProfileJobOfPolicy is the (profile, catalog entry) of the profile job named
+// job that the published policy's project deploys, and whether it deploys one.
+// It is profileJobCandidates — the same set matchJobName places a run from, in
+// the same order — so a reader outside this package cannot disagree with the
+// runner about which profile job a name is, and never parses the name back
+// (R2-5).
+//
+// It is a function of its own and not ProjectJobOfPolicy's answer: the two are
+// separate namespaces (C-JOBNAME — a profile job's name hashes the pair under
+// its own "profile\0" domain), and the readers that show a run's job put a
+// per-account triple on a row whose contract keeps profile and provider
+// present together, a pair a profile job's name carries neither half of.
+//
+// ok is false for a name no profile of the policy computes: a per-account job,
+// a per-repository job, another installation's, or one a policy no longer
+// describes. p may be nil, which is a project that has published no policy and
+// so deploys no profile job.
+func ProfileJobOfPolicy(p *projectpolicy.Policy, job string) (profile, entry string, ok bool) {
+	if p == nil || job == "" {
+		return "", "", false
+	}
+	for _, c := range profileJobCandidates(p) {
+		if gcp.ProfileJobName(c.Profile, c.Entry) == job {
+			return c.Profile, c.Entry, true
+		}
+	}
+	return "", "", false
+}
+
 // ProjectJobDefaultProfile is the profile a workflow that names no job profile
 // runs on, for a job serving provider, and "" when the policy defines none for
 // that provider.
