@@ -131,10 +131,6 @@ type managedGateFacts struct {
 	// terminal. It is recorded rather than trusted: it says what the session
 	// claimed, and it is never a reason to admit anything.
 	AgentMarker string
-	// DeleteListGeneration is the version of the owner's delete list that was
-	// in force where a removal was judged, and 0 when the command judged none:
-	// the record tells the two apart by an empty field and never by a zero.
-	DeleteListGeneration int64
 	// InventoryFallback is the whole-project inventory's answer (D59) for this
 	// run: true keeps every confirmation the managed case would remove. A
 	// command that consulted an inventory passes its Fallback() here, and a
@@ -404,16 +400,15 @@ func (g *managedGate) record(ctx context.Context, conv managedmode.Converge) err
 		return userErr("the account %s is running as could not be established from the credentials in force, and the audit record of a managed project's step has to name it, so this command leaves no trail and fails (D1014): run `gcloud auth application-default login` as the account that owns the project and run it again", safetext.Field(selfCommand()+" "+g.facts.Subcommand))
 	}
 	facts := managedmode.AuditFacts{
-		Command:              selfCommand() + " " + g.facts.Subcommand,
-		Argv:                 g.facts.Argv,
-		Project:              g.env.lc.Name,
-		GCPProject:           g.env.lc.GCPProject,
-		Identity:             id,
-		AgentMarker:          g.facts.AgentMarker,
-		MarkerVersion:        g.marks.Version,
-		MarkerGeneration:     g.marks.Generation,
-		DeleteListGeneration: g.facts.DeleteListGeneration,
-		At:                   managedGateNow(),
+		Command:          selfCommand() + " " + g.facts.Subcommand,
+		Argv:             g.facts.Argv,
+		Project:          g.env.lc.Name,
+		GCPProject:       g.env.lc.GCPProject,
+		Identity:         id,
+		AgentMarker:      g.facts.AgentMarker,
+		MarkerVersion:    g.marks.Version,
+		MarkerGeneration: g.marks.Generation,
+		At:               managedGateNow(),
 	}
 	_, err := managedmode.WriteAudit(ctx, g.env.s, g.env.lc.RunsBucketName(), managedmode.AuditRecordFor(facts, conv))
 	if err == nil {
