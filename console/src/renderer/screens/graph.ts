@@ -2835,6 +2835,15 @@ export class GraphScreen {
     return this.document
   }
 
+  /** windowInHand is `planInHand`'s twin for the other document (GW3,
+   * I-WINDOW): the window the drawing on screen was made from, or `null` when
+   * the screen holds none. A console whose first paint was a window holds no
+   * plan document and is holding a canvas all the same, so the entry asks both
+   * when it decides whether the picture on screen is one to decorate. */
+  get windowInHand(): PlanWindowDocument | null {
+    return this.window
+  }
+
   /** load takes a plan document, the console's run list and the sentence a
    * refused scope is answered with, and answers the next drawing -- or `null`
    * when a later ask has already superseded this one.
