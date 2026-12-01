@@ -15,6 +15,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/mailbox"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -880,5 +881,142 @@ func TestMailboxFrontAgentReadsItsOwnTurnBeforeTheFence(t *testing.T) {
 	}
 	if len(*calls) != 0 {
 		t.Fatalf("the session ran %d times for refused turns, want 0", len(*calls))
+	}
+}
+
+// frontAgentPolicyPublished publishes the project's policy node on the fixture's
+// own database, the two writes every reader of the node assumes: the rules
+// marker `fugaro update --firebase-project` deploys, and the node
+// `fugaro project policy publish` writes. It is what makes the switches in the
+// node the ones a conversation reads rather than the built-in defaults.
+func frontAgentPolicyPublished(t *testing.T, f *mailboxFixture, node string) {
+	t.Helper()
+	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	f.db.Set(projectpolicy.PathShared(), json.RawMessage(node))
+}
+
+// TestMailboxFrontAgentCostlyBiometricGoStartsNothing is D2786's switch, read
+// where the project published it, in the handoff the design names: a project
+// that asks for a biometric on a costly start gets no costly start from a typed
+// go. The session is opened under the published node (frontAgentSessionFor's
+// read of the costly modes and the biometric switch), the module marks the go
+// under them, and the handoff refuses it before the spend — the go is the
+// confirmation, but a confirmation this path cannot complete is nothing
+// started rather than a start nobody guarded.
+//
+// Mutation (drop costlyModes and biometricOnCostly from the session's options):
+// the module answers with the built-in defaults, the go is marked plain, and the
+// fixture holds one launch for a project that asked for a biometric. Mutation
+// (drop the answer.Biometric refusal): the same launch.
+func TestMailboxFrontAgentCostlyBiometricGoStartsNothing(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	frontAgentPolicyPublished(t, f, `{"version":`+itoa(projectpolicy.Version)+
+		`,"mobile":{"enabled":true,"costly_modes":["pro","critical"],"biometric_on_costly":true}}`)
+	launched := f.launches(t, "20261201-120000-1a2b")
+	now := mailboxNowMs()
+	f.frontAgentSpoke(t, "msg-1", frontAgentTurnText, now)
+	f.frontAgentSpoke(t, "msg-2", "Fugaro, confirm", now+1)
+	frontAgentRepoIs(t, "dimipaun/fugaro")
+	frontAgentCredentialOf(t, "not-a-real-credential", nil)
+	calls := frontAgentTurns(t, "# Task: docs refactor\nMove the guide.")
+
+	ctx := context.Background()
+	c := f.consumer(t, "boot-front-agent-costly")
+	pass, err := c.pass(ctx, c.pairings[0])
+	if err != nil {
+		t.Fatalf("pass: %v", err)
+	}
+	if len(*launched) != 0 {
+		t.Fatalf("a go this project asks a biometric for started %d launches: %+v", len(*launched), *launched)
+	}
+	if len(pass.acted) != 0 || pass.verdict.actions != 0 {
+		t.Fatalf("pass = %+v, want nothing acted on", pass)
+	}
+	if pass.verdict.actionRefused != 1 || len(pass.refused) != 1 || pass.refused[0].Code != string(mailboxCodeFrontAgentBiometric) {
+		t.Fatalf("refused = %v (actionRefused %d), want one %q", pass.refused, pass.verdict.actionRefused, mailboxCodeFrontAgentBiometric)
+	}
+	if said := frontAgentReply(t, f, "msg-2"); said != mailboxFrontAgentBiometricReply {
+		t.Fatalf("the go was answered %q, want %q", said, mailboxFrontAgentBiometricReply)
+	}
+	// The model was asked once, for the turn the brief was shaped from: the go
+	// is read by the conversation and never by the session, and a refused start
+	// spends no turn.
+	if len(*calls) != 1 {
+		t.Fatalf("the session ran %d times, want the one shaping turn", len(*calls))
+	}
+}
+
+// TestMailboxFrontAgentBiometricGoIsRefusedBeforeTheSpend: the refusal is the
+// fail-closed side of D2786, and it is placed before the action id is spent, so
+// a go the person may confirm again is not consumed by the refusal. The action
+// id is the launch's idempotency key, so a spend here would leave a go that can
+// authorise nothing and cannot be said again under the same id.
+//
+// Mutation (move the refusal after the spend): the fixture's memory holds the
+// action, and `Spent` answers true for a go that started nothing.
+func TestMailboxFrontAgentBiometricGoIsRefusedBeforeTheSpend(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	launched := f.launches(t, "20261201-120000-1a2b")
+	frontAgentRepoIs(t, "dimipaun/fugaro")
+	const actionID = "act-1e5b9c4470da8327"
+	answer := frontAgentGoAnswer("# Task: docs refactor\nMove the guide.", "dimipaun/fugaro", string(rigor.Pro), actionID, mailboxNowMs())
+	answer.Biometric = true
+
+	ctx := context.Background()
+	c := f.consumer(t, "boot-front-agent-biometric")
+	message := &mailbox.Message{ID: "msg-2", Text: "Fugaro, confirm", Agent: mailboxFrontAgentID}
+	pass := &mailboxPass{}
+	if err := c.frontAgentGo(ctx, c.pairings[0], message, mailbox.LedgerEntry{ID: "msg-2"}, pass, answer); err != nil {
+		t.Fatalf("a refused go is not a failed pass: %v", err)
+	}
+	if len(*launched) != 0 || pass.verdict.actions != 0 {
+		t.Fatalf("the refused go started %d launches: %+v", len(*launched), *launched)
+	}
+	if len(pass.refused) != 1 || pass.refused[0].Code != string(mailboxCodeFrontAgentBiometric) {
+		t.Fatalf("refused = %v, want one %q", pass.refused, mailboxCodeFrontAgentBiometric)
+	}
+	if c.memory.Spent(mailbox.ConfirmLedgerAction, actionID) {
+		t.Fatal("the refused go was spent: a go that started nothing must stay one the person can say again")
+	}
+	said := frontAgentReply(t, f, "msg-2")
+	if said != mailboxFrontAgentBiometricReply {
+		t.Fatalf("the go was answered %q, want %q", said, mailboxFrontAgentBiometricReply)
+	}
+	if strings.ContainsAny(said, "\r\n") || len([]rune(said)) > 140 {
+		t.Fatalf("the sentence is not one short line: %q", said)
+	}
+	if strings.HasSuffix(strings.TrimSpace(said), "?") {
+		t.Fatalf("the sentence asks a question, and nothing here waits: %q", said)
+	}
+}
+
+// TestMailboxFrontAgentUnreadablePolicySaysNothing: the switches bound a start,
+// so a node this Fugaro cannot read is the turn failing with its cause and not a
+// start judged under the built-in defaults — "no policy published" and "the
+// policy could not be read" are two different states, and only the first one is
+// a project that asked for nothing. Nothing is said, nothing is started, and the
+// turn is owed again.
+func TestMailboxFrontAgentUnreadablePolicySaysNothing(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	frontAgentPolicyPublished(t, f, `{"version":`+itoa(projectpolicy.Version+1)+`,"mobile":{"enabled":true}}`)
+	launched := f.launches(t, "20261201-120000-1a2b")
+	now := mailboxNowMs()
+	f.frontAgentSpoke(t, "msg-1", frontAgentTurnText, now)
+	frontAgentRepoIs(t, "dimipaun/fugaro")
+	frontAgentCredentialOf(t, "not-a-real-credential", nil)
+	calls := frontAgentTurns(t, "# Task: docs refactor\nMove the guide.")
+
+	ctx := context.Background()
+	c := f.consumer(t, "boot-front-agent-bad-policy")
+	if _, err := c.pass(ctx, c.pairings[0]); err == nil {
+		t.Fatal("a turn under a policy node this Fugaro cannot read was judged")
+	} else if !strings.Contains(err.Error(), "could not be read") {
+		t.Fatalf("the failure does not name its cause: %v", err)
+	}
+	if len(*launched) != 0 || len(*calls) != 0 {
+		t.Fatalf("an unreadable policy started %d launches and ran the session %d times, want none", len(*launched), len(*calls))
+	}
+	if out := f.db.Value("mailbox/" + mailboxUID + "/outbox"); out != nil {
+		t.Fatalf("a turn under an unreadable policy said something: %v", out)
 	}
 }

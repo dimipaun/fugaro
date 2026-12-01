@@ -30,6 +30,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/procgroup"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -354,6 +355,13 @@ const mailboxCodeHeadMoved = mailbox.Code("head-moved")
 // code above is: the module's vocabulary has no word for a session that could
 // not be run, because the module runs nothing.
 const mailboxCodeFrontAgentNoModel = mailbox.Code("no-model")
+
+// mailboxCodeFrontAgentBiometric is what a go the project asks a biometric for
+// is recorded with (P5.4.6, D2786). This file's own code for the same reason:
+// the module's vocabulary decides what an utterance is and carries no word for a
+// proof it cannot see, and what refused the go is this host having no way to
+// verify one.
+const mailboxCodeFrontAgentBiometric = mailbox.Code("biometric-unproven")
 
 // errMailboxHeadMoved is how the merge's own read-back tells the runner that the
 // pull request moved: the code above is recorded for it rather than the generic
@@ -2778,10 +2786,16 @@ func writtenWord(l mailboxSweepLocal, dryRun bool) string {
 //     records, and starting one is `run`'s write, so a project that is not
 //     managed is refused here as it is there. **The go is the
 //     confirmation** (D162 as amended 2026-11-18, D2786; the owner's ruling of
-//     2026-12-01 on the design's question 5), so no second gate is added here —
-//     the read-back the conversation spoke and, for a costly mode, the phone's
-//     biometric re-authentication (P5.1g's path) have already happened by the
-//     time the utterance reaches this file.
+//     2026-12-01 on the design's question 5), so the read-back the conversation
+//     spoke is not asked again here. **The biometric is, and it is refused rather
+//     than assumed.** The project's costly modes and its `biometric_on_costly`
+//     switch are read from the published policy when the conversation opens and
+//     handed to the module (frontAgentSessionFor, mailboxFrontAgentCostlyModes),
+//     so a go this project asks a biometric for is marked `biometric` and starts
+//     nothing: the go is a typed utterance with no proof on it, and verifying one
+//     is the phone's business through P5.1g's path, which this path does not have
+//     (frontAgentGo). A project that turned the switch on gets no costly start it
+//     did not ask to be guarded, and the person is told the one line.
 
 // mailboxFrontAgentID and mailboxFrontAgentName are the front agent's identity
 // as the heartbeat advertises it (D161): the id is what a message's `agent`
@@ -2827,6 +2841,12 @@ const (
 	// authorises one launch (D128's amendment, D2786), and the second is
 	// answered rather than run.
 	mailboxFrontAgentReplayedReply = "nothing was started: this go was already carried out, and one go starts one run"
+	// mailboxFrontAgentBiometricReply is a go for a costly start this project
+	// asks a biometric for (D2786). The project's switch is honoured by refusing
+	// the start, not by ignoring the switch: the go carries no proof and this
+	// path can take none yet, and one is the phone's own business through
+	// P5.1g's path, which is not this path.
+	mailboxFrontAgentBiometricReply = "nothing was started: this project asks for a biometric on a costly start and this path cannot verify one yet"
 )
 
 // mailboxFrontAgentStartedReply is what the person is told when the brief
@@ -2886,7 +2906,15 @@ type mailboxFrontAgentSession struct {
 	// and resolves nothing itself, and every turn of one conversation names the
 	// same repository (front-agent.md §3.4's "a resolved target is sticky").
 	target *mailbox.FrontAgentTarget
-	turns  []mailboxFrontAgentTurn
+	// costlyModes and biometricOnCostly are the project's published switches as
+	// the conversation judges a costly start by them (D2786), read once when the
+	// session opens and pinned for its life exactly as the mode is: the project
+	// a turn is shaped under and the project a go is judged under have to be one
+	// policy, and a switch that moved mid-conversation would judge one go two
+	// ways.
+	costlyModes       []string
+	biometricOnCostly bool
+	turns             []mailboxFrontAgentTurn
 }
 
 // mailboxFrontAgentRepo is where the conversation's repository comes from: the
@@ -2955,17 +2983,47 @@ func mailboxFrontAgentAddresses(message *mailbox.Message) bool {
 // frontAgentSessionFor is the conversation this message belongs to: one per
 // mailbox and per agent, opened on the first turn and kept for the life of the
 // process.
-func (c *mailboxConsumer) frontAgentSessionFor(ctx context.Context, uid, agentID string) *mailboxFrontAgentSession {
+//
+// The project's switches are read with the session and not with the go, because
+// the module judges the whole conversation under them: the answer that says a
+// start is costly *and* wants a biometric is the answer the person's confirmation
+// is read against, and a go judged under a policy the conversation never saw
+// would be a different go. A read that failed is not "no policy": the switches
+// bound a start, so an unreadable node is the turn failing with its cause rather
+// than a start judged under the built-in defaults.
+func (c *mailboxConsumer) frontAgentSessionFor(ctx context.Context, uid, agentID string) (*mailboxFrontAgentSession, error) {
 	key := frontAgentKey(uid, agentID)
 	if c.frontAgents == nil {
 		c.frontAgents = map[string]*mailboxFrontAgentSession{}
 	}
-	session, held := c.frontAgents[key]
-	if !held {
-		session = &mailboxFrontAgentSession{id: agent.NewSessionID(), target: mailboxFrontAgentRepo(ctx)}
-		c.frontAgents[key] = session
+	if session, held := c.frontAgents[key]; held {
+		return session, nil
 	}
-	return session
+	policy, _, err := projectPolicyRead(ctx, c.lc)
+	if err != nil {
+		return nil, err
+	}
+	session := &mailboxFrontAgentSession{
+		id: agent.NewSessionID(), target: mailboxFrontAgentRepo(ctx),
+		costlyModes: mailboxFrontAgentCostlyModes(policy), biometricOnCostly: policy.MobileBiometricOnCostly(),
+	}
+	c.frontAgents[key] = session
+	return session, nil
+}
+
+// mailboxFrontAgentCostlyModes is the project's costly-mode list as the
+// module's options carry it: strings, in the node's own order. A nil policy is
+// the project having published none, and the node's own reader answers the
+// published default for it (projectpolicy.Policy.MobileCostlyModes), so the
+// conversation is never judged against an empty list — which would make every
+// start plain and the switch that guards a costly one unreachable.
+func mailboxFrontAgentCostlyModes(policy *projectpolicy.Policy) []string {
+	modes := policy.MobileCostlyModes()
+	out := make([]string, 0, len(modes))
+	for _, mode := range modes {
+		out = append(out, string(mode))
+	}
+	return out
 }
 
 // frontAgentKey is one conversation's key: one per mailbox and per agent. It is
@@ -2986,15 +3044,21 @@ func (c *mailboxConsumer) frontAgentEnd(uid, agentID string) {
 // judged at, the session's policy, and — when the model has answered the newest
 // turn — the reply it gave, which the module folds in as that turn's answer.
 //
-// The mode is the session's and this host pins it for the life of one
-// conversation, which is the contract the module states as the host's: a go
-// authorises the mode the read-back named, so the mode a turn is shaped under
-// and the mode a go is judged under have to be one value.
+// The mode, the costly-mode list and the biometric switch are the session's and
+// this host pins them for the life of one conversation, which is the contract
+// the module states as the host's: a go authorises the mode the read-back named,
+// so the mode a turn is shaped under and the mode a go is judged under have to
+// be one value — and a start is costly, and asks for a biometric, by the
+// project's switches and not by the module's built-in defaults.
 func (s *mailboxFrontAgentSession) call(now int64, replyID string, reply *mailboxFrontAgentModelReply) ([]byte, error) {
 	call := map[string]any{
 		"transcript": s.turns,
 		"now":        now,
-		"options":    map[string]any{"mode": string(rigor.Default)},
+		"options": map[string]any{
+			"mode":              string(rigor.Default),
+			"costlyModes":       s.costlyModes,
+			"biometricOnCostly": s.biometricOnCostly,
+		},
 	}
 	if reply != nil {
 		call["reply"] = map[string]any{"id": replyID, "text": reply.Text, "brief": reply.Brief}
@@ -3039,7 +3103,10 @@ func (s *mailboxFrontAgentSession) withdraw() {
 // it, an app command is refused without spending a session turn, and a refusal
 // is a sentence rather than a call.
 func (c *mailboxConsumer) frontAgentTurn(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, entry mailbox.LedgerEntry, pass *mailboxPass) error {
-	session := c.frontAgentSessionFor(ctx, pairing.uid, message.Agent)
+	session, err := c.frontAgentSessionFor(ctx, pairing.uid, message.Agent)
+	if err != nil {
+		return userErr("this project's policy could not be read (%v); nothing was said and the turn is owed again", err)
+	}
 	now := c.now()
 	// The store's clock is re-read from a second-truncated Date on every
 	// response, so it can step back; a turn may never be dated after the call.
@@ -3171,6 +3238,14 @@ func (c *mailboxConsumer) frontAgentGo(ctx context.Context, pairing mailboxPairi
 		pass.refuse(entry.ID, mailboxCodeFrontAgentNoModel, true)
 		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentRefusedReply)
 	}
+	// D2786's biometric gate, refused rather than skipped. The conversation
+	// reads the project's switches (frontAgentSessionFor) and marks a go that
+	// starts in a costly mode *and* asks for the biometric, and the biometric
+	// itself is the phone's proof through P5.1g's path — which this path cannot
+	// take: the go is a typed utterance and carries no proof, so a go that asks
+	// for one starts nothing until that proof can be verified here. Refused
+	// before the spend, so the go is not consumed by it and the person can
+	// confirm again once the proof is carried.
 	brief, code, refusal := mailboxFrontAgentBrief(answer)
 	if refusal != "" {
 		pass.refuse(entry.ID, code, true)
