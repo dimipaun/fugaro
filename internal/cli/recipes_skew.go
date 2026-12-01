@@ -6077,9 +6077,10 @@ func l8bLaunchSkew(ctx context.Context, spec *task.Spec) (l8Skew, bool) {
 // with nothing under it. That is the file release B refuses (XB1, XB3): an empty
 // block stops being the repository's opt-in (rigor.Config.Configured, which
 // release B stops reading RepoBlock for), and the key's standing presence is
-// what both the refusal and the migration read (RepoRigorSet, setsRigor). An older image goes on: it
-// takes `rigor: {}` and the all-lifted block as the repository's own opt-in,
-// and runs the file of a null, which decodes to no block at all.
+// what both the refusal and the migration read (RepoRigorSet, setsRigor). An
+// older image goes on: it takes `rigor: {}` and the all-lifted block as the
+// repository's own opt-in, and runs the file of a null, which decodes to no
+// block at all.
 //
 // It is the one trigger here that writes no lifted key, which is why
 // LiftedKeyNotes cannot see it: it is a block and not a key, and the block is
