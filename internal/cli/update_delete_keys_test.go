@@ -478,6 +478,11 @@ func TestEachDeletionIsRecorded(t *testing.T) {
 func TestUpdateDeletesTheOldSecretsWithARunInFlight(t *testing.T) {
 	r := newConvergeRig(t, currentNode())
 	markSwitchRepoRecord(t, r.initRig, "acme/app", true)
+	// The door reads the installation's own copy of the config, which the
+	// converge rig registered before the mark above was written (it clears
+	// FUGARO_CONFIG): without this the run reads a config that still says this
+	// repository is not served, and the note would be about another state.
+	registerInstallation(t, r.initRig)
 	startRunInFlight(t, r)
 	got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", repoPluginPinCheckID}))
 	if !strings.Contains(got, "model container:") {
