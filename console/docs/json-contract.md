@@ -4675,8 +4675,12 @@ plan's own facts) and stops being a control.
 **What the document does not carry.** The window is a picture of the plan's
 work: it carries no stream, no release, no estimate, no run list, and no
 per-task run, pull request, mark, stage or critical path. The chrome the Graph
-tab draws those from is the **full document's** (§6.12), which the console reads
-behind this one; a card drawn from a window node carries its state's word alone.
+tab draws those from is the **full document's** (§6.12), and a console above the
+floor reads no full document at all: every plan read it makes is this one or one
+of its pages, so a drawing made from a window has **no stream tabs, no release
+chips and no estimate**, and a card drawn from a window node carries its state's
+word alone. A console below the floor reads §6.12's document and keeps that
+chrome.
 
 **The document carries no shape version**, and it does not need one: members are
 only ever added within this shape, the schema

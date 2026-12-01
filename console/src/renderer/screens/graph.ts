@@ -2875,9 +2875,11 @@ export class GraphScreen {
    * answer came from. What the window has is the plan scope's whole picture -- one
    * column per plan, one "N done" card, one "+N more" per cut point -- and what it
    * has not is everything the chrome is drawn from: the streams, the release boxes
-   * and chips, the estimates and the run list. Those stay the full document's
-   * (C-WINDOW, "What the document does not carry"), which the entry reads behind
-   * this one (I-WINDOW).
+   * and chips, the estimates and the run list. Those are the full document's
+   * (C-WINDOW, "What the document does not carry"), and nothing reads it behind
+   * this one: above `PLAN_STATUS_WINDOW_CLI_FLOOR` every plan read the entry makes
+   * is the window's own or one of its pages, so a drawing made from a window has
+   * no stream tab, no release chip and no estimate (I-WINDOW).
    *
    * **The pages already expanded go with the window they were read for.** A read
    * that answers with a different window is a new picture, and a page of the old
