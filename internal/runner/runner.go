@@ -4658,32 +4658,13 @@ func resolveConfigData(data []byte, pl *task.ProjectLayer, project, base string,
 //
 // It is the naming mode: every ref's file a run reads this way — a follow-up's
 // and a review's base (readBaseConfig), the ref a first run works on, a --ref
-// branch included — drops a lifted key and names it (R2, noteLifted).
-// resolveDefaultBranchConfig is the same read for the file that is the
-// repository's default branch's.
+// branch included — drops a lifted key and names it (R2, noteLifted). The one
+// file release B refuses rather than drops is the repository's default branch's,
+// and it is not read here: the run's own level read resolves it
+// (baseRigorConfig, ResolveConfigAtDefaultBranch).
 func (r *run) resolveConfig(data []byte) (*config.Config, error) {
-	return r.resolveConfigData(data, false)
-}
-
-// resolveDefaultBranchConfig is resolveConfig for the repository's default
-// branch (XB2): the file release B refuses rather than drops and names. It is
-// the runner's half of XB1 — no run bootstraps from a default branch a
-// repository has to fix first — and the launcher refuses the same launch
-// before it is paid for.
-func (r *run) resolveDefaultBranchConfig(data []byte) (*config.Config, error) {
-	return r.resolveConfigData(data, true)
-}
-
-// resolveConfigData is resolveConfig and resolveDefaultBranchConfig:
-// refuseLifted is which of config's two readers the file is read with.
-func (r *run) resolveConfigData(data []byte, refuseLifted bool) (*config.Config, error) {
 	pl := r.spec.ProjectLayer
-	var out ConfigResolution
-	if refuseLifted {
-		out = ResolveConfigAtDefaultBranch(data, pl, r.d.Project, r.spec.BaseBranch)
-	} else {
-		out = ResolveConfig(data, pl, r.d.Project, r.spec.BaseBranch)
-	}
+	out := ResolveConfig(data, pl, r.d.Project, r.spec.BaseBranch)
 	if pl != nil {
 		if out.LayerErr != nil {
 			// Recorded before returning: an invalid layer still names the
