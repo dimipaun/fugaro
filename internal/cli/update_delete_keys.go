@@ -259,7 +259,7 @@ func deleteOrphanedContainer(ctx context.Context, c *infra.Clients, project, id 
 	}
 	if _, err := c.Secrets.Projects.Secrets.Delete(name).Context(ctx).Do(); err != nil {
 		if apiCode(err) == http.StatusForbidden {
-			return fmt.Errorf("permission denied (secretmanager.secrets.delete is in no fugaro role: the installation's launcher holds no delete on a repository's containers), and this call runs as you: %w. Delete it with: %s",
+			return fmt.Errorf("secretmanager.secrets.delete is denied (it is in no fugaro role, and this call runs as you): %w. Delete it with: %s",
 				err, gcloudSecretDelete(project, id))
 		}
 		return fmt.Errorf("the delete was refused: %w; retry with: %s", err, gcloudSecretDelete(project, id))
