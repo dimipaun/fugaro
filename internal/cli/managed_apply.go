@@ -306,15 +306,11 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 	// database, and a question asked here would be a new refusal for a command
 	// the ruling did not touch.
 	mg, err := readManagedGate(ctx, managedGateEnv{lc: lc, s: c.Storage, crm: c.CRM}, managedGateFacts{
-		Subcommand:  managedApplySubcommand(cmd),
-		Argv:        os.Args[1:],
-		Declined:    "nothing was applied",
-		AgentMarker: conds.Agent,
-		// The delete list's own generation is left at zero: no list is read, so
-		// no version is named (the field tells "no version read" from "version
-		// N" by being empty).
-		DeleteListGeneration: 0,
-		InventoryFallback:    inventory.Fallback(),
+		Subcommand:        managedApplySubcommand(cmd),
+		Argv:              os.Args[1:],
+		Declined:          "nothing was applied",
+		AgentMarker:       conds.Agent,
+		InventoryFallback: inventory.Fallback(),
 	})
 	if err != nil {
 		return fail(err)
@@ -380,9 +376,6 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 		// to both halves, so no removal can be refused by one and admitted by
 		// the other (tf's TestCoverAndGuardAgree).
 		Removal: removal,
-		// No owner's list: the command that wrote one is gone (DG1b), so no
-		// entry admits anything and the class rule above decides alone.
-		AllowDelete: nil,
 		// What this session says about who is there: the marker its
 		// environment carries and whether its own terminal is one. It is the
 		// input of D55's confirmation rule that only the caller has, and the

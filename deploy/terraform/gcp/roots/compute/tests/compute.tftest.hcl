@@ -37,18 +37,25 @@ variables {
     preload_role_id       = "fugaroPreloadBuilder"
     preload_image         = "fugaro-preload"
     preload_scheduler_job = "fugaro-preload-rebuild"
+    link_job_role_id      = "fugaroBatchLinkJob"
+    link_instance_role_id = "fugaroBatchLinkInstance"
   }
-  launchers            = ["user:launcher@example.com"]
-  operators            = ["user:operator@example.com"]
-  run_accounts         = ["serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com"]
-  registry_repository  = "fugaro-ghcr"
-  base_image           = "us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/acme/fugaro-base:1.2.3"
-  base_project         = "batch-custom-image"
-  base_family          = "batch-cos-stable-official"
-  preload_zone         = "us-east5-a"
-  preload_schedule     = "0 3 * * 1"
-  builder_machine_type = "e2-medium"
-  build_submitter_role = "projects/proj-1234/roles/fugaroBuildSubmitter"
+  launchers    = ["user:launcher@example.com"]
+  operators    = ["user:operator@example.com"]
+  run_accounts = ["serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com"]
+  # The credentials service's own account, as the installation module creates
+  # it. Its absence is a run of its own below: the root is applied on every
+  # update of an opted-in installation, and an installation that deploys no
+  # credentials service creates no such account.
+  credentials_account_id = "fugaro-credentials"
+  registry_repository    = "fugaro-ghcr"
+  base_image             = "us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/acme/fugaro-base:1.2.3"
+  base_project           = "batch-custom-image"
+  base_family            = "batch-cos-stable-official"
+  preload_zone           = "us-east5-a"
+  preload_schedule       = "0 3 * * 1"
+  builder_machine_type   = "e2-medium"
+  build_submitter_role   = "projects/proj-1234/roles/fugaroBuildSubmitter"
 }
 
 # The root is a thin thing: every output is the module's, so a name the stage
@@ -879,5 +886,210 @@ run "the_root_takes_the_never_touch_list" {
 
   variables {
     reaper_refuse_projects = ["acme-prod", "acme-staging"]
+  }
+}
+
+# The link (D3102 as amended; BR5): the credentials service's account holds
+# exactly two reads of a Batch launch, each a custom role of its own -- the job
+# it was told about, and the instance the run's identity token names as the
+# cross-check on the token's claims (Check 830, U1/O1). The job's read is
+# conditioned on the Fugaro job-name prefix, the same condition the launchers'
+# Batch Job Editor carries; the instance's read cannot be, because a Batch
+# job's instance name is Batch's and no prefix of Fugaro's fences it.
+run "TestTheLinkReadsTheJobUnderTheLaunchersCondition" {
+  command = plan
+
+  module {
+    source = "../../modules/compute"
+  }
+
+  assert {
+    condition     = google_project_iam_custom_role.link_job.permissions == toset(["batch.jobs.get"])
+    error_message = "the link's job read is one permission: batch.jobs.get, never a Batch viewer role, which would reach every job of the project"
+  }
+  assert {
+    condition     = google_project_iam_custom_role.link_instance.permissions == toset(["compute.instances.get"])
+    error_message = "the link's instance read is one permission: compute.instances.get, the cross-check on the token's claims and never the anchor"
+  }
+  assert {
+    condition     = google_project_iam_custom_role.link_job.role_id == "fugaroBatchLinkJob" && google_project_iam_custom_role.link_instance.role_id == "fugaroBatchLinkInstance"
+    error_message = "the link roles' IDs are the input"
+  }
+  assert {
+    condition     = length(google_project_iam_member.link_job) == 1 && one(google_project_iam_member.link_job).member == "serviceAccount:fugaro-credentials@proj-1234.iam.gserviceaccount.com"
+    error_message = "the job's read is granted to the credentials service's account and to no other member"
+  }
+  assert {
+    condition = alltrue([
+      one(google_project_iam_member.link_job).role == "projects/proj-1234/roles/fugaroBatchLinkJob",
+      one(google_project_iam_member.link_job).project == "proj-1234",
+      length(one(google_project_iam_member.link_job).condition) == 1,
+      one(google_project_iam_member.link_job).condition[0].title == "fugaro-jobs-only",
+      one(google_project_iam_member.link_job).condition[0].expression == "resource.name.startsWith(\"projects/proj-1234/locations/us-east5/jobs/fugaro-\")",
+    ])
+    error_message = "the job's read is the link's own custom role on the project, under the Fugaro job-name condition the launchers' Batch Job Editor carries: an unconditioned read reaches every Batch job of the project"
+  }
+  assert {
+    condition = alltrue([
+      length(google_project_iam_member.link_instance) == 1,
+      one(google_project_iam_member.link_instance).role == "projects/proj-1234/roles/fugaroBatchLinkInstance",
+      one(google_project_iam_member.link_instance).member == "serviceAccount:fugaro-credentials@proj-1234.iam.gserviceaccount.com",
+      length(one(google_project_iam_member.link_instance).condition) == 0,
+    ])
+    error_message = "the instance's read is the link's second custom role, on the same account, with no condition (there is no Fugaro prefix to fence it with)"
+  }
+}
+
+# Two run accounts, one of them a shared project job's (D3105): the grants the
+# withdrawal R16 takes back are that account's Batch role and the launchers'
+# actAs on it, and this run is the difference the switch makes -- with the
+# grants ON, the same module plans the Batch role for both accounts.
+run "TestTheSharedProjectJobAccountHoldsTheBatchRoleUntilTheGrantsGoOff" {
+  command = plan
+
+  module {
+    source = "../../modules/compute"
+  }
+
+  variables {
+    run_accounts = [
+      "serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com",
+      "serviceAccount:fugaro-proj-coding-1a2b3c4d@proj-1234.iam.gserviceaccount.com",
+    ]
+    project_job_accounts = ["serviceAccount:fugaro-proj-coding-1a2b3c4d@proj-1234.iam.gserviceaccount.com"]
+  }
+
+  assert {
+    condition = keys(google_project_iam_member.run_agent_reporter) == [
+      "serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com",
+      "serviceAccount:fugaro-proj-coding-1a2b3c4d@proj-1234.iam.gserviceaccount.com",
+    ]
+    error_message = "with the grants on -- the default an input nobody set gets -- both run accounts hold the Batch role"
+  }
+  assert {
+    condition     = length(google_project_iam_member.link_job) == 1 && length(google_project_iam_member.link_instance) == 1
+    error_message = "with the grants on, the link's two bindings are planned"
+  }
+}
+
+# The withdrawal (R16; fugaro update's grants-off input): the link's two
+# bindings and the shared project job accounts' grants are NOT planned, while
+# the custom roles and everything else this root provisions stay exactly as
+# they are. The roles stay because a deleted custom role keeps its id for
+# seven days, and a role bound to nobody grants nothing.
+run "TestTheGrantsOffPlansNoBatchGrantsAndKeepsTheRest" {
+  command = plan
+
+  module {
+    source = "../../modules/compute"
+  }
+
+  variables {
+    skip_batch_grants = true
+    run_accounts = [
+      "serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com",
+      "serviceAccount:fugaro-proj-coding-1a2b3c4d@proj-1234.iam.gserviceaccount.com",
+    ]
+    project_job_accounts = ["serviceAccount:fugaro-proj-coding-1a2b3c4d@proj-1234.iam.gserviceaccount.com"]
+  }
+
+  assert {
+    condition     = length(google_project_iam_member.link_job) == 0 && length(google_project_iam_member.link_instance) == 0
+    error_message = "with the grants off, the credentials service holds neither of the link's reads"
+  }
+  assert {
+    condition = alltrue([
+      google_project_iam_custom_role.link_job.role_id == "fugaroBatchLinkJob",
+      google_project_iam_custom_role.link_job.permissions == toset(["batch.jobs.get"]),
+      google_project_iam_custom_role.link_instance.role_id == "fugaroBatchLinkInstance",
+      google_project_iam_custom_role.link_instance.permissions == toset(["compute.instances.get"]),
+    ])
+    error_message = "with the grants off, the link's two custom roles are still planned as they are: a deleted role keeps its id for seven days, so removing one would refuse the next opt-in inside that week"
+  }
+  assert {
+    condition = keys(google_project_iam_member.run_agent_reporter) == [
+      "serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com",
+    ]
+    error_message = "with the grants off, the shared project job account loses its Batch role, and the per-repository account keeps its own (R16)"
+  }
+  assert {
+    condition = keys(google_service_account_iam_member.launcher_user) == [
+      "user:launcher@example.com|serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com",
+    ]
+    error_message = "with the grants off, the launchers keep actAs on the per-repository account and lose it on the shared project job account"
+  }
+  assert {
+    condition = alltrue([
+      length(google_project_iam_member.run_log_writer) == 2,
+      length(google_artifact_registry_repository_iam_member.run_registry_reader) == 2,
+      length(google_service_account_iam_member.preload_run_account_user) == 2,
+    ])
+    error_message = "the withdrawal takes back the Batch role and the launchers' actAs and nothing else: every run account keeps its log writer, its registry reader and the preload's actAs"
+  }
+  assert {
+    condition = alltrue([
+      google_compute_router.this.name == "fugaro-router",
+      google_compute_router_nat.this.name == "fugaro-nat",
+      google_project_iam_custom_role.reaper.role_id == "fugaroReaper",
+    ])
+    error_message = "with the grants off, the root still provisions everything it did: the jobs' network plumbing and the reaper's role are untouched by the switch"
+  }
+}
+
+# An installation that deploys no credentials service (BR5): the account the
+# link's two reads are bound to does not exist there, so the two bindings are
+# not planned -- the IAM API refuses a member that does not -- while the two
+# custom roles and everything else this root provisions stay exactly as they
+# are. The Batch grants of the run accounts are NOT what took them away: the
+# switch is off in this run.
+run "TestNoCredentialsServicePlansTheRolesAndNoBinding" {
+  command = plan
+
+  module {
+    source = "../../modules/compute"
+  }
+
+  variables {
+    credentials_account_id = ""
+  }
+
+  assert {
+    condition     = length(google_project_iam_member.link_job) == 0 && length(google_project_iam_member.link_instance) == 0
+    error_message = "the link's bindings are planned on an installation whose credentials service does not exist: the member would not exist, and IAM refuses that binding, so the apply would fail"
+  }
+  assert {
+    condition = alltrue([
+      google_project_iam_custom_role.link_job.role_id == "fugaroBatchLinkJob",
+      google_project_iam_custom_role.link_job.permissions == toset(["batch.jobs.get"]),
+      google_project_iam_custom_role.link_instance.role_id == "fugaroBatchLinkInstance",
+      google_project_iam_custom_role.link_instance.permissions == toset(["compute.instances.get"]),
+    ])
+    error_message = "with no credentials service, the link's two custom roles are still planned: a role bound to nobody grants nothing, and a later opt-in binds the same id"
+  }
+  assert {
+    condition     = length(google_project_iam_member.run_agent_reporter) == 1
+    error_message = "an installation with no credentials service keeps every Batch grant it had: only the link's two bindings are held back, and the switch is what takes the rest"
+  }
+  assert {
+    condition = alltrue([
+      google_compute_router.this.name == "fugaro-router",
+      google_compute_router_nat.this.name == "fugaro-nat",
+      google_project_iam_custom_role.reaper.role_id == "fugaroReaper",
+    ])
+    error_message = "with no credentials service, the root still provisions everything it did: nothing but the link's two bindings depends on the account"
+  }
+}
+
+# The root's half: it takes both inputs and hands them on. The shapes are the
+# module's to check; what a root that never declared them fails is this run
+# (an unsupported argument).
+run "the_root_takes_the_batch_grants_switch" {
+  command = plan
+
+  variables {
+    skip_batch_grants = true
+    project_job_accounts = [
+      "serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com",
+    ]
   }
 }

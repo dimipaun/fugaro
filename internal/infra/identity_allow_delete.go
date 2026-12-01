@@ -155,8 +155,8 @@ func PeopleMinter(p *tf.Plan) bool {
 // delete of it is a member dropped from the roster or an orchestrator turned
 // off, which the guard and the managed gate must go on judging as they did
 // before this list existed. Naming it here because it appears in the plan would
-// be a standing approval of an address, which is what the owner's own
-// --allow-delete is for.
+// be a standing approval of an address, which nothing grants any more: the gate
+// judges a removal by what it deletes (D3427).
 //
 // The Firebase root's caller reads it as off and not out of the plan (LM18):
 // that module declares neither the people's rows nor the switch that gated
@@ -164,12 +164,11 @@ func PeopleMinter(p *tf.Plan) bool {
 // removal and there is nothing left to read.
 //
 // It exists because those deletes are this program's own decision and must not
-// cost the operator a flag or a second command (CLAUDE.md's HARD RULE about
+// cost the operator a second command (CLAUDE.md's HARD RULE about
 // `fugaro update`). `fugaro update` applies both roots with the switch off in
 // the one plan that removes the rows, once the credentials service has proved
 // it signs as the runs' signer (LM14, R8); without this list the guard would
-// refuse that plan and point at --allow-delete, which is the step the hard rule
-// forbids. For a managed project the same addresses reach the gate as
+// refuse that plan, which is the step the hard rule forbids. For a managed project the same addresses reach the gate as
 // managed.Spec.Upgrade, where GuardManaged admits a delete whose address it was
 // given (LM20's own wiring; F25), and LM14 wires the Firebase root's own guard
 // the same way at its level (F32).

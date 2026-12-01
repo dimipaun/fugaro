@@ -50,8 +50,8 @@ import (
 // What is NOT here, stated rather than left to a reader: the resources the
 // creating run makes outside Terraform (the two state buckets of
 // internal/infra's statebucket steps, the Firestore database and the Firebase
-// project of infra.AddFirebase, and the creation fact and allow-delete list
-// internal/infra/managed writes into the runs bucket), and the records a job
+// project of infra.AddFirebase, and the creation fact internal/infra/managed
+// writes into the runs bucket), and the records a job
 // writes into the runs bucket at run time. None is in any state, so none is
 // accounted for here; each of the named ones is claimed by the inventory's own
 // rule instead (Inventory.installationCreated — this function never claims

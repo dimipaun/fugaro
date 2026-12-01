@@ -53,4 +53,7 @@ module "compute" {
   builder_machine_type   = var.builder_machine_type
   build_submitter_role   = var.build_submitter_role
   reaper_refuse_projects = var.reaper_refuse_projects
+  project_job_accounts   = var.project_job_accounts
+  skip_batch_grants      = var.skip_batch_grants
+  credentials_account_id = var.credentials_account_id
 }

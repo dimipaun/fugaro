@@ -2128,7 +2128,15 @@ var (
 	// variable's own validation holds every entry to an address, and
 	// internal/infra/tf's WorkspaceNotCovered refuses an invoke grant whose
 	// member is not one of the roster's own people.
-	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|build|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
+	//
+	// local.credentials_account is the compute module's (BR5, D3102 as amended):
+	// the credentials service's account by value, because that root never sees
+	// the installation module that creates it, and the member of the link's two
+	// reads and of no other grant of that module — which
+	// internal/infra's TestTheComputeModulesCredentialsAccount pins, value and
+	// count together, since a name-based entry is only as narrow as the local
+	// it names.
+	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|build|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
 
 	// workspaceRolePath and workspaceRoleType name the ONE custom role in this
 	// tree no module creates: the workspace root's own (W3 of the workspaces
@@ -2175,7 +2183,16 @@ var (
 	// carries a literal role path and the cover can still read it. All of them
 	// are known at plan time, and the ID must be one the modules create
 	// (tf.FugaroRoles), checked below.
-	projectRoleLiteralRE = regexp.MustCompile(`^"projects/\$\{(?:var\.(?:project|credentials_service\.firebase_project|catalog_check\.firebase_project|coordinator\.firebase_project|orchestrator\.firebase_project)|local\.state_read_firebase_project)\}/roles/([A-Za-z0-9_.]+)"$`)
+	//
+	// The ID itself has two admitted spellings: written out, or taken from a
+	// root's own names object (var.names.<attr>), which is the compute root's
+	// (BR5, D3102 as amended): its two link roles are ids the ROOT is fed — the
+	// engine writes them (internal/infra's ComputeNames) and tf/cover.go pins
+	// the same constants — so the module names the id through var.names exactly
+	// as it takes the job prefix and its account ids, and namesRoleIDs resolves
+	// the attribute to the constant the Go side writes. An attribute that map
+	// does not hold is refused rather than admitted by shape.
+	projectRoleLiteralRE = regexp.MustCompile(`^"projects/\$\{(?:var\.(?:project|credentials_service\.firebase_project|catalog_check\.firebase_project|coordinator\.firebase_project|orchestrator\.firebase_project)|local\.state_read_firebase_project)\}/roles/([A-Za-z0-9_.]+|\$\{var\.names\.([a-z_]+)\})"$`)
 
 	// Roles that reach the budget backend (RTDB, Firestore, Identity
 	// Platform, API keys, the token signer, IAM or project policy), or that
@@ -2321,8 +2338,13 @@ func TestIAMResourcesUseKnownExpressions(t *testing.T) {
 				t.Errorf("%s: %s has no role attribute the scan can read", path, blk.name)
 			case strings.HasPrefix(role, `"`):
 				if m := projectRoleLiteralRE.FindStringSubmatch(role); m != nil {
-					if !slices.Contains(tf.FugaroRoles, m[1]) && !(path == workspaceRolePath && m[1] == tf.WorkspaceDatabaseRoleID) {
-						t.Errorf("%s: %s: role %s names the custom role %s, which the modules do not create (the one role outside them is the workspace root's own, %s in %s)", path, blk.name, role, m[1], tf.WorkspaceDatabaseRoleID, workspaceRolePath)
+					id := roleLiteralID(m)
+					if id == "" {
+						t.Errorf("%s: %s: role %s takes its id from var.names.%s, which this tree does not pin: a names object is a spelling of ids the engine writes, and a root of its own is a decision somebody writes into namesRoleIDs", path, blk.name, role, m[2])
+						break
+					}
+					if !slices.Contains(tf.FugaroRoles, id) && !(path == workspaceRolePath && id == tf.WorkspaceDatabaseRoleID) {
+						t.Errorf("%s: %s: role %s names the custom role %s, which the modules do not create (the one role outside them is the workspace root's own, %s in %s)", path, blk.name, role, id, tf.WorkspaceDatabaseRoleID, workspaceRolePath)
 					}
 					break
 				}
@@ -2923,20 +2945,29 @@ func TestCustomRolesNeverReachTheBackend(t *testing.T) {
 				t.Errorf("%s: %s: permissions is not a literal list of quoted permissions (a variable, local or concat is refused)", path, blk.name)
 				continue
 			}
-			// The compute module's two roles are the one knowing exception to
-			// the compute ban, and each is pinned to its exact permission
-			// list by TestComputeReaperRoleIsExactlyFive and
-			// TestComputePreloadBuilderRoleAreExactlyTheBuild: the reaper ends
-			// Batch jobs and VMs and creates nothing, and the builder boots,
-			// reads, stops, images and deletes one VM. Neither reaches the
+			// The compute module's roles are the one knowing exception to the
+			// compute ban: the reaper and the preload builder (each pinned to
+			// its exact permission list by TestComputeReaperRoleIsExactlyFive
+			// and TestComputePreloadBuilderRoleAreExactlyTheBuild — the reaper
+			// ends Batch jobs and VMs and creates nothing, and the builder
+			// boots, reads, stops, images and deletes one VM), and, since BR5
+			// (D3102 as amended), the link's two: link_job holds batch.jobs.get
+			// alone, the read of the job a launch registered under the Fugaro
+			// job-name condition, and link_instance holds compute.instances.get
+			// alone, the cross-check on the VM the token names (Check 830, O1).
+			// The link's two are one permission each and are pinned by
+			// internal/infra/tf's RolePermissions, which TestRolePinsAreTheModules
+			// holds against these same lists. None of the four reaches the
 			// budget backend, identities or IAM in any other way.
-			if blk.name == "google_project_iam_custom_role.reaper" || blk.name == "google_project_iam_custom_role.preload_builder" {
+			switch blk.name {
+			case "google_project_iam_custom_role.reaper", "google_project_iam_custom_role.preload_builder",
+				"google_project_iam_custom_role.link_job", "google_project_iam_custom_role.link_instance":
 				if !strings.HasPrefix(path, "gcp/modules/compute/") {
 					t.Errorf("%s: %s is not in the compute module", path, blk.name)
 				}
 				for _, p := range quotedPerm.FindAllStringSubmatch(m[1], -1) {
 					if !strings.HasPrefix(p[1], "compute.") && !strings.HasPrefix(p[1], "batch.jobs.") {
-						t.Errorf("%s: %s holds %s, which is neither the reaper's five nor the preload builder's build", path, blk.name, p[1])
+						t.Errorf("%s: %s holds %s, which is neither a compute nor a Batch job permission", path, blk.name, p[1])
 					}
 				}
 				continue
@@ -3616,23 +3647,27 @@ func TestComputeLauncherJobsEditorIsConditioned(t *testing.T) {
 // the PIN names -- and the pin's repository is a variable, never a constant:
 // on 2026-10-15 it was the remote fugaro-ghcr, not fugaro-base (§7.2).
 func TestComputeRunAccountsHoldTheRunRoles(t *testing.T) {
-	want := map[string]string{
-		"google_project_iam_member.run_agent_reporter": "roles/batch.agentReporter",
-		"google_project_iam_member.run_log_writer":     "roles/logging.logWriter",
+	// each is the list the binding is made for. The reporter's is
+	// local.batch_grant_accounts and not var.run_accounts since BR5: its role is
+	// the Batch role R16's withdrawal takes back from the SHARED project job
+	// accounts, and only from them (the local's own line is pinned below).
+	want := map[string]struct{ role, each string }{
+		"google_project_iam_member.run_agent_reporter": {"roles/batch.agentReporter", "local.batch_grant_accounts"},
+		"google_project_iam_member.run_log_writer":     {"roles/logging.logWriter", "var.run_accounts"},
 	}
 	seen := map[string]bool{}
 	walk(t, func(path string, b []byte) {
 		for _, blk := range resourceBlocks(t, path, b, "google_project_iam_member") {
-			role, ok := want[blk.name]
+			w, ok := want[blk.name]
 			if !ok {
 				continue
 			}
 			seen[blk.name] = true
-			if !hasAttr(blk.body, "role", `"`+role+`"`) {
-				t.Errorf("%s: %s must grant %s", path, blk.name, role)
+			if !hasAttr(blk.body, "role", `"`+w.role+`"`) {
+				t.Errorf("%s: %s must grant %s", path, blk.name, w.role)
 			}
-			if !hasAttr(blk.body, "for_each", "var.run_accounts") || !hasAttr(blk.body, "member", "each.value") {
-				t.Errorf("%s: %s must grant the role to each run account", path, blk.name)
+			if !hasAttr(blk.body, "for_each", w.each) || !hasAttr(blk.body, "member", "each.value") {
+				t.Errorf("%s: %s must grant the role to each account of %s", path, blk.name, w.each)
 			}
 		}
 		for _, blk := range resourceBlocks(t, path, b, "google_artifact_registry_repository_iam_member") {
@@ -3651,6 +3686,20 @@ func TestComputeRunAccountsHoldTheRunRoles(t *testing.T) {
 		if !seen[name] {
 			t.Errorf("no %s grant found", name)
 		}
+	}
+
+	// The list itself, and its meaning (R16): every run-class account, or — with
+	// the withdrawal's switch on — the per-repository ones alone. The set is
+	// subtracted from the accounts the root was fed rather than built from the
+	// per-repository ones, so an account travelled into run_accounts without
+	// being marked shares the Batch grants with the rest.
+	b, err := fs.ReadFile(FS, "gcp/modules/compute/iam.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const local = "batch_grant_accounts = var.skip_batch_grants ? setsubtract(var.run_accounts, var.project_job_accounts) : var.run_accounts"
+	if !strings.Contains(stripComments(string(b)), local) {
+		t.Errorf("iam.tf no longer derives the Batch grants' accounts as %s: the withdrawal R16 takes the Batch role back from the shared project job accounts, and only from them", local)
 	}
 }
 
@@ -8165,13 +8214,11 @@ func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 	// Go's predicate says stays, or keep one it says goes, and the accessor
 	// with it.
 	//
-	// A provider's key is NOT among them, and the absence is pinned: it is a
-	// model credential in Go (config.IsModelSecretEnv) but nothing serves one
-	// yet, so the deployer holds it back (config.IsSharedJobServedModelEnv) and
-	// the module must not reintroduce the provider-key clause — a shared job
-	// that lost the key would have no model credential at all for a
-	// provider-model run, and its drop is the keys-through-service plan's KS16
-	// (R6, D1634).
+	// A provider's key is NOT among the NAMES, and the absence is pinned: it is
+	// a model credential in Go (config.IsModelSecretEnv) whose variable is
+	// derived from the secret's own name (config.ProviderKeyEnv), so no list of
+	// names carries every one of them — its clause is the prefix below, and the
+	// two together are that predicate read in HCL (KS16).
 	if m := regexp.MustCompile(`model_secret_env_names\s*=\s*\[([^\]]*)\]`).FindStringSubmatch(code); m == nil {
 		t.Errorf("%s declares no model_secret_env_names list", path)
 	} else {
@@ -8185,6 +8232,17 @@ func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 		if !slices.Equal(names, want) {
 			t.Errorf("%s: model_secret_env_names = %v, config.ModelSecretEnvs = %v: the module and the deployer must call the same variables model credentials, or one drops a mount the other keeps", path, names, config.ModelSecretEnvs)
 		}
+	}
+
+	// The provider-key namespace, which is the third arm of the same predicate
+	// and cannot be a name (config.ProviderKeyEnvPrefix): a shared job that
+	// kept the key would carry a model credential the service serves its runs
+	// (KS5's route, KS16's drop), and its account would keep the accessor that
+	// reads it (C2.3, R6, D1634 read backwards).
+	if m := regexp.MustCompile(`provider_key_env_prefix\s*=\s*"([^"]*)"`).FindStringSubmatch(code); m == nil {
+		t.Errorf("%s declares no provider_key_env_prefix local: a provider's key is a model credential of the class (config.IsModelSecretEnv), and the module's own per-mount local has to reach it the way Go does", path)
+	} else if m[1] != config.ProviderKeyEnvPrefix {
+		t.Errorf("%s: provider_key_env_prefix = %q, config.ProviderKeyEnvPrefix = %q: the two are one namespace, and a prefix that drifted here leaves a served shared job mounting every provider key it was given", path, m[1], config.ProviderKeyEnvPrefix)
 	}
 
 	// The per-mount local both clauses read, and the two halves of its
@@ -8203,11 +8261,9 @@ func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 		return strings.TrimPrefix(squash(found[1]), "env => ")
 	}
 	if got := local("is_shared_job_served_model"); !strings.Contains(got, `var.job.credentials_service != null && contains(local.shared_job_served_secret_classes, "model")`) ||
-		!strings.Contains(got, "contains(local.model_secret_env_names, env)") {
-		t.Errorf("%s: is_shared_job_served_model = %s: a mount is served exactly when the class list carries \"model\", the profile's own switch is on (B5.2) and the mount's variable is one of the two named model credentials", path, got)
-	}
-	if strings.Contains(code, "model_secret_env_prefix") || strings.Contains(code, "startswith(env,") {
-		t.Errorf("%s names the provider-key namespace: a shared job keeps every provider key it mounts until the service serves one, and that drop is the keys-through-service plan's KS16 (config.IsSharedJobServedModelEnv, R6, D1634):\n%s", path, code)
+		!strings.Contains(got, "contains(local.model_secret_env_names, env)") ||
+		!strings.Contains(got, "startswith(env, local.provider_key_env_prefix)") {
+		t.Errorf("%s: is_shared_job_served_model = %s: a mount is served exactly when the class list carries \"model\", the profile's own switch is on (B5.2) and the mount's variable is a model credential — one of the two named ones, or a provider's key under the namespace (KS16)", path, got)
 	}
 	for _, name := range []string{"job_secret_names", "job_mounts"} {
 		if got := local(name); got != "logical if !local.is_shared_job_served_model[env]" {
@@ -8227,6 +8283,78 @@ func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 	}
 	if !strings.Contains(stripComments(string(jb)), "for_each = local.job_mounts") {
 		t.Error("gcp/modules/project/job.tf: the job's secret mounts do not read local.job_mounts: a switched profile's job would mount a model credential its account keeps no accessor on, and Cloud Run refuses to create such a job (B5.7, C2.3)")
+	}
+}
+
+// TestASharedJobMountsNoProviderKey is KS16 read as the agreement it has to be:
+// the module's own per-mount clause over a provider key's variable and Go's
+// config.IsSharedJobServedModelEnv answer the same for every variable, so a
+// profile the credentials service serves deploys no shared job mounting a
+// provider's key — not the container's env (job.tf's local.job_mounts, which
+// is local.job_secret_names read a second time) and not the account's
+// secretAccessor.
+//
+// KS16 is where the provider key joined the class. While nothing served one the
+// class was filled whole and this one arm was held back by Go alone, so the
+// module's clause had no provider arm at all and the two answers differed on
+// every FUGARO_PROVIDER_KEY_* variable — deliberately, and the test that
+// refused the clause is the one this replaces. The service serves one now
+// (KS5's route, R2), so the three arms of Go's predicate are the three clauses
+// of local.is_shared_job_served_model, and the table below is read from the
+// module's own literals rather than from a second copy of them.
+//
+// What it does not cover, and cannot: the class list and the switch. Both are
+// pinned where they are decided (TestSharedJobServedClassesMatchTheModule, and
+// the installation root's own tftest run), and a table over variables says
+// nothing about either.
+func TestASharedJobMountsNoProviderKey(t *testing.T) {
+	const path = "gcp/modules/project/sa.tf"
+	b, err := fs.ReadFile(FS, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := stripComments(string(b))
+
+	prefix := ""
+	if m := regexp.MustCompile(`provider_key_env_prefix\s*=\s*"([^"]*)"`).FindStringSubmatch(code); m == nil {
+		t.Fatalf("%s declares no provider_key_env_prefix local: without it a served shared job keeps every provider key it mounts (KS16)", path)
+	} else {
+		prefix = m[1]
+	}
+	names := map[string]bool{}
+	if m := regexp.MustCompile(`model_secret_env_names\s*=\s*\[([^\]]*)\]`).FindStringSubmatch(code); m == nil {
+		t.Fatalf("%s declares no model_secret_env_names list", path)
+	} else {
+		for _, q := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(m[1], -1) {
+			names[q[1]] = true
+		}
+	}
+	// The module's clause, evaluated from the module's own two literals: the
+	// named variables, or the provider-key namespace.
+	module := func(env string) bool { return names[env] || strings.HasPrefix(env, prefix) }
+
+	for _, tc := range []struct {
+		env  string
+		why  string
+		want bool
+	}{
+		{"ANTHROPIC_API_KEY", "the named Anthropic key", true},
+		{"CLAUDE_CODE_OAUTH_TOKEN", "the account's own token", true},
+		{config.ProviderKeyEnv("openrouter-api-key"), "a provider's key, derived from the secret's name", true},
+		{config.ProviderKeyEnvPrefix + "OPENROUTER_API_KEY", "the same namespace spelled by hand, which config.IsProviderKeyEnv also calls one", true},
+		{config.ProviderKeyEnvPrefix, "the namespace itself, which config.IsProviderKeyEnv reads the same way", true},
+		{"FUGARO_GITHUB_APP_PRIVATE_KEY", "the App key, whose drop is config.ServiceHeldSecretNames' own flip (G22)", false},
+		{"FUGARO_BITBUCKET_TOKEN", "a git credential, which is no model credential (D145)", false},
+		{"SANDBOX_PROBE", "a variable of the platform's own", false},
+		{"", "no variable at all", false},
+	} {
+		got := config.IsSharedJobServedModelEnv(tc.env)
+		if got != tc.want {
+			t.Errorf("config.IsSharedJobServedModelEnv(%q) = %v, want %v (%s): the class list carries %q", tc.env, got, tc.want, tc.why, config.SharedJobClassModel)
+		}
+		if module(tc.env) != got {
+			t.Errorf("%s's per-mount clause answers %v for %q and config.IsSharedJobServedModelEnv answers %v (%s): the two have to agree per variable, or a job keeps an accessor on a credential its container no longer mounts — which Cloud Run refuses — or mounts one its account may not read (C2.3, KS16)", path, module(tc.env), tc.env, got, tc.why)
+		}
 	}
 }
 
@@ -8575,9 +8703,32 @@ func findGrant(t *testing.T, grants []moduleGrant, name string) moduleGrant {
 	return moduleGrant{}
 }
 
+// namesRoleIDs resolves a project role literal whose id comes from a root's own
+// names object (var.names.<attr>) to the constant the engine writes it from: the
+// compute root's two link roles (BR5), which the module names through var.names
+// exactly as it takes the job prefix and its account ids there. The value is the
+// tf/cover.go constant and not a second string, so the pinned role tables and the
+// plan's literal name one role. An attribute this map does not hold resolves to
+// "" and is refused, so a new id is a line somebody writes here.
+var namesRoleIDs = map[string]string{
+	"link_job_role_id":      tf.BatchLinkJobRole,
+	"link_instance_role_id": tf.BatchLinkInstanceRole,
+}
+
+// roleLiteralID is the role id a projectRoleLiteralRE match names: the literal
+// itself, or the one the root's names object carries — "" for an attribute
+// nobody pins.
+func roleLiteralID(m []string) string {
+	if m[2] != "" {
+		return namesRoleIDs[m[2]]
+	}
+	return m[1]
+}
+
 // customRoleID is the role ID of a grant's role expression when it names a
 // custom role of one of this run's projects ("projects/${var.project}/roles/x",
-// its Firebase-project twin, and the state readers' local), and "" otherwise.
+// its Firebase-project twin, the state readers' local and the compute root's
+// names object), and "" otherwise.
 // The modules spell these LITERALLY (credentials.tf's reason: a role read from
 // the role resource's own name attribute reaches the plan as unknown, and
 // internal/infra/tf's cover cannot then say which role a grant is).
@@ -8586,7 +8737,7 @@ func customRoleID(role string) string {
 	if m == nil {
 		return ""
 	}
-	return m[1]
+	return roleLiteralID(m)
 }
 
 // customRolePermissions returns every custom role the installation module
