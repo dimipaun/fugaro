@@ -70,7 +70,7 @@ An existing repository Dockerfile is evidence of what its repositories need, not
 
 `bake_repos` is the project's answer to one question, asked by the wizard and changeable later: when it is on (the default), an image bakes the repositories its build account can already read, so a job starts with its checkout in place instead of cloning; every other repository is cloned at job start, exactly as with the switch off. The job's own logic is the same either way. What the user should know before answering:
 
-- Baking trades build time and image size for job start-up time, and the image goes stale: the daily check rebuilds it, and the update below asks before it does.
+- Baking trades build time and image size for job start-up time, and the image goes stale: the nightly rebuild catches it up, and an update rebuilds it only where the base image itself moved, asking nothing first.
 - A shared entry bakes every repository the project's map puts on it and not one: the build asks for a single credential over exactly those repositories, so an image two or three repositories run starts each of their jobs from its own checkout. A repository that reaches the entry without the map saying so — its own workflow names it, or its jobs need its tags — is **not** baked and clones at job start, exactly as with the switch off.
 - Turning the switch off is not a per-repository decision: it is the project's, and every job then pays its own clone and `mise install`.
 
@@ -136,7 +136,7 @@ Each of the three writes reaches the project's jobs by a publish, and two of the
 fugaro update
 ```
 
-`fugaro update --plan-only` shows what it would apply, and is safe to run: read the plan to the user rather than deciding for them. The images are rebuilt when the base, the Dockerfiles or the baked repositories change, and on the daily check; the user is told, and the rebuild is asked for rather than assumed.
+`fugaro update --plan-only` shows what it would apply, and is safe to run: read the plan to the user rather than deciding for them. An update rebuilds an entry right away, and waits for it, only where the base image itself moved — the epoch its build record carries — or where the registry no longer holds the image the record names; a Dockerfile or a baked repository that changed since the build, and an entry the nightly job's own age caught, are left to that nightly rebuild. No rebuild is confirmed, and none of them needs a person at a terminal.
 
 ## Rerunning
 

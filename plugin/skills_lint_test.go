@@ -594,9 +594,9 @@ var userLeadRE = regexp.MustCompile(`(?i)\b(user|owner|admin|they|their)\b[^.\n]
 
 // lintForbidden is design §9's list: what a skill must never tell an agent to
 // do. The owner's commands (budget set, kill and resume, secrets set, the
-// project policy publish, and an applying `fugaro setup` or `fugaro update` --
-// the converge's two doors, which W1.2 split the retired verb into) are named
-// only in a block marked
+// project policy publish, an applying `fugaro setup`, and `fugaro update`
+// carrying a flag that shapes the installation) are named only in a block
+// marked
 // user-runs, never anywhere else, not even in a "never" sentence, and wherever they sit (a span, a
 // block, a link text, a wrapped paragraph, behind a prefix or a global flag).
 // Other forbidden commands may be named by a sentence in an inline span that
@@ -707,18 +707,51 @@ func unsafeText(text string) string {
 // docs/plugin-user-scope/implementation-plan.md moved the retired
 // `fugaro upgrade --check` onto it (D948): it writes nothing, runs no claude
 // call and makes no cloud call, which is the mode the skills need to read a
-// checkout's four steps. What stays refused is the applying run: a skill
-// hands that to the user in a user-runs block and nowhere else.
+// checkout's four steps.
+//
+// `fugaro update` is no longer one of them (D3425, spec §2): it is the HARD
+// RULE's whole upgrade and the agent must be able to run it, so a skill says so
+// and the loop routes its stages through the managed project's gate. `fugaro
+// setup` still is one — its project-creating run stays a person's. What stays
+// refused is a run the arguments themselves shaped: the flags of
+// docs/ground-rules/agent-flags.md, refused to every session because they
+// decide what the installation is or what code every job runs.
 func ownerViolation(c fugaroCmd) string {
 	switch {
 	case slices.Contains(ownerCommands, c.path):
 		return "an owner's command (" + c.path + ") outside a user-runs block"
-	case (c.path == "fugaro setup" || c.path == "fugaro update") && !slices.ContainsFunc(c.args, func(x string) bool {
-		return x == "--plan-only" || x == "--print-vars" || x == "--check" || x == "--help"
-	}):
+	case c.path == "fugaro setup" && !readOnlyDoor(c.args):
 		return "an applying " + c.path + " outside a user-runs block"
+	case c.path == "fugaro update" && !readOnlyDoor(c.args) && namesUpdateShapingFlag(c.args):
+		return "an applying " + c.path + " with a flag that shapes the installation, outside a user-runs block"
 	}
 	return ""
+}
+
+// readOnlyDoor reports whether args carries a flag that stops a converge door
+// before the first cloud call, so the command is one an agent may read a
+// checkout with.
+func readOnlyDoor(args []string) bool {
+	return slices.ContainsFunc(args, func(x string) bool {
+		return x == "--plan-only" || x == "--print-vars" || x == "--check" || x == "--help"
+	})
+}
+
+// updateShapingFlags is docs/ground-rules/agent-flags.md's refused table, the
+// flags a coding agent's `fugaro update` is refused whole with (D3425 as
+// amended, O3). internal/cli/agent_flags_test.go holds that table to the code;
+// this list holds the skills to it.
+var updateShapingFlags = []string{"--budget", "--budget-currency", "--budget-mode", "--budget-admin", "--alert-email",
+	"--billing-account", "--link-billing", "--operator", "--admin", "--create-project", "--display-name", "--parent",
+	"--firebase-project", "--runs-bucket", "--base", "--base-image", "--image-source", "--expect-digest",
+	"--replace-image", "--github-app-id", "--config-only", "--no-log-isolation", "--bake-repos", "--rigor",
+	"--location", "--state-bucket", "--region", "--managed", "--allow-delete"}
+
+func namesUpdateShapingFlag(args []string) bool {
+	return slices.ContainsFunc(args, func(x string) bool {
+		name, _, _ := strings.Cut(x, "=")
+		return slices.Contains(updateShapingFlags, name)
+	})
 }
 
 // lintUserRunsLine: a user-runs block is for the user's terminal and holds
@@ -1360,22 +1393,27 @@ func TestLintRejectsYesNearSetup(t *testing.T) {
 	expectClean(t, demoTree(t, "Never run `fugaro setup --plan-only --provision-batch`.\n"))
 }
 
-// TestLintSetupAndUpdateApplyOnlyInUserRuns: both doors of the converge —
-// `setup`, which stands an installation up, and `update`, which re-converges it
-// — apply Terraform beyond their plan modes, so neither may appear outside a
-// user-runs block. The two are one rule in ownerViolation, so both are driven
-// here: a case for one door alone would leave the other's half of that
-// condition untested, and deleting it would go unnoticed.
-func TestLintSetupAndUpdateApplyOnlyInUserRuns(t *testing.T) {
+// TestLintSetupAppliesOnlyInUserRunsAndUpdateWithoutShapingFlags: `setup`,
+// which stands an installation up, applies Terraform beyond its plan modes, so
+// it may not appear outside a user-runs block, and nor may `update` carrying a
+// flag that shapes the installation (D3425). A plain `update` is the agent's
+// own since D3425 (spec §2) -- the HARD RULE's whole upgrade -- so the same
+// sentence is clean for one door and a violation for the other, which is what
+// these cases drive: a rewrite that made both doors one rule again would show
+// up here.
+func TestLintSetupAppliesOnlyInUserRunsAndUpdateWithoutShapingFlags(t *testing.T) {
 	expectViolation(t, demoTree(t, "Then run `fugaro setup`.\n"), "applying fugaro setup")
 	expectViolation(t, demoTree(t, "Never run `fugaro setup`.\n"), "applying fugaro setup")
 	expectClean(t, demoTree(t, "Run `fugaro setup --repo --plan-only` and `fugaro setup --print-vars`.\n"))
 	expectClean(t, demoTree(t, "The user runs this once in their own terminal, not through the agent:\n\n```bash user-runs\nfugaro setup\n```\n"))
 
-	expectViolation(t, demoTree(t, "Then run `fugaro update`.\n"), "applying fugaro update")
-	expectViolation(t, demoTree(t, "Never run `fugaro update`.\n"), "applying fugaro update")
-	expectViolation(t, demoTree(t, "```bash\nfugaro update\n```\n"), "applying fugaro update")
+	expectClean(t, demoTree(t, "Then run `fugaro update`.\n"))
+	expectClean(t, demoTree(t, "Never run `fugaro update`.\n"))
+	expectClean(t, demoTree(t, "```bash\nfugaro update\n```\n"))
+	expectViolation(t, demoTree(t, "Then run `fugaro update --budget 50`.\n"), "a flag that shapes the installation")
+	expectViolation(t, demoTree(t, "Then run `fugaro update --bake-repos=false`.\n"), "a flag that shapes the installation")
 	expectClean(t, demoTree(t, "Run `fugaro update --plan-only` and `fugaro update --print-vars`.\n"))
+	expectClean(t, demoTree(t, "Then run `fugaro update --check`.\n"))
 	expectClean(t, demoTree(t, "The user runs this in their own terminal after an upgrade, not through the agent:\n\n```bash user-runs\nfugaro update\n```\n"))
 }
 
