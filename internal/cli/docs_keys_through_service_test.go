@@ -101,11 +101,9 @@ func TestDocsCredentialsServiceRulesNameNoRunnerPathForProviderKeys(t *testing.T
 		"D1634 reversed by D2975",
 		"D2975",
 		"KS16",
-		"only the per-repository builder plans `config.ProviderKeysServedEnv`",
-		"its runner reads a provider key from its own environment",
 	} {
 		if !strings.Contains(flat, want) {
-			t.Errorf("%s does not say %q: the rule has to name what replaced the runner path — the service's entries for a repository it serves, and the shared job's own environment and KS16 for the provider key no entry serves yet", path, want)
+			t.Errorf("%s does not say %q: the rule has to name what replaced the runner path: the service's entries for a repository it serves, and KS16, which put the provider route through the shared job", path, want)
 		}
 	}
 }
