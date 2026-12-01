@@ -2596,7 +2596,6 @@ func TestProjectSecretsFixtureIsTheGoldenPlusOneKey(t *testing.T) {
 	}
 }
 
-
 // TestDiscoveryDoesNotBringADeletedContainerBack is KS15's discovery half
 // (R7, D3005). The release takes the name out of the spec's Secrets before
 // anything reads the cloud, and the container is still live and still labelled
