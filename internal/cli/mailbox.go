@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"cloud.google.com/go/kms/apiv1"
 	"github.com/spf13/cobra"
@@ -30,6 +32,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/procgroup"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // fugaro mailbox (mobile P4.1, Task T5): the consumer side of an account's
@@ -245,11 +249,6 @@ const (
 	// handed to the orchestrator and no command ran — and "performed" would
 	// say the operator's phone asked for something this pass did for it.
 	mailboxOutcomeRegistered = "registered"
-	// mailboxOutcomeAuthorised is what `acted[]` reports for a front agent's
-	// "go" (P5.4.5): the conversation authorised exactly one launch, and the
-	// record this pass reports is that authorisation — the run itself is
-	// P5.4.6's, so "performed" would say this pass started something it did not.
-	mailboxOutcomeAuthorised = "authorised"
 )
 
 // mailboxPromptRequest is one question the orchestrator asks this consumer to
@@ -2743,7 +2742,7 @@ func writtenWord(l mailboxSweepLocal, dryRun bool) string {
 }
 
 // ---------------------------------------------------------------------------
-// The front agent (P5.4.5)
+// The front agent (P5.4.5) and its handoff (P5.4.6)
 // ---------------------------------------------------------------------------
 
 // The front agent is the conversational endpoint in front of the orchestrator
@@ -2767,10 +2766,18 @@ func writtenWord(l mailboxSweepLocal, dryRun bool) string {
 //     no secret is mounted for it and no interim secret is added. Where the
 //     service cannot serve a caller that is not a run — which is its state today
 //     — the turn fails with one line and the conversation hangs on nothing.
-//  3. **It starts no run.** A "go" produces the typed `launch` action the
-//     conversation authorised and nothing else; turning that action into
-//     `fugaro run` authority is P5.4.6's, and nothing in this file reaches the
-//     launch path.
+//  3. **Its go starts exactly one run, and that run keeps every gate a launch
+//     has.** A "go" produces the typed `launch` action the conversation
+//     authorised, and the handoff (P5.4.6) applies it: the brief becomes the
+//     run's stored task record through this CLI's own launch path, in-process
+//     and over the operator's own cloud, so the caps, the budget token, the
+//     runner's admission check and the image gates are the ones `fugaro run`
+//     already passes and not a second copy of them. **The go is the
+//     confirmation** (D162 as amended 2026-11-18, D2786; the owner's ruling of
+//     2026-12-01 on the design's question 5), so no second gate is added here —
+//     the read-back the conversation spoke and, for a costly mode, the phone's
+//     biometric re-authentication (P5.1g's path) have already happened by the
+//     time the utterance reaches this file.
 
 // mailboxFrontAgentID and mailboxFrontAgentName are the front agent's identity
 // as the heartbeat advertises it (D161): the id is what a message's `agent`
@@ -2794,11 +2801,35 @@ const (
 	// turn. The refusal's own code is the module's vocabulary and is recorded
 	// in the pass document rather than in a sentence a person reads.
 	mailboxFrontAgentRefusedReply = "nothing was said: the conversation refused this turn, and the pass document names the refusal"
-	// mailboxFrontAgentNoLaunchReply is a go this installation cannot act on
-	// yet: the conversation authorised one launch, and the path that starts it
-	// is P5.4.6's.
-	mailboxFrontAgentNoLaunchReply = "the conversation authorised one launch and nothing was started: this installation has no launch path for a front agent's brief yet"
+	// mailboxFrontAgentNoBriefReply is a go carrying no brief. The module
+	// refuses one (`no-brief`) before this file sees it, so the sentence is
+	// the handoff's own re-check of the same rule: a run is made of a brief,
+	// and a go that carries none is one there is nothing to launch.
+	mailboxFrontAgentNoBriefReply = "nothing was started: the go carried no brief, and a run is made of one; shape the brief and confirm again"
+	// mailboxFrontAgentBadBriefReply is a brief whose first line is not a
+	// title a run can be listed by: the hard rule is that every run has one
+	// (task.TitleProblem, task.MaxTitleRunes), and the run id, the branch and
+	// the pull request all come from that line.
+	mailboxFrontAgentBadBriefReply = "nothing was started: the brief's first line is not a title a run can be listed by (one line, at most 100 characters); shape it again"
+	// mailboxFrontAgentBadModeReply is a go naming a mode this installation
+	// does not know. The mode is the one the read-back named and the person
+	// confirmed, so a launch in anything else is not the launch they gave.
+	mailboxFrontAgentBadModeReply = "nothing was started: the go names a rigor mode this installation does not know; shape the conversation again"
+	// mailboxFrontAgentLaunchRefusedReply is the launch itself refusing the
+	// brief: a gate, a claim or a budget that said no. Nothing started, and
+	// the code and the note in the pass document are what it refused.
+	mailboxFrontAgentLaunchRefusedReply = "nothing was started: the launch refused this brief, and the pass document names why"
+	// mailboxFrontAgentReplayedReply is the same go arriving twice. One go
+	// authorises one launch (D128's amendment, D2786), and the second is
+	// answered rather than run.
+	mailboxFrontAgentReplayedReply = "nothing was started: this go was already carried out, and one go starts one run"
 )
+
+// mailboxFrontAgentStartedReply is what the person is told when the brief
+// became a run: the run, by the name every other surface lists it by. It holds
+// the run id and no word of the brief — a brief is the person's own words, and
+// the phone already holds them.
+func mailboxFrontAgentStartedReply(run string) string { return "started run " + run }
 
 // The session's standing instruction and the shape it answers in are the
 // conversation's own (mailbox.FrontAgentSystemPrompt, FrontAgentReplySchema):
@@ -3114,20 +3145,221 @@ func (c *mailboxConsumer) frontAgentShaping(ctx context.Context, pairing mailbox
 	return c.reply(ctx, pairing, message, pass, mailboxFrontAgentSay(answer, reply.Text))
 }
 
-// frontAgentGo is a go, and it is where this file stops. The conversation
-// authorised exactly one launch and the action record is the whole of what that
-// is; turning it into `fugaro run` authority — the handoff, its re-validation
-// and the action id as the launch's idempotency key — is P5.4.6's, so nothing
-// here reaches the launch path, and the pass records the authorisation rather
-// than a run.
+// frontAgentGo is the go carried out: the brief the conversation authorised
+// becomes a run, over this CLI's own launch path.
+//
+// **The order is the rule, and it is D128's**: the brief and the mode are
+// re-checked, the action id is spent against this machine's memory, and only
+// then does anything start. Spending first is the fail-closed side — a crash
+// between the spend and the launch leaves a go that cannot authorise a second
+// run, at the cost of a person saying it again — exactly as runAction spends a
+// merge's confirmation before `gh` runs.
+//
+// **What is recorded about the run is an id and an outcome, never a word of the
+// brief.** The pass document is a file an operator reads, and a brief is a
+// person's own words: the note carries the action id, the run id and, when the
+// launch refused, the launch's own reason with the brief and the title taken
+// back out of it (mailboxFrontAgentWithoutText).
 func (c *mailboxConsumer) frontAgentGo(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, entry mailbox.LedgerEntry, pass *mailboxPass, answer mailbox.FrontAgentAnswer) error {
-	if answer.Action == nil {
+	action := answer.Action
+	if action == nil {
 		// Unreachable: an authorised go always carries its one action record.
-		pass.refuse(entry.ID, mailboxCodeFrontAgentNoModel, false)
+		pass.refuse(entry.ID, mailboxCodeFrontAgentNoModel, true)
 		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentRefusedReply)
 	}
-	pass.acted = append(pass.acted, mailboxActed{ID: answer.Action.ID, Kind: mailboxKindAction, Outcome: mailboxOutcomeAuthorised})
-	return c.reply(ctx, pairing, message, pass, mailboxFrontAgentNoLaunchReply)
+	brief, code, refusal := mailboxFrontAgentBrief(answer)
+	if refusal != "" {
+		pass.refuse(entry.ID, code, true)
+		return c.reply(ctx, pairing, message, pass, refusal)
+	}
+	if c.memory.Spent(mailbox.ConfirmLedgerAction, action.ID) {
+		pass.refuse(entry.ID, mailbox.CodeConfirmReplayedAction, true)
+		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentReplayedReply)
+	}
+	if _, err := c.memory.Spend(mailbox.ConfirmLedgerAction, action.ID, c.now()); err != nil {
+		return userErr("this machine's prompt memory could not be written (%v); nothing was started and the go is not spent, so it is still pending", err)
+	}
+	run, err := mailboxLaunchBrief(ctx, c, brief)
+	if err != nil {
+		pass.refuse(entry.ID, mailboxCodeActionFailed, true)
+		pass.notes = append(pass.notes, fmt.Sprintf("the front agent's go %s started no run: %s", action.ID, mailboxFrontAgentWithoutText(err.Error(), brief)))
+		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentLaunchRefusedReply)
+	}
+	pass.verdict.actions++
+	pass.acted = append(pass.acted, mailboxActed{ID: entry.ID, Kind: mailboxKindAction, Outcome: mailboxOutcomePerformed})
+	pass.notes = append(pass.notes, fmt.Sprintf("the front agent's go %s started run %s in %s", action.ID, run, brief.Repo))
+	return c.reply(ctx, pairing, message, pass, mailboxFrontAgentStartedReply(run))
+}
+
+// mailboxBrief is one handoff: the four values the launch path needs to start
+// the run a go authorised. It is built from the action and the brief the
+// conversation's own reader produced (frontAgentAuthorised) and from nothing
+// the model said in prose — the transcript is not carried anywhere.
+//
+// RunID is the one value derived here rather than read off the action, and it
+// is derived rather than minted so that the go's action id is the launch's
+// idempotency key, exactly as the cancellation is keyed by the confirmation
+// it was given.
+type mailboxBrief struct {
+	// Brief is the brief verbatim: it becomes the run's task record, and it is
+	// not rewritten, re-wrapped or appended to a transcript.
+	Brief string
+	// Title is its first line with the `# Task: ` marker off: the words the
+	// run is listed by (fugaro watch, the console, the pull request's title).
+	Title string
+	Repo  string
+	Mode  string
+	RunID string
+}
+
+// mailboxFrontAgentBrief is the action's brief as the launch path takes it, or
+// the module's own code and the one line the person is told when it is not.
+//
+// **The module has already screened all of this** — it refuses a brief that is
+// empty, over its bound or unmarked, a target that is not a repository, and a
+// mode outside its own vocabulary — and the three re-checks here are the
+// handoff's own, on the one path where a mistake spends the operator's money:
+// the brief's bound, the title the hard rule requires and the mode the run will
+// be started in. A refusal is recorded under the module's own code for the same
+// fault, so nothing new enters the pass document.
+func mailboxFrontAgentBrief(answer mailbox.FrontAgentAnswer) (mailboxBrief, mailbox.Code, string) {
+	action := answer.Action
+	brief := ""
+	if answer.Brief != nil {
+		brief = *answer.Brief
+	}
+	if strings.TrimSpace(brief) == "" {
+		return mailboxBrief{}, mailbox.Code(mailbox.FrontAgentNoBrief), mailboxFrontAgentNoBriefReply
+	}
+	// The bound the module applies, re-applied by rune: a brief is bounded in
+	// UTF-16 code units there and in runes here, and runes are the narrower
+	// half, so this can only ever refuse a brief the module refused too.
+	if utf8.RuneCountInString(brief) > mailbox.FrontAgentDefaultMaxBrief {
+		return mailboxBrief{}, mailbox.Code(mailbox.FrontAgentTooLong), mailboxFrontAgentBadBriefReply
+	}
+	line, _, _ := strings.Cut(brief, "\n")
+	if !strings.HasPrefix(line, mailbox.FrontAgentTaskMarker) {
+		return mailboxBrief{}, mailbox.Code(mailbox.FrontAgentBadBrief), mailboxFrontAgentBadBriefReply
+	}
+	title := strings.TrimSpace(strings.TrimPrefix(line, mailbox.FrontAgentTaskMarker))
+	// The title is made fit the way a stored title is (safetext.Field, the way
+	// --title is), and refused rather than clipped when it is not: it is what
+	// the read-back spoke and the person confirmed, and a run whose title is
+	// not the one they read is a run they were not asked about.
+	if p := task.TitleProblem(title); p != "" {
+		return mailboxBrief{}, mailbox.Code(mailbox.FrontAgentBadBrief), mailboxFrontAgentBadBriefReply
+	}
+	if title = safetext.Field(title); strings.TrimSpace(title) == "" {
+		return mailboxBrief{}, mailbox.Code(mailbox.FrontAgentBadBrief), mailboxFrontAgentBadBriefReply
+	}
+	if !rigor.Known(rigor.Rigor(action.Mode)) {
+		return mailboxBrief{}, mailbox.Code(mailbox.FrontAgentInvalidMode), mailboxFrontAgentBadModeReply
+	}
+	return mailboxBrief{
+		Brief: brief, Title: title, Repo: action.Target.Repo, Mode: action.Mode,
+		RunID: mailboxFrontAgentRunID(action),
+	}, "", ""
+}
+
+// mailboxFrontAgentRunID is the run a go starts, derived from the action that
+// carries it: the same go names the same run, and that is the whole of the
+// second fence against a go that arrives twice. The action id is the launch's
+// idempotency key (mailboxFrontAgentGoID), and the run id is where the launch
+// path keeps it: the second handoff builds the same spec, finds the task it
+// stored and the launch record it wrote, and reports that run rather than
+// starting a second one (createTask, existingLaunch — the record is
+// create-if-absent).
+//
+// The date part is the instant the go was taken on the store's clock, and the
+// four hex characters are the action id's own digest, which is the shape
+// task.NewRunID mints and nothing else about it is load-bearing: a digest that
+// collided would name a run another brief already holds, and createTask refuses
+// that rather than launching it.
+func mailboxFrontAgentRunID(action *mailbox.FrontAgentAction) string {
+	sum := sha256.Sum256([]byte(action.ID))
+	at := time.UnixMilli(action.Confirmation.At).UTC().Format("20060102-150405")
+	return at + "-" + hex.EncodeToString(sum[:2])
+}
+
+// mailboxFrontAgentWithoutText is a launch's own refusal as a pass note may
+// carry it. A launch error can quote what it was handed — a task that already
+// holds another brief, a title its own validation refused — and both the brief
+// and the title are a person's words: they are taken out of the line here, and
+// only here, because this is the one place the error leaves the launch path.
+//
+// Each is taken out in both forms it can arrive in: verbatim, and as the quoted
+// string a `%q` renders — the quoted form is the one a brief with a newline in
+// it actually reaches this function as, since the newline is escaped there and
+// the verbatim form no longer matches. The line is shortened rather than
+// dropped: a launch that refused has a cause an operator needs.
+func mailboxFrontAgentWithoutText(message string, b mailboxBrief) string {
+	for _, text := range []string{b.Brief, b.Title} {
+		if text == "" {
+			continue
+		}
+		message = strings.ReplaceAll(message, text, "[not printed]")
+		message = strings.ReplaceAll(message, strconv.Quote(text), "[not printed]")
+	}
+	return message
+}
+
+// mailboxLaunchBrief is this CLI's own launch path, reached from the consumer
+// for a front agent's go (P5.4.6). It is a variable for the same reason
+// mailboxCancelRun is: the path opens the operator's cloud — a backend, a runs
+// bucket and a job — which no test here has, and the fake it is replaced by in
+// tests is what pins the brief, the repository, the mode and the run id the go
+// hands over.
+var mailboxLaunchBrief = launchBriefFromMailbox
+
+// launchBriefFromMailbox runs the launch in-process, against the operator's own
+// cloud and with run's own defaults, and answers the run it started.
+func launchBriefFromMailbox(ctx context.Context, c *mailboxConsumer, b mailboxBrief) (string, error) {
+	env, err := c.cloud(ctx)
+	if err != nil {
+		return "", err
+	}
+	return launchBrief(ctx, env, b)
+}
+
+// launchBrief is the handoff itself: `fugaro run`'s own path — newSpec
+// resolving the plan, finishLaunch passing every gate, storing the task and
+// starting the execution — over a spec built from the brief and from nothing
+// else.
+//
+// **Every gate a launch has is this path's, because it is the same code**: the
+// caps and the budget token (`freshLaunchGates`, `launchRun`), the image and
+// per-field gates, the runner's own admission check, the claim with its
+// create-if-absent record. Nothing here re-checks the mode or asks a second
+// time: the go is the confirmation (D162 as amended, the owner's ruling on
+// question 5), and the mode the read-back named is passed through as the run's
+// own request so that the run takes the level the person confirmed.
+//
+// **It prints nothing, and the brief is why.** The brief is a person's own
+// words — it may hold anything they typed — so the launch runs with warn and
+// the command's stderr both discarded: `warnTaskCutsBranch` prints a branch
+// name taken out of the brief's own first line, and a launch line carries the
+// title. The caller records the run id and the action id instead, and the
+// whole of what a person reads about this launch is the `fugaro watch` row
+// the run now has.
+//
+// plan is false: the A/B hook (A3.0) samples a first run's task for the
+// build's planner, and a go authorises **one** launch — one utterance from a
+// phone must not put two runs on the operator's account.
+func launchBrief(ctx context.Context, env *cloudEnv, b mailboxBrief) (string, error) {
+	o := &runOptions{repo: b.Repo, runID: b.RunID, rigor: b.Mode, title: b.Title}
+	o.cloud.stderr = func() io.Writer { return io.Discard }
+	slug, spec, err := newSpec(ctx, env, o, b.Brief, 0, io.Discard)
+	if err != nil {
+		return "", err
+	}
+	res, err := finishLaunch(ctx, env, o, slug, spec, false, false, io.Discard, false)
+	if err != nil {
+		return "", err
+	}
+	// A run that already started under this id is this same go — the record is
+	// create-if-absent, so the second handoff of one action is answered with the
+	// execution the first one started and starts nothing.
+	return res.RunID, nil
 }
 
 // mailboxFrontAgentGoID mints one of the two ids a go's action carries. The
