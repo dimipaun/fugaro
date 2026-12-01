@@ -355,27 +355,27 @@ func TestTheComputeStageUnderUpdateAsksNothing(t *testing.T) {
 	}
 }
 
-// TestTheComputeStageUnderUpdateIsRefusedInAnAgentSession: the fence is the
-// session's (D1555). A coding agent's update is refused before anything of this
-// root runs — no tfvars, no init, no plan, no apply — and what it reads is the
-// command its operator runs themselves.
-func TestTheComputeStageUnderUpdateIsRefusedInAnAgentSession(t *testing.T) {
+// TestTheComputeStageUnderUpdateAppliesInAnAgentSession: the gate decides and
+// not the session (D3425, AG2a and AG2b). The compute stage's own agent refusal
+// is gone, so a coding agent's update of a managed installation reaches this
+// root as it reaches every other stage of the door, and the step's own subject
+// is what still bounds it: the installation opted in (R2), and the gate stands
+// in for the confirmation a session has nobody to give.
+func TestTheComputeStageUnderUpdateAppliesInAnAgentSession(t *testing.T) {
 	r := updateBatchRig(t)
 	computeProvisioned(t, r)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
 	agentSession(t)
 	fakeTerminal(t)
 
-	out, errOut, err := executeStdin(t, "", "update")
-	if err == nil {
-		t.Fatalf("a coding agent's session applied the compute root:\n%s", out)
+	out, _, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("a coding agent's update of a managed installation stopped at the compute root (exit %d), where the gate opens every stage of the door but the two that never stage (D3425):\n%s", ExitCode(err), out)
 	}
-	got := out + errOut + ErrorText(err)
-	if !strings.Contains(got, "CLAUDECODE") {
-		t.Errorf("the refusal does not name the session's marker: %s", got)
-	}
-	if calls := computeCalls(t, r); len(calls) != 0 {
-		t.Errorf("a coding agent's session reached the compute root: %q", calls)
+	// The apply is the half a run that stopped would hide: a gate that stopped
+	// opening this root would leave the run green with the root unapplied.
+	if calls := subcommands(computeCalls(t, r)); !slicesContains(calls, "apply") {
+		t.Errorf("the compute root's plan was not applied in a coding agent's session: %q\n%s", calls, out)
 	}
 }
 

@@ -366,7 +366,7 @@ a claim rather than one guard on a key release.
   `TestUpdateLeavesAnInstallationNobodyOptedInAlone`, `TestTheUpdatingMachinesOwnBackendDoesNotDecide`,
   `TestANonOperatorsUpdateSkipsTheStage`, `TestAnOptedInInstallationNeverProvisionedIsSkipped`,
   `TestTheUpdateSaysABatchRunKeepsRunning`, `TestTheComputeStageUnderUpdateAsksNothing`,
-  `TestTheComputeStageUnderUpdateIsRefusedInAnAgentSession`, `TestAGrantOnlyApplyStartsNoPreloadRebuild`.
+  `TestTheComputeStageUnderUpdateAppliesInAnAgentSession`, `TestAGrantOnlyApplyStartsNoPreloadRebuild`.
 - Command: `go test ./internal/cli/ -run 'UpdateAppliesTheComputeRoot|NobodyOptedInAlone|OwnBackendDoesNotDecide|NonOperatorsUpdateSkips|NeverProvisionedIsSkipped|ABatchRunKeepsRunning|ComputeStageUnderUpdate|GrantOnlyApplyStartsNoPreload|RefusalMatrix|Docs' -count=1 && go test ./internal/apply/ -run StepsMatches -count=1`.
 - Red step: an update on an installation whose block says "in" leaves the compute root unapplied.
 - Depends on: C1. This task was approved on 2026-11-20 as a task with no dependency that applied
