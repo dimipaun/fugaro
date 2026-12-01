@@ -65,6 +65,16 @@
 // a **widening** and wears the tick the settings edit wears; the image write is a
 // narrowing and has none.
 //
+// **The licence editor is the same window with one more subject** (the
+// console-fixes-late-nov plan's ED2a, D3549): `'licence-entry'` draws one
+// **secret** field -- the engine's kind that never fills a control from the
+// value, so a key this window was opened on is not one an operator can read back
+// out of it -- and the OK that verifies and keeps it. The key is handed to the
+// main process's own store on the answer path and to nothing else: this document
+// holds no copy of it beyond the control it was typed into, and the verdict --
+// the verifier's sentence, or the state the kept key answers -- comes back on the
+// reply and is drawn **under the field** it was pasted into.
+//
 // **R5's validation is the shared module's, not a second copy here.**
 // `settingsEntryError` (SU1's red line: "a number outside `min..max` leaves OK
 // disabled") is imported from `src/shared/settingsentry.ts`, which is where the
@@ -205,10 +215,10 @@ export interface SetupFields {
   readonly notes: readonly string[]
 }
 
-/** ConfirmSubjectFields is what the window is shown: one of the seven subjects
- * (D1115, D2902, SW3a; MW1's and MW2's writes and HM2's halt are the last
- * three). One window, one question at a time, and one document that draws all of
- * them. */
+/** ConfirmSubjectFields is what the window is shown: one of the eight subjects
+ * (D1115, D2902, SW3a; MW1's and MW2's writes, HM2's halt and ED2a's licence
+ * editor are the last four). One window, one question at a time, and one
+ * document that draws all of them. */
 export type ConfirmSubjectFields =
   | ConfirmFields
   | SettingsFields
@@ -217,6 +227,23 @@ export type ConfirmSubjectFields =
   | ModelsAddFields
   | ImageAddFields
   | HaltFields
+  | LicenceFields
+
+/**
+ * LicenceFields is what the window is shown for the **licence editor** (ED2a),
+ * mirrored from `LicenceEntryView` in `src/main/launch.ts` the way every other
+ * subject is mirrored from its own main-process module: the installation the key
+ * would be kept for.
+ *
+ * There is nothing else to draw and that is the point: the window has no read of
+ * a key -- `licence.read` answers claims and a state and never the text -- so the
+ * field opens empty and the only thing in the view is the project. What the key
+ * is, and whether it holds up, is the main process's answer on the way back.
+ */
+export interface LicenceFields {
+  readonly kind: 'licence-entry'
+  readonly project: string
+}
 
 /**
  * HaltFields is what the window is shown for the **fleet halt** (HM2, D3532),
@@ -375,6 +402,34 @@ export const ADD_ENTRY_LABEL = 'Add the entry'
  * running run would be a window an operator could answer without reading it. */
 export const HALT_LABEL = 'Halt'
 
+/** LICENCE_OK_LABEL and LICENCE_CLOSE_LABEL are the licence editor's two words
+ * for the one button (ED2a). The first verifies the pasted key and keeps it, and
+ * it says so rather than reusing the entry form's `OK`: what it does is a write of
+ * a credential, where `OK` runs a dry run that writes nothing (D1106). Once the
+ * key is kept the same button closes the window, and it is a fourth word because
+ * neither `Cancel` -- which would say the paste was taken back -- nor a disabled
+ * OK would do. */
+export const LICENCE_OK_LABEL = 'Keep this key'
+export const LICENCE_CLOSE_LABEL = 'Close'
+
+/** LICENCE_VERIFYING is what the window says while the store is verifying the
+ * key, for `ENTRY_RUNNING`'s reason: a button that has just gone quiet is a
+ * window that is working rather than one that ignored the press. */
+export const LICENCE_VERIFYING = 'Verifying the key…'
+
+/** LICENCE_FIELD_HELP is the line under the field, and it is the window's own
+ * sentence about what a paste does -- said before the click, and true of both
+ * outcomes: a key that does not hold up changes nothing, and one that does is
+ * kept for this installation alone. */
+export const LICENCE_FIELD_HELP = 'Pasted from your licence email. A key that does not verify changes nothing.'
+
+/** LICENCE_KEPT_UNSTATED is what this document draws where a kept answer came
+ * back without a sentence to draw. It is the console's own line about the
+ * missing part and never a guess at what the key's state is: the state line is
+ * the main process's to state (`licence-state.ts`), and a window that invented
+ * one would be a window telling an operator their licence is fine. */
+export const LICENCE_KEPT_UNSTATED = 'the key was kept; the console did not say in which state'
+
 /** ENTRY_RESET_LABEL is R6's reset: it submits the empty answer, which main
  * sends to the dry run as `settings unset` (F8: a reset writes no value at
  * all). */
@@ -454,6 +509,8 @@ const FIELDS = Object.freeze({
   builtFrom: 'Built from',
   tags: 'Tags',
   defaultEntry: 'Default entry',
+  // The licence editor's one field (ED2a).
+  licenceKey: 'Licence key',
 })
 
 /** YES_WORD, NO_WORD, SAVED_WORD and UNSAVED_WORD are the console's own words
@@ -501,6 +558,7 @@ export const TITLE_SETUP = 'Confirm this setup'
 export const TITLE_MODELS_ADD = 'Confirm this models write'
 export const TITLE_IMAGE_ADD = 'Confirm this image write'
 export const TITLE_HALT = 'Halt the fleet'
+export const TITLE_LICENCE = 'Enter this installation’s licence key'
 export const TASK_HEADING = 'The task, as submitted'
 
 /** HALT_COUNT_UNKNOWN is the halt question's second sentence, drawn where main
@@ -533,6 +591,25 @@ export const TICK_ID = 'confirm-tick'
  * a key can carry a dot, a space or a slash, and an id an attribute points at
  * has to be one token. */
 export const ENTRY_FIELD_ID = 'confirm-field-value'
+
+/** LICENCE_FIELD_ID is the licence editor's one field, and it is the base of the
+ * two ids under it the secret control's `aria-describedby` names. It is a
+ * constant of this document's, for `ENTRY_FIELD_ID`'s reason: the thing being
+ * typed here is a key, and a key is not an id. */
+export const LICENCE_FIELD_ID = 'confirm-field-licence'
+
+/** keptSentence reads the main process's kept verdict off an answer's `data`:
+ * the state line the store answered with, drawn under the field the key was
+ * pasted into. Data that is not that shape is a reply this document will not
+ * guess at, and it draws the console's own sentence about the missing part
+ * instead -- `ENTRY_SETTLED_UNEXPECTED`'s rule, one window over. */
+export function keptSentence(data: unknown): string {
+  if (data !== null && typeof data === 'object') {
+    const sentence = (data as { readonly sentence?: unknown }).sentence
+    if (typeof sentence === 'string' && sentence !== '') return sentence
+  }
+  return LICENCE_KEPT_UNSTATED
+}
 
 /** taskSizeText is the size row's whole value, and the label is the point of
  * it: `taskText` is `displayTaskText`'s output, which has the format characters
@@ -1339,6 +1416,86 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
     drawWrite(halt)
   }
 
+  /** drawLicencePhase is the licence editor (ED2a): the installation the key
+   * would be kept for, the one **secret** field it is pasted into, and the
+   * verdict under that field. There is no `drawWrite`: the button here verifies
+   * and keeps, so it is a submit and not a yes -- nothing spawns and nothing is
+   * confirmed.
+   *
+   * **The verdict is the store's, drawn where the key was typed.** The main
+   * process hands the text to `licence-store` on the answer path and answers this
+   * document with what came back: a refusal is the verifier's sentence under the
+   * field, with the window left open and the button live again, so a mistyped
+   * paste is corrected where it was pasted; a kept key answers with the state it
+   * is now in, and the same button turns into the way out. The key itself never
+   * comes back either way. */
+  const drawLicencePhase = (licence: LicenceFields): void => {
+    if (title !== null) title.textContent = TITLE_LICENCE
+    safeRow(FIELDS.project, licence.project, 'project', 'licence.project')
+    const field = drawField(document, fields, {
+      id: LICENCE_FIELD_ID,
+      label: FIELDS.licenceKey,
+      kind: 'secret',
+      value: '',
+      help: LICENCE_FIELD_HELP,
+    })
+
+    let kept = false
+    const button = document.createElement('button')
+    button.setAttribute('type', 'button')
+    // **Pointer-only, as every writing button here is.** The store keeps the key
+    // on this click, so it is the write's button and not the entry form's `OK`:
+    // it is out of the tab order, and its handler answers only a click a pointer
+    // made (`detail === 0` is a synthesized one). The keyboard's way out of this
+    // window is Cancel, which is focused on load and answers in both states --
+    // before the key is kept and after.
+    button.tabIndex = -1
+    button.textContent = LICENCE_OK_LABEL
+
+    const submit = async (): Promise<void> => {
+      button.disabled = true
+      field.setError(null)
+      if (status !== null) status.textContent = LICENCE_VERIFYING
+      const reply = await bridge.answer({ answer: 'submit', value: field.read() })
+      if (status !== null) status.textContent = ''
+      if (!reply.ok) {
+        // A key the store refused decides nothing and keeps nothing: the sentence
+        // is the verifier's own, and the operator's next paste is the one that
+        // counts.
+        field.setError(reply.reason)
+        button.disabled = false
+        return
+      }
+      kept = true
+      field.setError(keptSentence(reply.data))
+      button.textContent = LICENCE_CLOSE_LABEL
+      button.disabled = false
+    }
+
+    // The way out of the window once the key is kept. It is the no the main
+    // process closes an answered licence window with: the decision has already
+    // been given, so the answer takes the window off the screen and changes
+    // nothing else.
+    const close = async (): Promise<void> => {
+      await bridge.answer({ answer: 'no' })
+    }
+
+    button.addEventListener('click', async (event) => {
+      if (event.detail < 1) return
+      if (button.disabled) return
+      if (kept) await close()
+      else await submit()
+    })
+
+    if (actions !== null) actions.replaceChildren(button, cancel)
+    cancel.focus()
+  }
+
+  if (subject.kind === 'licence-entry') {
+    if (heading !== null) heading.textContent = ''
+    drawLicencePhase(subject)
+    return
+  }
   if (subject.kind === 'halt') {
     if (heading !== null) heading.textContent = ''
     drawHalt(subject)

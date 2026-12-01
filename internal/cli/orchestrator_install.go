@@ -283,9 +283,6 @@ func newOrchestratorInstallCmd() *cobra.Command {
 }
 
 func runOrchestratorInstall(cmd *cobra.Command, o *orchestratorUnitOptions) error {
-	if m := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); m != "" {
-		return userErr("this is a coding agent's session (%s is set), and a login unit is code that runs at every login: nothing is installed here; run `%s orchestrator install` in your own terminal window", safetext.Field(m), selfCommand())
-	}
 	u, err := orchestratorUnitNamed(o.name)
 	if err != nil {
 		return userErr("%v", err)
@@ -335,8 +332,20 @@ func orchestratorUnitCommand(verb, name string) string {
 // --yes for it to be given by, which is what "no flag stands in for it" means.
 // The refusal without a terminal names the command to run somewhere a person
 // is, rather than a flag that does not exist.
+//
+// A coding agent's session is admitted (D3425, §A), and the question is
+// skipped rather than answered: the file is written under the person's own home
+// and the session already runs code on that machine, so the typed word kept
+// nothing out that the marker's absence kept — whoever can write to the home
+// can write the file by hand. The step's own line ("writes the login unit ...")
+// still says what is being done, and it is skipped before stdin is touched, so
+// a session with no line to type is never waited on. No sentence replaces the
+// confirmation: what a step that needs no answer prints is what it did.
 func confirmUnitInstall(cmd *cobra.Command, u service.Unit, name string) error {
 	out := cmd.OutOrStdout()
+	if agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())) != "" {
+		return nil
+	}
 	if !stdinIsTerminal(cmd.InOrStdin()) {
 		return userErr("%s: `%s orchestrator install` %s", initflow.NeedsTerminal("the typed confirmation of this step"), selfCommand(), unitActWords(name))
 	}

@@ -6862,6 +6862,18 @@ so the second is not listed and a warning names both.
 Merged and cancelled tasks are counted per release and not listed; --all
 lists them too. This command writes nothing.
 
+--window prints the plan window instead: every plan's open work, each chain
+followed three hops downstream of where it opens, what is past that
+collapsed into one "+N more", and the closed work collapsed into one count
+(the plan-window schema, C-WINDOW). It is the read a screen paints first,
+and it asks about fewer runs than the full read: the follow-up queries it
+makes cover the pull requests of the tasks the window draws.
+
+--expand pages one plan's closed or cut work: the plan word names a plan
+this read discovered (never a path), --node names the cut point to page and
+--page the token a previous page answered with. A page carries 100 nodes
+and says so when there is another.
+
 Usage: `fugaro plan status`
 
 Flags:
@@ -6870,12 +6882,16 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `--all` | bool | `false` | no | list the closed tasks too (merged and cancelled) instead of counting them per release |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--expand` | string | "" | no | page one plan's closed or cut work: the plan id this read discovered |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for status |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--no-merges` | bool | `false` | no | spawn no gh: every task whose run recorded a ready pull request reads merge unknown |
+| `--node` | string | "" | no | with --expand: the cut point to page, a cut's after |
+| `--page` | string | "" | no | with --expand: the page token a previous page answered with |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--window` | bool | `false` | no | print each plan's open work, cut three hops downstream of its chain heads |
 
 Subcommands:
 

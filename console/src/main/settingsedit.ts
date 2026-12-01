@@ -622,9 +622,10 @@ export const DECLINING_SETTINGS_EDITOR: SettingsEditRunner = Object.freeze({
  * with, and it is the flow's own type rather than the window's envelope
  * (`src/preload/confirm.ts`'s `ConfirmAnswer`): that one is the renderer's
  * message off the channel, and this one is what the main-process window delivers
- * once it has checked it. There are exactly three, and each is a **phase**'s
- * answer -- the entry form's value or reset, the diff's confirmation, and the
- * operator's way out of either (D2902, rule 12).
+ * once it has checked it. There are exactly four, and each is an **answer** the
+ * main-process window delivers -- the entry form's value or reset, the diff's
+ * confirmation, the licence editor's kept key, and the operator's way out of any
+ * of them (D2902, rule 12).
  *
  * `submitted` carries the value the operator typed, or `null` for "Reset to
  * default": the reset writes no value at all (`settings unset`, A4), so the two
@@ -632,11 +633,18 @@ export const DECLINING_SETTINGS_EDITOR: SettingsEditRunner = Object.freeze({
  * carries no tick: a widening's tick is the **window's** gate, checked in the
  * main process before a yes is delivered (`CONFIRM_TICK_NEEDED`), so a flow can
  * never see a confirmation that skipped it.
+ *
+ * `kept` is the **licence editor's** only answer (ED2a), and it too carries no
+ * key: the window's answer path hands the text it read to the licence store,
+ * which verifies it and keeps it or refuses it, and the sentence here is the
+ * store's state line a flow relays -- the key itself never leaves the main
+ * process (D3549).
  */
 export type SettingsEditorAnswer =
   | { readonly kind: 'declined' }
   | { readonly kind: 'submitted'; readonly value: string | null }
   | { readonly kind: 'confirmed' }
+  | { readonly kind: 'kept'; readonly sentence: string }
 
 /**
  * SettingsEditorConfirmer is the seam `createConfirmWindow` fills for this flow,

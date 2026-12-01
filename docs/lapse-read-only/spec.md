@@ -82,23 +82,23 @@ clock, never about the network: the check is offline, so no outage on Fugaro's s
 The console's whole surface is `CONSOLE_OPERATIONS` (`console/src/main/ipc.ts:600`): forty
 operations, twenty-nine of which spawn the CLI under an exact-argv allow-list
 (`SPAWN_COMMANDS`, `console/src/main/spawn.ts:761`). Twenty-six of the twenty-nine are reads; three
-are writes. The eleven that spawn nothing at all are the nine the console answers from its own state,
-`licence.read`, and `licence.save` — which is a fourth write, the console's own store's, and the only
-one with no child.
+are writes. The eleven that spawn nothing at all are the ten the console answers from its own state or opens a
+window on, and `licence.read` — and the window the licence key is pasted into is a fourth write, the
+console's own store's, and the only one with no child.
 
 | Class | Operations | Child |
 | --- | --- | --- |
 | reads | `live.watch`, `budget.show`, `spend.report`, `runs.list`, `runs.stats`, `runs.summary`, `plan.status`, `graph.read`, `graph.watch`, `run.diagnose`, `run.logs`, `run.logLink`, `secrets.inventory`, `accounts.inventory`, `models.list`, `settings.read`, `cli.version`, `environment.report`, `installation.list`, `coordinator.status`, `coordinator.show`, `coordinator.intents`, `managed.status`, `policy.show`, `seats.read`, `members.list` | the CLI |
 | the console's own | `startup.compatibility`, `installation.current`, `installation.choose`, `installation.checkout`, `installation.remove`, `installation.reveal`, `installation.open`, `link.openExternal`, `link.openPullRequest`, `licence.read` | none |
 | writes | **`run.launch`** (`run --task-file - --json`), **`settings.edit`** (`settings`), **`roadmap.move`** (`coordinator roadmap move --json TASK --to <release> --expect <release>`) | the CLI |
-| the store's write | **`licence.save`** — the key the operator pasted, verified before it is kept, into the console's own file beside `installations.json` (`licence-store.ts`, S2.7) | none |
+| the store's write | **`licence.editor.open`** — the window the key is pasted into, verified before it is kept, into the console's own file beside `installations.json` (`licence-store.ts`, S2.7; the console-fixes plan's ED2a, which replaced the `licence.save` row) | none |
 
 `settings.edit` writes one setting of the installation's configuration document at the layer the read
 named ("one key of one document", `console/src/main/ipc.ts:1115`), so it is the console's
 configuration change and not its own bookkeeping.
 
-`licence.save` and `licence.read` are the licence section's two operations (the subscriptions plan's
-S2.7; [licence-key.md](../licensing/licence-key.md), "Storage and hand-off (F41)"), and they are two
+`licence.editor.open` and `licence.read` are the licence section's two operations (the subscriptions
+plan's S2.7, and the console-fixes plan's ED2a for the window in place of `licence.save`; [licence-key.md](../licensing/licence-key.md), "Storage and hand-off (F41)"), and they are two
 of the eleven rows of that table that **spawn nothing at all** (`command: null`, no flag, not on
 `SPAWN_COMMANDS`) — the first two of the eleven that keep a **credential**: the key is not a child's
 argument, so the console keeps it in a file of its own (`licence.json`, 0600 in a 0700 directory, one
