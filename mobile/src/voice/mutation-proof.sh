@@ -591,13 +591,33 @@ run "a spoken line is the text the client signed, not the words the owner said" 
 #     a screen that sent first and asked after would have a launch in flight
 #     under a confirmation nobody gave.
 run "a costly go is handed on without asking for the phone's lock" \
-  "    if (gate !== null && isOptions(options) && options.verb === VERB.LAUNCH) {
+  "    if (gate !== null && isGo(options)) {
       const allowed = await gate.allow(options);
       if (allowed.ok !== true) return noteRefusal(allowed);
     }
 " \
   "" \
   mobile/src/voice/screen.js src/voice/screen.test.js
+
+# 24. P5.4.7 + P6.3: the mode the gate reads is the one the action record
+#     carries. A launch travels in two shapes and only the record -- a start the
+#     machine read back -- names a mode, so a gate that looked at the top-level
+#     verb alone would never hold a costly start up.
+run "the mode on the action record is not the one the gate reads" \
+  "      const launch = action !== null
+        ? (action.verb === VERB.LAUNCH ? action : null)
+        : (go.verb === VERB.LAUNCH ? go : null);" \
+  "      const launch = go.verb === VERB.LAUNCH ? go : null;" \
+  mobile/src/voice/turn.js
+
+# 25. P5.4.7 + P6.3: a record go reaches the gate too. The screen asks only
+#     about a launch, and a launch is the verb OR the record beside it: a screen
+#     that read the verb alone would hand a confirmed costly start on unasked.
+run "a record go is not asked about, only a bare launch verb" \
+  "  if (isOptions(options.action)) return options.action.verb === VERB.LAUNCH;
+  return options.verb === VERB.LAUNCH;" \
+  "  return options.verb === VERB.LAUNCH;" \
+  mobile/src/voice/screen.js
 
 # 22. P5.4.7 (D2786): a costly start with no way to ask for the lock is refused
 #     rather than started. This is the fail-closed half: a screen wired without

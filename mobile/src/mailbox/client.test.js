@@ -1117,8 +1117,13 @@ test('a verified reply is spoken with the agent that answered, out of the list t
   // An UNSIGNED heartbeat advertises nothing, whatever it says: the same rule
   // that keeps its list out of `presence.agents` keeps it out of a spoken
   // line -- a heartbeat nobody signed must not name the agent the owner hears.
+  // Its SHAPE is the schema's and only its tag is wrong, which is what makes
+  // this the verdict's own case: a record the schema refuses fails at
+  // `heartbeat.ok` before the verdict is consulted, and would leave the guard
+  // below unpinned.
   const unsigned = await harness({ observe: false, speaker: new ProvenanceSpeaker() });
-  await plantHeartbeat(unsigned, { agents: [{ id: 'front', name: 'Ada' }] }, { raw: { at: unsigned.now() - 1_000, boot: 'boot-0001', agents: [{ id: 'front', name: 'Ada' }] } });
+  const AGENTS = [{ id: 'front', name: 'Ada' }];
+  await plantHeartbeat(unsigned, {}, { raw: { at: T0 - 1_000, boot: 'boot-0001', agents: AGENTS, mac: 'f'.repeat(64) } });
   await plantOutbox(unsigned, 'r-1', { agent: 'front' });
   await unsigned.client.poll();
   assert.deepEqual(unsigned.speaker.said(), [{ text: 'run 42 finished', speech: undefined }]);

@@ -161,6 +161,17 @@ function isOptions(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** Whether these options are a go: a launch, in either of the two shapes this
+ * tree sends one -- D162's pass-through, which carries the verb, and the action
+ * record a start that was read back carries (P6.3). The gate reads the mode off
+ * it; this screen decides only whether to ask, and reads the two the same way
+ * the gate does (an action record wins over the top-level verb). */
+function isGo(options) {
+  if (!isOptions(options)) return false;
+  if (isOptions(options.action)) return options.action.verb === VERB.LAUNCH;
+  return options.verb === VERB.LAUNCH;
+}
+
 /**
  * The badge a direction shows when the switch has not answered, built by the
  * voice switch's own fail-closed function rather than drawn here: the words
@@ -483,8 +494,12 @@ export function createVoiceScreen({
    * `options` is the classification the caller already made, handed on to the
    * client unchanged: P6.12's dialogue passes `{ verb: 'launch' }` for D162's
    * pass-through, because the client cannot tell a launch from chatter and the
-   * lapse (S6.3) refuses the one and keeps the other. A caller with nothing to
-   * classify passes nothing, and this screen classifies nothing itself.
+   * lapse (S6.3) refuses the one and keeps the other -- and a confirmed start
+   * arrives as `{ action: { verb: 'launch', mode, target } }`, P6.3's record,
+   * which is the shape that names a mode (P5.4.6's handoff is what delivers
+   * one). A caller with nothing to classify passes nothing, and this screen
+   * classifies nothing itself: it reads the two shapes only to know whether the
+   * go is one (`isGo`).
    *
    * @param {unknown} text what the owner said
    * @param {{action?: object, verb?: string}} [options] what the caller knows
@@ -512,8 +527,10 @@ export function createVoiceScreen({
     // own lock first, and a refused re-auth writes NOTHING -- the gate is asked
     // before the send, so there is no message to undo. It is asked after the
     // offline refusal on purpose: a lock screen for an utterance that was never
-    // going to be sent is one prompt too many.
-    if (gate !== null && isOptions(options) && options.verb === VERB.LAUNCH) {
+    // going to be sent is one prompt too many. Both shapes of a launch reach it
+    // (`isGo`): the action record a start that was read back carries is the one
+    // that names a mode, and D162's pass-through names none.
+    if (gate !== null && isGo(options)) {
       const allowed = await gate.allow(options);
       if (allowed.ok !== true) return noteRefusal(allowed);
     }

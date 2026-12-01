@@ -446,12 +446,15 @@ test('a costly go asks the phone\'s lock before it is handed on, and a refused o
       }),
     };
   };
+  // The go is the shape the handoff sends for a start the owner confirmed: the
+  // action record (P6.3), which is the only shape of a launch that names a mode.
+  const go = (mode) => ({ action: { id: 'a-2', verb: 'launch', mode, target: { repo: 'fugaro/mobile' } } });
   const unlocked = locked({ ok: true });
   const h = await harness({ turn: unlocked.turn });
   await h.plantHeartbeat();
   await h.screen.poll();
 
-  const sent = await h.screen.accept('kick off the release', { verb: 'launch', mode: 'pro' });
+  const sent = await h.screen.accept('kick off the release', go('pro'));
   await settle();
   assert.equal(sent.ok, true, 'the owner unlocked the phone, so the go goes');
   assert.deepEqual(unlocked.asked, [true], 'the lock was asked exactly once');
@@ -467,7 +470,7 @@ test('a costly go asks the phone\'s lock before it is handed on, and a refused o
   const refused = await harness({ turn: cancelled.turn });
   await refused.plantHeartbeat();
   await refused.screen.poll();
-  const stopped = await refused.screen.accept('kick off the release', { verb: 'launch', mode: 'pro' });
+  const stopped = await refused.screen.accept('kick off the release', go('pro'));
   await settle();
   assert.deepEqual({ ...stopped }, { ok: false, code: 'biometric-refused', field: 'biometric' });
   assert.equal(refused.pathsWritten().filter((path) => path.includes('/inbox/')).length, 0,
@@ -475,16 +478,27 @@ test('a costly go asks the phone\'s lock before it is handed on, and a refused o
   assert.deepEqual(refused.screen.state().refused, { code: 'biometric-refused', field: 'biometric' },
     'so the screen has something to show for it');
 
-  // A start the session does not call costly is D162's plain launch: it is not
-  // locked, and it is not held up.
+  // A start the session does not call costly, and D162's own pass-through: the
+  // first names a mode the list does not hold, the second names none at all,
+  // and neither is locked or held up. A cancel is not a go either, whatever
+  // verb travels beside it.
   const plain = locked({ ok: true });
   const unhurried = await harness({ turn: plain.turn });
   await unhurried.plantHeartbeat();
   await unhurried.screen.poll();
-  const through = await unhurried.screen.accept('kick off the release', { verb: 'launch', mode: 'quick' });
+  const through = await unhurried.screen.accept('kick off the release', go('quick'));
   await settle();
   assert.equal(through.ok, true);
-  assert.deepEqual(plain.asked, [], 'a start the session does not call costly is asked nothing');
+  const passThrough = await unhurried.screen.accept('kick off the release', { verb: 'launch' });
+  await settle();
+  assert.equal(passThrough.ok, true);
+  const stoppedRun = await unhurried.screen.accept('stop the run', {
+    action: { id: 'a-3', verb: 'cancel', target: { run: 'run-42' }, confirmation: { id: 'c-1', at: T0 } },
+    verb: 'launch',
+  });
+  await settle();
+  assert.equal(stoppedRun.ok, true);
+  assert.deepEqual(plain.asked, [], 'and no lock screen for any of them');
 });
 
 test('the refusal a screen shows is the last one, and the message that is accepted clears it', async () => {

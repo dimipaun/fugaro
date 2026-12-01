@@ -33,13 +33,24 @@
 // refusal too, and a throw is swallowed rather than carried because the app has
 // no logger (`boundary.test.js` rule 4).
 //
-// **A go with no mode is D162's own launch.** The machine that routed the
-// utterance (P6.2) already judged it: a start in a costly mode is read back and
-// never reaches this gate as a go, so what arrives with no mode resolved is the
-// plain launch D162 passes straight through -- and `costlyStart` reads a mode
-// it does not know the same way (it is not in the list). The gate is therefore
-// never stricter than the machine that decided to pass the utterance through,
-// and it never invents a mode to make a start costly.
+// **Where a go's mode comes from.** The go is the options the screen is about
+// to hand the client, and a launch travels through it in one of the two shapes
+// this tree sends (S6.3's classification, `shared/command`'s action record):
+// D162's pass-through, a bare `{ verb: 'launch' }` with no mode chosen, and the
+// record of a start the machine read back --
+// `{ action: { verb: 'launch', mode, target } }` -- which is the only shape
+// that names a mode. The gate reads the mode off whichever it is handed: a
+// pass-through launch names none, so it is not a costly start and is not held
+// up, and the gate never invents a mode to make one costly. An action record
+// wins over the top-level verb, the way the lapse's own `writeOf` reads the
+// two.
+//
+// **The deferral, recorded rather than read as a rule.** The half that delivers
+// a confirmed action's record is P5.4.6's handoff, and it is not in the tree:
+// `dialogue.js` answers `no-action-write` and returns the record. Until it
+// lands, the only go any caller produces is a pass-through launch with no mode,
+// so the lock is asked when a caller that already holds a costly mode hands one
+// in -- which is the shape the handoff will send, and what these tests drive.
 //
 // **Nothing is written here, and nothing is spoken.** `allow` answers a verdict;
 // the screen's own `accept` is what hands the go on, through `client.send` --
@@ -105,18 +116,24 @@ export function createVoiceTurn({
     /**
      * May this go be handed on?
      *
-     * `go` is what the screen is about to send: `{ verb, mode }` for a launch.
-     * A verb that is not a launch is not this gate's business and is allowed
-     * through untouched -- the screen asks it only for a launch, and a gate
-     * that judged other verbs would be a second confirmation machine.
+     * `go` is what the screen is about to send: a launch in either of the two
+     * shapes the tree sends one (`{ verb: 'launch' }`, D162's pass-through, or
+     * `{ action: { verb: 'launch', mode } }`, a start that was read back). A
+     * verb that is not a launch is not this gate's business and is allowed
+     * through untouched -- the screen asks it only for a go, and a gate that
+     * judged other verbs would be a second confirmation machine.
      *
      * @param {unknown} go the utterance about to be handed on
      * @returns {Promise<{ok: true, costly: boolean, biometric: boolean} | {ok: false, code: string, field: string|null}>}
      */
     async allow(go) {
       if (!isPlainObject(go)) return refuse(TURN_CODES.BAD_GO, null);
-      if (go.verb !== VERB.LAUNCH) return Object.freeze({ ok: true, costly: false, biometric: false });
-      const policy = costlyStart(go.mode, costlyModes, biometricOnCostly);
+      const action = isPlainObject(go.action) ? go.action : null;
+      const launch = action !== null
+        ? (action.verb === VERB.LAUNCH ? action : null)
+        : (go.verb === VERB.LAUNCH ? go : null);
+      if (launch === null) return Object.freeze({ ok: true, costly: false, biometric: false });
+      const policy = costlyStart(launch.mode, costlyModes, biometricOnCostly);
       if (!policy.biometric) return Object.freeze({ ok: true, costly: policy.costly, biometric: false });
       if (askBiometric === null) return refuse(TURN_CODES.NO_BIOMETRIC, 'biometric');
       let answer = null;
