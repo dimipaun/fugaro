@@ -197,7 +197,9 @@ func (r *run) holdClaimedIdentity(custom string) error {
 		return r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run",
 			"the identity the credentials service signed for this run is not one a run may hold: "+r.redact(err.Error())+", so this run does not adopt it. Run fugaro update for this repository, then "+claimAgain)
 	}
-	if c.Workflow != "" && c.Workflow != r.spec.Workflow {
+	if c.Workflow != "" && r.spec != nil && c.Workflow != r.spec.Workflow {
+		// OpenRunBucket claims before the task is read, so it holds no spec yet and
+		// this comparison waits for the claim the run makes with one.
 		// The workflow is what decides which of the repository's declared
 		// secrets a run may fetch, and an identity for another one is not this
 		// run's identity: adopting it would fetch the secrets of a workflow
