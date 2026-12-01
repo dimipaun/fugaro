@@ -60,16 +60,8 @@ resource "google_storage_bucket_iam_member" "job_tokens" {
 locals {
   # D145: the credentials the credentials service holds once an installation
   # opts in, and which the job's own account therefore keeps no accessor on.
-  # There are three families, and they are identified differently:
+  # There are two families, and they are identified differently:
   #
-  #   * the MODEL credentials, by the VARIABLE each one is mounted as. The
-  #     three names are internal/config's (ReservedSecrets' Claude OAuth token
-  #     and Anthropic key, and ProviderKeyEnvPrefix), which is also where
-  #     config.ReservedEnvPrefixes refuses a workflow secret any variable that
-  #     could impersonate one — so a workflow's secret_env entry names a model
-  #     credential exactly when its variable is one of these. A provider's key
-  #     has no fixed logical name (it is whatever the owner's local config
-  #     calls it), so the variable is the only thing that identifies it.
   #   * the GITHUB APP'S PRIVATE KEY, by its LOGICAL NAME. It is a reserved
   #     name with exactly one mount, so the name identifies it — and matching
   #     the name is what leaves Bitbucket's token and every workflow's own
@@ -82,21 +74,17 @@ locals {
   #     (proxied_git_secret_names) and a per-repository input beside it (G9,
   #     G15).
   #
-  # TestServiceHeldSecretsMatchTheCredentialsService pins these four literals
-  # and both expressions below to Go, and
+  # The MODEL credentials are no family of this list any more: their container
+  # is the service's, and a repository the service serves mounts none of them,
+  # so KS14 took their clause out of the drop here and out of the spec Go
+  # plans from — there is no variable for a job to mount one as and no
+  # accessor to withhold.
+  #
+  # TestAppKeyAndProxiedGitClausesStayOnTheVariable pins this literal and both
+  # expressions below, and
   # TestProxiedGitSecretNamesMatchTheModule pins the proxied list, the local it
-  # feeds and the third clause both expressions carry.
-  model_secret_env_names  = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
-  model_secret_env_prefix = "FUGARO_PROVIDER_KEY_"
-
-  # The Claude account token's variable, named a second time because the one
-  # exemption in the model clauses below (is_stage_account_token) has to read
-  # it: Go exempts the mount by that variable too (dropModelMounts' anthropic
-  # arm), and the guard test holds this literal to
-  # config.ReservedSecrets[config.ClaudeOAuthToken] so the two spellings of it
-  # cannot drift.
-  claude_oauth_token_env = "CLAUDE_CODE_OAUTH_TOKEN"
-
+  # feeds and the second clause both expressions carry.
+  #
   # The App key's name, and it is EMPTY until the release that also stops the
   # job reading the key (C2.2, review finding F1): config.ServiceHeldSecretNames
   # is the switch, this literal is held to it by the guard test, and Go's
@@ -173,76 +161,6 @@ locals {
     env => var.bitbucket_proxied && contains(local.proxied_git_secret_names, logical)
   }
 
-  # One entry per mount: this mount is the Claude account token on a mixed STAGE
-  # ACCOUNT's own variant job — the one mount B2.7's flip leaves standing. An
-  # api-key repository may declare stage keys (B0's ruling of 2026-11-04,
-  # docs/mixed-credentials/spec.md §11), and its `review`, `adversarial` and
-  # `triage` stages then go out on a job of that account's own, mounting
-  # CLAUDE_CODE_OAUTH_TOKEN so the RUNNER can hand the account's token straight
-  # to Anthropic. The run's gateway never sees those calls, so the credentials
-  # service has no call of theirs to serve, and taking the mount would leave the
-  # stage with a variable nothing mounted — Check 290's failure. The fact comes
-  # from Go (var.workflow.stage_account, WorkflowSpec.StageAccount), which is
-  # also what exempts the mount there: the two halves are ONE rule, because a
-  # job whose account keeps an accessor the mount no longer has — or the
-  # reverse — is a job Cloud Run refuses to create (C1.20). Every other job of
-  # the repository, the base variant included, carries false and gives the
-  # token up.
-  is_stage_account_token = {
-    for env, logical in var.workflow.secret_env :
-    env => var.workflow.stage_account && env == local.claude_oauth_token_env
-  }
-
-  # The named model credentials the input says the service serves THIS workflow
-  # (the Claude account token and the Anthropic key), with the one exception
-  # above. Read apart from the provider-key clause so that the exception has one
-  # place to live and the arms below read one answer per mount.
-  is_run_model_secret = {
-    for env, logical in var.workflow.secret_env :
-    env => var.model_secrets_served != "none" && contains(local.model_secret_env_names, env) && !(var.model_secrets_served == "anthropic" && local.is_stage_account_token[env])
-  }
-
-  # One entry per mount: this mount is a MODEL credential the credentials
-  # service serves — the first of the three families above — exactly when the
-  # input says so. The input is Go's answer for this repository
-  # (infra.ModelSecretsServed, written into the repository root's tfvars as
-  # model_secrets_served) and it has three arms, because the two halves of the
-  # family are served at different times (D2072, G17):
-  #
-  #   * `all` — the cascade: the service holds the account's token AND every
-  #     provider key, which is the state every switched repository was in
-  #     before B2.3, and the arms a tfvars written then means by saying
-  #     nothing (the variable's own default).
-  #   * `anthropic` — release A's bridge value for an `api-key` or `oauth`
-  #     repository the switch admits AND config.ServiceServedAuths carries
-  #     (B2.3's switch, B2.7's flip): the service serves its runs the Anthropic
-  #     key or the account's token, and it serves them NOTHING else, so the
-  #     provider key's accessor stays with the job, which may still reach a
-  #     provider of its own on a FUGARO_PROVIDER_KEY_. Release B (KS13) plans
-  #     no root with this arm any more — Go answers `all` there, because R10's
-  #     switch widened and the service serves every provider entry the
-  #     repository's config names (D2975) — so it is read only by a root whose
-  #     tfvars an earlier release wrote, and KS14 removes it with the variable.
-  #     config.ServiceServedAuths is the list that decides which auths get it,
-  #     and a name in it is a name the service's own cascade and pool serve a
-  #     model call under. Its one exception is a mixed stage account's own job,
-  #     whose Claude OAuth mount is the STAGE's credential and not the run's
-  #     (is_run_model_secret, is_stage_account_token): that mount, and only it,
-  #     stays.
-  #   * `none` — a repository the switch holds off: every mount stays, and with
-  #     it every accessor. That is an `api-key` or `oauth` repository on a
-  #     project whose mode is off or whose root was applied while its record
-  #     said so, a `vertex` repository, and a root whose tfvars was written
-  #     before B2.7's flip — the state this arm leaves untouched.
-  #
-  # A repository the switch does not admit is `none` by the same input, and so
-  # the model clauses of the drop below never fire for it — its job keeps the
-  # mounts an earlier release gave it (D147's "with it off nothing changes").
-  is_served_model_secret = {
-    for env, logical in var.workflow.secret_env :
-    env => local.is_run_model_secret[env] || (var.model_secrets_served == "all" && startswith(env, local.model_secret_env_prefix))
-  }
-
   # Whether the service above serves THIS repository's credentials, and so
   # whether every clause below that takes something away from the job fires at
   # all (infra.CredentialsServiceServes, written into the repository root's
@@ -267,10 +185,14 @@ locals {
   # The flip is the one class whose drop is the address's and not the service's.
   service_addressed = var.credentials_service != null
 
-  # One entry per mount, so the drop below is per mount and never per name.
+  # One entry per mount, so the drop below is per mount and never per name. The
+  # model credentials are in neither clause any more: a job mounts none of them
+  # once the service serves the repository (Go's spec drops the mount), and one
+  # the service does not serve keeps a mount this file must not withhold the
+  # accessor of.
   is_service_held = {
     for env, logical in var.workflow.secret_env :
-    env => local.is_served_model_secret[env] || contains(local.service_held_secret_names, logical) || local.is_proxied_git[env]
+    env => contains(local.service_held_secret_names, logical) || local.is_proxied_git[env]
   }
 
   # The secrets the job's own account may read, by logical name: every secret
@@ -278,9 +200,10 @@ locals {
   # nothing changes", and the same set (and the same instance keys) as before
   # this file knew about the service — and, once it is on, every mounted
   # secret that is not one the service holds (C1.11's bundle holds the model
-  # credentials, C2.1 mints installation tokens from the App key, and
-  # C1.20/C2.2 drop the job's mount of each). One member per mounted secret,
-  # never the project's, never another workflow's.
+  # credentials and C2.1 mints installation tokens from the App key, so the
+  # model mounts and C2.2's App key are dropped by the plan that stops reading
+  # them). One member per mounted secret, never the project's, never another
+  # workflow's.
   #
   # The fetched class is the third reason a name leaves this set (B3.8), read
   # off local.vault_secret_names rather than off the mounts: a name the service
@@ -316,16 +239,15 @@ locals {
   # is decided, so a tfvars that still names the key cannot be applied into a
   # job with no way to read it.
   #
-  # Only the App key goes here, and not the model credentials the accessor
-  # drop above covers as well, because the two are removed by different tasks
-  # at different times: C1.18 drops the job's accessor on the model
-  # credentials and C1.20 the mount, together with the runner's switch to
-  # reading them from the service (C1.15) — a mount this module removed for a
-  # runner that cannot read the service yet would break every run. The App
-  # key needs no such pairing: no run reads it at all once C2.1/C2.2 make the
-  # service mint the installation tokens, so C2.3 drops accessor and mount
-  # together. service_held_secret_names is the App key alone, which is
-  # exactly the difference; is_service_held would take the model mounts too.
+  # Only the App key and a proxied repository's git credential go here, and not
+  # the model credentials the same clause used to cover, because the two are
+  # removed by different tasks at different times and the model half is Go's
+  # alone now (KS14): a repository the service serves mounts no model
+  # credential at all, so this file has neither a mount nor an accessor to
+  # decide for one. The App key needs no such pairing: no run reads it at all
+  # once C2.1/C2.2 make the service mint the installation tokens, so C2.3 drops
+  # accessor and mount together. service_held_secret_names is the App key alone,
+  # which is exactly the difference.
   #
   # Like service_held_secret_names, this is inert while the list is empty
   # (review finding F1): with the opt-in on and the list filled, the App key's
@@ -363,14 +285,14 @@ locals {
   # widened by it: two accounts, two grants, one container.
   #
   # EVERY mount, and not only the secrets the repository declares under its own
-  # `secrets:` — this job's git credential and, while their mounts last, its
-  # model credentials are in the set too. That breadth is D2074's own wording
+  # `secrets:` — this job's git credential is in the set too. That breadth is
+  # D2074's own wording
   # ("one for each secret the job mounts, beside the job's own; a guard test
   # holds the two sets equal"), and the set is derived rather than filtered for
   # that reason: a narrower one would be a second, hand-kept list beside the
   # mounts, which is the drift the guard exists to refuse. What narrows it is
-  # the FLIP: the plan that takes a mount away (C2.2's App key, C1.20's model
-  # mounts, B1.13's proxied token) empties that entry here in the same apply.
+  # the FLIP: the plan that takes a mount away (C2.2's App key, B1.13's proxied
+  # token) empties that entry here in the same apply.
   #
   # B3.8's fetched class used to be the one flip that did not narrow it — the
   # container stayed in the set after its mount went, on the reasoning that a
@@ -428,8 +350,8 @@ resource "google_secret_manager_secret_iam_member" "job" {
 # fails for a run the release meant to serve.
 #
 # The reach of each grant is the container the job's own env names, and that is
-# every mount of that job: the git credential, and its model credentials until
-# C1.20 drops their mounts, are in the set with the repository's own secrets.
+# every mount of that job: the git credential is in the set with the
+# repository's own secrets.
 # D2074 rules the set to be the mounts — "one for each secret the job mounts,
 # beside the job's own; a guard test holds the two sets equal" — so this is the
 # decision and not an accident, and no run uses the reach while the mount is

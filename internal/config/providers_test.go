@@ -490,69 +490,6 @@ func TestServiceHeldSecretNamesAreEmptyUntilTheJobGivesTheAppKeyUp(t *testing.T)
 	}
 }
 
-// TestIsServiceHeldModelEnv is the model half of the credentials service's
-// accessor rule (C1.18, C2.3), read one variable at a time for the arm a
-// repository's root plans: `all` is every model credential, `anthropic` the
-// two named Claude credentials with no provider key (R6, D1634), `none`
-// nothing. It is the question modules/workflow/sa.tf's job_secret_names asks
-// and internal/infra asks twice — the drop (dropModelMounts) and the address
-// mirror (mountsServiceHeldSecret) — so a clause lost here is an accessor a
-// job keeps on a credential the service was to hold, or a mount it loses
-// while the service serves it nothing.
-//
-// The mixed stage account's rows are the `anthropic` arm's one exception (B0's
-// ruling of 2026-11-04, docs/mixed-credentials/spec.md §11): the account's
-// own variant job mounts its Claude OAuth token for the stages that go
-// straight to Anthropic through the RUNNER, so the service serves no call of
-// theirs and that mount — and only that one — stays. The Boolean is the fact
-// Go writes into the tfvars, so the two sides read one answer.
-//
-// The mutations are the arms themselves: a provider key answered true in the
-// `anthropic` arm takes a mount away from a run whose own route spends it, and
-// a stage account's token answered true leaves the `review`, `adversarial` and
-// `triage` stages of an api-key repository with a variable nothing mounted.
-func TestIsServiceHeldModelEnv(t *testing.T) {
-	for _, tc := range []struct {
-		env, served string
-		stage       bool
-		want        bool
-	}{
-		// The cascade: every model credential, by its variable.
-		{"CLAUDE_CODE_OAUTH_TOKEN", ModelSecretServedAll, false, true},
-		{"ANTHROPIC_API_KEY", ModelSecretServedAll, false, true},
-		{ProviderKeyEnv("openrouter-api-key"), ModelSecretServedAll, false, true},
-		{ProviderKeyEnvPrefix + "OPENROUTER_API_KEY", ModelSecretServedAll, false, true},
-		// The flip's arm: the two Claude credentials, and never a provider key.
-		{"CLAUDE_CODE_OAUTH_TOKEN", ModelSecretServedAnthropic, false, true},
-		{"ANTHROPIC_API_KEY", ModelSecretServedAnthropic, false, true},
-		{ProviderKeyEnv("openrouter-api-key"), ModelSecretServedAnthropic, false, false},
-		{ProviderKeyEnvPrefix + "OPENROUTER_API_KEY", ModelSecretServedAnthropic, false, false},
-		// And its one exception: the stage account's own job keeps the token
-		// the stages read, while giving up the Anthropic key like every other.
-		{"CLAUDE_CODE_OAUTH_TOKEN", ModelSecretServedAnthropic, true, false},
-		{"ANTHROPIC_API_KEY", ModelSecretServedAnthropic, true, true},
-		{ProviderKeyEnv("openrouter-api-key"), ModelSecretServedAnthropic, true, false},
-		// A repository the switch holds off keeps everything, and so does a
-		// value this release does not know: both fail closed toward the mount.
-		{"CLAUDE_CODE_OAUTH_TOKEN", ModelSecretServedNone, false, false},
-		{"ANTHROPIC_API_KEY", ModelSecretServedNone, false, false},
-		{ProviderKeyEnv("openrouter-api-key"), ModelSecretServedNone, false, false},
-		{"CLAUDE_CODE_OAUTH_TOKEN", "", false, false},
-		{"ANTHROPIC_API_KEY", "something-else", true, false},
-		// D145's exceptions: neither git credential is a model credential, and
-		// neither is a workflow's own secret.
-		{"FUGARO_GITHUB_APP_PRIVATE_KEY", ModelSecretServedAll, false, false},
-		{"FUGARO_BITBUCKET_TOKEN", ModelSecretServedAll, false, false},
-		{"NPM_TOKEN", ModelSecretServedAll, false, false},
-		{"SANDBOX_PROBE", ModelSecretServedAll, false, false},
-		{"", ModelSecretServedAll, false, false},
-	} {
-		if got := IsServiceHeldModelEnv(tc.env, tc.served, tc.stage); got != tc.want {
-			t.Errorf("IsServiceHeldModelEnv(%q, %q, stage account %t) = %v, want %v", tc.env, tc.served, tc.stage, got, tc.want)
-		}
-	}
-}
-
 // TestIsServiceHeldSecretName is the rule's other family (C2.3): a LOGICAL
 // name the service holds for every job of an installation that opted in,
 // whatever variable the job mounts it as — the GitHub App's private key.

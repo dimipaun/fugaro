@@ -53,9 +53,10 @@ func publishServedNode(t *testing.T, db *gcpfake.RTDB, mode string, repos ...str
 // tree's plan deletes it — the state the release before B2.7's flip wrote, and
 // the plan the flip's own drop makes of it. The checkout's agent.auth is auth
 // and the bundle holds the credential that auth calls for, so the switch's
-// record comes out on and Readiness plans `model_secrets_served = anthropic`
-// for this repository (credentialsBundleServes is judged per auth, so `oauth`
-// needs the account's token where `api-key` needs the paid key).
+// record comes out on and Readiness plans the repository served (since KS13 a
+// served repository loses every model mount, and the stage account's own job
+// with it; credentialsBundleServes is judged per auth, so `oauth` needs the
+// account's token where `api-key` needs the paid key).
 //
 // served is the probe's own answer, and false is the second state D2071 names:
 // the outputs carry no credentials_service, so the probe drops the block and
@@ -156,8 +157,8 @@ func TestUpdateConvergesTheModelFlipOnAProjectThatIsNotManaged(t *testing.T) {
 //     and the guard must weigh this delete as it always has.
 //   - the job account's accessor on the same Claude credential of a repository
 //     the installation serves nothing — the outputs carry no credentials
-//     service, so the probe drops the block, Readiness plans
-//     `model_secrets_served = none` and the drop this allowance exists for is
+//     service, so the probe drops the block, Readiness plans the repository
+//     unserved and the drop this allowance exists for is
 //     not one this repository's plan makes. The state is D2071's own second
 //     one, and it is the one this row reads since a mode cannot express it any
 //     more: `off` is gone (D3009), and the two live modes both serve a
@@ -186,7 +187,7 @@ func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 		out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
 		text := out + errOut + ErrorText(err)
 		if err == nil {
-			t.Fatalf("the run applied a plan that deletes %s for a repository the installation serves nothing: no flip takes that accessor away there — Readiness plans model_secrets_served = none and the job keeps every mount — so the delete is the operator's own and the guard must weigh it as it always has\nstdout:\n%s\nstderr:\n%s", addr, out, errOut)
+			t.Fatalf("the run applied a plan that deletes %s for a repository the installation serves nothing: no drop takes that accessor away there — Readiness plans the repository unserved and the job keeps every mount — so the delete is the operator's own and the guard must weigh it as it always has\nstdout:\n%s\nstderr:\n%s", addr, out, errOut)
 		}
 		if n := len(r.ran(t, "apply")); n != 0 {
 			t.Errorf("the run applied the repository's root %d time(s) after refusing: %q", n, r.calls(t))

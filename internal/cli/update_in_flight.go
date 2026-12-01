@@ -466,8 +466,8 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 // mountsDropReachesPausedRuns is whether this release's repository stage can
 // take the model mounts off a job a run in flight will run on again (KS13, R10):
 // the mounts a repository the credentials service serves gives up — its provider
-// keys, its model key and the stage account's token, infra.ModelSecretsServed's
-// `all` — come off the job that stage applies, and the only run in flight that
+// keys, its model key and the stage account's token, the switch's own answer
+// (infra.dropModelMounts) — come off the job that stage applies, and the only run in flight that
 // reads a rewritten job is the PAUSED one: a working execution keeps the
 // environment it started with, while a suspended chain has ended its execution
 // and released its lease (R12) and the orchestrator brings it back by starting a

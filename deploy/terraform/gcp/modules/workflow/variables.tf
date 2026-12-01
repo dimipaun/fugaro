@@ -78,10 +78,10 @@ variable "workflow" {
     deploy_job = bool
     # Whether this is a mixed stage account's own variant job (B0's one mix,
     # docs/mixed-credentials/spec.md §11): Go's WorkflowSpec.StageAccount,
-    # the one thing that exempts this job's Claude OAuth mount from the
-    # credentials service's drop (local.is_stage_account_token, B2.7).
-    # Optional and false, so a tfvars written before the fact existed plans
-    # exactly what it planned.
+    # carried for the wire shape's sake and read by nothing since KS13 — the
+    # exemption it existed for was the `anthropic` arm's alone, and the arm is
+    # gone (KS14). Optional and false, so a tfvars written before the fact
+    # existed plans exactly what it planned.
     stage_account = optional(bool, false)
     # The workflow's OWN secrets whose values the credentials service fetches
     # for this job (B3.8, S3): Go's WorkflowSpec.VaultSecretNames. Each is
@@ -153,7 +153,7 @@ variable "runs_bucket" {
 }
 
 variable "credentials_service" {
-  description = "The installation's credentials service (D146, D147): its Cloud Run service name, its region and the email of its own account, or null while the installation has not opted in, and while this repository is handed no address at all (infra.CredentialsServiceAddress). Null is what creates no invoker grant; set, it is the ADDRESS this repository's job accounts are granted roles/run.invoker on (D135) — and, with credentials_service_serves below, what drops the job's model-secret accessors and grants the service's account a secretAccessor on each secret the job mounts (D2074) — that last one only when account is set, which it is not in an installation applied before this input existed."
+  description = "The installation's credentials service (D146, D147): its Cloud Run service name, its region and the email of its own account, or null while the installation has not opted in, and while this repository is handed no address at all (infra.CredentialsServiceAddress). Null is what creates no invoker grant; set, it is the ADDRESS this repository's job accounts are granted roles/run.invoker on (D135) and grants the service's account a secretAccessor on each secret the job mounts (D2074) — that last one only when account is set, which it is not in an installation applied before this input existed."
   type = object({
     name   = string
     region = string
@@ -175,7 +175,7 @@ variable "credentials_service" {
 }
 
 variable "credentials_service_serves" {
-  description = "Whether the service above serves THIS repository's credentials (infra.CredentialsServiceServes): while it is true the job's account keeps no secretAccessor on the model credentials the service hands the run instead, the job's container declares no mount of them, and the service's own account is granted each of the containers the job still mounts (D135, D145, D2074). With credentials_service set and this false the installation's service is the ADDRESS this repository's job accounts are granted and the launcher hands the execution — and nothing of the job's is dropped — which is the one repository D3326 puts there: a `vertex` one, whose runs read no credential of the service's and fetch their workflow secrets through it (F17). The default is true because that is what a tfvars written before this input existed means: a root applied then carried credentials_service only for a repository the switch served, and planned every drop with it."
+  description = "Whether the service above serves THIS repository's credentials (infra.CredentialsServiceServes): while it is true the job's account keeps no secretAccessor on the credentials the service holds and the service's own account is granted each of the containers the job still mounts (D135, D145, D2074). The MODEL credentials are not one of them (KS14, F9): a repository the service serves mounts none of them, Go's spec drops the mount, and this module declares neither a variable to mount one as nor an accessor on one. With credentials_service set and this false the installation's service is the ADDRESS this repository's job accounts are granted and the launcher hands the execution — and nothing of the job's is dropped — which is the one repository D3326 puts there: a `vertex` one, whose runs read no credential of the service's and fetch their workflow secrets through it (F17). The default is true because that is what a tfvars written before this input existed means: a root applied then carried credentials_service only for a repository the switch served, and planned every drop with it."
   type        = bool
   default     = true
   nullable    = false
@@ -186,18 +186,6 @@ variable "bitbucket_proxied" {
   type        = bool
   default     = false
   nullable    = false
-}
-
-variable "model_secrets_served" {
-  description = "Which of the model credentials the credentials service serves THIS repository's runs (D2072, G17), which is what the job's account keeps its secretAccessor on: `all` for a cascade repository the switch admits, `anthropic` for an `api-key` or `oauth` one it admits and the service holds the credential of, `none` for every other. Go writes it per repository (infra.ModelSecretsServed, RepoSpec.ModelSecretsServed), and the default is `all` because that is what a tfvars written before the input existed means: every root applied then planned with the model clauses of the drop in force, and only a switched repository has them read at all."
-  type        = string
-  default     = "all"
-  nullable    = false
-
-  validation {
-    condition     = contains(["all", "anthropic", "none"], var.model_secrets_served)
-    error_message = "model_secrets_served must be one of \"all\", \"anthropic\" or \"none\" (config.ModelSecretsServedValues)."
-  }
 }
 
 variable "job_runner_role" {
