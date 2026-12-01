@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -405,7 +406,20 @@ func (s *computeStage) updateApply(ctx context.Context) (initflow.Outcome, error
 		// job is a run that starts and cannot work. The block is written on this
 		// path as it is on every other (R10): what this run does not remove is
 		// still what it records about the installation.
-		if n := s.batchRunsInFlight(ctx); n > 0 {
+		//
+		// A count that could not be read takes the same path, because this removal
+		// is the one thing in the update that cannot be undone: a line and a wait
+		// cost the owner one update, while the grants coming off under a run that
+		// is claiming with them cannot be repaired at all.
+		n, read, why := s.batchRunsInFlight(ctx)
+		if !read {
+			fmt.Fprintf(r.w, "the runs in flight could not be read (%s): the Batch grants stay; the next update takes them off\n", why)
+			if err := s.recordBatchBlock(ctx); err != nil {
+				return initflow.Outcome{}, err
+			}
+			return initflow.Outcome{Detail: "an opt-out waits for the runs in flight"}, nil
+		}
+		if n > 0 {
 			fmt.Fprintf(r.w, "%s in flight: the Batch grants stay; the next update takes them off\n", runsPhrase(n))
 			if err := s.recordBatchBlock(ctx); err != nil {
 				return initflow.Outcome{}, err
@@ -413,7 +427,7 @@ func (s *computeStage) updateApply(ctx context.Context) (initflow.Outcome, error
 			return initflow.Outcome{Detail: "an opt-out waits for the " + runsPhrase(n)}, nil
 		}
 		fmt.Fprintln(r.w, "opted out: the Batch grants come off (the credentials service's bindings, the shared job accounts' roles and actAs); the custom role stays")
-	} else if n := s.batchRunsInFlight(ctx); n > 0 {
+	} else if n, _, _ := s.batchRunsInFlight(ctx); n > 0 {
 		fmt.Fprintf(r.w, "%s in flight: this step changes nothing it holds\n", runsPhrase(n))
 	}
 	if err := s.apply(ctx, plan); err != nil {
@@ -476,81 +490,127 @@ func planChangesSomething(rc tf.ResourceChange) bool {
 // for. The first is the registry the update's own note reads
 // (announceRunsInFlight, update_in_flight.go) — a run's entry is written by the
 // run's OWN bootstrap, so it names only the runs that have already started. The
-// second is the runs the bucket holds a launch record for and no record yet: the
-// launcher writes that record when its job is created, before the job can have a
-// VM, so a queued Batch job is a run in flight that no registry entry names
-// (U9), and it is exactly the run the withdrawal must not strand — it would
-// start with the grants already off. The listing is the orchestrator's own
+// second is the runs the bucket holds a launch record for whose own record has
+// not finished: the launcher writes that record when its job is created, before
+// the job can have a VM, so a queued Batch job is a run in flight that no
+// registry entry names (U9) — and a run past its first save is the other half of
+// that gap, because its record says running from bootstrap on while the registry
+// entry is the runner's to remove and a run the registry lost sight of is still
+// claiming with the grants. The listing is the orchestrator's own
 // (runstore.ListSlugs, ListRunIDs), bounded to the window a run can still be in
-// flight for; a run that ended wrote its record and is left out, and a run that
-// died without writing one holds no more than a stale registry entry does.
+// flight for; a run that ENDED is a record whose status is terminal
+// (runstore.Status.Terminal) and is the one thing left out.
 //
-// Every failure is silence and not an error — the note's own rule: a count that
-// could not be read is a line nobody printed, never a reason for the one command
-// the upgrade is to stop.
-func (s *computeStage) batchRunsInFlight(ctx context.Context) int {
+// answered is false where a read this count rests on could not be read, and why
+// names it. The withdrawal's removal is IAM and irreversible — the bindings and
+// the actAs it deletes are what a run claims with and is served by — so "could
+// not look" is never "nothing is in flight": infra.JobInFlight's rule for the
+// question a deletion rests on, and the caller of that one keeps the job so a
+// later update asks again. The caller of this one prints the line and leaves the
+// grants for the next update, which is what its own line promises.
+//
+// What the count cannot reach at all is not a doubt: an installation with no
+// runs bucket configured stores no run of its own (an answer, not a failure),
+// and a run whose launch record is absent is not a backend this count can name.
+// Every other failure is one: a launch record that is there and unreadable, a
+// listing that failed, and above all the registry, which is the count's only
+// unbounded read — the bucket's own is bounded to the window a run can still be
+// in flight for, so a run past it is named by the registry alone. The registry's
+// two reads are its own client and the registry node, and a registry that cannot
+// be had at all is the same doubt as one that refused: both can hide a run, and
+// the installation of a managed project has one (the budget database this
+// command's other stages read).
+func (s *computeStage) batchRunsInFlight(ctx context.Context) (inFlight int, answered bool, why string) {
 	e := s.e
+	answered = true
 	if e.lc == nil {
-		return 0
+		return 0, true, ""
 	}
 	url := recordReadURL(e.lc)
 	if url == "" {
-		return 0
+		return 0, true, ""
 	}
 	b, err := openRecordBucket(ctx, url)
 	if err != nil {
-		return 0
+		return 0, false, "the runs bucket"
 	}
 	defer b.Close()
 	seen := map[string]bool{}
 	n := 0
+	// backendOf is the backend the run started on, read from the launch record
+	// that names it; false is that record being there and unreadable, which is a
+	// doubt and never "not a Batch run".
+	backendOf := func(slug, runID string) (string, bool) {
+		launch, err := runstore.Open(b.Bucket, slug, runID).ReadLaunch(ctx)
+		switch {
+		case err == nil && launch != nil:
+			return launch.Backend, true
+		case errors.Is(err, runstore.ErrNotFound):
+			return "", true
+		default:
+			return "", false
+		}
+	}
 	counted := func(slug, runID string) {
 		if seen[slug+"/"+runID] {
 			return
 		}
-		launch, err := runstore.Open(b.Bucket, slug, runID).ReadLaunch(ctx)
-		if err != nil || launch == nil || launch.Backend != backend.CloudBatch {
+		on, read := backendOf(slug, runID)
+		if !read {
+			answered, why = false, "a run's launch record"
+			return
+		}
+		if on != backend.CloudBatch {
 			return
 		}
 		seen[slug+"/"+runID] = true
 		n++
 	}
-	if _, db, err := budgetDBFor(ctx, e.lc); err == nil {
-		if agents, err := inFlightRegistry(ctx, db, e.lc); err == nil {
-			for slug, runs := range agents {
-				for runID := range runs {
-					counted(slug, runID)
-				}
+	if _, db, err := budgetDBFor(ctx, e.lc); err != nil {
+		answered, why = false, "the registry"
+	} else if agents, err := inFlightRegistry(ctx, db, e.lc); err != nil {
+		answered, why = false, "the registry"
+	} else {
+		for slug, runs := range agents {
+			for runID := range runs {
+				counted(slug, runID)
 			}
 		}
 	}
 	slugs, err := runstore.ListSlugs(ctx, b.Bucket)
 	if err != nil {
-		return n
+		return n, false, "the runs bucket"
 	}
 	since := time.Now().UTC().Add(-runInFlightWindow)
 	for _, slug := range slugs {
 		ids, err := runstore.ListRunIDs(ctx, b.Bucket, slug, since)
 		if err != nil {
-			continue
+			return n, false, "the runs bucket"
 		}
 		for _, runID := range ids {
 			if seen[slug+"/"+runID] {
 				continue
 			}
-			st := runstore.Open(b.Bucket, slug, runID)
-			launch, err := st.ReadLaunch(ctx)
-			if err != nil || launch == nil || launch.Backend != backend.CloudBatch {
+			on, read := backendOf(slug, runID)
+			if !read {
+				answered, why = false, "a run's launch record"
 				continue
 			}
-			if _, err := st.ReadRecord(ctx); err == nil {
+			if on != backend.CloudBatch {
+				continue
+			}
+			// Only a record that says the run finished is a run this apply may
+			// reach: no record yet is the queued job, a status that is not
+			// terminal is running or paused-and-to-be-resumed, and a record that
+			// could not be read is a run whose state nobody can name.
+			if rec, err := runstore.Open(b.Bucket, slug, runID).ReadRecord(ctx); err == nil && rec.Status.Terminal() {
 				continue
 			}
 			seen[slug+"/"+runID] = true
 			n++
 		}
 	}
-	return n
+	return n, answered, why
 }
 
 // grants refuses a plan whose grants are not the compute module's (see the

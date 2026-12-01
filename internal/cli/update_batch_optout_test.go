@@ -25,7 +25,13 @@ import (
 // service's two link bindings and the shared project job accounts' Batch role
 // and the launchers' actAs on them go, while the custom role and everything else
 // the provisioning made stay — says in one line what it removes, and removes
-// nothing at all while a Batch run is in flight, queued jobs included.
+// nothing at all while a Batch run is in flight, queued jobs included. A count
+// that could not be read takes the same path as a run that is there: the removal
+// is IAM and cannot be undone, so an unreadable registry leaves the grants for
+// the next update too. That makes the registry a read every converging rig needs,
+// which is why each of them builds one: an installation this command converges is
+// managed, and a managed installation has the budget database the registry lives
+// in.
 //
 // The rig is BR6's own (updateBatchRigFacts, update_batch_test.go) with the
 // fact's third state, so what these cases drive is `fugaro update` itself: the
@@ -42,6 +48,25 @@ const optOutRemoves = "opted out: the Batch grants come off (the credentials ser
 // takes them off, which is what the second half says.
 const optOutInFlightLine = " in flight: the Batch grants stay; the next update takes them off"
 
+// optOutUnreadableLine is the line the step prints when the count itself could
+// not be read. It names the read that failed and makes the same promise, because
+// an unreadable count is not an empty one: the removal is IAM and cannot be
+// undone, so the grants stay until an update that can see the runs.
+const optOutUnreadableLine = "the runs in flight could not be read (the registry): the Batch grants stay; the next update takes them off"
+
+// optedOutRig is what every case below starts from: BR6's rig with the fact's
+// third state, the compute root provisioned, and the registry a managed
+// installation has. The count's registry read is a doubt when it fails — the
+// removal cannot be undone — so a rig without one never reaches the apply these
+// cases are about.
+func optedOutRig(t *testing.T) *initRig {
+	t.Helper()
+	r := updateBatchRigFacts(t, localcfg.BatchOptInWithdrawn)
+	computeProvisioned(t, r)
+	buildBudgetForRig(t, r)
+	return r
+}
+
 // TestUpdateRemovesTheGrantsAfterAnOptOut is BR21's red step and its whole
 // point: an installation whose fact is the withdrawal has the compute root
 // applied with the grants off (BR5's input, R16) — the same root, the same
@@ -49,8 +74,7 @@ const optOutInFlightLine = " in flight: the Batch grants stay; the next update t
 // switch the root plans the grants back, so the opt-out would stand in the
 // config and nowhere else.
 func TestUpdateRemovesTheGrantsAfterAnOptOut(t *testing.T) {
-	r := updateBatchRigFacts(t, localcfg.BatchOptInWithdrawn)
-	computeProvisioned(t, r)
+	r := optedOutRig(t)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
 	fakeTerminal(t)
 
@@ -115,8 +139,7 @@ func TestTheRoleSurvivesAnOptOut(t *testing.T) {
 // opts in again gets its bindings back at the next update — the same stage, the
 // same root, the switch off.
 func TestOptingInAgainRestoresTheGrants(t *testing.T) {
-	r := updateBatchRigFacts(t, localcfg.BatchOptInWithdrawn)
-	computeProvisioned(t, r)
+	r := optedOutRig(t)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
 	fakeTerminal(t)
 
@@ -142,8 +165,7 @@ func TestOptingInAgainRestoresTheGrants(t *testing.T) {
 // stops a launch of this installation from being served, and an update that did
 // it silently would leave the owner looking for a cause the command never named.
 func TestTheUpdateNamesWhatAnOptOutRemoves(t *testing.T) {
-	r := updateBatchRigFacts(t, localcfg.BatchOptInWithdrawn)
-	computeProvisioned(t, r)
+	r := optedOutRig(t)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
 	fakeTerminal(t)
 
@@ -165,8 +187,7 @@ func TestTheUpdateNamesWhatAnOptOutRemoves(t *testing.T) {
 // and is served by. A run in flight makes it remove nothing, say the count in
 // one line, and leave the removal to the next update.
 func TestTheRetiringUpdateWaitsForABatchRunInFlight(t *testing.T) {
-	r := updateBatchRigFacts(t, localcfg.BatchOptInWithdrawn)
-	computeProvisioned(t, r)
+	r := optedOutRig(t)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
 	queueBatchRun(t, r)
 	fakeTerminal(t)
@@ -189,10 +210,9 @@ func TestTheRetiringUpdateWaitsForABatchRunInFlight(t *testing.T) {
 // job is created and is all there is — and a step that counted only the registry
 // would take the grants off under a job that then starts and cannot work.
 func TestTheRetiringUpdateCountsAQueuedBatchRun(t *testing.T) {
-	r := updateBatchRigFacts(t, localcfg.BatchOptInWithdrawn)
-	computeProvisioned(t, r)
+	r := optedOutRig(t)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
-	launchedBatchRun(t, r)
+	launchedBatchRun(t, r, "")
 	fakeTerminal(t)
 
 	out, _, err := executeStdin(t, "", "update")
@@ -204,6 +224,62 @@ func TestTheRetiringUpdateCountsAQueuedBatchRun(t *testing.T) {
 	}
 	if calls := subcommands(computeCalls(t, r)); slicesContains(calls, "apply") {
 		t.Errorf("the update applied the root under a queued Batch job: %q\n%s", calls, out)
+	}
+}
+
+// TestTheRetiringUpdateCountsARunningBatchRun: a run past its first save is in
+// flight even where the registry holds no entry of it. The runner writes its
+// record — result.json, running — from bootstrap on, and the entry the registry
+// carries is the runner's to remove: a run the registry lost sight of, or one
+// whose entry was written for another reader's reading, is still claiming with
+// the grants. The bucket holds the launch record that names Batch, so the count
+// sees it, and only a record that says the run FINISHED is a run the removal may
+// reach.
+func TestTheRetiringUpdateCountsARunningBatchRun(t *testing.T) {
+	r := optedOutRig(t)
+	computePlans(t, r, launcherGrantChange(updateBatchOperator))
+	launchedBatchRun(t, r, runstore.StatusRunning)
+	fakeTerminal(t)
+
+	out, _, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "1 run"+optOutInFlightLine) {
+		t.Errorf("the retiring update does not count the running Batch run, whose record the bucket holds and whose grants this apply would take off:\n%s", out)
+	}
+	if calls := subcommands(computeCalls(t, r)); slicesContains(calls, "apply") {
+		t.Errorf("the update applied the root under a running Batch run: %q\n%s", calls, out)
+	}
+}
+
+// TestTheRetiringUpdateWaitsForAnUnreadableRegistry: the count this step gates
+// on can itself fail to be read — a transient error, a rules change, a token
+// that will not mint. That is not an empty registry: the removal is IAM and
+// cannot be undone, so the update says which read failed and leaves the grants
+// for a later update, the way infra.JobInFlight's caller keeps a job it could
+// not ask about. The registry is the read denied here, and the run it would have
+// named is in the bucket as well, so what the step is protecting is a run whose
+// record and launch record are both there.
+func TestTheRetiringUpdateWaitsForAnUnreadableRegistry(t *testing.T) {
+	r := optedOutRig(t)
+	computePlans(t, r, launcherGrantChange(updateBatchOperator))
+	launchedBatchRun(t, r, runstore.StatusRunning)
+	buildBudgetForRig(t, r).DenyRead("agents")
+	fakeTerminal(t)
+
+	out, _, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, optOutUnreadableLine) {
+		t.Errorf("the update does not say that the runs in flight could not be read and that the grants therefore stay:\n%s", out)
+	}
+	if strings.Contains(out, "opted out: the Batch grants come off") {
+		t.Errorf("the update removed the Batch grants on a count it could not read:\n%s", out)
+	}
+	if calls := subcommands(computeCalls(t, r)); slicesContains(calls, "apply") {
+		t.Errorf("the update applied the root with the registry unreadable: the removal has to wait for an update that can see the runs: %q\n%s", calls, out)
 	}
 }
 
@@ -220,12 +296,14 @@ func queueBatchRun(t *testing.T, r *initRig) {
 	useLaunchRecords(t, slug, runID, backend.CloudBatch)
 }
 
-// launchedBatchRun is a Batch job the launcher has created and nothing has
-// started: its launch record is in the bucket and the registry holds no entry of
-// it, which is what a job waiting for a VM looks like from here. The run ID is
-// minted now, because the bucket's listing is bounded to the window a run can be
-// in flight for.
-func launchedBatchRun(t *testing.T, r *initRig) {
+// launchedBatchRun is a Batch job the launcher has created and the registry
+// holds no entry of: its launch record is in the bucket, which is what the
+// launcher writes when the job is created. status also writes the run's own
+// record — result.json, which a run that has started has written and which says
+// running from bootstrap on — and it is empty for a job nothing has started,
+// whose VM does not exist yet. The run ID is minted now, because the bucket's
+// listing is bounded to the window a run can be in flight for.
+func launchedBatchRun(t *testing.T, r *initRig, status runstore.Status) {
 	t.Helper()
 	slug, err := task.Slug("github", "acme/app")
 	if err != nil {
@@ -241,14 +319,21 @@ func launchedBatchRun(t *testing.T, r *initRig) {
 		if err != nil {
 			return nil, err
 		}
-		if err := runstore.Open(b.Bucket, slug, runID).WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: runID, Backend: backend.CloudBatch}); err != nil {
+		st := runstore.Open(b.Bucket, slug, runID)
+		if err := st.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: runID, Backend: backend.CloudBatch}); err != nil {
 			return nil, err
+		}
+		if status != "" {
+			rec := &runstore.Record{Version: 1, RunID: runID, Status: status, Outcome: runstore.OutcomeNone}
+			if err := st.WriteRecord(ctx, rec); err != nil {
+				return nil, err
+			}
 		}
 		return b, nil
 	}
 	t.Cleanup(func() { openRecordBucket = prev })
-	// The registry the update's note reads is the rig's own budget database and
-	// it holds no entry: this run has not started.
+	// The registry the update's note reads is the rig's own budget database and it
+	// holds no entry for this run.
 }
 
 // optInAgain rewrites the local config's fact to the opt-in, which is what the
@@ -300,6 +385,7 @@ func computeVarsFor(t *testing.T, optIn string) map[string]any {
 	t.Helper()
 	r := updateBatchRigFacts(t, optIn)
 	computeProvisioned(t, r)
+	buildBudgetForRig(t, r)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
 	fakeTerminal(t)
 	if out, _, err := executeStdin(t, "", "update"); err != nil {
