@@ -1410,3 +1410,28 @@ func TestRemovingASharedRepoIsAConfigChange(t *testing.T) {
 		t.Errorf("the run does not say what it did:\n%s", out.String())
 	}
 }
+
+// A checkout on another branch must not stop the walk: the walk reads every
+// repository at its default branch, so one machine's working tree left the
+// stages behind it (the images' rebuild among them) unrun for the whole
+// project, and 0.32.0's go image stayed on the previous release's base.
+func TestWalkCoversACheckoutOnAnotherBranchButNotAnInvalidOne(t *testing.T) {
+	e, _ := stageEngine(t, "", nil)
+	switched := switchLeft("master")
+	validate := initflow.Left{Stage: initflow.Repository, Kind: initflow.LeftCommand, Text: selfCommand() + " validate"}
+	for _, c := range []struct {
+		name string
+		st   initflow.Status
+		want bool
+	}{
+		{"another branch", initflow.Status{State: initflow.NeedsYou, Left: &switched}, true},
+		{"an invalid default branch file", initflow.Status{State: initflow.NeedsYou, Left: &validate}, false},
+		{"a skipped checkout", initflow.Status{State: initflow.Skipped}, true},
+	} {
+		s := newRepositoryStage(e)
+		s.st = c.st
+		if got := s.covers(); got != c.want {
+			t.Errorf("%s: covers() = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
