@@ -2685,6 +2685,13 @@ run "credentials_service_on" {
       signer_account          = "fugaro-signer@aurora-fp.iam.gserviceaccount.com"
       roster_service_accounts = ["pipeline@proj-1234.iam.gserviceaccount.com"]
       implicit_admins         = ["owner@example.com"]
+      # The Batch opt-in (R17, D3112, BR22), on in this run so the exact map
+      # below carries its entry: the update writes this input from the
+      # published fact, and the runs that set none are the off state, where
+      # the entry is absent and the process reads the absence as off (it
+      # refuses a ticket that names a job and every registration, and the
+      # claim route reads none of it).
+      batch_on = true
     }
   }
 
@@ -2921,6 +2928,7 @@ run "credentials_service_on" {
       FUGARO_SIGNER_ACCOUNT          = "fugaro-signer@aurora-fp.iam.gserviceaccount.com"
       FUGARO_ROSTER_SERVICE_ACCOUNTS = "[\"pipeline@proj-1234.iam.gserviceaccount.com\"]"
       FUGARO_IMPLICIT_ADMINS         = "[\"owner@example.com\"]"
+      FUGARO_BATCH_ON                = "1"
     })
     error_message = "the container's environment is the names the service reads and nothing else: no secret ID, no credential value, and no entry beyond the ones the module sets for this run"
   }
@@ -3287,20 +3295,21 @@ run "credentials_service_first_apply_has_no_audience_yet" {
     ])) == ["fugaro-verifier@proj-1234.iam.gserviceaccount.com"]
     error_message = "an installation whose block carries no verifier_accounts is the state the module's own verifier account is the default in, and it is the state every opted-in installation is in before the update that writes the list: the entry must carry that one address, alone (CSR14). The runs of the three states are roots/installation/tests/verifier.tftest.hcl"
   }
-  # ... and the identity half's three are the other names this block's absence
-  # decides (LM12): a block that names no signer, no roster service account and
-  # no implicit admin renders none of them, which is the state every
-  # installation is in until the update that hands the grant over writes them.
-  # The service starts with an empty service-account class and no issuer, which
+  # ... and the identity half's three plus the Batch opt-in are the other names
+  # this block's absence decides (LM12; R17/D3112 for the last): a block that
+  # names no signer, no roster service account, no implicit admin and no Batch
+  # opt-in renders none of them, which is the state every installation is in
+  # until the update that hands the grant over writes them. The service starts
+  # with an empty service-account class, no issuer and no run on Batch, which
   # is the fail-closed direction rather than a revision that refuses to bind a
   # port (the count above already fails on an extra entry; this is the named
-  # half of the same fact, and the run above is where all three are set).
+  # half of the same fact, and the run above is where all four are set).
   assert {
     condition = length([
       for e in google_cloud_run_v2_service.credentials[0].template[0].containers[0].env : e
-      if contains(["FUGARO_SIGNER_ACCOUNT", "FUGARO_ROSTER_SERVICE_ACCOUNTS", "FUGARO_IMPLICIT_ADMINS"], e.name)
+      if contains(["FUGARO_SIGNER_ACCOUNT", "FUGARO_ROSTER_SERVICE_ACCOUNTS", "FUGARO_IMPLICIT_ADMINS", "FUGARO_BATCH_ON"], e.name)
     ]) == 0
-    error_message = "an installation whose block names no signer account, no roster service account and no implicit admin must render none of the three entries: each is rendered only where it has something to carry, and the absence is what the process reads as no issuer and an empty class (LM12, R7, D3137)"
+    error_message = "an installation whose block names no signer account, no roster service account, no implicit admin and no Batch opt-in must render none of the four entries: each is rendered only where it has something to carry, and the absence is what the process reads as no issuer, an empty class and an installation that serves no run on Batch (LM12, R7, D3137, R17/D3112)"
   }
 }
 

@@ -387,6 +387,17 @@ const (
 	// IdentityConfig.ImplicitAdmins, read as an OPTIONAL value like the lists
 	// above, and the launch scope is built from it (LM23, LM24).
 	envImplicitAdmins = "FUGARO_IMPLICIT_ADMINS"
+	// envBatchEnabled is the installation's own opt-in fact for Cloud Batch as
+	// this process reads it (R17, D3112, BR22): credsvc's BatchEnabledEnv, on
+	// for the one value credsvc.BatchOnValue names and off for anything else or
+	// nothing, so a service whose deploy forgot the input refuses an ask that
+	// names a job and a registration rather than admitting them. The module
+	// renders it from the block's own `batch_on`, which the update writes out
+	// of the published fact, and it is read as an OPTIONAL value by the rule of
+	// every class-specific entry here: the entry's absence is the fail-closed
+	// state and not a wiring fault, and an installation that never opted in
+	// must start the service it always did.
+	envBatchEnabled = credsvc.BatchEnabledEnv
 )
 
 // credentialsServiceEnvNames is the whole of this command's REQUIRED
@@ -739,6 +750,12 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		signer         string
 		rosterAccounts []string
 		implicitAdmins []string
+		// The deploy input (R17, D3112): read outside the installation's own
+		// block because it is a fact of the installation and not of a class, and
+		// because a workspace's container carries no such name — there it is
+		// absent, which reads as off, exactly as an installation that never
+		// opted in does.
+		batchEnabled = getenv(envBatchEnabled) == credsvc.BatchOnValue
 	)
 	if workspace == "" {
 		if signer, err = credentialsServiceSigner(getenv(envSignerAccount)); err != nil {
@@ -1090,6 +1107,11 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 			// database client above.
 			Store: credsvc.NewIssuanceStore(db),
 			Scope: scope,
+			// The installation's Batch opt-in (R17, D3112), read out of the
+			// deployment's own environment above: off where the entry is absent
+			// or anything but the one value it is on for, so a service deployed
+			// without the input serves no Batch run.
+			BatchEnabled: batchEnabled,
 		},
 	}, nil
 }

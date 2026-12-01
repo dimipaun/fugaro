@@ -45,6 +45,17 @@ type IdentityConfig struct {
 	// Scope is the launch-scope check (R16, LM23), with the orchestrator's
 	// class judged by LM24 behind this same hook.
 	Scope ScopeCheck
+	// BatchEnabled is the deploy input R17 turns the Batch routes on: whether
+	// this installation has opted in to Batch, rendered into this process's
+	// environment by the update that deployed it (BatchEnabledEnv, read by
+	// internal/cli's credentials_serve.go). Where it is off, an ask that names
+	// a job and a registration are both refused (BR22, D3112) — before any job
+	// exists — and the zero value is off, so a service deployed without the
+	// input refuses them rather than serving them.
+	//
+	// The claim route does not read it: a run that is already in flight is
+	// served as before, whatever the fact says now (R17).
+	BatchEnabled bool
 	// VMIdentity is the link from a claiming VM to the Batch job the record
 	// names (C1, BR3): the one question the claim cannot answer itself, and the
 	// interface BR3 implements from the fact Check 830 recorded (R1, U1, D3102).

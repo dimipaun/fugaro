@@ -33,6 +33,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
@@ -658,5 +659,89 @@ func TestEachRegistrationRefusalWritesOneAuditLine(t *testing.T) {
 			rec, ans := f.rawRegister(t, caller, raw)
 			f.refused(t, rec, ans, caller.Address, tc.status, tc.code, tc.audit)
 		})
+	}
+}
+
+// TestATicketAndARegistrationAreRefusedWhereBatchIsOff is BR22's headline (R17,
+// D3112): on an installation whose deploy input is off, an ask that names a job
+// is refused — before the record is written and long before any job exists —
+// and so is the registration of a job a launcher of the release behind created
+// without asking. Both are the launcher's refusal and not the run's: nothing
+// was created, nothing was written, and the launcher is told which fact is
+// missing and what an operator does about it.
+//
+// The red step of this task was the ticket being ISSUED here, which is why the
+// first half checks the tree and not only the answer: a refusal that left the
+// record behind would hand a run an identity on an installation that serves no
+// run of the kind.
+func TestATicketAndARegistrationAreRefusedWhereBatchIsOff(t *testing.T) {
+	f := newTickets(t, func(_ *svc, cfg *Config) { cfg.Identity.BatchEnabled = false })
+	launcher := f.person(testLauncherAccount)
+
+	ask := f.goodAsk()
+	ask.Job = testJobName
+	rec, body := f.ask(t, launcher, ask)
+	e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+	if !strings.Contains(e.Message, "opted in") || !strings.Contains(e.Message, "fugaro update") {
+		t.Errorf("the refusal reads %q, want it to name the fact that is missing and the update that renders it: the launch prints the code and its own fix, and an operator reading the service's log is owed the same cause", e.Message)
+	}
+	f.nothingWritten(t)
+
+	// The registration of the release behind: a launcher that asked no ticket
+	// meets the refusal here instead, with the same code and the same reason,
+	// and no job is written either.
+	rrec, rbody := f.register(t, launcher, identitywire.JobRequest{Slug: f.slug, Run: f.run, Job: testJobName, JobID: testJobID})
+	re := f.refusedAnswer(t, rrec, rbody, StatusRequestRefused, identitywire.RefusalIdentityRefused)
+	if re.Message != e.Message {
+		t.Errorf("the registration is refused with %q and the ask with %q: the two routes refuse one fact and owe one reason", re.Message, e.Message)
+	}
+	f.nothingWritten(t)
+}
+
+// TestTheOffRefusalWritesOneAuditLine is the audit rule over the two refusals
+// this task adds: both are refusals of a caller the mount has already verified,
+// so each owes exactly one line — and one line only, which is what the count
+// around each call states.
+func TestTheOffRefusalWritesOneAuditLine(t *testing.T) {
+	f := newTickets(t, func(_ *svc, cfg *Config) { cfg.Identity.BatchEnabled = false })
+	launcher := f.person(testLauncherAccount)
+
+	ask := f.goodAsk()
+	ask.Job = testJobName
+	before := f.auditCount(t)
+	f.ask(t, launcher, ask)
+	if got := f.auditCount(t) - before; got != 1 {
+		t.Errorf("the refused ask wrote %d audit lines, want exactly 1", got)
+	}
+
+	before = f.auditCount(t)
+	f.register(t, launcher, identitywire.JobRequest{Slug: f.slug, Run: f.run, Job: testJobName, JobID: testJobID})
+	if got := f.auditCount(t) - before; got != 1 {
+		t.Errorf("the refused registration wrote %d audit lines, want exactly 1", got)
+	}
+}
+
+// TestTheClaimRouteIgnoresTheSwitch is the other half of R17, and it is what
+// makes the refusal safe to land: a run that is already in flight — its ticket
+// asked and its job registered while the fact was on — claims and is served
+// whatever the input says now, because the claim route reads neither the input
+// nor the fact. An installation that withdrew its opt-in stops launching runs;
+// it does not stop the ones it has.
+func TestTheClaimRouteIgnoresTheSwitch(t *testing.T) {
+	f, link := newAttestedClaimFixture(t)
+	if f.server.cfg.Identity.BatchEnabled {
+		t.Fatal("the claims fixture already reads as opted in, so this test would pass on a route that read the input")
+	}
+	ticket, rec := f.batch(t, attestedJob, attestedJobID, func(r *identitywire.Record) {
+		r.At = f.now.Add(-10 * time.Minute)
+	})
+	if !rec.NamesAJob() {
+		t.Fatalf("the record this test claims names no job: %+v", rec)
+	}
+	link.runningJob(testAttestation, attestedJob, attestedJobID, f.now.Add(-5*time.Minute))
+
+	ans := f.claimOK(t, attestedClaimBody(t, ticket, testAttestation, testNonce))
+	if ans.Token == "" {
+		t.Error("a claim on a Batch record is served no token where the deploy input is off: the switch is the LAUNCHER's, and a run in flight is served as before (R17)")
 	}
 }

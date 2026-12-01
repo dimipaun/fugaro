@@ -494,6 +494,20 @@ type CredentialsServiceSpec struct {
 	// terraform.budget_admins, through the same normalisation the gate reads
 	// it with (implicitAdmins).
 	ImplicitAdmins []string `json:"implicit_admins,omitempty"`
+	// BatchOn is the installation's opt-in fact for Cloud Batch as the
+	// service's deploy input carries it (R17, D3112, BR22): the module renders
+	// credsvc's BatchEnabledEnv from it, and the update writes it out of the
+	// published opt-in fact — true where that fact says `in`, and absent
+	// (which is false here, and nothing in Terraform) where it is absent or
+	// withdrawn.
+	//
+	// It is `omitempty` and the key is DELETED rather than written false for
+	// the reason the identity three above are: an installation that never
+	// opted in keeps the block it had, byte for byte, and a service deployed
+	// without the input refuses an ask that names a job and a registration —
+	// the fail-closed direction (BR22's acceptance: an installation at the
+	// previous version converges with the input off).
+	BatchOn bool `json:"batch_on,omitempty"`
 	// URL is the service's OWN URL, the audience its callers' Google ID
 	// tokens are minted for. It is empty on the apply that CREATES the
 	// service: Cloud Run assigns the URL, nothing in the module may read the
@@ -817,6 +831,12 @@ func Credentials(lc *localcfg.Config, image string, publishedVerifiers []string)
 		SignerAccount:         signer,
 		RosterServiceAccounts: roster,
 		ImplicitAdmins:        admins,
+		// The opt-in fact, read the way the launcher's own gate reads it
+		// (localcfg's Batch.OptedIn, BR1), so the service this run deploys and
+		// the launch that reaches it judge the same fact: on where the
+		// published block says `in`, and off where it is absent or withdrawn
+		// (R17, D3112).
+		BatchOn: lc.Batch.OptedIn(),
 	}, nil
 }
 
@@ -1299,6 +1319,43 @@ func RefreshCredentialsServiceIdentity(vars []byte, lc *localcfg.Config) ([]byte
 		delete(svc, "implicit_admins")
 	} else {
 		svc["implicit_admins"] = admins
+	}
+	doc["credentials_service"] = svc
+	return sortedJSON(doc)
+}
+
+// RefreshCredentialsServiceBatchSwitch rewrites the block's opt-in switch from
+// the config's own fact (R17, D3112, BR22): true where the published block says
+// the installation opted in (`in`), and the key DELETED where the fact is absent
+// or withdrawn.
+//
+// The deletion is the whole point of the refresh rather than a tidy-up: every
+// run of init rewrites the installation root's tfvars from a block it composed
+// itself, and a run whose fact is off must take a switch an earlier run wrote
+// OFF — an installation that withdrew its opt-in is served by a service that
+// refuses an ask that names a job again, and one whose key merely stayed would
+// keep the input it was deployed with. It is also what keeps an installation
+// that never opted in byte for byte what it was: nothing was written, so
+// nothing is added (the rule every name of this block follows —
+// RefreshCredentialsServiceIdentity's three delete rather than write empty).
+//
+// The module reads the key as an optional bool defaulting to false, so a block
+// written by a release that does not know it is an installation with the input
+// off: that is the acceptance's "an installation at the previous version
+// converges with the input off", and it needs no migration.
+func RefreshCredentialsServiceBatchSwitch(vars []byte, lc *localcfg.Config) ([]byte, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	svc, _ := doc["credentials_service"].(map[string]any)
+	if svc == nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no credentials_service to refresh the Batch switch of")
+	}
+	if lc.Batch.OptedIn() {
+		svc["batch_on"] = true
+	} else {
+		delete(svc, "batch_on")
 	}
 	doc["credentials_service"] = svc
 	return sortedJSON(doc)
