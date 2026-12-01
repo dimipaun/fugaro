@@ -783,11 +783,12 @@ export interface ConsoleOperation {
   readonly installationArgument?: string
   /**
    * `drivesOperation` names the operation whose command a row spawns while
-   * fixing no command of its own. `settings.editor.open` is the one row with it:
-   * that operation is the settings write's window (SU1, D2902), its `command` is
-   * `null` because no payload of it becomes an argv here, and every child it
-   * spawns is one phase of `settings.edit`'s own plan, built and spawned through
-   * the source (`src/main/settingsedit.ts`, `createSettingsEditor`).
+   * fixing no command of its own. `settings.editor.open` walks it (SU1, D2902),
+   * and the two Manage adds — `models.add.open` and `image.add.open` (ED3,
+   * D3536) — walk it too: each `command` is `null` because no payload becomes an
+   * argv here, and every child one spawns is a phase of the write's own plan,
+   * built and spawned through the source (`src/main/settingsedit.ts`,
+   * `src/main/modelsadd.ts`, `src/main/imageadd.ts`).
    *
    * **It is a column for `refusedAfterLapse`'s reason, and it is what keeps the
    * lapse's class honest about a write reached through a window.** The class is
@@ -2496,6 +2497,28 @@ export const CONSOLE_OPERATIONS = [
     ],
   },
   {
+    // The models write's window (the console-fixes-late-nov plan's ED3, D3536,
+    // F15): the Manage tab's add control, and the models plan's own window. Its
+    // command is **null**, as `settings.editor.open`'s is, because it fixes no
+    // argv of its own: the entry form, the dry run (`models.add.plan`'s own argv,
+    // through that operation's gate) and the confirmation window are the window's,
+    // and the write's argv is the one the dry run's document showed.
+    //
+    // **The payload is empty and that is the point.** The four values are typed
+    // into the window rather than sent by the renderer that asks for it, so a
+    // renderer cannot name a model, a route or a rate -- the typed values pass
+    // `models.add.plan`'s own grammars in main before any child exists. The
+    // installation is main's read of the active project, as it is for the write.
+    name: 'models.add.open',
+    method: 'openModelsAdd',
+    command: null,
+    drivesOperation: 'models.add',
+    refusedAfterLapse: true,
+    flags: [],
+    summary: 'the models write’s window: the entry form, the dry run’s diff and the operator’s confirmation',
+    args: [],
+  },
+  {
     // The image write's plan (the console improvements plan's MW2, D2903):
     // `image add --no-apply --dry-run --json --dockerfile=<owner/name:path>
     // --tags=<a,b> --description=<text> --project <name> [--config <path>] --
@@ -2637,8 +2660,26 @@ export const CONSOLE_OPERATIONS = [
     ],
   },
   {
-    // The settings editor (SU1, D2902): the one operation of the nine whose
-    // command is **null**, because it fixes no argv of its own. It opens the
+    // The image write's window (the console-fixes-late-nov plan's ED3, D3536,
+    // F15): the Manage tab's add control, and the image plan's own window. It is
+    // `models.add.open`'s shape one command over -- command `null`, an empty
+    // payload, and the same three phases in the same one window -- and it is in
+    // the lapse's refused class beside the write, because a lapse that refused
+    // `image.add` and kept the window would leave the add control on screen with
+    // a working write behind it.
+    name: 'image.add.open',
+    method: 'openImageAdd',
+    command: null,
+    drivesOperation: 'image.add',
+    refusedAfterLapse: true,
+    flags: [],
+    summary: 'the image write’s window: the entry form, the dry run’s diff and the operator’s confirmation',
+    args: [],
+  },
+  {
+    // The settings editor (SU1, D2902): the settings write reached through the
+    // one window, and among the rows whose command is **null** because it fixes
+    // no argv of its own. It opens the
     // main process's own window for one key of the document the settings read
     // answered -- the entry, the validation, the dry run and the confirmation
     // window are that window's -- and it answers the outcome object rather than

@@ -40,10 +40,15 @@ import { createHash } from 'node:crypto'
 import { cliSentence, runToCompletion, READ_TIMEOUT_MS } from './spawn'
 import type { ChildSpawner, RunResult, SpawnPlan, Timers } from './spawn'
 import type { SpawnLogWriter } from './spawnlog'
+import { answerQueue } from './answers'
+import type { ManageAddConfirmer } from './confirm'
 import type { LaunchConfirmer } from './launch'
 import type { ValidatedArguments } from './ipc'
-import { imageAddView } from './imagesview'
+import { validateArguments } from './ipc'
+import { imageAddConfirmID, imageAddView } from './imagesview'
 import type { ImageAddView } from './imagesview'
+import { IMAGE_ADD_ENTRY_TITLE, IMAGE_ADD_FIELDS } from '../shared/manageadd'
+import type { ManageAddEntryView } from '../shared/manageadd'
 import { LAPSE_REFUSAL } from './licence-state'
 import { SourceRefusal } from '../source/source'
 import { IMAGE_ADD_CLI_FLOOR, UNREADABLE_VERSION, meetsCliFloor } from '../shared/version'
@@ -116,6 +121,11 @@ export const IMAGE_ADD_PLAN_PENDING_REFUSAL =
  * with. */
 export const IMAGE_ADD_NO_PLAN_REFUSAL = 'no image plan is waiting: nothing is written'
 
+/** IMAGE_ADD_CANCELLED is what the window flow (`image.add.open`) answers with
+ * when the operator declined, closed the window, or an installation moved under
+ * it -- the models write's `MODELS_ADD_CANCELLED` one command over. */
+export const IMAGE_ADD_CANCELLED = 'the image write was not confirmed: nothing is written'
+
 /** IMAGE_ADD_NO_YES_REFUSAL is what an apply is refused with while the window
  * that showed the plan has not said yes. It is the whole of the gate: a renderer
  * cannot start a write, and neither can a frame that is not the window's own. */
@@ -169,6 +179,7 @@ export type ImageAddHandler = (args: ValidatedArguments) => Promise<ImageAddOutc
 /** ImageAddHandlers is the two of them by name, the shape the wiring task
  * spreads into the `gated` table. */
 export interface ImageAddHandlers {
+  readonly 'image.add.open': ImageAddHandler
   readonly 'image.add.plan': ImageAddHandler
   readonly 'image.add': ImageAddHandler
 }
@@ -190,8 +201,10 @@ export type ImageAddPlanner = (
 /** ImageAddDeps is what the write is built from. Everything but `confirmer`,
  * `plan`, `project` and `lapsed` is a seam a test drives. */
 export interface ImageAddDeps {
-  /** the window, which is SU1's one window and no second implementation. */
-  readonly confirmer: LaunchConfirmer
+  /** the window, which is SU1's one window and no second implementation. The
+   * entry phase (`image.add.open`, ED3) uses `askAdd`/`settleAdd`; the older
+   * dry-run-first phase (`image.add.plan`) uses `open`. */
+  readonly confirmer: LaunchConfirmer & ManageAddConfirmer
   readonly plan: ImageAddPlanner
   /** the active installation: the project the write lands in, which main names
    * itself rather than letting a renderer choose it (design section 3.4 rule 3).
@@ -370,6 +383,69 @@ export function createImageAdd(deps: ImageAddDeps): ImageAddWriter {
   const sentenceOf = (stderr: string, fallback: string): string =>
     cliSentence(stderr) ?? fallback
 
+  /** sentenceOfError is a thrown step's sentence: a `SourceRefusal` carries the
+   * CLI's own words, and anything else is this console failing rather than the
+   * CLI refusing -- `settingsedit.ts`'s helper of the same name. */
+  const sentenceOfError = (error: unknown): string =>
+    error instanceof SourceRefusal ? error.sentence : IMAGE_ADD_UNREADABLE_DOCUMENT
+
+  /** refused is the one spelling of an outcome that wrote nothing. */
+  const refused = (sentence: string): ImageAddOutcome => Object.freeze({ ok: false, sentence })
+
+  /** giveUp is the one path out of the entry window this flow holds: it closes
+   * the window (which the window itself reads as the operator's decline,
+   * resolving any answer still pending on it) and answers the sentence. */
+  const giveUp = (id: string, sentence: string): ImageAddOutcome => {
+    deps.confirmer.close(id)
+    return refused(sentence)
+  }
+
+  /**
+   * planWriter runs the dry run for one set of values and answers the record
+   * both phases hold: build both command lines, run the plan, decode the document
+   * it printed. **It throws** the sentence a plan was refused with -- a child
+   * that exited non-zero, no document, or a document the view refuses -- because
+   * the two callers answer that sentence differently: `image.add.plan` refuses
+   * with it and shows no window, `image.add.open` closes the entry form it
+   * already has open.
+   */
+  const planWriter = async (values: ImageAddValues): Promise<HeldImageAdd> => {
+    const planPlan = deps.plan('image.add.plan', values, deps.project)
+    const applyPlan = deps.plan('image.add', values, deps.project)
+    const result = await runChild(planPlan)
+    // The dry run's status is the first fact here too: a plan that exited
+    // non-zero printed no plan to agree to, whatever its stdout holds.
+    if (result.code !== 0 || result.signal !== null) {
+      throw new SourceRefusal(sentenceOf(result.stderr, IMAGE_ADD_UNREADABLE_DOCUMENT))
+    }
+    const document = result.stdout.trim()
+    const shownDigest = digest(document)
+    // The argv the window shows is the **write's**, not the dry run's: what the
+    // operator is agreeing to is the command line the yes spawns, and a line
+    // marked `--dry-run` would say nothing is written.
+    const read = imageAddView({
+      dryRun: parseDocument(document),
+      project: deps.project,
+      digest: shownDigest,
+      argv: applyPlan.argv,
+    })
+    // **A dry run that refused is not confirmed.** The CLI's own refusal is a
+    // sentence with a non-zero exit and no document at all, so there is nothing
+    // for a window to draw and no write to agree to: the sentence is the CLI's,
+    // and a screen draws it with the field that was refused.
+    if (!read.ok) throw new SourceRefusal(sentenceOf(result.stderr, read.because))
+    return {
+      view: read.view,
+      values,
+      document,
+      digest: shownDigest,
+      applyPlan,
+      armed: false,
+      running: null,
+      outcome: null,
+    }
+  }
+
   /** answerOf is the held outcome as an answer, or the sentence it was refused
    * with. */
   const answerOf = (writer: HeldImageAdd): ImageAddOutcome => {
@@ -472,40 +548,7 @@ export function createImageAdd(deps: ImageAddDeps): ImageAddWriter {
       }
       planning = true
       try {
-        const planPlan = deps.plan('image.add.plan', values, deps.project)
-        const applyPlan = deps.plan('image.add', values, deps.project)
-        const result = await runChild(planPlan)
-        // The dry run's status is the first fact here too: a plan that exited
-        // non-zero printed no plan to agree to, whatever its stdout holds.
-        if (result.code !== 0 || result.signal !== null) {
-          throw new SourceRefusal(sentenceOf(result.stderr, IMAGE_ADD_UNREADABLE_DOCUMENT))
-        }
-        const document = result.stdout.trim()
-        const shownDigest = digest(document)
-        // The argv the window shows is the **write's**, not the dry run's: what the
-        // operator is agreeing to is the command line the yes spawns, and a line
-        // marked `--dry-run` would say nothing is written.
-        const read = imageAddView({
-          dryRun: parseDocument(document),
-          project: deps.project,
-          digest: shownDigest,
-          argv: applyPlan.argv,
-        })
-        // **A dry run that refused is not confirmed.** The CLI's own refusal is a
-        // sentence with a non-zero exit and no document at all, so there is nothing
-        // for a window to draw and no write to agree to: the sentence is the CLI's,
-        // and a screen draws it with the field that was refused.
-        if (!read.ok) throw new SourceRefusal(sentenceOf(result.stderr, read.because))
-        const writer: HeldImageAdd = {
-          view: read.view,
-          values,
-          document,
-          digest: shownDigest,
-          applyPlan,
-          armed: false,
-          running: null,
-          outcome: null,
-        }
+        const writer = await planWriter(values)
         held = writer
         // The window is shown only for a plan that ran. Its identity is the
         // installation the write lands in (`imageAddConfirmID`).
@@ -514,6 +557,85 @@ export function createImageAdd(deps: ImageAddDeps): ImageAddWriter {
         })
         return { ok: true, sentence: 'the plan is waiting for your answer in its window' }
       } finally {
+        planning = false
+      }
+    },
+
+    /**
+     * open is the Manage tab's add control (ED3, D3536, F15): **one window does
+     * the entry, the dry run's diff and the confirmation**, where `image.add.plan`
+     * runs the dry run first and shows the operator the result. The window opens
+     * on the entry form, OK composes the four values the older payload would have
+     * carried and puts them through that operation's own gate (`image.add.plan`),
+     * the dry run follows, and the **same** window then shows the diff. Cancel, a
+     * closed window or an installation that moved cancels with
+     * `IMAGE_ADD_CANCELLED`.
+     */
+    'image.add.open': async (args: ValidatedArguments): Promise<ImageAddOutcome> => {
+      refuseBelowFloor()
+      if (Object.keys(args).length !== 0) throw new SourceRefusal(IMAGE_ADD_PLAN_UNKNOWN_ARGUMENT)
+      // One write at a time, for the plan's own reason: a plan still spawning its
+      // dry run, or one still waiting for its window's answer, may not be
+      // replaced.
+      if (planning || (held !== null && held.outcome === null)) {
+        throw new SourceRefusal(IMAGE_ADD_PLAN_PENDING_REFUSAL)
+      }
+      const id = imageAddConfirmID(deps.project)
+      const answers = answerQueue()
+      const entry: ManageAddEntryView = Object.freeze({
+        kind: 'image-add-entry' as const,
+        project: deps.project,
+        title: IMAGE_ADD_ENTRY_TITLE,
+        fields: IMAGE_ADD_FIELDS,
+      })
+      try {
+        deps.confirmer.askAdd(entry, (answer) => {
+          answers.deliver(answer)
+        })
+      } catch {
+        // A confirmer that throws is a window that did not open: the write
+        // declines rather than waiting for an answer nothing will give.
+        return refused(IMAGE_ADD_CANCELLED)
+      }
+      planning = true
+      let writer: HeldImageAdd | null = null
+      try {
+        const first = await answers.next()
+        if (first.kind !== 'submitted-fields') return refused(IMAGE_ADD_CANCELLED)
+        // **The typed values go through the operation's own gate, exactly as a
+        // renderer's payload did when `image.add.plan` was the only door.** The
+        // entry form's rule is a pre-check for OK and never the decision: the
+        // grammars `ipc.ts` holds are what a value must pass before an argv
+        // exists, so nothing is spawned for one they refuse.
+        const fields: Record<string, string> = {}
+        for (const key of IMAGE_ADD_VALUE_KEYS) {
+          const value = first.values[key]
+          if (typeof value === 'string' && value !== '') fields[key] = value
+        }
+        const decision = validateArguments('image.add.plan', fields)
+        if (!decision.ok) return giveUp(id, decision.reason)
+        const values = readImageAddValues({ ...decision.args })
+
+        try {
+          writer = await planWriter(values)
+        } catch (error) {
+          return giveUp(id, sentenceOfError(error))
+        }
+        held = writer
+        if (!deps.confirmer.settleAdd(id, writer.view)) return refused(IMAGE_ADD_CANCELLED)
+        const second = await answers.next()
+        if (second.kind !== 'confirmed') return refused(IMAGE_ADD_CANCELLED)
+        writer.armed = true
+        await ensureApply(writer)
+        return answerOf(writer)
+      } catch (error) {
+        return refused(sentenceOfError(error))
+      } finally {
+        // A record this flow holds is spent whatever became of it, and a window
+        // left open would hold a pending answer for the life of the process:
+        // every way out gives the record up and closes it.
+        if (held === writer) held = null
+        deps.confirmer.close(id)
         planning = false
       }
     },

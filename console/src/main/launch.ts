@@ -29,6 +29,7 @@ import type { ChildSpawner, SpawnPlan, Timers } from './spawn'
 import { cliSentence, planFor, privateWorkingDirectory, runToCompletion, spawnedArgv } from './spawn'
 import type { SpawnLogWriter } from './spawnlog'
 import type { LaunchRecords, LaunchResult } from './launchrules'
+import type { ManageAddEntryView } from '../shared/manageadd'
 import type { SettingsEntryView, SettingsView } from './settingsview'
 import type { ImageAddView } from './imagesview'
 import type { ModelsAddView } from './modelsview'
@@ -392,7 +393,7 @@ export interface LicenceEntryView {
 
 /**
  * ConfirmSubject is what one confirmation window is opened for, and there are
- * exactly eight: a launch (`ConfirmView`, rule 11's window), a settings edit's
+ * ten: a launch (`ConfirmView`, rule 11's window), a settings edit's
  * confirmation (`SettingsConfirmView`, rule 12's), a settings edit's **entry
  * form** (`SettingsEntryView`, SU1's first phase of D2902's one modal, which is
  * the same window before any dry run exists), a **first setup** (`SetupView`,
@@ -403,11 +404,14 @@ export interface LicenceEntryView {
  * over -- the entry the add would write, the steps it owes, the document's digest
  * and the exact argv the confirmed write spawns) and the **fleet halt**
  * (`HaltView`, HM2: how many runs in flight the halt would stop, and the project
- * it lands in) and the **licence editor** (`LicenceEntryView`, ED2a: the one
- * field a key is pasted into, and the project that key is kept for). The union is a discriminant
+ * it lands in), the **licence editor** (`LicenceEntryView`, ED2a: the one
+ * field a key is pasted into, and the project that key is kept for) and the two
+ * Manage writes' **entry forms** (`ManageAddEntryView`, ED3: the fields the
+ * operator fills in before the write's dry run, drawn by the same window). The
+ * union is a discriminant
  * rather than a guess, so neither the window nor the document it serves can
  * mistake one for the other -- which is the property that matters, because the
- * eight questions have different gates: a launch's yes spawns a run, a widening's
+ * ten questions have different gates: a launch's yes spawns a run, a widening's
  * yes needs the tick as well (`CONFIRM_TICK_NEEDED`, which the settings edit and
  * the models write are the two of), the entry form's answer is a value the main
  * process then runs a dry run over, a setup's yes is the go for a run whose
@@ -428,6 +432,7 @@ export type ConfirmSubject =
   | ImageAddView
   | HaltView
   | LicenceEntryView
+  | ManageAddEntryView
 
 /**
  * LaunchConfirmer is the seam the confirmation window fills: `confirm.ts`'s
