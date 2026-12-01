@@ -962,6 +962,44 @@ func modelMountDropped(ws WorkflowSpec, name string) bool {
 	return true
 }
 
+// RetiredProjectModelCopies is the installation's project-wide model
+// containers this update retires (KS16), which is KS15's rule read for the
+// copies the installation itself owns: the containers whose newest value the
+// credentials bundle already holds — copied, so the service serves what the
+// job stops mounting (D3005, R7's story) — named by the container ID the
+// installation's own naming gives each.
+//
+// The second fact of that rule is not restated here: whether a deployed job
+// still names the container is ProjectCopiesToDelete's answer, and the run
+// applies exactly the set it returns, so a container a shared job of the
+// release behind still mounts is kept alive and asked about again (G4). The
+// first fact is the caller's, because only the door that read the bundle can
+// answer it — internal/cli's readCredentialsBundle — and what it passes is the
+// names whose value that reading found; a name whose value is NOT in the
+// bundle is not retired, whatever its container is: deleting it would take the
+// last copy of a credential with it (KS15's "only after its copy").
+//
+// The containers come from the installation's own derivation
+// (ProjectModelContainers), so a name the release no longer produces a
+// container for is the only kind that reaches a plan at all: a name it still
+// derives is subtracted before the mark, the delete and the state removal
+// (UnplannedCopies), the same way D3325's copies are, and the release that
+// stops deriving them is the one that turns this class on.
+func RetiredProjectModelCopies(containers map[string]string, copied []string) []ProjectCopy {
+	held := make(map[string]bool, len(copied))
+	for _, name := range copied {
+		held[name] = true
+	}
+	var out []ProjectCopy
+	for _, name := range slices.Sorted(maps.Keys(containers)) {
+		if !held[name] {
+			continue
+		}
+		out = append(out, ProjectCopy{Name: name, ID: containers[name]})
+	}
+	return out
+}
+
 // StateRmFunc is (*tf.TF).StateRm: the one terraform call a retirement's
 // state removal makes. It is an interface here so that the removal's own
 // behaviour -- one call per address, in order, and a vanished address
