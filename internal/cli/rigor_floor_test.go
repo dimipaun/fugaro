@@ -14,10 +14,12 @@ import (
 // command the settings design's SD10 designed and closed as this task's
 // duplicate on 2026-11-10.
 //
-// The step these tests hold is the owner's own: a removal and a lowering take a
-// level away from every run of a mode, so the edit is Typed — a coding agent's
-// session is refused it whatever `--yes` says, the write path prints what it
-// widens and what it writes, and no gate ever admits it (D1552, D1555, D1026).
+// The step these tests hold is Typed: a removal and a lowering take a level away
+// from every run of a mode, so the write path prints what it takes away and what
+// it writes, and no gate ever admits it (D1552, D1555, D1026). AG3 hands both to
+// a coding agent's session (D3425 as amended): a floor is a depth and a cost,
+// and the two classes kept from a session are a budget raise and an
+// allow_data_to widening.
 // The typed project name the plan's section puts in front of that step, and
 // D1170 recommends with it, is NOT built: docs/no-prompt-policy is the owner's
 // answer to it — rule 1, no command may wait for interactive input, "no y/n
@@ -75,8 +77,8 @@ func TestRigorFloorRemovalAndLoweringAskNothing(t *testing.T) {
 				t.Fatalf("%s was refused: %v\n%s", tc.name, err, out)
 			}
 			assertNoPrompt(t, out)
-			if !strings.Contains(out, "the owner's own step") {
-				t.Errorf("%s printed no sentence saying whose step it is:\n%s", tc.name, out)
+			if !strings.Contains(out, "reviewing less") || !strings.Contains(out, "no flag stands in for it") {
+				t.Errorf("%s printed no sentence saying what it takes away:\n%s", tc.name, out)
 			}
 			got := readFileString(t, path)
 			cfg, err := localcfg.Parse([]byte(got))
@@ -90,45 +92,53 @@ func TestRigorFloorRemovalAndLoweringAskNothing(t *testing.T) {
 	}
 }
 
-// The fence, and it comes first: a coding agent's session is refused a removal
-// and a lowering before the document is read, so the session is shown neither
-// the file's diff nor the sentence the write would print, and a managed
-// project's gate never sees the step at all (D1026, D1552, D1555). --yes
-// changes neither. What the refusal hands back instead is the command the person
-// runs at their own terminal.
-//
-// The diff's absence is the ordering, and it is the whole of what this fence
-// adds to the write path's own refusal: applySettingsEdit refuses the same run
-// with the same marker in the message, and prints the document beside it, so
-// only the missing diff says which of the two refused.
-func TestRigorFloorRefusesAnAgentSession(t *testing.T) {
+// The fence this command used to carry is gone (D3425 as amended, AG3): a
+// coding agent's session removes a floor and lowers one like any other write
+// into this machine's project config, and the sentence saying what the write
+// widens is printed for it exactly as it is at the owner's terminal — a floor
+// is a minimum, so taking a level away is a whole project reviewing less, and
+// that is neither a budget raise nor an allow_data_to widening. Nothing is
+// asked either way (Fugaro asks for nothing).
+func TestRigorFloorLoweringInAnAgentSession(t *testing.T) {
 	path := rigorFloorHome(t, "review_floor:\n  pro: [l2, l3]\n")
-	before := readFileString(t, path)
 	agentSession(t)
 	noTerminal(t)
 
-	for _, args := range [][]string{
-		{"rigor", "floor", "unset", "pro"},
-		{"rigor", "floor", "set", "pro", "l2"},
-	} {
-		out, _, err := execute(t, args...)
-		if err == nil {
-			t.Fatalf("%v: a coding agent's session changed the review floor:\n%s", args, out)
-		}
-		if !strings.Contains(err.Error(), "coding agent's session") {
-			t.Errorf("%v: the refusal does not name the session: %v", args, err)
-		}
-		if !strings.Contains(err.Error(), "fugaro rigor floor") {
-			t.Errorf("%v: the refusal does not name the command the person runs instead: %v", args, err)
-		}
-		assertNoPrompt(t, out)
-		if strings.Contains(out, "  - ") || strings.Contains(out, "  + ") {
-			t.Errorf("%v: the session was shown the document's diff, so the fence did not come before the read:\n%s", args, out)
-		}
-		if got := readFileString(t, path); got != before {
-			t.Fatalf("%v: the refused write changed the floor:\n%s", args, got)
-		}
+	out, _, err := execute(t, "rigor", "floor", "set", "pro", "l2")
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused a floor lowering: %v\n%s", err, out)
 	}
+	if !strings.Contains(out, "reviewing less") {
+		t.Errorf("the write did not print the sentence saying what it takes away:\n%s", out)
+	}
+	assertNoPrompt(t, out)
+	if floor := rigorFloorIn(t, path)["pro"]; !slices.Equal(floor, []string{"l2"}) {
+		t.Errorf("the lowered floor did not land: pro = %v", floor)
+	}
+
+	out, _, err = execute(t, "rigor", "floor", "unset", "pro")
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused a floor removal: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "reviewing less") {
+		t.Errorf("the removal did not print the sentence saying what it takes away:\n%s", out)
+	}
+	assertNoPrompt(t, out)
+	if floor := rigorFloorIn(t, path)["pro"]; len(floor) != 0 {
+		t.Errorf("the removed floor is still there: pro = %v", floor)
+	}
+}
+
+// rigorFloorIn is the floor a written file states, through the config's own
+// loader: the command's tests read the key back the way every other reader of
+// the file does rather than by grepping the bytes yamledit happened to write.
+func rigorFloorIn(t *testing.T, path string) map[string][]string {
+	t.Helper()
+	cfg, err := localcfg.Parse([]byte(readFileString(t, path)))
+	if err != nil {
+		t.Fatalf("the written file is not a local project config: %v", err)
+	}
+	return cfg.ReviewFloor
 }
 
 // The other direction: a mode the file does not carry is an entry ADDED to the

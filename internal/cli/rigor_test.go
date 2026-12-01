@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/rigor"
 )
 
@@ -77,46 +78,35 @@ func rigorModeSet(t *testing.T, text, mode string) string {
 }
 
 // The red step, first half: a mode that ranks BELOW what this project resolves
-// to today is the sensitive direction (D832), and the sensitive direction is the
-// `Typed` step (D1180): a coding agent's session is refused it whatever --yes
-// says, with the diff and the command a person runs themselves, and nothing is
-// written (SD9). The second half is the door it does have: at the owner's own
-// terminal the same write lands, with the sentence saying what it lowers printed
-// beside the diff (D1552: a widening step asks nothing, and a session is the fence
-// it keeps).
+// to today is the sensitive direction (D832), and D1180 makes it the `Typed`
+// step — the write prints the sentence saying what it lowers beside the
+// diff, and AG3 hands a coding agent's session the same write the owner's own
+// terminal makes (D3425 as amended): a mode is a depth and a cost, and the two
+// classes kept from a session are a budget raise and an allow_data_to widening.
 //
 // The baseline is a RESOLUTION and not the key the file happens to hold — the
 // design's own point — but with no --repo and no --path the inputs are this
 // layer's default and its own rules, so `critical` resolving today is what makes
 // `startup` a lowering.
-func TestRigorSetRefusesAModeBelowTheResolvedOne(t *testing.T) {
+func TestRigorSetLowersAModeBelowTheResolvedOne(t *testing.T) {
 	settingsWriteHome(t)
 	path := rigorModeSet(t, rigorAnchors, "critical")
-	before := readFileString(t, path)
 
 	agentSession(t)
 	out, _, err := execute(t, "rigor", "set", "startup")
-	if err == nil {
-		t.Fatalf("a coding agent's session lowered the project's rigor mode:\n%s", out)
-	}
-	if !strings.Contains(err.Error(), "coding agent's session") {
-		t.Errorf("the refusal does not name the session: %v", err)
-	}
-	if !strings.Contains(err.Error(), "fugaro rigor set startup") {
-		t.Errorf("the refusal does not print the command to run: %v", err)
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused a lowering AG3 hands it: %v\n%s", err, out)
 	}
 	if !strings.Contains(out, "default: critical") {
-		t.Errorf("the refused write printed no diff:\n%s", out)
+		t.Errorf("the write printed no diff:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "defaults.rigor.default") {
-		t.Errorf("the refusal does not name the key it refused: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the refused write changed the layer file")
+	if got := readFileString(t, path); !strings.Contains(got, "default: startup") {
+		t.Errorf("the layer file does not carry the lowered mode:\n%s", got)
 	}
 
 	noAgentSession(t)
 	noTerminal(t)
+	path = rigorModeSet(t, rigorAnchors, "critical")
 	out, _, err = execute(t, "rigor", "set", "startup")
 	if err != nil {
 		t.Fatalf("the owner's own terminal was refused a lowering: %v\n%s", err, out)
@@ -162,42 +152,32 @@ func TestRigorSetRefusesHotfix(t *testing.T) {
 	}
 }
 
-// The fence a raising write keeps, which is the one arm of it nothing else here
-// reads. A mode below the resolved one is refused in a session by the `Typed`
-// class before the session is consulted, and a managed project's session is
-// refused by the gate's allowlist, so both of those refusals hold even if the
-// document were read as a repository's own file. What turns a session away from
-// this write is that the file is NOT one: it is this machine's project layer
-// file, outside every checkout, and a session may not write it in any direction.
-// The document is at `pro` and the mode asked for is `critical`, so nothing else
-// in this command has a reason to refuse it.
-func TestRigorSetRefusesARaisingWriteInAnAgentSession(t *testing.T) {
+// The same write in a coding agent's session, which is the arm AG3 lifted
+// (D3425 as amended): the project layer file is not a repository's own, so this
+// was the one direction a session could not take here at all, and the fence is
+// gone with the class it belonged to — a rigor mode is a depth and a cost, and
+// the two classes kept from a session are a budget raise and an allow_data_to
+// widening. The document is at `pro` and the mode asked for is `critical`, so
+// nothing else in this command has a reason to refuse it.
+func TestRigorSetWritesARaisingModeInAnAgentSession(t *testing.T) {
 	settingsWriteHome(t)
 	path := rigorModeSet(t, rigorAnchors, "pro")
-	before := readFileString(t, path)
 	agentSession(t)
 
-	for _, args := range [][]string{
-		{"rigor", "set", "critical"},
-		{"rigor", "set", "critical"},
-		{"rigor", "set", "critical", "--area", "docs/**", "--name", "docs"},
-	} {
-		out, _, err := execute(t, args...)
-		if err == nil {
-			t.Fatalf("%v wrote to the project layer file from a coding agent's session:\n%s", args, out)
-		}
-		if !strings.Contains(err.Error(), "coding agent's session") {
-			t.Errorf("%v: the refusal does not name the session: %v", args, err)
-		}
-		if !strings.Contains(out, "default: critical") && !strings.Contains(out, "match: docs/**") {
-			t.Errorf("%v: the refused write printed no diff:\n%s", args, out)
-		}
-		if !strings.Contains(err.Error(), "fugaro rigor set") {
-			t.Errorf("%v: the refusal does not print the command to run: %v", args, err)
-		}
-		if got := readFileString(t, path); got != before {
-			t.Fatalf("%v: the refused write changed the layer file:\n%s", args, got)
-		}
+	out, _, err := execute(t, "rigor", "set", "critical")
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused a mode AG3 hands it: %v\n%s", err, out)
+	}
+	if got := readFileString(t, path); !strings.Contains(got, "default: critical") {
+		t.Errorf("the layer file does not carry the raised mode:\n%s", got)
+	}
+
+	out, _, err = execute(t, "rigor", "set", "critical", "--area", "docs/**", "--name", "docs")
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused an area rule: %v\n%s", err, out)
+	}
+	if got := readFileString(t, path); !strings.Contains(got, "match: docs/**") {
+		t.Errorf("the layer file does not carry the area rule:\n%s", got)
 	}
 }
 
@@ -416,11 +396,12 @@ func TestRigorSetCreatesTheFileWhenNoLayerIsPublished(t *testing.T) {
 	rigorReadsBack(t, got)
 }
 
-// Nothing a refusal leaves behind includes the file the creation wrote: the
-// session fence refuses the write the creation was made for, and a rule that
-// cannot be built refuses it too, and both leave the machine without the file —
-// which is what makes the sentences' "nothing was written" true of the file and
-// not only of its bytes.
+// Nothing a refusal leaves behind includes the file the creation wrote: a rule
+// that cannot be built is refused with nothing written, and the machine is left
+// without the file the creation had made for it — which is what makes the
+// sentences' "nothing was written" true of the file and not only of its bytes.
+// A coding agent's session makes the creation itself (D3425 as amended, AG3),
+// so the file it writes is what the second arm starts from.
 func TestRigorSetCreatesNothingWhenItRefuses(t *testing.T) {
 	settingsWriteHome(t)
 	rigorPublishedLayer(t, false, nil)
@@ -429,17 +410,14 @@ func TestRigorSetCreatesNothingWhenItRefuses(t *testing.T) {
 	noTerminal(t)
 
 	out, _, err := execute(t, "rigor", "set", "critical")
-	if err == nil {
-		t.Fatalf("a coding agent's session created the project layer file:\n%s", out)
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused a write AG3 hands it: %v\n%s", err, out)
 	}
-	if !strings.Contains(err.Error(), "coding agent's session") {
-		t.Errorf("the refusal does not name the session: %v", err)
+	if got := readFileString(t, path); !strings.Contains(got, "default: critical") {
+		t.Errorf("the write did not create the layer file the creation is for:\n%s", got)
 	}
-	if !strings.Contains(out, "default: critical") {
-		t.Errorf("the refused write printed no diff of what it would have created:\n%s", out)
-	}
-	if _, statErr := os.Stat(path); statErr == nil {
-		t.Error("the refused write left the file it had created behind")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
 	}
 
 	noAgentSession(t)
@@ -519,16 +497,16 @@ func TestRigorSetAreaReplacesTheModeOfAnExistingGlob(t *testing.T) {
 		t.Errorf("--name on an existing rule did not rename it:\n%s", got)
 	}
 
-	// The mode a rule sets is a floor over its paths: lowering it in a coding
-	// agent's session is refused, exactly as lowering the default is.
+	// The mode a rule sets is a floor over its paths, and lowering it is a
+	// coding agent's session's write, exactly as lowering the default is (D3425
+	// as amended, AG3).
 	agentSession(t)
-	before := readFileString(t, path)
-	_, _, err = execute(t, "rigor", "set", "poc", "--area", "docs/**")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a coding agent's session lowered an area rule's mode: %v", err)
+	out, _, err = execute(t, "rigor", "set", "poc", "--area", "docs/**")
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused a lowering AG3 hands it: %v\n%s", err, out)
 	}
-	if readFileString(t, path) != before {
-		t.Error("the refused write changed the layer file")
+	if got := readFileString(t, path); !strings.Contains(got, "level: poc") {
+		t.Errorf("the write did not replace the rule's mode:\n%s", got)
 	}
 }
 
@@ -565,16 +543,18 @@ func TestRigorSetAreaLowersABraceGlobRuleTheResolutionCannotSee(t *testing.T) {
 		t.Errorf("the write added a second rule for one glob:\n%s", got)
 	}
 
-	// And the same edit in a coding agent's session: the widening form is what
-	// refuses it, so a session reading the glob as a path would have written it.
+	// And the same edit in a coding agent's session lands (D3425 as amended,
+	// AG3), which is what keeps the baseline above a rule of the write path
+	// rather than of the fence: a session reading the glob as a path would write
+	// it too, and the owner's terminal is the one the sentence is read at.
 	path = settingsManagedLayerFile(t, seeded)
 	agentSession(t)
-	_, _, err = execute(t, "rigor", "set", "startup", "--area", brace)
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a coding agent's session lowered a brace-glob rule's mode: %v", err)
+	out, _, err = execute(t, "rigor", "set", "startup", "--area", brace)
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused a lowering AG3 hands it: %v\n%s", err, out)
 	}
-	if readFileString(t, path) != seeded {
-		t.Error("the refused write changed the layer file")
+	if got := readFileString(t, path); !strings.Contains(got, "level: startup") {
+		t.Errorf("the write did not replace the rule's mode:\n%s", got)
 	}
 }
 
@@ -610,19 +590,19 @@ func TestRigorSetAreaRefusesANewRuleBelowTheDefault(t *testing.T) {
 		}
 	}
 
-	// The same edit in a coding agent's session is refused, because the class is
-	// Typed: a session may not add a rule that lowers what the project resolves
-	// to for the paths the rule covers.
+	// The same edit in a coding agent's session lands (D3425 as amended, AG3):
+	// a rule below the default is the sensitive direction, and that is a depth
+	// and a cost rather than a cap, so the lowering is a session's to make.
 	settingsWriteHome(t)
 	path := settingsManagedLayerFile(t, seeded)
 	agentSession(t)
 	noTerminal(t)
-	_, _, err := execute(t, "rigor", "set", "poc", "--area", "docs/{a,b}/**", "--name", "docs")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a coding agent's session added a rule below the default: %v", err)
+	out, _, err := execute(t, "rigor", "set", "poc", "--area", "docs/{a,b}/**", "--name", "docs")
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused a rule below the default: %v\n%s", err, out)
 	}
-	if readFileString(t, path) != seeded {
-		t.Error("the refused write changed the layer file")
+	if got := readFileString(t, path); !strings.Contains(got, "level: poc") {
+		t.Errorf("the write did not add the rule:\n%s", got)
 	}
 }
 
@@ -714,30 +694,30 @@ func TestRigorSetAreaRefusesARuleItsOwnShapeCheckRejects(t *testing.T) {
 
 // The layer file is the document the managed gate judges (M0) and its answer is
 // recorded (M6, D1014), so a managed project's coding agent's session reaches the
-// gate rather than only this command's fence — and the gate's own sentence is
-// what refuses it. What the gate admits here is its allowlist's business
-// (settingsManagedKeys, D1027): the rigor keys are not on it, so the refusal is
-// the allowlist's, and the record of it lands in the runs bucket.
-func TestRigorSetManagedRefusesTheKeyInAnAgentSession(t *testing.T) {
+// gate and the write lands on the gate's verdict rather than on this command's
+// fence — which is gone (D3425 as amended, AG3). What the gate judges for a
+// session is the keep class alone (settingsKeepRule), the caller having handed
+// in its own sentence: the rigor keys are none of it, so the verdict is an
+// admission and the record of it lands in the runs bucket.
+func TestRigorSetManagedAdmitsTheKeyInAnAgentSession(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
 	path := settingsManagedLayerFile(t, minimalAnchored+"defaults:\n  rigor:\n    default: pro\n")
-	before := readFileString(t, path)
 	agentSession(t)
 
 	out, _, err := execute(t, "rigor", "set", "critical")
-	if err == nil {
-		t.Fatalf("a managed project's session wrote the rigor mode:\n%s", out)
+	if err != nil {
+		t.Fatalf("a managed project's session was refused the rigor mode: %v\n%s", err, out)
 	}
-	if !strings.Contains(err.Error(), "not a key a coding agent's session writes") {
-		t.Errorf("the gate's own refusal is not what refused the write: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the refused write changed the layer file")
+	if got := readFileString(t, path); !strings.Contains(got, "default: critical") {
+		t.Errorf("the layer file does not carry the mode:\n%s", got)
 	}
 	recs := r.audits(t)
 	if len(recs) != 1 {
-		t.Fatalf("%d gate records, want the one refusal of this write: %+v", len(recs), recs)
+		t.Fatalf("%d gate records, want the one admission of this write: %+v", len(recs), recs)
+	}
+	if recs[0].Verdict != managedmode.AuditAdmitted {
+		t.Errorf("the record's verdict is %q, want an admission: %+v", recs[0].Verdict, recs[0])
 	}
 	if !strings.HasSuffix(recs[0].Command, " rigor set") {
 		t.Errorf("the record names %q, want the command a person types", recs[0].Command)

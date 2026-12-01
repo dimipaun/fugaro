@@ -170,6 +170,8 @@ remove_scratch() {
     return 0
   fi
   rm -rf "$SCRATCH" 2>/dev/null || true
+  # A child the diagnosis started can write its cache once more after the first pass.
+  if [ -e "$SCRATCH" ]; then sleep 2; rm -rf "$SCRATCH" 2>/dev/null || true; fi
   if [ ! -e "$SCRATCH" ]; then SCRATCH_REMOVED=yes; fi
 }
 
@@ -246,6 +248,8 @@ run_bounded() { # run_bounded SECONDS KEY CMD...
 # this run's; HOME is left alone, so the client the diagnosis starts finds the
 # same login it would on this machine.
 probe_env() { # probe_env CMD...
+  # Outside any checkout: an update run from one refuses at once, before a run starts, so there would be no log and no failure line to measure.
+  cd "$SCRATCH" || return 1
   env \
     HOME="$HOME" \
     XDG_STATE_HOME="$SCRATCH/state" \
@@ -482,7 +486,7 @@ step_diagnosis_outcome() {
     return 0
   fi
   if [ "$DIAG_STATUS" != 0 ]; then
-    unmeasured diagnosis "fugaro troubleshoot ${RUN_ID} exited ${DIAG_STATUS} with the git-less PATH this check built: it prints an offline answer and exits non-zero when it has no credential or cannot reach the source at this version, which is what this run looks like from here — the source rows above are measured from the fetch either way. What it printed is in $SCRATCH/diag.out and $SCRATCH/diag.err"
+    unmeasured diagnosis "fugaro troubleshoot ${RUN_ID} exited ${DIAG_STATUS} (its stderr ends: $(grep -v "^Warning: XDG_" "$SCRATCH/diag.err" 2>/dev/null | tail -n 4 | tr "\n" " " | head -c 700)) with the git-less PATH this check built: it prints an offline answer and exits non-zero when it has no credential or cannot reach the source at this version, which is what this run looks like from here — the source rows above are measured from the fetch either way. What it printed is in $SCRATCH/diag.out and $SCRATCH/diag.err"
     return 0
   fi
   if [ "$DIAGNOSIS_OUTCOME" != yes ]; then

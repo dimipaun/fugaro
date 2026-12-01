@@ -225,7 +225,7 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 		edit.Typed = true
 		edit.TypedWhy = fmt.Sprintf("claude_models.%s widens what route %s may serve: every repository the route lists may run a Claude model on the project's account, which is what the accounts and the routes bound", modelsUseClaimProvider(id), modelsUseClaimProvider(id))
 	}
-	if err := settingsLayerGate(cmd, target, settingsWriteOptions{layer: layer}, row.Key, old, next); err != nil {
+	if err := settingsLayerGate(cmd, target, settingsWriteOptions{layer: layer}, row.Key, "", old, next); err != nil {
 		return err
 	}
 	if err := applySettingsEdit(cmd, lc, edit); err != nil {

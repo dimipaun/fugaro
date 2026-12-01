@@ -477,40 +477,30 @@ func TestSecurityPathRemovalIsAProjectLoosening(t *testing.T) {
 	}
 }
 
-// TestSecurityPathRemovalRefusedInAnAgentSession is D2617 for this command: the
-// widening writes are refused in a coding agent's session whatever the gate
-// says, for every marker the tree sets (agentenv.Markers itself rather than a
-// copy) and in both files the list has. The refusal prints the diff, names the
-// command to run at the owner's own terminal, and writes nothing at all.
+// TestSecurityPathLoweringWritesInAnAgentSession is D2617's fence gone with the
+// class it belonged to (D3425 as amended, AG3): the lowering writes land in a
+// coding agent's session, for every marker the tree sets (agentenv.Markers
+// itself rather than a copy) and in both files the list has. The list is a
+// depth and a cost rather than a cap, so the two classes kept from a session —
+// a budget raise and an allow_data_to widening — are neither of them.
 //
 // Three edits lower and all three are here: a row taken away, the project's
 // switch turned off, and — the one an `add` can be — a row the list already
 // carries given another glob, which takes the paths it named before out of the
-// list. The last is why the classification is asked of the edit and not of the
-// verb: a session that could re-aim a row could empty the list without ever
-// running `rm`.
-//
-// The marker is what refuses and not the gate: this world's installation names
-// no marks at all, so the gate stands in for nothing here, and the same edits
-// land at the owner's own terminal (the two tests above) — while in the session
-// the fence holds whatever the gate would have said (D1026).
-func TestSecurityPathRemovalRefusedInAnAgentSession(t *testing.T) {
+// list. The writes print the diff and the sentence saying what they take away,
+// and the file each one is aimed at carries the edit.
+func TestSecurityPathLoweringWritesInAnAgentSession(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		for _, tc := range []struct {
 			name string
 			argv []string
-			// terminal is the command the refusal must print, as the command
-			// spells it: the flags that were given and nothing else, with a word
-			// the shell would read as something other than itself quoted.
-			terminal string
-			// seed is the world's own state, and the file the refusal must leave
-			// byte-identical is the one it answers with.
+			// seed is the world's own state, and the file the write must land in
+			// is the one it answers with.
 			seed func(t *testing.T) (path, before string)
 		}{
 			{
-				name:     "a row of the project's list",
-				argv:     []string{"rigor", "security", "rm", "--name", "billing"},
-				terminal: "fugaro rigor security rm --name billing",
+				name: "a row of the project's list",
+				argv: []string{"rigor", "security", "rm", "--name", "billing"},
 				seed: func(t *testing.T) (string, string) {
 					t.Helper()
 					path := securityLayerFile(t)
@@ -518,9 +508,8 @@ func TestSecurityPathRemovalRefusedInAnAgentSession(t *testing.T) {
 				},
 			},
 			{
-				name:     "the project's switch",
-				argv:     []string{"rigor", "security", "rm", "--always-level-3"},
-				terminal: "fugaro rigor security rm --always-level-3",
+				name: "the project's switch",
+				argv: []string{"rigor", "security", "rm", "--always-level-3"},
 				seed: func(t *testing.T) (string, string) {
 					t.Helper()
 					path := settingsManagedLayerFile(t, rigorAnchors+securityLayerSeedRows+"  always_level_3: true\n")
@@ -528,9 +517,8 @@ func TestSecurityPathRemovalRefusedInAnAgentSession(t *testing.T) {
 				},
 			},
 			{
-				name:     "a row re-aimed by an add",
-				argv:     []string{"rigor", "security", "add", "--name", "billing", "--match", "internal/other/**", "--category", "credentials"},
-				terminal: "fugaro rigor security add --name billing --match 'internal/other/**' --category credentials",
+				name: "a row re-aimed by an add",
+				argv: []string{"rigor", "security", "add", "--name", "billing", "--match", "internal/other/**", "--category", "credentials"},
 				seed: func(t *testing.T) (string, string) {
 					t.Helper()
 					path := securityLayerFile(t)
@@ -538,9 +526,8 @@ func TestSecurityPathRemovalRefusedInAnAgentSession(t *testing.T) {
 				},
 			},
 			{
-				name:     "a row of a repository's own list",
-				argv:     []string{"rigor", "security", "rm", "--name", "billing", "--layer", "repo", "--repo", "owner/repo-a"},
-				terminal: "fugaro rigor security rm --name billing --layer repo --repo owner/repo-a",
+				name: "a row of a repository's own list",
+				argv: []string{"rigor", "security", "rm", "--name", "billing", "--layer", "repo", "--repo", "owner/repo-a"},
 				seed: func(t *testing.T) (string, string) {
 					t.Helper()
 					path := modelsWriteGitCheckout(t, "owner/repo-a",
@@ -556,50 +543,39 @@ func TestSecurityPathRemovalRefusedInAnAgentSession(t *testing.T) {
 				t.Setenv(marker, "1")
 
 				out, _, err := execute(t, tc.argv...)
-				if err == nil {
-					t.Fatalf("a lowering write landed in a coding agent's session:\n%s", out)
-				}
-				if ExitCode(err) != ExitUserError {
-					t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-				}
-				if !strings.Contains(err.Error(), marker) {
-					t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-				}
-				if !strings.Contains(err.Error(), "coding agent's session") {
-					t.Errorf("the refusal does not name the session: %v", err)
-				}
-				if !strings.Contains(err.Error(), "nothing was written") {
-					t.Errorf("the refusal does not say that nothing was written: %v", err)
-				}
-				if !strings.Contains(err.Error(), tc.terminal) {
-					t.Errorf("the refusal does not print the command to run at a terminal: %v", err)
+				if err != nil {
+					t.Fatalf("a lowering write was refused in a coding agent's session: %v\n%s", err, out)
 				}
 				assertNoPrompt(t, out)
 				if !strings.Contains(out, path) || !(strings.Contains(out, "  + ") || strings.Contains(out, "  - ")) {
-					t.Errorf("the refusal does not print the diff of what it refused:\n%s", out)
+					t.Errorf("the write did not print its own diff:\n%s", out)
 				}
-				if got := readFileString(t, path); got != before {
-					t.Errorf("the file changed in a coding agent's session:\n%s", got)
+				if got := readFileString(t, path); got == before {
+					t.Errorf("the write did not land:\n%s", got)
 				}
 			})
 		}
 	}
 
-	// Whatever the gate says, and whatever --ask asks for: the flag that puts a
-	// managed project's confirmation back is refused where nobody can answer it,
-	// and the file is still written by nothing.
+	// --ask names no question here: this installation's marks answer "managed"
+	// nowhere, so the flag is its own sentence and the write is the one it would
+	// have been without it. What --ask may never do is ask into a session that
+	// cannot answer — that refusal is initflow's own, reached on the managed
+	// path, and managed_ask_test.go is where it is pinned.
 	settingsWriteHome(t)
 	noAgentSession(t)
 	noTerminal(t)
 	layerPath := securityLayerFile(t)
-	before := readFileString(t, layerPath)
 	agentSession(t)
 	out, _, err := execute(t, "rigor", "security", "rm", "--name", "billing", "--ask")
-	if err == nil {
-		t.Fatalf("a removal with --ask landed in a coding agent's session:\n%s", out)
+	if err != nil {
+		t.Fatalf("--ask in an installation that is not managed refused a write AG3 hands a session: %v\n%s", err, out)
 	}
 	assertNoPrompt(t, out)
-	if got := readFileString(t, layerPath); got != before {
-		t.Errorf("the file changed in a coding agent's session:\n%s", got)
+	if !strings.Contains(out, "do not answer") {
+		t.Errorf("--ask printed no sentence of its own:\n%s", out)
+	}
+	if got := readFileString(t, layerPath); strings.Contains(got, "billing") {
+		t.Errorf("the write did not land:\n%s", got)
 	}
 }

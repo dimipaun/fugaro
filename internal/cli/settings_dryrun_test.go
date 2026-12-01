@@ -299,12 +299,13 @@ func TestSettingsSetDryRunRefusesASensitiveKey(t *testing.T) {
 	}
 }
 
-// TestSettingsSetDryRunDoesNotLiftTheFence: a dry run writes nothing, and the
-// coding-agent-session refusal is still the first thing it meets — no flag
-// answers that fence (D1107) — so a session gets the CLI's own sentence and no
-// document, exactly where the write it describes would be refused. Inside a
-// repository the ordinary repo-layer edit is the write an agent session may
-// make, and there the dry run answers.
+// TestSettingsSetDryRunDoesNotLiftTheFence: a dry run answers for the write, so
+// it is refused wherever the write would be, and no flag changes that (D1106,
+// D1107). The class AG3 keeps is what a session meets here — a budget raise, not
+// the session — so the refusal is the keep sentence and no document, exactly
+// where the write it describes would be refused. Inside a repository the
+// ordinary repo-layer edit is the write an agent session may make, and there the
+// dry run answers.
 func TestSettingsSetDryRunDoesNotLiftTheFence(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		t.Run(marker, func(t *testing.T) {
@@ -314,14 +315,9 @@ func TestSettingsSetDryRunDoesNotLiftTheFence(t *testing.T) {
 			t.Setenv(marker, "1")
 
 			out, _, err := execute(t, "settings", "set", "budget.per_run_usd", "50", "--layer", "repo", "--dry-run", "--json")
-			if err == nil {
-				t.Fatalf("--dry-run answered in a coding agent's session:\n%s", out)
-			}
+			settingsKeptWriteIsRefused(t, err, out, "budget.per_run_usd", "raises a budget")
 			if ExitCode(err) != ExitUserError {
 				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-			}
-			if !strings.Contains(err.Error(), marker) {
-				t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
 			}
 			if json.Valid([]byte(out)) {
 				t.Errorf("a refusal printed a document, and a consumer branches on a non-zero exit with none:\n%s", out)

@@ -27,13 +27,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -41,6 +41,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -202,11 +203,7 @@ func ticketWorld(t *testing.T, base, url string, svc *launchService) *ticketLaun
 	f := newLaunchBudget(t, "enforce")
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", base)
 	r := &ticketLaunchRig{f: f, svc: svc}
-	if url == "" {
-		// R7's first answer, and now a refusal of the launch: the fixture's
-		// own installation carries a service, so this world takes it away.
-		f.noCredentialsService(t)
-	} else {
+	if url != "" {
 		f.appendConfig(t, "credentials_service:\n  url: "+url+"\n")
 		markRepoCredentialsServiceReady(t, f.cloudFixture)
 	}
@@ -250,12 +247,15 @@ func (r *ticketLaunchRig) launch(t *testing.T) (map[string]string, error) {
 	return atLaunch, err
 }
 
-// bucketObjects is every object in the fixture's runs bucket: what a launch
-// writes there is the run's own records, and nothing else — the sealed token
-// object went with the local mint (LM18).
-func bucketObjects(t *testing.T, f *cloudFixture) []string {
+// ticketObject is the run's token object in env's bucket, "" when the launch
+// wrote none. A launch that holds a ticket writes none at all (R7).
+func ticketObject(t *testing.T, env *cloudEnv, run string) string {
 	t.Helper()
-	return bucketTree(t, filepath.Join(f.dir, "runs"))
+	data, _, err := env.bucket.Read(context.Background(), token.ObjectKey(appSlug, run))
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 // ticketLaunchRecord is the run's launch record and whether one exists, which
@@ -303,7 +303,7 @@ func TestLaunchAsksTheIssuerAndSignsNothing(t *testing.T) {
 		t.Fatalf("the ask names the branch %q, want the run's own fugaro/%s", req.Branch, r.spec.RunID)
 	}
 	if req.MaxRuntimeSeconds <= 0 {
-		t.Fatalf("the ask asks for a runtime of %d seconds, want the window this run's job is bounded by", req.MaxRuntimeSeconds)
+		t.Fatalf("the ask asks for a runtime of %d seconds, want the window the sealed token would have been minted with", req.MaxRuntimeSeconds)
 	}
 	if req.Attempt != "" {
 		t.Fatalf("the ask names the attempt %q, and a person's launch re-issues none (D3136)", req.Attempt)
@@ -315,8 +315,11 @@ func TestLaunchAsksTheIssuerAndSignsNothing(t *testing.T) {
 	if got := executed[identitywire.TicketEnv]; got != ticketValue {
 		t.Fatalf("the execution carries %s=%q, want the ticket the service issued", identitywire.TicketEnv, got)
 	}
-	if objs := bucketObjects(t, r.f.cloudFixture); len(objs) != 1 || !strings.HasSuffix(objs[0], "/launch.json") {
-		t.Fatalf("a launch that holds a ticket wrote %v, want the run's own launch record alone: the ticket is the whole of what the run's identity travels on (R7)", objs)
+	if _, ok := executed[runner.BudgetTokenEnv]; ok {
+		t.Fatalf("a launch that holds a ticket handed its execution the seal marker %s: a run would have two identities", runner.BudgetTokenEnv)
+	}
+	if raw := ticketObject(t, r.env, r.spec.RunID); raw != "" {
+		t.Fatalf("a launch that holds a ticket wrote a token object (%d bytes): the ticket is the whole of what the run's identity travels on (R7)", len(raw))
 	}
 	if _, ok := ticketLaunchRecord(t, r.env, r.spec.RunID); !ok {
 		t.Fatal("the launch was not recorded at the run's own node")
@@ -333,7 +336,7 @@ func TestLaunchAsksBeforeItWritesTheRun(t *testing.T) {
 	prev := launchHooks.beforeClaim
 	launchHooks.beforeClaim = func() {
 		askedAt = len(r.svc.asked())
-		objectAt = len(bucketObjects(t, r.f.cloudFixture))
+		objectAt = len(ticketObject(t, r.env, r.spec.RunID))
 		_, recordAt = ticketLaunchRecord(t, r.env, r.spec.RunID)
 	}
 	t.Cleanup(func() { launchHooks.beforeClaim = prev })
@@ -345,7 +348,7 @@ func TestLaunchAsksBeforeItWritesTheRun(t *testing.T) {
 		t.Fatalf("the service had been asked %d time(s) by the moment the run's claim was taken, want the ask already made (R5)", askedAt)
 	}
 	if objectAt != 0 {
-		t.Fatalf("%d object(s) of the run existed when the claim was taken, want none", objectAt)
+		t.Fatalf("a token object of the run existed (%d bytes) when the claim was taken", objectAt)
 	}
 	if recordAt {
 		t.Fatal("the run's launch record existed when the claim was taken, and the ask is what has to precede it (R5)")
@@ -355,48 +358,27 @@ func TestLaunchAsksBeforeItWritesTheRun(t *testing.T) {
 	}
 }
 
-// TestLaunchRefusesEveryAnswerThatIsNotATicket: every answer that leaves the
-// launch holding no ticket refuses it — LM18 removed the local mint R7's three
-// bridge answers used to fall back on. The three, and the service's own
-// refusal, which names the code it answered with. Each refusal is before the
-// run's claim, so nothing of the run is written and no execution is started.
-func TestLaunchRefusesEveryAnswerThatIsNotATicket(t *testing.T) {
+// TestLaunchBridgesOnlyOnTheThreeAnswers: R7's three answers — the service's own
+// "this revision holds no issuer", a service of the release behind answering an
+// unknown path, and an installation with no service block at all — each end in
+// the local mint this command made before the issuer existed, with the sealed
+// object and the old marker on the execution. Every other answer is a refusal,
+// and a refusal is never a bridge.
+func TestLaunchBridgesOnlyOnTheThreeAnswers(t *testing.T) {
 	cases := []struct {
-		name string
-		// answers is what the installation's service replies; a nil map means
-		// the installation carries no service block at all (R7's first answer).
-		answers map[string]ticketAnswer
-		// noService is that installation, whose fix is the root applied with
-		// the switch on.
-		noService bool
-		// want is the refusal's own sentence, in fragments.
-		want []string
+		name         string
+		answers      map[string]ticketAnswer
+		wantsRefusal bool
 	}{
-		{
-			name:    "the service holds no issuer",
-			answers: map[string]ticketAnswer{identitywire.TicketPath: ticketNotServed},
-			want:    []string{"holds no issuer", identitywire.RefusalNotServed, "fugaro update"},
-		},
-		{
-			name:    "the service is a release behind",
-			answers: map[string]ticketAnswer{},
-			want:    []string{"a release behind", "does not serve the ticket route", "fugaro update"},
-		},
-		{
-			name:      "no service is configured",
-			noService: true,
-			want:      []string{"handed no credentials service address", "update --repo"},
-		},
-		{
-			name:    "the service refuses the ask",
-			answers: map[string]ticketAnswer{identitywire.TicketPath: ticketRefused},
-			want:    []string{identitywire.RefusalIdentityRefused, "another launcher's record for the same run"},
-		},
+		{name: "the service holds no issuer", answers: map[string]ticketAnswer{identitywire.TicketPath: ticketNotServed}},
+		{name: "the service is a release behind", answers: map[string]ticketAnswer{}},
+		{name: "no service is configured", answers: nil},
+		{name: "a refusal is not a bridge", answers: map[string]ticketAnswer{identitywire.TicketPath: ticketRefused}, wantsRefusal: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var r *ticketLaunchRig
-			if tc.noService {
+			if tc.answers == nil {
 				// An installation with no service block at all: R7's first
 				// answer, and the one the loader holds to the block's absence.
 				r = ticketWorld(t, releaseIdentity, "", nil)
@@ -404,35 +386,38 @@ func TestLaunchRefusesEveryAnswerThatIsNotATicket(t *testing.T) {
 				r = servedTicketWorld(t, releaseIdentity, tc.answers)
 			}
 			executed, err := r.launch(t)
-			if err == nil {
-				t.Fatal("a launch that holds no ticket went through: its run would have no identity at all")
-			}
-			if got := ExitCode(err); got != ExitUserError {
-				t.Fatalf("exit %d for %v, want %d: every one of these is a person's fix", got, err, ExitUserError)
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(err.Error(), want) {
-					t.Fatalf("the refusal %q does not name %q", err, want)
+			if tc.wantsRefusal {
+				if err == nil {
+					t.Fatal("a launch the service refused went through: a refusal under a served route is never a local mint")
 				}
+				if n := len(r.f.iam.SignCalls()); n != 0 {
+					t.Fatalf("a refused ask signed %d tokens locally, want none (R7)", n)
+				}
+				if n := len(r.f.run.Executions()); n != 0 {
+					t.Fatalf("a refused launch started %d execution(s)", n)
+				}
+				return
 			}
-			if n := len(r.f.iam.SignCalls()); n != 0 {
-				t.Fatalf("a refused launch signed %d tokens locally, want none: this fugaro signs nothing itself (R7)", n)
+			if err != nil {
+				t.Fatalf("the launch this answer must bridge for: %v", err)
 			}
-			if n := len(r.f.run.Executions()); n != 0 {
-				t.Fatalf("a refused launch started %d execution(s)", n)
+			if n := len(r.f.iam.SignCalls()); n != 1 {
+				t.Fatalf("the bridge minted %d tokens with this machine's own signer, want the run's one", n)
 			}
-			if executed != nil {
-				t.Fatalf("a refused launch handed an execution an environment: %v", executed)
+			if _, ok := executed[runner.BudgetTokenEnv]; !ok {
+				t.Fatalf("a bridged launch handed its execution no seal marker, so its run has no identity at all")
 			}
-			if objs := bucketObjects(t, r.f.cloudFixture); len(objs) != 0 {
-				t.Fatalf("a refused launch wrote %v, want nothing of the run", objs)
+			if got := executed[identitywire.TicketEnv]; got != "" {
+				t.Fatalf("a bridged launch handed its execution %s=%q, and there is no ticket on this answer", identitywire.TicketEnv, got)
+			}
+			if raw := ticketObject(t, r.env, r.spec.RunID); raw == "" {
+				t.Fatal("a bridged launch wrote no token object: the local mint is the whole of what it falls back to")
 			}
 			if r.svc == nil {
 				return
 			}
-			asked := r.svc.asked()
-			if len(asked) != 1 || asked[0].Path != identitywire.TicketPath {
-				t.Fatalf("the service was asked %v, want the ticket route once", asked)
+			if asked := r.svc.asked(); len(asked) != 1 || asked[0].Path != identitywire.TicketPath {
+				t.Fatalf("the service was asked %v, want the ticket route asked before the bridge took over", asked)
 			}
 		})
 	}
@@ -475,8 +460,8 @@ func TestLaunchRefusesWithTheFixWhenIssuerUnreachable(t *testing.T) {
 	if executed != nil {
 		t.Fatalf("the launch handed an execution an environment: %v", executed)
 	}
-	if objs := bucketObjects(t, r.f.cloudFixture); len(objs) != 0 {
-		t.Fatalf("a refused launch wrote %v, want nothing of the run", objs)
+	if raw := ticketObject(t, r.env, r.spec.RunID); raw != "" {
+		t.Fatal("a refused launch wrote a token object")
 	}
 	if _, ok := ticketLaunchRecord(t, r.env, r.spec.RunID); ok {
 		t.Fatal("a refused launch wrote the run's launch record")
@@ -511,32 +496,28 @@ func TestLaunchRefusalNamesAnotherCallersRun(t *testing.T) {
 	}
 }
 
-// TestNotServedRefusesWithTheFix: an installation whose service is deployed
-// with no issuer in its revision meets a release skew, and the refusal names it
-// — with the one command that converges the two halves, and the diagnosis for a
-// refusal that stays — rather than leaving whatever the ask answered in its
-// place. Nothing is signed: the local mint is gone (LM18), and IAM is never
-// asked.
-func TestNotServedRefusesWithTheFix(t *testing.T) {
+// TestBridgeWithoutTheRowRefusesWithTheFix: the bridge's own failure. An
+// installation whose service answers "not served" falls back to the local mint,
+// and an installation whose service issues run tickets has no fugaroTokenMinter
+// row left for the people (LM14): what the operator meets is a release skew, and
+// the refusal says so rather than leaving IAM's own error in its place.
+func TestBridgeWithoutTheRowRefusesWithTheFix(t *testing.T) {
 	r := servedTicketWorld(t, releaseIdentity, map[string]ticketAnswer{identitywire.TicketPath: ticketNotServed})
 	r.f.iam.Refuse(403, "PERMISSION_DENIED", "IAM_PERMISSION_DENIED", "Permission 'iam.serviceAccounts.signJwt' denied")
 	executed, err := r.launch(t)
 	if err == nil {
-		t.Fatal("a launch whose service issues no ticket went through")
+		t.Fatal("a bridged launch minted without the role the local mint needs")
 	}
 	if got := ExitCode(err); got != ExitUserError {
 		t.Fatalf("exit %d for %v, want %d", got, err, ExitUserError)
 	}
-	for _, want := range []string{"holds no issuer", identitywire.RefusalNotServed, "fugaro update", "fugaro doctor"} {
+	for _, want := range []string{"fugaro update", "fugaroTokenMinter", testSigner} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("the refusal %q does not name %q", err, want)
 		}
 	}
-	if n := len(r.f.iam.SignCalls()); n != 0 {
-		t.Fatalf("a launch that holds no ticket signed %d tokens locally, want none", n)
-	}
 	if n := len(r.f.run.Executions()); n != 0 {
-		t.Fatalf("a refused launch started %d execution(s)", n)
+		t.Fatalf("a launch whose local mint was refused started %d execution(s)", n)
 	}
 	if executed != nil {
 		t.Fatalf("a refused launch handed an execution an environment: %v", executed)
@@ -724,25 +705,25 @@ func TestResidentLauncherAsksTheIssuer(t *testing.T) {
 	if got := atLaunch[envCredentialsServiceURL]; got != svc.serviceURL() {
 		t.Fatalf("the execution carries %s=%q, want the address its run claims the ticket at (%s): a ticket with no address stops the run at bootstrap", envCredentialsServiceURL, got, svc.serviceURL())
 	}
-	if objs := bucketObjects(t, f.cloudFixture); len(objs) != 1 || !strings.HasSuffix(objs[0], "/launch.json") {
-		t.Fatalf("a resident launch that holds a ticket wrote %v, want the run's own launch record alone", objs)
+	if raw := ticketObject(t, fileEnv(t, f.cloudFixture), ticketRun); raw != "" {
+		t.Fatal("a resident launch that holds a ticket wrote a token object")
 	}
 }
 
-// TestResidentLauncherRefusesWhereTheServiceDoesNotServeTheRun: the same
+// TestResidentLauncherSignsLocallyWhereTheServiceDoesNotServeTheRun: the same
 // installation — its service is published, so the resident reads a URL — and
 // the published record says THIS repository's root was applied with the service
-// off, so its job kept every mount it had and the execution would be handed no
-// address to claim a ticket at. LM18 removed the local mint the resident used
-// to fall back on: the pass refuses the launch, in the same sentence a person's
-// launch of that repository meets, and asks the service nothing — this run is
-// not one it can serve.
+// off, so its job kept every mount it had and the execution is handed no address
+// to claim a ticket at. The resident asks nothing and takes R7's bridge, which
+// is the answer a person's launch of that repository reaches: the alternative is
+// a run holding a ticket at no address, which stops at bootstrap with no
+// identity at all.
 //
 // Mutation (run, restored): judge the published service by its URL alone — the
 // resident's own arm before this case existed — and the ask is reached: this
-// test fails on the refusal it does not make, and on the ask the service
-// records.
-func TestResidentLauncherRefusesWhereTheServiceDoesNotServeTheRun(t *testing.T) {
+// test fails on the resident identity it has no metadata server to present, and
+// TestLaunchSignsLocallyWhereTheServiceDoesNotServeTheRun on the ask it records.
+func TestResidentLauncherSignsLocallyWhereTheServiceDoesNotServeTheRun(t *testing.T) {
 	f := newLauncherFixture(t)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
 	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
@@ -762,38 +743,44 @@ func TestResidentLauncherRefusesWhereTheServiceDoesNotServeTheRun(t *testing.T) 
 		ID: orchestrator.IntentID(itemID, 1), RunID: ticketRun,
 	}}}
 	pass := residentPass{launch: f.resident(t), state: state}
+	var atLaunch map[string]string
+	f.run.OnRun = func(c gcpfake.RunCall) { atLaunch = c.Env }
 
-	_, err := pass.Launch(context.Background(), spec, ticketRun)
-	if err == nil {
-		t.Fatal("a resident launch of a repository the switch holds off went through: its run would have no identity at all")
+	got, err := pass.Launch(context.Background(), spec, ticketRun)
+	if err != nil {
+		t.Fatalf("the resident launch of a repository the switch holds off: %v", err)
 	}
-	if got := ExitCode(err); got != ExitUserError {
-		t.Fatalf("exit %d for %v, want %d: the fix is the repository's own root applied with the switch on", got, err, ExitUserError)
-	}
-	for _, want := range []string{"handed no credentials service address", "update --repo"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("the refusal %q does not name %q", err, want)
-		}
+	if got != ticketRun {
+		t.Fatalf("the resident launcher started %q for the run the node recorded as %q", got, ticketRun)
 	}
 	if asked := svc.asked(); len(asked) != 0 {
 		t.Fatalf("the service was asked %v, and this run is handed no address to claim a ticket at", asked)
 	}
-	if n := len(f.iam.SignCalls()); n != 0 {
-		t.Fatalf("a refused launch signed %d tokens locally, want none: this fugaro signs nothing itself", n)
+	if got := atLaunch[identitywire.TicketEnv]; got != "" {
+		t.Fatalf("an unserved resident launch handed its execution %s=%q: its run reads the address to claim at, and would stop at bootstrap", identitywire.TicketEnv, got)
 	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("a refused launch started %d execution(s)", n)
+	if got := atLaunch[envCredentialsServiceURL]; got != "" {
+		t.Fatalf("an unserved resident launch handed its execution %s=%q: the address is written where the switch serves, and it is off for this repository", envCredentialsServiceURL, got)
+	}
+	if _, ok := atLaunch[runner.BudgetTokenEnv]; !ok {
+		t.Fatalf("an unserved resident launch handed its execution no seal marker %s: its run has no identity at all", runner.BudgetTokenEnv)
+	}
+	if n := len(f.iam.SignCalls()); n != 1 {
+		t.Fatalf("the bridge minted %d tokens with this machine's own signer, want the run's one", n)
+	}
+	if raw := ticketObject(t, fileEnv(t, f.cloudFixture), ticketRun); raw == "" {
+		t.Fatal("an unserved resident launch wrote no token object: the local mint is the whole of what it falls back to")
 	}
 }
 
-// TestLaunchRefusesWhereTheServiceDoesNotServeTheRun: the installation carries
-// the service and the switch holds THIS repository off — its root was applied
-// with the service off, or its agent.auth is one the service cannot serve under
-// the node's mode — so the job kept every mount it had and the execution would
-// be handed no address to claim a ticket at. LM18 removed the local mint the
-// launch used to fall back on, so the launch refuses, naming the switch and the
-// one command that applies it, and asks the service nothing: this run is not
-// one that service serves.
+// TestLaunchSignsLocallyWhereTheServiceDoesNotServeTheRun: the installation
+// carries the service and the switch holds THIS repository off — its root was
+// applied with the service off, or its agent.auth is one the service cannot
+// serve under the node's mode — so the job kept every mount it had and the
+// execution is handed no address to claim a ticket at. The launch signs locally
+// and seals, exactly as it did before the issuer existed: the alternatives are a
+// run that stops at bootstrap with no identity (the runner reads the address to
+// claim at) and a job that lost a credential for nothing.
 //
 // The config is built here rather than by ticketWorld, whose url switch turns
 // the repository on: the pair a launch is judged by is the block AND the
@@ -801,7 +788,7 @@ func TestResidentLauncherRefusesWhereTheServiceDoesNotServeTheRun(t *testing.T) 
 //
 // Mutation (run, restored): ask wherever the block exists — the gate this test
 // is for, which is what the launch did before it — and the service is asked.
-func TestLaunchRefusesWhereTheServiceDoesNotServeTheRun(t *testing.T) {
+func TestLaunchSignsLocallyWhereTheServiceDoesNotServeTheRun(t *testing.T) {
 	r := ticketWorld(t, releaseIdentity, "", nil)
 	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
 	r.svc = svc
@@ -811,31 +798,23 @@ func TestLaunchRefusesWhereTheServiceDoesNotServeTheRun(t *testing.T) {
 	r.env = fileEnv(t, r.f.cloudFixture)
 
 	executed, err := r.launch(t)
-	if err == nil {
-		t.Fatal("a launch of a repository the switch holds off went through: its run would have no identity at all")
-	}
-	if got := ExitCode(err); got != ExitUserError {
-		t.Fatalf("exit %d for %v, want %d: the fix is the repository's own root applied with the switch on", got, err, ExitUserError)
-	}
-	for _, want := range []string{"handed no credentials service address", "update --repo"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("the refusal %q does not name %q", err, want)
-		}
+	if err != nil {
+		t.Fatalf("the launch of a repository the switch holds off: %v", err)
 	}
 	if asked := r.svc.asked(); len(asked) != 0 {
 		t.Fatalf("the service was asked %v, and this run is handed no address to claim a ticket at", asked)
 	}
-	if n := len(r.f.iam.SignCalls()); n != 0 {
-		t.Fatalf("a refused launch signed %d tokens locally, want none: this fugaro signs nothing itself", n)
+	if got := executed[identitywire.TicketEnv]; got != "" {
+		t.Fatalf("an unserved launch handed its execution %s=%q: its run reads the address to claim at, and would stop at bootstrap", identitywire.TicketEnv, got)
 	}
-	if n := len(r.f.run.Executions()); n != 0 {
-		t.Fatalf("a refused launch started %d execution(s)", n)
+	if _, ok := executed[runner.BudgetTokenEnv]; !ok {
+		t.Fatalf("an unserved launch handed its execution no seal marker %s: its run has no identity at all", runner.BudgetTokenEnv)
 	}
-	if executed != nil {
-		t.Fatalf("a refused launch handed an execution an environment: %v", executed)
+	if n := len(r.f.iam.SignCalls()); n != 1 {
+		t.Fatalf("the bridge minted %d tokens with this machine's own signer, want the run's one", n)
 	}
-	if objs := bucketObjects(t, r.f.cloudFixture); len(objs) != 0 {
-		t.Fatalf("a refused launch wrote %v, want nothing of the run", objs)
+	if raw := ticketObject(t, r.env, r.spec.RunID); raw == "" {
+		t.Fatal("an unserved launch wrote no token object: the local mint is the whole of what it falls back to")
 	}
 }
 
@@ -1027,7 +1006,7 @@ func TestLaunchNamesTheUpdateWhenTheServiceDoesNotKnowTheAsk(t *testing.T) {
 	if executed != nil {
 		t.Fatalf("the launch handed an execution an environment: %v", executed)
 	}
-	if objs := bucketObjects(t, r.f.cloudFixture); len(objs) != 0 {
-		t.Fatalf("a refused launch wrote %v, want nothing of the run", objs)
+	if raw := ticketObject(t, r.env, r.spec.RunID); raw != "" {
+		t.Fatal("a refused launch wrote a token object")
 	}
 }

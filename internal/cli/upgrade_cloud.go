@@ -446,9 +446,9 @@ func jobConfigCopyMountNote(names []string) string {
 // task C1.20): the one thing the cloud step has to say about the
 // credentials service, and the reason it has to say it here.
 //
-// `agent.auth: cascade` is a value the setup skill offers and the config
-// reader accepts (C1.1) from the release that carries the service, and a
-// repository whose file names it is a repository whose jobs must NOT mount a
+// `agent.auth: cascade` is a value the config reader accepts (C1.1) from the
+// release that carries the service, and a repository whose file names it is a
+// repository whose jobs must NOT mount a
 // model credential: the run asks the installation's service for one instead.
 // That is not something a version upgrade does: an ordinary `fugaro update`
 // deploys the service on the installation (it is every installation's now) and
@@ -456,8 +456,8 @@ func jobConfigCopyMountNote(names []string) string {
 // repository's jobs' model-secret accessors and grants their accounts an
 // invoker on the service, and every other repository of the project needs its
 // own `fugaro update --repo .`. Until that has run for a repository, its file
-// says `cascade` while its jobs are unchanged, exactly the half-state the
-// skill's offer is pinned against (C1.19). A `fugaro update` is where the
+// says `cascade` while its jobs are unchanged, exactly the half-state this
+// note exists to name. A `fugaro update` is where the
 // operator learns it: the step names both, in the order they have to run.
 //
 // "" for every other auth: nothing of this is about a workflow that mounts
