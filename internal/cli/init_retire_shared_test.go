@@ -287,7 +287,7 @@ func sharedDestroyPlan(t *testing.T) string {
 // update drives the program's own door in the repository's checkout.
 func (r *sharedRetireRig) update(t *testing.T) (string, error) {
 	t.Helper()
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	return out + errOut, err
 }
 
@@ -296,7 +296,7 @@ func (r *sharedRetireRig) update(t *testing.T) (string, error) {
 // tell a workdir's own file from what the binary ships.
 func (r *sharedRetireRig) updateReadOnly(t *testing.T) (string, error) {
 	t.Helper()
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build", "--plan-only")
+	out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
 	return out + errOut, err
 }
 

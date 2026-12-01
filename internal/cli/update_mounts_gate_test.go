@@ -61,7 +61,7 @@ func notReadyRig(t *testing.T, auth string, session bool) *initRig {
 func TestAnUpdateStopsBeforeTerraformWhileARepositoryIsNotReady(t *testing.T) {
 	notReadyRig(t, "api-key", true)
 
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if err == nil {
 		t.Fatalf("an update of a repository whose model mounts this release takes away, whose credentials service's bundle serves nothing, ran to its end (stdout:\n%s\nstderr:\n%s): the apply takes the mount off a job whose runs still read the key, and the repository would have no mount left to fall back to (D3012, R10)", out, errOut)
 	}
@@ -80,7 +80,7 @@ func TestAnUpdateStopsBeforeTerraformWhileARepositoryIsNotReady(t *testing.T) {
 // and the local config's own records are as the machine left them.
 func TestTheStoppedUpdateChangesNothing(t *testing.T) {
 	r := notReadyRig(t, "api-key", true)
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	text := out + errOut + ErrorText(err)
 	if err == nil {
 		t.Fatalf("the update ran to its end, and this test is about the state it leaves when it stops\nstdout:\n%s\nstderr:\n%s", out, errOut)
@@ -116,7 +116,7 @@ func TestARepositoryWithNoModelMountNeverStopsTheUpdate(t *testing.T) {
 	// the `api-key` repository above.
 	notReadyRig(t, "vertex", false)
 
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if err != nil && strings.Contains(err.Error(), mountsDropRefusal) {
 		t.Fatalf("an update of a `vertex` repository stopped on the model mounts (%v): its spec drops no model mount — nothing of its is taken away — so D3012's stop has nothing to judge, and a gate that stops it stops every update of such a repository (F41)", err)
 	}
