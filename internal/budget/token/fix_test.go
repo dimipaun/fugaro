@@ -9,65 +9,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"gocloud.dev/blob/memblob"
 	"golang.org/x/oauth2"
 
-	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 )
-
-// TestConcurrentTakersAllReadTheSameToken: the read-only take (D16) hands
-// every taker that holds the key the same token and leaves the object, so
-// two takers can no longer race each other into a lost token; what keeps a
-// token to one execution is that the key is delivered to one (§7.2). A taker
-// with no key reads nothing.
-func TestConcurrentTakersAllReadTheSameToken(t *testing.T) {
-	e := newEnv(t)
-	ctx := context.Background()
-	_, gcs := bucket(t)
-	for name, b := range map[string]*blobx.Bucket{"gcs": gcs, "mem": blobx.Wrap(memblob.OpenBucket(nil))} {
-		c := claims()
-		c.Run = "run-" + name
-		tok := e.mint(t, c, t0)
-		key := sealKey(0x11)
-		if err := token.PutObject(ctx, b, c.Slug, c.Run, tok, key); err != nil {
-			t.Fatal(err)
-		}
-		const n = 8
-		var wins, keyless atomic.Int32
-		var wg sync.WaitGroup
-		start := make(chan struct{})
-		for i := 0; i < n; i++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				<-start
-				k := key
-				if i%2 == 1 {
-					k = nil
-				}
-				got, err := token.TakeObject(ctx, b, c.Slug, c.Run, k)
-				switch {
-				case k != nil && err == nil && got == tok:
-					wins.Add(1)
-				case k == nil && errors.Is(err, token.ErrSealedNoKey) && got == "":
-					keyless.Add(1)
-				default:
-					t.Errorf("%s: unexpected (%v, %v)", name, got != "", err)
-				}
-			}()
-		}
-		close(start)
-		wg.Wait()
-		if wins.Load() != n/2 || keyless.Load() != n/2 {
-			t.Fatalf("%s: %d keyed takers read the token, %d keyless takers were refused", name, wins.Load(), keyless.Load())
-		}
-	}
-}
 
 func TestCredentialURLsMustBeHTTPSOrLoopback(t *testing.T) {
 	e := newEnv(t)

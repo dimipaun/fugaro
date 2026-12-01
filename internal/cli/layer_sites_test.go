@@ -365,7 +365,7 @@ func TestRunMemoizesTheLayerReadThroughTheRealCommand(t *testing.T) {
 	t.Chdir(dir)
 	// The job image every launch of this installation needs a build record for
 	// (AB4, F7: a launch that mints is judged by the seal's image gate).
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseSeal)
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
 
 	reads := 0
 	read := layerRead

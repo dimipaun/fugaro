@@ -8,7 +8,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +26,7 @@ import (
 	fcli "github.com/dimipaun/fugaro/internal/cli"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -59,7 +62,75 @@ const (
 	abLaunchSigner = "fugaro-token-signer@aurora-fp.iam.gserviceaccount.com"
 	// abLaunchUSD is one dollar in the micros the budget database counts.
 	abLaunchUSD = int64(1_000_000)
+	// abTicketValue is the ticket the fixture's credentials service answers a
+	// launch's ask with: one printable value inside the bounds the launcher
+	// holds a ticket to (launchTicketMinBytes..launchTicketMaxBytes), and no
+	// real credential.
+	abTicketValue = "fake-ticket-not-a-real-credential-0000001"
+	// abTicketIdentity is the ID token the fixture's gcloud mints and the
+	// launch presents to the service, which no test's service verifies: the ask
+	// is answered by abTicketService and the token never leaves this machine.
+	abTicketIdentity = "fake-launcher-identity-not-a-real-credential"
+	// abCredentialsServiceURLEnv is the run's own name for the credentials
+	// service's address, which a shared job of a served provider carries
+	// (internal/cli's envCredentialsServiceURL, internal/backend's
+	// FUGARO_CREDENTIALS_SERVICE_URL): the fixture's job is one of those, so a
+	// launch finds the service on the job it would start.
+	abCredentialsServiceURLEnv = "FUGARO_CREDENTIALS_SERVICE_URL"
 )
+
+// abTicketService is the fixture's credentials service, standing at the address
+// its config carries: the ticket route a launch asks for its run's identity
+// (LM18 — the launcher signs nothing itself), and nothing else — every other
+// path is the 404 of a service whose release does not serve it.
+//
+// It is TLS on loopback, which is the shape the config holds
+// credentials_service.url to (validCredentialsServiceURL: https, a host and
+// nothing else) and the address the launcher will send its own ID token to.
+type abTicketService struct {
+	*httptest.Server
+}
+
+func newABTicketService(t *testing.T) *abTicketService {
+	t.Helper()
+	s := &abTicketService{}
+	expires := time.Now().Add(time.Hour)
+	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != identitywire.TicketPath {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ticket":"`+abTicketValue+`","expires_at":"`+expires.UTC().Format(time.RFC3339)+`"}`)
+	}))
+	t.Cleanup(s.Close)
+	// The launcher's own client is built from the default transport
+	// (slipClient), so trusting this server's certificate is what lets the ask
+	// reach it.
+	prev := http.DefaultTransport
+	http.DefaultTransport = s.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = prev })
+	return s
+}
+
+// abFakeGcloud puts a gcloud on PATH that answers the two calls the launcher's
+// person mint makes (personIdentity: the account listing and the token itself),
+// and points the machine's ADC at a path that does not exist, which is what
+// makes the gcloud mint the one taken. No test may reach a real Google mint.
+func abFakeGcloud(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	script := "#!/bin/sh\n" +
+		"case \"$1 $2\" in\n" +
+		"  'config list') echo '{\"core\":{\"account\":\"someone@example.com\"}}' ;;\n" +
+		"  'auth print-identity-token') echo '" + abTicketIdentity + "' ;;\n" +
+		"esac\n"
+	if err := os.WriteFile(filepath.Join(dir, "gcloud"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", filepath.Join(dir, "absent-adc.json"))
+}
 
 // abLaunchPlannerOnce registers the fixture's planner, which the core seam
 // refuses twice and every test in this binary launches through.
@@ -154,6 +225,8 @@ func newABLaunchBase(t *testing.T, layer, base, recordBase string) *abLaunchFixt
 		t.Fatal(err)
 	}
 	f := &abLaunchFixture{dir: dir, runs: runs, bucket: "file://" + runs, slug: slug, run: run, db: db}
+	svc := newABTicketService(t)
+	abFakeGcloud(t)
 	cfg := "version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\n" +
 		"runs_bucket: fugaro-runs-proj-1234\nbucket_url: " + f.bucket + "\n" +
 		"user: someone@example.com\nmax_parallel: 2\n" +
@@ -163,7 +236,16 @@ func newABLaunchBase(t *testing.T, layer, base, recordBase string) *abLaunchFixt
 		// The route that serves the challenger: the owner's, in the project
 		// config, opened to this repository's code (F18).
 		"providers:\n  openrouter: { kind: anthropic-compat, base_url: https://openrouter.ai/api, auth: bearer, secret: openrouter-api-key, models: [deepseek/*], allow_data_to: [acme/app] }\n" +
-		"repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
+		"repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n" +
+		// LM18 removed the bridge: a launch signs nothing itself and takes the
+		// run's identity from the installation's credentials service, so the
+		// fixture's installation carries one. The address travels on the JOB
+		// and not in a `credentials_service_ready` record, which is the shape a
+		// shared job of a served provider already has (executionServesTheService'
+		// own second read): the pair sampler does not sample a repository the
+		// launch is handed the address for through its record (ServiceHeldKey),
+		// and every test here is about a sampled pair.
+		"credentials_service:\n  url: " + svc.URL + "\n"
 	f.writeConfigDir(t, cfg)
 	run.AddJob(gcp.JobName(slug, "web"), "4", "8Gi")
 	// The database the job reaches through its own environment: every launch of
@@ -171,7 +253,10 @@ func newABLaunchBase(t *testing.T, layer, base, recordBase string) *abLaunchFixt
 	// F7), and a job deployed before the database existed — no address in its
 	// environment — is refused with `fugaro update --repo`'s own fix (R6, U6),
 	// so the fixture's job is one an update onto this installation deployed.
-	run.SetJobEnv(gcp.JobName(slug, "web"), map[string]string{runner.RTDBURLEnv: db.URL})
+	run.SetJobEnv(gcp.JobName(slug, "web"), map[string]string{
+		runner.RTDBURLEnv:          db.URL,
+		abCredentialsServiceURLEnv: svc.URL,
+	})
 	f.writeMarker(t)
 	// The database a real installation runs against carries Fugaro's own mark,
 	// which every writer into it asks for before it writes (init wrote it).
@@ -541,29 +626,27 @@ func TestChallengerFailureNeverFailsChampion(t *testing.T) {
 }
 
 // TestOldImageNotSampled: a job image older than the ab field is never
-// sampled, because a pair written onto one costs the champion its run — the
-// runner refuses the whole task at bootstrap. The champion goes on alone, on
-// the task it was already launched with.
+// sampled, because a pair written onto one costs the champion its run.
+//
+// The pair gate's record arm can no longer fire: the image whose runner would
+// refuse the ab block predates abSince (0.14.0), and every image below it is
+// one the launcher's identity gate refuses outright — a run that carries a
+// ticket needs a runner that knows the claim (0.29.0), and no release sits
+// between the two. An old record is therefore a refusal with no champion and
+// no pair at all, and the installation's own base image is what still samples
+// nothing and launches (TestOldBaseImageNotSampled).
 func TestOldImageNotSampled(t *testing.T) {
 	f := newABLaunch(t)
 	f.writeBuildRecord(t, "ghcr.io/dimipaun/fugaro-base:0.13.0")
-	// The recipe is the one whose own constructs a 0.13.0 runner knows (solo
-	// reads review and nothing newer), so the image the pair gate refuses is
-	// one the launch itself still goes on with.
 	out, errOut, err := f.launch(t, "--recipe", "solo", "--json", "Add a feature")
-	if err != nil {
-		t.Fatalf("the launch failed: %v\n%s%s", err, out, errOut)
+	if err == nil {
+		t.Fatalf("an image older than the identity claim launched: %s%s", out, errOut)
 	}
-	if got := len(f.run.RunRequests()); got != 1 {
-		t.Fatalf("the launch started %d runs, want the champion alone", got)
+	if !strings.Contains(err.Error(), "0.29.0") {
+		t.Errorf("the refusal does not name the release whose runner knows the claim: %v", err)
 	}
-	doc := abLaunchJSON(t, out)
-	if doc.Pair == nil || doc.Pair.Reason != "old-image" {
-		t.Fatalf("--json carried no old-image reason: %q", out)
-	}
-	champion := f.taskOf(t, doc.RunID)
-	if champion.AB != nil || champion.Batch != "" {
-		t.Errorf("the champion was marked with a pair it did not start: %+v, batch %q", champion.AB, champion.Batch)
+	if got := len(f.run.RunRequests()); got != 0 {
+		t.Errorf("the launch started %d runs, want none: nothing is launched on an image the identity gate refuses", got)
 	}
 }
 

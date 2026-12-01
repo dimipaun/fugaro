@@ -78,7 +78,6 @@ const (
 	pairRefusedUnplaced            = "caller_unplaced"
 	pairRefusedIdentity            = "caller_identity_unknown"
 	pairRefusedEmail               = "email_unverified"
-	pairRefusedMinter              = "minter_role_missing"
 	pairRefusedIssuer              = "identity_issuer_refused"
 	pairRefusedIssuerAnswer        = "identity_issuer_answer"
 	pairRefusedDatabaseAdmin       = "database_admin_missing"

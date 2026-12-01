@@ -17,9 +17,9 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -28,24 +28,23 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
-func TestBootstrapExchangesTheSealedToken(t *testing.T) {
+func TestBootstrapClaimsTheRunsIdentity(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "", capScript(1)...)
 	var st []int
 	rec, err := b.run(t, calling(&st, implement("feature"), call{sonnet, 4000}), review("ship", 0))
 	if err != nil || rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	// The take is read-only (D16): the sealed object stays for the lifecycle
-	// rule, and consume-once rests on the key the launcher handed this
-	// execution alone.
-	if !b.tokenObjectKept() {
-		t.Fatal("the run removed the token object: its grant on tokens/ is read-only")
+	// The identity is taken once, and the claim is where a launch of this
+	// release gets it: a second claim would be a second identity for one run
+	// (TestTokenIsTakenOnce).
+	if n := b.claimCount(); n != 1 {
+		t.Fatalf("the credentials service answered %d claims, want the one this run's identity is taken with", n)
 	}
-	// Two: the run's own read of the project's policy (projectpolicy.go)
-	// exchanges the custom token the launcher left it, and budget.Open
-	// exchanges the same token again for the session. Both answers are the
-	// same identity — the same claims, the same hour — and the object is
-	// taken from the bucket once (TestTokenIsTakenOnce).
+	// Two exchanges: the run's own read of the project's policy
+	// (projectpolicy.go) exchanges the custom token the claim answered, and
+	// budget.Open exchanges the same token again for the session. Both answers
+	// are the same identity — the same claims, the same hour.
 	if b.itk.Exchanges() != 2 {
 		t.Fatalf("exchanges = %d, want 2", b.itk.Exchanges())
 	}
@@ -92,8 +91,8 @@ func TestKillAtBootstrapNoPR(t *testing.T) {
 	if b.entry() != nil {
 		t.Fatal("a registry entry was left")
 	}
-	if !b.tokenObjectKept() {
-		t.Fatal("the run removed the token object: its grant on tokens/ is read-only")
+	if n := b.claimCount(); n != 1 {
+		t.Fatalf("the credentials service answered %d claims, want the one this run's identity is taken with", n)
 	}
 }
 
@@ -494,12 +493,14 @@ func TestBackendFromEnv(t *testing.T) {
 		"empty url":       {runner.RTDBURLEnv: ""},
 		"empty key":       {runner.FirebaseAPIKeyEnv: ""},
 		"key with query":  {runner.FirebaseAPIKeyEnv: "k&x=1"},
-		// The launcher's marker: only "1" is it. Anything else is damage to
-		// the job's environment, and it must not be the quiet reading, because
-		// the marker is what makes a missing token fail closed (M2).
-		"marker not 1":  {runner.BudgetTokenEnv: "true"},
-		"marker empty":  {runner.BudgetTokenEnv: ""},
-		"marker quoted": {runner.BudgetTokenEnv: `"1"`},
+		// The launcher's ticket: a value this run presents at its claim (LM6).
+		// Anything this run cannot carry there is damage to the job's
+		// environment, and it must not be the quiet reading, because the ticket
+		// is what makes a missing identity fail closed (M2).
+		"ticket too short":   {identitywire.TicketEnv: "abc"},
+		"ticket empty":       {identitywire.TicketEnv: ""},
+		"ticket with a stop": {identitywire.TicketEnv: "a ticket value"},
+		"ticket unprintable": {identitywire.TicketEnv: "\x00ticket"},
 	} {
 		if _, err := runner.BackendFromEnv(get(m), false); err == nil {
 			t.Errorf("%s was accepted", name)
@@ -508,11 +509,11 @@ func TestBackendFromEnv(t *testing.T) {
 	if _, err := runner.BackendFromEnv(get(map[string]string{runner.RTDBURLEnv: "http://127.0.0.1:9000"}), true); err != nil {
 		t.Errorf("a local run against a loopback database was refused: %v", err)
 	}
-	// The marker alone is readable: it needs no backend, and reading it is
-	// what lets a run with no backend refuse a launch that minted a token.
-	marked, err := runner.BackendFromEnv(get(map[string]string{runner.BudgetTokenEnv: "1"}), false)
-	if err != nil || !marked.TokenMarked || marked.On() {
-		t.Fatalf("marker alone = %+v, %v, want TokenMarked with no backend", marked, err)
+	// The ticket alone is readable: it needs no backend, and reading it is what
+	// lets a run with no backend refuse a launch that asked for an identity.
+	ticketed, err := runner.BackendFromEnv(get(map[string]string{identitywire.TicketEnv: bkTicket}), false)
+	if err != nil || !ticketed.Issued() || ticketed.On() {
+		t.Fatalf("ticket alone = %+v, %v, want Issued with no backend", ticketed, err)
 	}
 	// L-b: the Backend returned beside an error says whether the environment
 	// named a backend it could not parse, because the runner must not read the
@@ -524,7 +525,7 @@ func TestBackendFromEnv(t *testing.T) {
 		want bool
 	}{
 		"a bad url":            {map[string]string{runner.RTDBURLEnv: "https://evil.example.invalid"}, true},
-		"a bad marker":         {map[string]string{runner.BudgetTokenEnv: "yes"}, true},
+		"a bad ticket":         {map[string]string{identitywire.TicketEnv: "no"}, true},
 		"a bad url, no marker": {map[string]string{runner.RTDBURLEnv: "not a url", runner.FirebaseAPIKeyEnv: "AIzaSyFakeWebApiKeyForTests000000000"}, true},
 		"a bad grace only":     {map[string]string{runner.BudgetGraceEnv: "1h"}, false},
 		"a bad key only":       {map[string]string{runner.FirebaseAPIKeyEnv: "k&x=1"}, false},
@@ -577,14 +578,11 @@ func wrapTune(first, second func(*budget.Config)) func(*budget.Config) {
 // database standing there refusing every call.
 func TestARunWithNoDatabaseTouchesNoBackend(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "off", "")
-	// The job's two environment entries go back out, and the launcher's token
-	// object with them: a job that names no database and whose launch minted a
-	// token is the stray-token refusal (TestARunWithNoDatabaseIsRefusedWithTheFix),
+	// The job's two environment entries go back out, and the launcher's ticket
+	// with them: a job that names no database and carries a ticket is the
+	// ticket-no-backend refusal (TestARunWithNoDatabaseIsRefusedWithTheFix),
 	// not this state.
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
-	b.unmarked() // a launch that minted nothing: no marker either
+	b.noTicket() // a launch that left nothing: no ticket
 	b.noBudget()
 	b.deps.Backend = runner.Backend{}
 	b.db.Refuse(503, "UNAVAILABLE", "", "down")
@@ -608,9 +606,6 @@ func TestARunWithNoDatabaseTouchesNoBackend(t *testing.T) {
 
 func TestTokenExpiredHalts(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "")
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
 	b.mint(time.Now().Add(-2 * time.Hour)) // queued for two hours
 	rec, err := b.run(t)
 	if err != nil {
@@ -622,8 +617,8 @@ func TestTokenExpiredHalts(t *testing.T) {
 	if !strings.Contains(rec.Halt.Detail, "launch it again") {
 		t.Fatalf("detail = %q", rec.Halt.Detail)
 	}
-	if b.itk.Exchanges() != 0 || !b.tokenObjectKept() {
-		t.Fatal("an expired token must never be exchanged, and the run may not remove it (read-only on tokens/)")
+	if b.itk.Exchanges() != 0 || b.claimCount() != 1 {
+		t.Fatal("an expired token must never be exchanged, and the run may not mint a second one")
 	}
 	if len(b.agent.calls) != 0 || len(b.provider.State.PRs) != 0 {
 		t.Fatal("the run went on")
@@ -643,11 +638,14 @@ func TestBackendUnreachableAtBootstrapHalts(t *testing.T) {
 	}
 }
 
+// The job's own environment names a live mode and the launch left this run no
+// identity: the run holds a ceiling nothing accounts for and stops as damage
+// to the job, naming the launch again as its cure (LM18: the launcher of this
+// release asks the installation's credentials service for the ticket on every
+// launch it makes, so a job carrying none was not started by one).
 func TestMissingTokenIsAnInfraError(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "")
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
+	b.noTicket()
 	rec, err := b.run(t)
 	if err == nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "launch the run again") {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
@@ -918,19 +916,13 @@ func TestHaltedRecordSchema(t *testing.T) {
 // or its transcript. (The API key is not secret but is redacted like one.)
 func TestBudgetSecretScan(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "", capScript(2)...)
-	// The job's environment carries the run's Firebase identity, as on Cloud
-	// Run: the harness's budget database is where the run's address and web
-	// API key come from (testutil.NewBudget).
-	custom := func() string {
-		objs := allObjects(t, b.harness.bucket)
-		tok, err := token.Unseal(b.key, token.ObjectKey(repoSlug, runID), []byte(objs[token.ObjectKey(repoSlug, runID)]))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(tok)
-	}()
+	// The identity the run runs on is the token the fixture's credentials
+	// service signed for it, and the ticket it claimed with: both are secrets
+	// of this run's, and neither may reach anything a person or the agent can
+	// read.
+	custom := b.claimToken()
 	if custom == "" {
-		t.Fatal("no token object to start from")
+		t.Fatal("the fixture's service holds no token to answer a claim with")
 	}
 	var st []int
 	leaky := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
@@ -947,10 +939,16 @@ func TestBudgetSecretScan(t *testing.T) {
 	if err != nil || rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	secrets := append(b.registered(), custom, bkAPIKey, token.EncodeKey(b.key))
+	// The negative control: the session registers every credential it creates
+	// and the custom token the claim answered is one of them, so a run that
+	// registered nothing cannot pass the scan below by having nothing to look
+	// for. The launch's ticket is the runner's own secret and is registered
+	// with its redactor rather than through the session (run.addSecret, pinned
+	// by batch_claim_test.go); it is scanned for here all the same.
 	if len(b.registered()) < 4 {
 		t.Fatalf("only %d secrets were registered for redaction", len(b.registered()))
 	}
+	secrets := append(b.registered(), custom, bkAPIKey, bkTicket)
 	stored, _ := b.store.ReadFile(context.Background(), "result.json")
 	haystacks := map[string]string{"log": b.logs.String(), "record": string(stored), "pr comments": strings.Join(onlyPR(t, b.provider).Comments, "\n"),
 		"pr body": onlyPR(t, b.provider).Spec.Body}
@@ -1035,19 +1033,20 @@ func TestBackendErrIsInfraError(t *testing.T) {
 	}
 }
 
-// A token object but no backend in the job's environment: the job was not
-// re-applied after the budget was turned on. The run must not go on unbudgeted.
+// A ticket on the launch but no backend in the job's environment: the job was
+// not re-applied after the budget was turned on. The run must not go on
+// unbudgeted.
 func TestTokenWithoutBackendIsInfraError(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "5")
-	b.deps.Backend = runner.Backend{}
+	b.deps.Backend.RTDBURL = ""
 	rec, err := b.run(t)
 	if err == nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "fugaro update") {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	// The object is the launcher's evidence and is left for the lifecycle
-	// rule: the run's grant on tokens/ is read-only (D16).
-	if !b.tokenObjectKept() {
-		t.Fatal("the run removed the token object: its grant on tokens/ is read-only")
+	// The ticket is the launcher's evidence, and a job with no backend to
+	// claim it at stops before the claim: nothing was asked of the service.
+	if n := b.claimCount(); n != 0 {
+		t.Fatalf("the credentials service answered %d claims, want none: this job has no backend to hold the identity", n)
 	}
 }
 

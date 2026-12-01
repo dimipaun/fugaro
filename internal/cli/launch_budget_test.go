@@ -13,16 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"gocloud.dev/blob"
-
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -83,22 +80,6 @@ func newLaunchBudgetWith(t *testing.T, mode string, members ...string) *launchBu
 	return f
 }
 
-// readToken is the run's token object as the bucket holds it — sealed, so not
-// a token by itself (launchedToken opens it) — "" when there is none.
-func readToken(t *testing.T, f *cloudFixture, run string) string {
-	t.Helper()
-	b, err := blob.OpenBucket(context.Background(), f.bucket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer b.Close()
-	data, err := b.ReadAll(context.Background(), token.ObjectKey(appSlug, run))
-	if err != nil {
-		return ""
-	}
-	return string(data)
-}
-
 const budgetRun = "20261002-100000-abcd"
 
 // launchReadIsNotTheBudget reports whether one of a launch's database calls is
@@ -125,271 +106,27 @@ func runBudget(t *testing.T, extra ...string) (string, string, error) {
 	return execute(t, append([]string{"run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature"}, extra...)...)
 }
 
-func claimsOf(t *testing.T, f *launchBudgetFixture, tok string) map[string]any {
-	t.Helper()
-	all, signer, err := f.iam.Verify(tok)
-	if err != nil || signer != testSigner {
-		t.Fatalf("token verify: signer %q, %v", signer, err)
-	}
-	c, _ := all["claims"].(map[string]any)
-	if c == nil {
-		t.Fatalf("no developer claims in %v", all)
-	}
-	return c
-}
-
-func TestRunMintsAndWritesObjectBeforeLaunch(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	var atLaunch string
-	var env map[string]string
-	f.run.OnRun = func(c gcpfake.RunCall) { env, atLaunch = c.Env, readToken(t, f.cloudFixture, budgetRun) }
-	start := time.Now()
-	if _, _, err := runBudget(t); err != nil {
-		t.Fatal(err)
-	}
-	if atLaunch == "" {
-		t.Fatal("the token object was not in the bucket when jobs.run was called")
-	}
-	c := claimsOf(t, f, unsealed(t, markerKey(t, env), []byte(atLaunch), budgetRun))
-	if c["fs"] != appSlug || c["fr"] != budgetRun || c["fp"] != "aurora" || c["rb"] != "someone@example.com" {
-		t.Fatalf("claims = %v", c)
-	}
-	fx, _ := c["fx"].(json.Number)
-	ms, _ := fx.Int64()
-	// launch + the job's timeout + 1h queueing + 5m: always beyond the hour.
-	if got := time.UnixMilli(ms); got.Before(start.Add(time.Hour+5*time.Minute)) || got.After(time.Now().Add(30*time.Hour)) {
-		t.Fatalf("fx = %v", got)
-	}
-	calls := f.iam.SignCalls()
-	if len(calls) != 1 || calls[0].Signer != testSigner {
-		t.Fatalf("sign calls = %+v", calls)
-	}
-}
-
-func TestRunRequestedByInClaim(t *testing.T) {
-	// A retry by someone else: rb is the launcher's own identity, not the
-	// stored task's requester.
-	f := newLaunchBudget(t, "enforce")
-	env := memEnv(t, f.cloudFixture)
-	env.lc.User = "retrier@example.com"
-	spec := raceSpec(t, env)
-	spec.RequestedBy = "original@example.com"
-	if _, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	data, _, err := env.bucket.Read(context.Background(), token.ObjectKey(appSlug, spec.RunID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c := claimsOf(t, f, unsealed(t, lastLaunchKey(t, f.cloudFixture), data, spec.RunID)); c["rb"] != "retrier@example.com" {
-		t.Fatalf("rb = %v", c["rb"])
-	}
-}
-
-// mintedClaimsFor is the claim set of the token a direct mint sealed for
-// spec's run: what the launcher bound this run's identity to.
-func mintedClaimsFor(t *testing.T, f *launchBudgetFixture, env *cloudEnv, spec *task.Spec) map[string]any {
-	t.Helper()
-	key, err := env.mintBudgetToken(context.Background(), appSlug, spec, nil)
-	if err != nil || key == nil {
-		t.Fatalf("mintBudgetToken: key %v, err %v", key, err)
-	}
-	data, _, err := env.bucket.Read(context.Background(), token.ObjectKey(appSlug, spec.RunID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return claimsOf(t, f, unsealed(t, key, data, spec.RunID))
-}
-
-// claimPRs reads the fpr claim of a claim set, failing the test if it is not
-// there or not an array of numbers.
-func claimPRs(t *testing.T, c map[string]any) []int {
-	t.Helper()
-	arr, ok := c["fpr"].([]any)
-	if !ok {
-		t.Fatalf("fpr = %v, want an array", c["fpr"])
-	}
-	out := make([]int, 0, len(arr))
-	for _, v := range arr {
-		n, ok := v.(json.Number)
-		if !ok {
-			t.Fatalf("fpr holds %T, want a number", v)
-		}
-		i, err := n.Int64()
-		if err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, int(i))
-	}
-	return out
-}
-
-// TestLaunchMintsTheTaskBranchAndPRs: the launcher binds a run that pushes to
-// its branch — the branch it creates on a first run, the one it continues on a
-// follow-up — and to the pull request a follow-up continues (fb and fpr, G6).
-// A first run names no pull request: it opens its own.
-func TestLaunchMintsTheTaskBranchAndPRs(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	env := memEnv(t, f.cloudFixture)
-
-	first := &task.Spec{Version: 1, RunID: "20991231-000000-abcd", Repo: "acme/app", Ref: "main", Workflow: "web", Task: "x"}
-	c := mintedClaimsFor(t, f, env, first)
-	if c["fb"] != "fugaro/20991231-000000-abcd" {
-		t.Errorf("fb = %v, want the run's own branch fugaro/%s", c["fb"], first.RunID)
-	}
-	if _, ok := c["fpr"]; ok {
-		t.Errorf("a first run named pull requests: %v", c["fpr"])
-	}
-
-	follow := &task.Spec{Version: 1, RunID: "20991231-120000-abcd", Repo: "acme/app", Ref: "main", Workflow: "web",
-		Branch: "fugaro/20991231-000000-abcd", PR: 42, PreviousRun: "20991231-000000-abcd"}
-	c = mintedClaimsFor(t, f, env, follow)
-	if c["fb"] != follow.Branch {
-		t.Errorf("fb = %v, want the branch it continues %q", c["fb"], follow.Branch)
-	}
-	if prs := claimPRs(t, c); len(prs) != 1 || prs[0] != 42 {
-		t.Errorf("fpr = %v, want [42]", prs)
-	}
-}
-
-// TestLaunchMintsNoBranchForReviewOrArtifact: a review run writes only
-// comments on its pull requests and an artifact run pushes nothing, so neither
-// carries a branch — the proxy refuses every push of theirs (G6). A review
-// run still names the pull requests it reviews.
-func TestLaunchMintsNoBranchForReviewOrArtifact(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	env := memEnv(t, f.cloudFixture)
-
-	review := &task.Spec{Version: 1, RunID: "20991231-000000-abcd", Repo: "acme/app", Ref: "main", Workflow: "web",
-		ReviewPRs: []int{5, 6}}
-	c := mintedClaimsFor(t, f, env, review)
-	if _, ok := c["fb"]; ok {
-		t.Errorf("a review run carries a branch: %v", c["fb"])
-	}
-	if prs := claimPRs(t, c); len(prs) != 2 || prs[0] != 5 || prs[1] != 6 {
-		t.Errorf("fpr = %v, want the pull requests it reviews [5 6]", prs)
-	}
-
-	artifact := &task.Spec{Version: 1, RunID: "20991231-000000-abcd", Repo: "acme/app", Ref: "main", Workflow: "web",
-		Mode: recipe.ModeArtifact, Task: "x"}
-	c = mintedClaimsFor(t, f, env, artifact)
-	if _, ok := c["fb"]; ok {
-		t.Errorf("an artifact run carries a branch: %v", c["fb"])
-	}
-	if _, ok := c["fpr"]; ok {
-		t.Errorf("an artifact run names pull requests: %v", c["fpr"])
-	}
-}
-
-// TestLaunchRefusesAStaleRunIDOnAFollowUp: a follow-up continues the branch a
-// run created, so its run id must sort after that run's. --run-id is the
-// operator's own text and prSpec holds it to its shape alone, so a run id that
-// sorts BEFORE the branch's would mint an identity naming a branch created
-// after the run itself — which the credentials service refuses at the run's
-// first call, halting a launch that used to work. The pairing is refused here,
-// before anything is signed and before anything is written to the bucket.
 func TestLaunchRefusesAStaleRunIDOnAFollowUp(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	env := memEnv(t, f.cloudFixture)
 	stale := &task.Spec{Version: 1, RunID: "20991231-000000-abcd", Repo: "acme/app", Ref: "main", Workflow: "web",
 		Branch: "fugaro/20991231-120000-abcd", PR: 42, PreviousRun: "20991231-120000-abcd"}
-	key, err := env.mintBudgetToken(context.Background(), appSlug, stale, nil)
-	if err == nil || key != nil {
-		t.Fatalf("mintBudgetToken: key %v, err %v, want a refusal", key, err)
+	if _, err := launchRun(context.Background(), env, appSlug, stale, time.Now()); err == nil {
+		t.Fatalf("a follow-up whose run id sorts before its branch's was launched: the branch it names was created after the run itself")
 	}
-	if n := len(f.iam.SignCalls()); n != 0 {
-		t.Fatalf("signJwt was called %d times for a refused launch", n)
-	}
-	if raw := readToken(t, f.cloudFixture, stale.RunID); raw != "" {
-		t.Fatal("a refused launch left a token object in the bucket")
+	if asks := askedTickets(t, f.service); len(asks) != 0 {
+		t.Fatalf("a refused launch asked the service %d times for an identity: %v", len(asks), asks)
 	}
 
-	// The same follow-up under a run id after that run's is admitted, and its
-	// identity names the branch it continues.
+	// The same follow-up under a run id after that run's is admitted, and the
+	// identity it asks for names the branch it continues.
 	fresh := *stale
 	fresh.RunID = "20991231-130000-abcd"
-	if c := mintedClaimsFor(t, f, env, &fresh); c["fb"] != stale.Branch {
-		t.Fatalf("fb = %v, want the branch it continues %q", c["fb"], stale.Branch)
-	}
-}
-
-func TestRetryMintsFresh(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	env := memEnv(t, f.cloudFixture)
-	spec := raceSpec(t, env)
-	// A token an earlier attempt left and nobody took.
-	old := "old.token.value"
-	if _, err := env.bucket.Create(context.Background(), token.ObjectKey(appSlug, spec.RunID), []byte(old), "text/plain"); err != nil {
+	if _, err := launchRun(context.Background(), env, appSlug, &fresh, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	data, _, err := env.bucket.Read(context.Background(), token.ObjectKey(appSlug, spec.RunID))
-	if err != nil || string(data) == old {
-		t.Fatalf("the leftover token was kept: %q, %v", data, err)
-	}
-	claimsOf(t, f, unsealed(t, lastLaunchKey(t, f.cloudFixture), data, spec.RunID)) // a fresh, valid mint, sealed
-	if n := len(f.iam.SignCalls()); n != 1 {
-		t.Fatalf("sign calls = %d", n)
-	}
-}
-
-// TestAMintThatCannotDeleteOrWriteStopsTheLaunch is mintBudgetToken's two
-// failure paths after the mint itself succeeded — the launcher's last chances
-// to say no, and the two the review found untested:
-//
-//   - the earlier attempt's object cannot be removed (the delete answers 503;
-//     a delete that fails leaves the earlier key able to open an object a
-//     second execution could be handed, D17). The launch is refused and
-//     nothing of this attempt is written.
-//   - the new object cannot be *confirmed* written: the create stored it and
-//     then answered 503 — the response was lost. The launch is refused, and
-//     the launcher removes what that create left (dropBudgetToken), because an
-//     object nobody is going to be handed a key for is an object a later
-//     reader could mistake for this run's identity.
-//
-// Both must return no key: the marker is the only delivery, and a refusal that
-// had already handed the key on would be a key in front of an execution that
-// was never launched.
-//
-// Mutation (run, restored): ignore token.DeleteObject's error in
-// mintBudgetToken — "a delete that fails" launches.
-// Mutation (run, restored): drop the e.dropBudgetToken call from the put
-// failure arm — "a create whose response was lost" leaves the sealed object in
-// the bucket.
-func TestAMintThatCannotDeleteOrWriteStopsTheLaunch(t *testing.T) {
-	ctx := context.Background()
-	for _, tc := range []struct {
-		name, want string
-		fail       func(*gcpfake.GCS)
-	}{
-		{"a delete that fails", "deleting the token object failed", func(g *gcpfake.GCS) { g.FailObjectDeletes(1) }},
-		{"a create whose response was lost", "writing the token object failed", func(g *gcpfake.GCS) { g.FailObjectStoresAfterWrite(1) }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newLaunchBudget(t, "enforce")
-			gcs := gcpfake.NewGCS(t)
-			env := envOn(t, f.cloudFixture, gcs.Bucket(t, "runs"))
-			spec := raceSpec(t, env)
-			name := token.ObjectKey(appSlug, spec.RunID)
-			tc.fail(gcs)
-			key, err := env.mintBudgetToken(ctx, appSlug, spec, nil)
-			if err == nil || key != nil {
-				t.Fatalf("key = %v, err = %v: the launch minted anyway", key, err)
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("err = %v, want it to say %q", err, tc.want)
-			}
-			// The mint itself happened: the failure is the one after it, not
-			// a decision not to mint.
-			if n := len(f.iam.SignCalls()); n != 1 {
-				t.Errorf("sign calls = %d, want the one mint the failure followed", n)
-			}
-			if _, _, rerr := env.bucket.Read(ctx, name); !errors.Is(rerr, blobx.ErrNotExist) {
-				t.Errorf("the failed mint left %s in the bucket: %v", name, rerr)
-			}
-		})
+	if ask := oneAskedTicket(t, f.cloudFixture); ask.Branch != stale.Branch {
+		t.Fatalf("the ask names branch %q, want the branch it continues %q", ask.Branch, stale.Branch)
 	}
 }
 
@@ -426,30 +163,22 @@ func TestTheLauncherMintsWhateverTheModeAndThePolicy(t *testing.T) {
 	}
 	// The allow-list admits the fixture's repository: a published policy with
 	// an empty allow_repos is deny-all (plan task 1.5), so a policy that names
-	// no repository would refuse the launch before the mint decision these
-	// subtests are about.
+	// no repository would refuse the launch before the ask these subtests are
+	// about.
 	policy := `{"version":9,"budget":{"mode":"enforce","per_run_usd":5},"allow_repos":["github/acme/*"]}`
 
-	t.Run("nothing published, a token", func(t *testing.T) {
+	t.Run("nothing published, an ask", func(t *testing.T) {
 		f := newOffModeBudget(t)
 		setBudgetBlock(t, os.Getenv("FUGARO_CONFIG"), budget(f))
-		var env map[string]string
-		f.run.OnRun = func(c gcpfake.RunCall) { env = c.Env }
 		if _, _, err := runBudget(t); err != nil {
 			t.Fatal(err)
 		}
-		raw := readToken(t, f.cloudFixture, budgetRun)
-		if raw == "" {
-			t.Fatal("a launch of an installation with a budget database minted no token: a policy is not what makes the launch mint (AB4, F7)")
-		}
-		if n := len(f.iam.SignCalls()); n != 1 {
-			t.Fatalf("sign calls = %d, want the one mint", n)
-		}
-		if v, ok := env[runner.BudgetTokenEnv]; !ok || v == "" {
-			t.Fatalf("%s is %q, want the sealed key of the token the launch minted", runner.BudgetTokenEnv, v)
+		ask := oneAskedTicket(t, f.cloudFixture)
+		if ask.Slug != appSlug || ask.Run != budgetRun {
+			t.Fatalf("the ask names %s/%s, want this run (%s/%s): a policy is not what makes a launch ask the service for its identity (AB4, F7)", ask.Slug, ask.Run, appSlug, budgetRun)
 		}
 	})
-	t.Run("a policy, a token", func(t *testing.T) {
+	t.Run("a policy, an ask", func(t *testing.T) {
 		f := newOffModeBudget(t)
 		setBudgetBlock(t, os.Getenv("FUGARO_CONFIG"), budget(f))
 		f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
@@ -459,23 +188,19 @@ func TestTheLauncherMintsWhateverTheModeAndThePolicy(t *testing.T) {
 		if _, _, err := runBudget(t); err != nil {
 			t.Fatal(err)
 		}
-		raw := readToken(t, f.cloudFixture, budgetRun)
-		if raw == "" {
-			t.Fatal("a launch for a project with a published policy minted no token")
+		if ask := oneAskedTicket(t, f.cloudFixture); ask.Slug != appSlug || ask.Run != budgetRun {
+			t.Fatalf("the ask names %s/%s, want this run (%s/%s)", ask.Slug, ask.Run, appSlug, budgetRun)
 		}
-		if c := claimsOf(t, f, unsealed(t, markerKey(t, env), []byte(raw), budgetRun)); c["fs"] != appSlug || c["fr"] != budgetRun || c["fp"] != "aurora" {
-			t.Fatalf("claims = %v", c)
+		// M2: the launch hands this execution the ticket, and the ticket is the
+		// run request's, not the job's deployment (that environment is update
+		// --repo's, and internal/infra pins that it never carries one). The
+		// launch is not the deploy: the job's own environment is the one the
+		// mode was deployed with, and the launcher does not rewrite it to the
+		// policy's mode. What the policy decides is the runner's mode, which it
+		// reads with the identity the ticket stands for.
+		if v := env[identitywire.TicketEnv]; v != ticketValue {
+			t.Fatalf("%s is %q, want the ticket the service issued", identitywire.TicketEnv, v)
 		}
-		// M2: the launch that minted marks this execution with the token, and
-		// the marker is the run request's, not the job's deployment (that
-		// environment is update --repo's, and internal/infra pins that it never
-		// carries the marker). It is what makes a missing token a refusal for
-		// this run instead of "this project has published no policy", and its
-		// value is the launch's seal key (D15), checked by markerKey above.
-		// The launch is not the deploy: the job's own environment is the one
-		// the mode was deployed with, and the launcher does not rewrite it to
-		// the policy's mode. What the policy decides is the runner's mode,
-		// which it reads with the identity minted here.
 		if env[runner.BudgetModeEnv] == "enforce" {
 			t.Fatalf("the launcher rewrote the job's %s to the policy's", runner.BudgetModeEnv)
 		}
@@ -557,8 +282,8 @@ func TestLaunchRefusesADeniedPolicyRead(t *testing.T) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
 	}
-	if launchedAny(f) || readToken(t, f.cloudFixture, budgetRun) != "" {
-		t.Fatal("a denied read of a published policy minted a token or launched the run")
+	if launchedAny(f) {
+		t.Fatal("a denied read of a published policy launched the run")
 	}
 	if storedTask(t, f.cloudFixture) {
 		t.Error("the refused launch stored a task: the gate read the policy after createTask had run")
@@ -624,8 +349,8 @@ func TestLaunchClassifiesAMalformedPolicyAsTheUsersOwnError(t *testing.T) {
 			if !strings.Contains(err.Error(), projectpolicy.PathShared()) {
 				t.Errorf("the refusal does not name the node to fix: %v", err)
 			}
-			if launchedAny(f) || readToken(t, f.cloudFixture, budgetRun) != "" {
-				t.Fatal("a launch read a policy it cannot parse and minted the run an identity anyway")
+			if launchedAny(f) {
+				t.Fatal("a launch read a policy it cannot parse and launched the run anyway")
 			}
 		})
 	}
@@ -734,7 +459,13 @@ func TestPolicyExistsRefusesAMalformedNode(t *testing.T) {
 	}
 }
 
-func TestMintedTokenNotInJobsRunRequest(t *testing.T) {
+// TestTheTicketIsHandedToTheExecutionAndToNothingElse: the ticket is the run's
+// identity until it claims it, and it is handed to ONE place — the execution's
+// own environment, under the contract's name (identitywire.TicketEnv, M2). It
+// is not in the job's definition, not in a logging request, not printed and
+// not written to the database: every one of those is a reader that outlives the
+// claim the ticket dies at.
+func TestTheTicketIsHandedToTheExecutionAndToNothingElse(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	var env map[string]string
 	f.run.OnRun = func(c gcpfake.RunCall) { env = c.Env }
@@ -742,39 +473,29 @@ func TestMintedTokenNotInJobsRunRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok := launchedToken(t, f.cloudFixture, budgetRun)
-	parts := strings.Split(tok, ".")
-	for _, secret := range []string{tok, parts[1], parts[2]} {
-		for _, r := range f.run.Requests() {
-			if strings.Contains(string(r.Body), secret) || strings.Contains(r.Path+r.Query, secret) {
-				t.Fatalf("the token reached the jobs.run request %s %s", r.Method, r.Path)
-			}
-		}
-		for _, r := range f.logging.Requests() {
-			if strings.Contains(string(r.Body), secret) {
-				t.Fatalf("the token reached a logging request")
-			}
-		}
-		for k, v := range env {
-			if strings.Contains(v, secret) {
-				t.Fatalf("the token is in the job's env %s", k)
-			}
-		}
-		// The marker, and only the marker: the runner learns that this
-		// execution was minted a token from this one variable, and never the
-		// token itself (internal/runner's BudgetTokenEnv, M2). Its value is
-		// the seal key, which opens the object and is not the token (D15).
-		markerKey(t, env)
-		if strings.Contains(out+errOut, secret) {
-			t.Fatal("the token was printed")
-		}
-		for _, r := range f.db.Requests() {
-			if strings.Contains(string(r.Body)+r.Path+r.Query, secret) {
-				t.Fatal("the token reached the database")
-			}
+	secret := ticketValue
+	if env[identitywire.TicketEnv] != secret {
+		t.Fatalf("%s is %q, want the ticket the service issued", identitywire.TicketEnv, env[identitywire.TicketEnv])
+	}
+	for _, r := range f.run.Requests() {
+		if strings.Contains(string(r.Body), secret) || strings.Contains(r.Path+r.Query, secret) {
+			t.Fatalf("the ticket reached the jobs.run request %s %s", r.Method, r.Path)
 		}
 	}
-	// The launcher's own database calls carry no token either (the
+	for _, r := range f.logging.Requests() {
+		if strings.Contains(string(r.Body), secret) {
+			t.Fatalf("the ticket reached a logging request")
+		}
+	}
+	if strings.Contains(out+errOut, secret) {
+		t.Fatal("the ticket was printed")
+	}
+	for _, r := range f.db.Requests() {
+		if strings.Contains(string(r.Body)+r.Path+r.Query, secret) {
+			t.Fatal("the ticket reached the database")
+		}
+	}
+	// The launcher's own database calls carry no ticket either (the
 	// pre-check acts as the person; here no_auth sends nothing).
 	for _, c := range f.db.Credentials() {
 		if strings.TrimSpace(c) != "" {
@@ -804,8 +525,8 @@ func TestPrecheckKilledRefuses(t *testing.T) {
 		if strings.Contains(err.Error()+errOut, "\x1b") {
 			t.Fatal("terminal controls from the kill reason reached the message")
 		}
-		if launchedAny(f) || len(f.iam.SignCalls()) != 0 || readToken(t, f.cloudFixture, budgetRun) != "" {
-			t.Fatalf("a refused launch minted or launched (%s)", node)
+		if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+			t.Fatalf("a refused launch asked for an identity or launched (%s)", node)
 		}
 	}
 }
@@ -826,8 +547,8 @@ func TestPrecheckNoCapRefuses(t *testing.T) {
 	if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "no_cap") {
 		t.Fatalf("err = %v", err)
 	}
-	if launchedAny(f) || len(f.iam.SignCalls()) != 0 {
-		t.Fatal("minted or launched")
+	if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+		t.Fatal("asked or launched")
 	}
 }
 
@@ -960,8 +681,8 @@ func TestPrecheckUnreadableExits2(t *testing.T) {
 	if ExitCode(err) != ExitRemoteError || err == nil || !strings.Contains(err.Error(), "fail closed") {
 		t.Fatalf("err = %v", err)
 	}
-	if launchedAny(f) || len(f.iam.SignCalls()) != 0 {
-		t.Fatal("an unreadable database must not launch or mint")
+	if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+		t.Fatal("an unreadable database must not launch or ask for an identity")
 	}
 }
 
@@ -975,13 +696,13 @@ func TestNoBudgetCheckSkipsOnlyPrecheck(t *testing.T) {
 	if !strings.Contains(errOut, "--no-budget-check") {
 		t.Fatalf("the skip is not announced: %q", errOut)
 	}
-	// The mint still happens, and the pre-check's own reads did not: the only
+	// The ask still happens, and the pre-check's own reads did not: the only
 	// calls left are the policy read the launch makes for itself (its
 	// admission and skew gates, plan task 1.5 step 4) and the roles node the
 	// launch's role check reads (plan task RS6a), never a cap, a kill switch
 	// or a lease.
-	if len(f.iam.SignCalls()) != 1 || readToken(t, f.cloudFixture, budgetRun) == "" || !launchedAny(f) {
-		t.Fatal("the skip must still mint and launch")
+	if len(askedTickets(t, f.service)) != 1 || !launchedAny(f) {
+		t.Fatal("the skip must still ask for the run's identity and launch")
 	}
 	for _, r := range f.db.Requests() {
 		if !launchReadIsNotTheBudget(r) {
@@ -996,8 +717,8 @@ func TestNoBudgetCheckSkipsOnlyPrecheck(t *testing.T) {
 // they are the same launch. What the mode used to buy — no database call at
 // all, no token — is gone: the pre-check reads the database (the kill switch
 // below is on, so the launch is refused for it) and, with the switch off, the
-// same launch mints the run's identity.
-func TestABudgetOffInstallationMintsAndChecksLikeAnyOther(t *testing.T) {
+// same launch asks the service for the run's identity.
+func TestABudgetOffInstallationChecksAndAsksLikeAnyOther(t *testing.T) {
 	for _, mode := range []string{"off", "observe", "enforce"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newLaunchBudget(t, mode)
@@ -1006,15 +727,15 @@ func TestABudgetOffInstallationMintsAndChecksLikeAnyOther(t *testing.T) {
 			if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "kill switch") {
 				t.Fatalf("err = %v (%s), want the pre-check's kill-switch refusal: every launch of an installation with a database is pre-checked", err, errOut)
 			}
-			if launchedAny(f) || len(f.iam.SignCalls()) != 0 || readToken(t, f.cloudFixture, budgetRun) != "" {
-				t.Fatal("a refused launch minted, launched or wrote a token")
+			if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+				t.Fatal("a refused launch asked for an identity or launched")
 			}
 			g := newLaunchBudget(t, mode)
 			if _, _, err := runBudget(t); err != nil {
 				t.Fatal(err)
 			}
-			if len(g.iam.SignCalls()) != 1 || readToken(t, g.cloudFixture, budgetRun) == "" {
-				t.Fatal("a launch of an installation with a budget database minted no token")
+			if len(askedTickets(t, g.service)) != 1 {
+				t.Fatal("a launch of an installation with a budget database asked the service for no identity")
 			}
 		})
 	}
@@ -1030,47 +751,26 @@ func TestBackendWithoutSignerIsRefused(t *testing.T) {
 	}
 }
 
-func TestMintFailureReleasesTheClaimAndLeavesNothing(t *testing.T) {
+// TestAFailedAskReleasesTheClaimAndLeavesNothing: an ask the service does not
+// answer is the launch's own retryable refusal, and the claim it took before
+// asking has to go back with it — a claim held by a launch that never started
+// is a run no other launch of the same id can start.
+func TestAFailedAskReleasesTheClaimAndLeavesNothing(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
-	f.iam.Refuse(403, "PERMISSION_DENIED", "IAM_PERMISSION_DENIED", "denied")
+	good := launchAskTicket
+	launchAskTicket = func(context.Context, *launchIssuer, identitywire.TicketRequest) (identitywire.TicketResponse, error) {
+		return identitywire.TicketResponse{}, &ticketUnanswered{err: errors.New("the service did not answer")}
+	}
 	_, _, err := runBudget(t)
-	if err == nil || !strings.Contains(err.Error(), "fugaroTokenMinter") {
-		t.Fatalf("err = %v", err)
+	if err == nil || !strings.Contains(err.Error(), "the service did not answer") {
+		t.Fatalf("err = %v, want the ask's own error", err)
 	}
-	if launchedAny(f) || readToken(t, f.cloudFixture, budgetRun) != "" {
-		t.Fatal("a failed mint launched or left a token")
+	if launchedAny(f) {
+		t.Fatal("a failed ask launched the run")
 	}
-	f.iam.Refuse(0, "", "", "")
+	launchAskTicket = good
 	if _, _, err := runBudget(t); err != nil {
 		t.Fatalf("the claim was not released: %v", err)
-	}
-}
-
-func TestRejectedLaunchDropsTheTokenObject(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	env := memEnv(t, f.cloudFixture)
-	spec := raceSpec(t, env)
-	spec.Workflow = "missing" // jobs.run is refused outright
-	_, err := launchRun(context.Background(), env, appSlug, spec, time.Now())
-	if !errors.Is(err, backend.ErrRejected) {
-		t.Fatalf("err = %v", err)
-	}
-	if _, _, rerr := env.bucket.Read(context.Background(), token.ObjectKey(appSlug, spec.RunID)); !errors.Is(rerr, blobx.ErrNotExist) {
-		t.Fatalf("the token of a launch that never started was left: %v", rerr)
-	}
-}
-
-func TestAmbiguousLaunchKeepsTheTokenObject(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	env := memEnv(t, f.cloudFixture)
-	spec := raceSpec(t, env)
-	f.run.FailRunWith = 503
-	if _, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err == nil {
-		t.Fatal("want an error")
-	}
-	// An execution may exist and need it.
-	if _, _, rerr := env.bucket.Read(context.Background(), token.ObjectKey(appSlug, spec.RunID)); rerr != nil {
-		t.Fatalf("token object dropped after an ambiguous launch: %v", rerr)
 	}
 }
 
@@ -1084,26 +784,21 @@ func TestPrecheckSkippedForAnAlreadyLaunchedRun(t *testing.T) {
 	if err != nil || !strings.Contains(out, "already-launched") {
 		t.Fatalf("a repeated run id must report its launch, not be refused: %q, %v", out, err)
 	}
-	if n := len(f.iam.SignCalls()); n != 1 {
-		t.Fatalf("a repeated run id minted again: %d", n)
+	if n := len(askedTickets(t, f.service)); n != 1 {
+		t.Fatalf("a repeated run id asked the service for an identity again: %d", n)
 	}
 }
 
-// fxOf is the token's fx claim as a time.
-func fxOf(t *testing.T, f *launchBudgetFixture) time.Time {
+// askedWindow is the window the launcher asked the service to issue this run's
+// identity for, as the time it reaches from the ask.
+func askedWindow(t *testing.T, f *launchBudgetFixture, launch time.Time) time.Time {
 	t.Helper()
-	c := claimsOf(t, f, launchedToken(t, f.cloudFixture, budgetRun))
-	fx, _ := c["fx"].(json.Number)
-	ms, err := fx.Int64()
-	if err != nil {
-		t.Fatalf("fx = %v", c["fx"])
-	}
-	return time.UnixMilli(ms)
+	return launch.Add(time.Duration(oneAskedTicket(t, f.cloudFixture).MaxRuntimeSeconds) * time.Second)
 }
 
-// The token's identity window follows the TARGET job's task timeout, not the
+// The identity's window follows the TARGET job's task timeout, not the
 // longest of every Fugaro job.
-func TestRunFXFollowsTargetJobTimeout(t *testing.T) {
+func TestTheAskedWindowFollowsTheTargetJobTimeout(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		target time.Duration
@@ -1126,26 +821,26 @@ func TestRunFXFollowsTargetJobTimeout(t *testing.T) {
 			if _, _, err := runBudget(t); err != nil {
 				t.Fatal(err)
 			}
-			got := fxOf(t, f).Sub(start)
+			got := askedWindow(t, f, start).Sub(start)
 			lo := tc.want + time.Hour + 5*time.Minute
 			if got < lo || got > lo+2*time.Minute {
-				t.Fatalf("fx - launch = %v, want about %v", got, lo)
+				t.Fatalf("the asked window is %v, want about %v", got, lo)
 			}
 		})
 	}
 }
 
-// TestRunFXFollowsNamedAccountJobTimeout is review finding #1's audit of
-// every other place that derives a job from a workflow without the token:
-// mintBudgetToken used to read the DEFAULT account's job timeout
+// TestTheAskedWindowFollowsTheNamedAccountJobTimeout is review finding #1's
+// audit of every other place that derives a job from a workflow without the
+// account token: the ask used to read the DEFAULT account's job timeout
 // (e.be.TaskTimeout(ctx, slug, spec.Workflow)) even for a named run, which
 // actually starts gcp.WorkflowVariant(spec.Workflow, spec.OAuthToken) — a
-// distinct job that can have its own, different timeout. Fixed: the mint
-// now reads the variant job's timeout.
-func TestRunFXFollowsNamedAccountJobTimeout(t *testing.T) {
+// distinct job that can have its own, different timeout. Fixed: the ask reads
+// the variant job's timeout.
+func TestTheAskedWindowFollowsTheNamedAccountJobTimeout(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	f.appendConfig(t, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app]\n")
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseSeal) // at once named tokens' and the seal's
+	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity) // at once named tokens' and the ask's
 	variant := gcp.WorkflowVariant("web", "acme-personal")
 	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
 	f.run.SetJobTimeout(gcp.JobName(appSlug, variant), 30*time.Minute)
@@ -1155,10 +850,10 @@ func TestRunFXFollowsNamedAccountJobTimeout(t *testing.T) {
 	if _, _, err := runBudget(t, "--token", "acme-personal"); err != nil {
 		t.Fatal(err)
 	}
-	got := fxOf(t, f).Sub(start)
+	got := askedWindow(t, f, start).Sub(start)
 	want := 30*time.Minute + time.Hour + 5*time.Minute
 	if got < want || got > want+2*time.Minute {
-		t.Fatalf("fx - launch = %v, want about %v (the named job's timeout, not the default job's 6h)", got, want)
+		t.Fatalf("the asked window is %v, want about %v (the named job's timeout, not the default job's 6h)", got, want)
 	}
 }
 

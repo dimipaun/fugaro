@@ -4,6 +4,10 @@
 runner side and the token package, PR #417) and Slice B (the launcher seals, the retry re-seal, the
 `tokens/` move with its grants, SECURITY.md's two sentences; the pull request stacked on #417).
 Check 60 (owner-run, sandbox only) is written in `docs/gcp-live-checklist.md` and has not run.**
+**Slice B is gone: LM18 of [the launcher-does-not-mint plan](../launcher-does-not-mint/) removed the
+launcher's half of this channel — `seal.go`, `object.go`, the `tokens/` prefix — because a launcher
+mints nothing. A run's identity is the credentials service's ticket, claimed by the run itself, and
+the rows below are the record of what Slice B was.**
 Phase 3b, Task 3b.1 of [the project-centric plan](../project-centric/implementation-plan.md).
 SECURITY-SENSITIVE: it is flagged for an independent review, and it decides nothing by itself.
 **D14 to D19 are no longer open**: the owner answered all six on 2026-10-15, and each answer is

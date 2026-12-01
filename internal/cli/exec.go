@@ -84,7 +84,7 @@ func newExecCmd() *cobra.Command {
 	f.StringVar(&o.claudeBin, "claude", "claude", "claude binary")
 	f.DurationVar(&o.cancelPoll, "cancel-poll", 30*time.Second, "how often to check for a cancel request")
 	f.StringVar(&o.gatewayUpstream, "gateway-upstream", "", "tests only: send the budget gateway's calls to http://127.0.0.1:<port> instead of the model API")
-	f.StringVar(&o.managedSettings, "managed-settings", os.Getenv("FUGARO_MANAGED_SETTINGS"), "tests only: where to write Claude Code's managed settings (needs a loopback --gateway-upstream unless the budget is off)")
+	f.StringVar(&o.managedSettings, "managed-settings", os.Getenv("FUGARO_MANAGED_SETTINGS"), "tests only: where to write Claude Code's managed settings (needs a loopback upstream)")
 	f.StringVar(&o.identityURL, "budget-identity-url", "", "tests only: send the budget backend's Firebase Auth calls to http://127.0.0.1:<port>")
 	for _, name := range []string{"gateway-upstream", "managed-settings", "budget-identity-url"} {
 		_ = f.MarkHidden(name)
@@ -177,13 +177,17 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		log = runner.NewLogger(cmd.ErrOrStderr(), "run_id", runID, "repo", slug)
 	}
 	var bucket *blobx.Bucket
+	// claimed is the identity the bucket was opened on, when this launch left
+	// one to claim: the run claims its ticket once, here, and the runner takes
+	// the same identity rather than claiming it again (LM2).
+	var claimed string
 	if o.taskFile != "" {
 		// A local run: no launch asked an issuer for this process's
 		// identity, so there is nothing to claim and the bucket opens on
 		// the credentials this invocation holds.
 		bucket, err = blobx.Open(ctx, o.bucket)
 	} else {
-		bucket, err = runner.OpenRunBucket(ctx, runner.RunBucketConfig{
+		bucket, claimed, err = runner.OpenRunBucket(ctx, runner.RunBucketConfig{
 			URL: o.bucket, Slug: slug, RunID: runID,
 			Backend: be, Env: env, Execution: execName, Log: log,
 		})
@@ -250,6 +254,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		PathPrepend: pathPrepend(claude.Dir, filepath.Dir(exe)), Log: log, CancelPoll: o.cancelPoll,
 		Bucket: bucket, Execution: execName, BaseImage: os.Getenv("FUGARO_BASE_IMAGE"),
 		Prices: prices, Spend: spend, SpendErr: spendErr, Providers: providers, Backend: be, BackendErr: beErr,
+		ClaimedIdentity: claimed,
 		GatewayUpstream: o.gatewayUpstream, ManagedSettingsPath: o.managedSettings,
 		// What a self-upgrade left, when this process is the one that
 		// re-execed it: the runner re-checks the install before every later
@@ -418,11 +423,20 @@ func storedStamp(ctx context.Context, store *runstore.Store) string {
 // and the checkout's own fugaro.yaml used to decide it, and an off in either
 // let the path move, but there is always a budget now, so a real upstream
 // writes Claude Code's real managed settings whatever any layer says.
+//
+// A run whose repository is on the switch takes the installation's own
+// credentials service as its upstream (F30, serviceSwitched) and so has no
+// --gateway-upstream to give: the service's address is what stands in for it,
+// and a rig that serves the service on loopback is the test upstream this
+// check is about. A real service is never on loopback.
 func checkTestHooks(o execOptions) error {
 	if o.identityURL != "" && !loopbackUpstream(o.identityURL) {
 		return userErr("--budget-identity-url %q: it must be http://127.0.0.1:<port>", o.identityURL)
 	}
-	loopback := false
+	// A switched run's upstream is the service, whose URL is https (a rig
+	// serves it over TLS, internal/localcfg holds the name to it), so the
+	// service's own loopback address counts here too.
+	loopback := loopbackUpstream(os.Getenv(envCredentialsServiceURL)) || loopbackService(os.Getenv(envCredentialsServiceURL))
 	if o.gatewayUpstream != "" {
 		if !loopbackUpstream(o.gatewayUpstream) {
 			return userErr("--gateway-upstream %q: it must be http://127.0.0.1:<port>", o.gatewayUpstream)
@@ -430,15 +444,25 @@ func checkTestHooks(o execOptions) error {
 		loopback = true
 	}
 	if o.managedSettings != "" && !loopback {
-		return userErr("--managed-settings (or FUGARO_MANAGED_SETTINGS) needs a loopback --gateway-upstream when the budget is on: a job with a real upstream writes Claude Code's real managed settings")
+		return userErr("--managed-settings (or FUGARO_MANAGED_SETTINGS) needs a loopback upstream when the budget is on: a job with a real upstream writes Claude Code's real managed settings")
 	}
 	return nil
 }
 
 // loopbackUpstream reports whether s is exactly http://127.0.0.1:<port>.
-func loopbackUpstream(s string) bool {
+func loopbackUpstream(s string) bool { return loopbackOn(s, "http") }
+
+// loopbackService reports whether s is exactly https://127.0.0.1:<port>:
+// the address a test rig serves the credentials service on, which is https
+// because that is what the service's own URL must be (credentials_serve.go).
+func loopbackService(s string) bool { return loopbackOn(s, "https") }
+
+// loopbackOn reports whether s is exactly <scheme>://127.0.0.1:<port>: the
+// one host a test may put a hidden hook on, since traffic there never leaves
+// the machine.
+func loopbackOn(s, scheme string) bool {
 	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "http" || u.User != nil || u.Hostname() != "127.0.0.1" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+	if err != nil || u.Scheme != scheme || u.User != nil || u.Hostname() != "127.0.0.1" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return false
 	}
 	port, err := strconv.Atoi(u.Port())

@@ -16,14 +16,11 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gateway"
-	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -41,43 +38,18 @@ import (
 // mode is policy now, and a run needs the URL and the key to read it — only
 // the grace stays mode-gated, plan R10). Without RTDBURLEnv the runner is
 // M9a's: a static cap in memory and no shared state.
+//
+// What a launcher writes to say it provisioned this run's identity is not here
+// any more: LM18 removed the marker that used to carry a launch's seal key
+// (gitops.BudgetTokenEnv, which internal/gitops still strips from every git
+// call for the executions a release behind started), and
+// identitywire.TicketEnv is the one mechanism left.
 const (
 	RTDBURLEnv        = "FUGARO_RTDB_URL"
 	FirebaseAPIKeyEnv = "FUGARO_FIREBASE_API_KEY"
 	// BudgetGraceEnv shortens the D14 grace (a Go duration, at least 5 s and
 	// at most the default 3 m): it exists for tests and can only tighten.
 	BudgetGraceEnv = "FUGARO_BUDGET_GRACE"
-	// BudgetTokenEnv is set in a job's environment by the launcher that minted
-	// this run's budget token, and by nothing else: whether a token was minted
-	// is a fact about one launch, so it travels as an execution override
-	// (backend.LaunchSpec.Env) and never through fugaro update's deploy-time
-	// environment. It closes a fail-open the security review of PR #379 found:
-	// a run of the same repository could delete a queued run's token object
-	// (before the seal moved it to tokens/, read-only for a job, D16), and a
-	// token object a run cannot read is still possible (a job account without
-	// its tokens/ grant reads it the way it reads a missing one: GCS answers
-	// both with 403, since the grant carries no list permission), and a job whose own mode is off
-	// read that as "this project has published no
-	// policy" and ran with no session, no cap and no kill switch — while the
-	// launcher had minted a token precisely because a policy exists. With the
-	// marker set, a missing token is the refusal it is on a budget-on job,
-	// whatever the job's mode; a job with no marker (every install that never
-	// minted one, and every local run) keeps today's behaviour.
-	//
-	// Its *value* is the launch's seal key as one unpadded base64url string
-	// (D15): the marker stopped being a one-bit marker when the launcher
-	// started sealing, and became the carrier of a per-execution key. "1" is
-	// still parsed — it is what a launcher from before the seal writes — and
-	// the run then refuses at the take, naming the old launcher (D19's
-	// mixed fleet), rather than reading the token that launcher left
-	// unsealed. The parse is strict and never echoes the value: see
-	// BackendFromEnv.
-	//
-	// The name itself is gitops.BudgetTokenEnv's, and this is an alias of it
-	// rather than a second spelling: internal/gitops strips the variable from
-	// every git call and cannot import this package (this package imports it),
-	// so the one definition lives there and the two cannot drift.
-	BudgetTokenEnv = gitops.BudgetTokenEnv
 )
 
 // SlipEnv is the variable a run reads its slip's id from: the launcher asks
@@ -230,40 +202,25 @@ type Backend struct {
 	APIKey  string
 	// Grace is the D14 window; zero is budget.DefaultGrace.
 	Grace time.Duration
-	// TokenMarked is true when the job's environment carries BudgetTokenEnv:
-	// the launcher that started this execution minted it a budget token, so
-	// the token's absence from the runs bucket is a refusal and never "this
-	// project has published no policy" (see BudgetTokenEnv).
-	TokenMarked bool
-	// TokenKey is the launch's seal key, when the marker's value carried one
-	// (BackendFromEnv): the token object is sealed under it and nothing else
-	// is read. It is nil for a marker of "1", a launcher from before the
-	// seal, and the run then refuses at the take (D19). The key is
-	// a secret: it is registered with the run's redactor as soon as the run
-	// starts (runner.go's addSealKey), and nothing that formats the marker's
-	// value or this field may print it.
-	TokenKey []byte
 	// Ticket is the identity ticket the launcher that started this execution
 	// was issued for it, read out of the job's environment
 	// (identitywire.TicketEnv, LM6): the run claims its identity from the
-	// installation's credentials service with it, instead of opening the
-	// sealed object a signing launcher left (LM7, R7). It is a secret of the
+	// installation's credentials service with it (LM7). It is a secret of the
 	// service's, handed to one execution and dying into a token at the claim:
 	// it is registered with the run's redactor before its first use, and
 	// nothing that formats this field may print it.
 	//
-	// Only one of the two is ever set by a launch -- the flag and the ticket
-	// are the two mechanisms of one bridge -- and the ticket wins where both
-	// are, because it is what the launcher of this release asked the issuer
-	// for.
+	// It is the only thing a launcher of this release leaves to say it
+	// provisioned this run's identity: LM18 removed the marker and the sealed
+	// object the release behind's launcher left in the runs bucket.
 	Ticket string
 	// MalformedEnv is set, beside BackendErr, when the job's environment
-	// carries the backend URL or the launcher's marker and the value could not
+	// carries the backend URL or the launcher's ticket and the value could not
 	// be parsed: the fields above are then only as far as the parse got, and
 	// the run must not read the zero value as "this job has no backend" (L-b
-	// of the security review of PR #379). Losing the marker that way is what
-	// would let a job skip the read of the project's policy without a word,
-	// which is the one place the marker did not fail closed. A malformed value
+	// of the security review of PR #379). Losing what a launcher left that way
+	// is what would let a job skip the read of the project's policy without a
+	// word, which is the one place it did not fail closed. A malformed value
 	// that describes no backend at all (a stray grace, an API key with no URL)
 	// leaves it false: such a value is damage to the ceiling's environment
 	// like any other, and from AB1a on (D3009, R3) it stops the run too, but it
@@ -280,16 +237,12 @@ type Backend struct {
 func (b Backend) On() bool { return b.RTDBURL != "" }
 
 // Issued reports whether the launcher that started this execution provisioned
-// this run's identity for it: the old marker, whose value is the seal key of
-// the object it left in the runs bucket, or the ticket it asked the issuer for
-// (LM6, LM7). Either one says the same thing about the job's environment --
-// this run has an identity it must be accounted for with, so a job that carries
-// neither a database nor a database key to read is a job that cannot use what
-// it was given, and the run refuses rather than going on outside the shared
-// caps (M2). One predicate for the two mechanisms, because the two answer every
-// question the run asks of them the same way (R7: both live here for one
-// release).
-func (b Backend) Issued() bool { return b.TokenMarked || b.Ticket != "" }
+// this run's identity for it, which is the ticket it asked the installation's
+// issuer for (LM6, LM7). It says a thing about the job's environment: this run
+// has an identity it must be accounted for with, so a job that carries no
+// database or no database key to read is a job that cannot use what it was
+// given, and the run refuses rather than going on outside the shared caps (M2).
+func (b Backend) Issued() bool { return b.Ticket != "" }
 
 // BackendFromEnv reads the backend from the job's environment. loopbackOK
 // admits a database on a loopback address (a local run against a fake or an
@@ -303,17 +256,15 @@ func BackendFromEnv(lookup func(string) (string, bool), loopbackOK bool) (Backen
 	var b Backend
 	url, hasURL := lookup(RTDBURLEnv)
 	key, hasKey := lookup(FirebaseAPIKeyEnv)
-	marker, hasMarker := lookup(BudgetTokenEnv)
 	ticket, hasTicket := lookup(identitywire.TicketEnv)
 	grace, hasGrace := lookup(BudgetGraceEnv)
 	// Everything but the ones below describes no backend on its own: a stray
 	// grace or an API key with no URL is damage to the ceiling's environment
-	// rather than a backend this job carries. The three that do are the URL and
-	// the two things a launcher writes to say it provisioned this run's
-	// identity (the seal-key marker and the ticket): each is something only a
-	// launcher that saw a budget writes, so each must not be lost to a parse
-	// that failed (L-b).
-	b.MalformedEnv = hasURL || hasMarker || hasTicket
+	// rather than a backend this job carries. The two that do are the URL and
+	// the ticket a launcher writes to say it provisioned this run's identity:
+	// the ticket is something only a launcher that saw a budget writes, so it
+	// must not be lost to a parse that failed (L-b).
+	b.MalformedEnv = hasURL || hasTicket
 	if hasURL {
 		if err := rtdb.ValidateURL(url, loopbackOK); err != nil {
 			return b, fmt.Errorf("%s: %v", RTDBURLEnv, err)
@@ -326,47 +277,20 @@ func BackendFromEnv(lookup func(string) (string, bool), loopbackOK bool) (Backen
 		}
 		b.APIKey = key
 	}
-	if hasMarker {
-		// Only the launcher writes this: the launch's seal key as one
-		// unpadded base64url string, or "1" from a launcher that predates the
-		// seal (refused later, at the take, with that said).
-		// Anything else is damage to the job's environment, which the runner
-		// reports as an infra_error rather than reading as "no marker": the
-		// marker is what makes a missing token fail closed, so a value nobody
-		// can interpret must not be the quiet one.
-		//
-		// The value is a secret once the launcher seals, and this parse runs
-		// before any redactor exists: internal/cli's runExec calls this at
-		// bootstrap, and the failure reaches the record only later, as the
-		// run's infra_error, when there is no redactor to have registered the
-		// key with. So neither error below carries the value — they name the
-		// variable and the shape it wants instead. The redactor is the second,
-		// weaker half and belongs to the runner (addSealKey).
-		switch {
-		case marker == "1":
-			b.TokenMarked = true
-		default:
-			key, err := token.ParseKey(marker)
-			if err != nil {
-				return b, fmt.Errorf("%s: it must be 1, or the launch's seal key as one unpadded base64url string decoding to %d bytes, and only a launcher that minted this run's budget token sets it", BudgetTokenEnv, token.KeySize)
-			}
-			b.TokenMarked, b.TokenKey = true, key
-		}
-	}
 	if hasTicket {
 		// Only a launcher that was issued a ticket for this run writes it, and
 		// it is a value this run presents to the issuer in a claim (LM6, LM7).
 		// Anything this run cannot carry there is damage to the job's
 		// environment, reported as an infra_error rather than read as "no
-		// ticket": a run that lost the ticket would look for the sealed object
-		// of a launch that minted none, and stop over the wrong cause.
+		// ticket": a run that lost the ticket has no identity to claim at all,
+		// and would stop over the wrong cause.
 		//
 		// The value is a secret and this parse runs before any redactor
 		// exists, so the refusal names the variable and the shape it wants and
-		// never the value (the marker's own rule, above). The floor is the one
-		// every other registered value holds (minSecretLen): a ticket shorter
-		// than that cannot be redacted without redacting text that is not a
-		// secret, and no service draws one that short.
+		// never the value. The floor is the one every other registered value
+		// holds (minSecretLen): a ticket shorter than that cannot be redacted
+		// without redacting text that is not a secret, and no service draws one
+		// that short.
 		if len(ticket) < minSecretLen || len(ticket) > maxIdentityTicketBytes || !printableToken(ticket) {
 			return b, fmt.Errorf("%s: it must be the identity ticket a launcher was issued for this run, one printable value of at least %d and at most %d bytes, and only such a launcher sets it", identitywire.TicketEnv, minSecretLen, maxIdentityTicketBytes)
 		}
@@ -422,57 +346,6 @@ func (r *run) haltExternal(h runstore.Halt) bool {
 	return r.recordHaltLocked(h)
 }
 
-// refuseStrayToken ends a budget-on run that has no backend in its job
-// environment and no marker, but whose token object the job can read: a
-// launcher minted for it and the job cannot use the token, so the run would
-// otherwise go on outside the shared caps without a word. One bucket read,
-// only for budget-on runs without a backend (startBudgetBackend has already
-// refused a marked one, before any read).
-//
-// The read's answers, and what each means here:
-//
-//   - the object (200): a stray token, refused;
-//   - 404: no object, the run goes on;
-//   - 403 (blobx.ErrForbidden): the run goes on. The job account's grant on
-//     tokens/ is a conditioned objectViewer with no storage.objects.list, so
-//     GCS answers its read of a missing object with 403
-//     (docs/bucket-iam/spec.md §2.3, live check 7): that is what every run
-//     of an installation without Firebase meets, since no launcher minted
-//     for it. A job with no tokens/ grant gets the same 403 for a present
-//     object, and no answer of the bucket tells the two apart, so the
-//     bucket is not the evidence of a mint here: the marker is
-//     (budget-token-channel.md §4 principle 3). Every launcher that writes
-//     under tokens/ seals the object and hands the key to the execution as
-//     the marker, so a minted run reaches this function only with no
-//     object to find;
-//   - anything else (a 401, a 400, a 5xx after the client's retries, a
-//     driver's fs.ErrPermission, an oversized object): a check that cannot
-//     be made, refused.
-func (r *run) refuseStrayToken(ctx context.Context) error {
-	slug, runID := r.d.Store.Slug(), r.d.Store.RunID()
-	if r.d.Bucket == nil || budget.Key(slug) != slug || budget.Key(runID) != runID || slug == "" || runID == "" {
-		return nil
-	}
-	// Presence, not a take: the object is the launcher's evidence that it
-	// minted, and this run has no backend to use it with. The run's grant on
-	// tokens/ is read-only, so the object stays for the lifecycle rule.
-	present, err := token.ObjectPresent(ctx, r.d.Bucket, slug, runID)
-	if errors.Is(err, blobx.ErrForbidden) {
-		// A missing object's answer to a caller without list permission:
-		// see the doc comment. Logged, so an operator can see the check met
-		// it; no object name and nothing of the error's text.
-		r.d.Log.Info("budget: the token check was answered 403, which is how GCS answers this job for a missing object; no marker, so no token was minted for this run")
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("checking for a budget token in the runs bucket: %s", r.redact(err.Error()))
-	}
-	if !present {
-		return nil
-	}
-	return fmt.Errorf("the run was launched with a budget token but this job has no budget backend (%s is not set in its environment): run fugaro update for this repository, then launch the run again", RTDBURLEnv)
-}
-
 // freezeHalts is called when the agent loop is over: nothing the backend says
 // can stop a stage any more.
 func (r *run) freezeHalts() {
@@ -486,18 +359,6 @@ func (r *run) freezeHalts() {
 func (r *run) bootstrapHalt(reason runstore.HaltReason, scope, detail string) error {
 	r.haltNow(runstore.Halt{Reason: reason, Scope: scope, At: r.d.Now().UTC(), Detail: detail})
 	return &HaltError{*r.haltValue()}
-}
-
-// strayTokenNoBackend is M2's refusal for a job whose launcher minted a budget
-// token and whose environment carries no budget backend: the marker is written
-// only by a launcher that saw a shared budget or a published policy, so this
-// run has a ceiling it cannot read. It is worded once because it has two
-// readers and they must agree: budgetClient, which meets the state at the
-// policy read — before admissionCheck, before any git credential, before the
-// clone — and startBudgetBackend, which met it first and is where a run that
-// answered "no policy" earlier would otherwise stop.
-func strayTokenNoBackend() error {
-	return fmt.Errorf("this run was launched with a budget token, so this repository has a shared budget or a published policy, but its job carries no budget backend (%s is not set in the job's environment): run fugaro update for this repository, then launch the run again", RTDBURLEnv)
 }
 
 // startBudgetBackend takes the run's Firebase identity and joins the shared
@@ -526,32 +387,31 @@ func strayTokenNoBackend() error {
 // (plan task 3.3: the ordering is the security property, and this is the lease
 // it protects).
 func (r *run) startBudgetBackend(ctx context.Context) error {
-	// The launcher's marker says it minted this run a budget token, and the
-	// ticket says it asked an issuer for this run's identity: either way it did
-	// so only because the project has a shared budget or a published policy.
-	// A job with no backend in its environment then cannot read that policy,
-	// and the run would go on with the environment ceiling, no session and no
-	// kill switch (M2; refuseStrayToken below is the same refusal for a job
-	// that can read the bucket, found there). What the launcher left is proof
-	// enough: nothing else writes either value.
+	// The ticket says the launcher asked an issuer for this run's identity, and
+	// it does so only because the project has a shared budget or a published
+	// policy. A job with no backend in its environment then cannot read that
+	// policy, and the run would go on with the environment ceiling, no session
+	// and no kill switch (M2). What the launcher left is proof enough: nothing
+	// else writes it.
 	if r.d.Backend.Issued() && !r.d.Backend.On() {
-		return noBackendForWhatTheLauncherLeft(r.d.Backend)
+		return ticketNoBackend()
 	}
-	// The run's identity, taken out of the runs bucket once and shared with
-	// the project policy's read (projectpolicy.go): one take, so the policy
-	// read and the session are one identity. The take removes nothing (D16:
-	// the job's grant on tokens/ is read-only, and the object stays until the
-	// lifecycle rule or the launcher removes it), so what makes it
-	// consume-once is the seal — the launcher delivers the key to the one
-	// execution it starts — and never a missing object. Its refusals are this
-	// function's own, shipped ones: a job whose backend is damaged, or whose
-	// budget is on with no token in the bucket, stops here (B1).
+	// The run's identity, claimed once and shared with the project policy's
+	// read (projectpolicy.go): one take, so the policy read and the session are
+	// one identity. Its refusals are this function's own, shipped ones: a job
+	// whose backend is damaged, or a launch whose claim cannot land, stops here
+	// (B1).
 	if _, err := r.budgetClient(ctx); err != nil {
 		return err
 	}
 	ident := &r.ident
 	if ident.db == nil {
-		return r.refuseStrayToken(ctx)
+		// The read answered "nothing to read" rather than a client: a job whose
+		// environment describes no database and carries nothing a launcher
+		// left, or one whose mode is not live (budgetClient). There is no
+		// session to open and no database to read the deployed rules from, so
+		// the run goes on with the environment ceiling, as it did before AB1a.
+		return nil
 	}
 	// The generation of the database's rules this installation has deployed,
 	// which the session needs before it may write the day counter's

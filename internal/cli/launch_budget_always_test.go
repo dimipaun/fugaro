@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
 )
@@ -21,8 +20,9 @@ import (
 //
 // The three tests here are the three shapes, and each one is a world a launch
 // really meets: the fixture is the harness's own installation (its database,
-// the signer it mints through, the caps the pre-check reads, and the job image
-// the seal gate judges), and what varies is the one thing the case is about.
+// the credentials service it asks for every run's identity, the caps the
+// pre-check reads, and the job image the identity gate judges), and what
+// varies is the one thing the case is about.
 
 // launchFixtureForMode is that installation with the budget block spelled as
 // the case means, "" being the harness's own block, which names no mode at all
@@ -41,18 +41,18 @@ func launchFixtureForMode(t *testing.T, mode string) *launchBudgetFixture {
 	return f
 }
 
-// TestEveryLaunchMints is F7's rule at the launcher: a launch of an
-// installation with a budget database mints the run's identity, and the mode —
-// unset, off, observe, enforce — and the absence of a published policy decide
-// nothing about it. The token object is sealed with the launch's own key (the
-// marker's), and its claims are the repository, the run and the project, so
-// what is asserted is the run's identity and not merely a write.
+// TestEveryLaunchAsks is F7's rule at the launcher: a launch of an
+// installation with a budget database is given the run's identity by the
+// credentials service, and the mode — unset, off, observe, enforce — and the
+// absence of a published policy decide nothing about it. The ask names this
+// repository and this run, so what is asserted is the run's identity and not
+// merely a call.
 //
 // Mutation (run, restored): read the local mode in budgetBackendOn — the
-// unset and off cases mint nothing and fail here. Mutation (run, restored):
-// make the mint depend on a published policy (the old decision) — the cases
-// with nothing published mint nothing and fail here.
-func TestEveryLaunchMints(t *testing.T) {
+// unset and off cases ask for nothing and fail here. Mutation (run, restored):
+// make the ask depend on a published policy (the old decision) — the cases
+// with nothing published ask for nothing and fail here.
+func TestEveryLaunchAsks(t *testing.T) {
 	policy := `{"version":9,"budget":{"mode":"enforce","per_run_usd":5},"allow_repos":["github/acme/*"]}`
 	for _, mode := range []string{"", "off", "observe", "enforce"} {
 		for _, published := range []bool{false, true} {
@@ -71,23 +71,17 @@ func TestEveryLaunchMints(t *testing.T) {
 					f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 					f.db.Set(projectpolicy.PathShared(), json.RawMessage(policy))
 				}
-				var env map[string]string
-				f.run.OnRun = func(c gcpfake.RunCall) { env = c.Env }
 				if _, _, err := runBudget(t); err != nil {
-					t.Fatalf("err = %v, want a launch: every launch of a configuration that names a budget database mints (AB4, F7)", err)
+					t.Fatalf("err = %v, want a launch: every launch of a configuration that names a budget database asks for its identity (AB4, F7)", err)
 				}
-				if n := len(f.iam.SignCalls()); n != 1 {
-					t.Fatalf("sign calls = %d, want the one mint every launch makes", n)
+				if n := len(f.iam.SignCalls()); n != 0 {
+					t.Fatalf("sign calls = %d, want none: the launch no longer signs anything itself", n)
 				}
-				raw := readToken(t, f.cloudFixture, budgetRun)
-				if raw == "" {
-					t.Fatal("the launch minted no budget token")
-				}
-				// The object is the launch's own: sealed under the key this
-				// execution was handed, and about this run.
-				c := claimsOf(t, f, unsealed(t, markerKey(t, env), []byte(raw), budgetRun))
-				if c["fs"] != appSlug || c["fr"] != budgetRun || c["fp"] != "aurora" {
-					t.Fatalf("claims = %v, want this repository, this run and this project", c)
+				// The ask is the launch's own: about this repository and
+				// this run.
+				ask := oneAskedTicket(t, f.cloudFixture)
+				if ask.Slug != appSlug || ask.Run != budgetRun {
+					t.Fatalf("the ask = %+v, want this repository and this run", ask)
 				}
 				if n := len(f.run.Executions()); n != 1 {
 					t.Fatalf("%d executions were created, want 1", n)
@@ -143,8 +137,8 @@ func TestALaunchWithNoDatabaseIsRefusedWithTheFix(t *testing.T) {
 						t.Errorf("the refusal does not say %q: %v", want, err)
 					}
 				}
-				if launchedAny(f) || readToken(t, f.cloudFixture, budgetRun) != "" {
-					t.Fatal("a launch with no database minted a token or launched the run")
+				if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+					t.Fatal("a launch with no database asked for an identity or launched the run")
 				}
 				if len(f.iam.SignCalls()) != 0 {
 					t.Fatal("a launch with no database signed a budget identity")
@@ -198,21 +192,21 @@ func TestALaunchOnAJobThatPredatesTheDatabaseIsRefused(t *testing.T) {
 				t.Errorf("the refusal does not say %q: %v", want, err)
 			}
 		}
-		if launchedAny(f) || readToken(t, f.cloudFixture, budgetRun) != "" {
-			t.Fatal("a launch onto a job with no database minted a token or launched the run")
+		if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+			t.Fatal("a launch onto a job with no database asked for an identity or launched the run")
 		}
 		if len(f.iam.SignCalls()) != 0 {
 			t.Fatal("a launch onto a job with no database signed a budget identity")
 		}
 	}
 	// And the same repository, once the job carries the database its config
-	// names: the launch mints and starts, which is what makes the refusal
+	// names: the launch is given its identity and starts, which is what makes the refusal
 	// about the job rather than about the repository.
 	g := launchFixtureForMode(t, "")
 	if _, _, err := runBudget(t); err != nil {
 		t.Fatalf("the same launch on a job deployed with the database was refused too: %v", err)
 	}
-	if len(g.iam.SignCalls()) != 1 || readToken(t, g.cloudFixture, budgetRun) == "" {
-		t.Fatal("a launch on a job that carries the database minted no token")
+	if len(g.iam.SignCalls()) != 0 || len(askedTickets(t, g.service)) != 1 {
+		t.Fatal("a launch on a job that carries the database asked for no identity")
 	}
 }
