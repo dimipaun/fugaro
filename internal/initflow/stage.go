@@ -229,23 +229,21 @@ const (
 	// workspace registers it and skips it, so a member's project and a plain one
 	// never carry the account.
 	WorkspaceProject = "workspace-project"
-	// Lift is the L8 migration of the repositories' own values into the
-	// project (internal/cli/update_lift.go, docs/repo-override-rulings D3305,
-	// D3306): the stage runs every registered planner over the repositories
-	// update can list, prints every line of every change before any write,
-	// and writes what the planners decided — the edits into the local layer
-	// file, the recipe objects into the runs bucket, the cap nodes into the
-	// budget database — each behind the same confirmation every other
-	// writer of this door passes, and records each repository it migrated in
-	// the runs bucket once that record is due.
+	// Lift is what L8 is in the release D3305 ends the migration in
+	// (internal/cli/update_lift.go, docs/repo-override-rulings XB5): the
+	// stage reads every repository update can list at its default branch and
+	// prints what that branch still writes that this release refuses — a
+	// lifted key, in the sentence validate prints, and a .fugaro/recipes/
+	// folder, in the diff doctor and the launch print. It migrates nothing,
+	// asks nothing and writes nothing: it answers Done whatever it names, so
+	// a run goes on past it and the person removes what it named in their
+	// own checkout, which is the one step the HARD RULE on `fugaro update`
+	// leaves them.
 	//
-	// It comes BEFORE the layer stage, and the order is the whole of the
-	// hand-off: the layer FILE is this stage's write and the published
-	// OBJECT is the layer stage's (D830/D831), so a stage that edits the
-	// file has to run before the one that publishes it, and the record of a
-	// repository whose edits the layer stage never published is not written
-	// at all (the stage forgets its read so the layer stage plans again
-	// after this one's write).
+	// It comes BEFORE the layer stage, and the order is what the two share:
+	// the lift's lines are the first thing a run says about a repository,
+	// before any stage of the run writes anything, and the layer stage
+	// publishes the document the rest of the run works from.
 	Lift = "lift"
 	// Layer is the published project layer and the one local layer file the
 	// owner edits (internal/cli/init_layer_stage.go, D830/D831): the stage
@@ -426,21 +424,18 @@ var order = []slot{
 	// waits for that record too, which is what "right after it" means once
 	// the table's own sequence is no longer what gates a stage.
 	{name: CredentialsRoute, needs: []string{Installation2, Policy, Workspace}},
-	// The L8 migration edits the local layer file, and the layer stage is
-	// what publishes it: the two are one hand-off in one order, so the
-	// migration comes first and a repository's record is written only once
-	// that publish has landed (docs/repo-override-rulings D3305, M2). It
-	// reads the published policy's admits for the repositories it can name,
-	// so it waits for the policy stage like the two documents beside it do.
+	// L8 reads the published policy's admits for the repositories it can
+	// name, so it waits for the policy stage like the two documents beside
+	// it do (docs/repo-override-rulings XB5).
 	{name: Lift, needs: []string{Repository, Policy}},
 	// The layer is what the checkout's images are built from, so it is
 	// published before the refresh that reads it: the checkout stage's cloud
 	// step builds this checkout's images off the layer that applies, and a
 	// layer published after it would leave the run building from the one the
-	// owner just replaced. It waits for the lift for the reason Lift gives and
-	// not because the table lists it second: the document it publishes is the
-	// one the migration just wrote, and a publish racing the edit would land
-	// whichever text it read first (update_in_flight_test.go has the run).
+	// owner just replaced. It is listed after the lift, which writes nothing
+	// the layer stage reads: the order is the one the two share, and the run's
+	// first lines about a repository come before the document it works from
+	// (update_in_flight_test.go has the run).
 	{name: Layer, needs: []string{Repository, Lift}},
 	// The checkout's own step (the cloud step) runs after the
 	// repository stage: the images it refreshes are that repository's, and the
@@ -540,7 +535,7 @@ var displayNames = map[string]string{
 	Workspace:          "Publishing the workspace record",
 	CredentialsRoute:   "Publishing the credential routes",
 	WorkspaceProject:   "Creating the workspace project",
-	Lift:               "Migrating the repository settings",
+	Lift:               "Naming what the repositories still write",
 	Layer:              "Publishing the project layer",
 	Checkout:           "Updating the checkout",
 	Unit:               "Installing the login unit",

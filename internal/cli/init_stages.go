@@ -72,13 +72,9 @@ type initEngine struct {
 	repo      *repositoryStage
 	policy    *policyMigrateStage
 
-	// The lift stage and the layer stage after it: the migration of what a
-	// repository's own file declares into the project holds the first, and the
-	// second publishes the layer file it edited. The engine keeps both because
-	// the two are one write from the outside — the lift stage forgets the layer
-	// stage's cached read of the file it just changed, and the records it
-	// migrated are written after the loop, once the publish has landed
-	// (update_lift.go).
+	// The lift stage, which names what each repository of the project still
+	// writes that release B refuses and writes nothing of its own
+	// (update_lift.go), and the layer stage after it.
 	lift  *liftStage
 	layer *layerStage
 
@@ -413,11 +409,10 @@ func initStages(e *initEngine) []initflow.Stage {
 	// layer whose claims the older node could not carry is judged by the same
 	// installation it is published for (init_layer_stage.go).
 	//
-	// The lift stage comes immediately before it, and the order between these
-	// two is the whole of the migration's promise: the lift stage moves what a
-	// repository's own file declares into this same layer file, so the document
-	// the layer stage publishes is the one the migration just wrote, and the
-	// records it keeps wait for that publish (update_lift.go, L8, D3305).
+	// The lift stage comes immediately before it: it names what each repository
+	// of the project still writes that release B refuses — its lines are the
+	// first thing this run says about a repository, before any stage writes
+	// anything — and it writes nothing itself (update_lift.go, L8, D3305).
 	e.lift = newLiftStage(e)
 	stages = append(stages, e.lift)
 	e.layer = newLayerStage(e)
@@ -653,30 +648,20 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// leaves its step owed — and it never touches a catalog build, which
 	// `update` does not run (D1577).
 	e.clearAnsweredSteps(res)
-	// The two writes below are the project's, and a run whose update lease is
-	// another machine's has none to make (UP1b, D3478): the stages' gate is
-	// behind it, and the last stage's own Terraform command may be the one it
-	// lost the lease under, so the check is asked once more here and the run
-	// carries on without them. Nothing is lost by skipping them — the migration
-	// record is one the next update writes (update_lift.go, D3305) and the
-	// routing table is one it migrates (update_routing_migrate.go).
+	// The write below is the project's, and a run whose update lease is another
+	// machine's has none to make (UP1b, D3478): the stages' gate is behind it,
+	// and the last stage's own Terraform command may be the one it lost the
+	// lease under, so the check is asked once more here and the run carries on
+	// without it. Nothing is lost by skipping it — the routing table is one the
+	// next update migrates (update_routing_migrate.go).
 	if lost := e.r.leaseHeld(ctx); lost != nil {
 		fmt.Fprintln(e.r.notes(), lost)
 		return e.outcome(ctx, res, err)
 	}
-	// The migration records this run may write, and they are written HERE
-	// rather than by the stage that planned them: a record claims that a
-	// repository's migration has landed, and the layer half of it lands in the
-	// layer stage's publish of the document the lift stage edited, which runs
-	// after it — so a publish that was refused, skipped or never reached writes
-	// no record and the next update migrates the repository again
-	// (update_lift.go, D3305).
-	e.writeLiftRecords(ctx, res)
-	// MG2's own write, and it is here for the reason the records above are not:
-	// the routing table is what a repository's root is applied with, so the run
-	// that migrates may not carry it in the config it plans from. Every stage
-	// that plans an apply is behind this line (update_routing_migrate.go has the
-	// whole argument).
+	// MG2's own write: the routing table is what a repository's root is applied
+	// with, so the run that migrates may not carry it in the config it plans
+	// from. Every stage that plans an apply is behind this line
+	// (update_routing_migrate.go has the whole argument).
 	e.migrateRouting(res)
 	if err == nil && res != nil && e.r.o.planOnly && res.Failed == nil {
 		e.planOnlyReview(ctx, res.Stages)
