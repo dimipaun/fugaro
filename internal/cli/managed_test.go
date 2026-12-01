@@ -918,10 +918,9 @@ var propertyAgentSites = map[string]string{
 	// setup half's Apply refuses first: what the marker has to keep out of a
 	// session is the root's tfvars, init and show state, and a Check that read
 	// them would run terraform before the loop's own refusal. It answers "plans
-	// when applied" there, and the test drives the update door under a marker on
-	// a managed installation, where D3425's gate opens the stage and what bounds
-	// it is the gate's own answer rather than a refusal of the session.
-	"init_compute.go Check": "TestTheComputeStageUnderUpdateAppliesInAnAgentSession",
+	// when applied" there, and the test drives the update door under a marker:
+	// the refusal names it and no Terraform subcommand runs.
+	"init_compute.go Check": "TestTheComputeStageUnderUpdateRunsInAnAgentSession",
 	// The secrets stage's list door answers a coding agent's session with its
 	// own line (D3425): the repositories whose names are missing, and the
 	// command that stores each, as a skip rather than the needs-you the same

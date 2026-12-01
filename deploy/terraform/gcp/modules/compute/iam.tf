@@ -1,4 +1,4 @@
-# The backend's IAM (design §3.2, §3.7). Three parties, kept apart:
+# The backend's IAM (design §3.2, §3.7). Four parties, kept apart:
 #
 #   - the RUN accounts (run_accounts): what a job's VM runs as. They hold the
 #     two roles Batch's own documentation requires of a job's service account
@@ -19,12 +19,20 @@
 #     not define (the Batch API lists jobs.create, delete, get and list), so
 #     the role could never be created and --provision-batch was refused until
 #     it was fixed. The queue deadline deletes now: see the role below.
+#   - the LINK: the credentials service's account, in the installation project
+#     this root is applied to. It is not of this backend's three above: it holds
+#     the two reads that answer whether a VM is a VM of the job a launcher
+#     registered (D3102 as amended, BR5) -- batch.jobs.get under the launcher's
+#     own job-name condition, and compute.instances.get as the cross-check on
+#     the token's claims -- and nothing of the runs, the launchers or the
+#     reaper's sweep.
 #
 # No account here is the default Compute Engine service account, and none is
 # the installation's history account.
 #
-# THE TWO CUSTOM ROLES (the reaper's and the preload builder's) have a
-# teardown property this module cannot express and an operator has to know:
+# THE FOUR CUSTOM ROLES (the reaper's, the preload builder's and the link's
+# two) have a teardown property this module cannot express and an operator has
+# to know:
 # `terraform destroy` (or dropping this root) deletes them, and a deleted
 # custom role is NOT gone — "You have 7 days to undelete the custom role.
 # After 7 days ... The custom role is permanently deleted and cannot be
@@ -82,6 +90,23 @@ locals {
   cloud_build_agent     = "serviceAccount:service-${var.project_number}@gcp-sa-cloudbuild.iam.gserviceaccount.com"
   cloud_scheduler_agent = "serviceAccount:service-${var.project_number}@gcp-sa-cloudscheduler.iam.gserviceaccount.com"
   job_name_prefix       = "projects/${var.project}/locations/${var.region}/jobs/${var.names.job_prefix}"
+  # The credentials service's own account, which the installation module
+  # creates in this project and this module never does: it is a literal
+  # because the account is not this root's, and the id is a constant of the
+  # engine (internal/infra's CredentialsAccountID, which the installation's
+  # own block is written from). EMPTY on an installation that deploys no
+  # service (var.credentials_account_id): the installation creates the
+  # account only where its credentials_service block is set, while this root
+  # is applied on every update of an opted-in installation, and the IAM API
+  # refuses a binding whose member does not exist.
+  credentials_account = var.credentials_account_id == "" ? "" : "serviceAccount:${var.credentials_account_id}@${var.project}.iam.gserviceaccount.com"
+  # The accounts the Batch grants are made for: every run-class account, or
+  # -- with the grants off -- the per-repository ones alone. The withdrawal
+  # R16 takes back the shared project job accounts' Batch role and the
+  # launchers' actAs on them, and leaves every per-repository account its
+  # own; the log writer, the registry reader and the preload's actAs are on
+  # ALL of them either way, because the per-repository path keeps running.
+  batch_grant_accounts = var.skip_batch_grants ? setsubtract(var.run_accounts, var.project_job_accounts) : var.run_accounts
 }
 
 # --- the run accounts -------------------------------------------------------
@@ -91,8 +116,12 @@ locals {
 # cloud.google.com/batch/docs/get-started (checked 2026-10-15). A job whose
 # account lacks agentReporter never reports task state, so every run would sit
 # until the queue deadline fired.
+#
+# for_each is batch_grant_accounts and not run_accounts: the reporting role is
+# the Batch role the withdrawal R16 takes back from the shared project job
+# accounts, and only from them.
 resource "google_project_iam_member" "run_agent_reporter" {
-  for_each = var.run_accounts
+  for_each = local.batch_grant_accounts
 
   project = var.project
   role    = "roles/batch.agentReporter"
@@ -156,17 +185,112 @@ resource "google_project_iam_member" "launcher_jobs_editor" {
 # named and on no others. It is what creating a job that runs as one of them
 # needs (cloud.google.com/batch/docs/create-run-job-custom-service-account,
 # checked 2026-10-15), and it is deliberately not actAs on the project.
+#
+# The accounts are batch_grant_accounts, so the withdrawal R16 takes back the
+# launchers' actAs on the shared project job accounts and leaves it on every
+# per-repository one.
 resource "google_service_account_iam_member" "launcher_user" {
   # The pair is an object rather than a tuple: the member expression then
   # reads each.value.member, the reviewed shape every other grant here uses.
   for_each = {
-    for p in setproduct(var.launchers, var.run_accounts) :
+    for p in setproduct(var.launchers, local.batch_grant_accounts) :
     "${p[0]}|${p[1]}" => { member = p[0], run_account = p[1] }
   }
 
   service_account_id = "projects/${var.project}/serviceAccounts/${trimprefix(each.value.run_account, "serviceAccount:")}"
   role               = "roles/iam.serviceAccountUser"
   member             = each.value.member
+}
+
+# --- the link ---------------------------------------------------------------
+
+# The credentials service's two reads of a Batch launch (D3102 as amended, the
+# owner's settlement of 2026-11-29 after Check 830; BR5). The service is asked
+# whether the VM that presented an identity token is a VM of the job the
+# launcher registered, and it answers from the token's signed claims with two
+# reads as its evidence: the job itself, and the instance the claims name as a
+# CROSS-CHECK on them (a field of an instance's own object is writable by a
+# launcher and by a hand-made VM, so it never anchors the link).
+#
+# Each read is a custom role of its own, and each holds exactly the one
+# permission it reads with -- the narrowest surface that answers the question,
+# never roles/batch.viewer (which reaches every job of the project, every
+# task, and the log streams) and never roles/compute.viewer.
+#
+# The account is the credentials service's, which the INSTALLATION module
+# creates in this project; the member below is that account by value, because
+# this root never sees the installation module's resources.
+resource "google_project_iam_custom_role" "link_job" {
+  project     = var.project
+  role_id     = var.names.link_job_role_id
+  title       = "Fugaro Batch link job"
+  description = "What the credentials service reads of the Batch job a launcher registered: the job, its state and its creation time (D3102 as amended)."
+
+  permissions = ["batch.jobs.get"]
+}
+
+# The instance the token names, read only: the cross-check that the VM is the
+# one the job's claim belongs to. It CANNOT be narrowed to Fugaro's VMs -- a
+# Batch job's instance name is Batch's, not Fugaro's, so there is no prefix a
+# condition could fence (O1, accepted by the owner with Check 830's result).
+resource "google_project_iam_custom_role" "link_instance" {
+  project     = var.project
+  role_id     = var.names.link_instance_role_id
+  title       = "Fugaro Batch link instance"
+  description = "What the credentials service reads of the VM that presented an identity token: the instance's own facts, held against the token's signed claims (Check 830, U1/O1)."
+
+  permissions = ["compute.instances.get"]
+}
+
+# The job's read is conditioned on the Fugaro job-name prefix, the same
+# condition the launchers' Batch Job Editor carries above: the link never
+# needs to read a job this backend did not launch, and a condition that
+# admitted every job of the project would hand the credentials service the
+# names, states and creation times of every Batch job its owner runs.
+resource "google_project_iam_member" "link_job" {
+  # Neither this binding nor the instance's is planned where the installation
+  # deploys no credentials service (local.credentials_account empty): the
+  # account would not exist, and the IAM API refuses the member. The ROLE
+  # above is planned either way -- it grants nothing bound to nobody -- and
+  # so is everything else this root provisions.
+  count = var.skip_batch_grants || var.credentials_account_id == "" ? 0 : 1
+
+  project = var.project
+  # The role is a literal and NOT google_project_iam_custom_role.link_job.name:
+  # that attribute is COMPUTED, so the plan would carry a role nobody can read
+  # -- which the compute stage's own grant rules refuse outright (internal/infra/
+  # tf's checkGrant: "a computed role to the credentials service's account").
+  # Both spellings are the one id: link_job_role_id above is where the engine
+  # writes the same constant from (internal/infra's LinkJobRoleID). A literal
+  # names the role resource nowhere, so the depends_on below is what orders this
+  # grant after it.
+  role   = "projects/${var.project}/roles/${var.names.link_job_role_id}"
+  member = local.credentials_account
+
+  # 57a-9's condition, written out here exactly as the launcher's row writes
+  # it: the two are one rule (internal/infra/tf's jobNameCondition holds both
+  # bindings to gcp.LauncherJobsCondition for this project and region).
+  condition {
+    title       = "fugaro-jobs-only"
+    description = "Batch jobs whose name starts with the Fugaro job prefix, in this region."
+    expression  = "resource.name.startsWith(\"${local.job_name_prefix}\")"
+  }
+
+  depends_on = [google_project_iam_custom_role.link_job]
+}
+
+# The instance's read carries NO condition: compute.instances.get on a named
+# instance is the whole permission, and the check the link makes is on the
+# token's claims rather than on the resource's fields (the comment on the role
+# above says why there is no prefix to fence it with).
+resource "google_project_iam_member" "link_instance" {
+  count = var.skip_batch_grants || var.credentials_account_id == "" ? 0 : 1
+
+  project = var.project
+  role    = "projects/${var.project}/roles/${var.names.link_instance_role_id}"
+  member  = local.credentials_account
+
+  depends_on = [google_project_iam_custom_role.link_instance]
 }
 
 # --- the reaper -------------------------------------------------------------

@@ -355,13 +355,10 @@ func TestTheComputeStageUnderUpdateAsksNothing(t *testing.T) {
 	}
 }
 
-// TestTheComputeStageUnderUpdateAppliesInAnAgentSession: the gate decides and
-// not the session (D3425, AG2a and AG2b). The compute stage's own agent refusal
-// is gone, so a coding agent's update of a managed installation reaches this
-// root as it reaches every other stage of the door, and the step's own subject
-// is what still bounds it: the installation opted in (R2), and the gate stands
-// in for the confirmation a session has nobody to give.
-func TestTheComputeStageUnderUpdateAppliesInAnAgentSession(t *testing.T) {
+// TestTheComputeStageUnderUpdateRunsInAnAgentSession: a coding agent's update
+// reaches every stage of its door (D3425), the compute root included, so the
+// operator's opt-in fact is the authorization here as it is at a terminal.
+func TestTheComputeStageUnderUpdateRunsInAnAgentSession(t *testing.T) {
 	r := updateBatchRig(t)
 	computeProvisioned(t, r)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
@@ -370,12 +367,10 @@ func TestTheComputeStageUnderUpdateAppliesInAnAgentSession(t *testing.T) {
 
 	out, _, err := executeStdin(t, "", "update")
 	if err != nil {
-		t.Fatalf("a coding agent's update of a managed installation stopped at the compute root (exit %d), where the gate opens every stage of the door but the two that never stage (D3425):\n%s", ExitCode(err), out)
+		t.Fatalf("%v\n%s", err, out)
 	}
-	// The apply is the half a run that stopped would hide: a gate that stopped
-	// opening this root would leave the run green with the root unapplied.
 	if calls := subcommands(computeCalls(t, r)); !slicesContains(calls, "apply") {
-		t.Errorf("the compute root's plan was not applied in a coding agent's session: %q\n%s", calls, out)
+		t.Errorf("a coding agent's update did not apply the compute root: %q\n%s", calls, out)
 	}
 }
 
