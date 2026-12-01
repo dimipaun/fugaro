@@ -86,6 +86,15 @@ const ServiceCloudAsset = "cloudasset.googleapis.com"
 // answer in (Task 4.5).
 const RoleCloudAssetReader = tf.CloudAssetRole
 
+// allowDeleteObject is where an owner's delete list lived under the runs
+// bucket ("fugaro/allow-delete.json"). Nothing reads it since DG1c and the
+// command that wrote it went in DG1b, but an object written before either is
+// still in the bucket of any project whose owner ever ran the command, and
+// nothing removes it: the inventory names the key so such a project does not
+// read its own leftover as a foreign resource and keep every no-prompt apply
+// at its confirmation. Naming a key in a listing reads nothing.
+const allowDeleteObject = "fugaro/allow-delete.json"
+
 // inventoryPageSize is how many assets the read asks for per page. The read
 // follows the next-page token, so it is a request-size knob; the bounds on
 // what is read are inventoryMaxPages and inventoryMaxAssets.
@@ -360,17 +369,21 @@ func (in Inventory) foreign(listed []Asset) []Asset {
 //     firestore.googleapis.com/Database at "projects/<this id>/databases/(default)".
 //     Any other database in the project is one somebody created and stays
 //     foreign.
-//   - the object the creating run writes into the runs bucket itself,
-//     storage.googleapis.com/Object at
-//     "projects/_/buckets/fugaro-runs-<this id>/objects/fugaro/managed.json".
-//     It is Fugaro's own record and not a run's output: the marker is the
-//     creation fact (internal/infra/managed.MarkerObject, written by the run
-//     that created the project). It is named by key under the runs bucket this
-//     program derives from the project id — the same bucket
-//     internal/infra/managed reads it back from (its runsBucketName), which
-//     is what makes the name a fact about this project and not a guess. Every
-//     other object stays foreign, including every other key under fugaro/ and
-//     a run's own records under runs/.
+//   - the two objects under the runs bucket itself, storage.googleapis.com/
+//     Object at "projects/_/buckets/fugaro-runs-<this id>/objects/fugaro/
+//     managed.json" and ".../fugaro/allow-delete.json". They are Fugaro's own
+//     records and not a run's output: the first is the creation fact
+//     (internal/infra/managed.MarkerObject, written by the run that created the
+//     project), and the second is where an owner's delete list was written
+//     before the command that wrote it retired (DG1b) — a project whose owner
+//     ever wrote one still holds the object, and reading it as somebody else's
+//     would hold every no-prompt apply of that project at its confirmation for
+//     good. Neither is read any more (DG1c); the key is a name in a listing.
+//     Both are named by key under the runs bucket this program derives from the
+//     project id — the same bucket internal/infra/managed reads the marker back
+//     from (its runsBucketName), which is what makes the name a fact about this
+//     project and not a guess. Every other object stays foreign, including
+//     every other key under fugaro/ and a run's own records under runs/.
 //
 // Anything else is foreign, and a project is single-purpose (D59) whatever
 // else it holds. What this still cannot claim, because no name identifies it,
@@ -394,7 +407,7 @@ func (in Inventory) installationCreated(a Asset) bool {
 		if !ok {
 			return false
 		}
-		return key == inframanaged.MarkerObject
+		return key == inframanaged.MarkerObject || key == allowDeleteObject
 	}
 	return false
 }
