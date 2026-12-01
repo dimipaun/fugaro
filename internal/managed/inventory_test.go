@@ -858,9 +858,6 @@ func TestInventoryIgnoresWhatTheInstallationItselfCreated(t *testing.T) {
 		{"the creation fact the owner's run writes into the runs bucket",
 			listed("//storage.googleapis.com/projects/_/buckets/fugaro-runs-"+gcpProject+"/objects/fugaro/managed.json",
 				"storage.googleapis.com/Object")},
-		{"the owner's allow-delete list, beside the creation fact",
-			listed("//storage.googleapis.com/projects/_/buckets/fugaro-runs-"+gcpProject+"/objects/fugaro/allow-delete.json",
-				"storage.googleapis.com/Object")},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
 			a := &fakeAssets{assets: []Asset{tc.asset, listed(runsName, "storage.googleapis.com/Bucket")}}
@@ -878,7 +875,7 @@ func TestInventoryIgnoresWhatTheInstallationItselfCreated(t *testing.T) {
 	// The fixtures are the names the derivation produces WHEN there is no id —
 	// the empty suffixes — because that is the only fixture that can catch the
 	// guard's removal: a name carrying proj-1234 matches nothing the derivation
-	// builds from "", so these six assertions passed whether or not
+	// builds from "", so these five assertions passed whether or not
 	// installationCreated began with its `GCPProject == ""` line, which is a
 	// guard no test held. With the guard gone each of these is claimed, and the
 	// failure below is what says so.
@@ -889,8 +886,6 @@ func TestInventoryIgnoresWhatTheInstallationItselfCreated(t *testing.T) {
 		listed("//firestore.googleapis.com/projects//databases/(default)", "firestore.googleapis.com/Database"),
 		listed("//firebase.googleapis.com/projects/", "firebase.googleapis.com/FirebaseProject"),
 		listed("//storage.googleapis.com/projects/_/buckets/fugaro-runs-/objects/fugaro/managed.json",
-			"storage.googleapis.com/Object"),
-		listed("//storage.googleapis.com/projects/_/buckets/fugaro-runs-/objects/fugaro/allow-delete.json",
 			"storage.googleapis.com/Object"),
 	} {
 		if none.installationCreated(asset) {
@@ -932,8 +927,8 @@ func TestInventoryStillForeignWhatTheInstallationDidNotCreate(t *testing.T) {
 		{"a creation fact in another project's runs bucket",
 			listed("//storage.googleapis.com/projects/_/buckets/fugaro-runs-other-proj/objects/fugaro/managed.json",
 				"storage.googleapis.com/Object")},
-		{"an allow-delete list in another project's runs bucket",
-			listed("//storage.googleapis.com/projects/_/buckets/fugaro-runs-other-proj/objects/fugaro/allow-delete.json",
+		{"a delete list an installation wrote before the command that wrote it retired (DG1b)",
+			listed("//storage.googleapis.com/projects/_/buckets/fugaro-runs-"+gcpProject+"/objects/fugaro/allow-delete.json",
 				"storage.googleapis.com/Object")},
 		{"another object under fugaro/ in this project's runs bucket",
 			listed("//storage.googleapis.com/projects/_/buckets/fugaro-runs-"+gcpProject+"/objects/fugaro/notes.json",

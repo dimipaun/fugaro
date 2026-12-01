@@ -30,7 +30,7 @@ import (
 // TestTheProjectsOwnNamesAreBoundedAtEverySiteThatPrintsThem: the project and
 // its GCP project reach Request.what() from a configuration AND from the
 // marker the cloud answers with, and what() is interpolated into the refusals
-// of ready, fact and refuseSession, and into DeleteAdvice's bucket.
+// of ready, fact and refuseSession.
 func TestTheProjectsOwnNamesAreBoundedAtEverySiteThatPrintsThem(t *testing.T) {
 	for name, v := range hostileValues() {
 		t.Run(name, func(t *testing.T) {
@@ -55,10 +55,7 @@ func TestTheProjectsOwnNamesAreBoundedAtEverySiteThatPrintsThem(t *testing.T) {
 			} else {
 				bounded(t, name+" in fact's refusal", err.Error(), 1)
 			}
-
-			// refuseSession: the addresses of the session's own command line,
-			// and the runs bucket the refusal points the owner at (built from
-			// the GCP project).
+			// refuseSession: the addresses of the session's own command line.
 			r = newApplyRig(t, plainRoot())
 			req = r.request(t)
 			req.Project, req.GCPProject = v, v
@@ -68,9 +65,6 @@ func TestTheProjectsOwnNamesAreBoundedAtEverySiteThatPrintsThem(t *testing.T) {
 			} else {
 				bounded(t, name+" in refuseSession's refusal", err.Error(), 1)
 			}
-
-			// And the advice, which names the same bucket.
-			bounded(t, name+" in DeleteAdvice", DeleteAdvice(v), 1)
 		})
 	}
 }
