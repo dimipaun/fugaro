@@ -360,16 +360,14 @@ func (in Inventory) foreign(listed []Asset) []Asset {
 //     firestore.googleapis.com/Database at "projects/<this id>/databases/(default)".
 //     Any other database in the project is one somebody created and stays
 //     foreign.
-//   - the two objects the creating run writes into the runs bucket itself,
+//   - the object the creating run writes into the runs bucket itself,
 //     storage.googleapis.com/Object at
-//     "projects/_/buckets/fugaro-runs-<this id>/objects/fugaro/managed.json"
-//     and ".../fugaro/allow-delete.json". They are Fugaro's own records and
-//     not a run's output: the marker is the creation fact
-//     (internal/infra/managed.MarkerObject, written by the run that created
-//     the project) and the list is the owner's own approval of the deletes
-//     (AllowDeleteObject). Both are named by key under the runs bucket this
+//     "projects/_/buckets/fugaro-runs-<this id>/objects/fugaro/managed.json".
+//     It is Fugaro's own record and not a run's output: the marker is the
+//     creation fact (internal/infra/managed.MarkerObject, written by the run
+//     that created the project). It is named by key under the runs bucket this
 //     program derives from the project id — the same bucket
-//     internal/infra/managed reads them back from (its runsBucketName), which
+//     internal/infra/managed reads it back from (its runsBucketName), which
 //     is what makes the name a fact about this project and not a guess. Every
 //     other object stays foreign, including every other key under fugaro/ and
 //     a run's own records under runs/.
@@ -396,7 +394,7 @@ func (in Inventory) installationCreated(a Asset) bool {
 		if !ok {
 			return false
 		}
-		return key == inframanaged.MarkerObject || key == inframanaged.AllowDeleteObject
+		return key == inframanaged.MarkerObject
 	}
 	return false
 }

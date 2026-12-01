@@ -3,7 +3,6 @@ package managed
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -11,14 +10,11 @@ import (
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/googleapi"
 	storage "google.golang.org/api/storage/v1"
-
-	"github.com/dimipaun/fugaro/internal/infra/tf"
-	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // The two boundaries this file is about are the reads (IsManaged,
-// ReadBudgetAnswer) and the writes and the guard (WriteMarker, GuardAllowList)
-// of this package: each answers with a sentence a caller prints and with an
+// ReadBudgetAnswer) and the writes (WriteMarker, WriteFlag) of this package:
+// each answers with a sentence a caller prints and with an
 // error, and both carry text that is not this program's — a project name out of
 // a configuration, a bucket name, the content of the object, and an API's own
 // words about a request that failed (a 5xx body, a proxy's page). Every one of
@@ -57,10 +53,10 @@ func bounded(t *testing.T, what, s string, lines int) {
 	}
 }
 
-// hostileListRead is a managed world whose object read fails with a body that
+// hostileMarkerRead is a managed world whose marker read fails with a body that
 // is not one line: the one place a control character really arrives here (a 5xx
 // body, or a proxy's), and the row the bound is proved on.
-func hostileListRead(t *testing.T, body string) (*storage.Service, *crm.Service) {
+func hostileMarkerRead(t *testing.T, body string) (*storage.Service, *crm.Service) {
 	t.Helper()
 	s, f, c, _ := managedWorld(t)
 	f.Put(testBucket, MarkerObject, []byte(markerJSON))
@@ -74,7 +70,7 @@ func TestTheReadsReasonAndItsErrorAreBounded(t *testing.T) {
 	ctx := context.Background()
 	for name, v := range hostileValues() {
 		t.Run(name, func(t *testing.T) {
-			s, c := hostileListRead(t, "backend error"+v)
+			s, c := hostileMarkerRead(t, "backend error"+v)
 			ok, reason, err := IsManaged(ctx, s, c, testFugaroProject, testProject)
 			if ok {
 				t.Fatal("a marker that reads as managed turns the confirmations off")
@@ -91,7 +87,7 @@ func TestTheReadsReasonAndItsErrorAreBounded(t *testing.T) {
 				t.Errorf("the API's error is no longer readable through the bound: %v", err)
 			}
 
-			s, c = hostileListRead(t, "backend error"+v)
+			s, c = hostileMarkerRead(t, "backend error"+v)
 			a, err := ReadBudgetAnswer(ctx, s, c, testFugaroProject, testProject)
 			if err == nil {
 				t.Fatal("the API did not answer, and the budget read was not told")
@@ -125,117 +121,6 @@ func TestTheWritesRefusalIsBounded(t *testing.T) {
 		t.Fatal("a bucket that is not the project's own was believed")
 	}
 	bounded(t, "the bucket mismatch's refusal", err.Error(), 1)
-}
-
-// TestTheWritersReadErrorIsBounded: the writer's read of the owner's list is
-// strict — a read that fails is an error — and that error names the bucket, the
-// project the run is for and an API's own words about a request that failed,
-// all three of which the command prints. The state beside it is not bounded:
-// the read hands the caller the owner's addresses exactly, so an approval is
-// compared against the owner's own text and a cut copy never approves nothing.
-func TestTheWritersReadErrorIsBounded(t *testing.T) {
-	ctx := context.Background()
-	for name, v := range hostileValues() {
-		t.Run(name+" in the read's error", func(t *testing.T) {
-			// The bucket is proved first, so the object read is the one that
-			// fails: the API's 5xx body is what arrives in the error.
-			s, f := newStorage(t)
-			f.AddBucket(testBucket, testProjectNumber, testManaged)
-			f.RefusePath(AllowDeleteObject, http.StatusInternalServerError, "INTERNAL", "", "backend error"+v)
-			st, err := ReadDeleteListForWrite(ctx, s, testBucket, testProject, testProjectNumber)
-			if err == nil {
-				t.Fatalf("the API did not answer, and the writer's read was not told: %+v", st)
-			}
-			bounded(t, name+" in ReadDeleteListForWrite's error", err.Error(), 1)
-		})
-		t.Run(name+" in the bucket's name", func(t *testing.T) {
-			// The same sentence names the bucket, out of the caller's
-			// configuration, and the bucket read is what fails here.
-			s, _ := newStorage(t)
-			_, err := ReadDeleteListForWrite(ctx, s, v, testProject, testProjectNumber)
-			if err == nil {
-				t.Fatal("a bucket that is not the project's own was read")
-			}
-			bounded(t, name+" in ReadDeleteListForWrite's error", err.Error(), 1)
-		})
-		t.Run(name+" in the project", func(t *testing.T) {
-			// And the project, which the read names before it reads anything.
-			_, err := ReadDeleteListForWrite(ctx, nil, testBucket, v, testProjectNumber)
-			if err == nil {
-				t.Fatal("a read with no storage client was made")
-			}
-			bounded(t, name+" in ReadDeleteListForWrite's error", err.Error(), 1)
-		})
-	}
-	// The state is the owner's own text: the bound is on the error alone.
-	// Both halves of an entry are the owner's — the address and the identity —
-	// and both are compared to a plan's by exact equality.
-	list := `{"version":2,"gcp_project":"` + testProject + `","entries":[{"address":"google_storage_bucket.a\u001b[31m","before":"type=google_storage_bucket id=a\u001b[31m"}]}`
-	s, bucket := seedDeleteList(t, list)
-	st, err := ReadDeleteListForWrite(ctx, s, bucket, testProject, testProjectNumber)
-	if err != nil {
-		t.Fatalf("ReadDeleteListForWrite: %v", err)
-	}
-	want := tf.DeleteEntry{Address: "google_storage_bucket.a\u001b[31m", Before: "type=google_storage_bucket id=a\u001b[31m"}
-	if len(st.Entries) != 1 || st.Entries[0] != want {
-		t.Errorf("the writer's read = %q, want the owner's own entry %q", st.Entries, want)
-	}
-}
-
-// TestTheGuardsRefusalIsBounded: the addresses an applying command's own
-// command line named — the one argument a coding agent writes — are repeated
-// back in the refusal, and the refusal is what its reader acts on.
-func TestTheGuardsRefusalIsBounded(t *testing.T) {
-	for name, v := range hostileValues() {
-		t.Run(name, func(t *testing.T) {
-			s, bucket := seedDeleteList(t, "")
-			_, err := GuardAllowList(context.Background(), s, bucket, testProject, testProjectNumber, []string{v + "\n  and a forged line"})
-			if err == nil {
-				t.Fatal("an address the applying command passed was admitted")
-			}
-			bounded(t, name+" in the guard's refusal", err.Error(), 1)
-			if want := safetext.Field(v + "\n  and a forged line"); !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not carry the address it refused, bounded (%q):\n%q", want, err.Error())
-			}
-		})
-		t.Run(name+" in the bucket's name", func(t *testing.T) {
-			// The bucket is named in the same sentence and read out of a
-			// configuration (or the marker): it is bounded too, and the refusal
-			// is reached before anything is read.
-			_, err := GuardAllowList(context.Background(), nil, v, testProject, testProjectNumber, []string{"google_storage_bucket.a"})
-			if err == nil {
-				t.Fatal("an address the applying command passed was admitted")
-			}
-			bounded(t, name+" in the guard's refusal", err.Error(), 1)
-		})
-	}
-}
-
-// TestAllowDeleteReturnsTheOwnersEntriesUntouched: the bound is on what this
-// package prints and never on what the gate compares — an entry is admitted or
-// refused by the exact text of its two halves, and a sanitised copy would
-// approve an object the owner never approved.
-func TestAllowDeleteReturnsTheOwnersEntriesUntouched(t *testing.T) {
-	list := `{"version":2,"gcp_project":"` + testProject + `","entries":[` +
-		`{"address":"google_storage_bucket.a\u001b[31m","before":"type=google_storage_bucket id=a\u001b[31m"},` +
-		`{"address":"module.m.google_storage_bucket.b","before":"type=google_storage_bucket id=b"}]}`
-	s, bucket := seedDeleteList(t, list)
-	got, err := AllowDelete(context.Background(), s, bucket, testProject, testProjectNumber)
-	if err != nil {
-		t.Fatalf("AllowDelete: %v", err)
-	}
-	want := []tf.DeleteEntry{
-		{Address: "google_storage_bucket.a\u001b[31m", Before: "type=google_storage_bucket id=a\u001b[31m"},
-		{Address: "module.m.google_storage_bucket.b", Before: "type=google_storage_bucket id=b"},
-	}
-	if len(got) != len(want) {
-		t.Fatalf("AllowDelete = %q, want %q", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("address %d = %q, want the owner's own text %q", i, got[i], want[i])
-		}
-	}
 }
 
 // TestTheFlagsWriteErrorIsBounded: WriteFlag is the owner-run flag's writer
@@ -329,34 +214,5 @@ func TestTheLabelsWritersErrorsAreBounded(t *testing.T) {
 	var ge *googleapi.Error
 	if !errors.As(err, &ge) {
 		t.Errorf("the bound hid the API error: %v", err)
-	}
-}
-
-// TestTheGuardsRefusalCapsItsListing: the addresses a command line named are
-// as many as the session passed, so the refusal that repeats them (twice) is
-// capped at safetext.FieldListMax and says how many it left out — and never
-// leaves out the fact that it left some out.
-func TestTheGuardsRefusalCapsItsListing(t *testing.T) {
-	total := safetext.FieldListMax + 5
-	applied := make([]string, 0, total)
-	for i := 0; i < total; i++ {
-		applied = append(applied, fmt.Sprintf("google_storage_bucket.a%02d", i))
-	}
-	_, err := GuardAllowList(context.Background(), nil, testBucket, testProject, testProjectNumber, applied)
-	if err == nil {
-		t.Fatal("addresses the applying command passed were admitted")
-	}
-	msg := err.Error()
-	if got := strings.Count(msg, safetext.FieldListNote(5)); got != 2 {
-		t.Errorf("the refusal says %d time(s) that it left 5 out, want 2 (once per listing):\n%s", got, msg)
-	}
-	if last := applied[total-1]; strings.Contains(msg, last) {
-		t.Errorf("the refusal carries %q, past the cap", last)
-	}
-	if edge := applied[safetext.FieldListMax-1]; !strings.Contains(msg, edge) {
-		t.Errorf("the refusal leaves out %q, the last entry inside the cap", edge)
-	}
-	if edge := applied[safetext.FieldListMax]; strings.Contains(msg, edge) {
-		t.Errorf("the refusal carries %q, the first entry past the cap", edge)
 	}
 }
