@@ -739,7 +739,7 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		// a person sent to launch another run id by an installation that has
 		// not opted in would launch again and be refused again.
 		if req.Job != "" {
-			return fmt.Errorf("%w: %s — run %s cannot be given an identity on Batch: this installation's credentials service was deployed without the Batch opt-in, so it refuses every ask that names a job. An operator opts the installation in ('%s backends use cloud-batch') and runs '%s update', which deploys the service with the input on; an installation that IS opted in refuses this ask only for the run's own record (another launcher's, another job, a claimed ticket, a runtime beyond the installation's maximum), and a new run id is the fix there", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand(), selfCommand())
+			return fmt.Errorf("%w: %s — %s's ticket was refused: no Batch opt-in (an operator runs '%s backends use cloud-batch' then '%s update'), or the record is taken", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand(), selfCommand())
 		}
 		return fmt.Errorf("%w: %s — run %s cannot be given an identity: its record already names one this ask cannot take (another launcher's record for the same run, an account that is not this run's job's account, a ticket already claimed, or a runtime beyond the installation's maximum). Launch a new run — a new run id is a new identity, and a follow-up to this run is what continues its work — and '%s doctor' prints the record if the refusal stays", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand())
 	default:

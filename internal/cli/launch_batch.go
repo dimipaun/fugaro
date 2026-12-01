@@ -339,7 +339,7 @@ func batchRegistrationRefusal(req identitywire.JobRequest, status int, body []by
 		// reaches this route without having met the refusal at its ask (it
 		// asked no ticket), which is why this sentence has to carry the cause
 		// too.
-		return userErr("the installation's credentials service refused the registration of run %s's Batch job: %s — this installation's service was deployed without the Batch opt-in, so it refuses every registration (an operator opts the installation in with '%s backends use cloud-batch' and runs '%s update'), or the job's id is written once, on the record its ticket ask wrote, by the identity that asked and only before the run claims, so this run id cannot be this job's (its record already names another launcher, another job, another id or a claimed ticket) and a new run id is the fix. '%s doctor' prints the record if the refusal stays", task.ShortRun(oneLine(req.Run)), code, selfCommand(), selfCommand(), selfCommand())
+		return userErr("%s's job was not registered: %s — no Batch opt-in (an operator runs '%s backends use cloud-batch' then '%s update'), or the id is written", task.ShortRun(oneLine(req.Run)), code, selfCommand(), selfCommand())
 	}
 }
 
