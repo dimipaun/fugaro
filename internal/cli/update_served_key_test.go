@@ -42,7 +42,7 @@ import (
 func TestUpdateAsksNoModelKeyOfARepositoryTheServiceServes(t *testing.T) {
 	servedKeyRig(t, true)
 	before := logNames(t, "update")
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if err != nil {
 		t.Fatalf("the served repository's own update failed: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
 	}
@@ -88,7 +88,7 @@ func TestUpdateAsksNoModelKeyOfARepositoryTheServiceServes(t *testing.T) {
 
 	// And the same list in --json, which is the one a reader outside this
 	// binary consumes: the key is in neither field the run reports.
-	jstr, jerrOut, jerr := executeStdin(t, "", "update", "--repo", "--no-build", "--plan-only", "--json")
+	jstr, jerrOut, jerr := executeStdin(t, "", "update", "--repo", "--plan-only", "--json")
 	if jerr != nil {
 		t.Fatalf("the served repository's own update failed in --json: %v\nstdout:\n%s\nstderr:\n%s", jerr, jstr, jerrOut)
 	}
@@ -202,7 +202,7 @@ func TestUpdateStillListsTheKeyWhereTheServiceDoesNotServeIt(t *testing.T) {
 	r.sm.Seed(gcp.SecretID(slug, servedProviderKey), map[string]string{
 		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelSecret: servedProviderKey,
 	}, nil)
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	text := out + errOut
 	if err != nil {
 		t.Fatalf("the unserved repository's own update failed: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
@@ -216,7 +216,7 @@ func TestUpdateStillListsTheKeyWhereTheServiceDoesNotServeIt(t *testing.T) {
 	if !strings.Contains(text, servedProviderKey) || !strings.Contains(text, "secrets set "+servedProviderKey) {
 		t.Errorf("a repository the service serves nothing of is no longer asked for the provider key its own jobs mount:\n%s", text)
 	}
-	jstr, jerrOut, jerr := executeStdin(t, "", "update", "--repo", "--no-build", "--plan-only", "--json")
+	jstr, jerrOut, jerr := executeStdin(t, "", "update", "--repo", "--plan-only", "--json")
 	if jerr != nil {
 		t.Fatalf("the unserved repository's own update failed in --json: %v\nstdout:\n%s\nstderr:\n%s", jerr, jstr, jerrOut)
 	}

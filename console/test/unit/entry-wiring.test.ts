@@ -220,11 +220,9 @@ import {
   CREDENTIALS_SERVICE_TITLE,
 } from '../../src/renderer/screens/credentialsservice'
 import {
-  LICENCE_BOX_CLASS,
   LICENCE_BUSY,
-  LICENCE_HINT,
-  LICENCE_SAVED_WORD,
-  LICENCE_SUBMIT_CLASS,
+  LICENCE_EDIT_CLASS,
+  LICENCE_EDIT_WORD,
   LICENCE_TITLE,
 } from '../../src/renderer/screens/licence'
 import { MANAGED_BUSY, MANAGED_TITLE } from '../../src/renderer/screens/managed'
@@ -4399,11 +4397,6 @@ function holdsText(root: FakeNode, text: string): boolean {
   return everyNode(root).some((node) => node.textContent === text)
 }
 
-/** typeValue writes what an operator would type into one control. */
-function typeValue(box: FakeNode, value: string): void {
-  ;(box as unknown as { value: string }).value = value
-}
-
 /** valueUnderPencil is the value cell of the row whose pencil the section drew,
  * as it draws it now: the figure a settings write's own re-read replaces. The
  * row is found through the pencil and not by its place in the table -- the
@@ -6315,13 +6308,9 @@ const A_LICENCE_REPLY: Readonly<Record<string, unknown>> = Object.freeze({
 })
 
 /** LICENCE_REFUSAL is the verifier's own sentence for a key that does not
- * verify, which `licence.save` answers a refused paste with. */
+ * verify, which the confirmation window draws under its field when the store
+ * refuses a paste. */
 const LICENCE_REFUSAL = 'the licence key’s signature does not verify'
-
-/** PASTED_KEY is what the operator types into the box. It is deliberately a
- * sentence and not a key: the section never draws what was pasted and no answer
- * carries it, so no case here needs a key-shaped string to say so. */
-const PASTED_KEY = 'the key the operator pasted'
 
 /** A_SEATS_REPLY is one `seats.read` answer (S4.2; `fugaro seats --json`): five
  * people over the licence's own four seats, which is what makes the section
@@ -7031,24 +7020,23 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
     expect(calls.filter((call) => call.name === 'readSettings')).toHaveLength(reads)
   })
 
-  it('draws the verifier’s own state for the key this installation holds, and re-reads the section on a paste', async () => {
+  it('draws the verifier’s own state for the key this installation holds, and re-reads the section when a paste is kept', async () => {
     // S2.7, the whole of the console's half. The read's answer is the verifier's
     // -- a state word and a claim set -- and it arrives as the reply itself
     // rather than as a `Snapshot` around a CLI document, because `licence.read`
     // spawns no child: the console keeps the key in its own store.
     //
-    // What leaves the renderer on a paste is **one member, the text the box
-    // held**. The operation takes no path, no installation and no flag
-    // (`licenceKey`, `src/main/ipc.ts`), and the key is never in an argv: the
-    // store keeps it and the child's environment is the one door out
-    // (`licenceKeyFor`, `src/main/index.ts`) -- the other half of that claim is
-    // `licence-store.test.ts`'s argv case, one layer down.
+    // The section's one control is **Edit** (D3536): pressing it opens the window
+    // a renewed key is pasted into (`licence.editor.open`), whose secret field
+    // travels from that window's own top frame to the store (D3549). The renderer
+    // sends nothing -- the operation takes no argument -- and there is no key
+    // text here at all.
     //
-    // And a save that worked **re-reads the section**: what an operator is left
-    // looking at is the verifier's answer about the key that was just kept, not
-    // the form's own claim about it. The case holds the second read open so both
+    // And a window that kept a key **re-reads the section**: what an operator is
+    // left looking at is the verifier's answer about the key that was just kept,
+    // not the window's claim about it. The case holds the second read open so both
     // states are asserted rather than raced.
-    const sent: unknown[] = []
+    const opened: unknown[] = []
     const second = holding()
     let reads = 0
     const { bridge, calls } = fakeBridge({
@@ -7063,9 +7051,9 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
         },
       },
     })
-    bridge['saveLicence'] = (args: unknown): unknown => {
-      sent.push(args)
-      return { ok: true, data: A_LICENCE_REPLY }
+    bridge['openLicenceEditor'] = (args: unknown): unknown => {
+      opened.push(args)
+      return { ok: true, data: { ok: true, sentence: 'the key was kept and the licence is valid' } }
     }
     const document = await boot(bridge, new FakeDocument())
     buttonFor(document, 'projects').click()
@@ -7079,41 +7067,32 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
     expect(holdsText(panel, 'in grace')).toBe(true)
     expect(holdsText(panel, 'acme.example')).toBe(true)
     expect(holdsText(panel, 'team')).toBe(true)
-    expect(holdsText(panel, LICENCE_HINT)).toBe(true)
+    expect(holdsText(panel, LICENCE_EDIT_WORD)).toBe(true)
     expect(busyLabels(document)).toEqual([])
 
-    typeValue(classed(panel, LICENCE_BOX_CLASS)[0] as FakeNode, PASTED_KEY)
-    ;(classed(panel, LICENCE_SUBMIT_CLASS)[0] as FakeNode).click()
+    ;(classed(panel, LICENCE_EDIT_CLASS)[0] as FakeNode).click()
     await flush()
 
-    expect(sent).toEqual([{ key: PASTED_KEY }])
-    // The write answered and the section is reading again: the sentence about
-    // the write is drawn while the verifier's answer to it is still out, and the
-    // mark is the section's own.
+    // The operation was asked once, with no argument -- the key never crosses
+    // the renderer's IPC -- and the kept key re-reads the section.
+    expect(opened).toEqual([{}])
     expect(reads).toBe(2)
     expect(busyLabels(document)).toEqual([LICENCE_BUSY])
-    expect(holdsText(panel, LICENCE_SAVED_WORD)).toBe(true)
-    // The box is emptied: what it held is kept now, and a credential left in a
-    // text field is a credential on screen for as long as the tab is open.
-    expect((classed(panel, LICENCE_BOX_CLASS)[0] as unknown as { value: string }).value).toBe('')
-    expect(holdsText(panelOf(document), PASTED_KEY), 'the pasted key is on screen').toBe(false)
 
     second.release({ ok: true, data: { ...A_LICENCE_REPLY, state: 'valid' } })
     await flush()
     const repainted = classed(panelOf(document), PROJECTS_LICENCE_CLASS)[0] as FakeNode
     expect(holdsText(repainted, 'valid')).toBe(true)
     expect(busyLabels(document)).toEqual([])
-    expect(classed(repainted, LICENCE_SUBMIT_CLASS), 'the box did not come back').toHaveLength(1)
+    expect(classed(repainted, LICENCE_EDIT_CLASS), 'the Edit control did not come back').toHaveLength(1)
     expect(calls.filter((call) => call.name === 'readLicence')).toHaveLength(2)
   })
 
-  it('draws the verifier’s own sentence for a paste it refuses, and keeps the text the operator typed', async () => {
-    // A key that does not verify is refused and written nowhere (S2.7's store,
-    // and its own case), and the sentence the operator reads is the verifier's
-    // own: a refusal is the remedy, and a paraphrase would take it away.
-    // Nothing is re-read -- nothing was kept -- and the box keeps what was
-    // typed, so a mistyped paste is corrected rather than typed again.
-    const sent: unknown[] = []
+  it('leaves the section unchanged when the window keeps nothing', async () => {
+    // A key that does not verify is refused in the window and written nowhere
+    // (S2.7's store, and its own case): the window stays open on the verdict, and
+    // the section behind it is not re-read, because nothing was kept.
+    const opened: unknown[] = []
     const { bridge, calls } = fakeBridge({
       replies: {
         subscribeLive: () => snapshotReply(liveFrame()),
@@ -7123,27 +7102,28 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
         readLicence: () => ({ ok: true, data: { state: 'none' } }),
       },
     })
-    bridge['saveLicence'] = (args: unknown): unknown => {
-      sent.push(args)
-      return { ok: false, reason: LICENCE_REFUSAL }
+    bridge['openLicenceEditor'] = (args: unknown): unknown => {
+      opened.push(args)
+      return { ok: true, data: { ok: false, sentence: LICENCE_REFUSAL } }
     }
     const document = await boot(bridge, new FakeDocument())
     buttonFor(document, 'projects').click()
     await flush()
 
     const panel = classed(panelOf(document), PROJECTS_LICENCE_CLASS)[0] as FakeNode
-    // An installation with no key is a state and not an error, and the box is
-    // the way out of it -- the section is never gated, which is what makes a
-    // lapse something an operator can walk out of.
+    // An installation with no key is a state and not an error, and Edit is the
+    // way out of it -- the section is never gated, which is what makes a lapse
+    // something an operator can walk out of.
     expect(holdsText(panel, 'no key')).toBe(true)
-    const box = classed(panel, LICENCE_BOX_CLASS)[0] as FakeNode
-    typeValue(box, PASTED_KEY)
-    ;(classed(panel, LICENCE_SUBMIT_CLASS)[0] as FakeNode).click()
+    ;(classed(panel, LICENCE_EDIT_CLASS)[0] as FakeNode).click()
     await flush()
 
-    expect(sent).toEqual([{ key: PASTED_KEY }])
-    expect(holdsText(panel, LICENCE_REFUSAL)).toBe(true)
-    expect((box as unknown as { value: string }).value).toBe(PASTED_KEY)
+    // The window was opened once, and nothing was kept, so the section is not
+    // re-read and the verdict stays in the window where the operator typed.
+    expect(opened).toEqual([{}])
+    expect(holdsText(panel, LICENCE_REFUSAL), 'the window’s verdict was drawn in the section').toBe(
+      false,
+    )
     // The mark is down and the control is offered again: a refusal is something
     // to act on, and one read was made because nothing was kept.
     expect(busyLabels(document)).toEqual([])

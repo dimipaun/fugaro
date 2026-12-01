@@ -26,9 +26,11 @@ import (
 // tolerates, and that Critical — and every run whose filing cannot carry a
 // tolerated finding — tolerates nothing at all.
 
-// optedIn is a repository that configured a rigor: block, which is D9's first
+// optedIn is a repository that named a level of its own, which is D9's first
 // condition for filing a tolerated finding and therefore for tolerating one.
-var optedIn = rigor.Config{RepoBlock: true}
+// The level is the scalar shorthand a repository's file may still write: an
+// empty rigor: block names none and is no opt-in from release B on (XB3).
+var optedIn = rigor.Config{Repo: rigor.Pro}
 
 // The scores the table reads, as the reviewer writes them: three anchored
 // axes and a class (D2). Risk is likelihood × impact, which is the axis every

@@ -42,13 +42,36 @@ type settingsEdit struct {
 	// ask is built from (announceSettingsWrite, D1544).
 	What string
 	// Typed marks the widening directions: a loosened ceiling, a floor
-	// removed, a followup key turned on. They are the owner's own step, so
-	// the marker fence below refuses them in a coding agent's session whatever
-	// --yes says, and at the owner's own terminal they ask nothing at all and
-	// are read by no gate (D1552, D1555; settingsGateReads is where the marks
-	// are skipped for one, and D1540 is why no prompt replaces the typed name
-	// here).
+	// removed, a followup key turned on. At the owner's own terminal they ask
+	// nothing at all and are read by no gate (D1552, D1555; settingsGateReads
+	// is where the marks are skipped for one, and D1540 is why no prompt
+	// replaces the typed name here). They are no longer a refusal in a coding
+	// agent's session by themselves: a caller that lifts its own writes for
+	// agents sets AgentWrite below, and AgentRefusal is what is left of the
+	// class for the one direction that stays a person's (D3425 as amended).
 	Typed bool
+	// AgentWrite marks an edit a coding agent's session may make on its own
+	// (D3425 as amended): the fence below admits it wherever it lands — the
+	// config home included — unless AgentRefusal says why this write is still
+	// the owner's. A caller that leaves it false keeps the fence exactly as it
+	// was, which is what every command outside the agent's reach does.
+	AgentWrite bool
+	// AgentRefusal is why a write an agent's session may otherwise make is
+	// still the owner's — it raises a budget, widens allow_data_to or widens
+	// the A/B sampling — or "". It is the whole of the sentence the refusal
+	// prints: the caller's classification computed it, and the managed gate
+	// judges the same sentence under its own rule, so the two doors refuse in
+	// one voice.
+	AgentRefusal string
+	// AgentAimed is whether the edit is aimed at the installation's own config
+	// file (settingsConfigIsTheProjects). The lift above is the project's: a
+	// session that named another config with --config or $FUGARO_CONFIG named
+	// another installation, whose marks are the session's to choose and are
+	// read about nobody's project, so the write keeps the fence as it was. It
+	// is the caller's fact because only the caller read the selection, and the
+	// file this write lands in cannot say it: the layer file is the
+	// installation's own whoever the selected config belongs to.
+	AgentAimed bool
 	// TypedWhy is the sentence saying what this form widens: it is printed
 	// before the write, and it is the sentence the coding-agent refusal above
 	// carries beside the marker and the command.
@@ -117,30 +140,42 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 	// The refusal comes before the sentence and before anything is written
 	// (SD9). The bytes are the caller's — it read them to build the
 	// diff this prints — so what is refused here is the write and the sentence,
-	// never the read. A session outside a repository writes
-	// nothing at all, `--yes` included; a session inside one writes the file
-	// it could edit anyway, except when the edit is the widening one — the
-	// owner's own hand, whose file decides the ceiling of every run the
-	// branch starts.
+	// never the read. A caller that lifts its own writes for a coding agent's
+	// session (AgentWrite, D3425 as amended) is refused only by AgentRefusal,
+	// the class the agent's reach does not cover, and only while the write is
+	// aimed at the installation's own config (AgentAimed): the lift is the
+	// project's, so a session that aimed the write at a config it named itself
+	// keeps the fence below. Every other caller keeps the fence as it was: a
+	// session outside a repository writes nothing at all, `--yes` included, and
+	// a session inside one writes the file it could edit anyway, except when
+	// the edit is the widening one.
 	//
-	// The one thing that lifts the refusal is the managed gate's answer
+	// The other thing that lifts the refusal is the managed gate's answer
 	// (D1012): a caller that read the gate and was admitted for THIS edit passes
 	// it in e.Managed, and the step proceeds as it would for a person. Every
 	// other value — the zero value every other caller passes, a verdict that
 	// refused, an inventory that fell back — keeps the refusal exactly as it
-	// was, and a caller that passes nothing changes nothing. A widening is
-	// never lifted (D1552, D1555): no document a plan gate judges admits one
-	// (D1026), and the class that used to say so is gone with the class
-	// system, so the edit's own widening marker says it here — a fence read off
-	// a class the same release deletes would have left the ceiling unfenced.
-	// Everything the gate does not stand in for keeps the refusal beside it:
-	// --ask puts this step's own question back (GateStandsIn answers false
-	// under it), and a marker is asked for one, which is the refusal here.
+	// was, and a caller that passes nothing changes nothing. Everything the
+	// gate does not stand in for keeps the refusal beside it: --ask puts this
+	// step's own question back (GateStandsIn answers false under it), and a
+	// marker is asked for one, which is the refusal here.
 	conds := settingsEditConditions(cmd, e)
-	if marker := conds.Agent; marker != "" && (!e.insideRepo() || e.Typed) && (e.Typed || !initflow.GateStandsIn(conds, e.Managed)) {
-		fmt.Fprintf(out, "%s\n%s", e.Path, diff)
-		return userErr("refusing to write %s in a coding agent's session (%s is set): %s; run this yourself at your own terminal: %s; nothing was written",
-			e.Path, marker, e.What, e.Command)
+	if marker := conds.Agent; marker != "" {
+		switch {
+		case e.AgentWrite && e.AgentRefusal != "":
+			fmt.Fprintf(out, "%s\n%s", e.Path, diff)
+			return userErr("%s", e.AgentRefusal)
+		case e.AgentWrite && e.AgentAimed:
+			// An edit this command's own classification says a session may
+			// make, aimed at this installation's own config: the fence has
+			// nothing to add, and the managed gate has already been asked
+			// where it was the one to ask. A write the session aimed
+			// elsewhere falls through to the refusal below.
+		case (!e.insideRepo() || e.Typed) && (e.Typed || !initflow.GateStandsIn(conds, e.Managed)):
+			fmt.Fprintf(out, "%s\n%s", e.Path, diff)
+			return userErr("refusing to write %s in a coding agent's session (%s is set): %s; run this yourself at your own terminal: %s; nothing was written",
+				e.Path, marker, e.What, e.Command)
+		}
 	}
 
 	// The dry run stops here: the classification is the caller's, and what is
@@ -228,7 +263,8 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 }
 
 // insideRepo reports whether the edit lands in a repository's own fugaro.yaml
-// (`--layer repo`), the one document an agent session may write.
+// (`--layer repo`), the document an agent session may write without its caller
+// having said so (AgentWrite is the other door, and the narrower one).
 func (e settingsEdit) insideRepo() bool { return e.Kind == settingsDocRepo }
 
 // readSettingsCurrent re-reads the file one edit is about to overwrite, for

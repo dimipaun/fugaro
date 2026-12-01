@@ -2,7 +2,8 @@
 // See console/LICENSE.md for the terms.
 // The licence key's section (subscriptions plan S2.7; the design is
 // `docs/licensing/licence-key.md`, "Storage and hand-off (F41)", and the state
-// the console draws a lapse in is `docs/lapse-read-only/spec.md`).
+// the console draws a lapse in is `docs/lapse-read-only/spec.md`; the Edit
+// pattern is D3536, F14).
 //
 // **The four things this file holds.**
 //
@@ -12,63 +13,56 @@
 //     the console's own table, and a fourth state a later CLI grew is a reply
 //     this build does not read).
 //   - **the key is never drawn, and the section has no credential to redact.**
-//     Neither the read's nor the save's answer carries the key text -- what an
-//     operator reads is an organisation, a tier, a seat count and two days -- so
-//     the case below that feeds a claim value a control character holds the door
-//     that *is* there: a claim's string reaches the screen through `putText` with
-//     its class and through nothing else. The organisation is the one value of
-//     the set that is free text, so it is also the one the free-text rules can
-//     change: a case below pins that a domain-shaped organisation is drawn as the
-//     console's marker for a machine name.
+//     The read's answer carries no key text -- what an operator reads is an
+//     organisation, a tier, a seat count and two days -- so the case below that
+//     feeds a claim value a control character holds the door that *is* there: a
+//     claim's string reaches the screen through `putText` with its class and
+//     through nothing else. The organisation is the one value of the set that is
+//     free text, so it is also the one the free-text rules can change: a case
+//     below pins that a domain-shaped organisation is drawn as the console's
+//     marker for a machine name.
 //   - **no link, in any state.** The screen carries no address and no
 //     "where to buy one": console code names no host of the project's own (the
 //     plan's own rule for this task). The fake element below refuses the
 //     navigating attribute outright, and the case scans what was drawn for a
 //     link-shaped attribute and for an address in the text.
-//   - **the box and the section's two states.** An installation with no key and
-//     one whose key does not verify both take a paste (the design's "the key
-//     screen in particular is never gated"); a read that could not be made at all
-//     -- the console may not keep the record -- offers no box, because a control
-//     that could only ever refuse would be a control that lied.
-//
-// The fake screen is `retirements.test.ts`'s, in this file's own words: it
-// **throws** on the attributes a screen may never set rather than recording
-// them, which is what makes "this section carries no link" a property of the
-// drawing rather than a promise in a comment.
+//   - **no box, and the Edit control.** D3536/F14: a key is typed into the
+//     confirmation window's own field and never here, so no state of this section
+//     draws an `<input>` -- a case walks every state's tree to say so. The one
+//     control is **Edit**, which opens that window (`licence.editor.open`). It is
+//     drawn for an installation with no key and one whose key does not verify
+//     (the design's "the key screen in particular is never gated"); a read that
+//     could not be made at all -- the console may not keep the record -- offers
+//     no control, because a control that could only ever refuse would lie.
 
 import { describe, expect, it } from 'vitest'
 
 import {
   LICENCE_ABSENT_BECAUSE,
-  LICENCE_BOX_CLASS,
   LICENCE_BECAUSE_CLASS,
   LICENCE_CLAIMS_CLASS,
   LICENCE_CLASS,
+  LICENCE_EDITOR_OPERATION,
+  LICENCE_EDIT_CLASS,
+  LICENCE_EDIT_WORD,
   LICENCE_FEATURES_TERM,
-  LICENCE_HINT,
   LICENCE_NO_KEY_WORD,
   LICENCE_OPERATION,
   LICENCE_ORGANISATION_TERM,
-  LICENCE_OUTCOME_CLASS,
   LICENCE_REFUSED_WORD,
-  LICENCE_SAVED_WORD,
   LICENCE_SHAPE_BECAUSE,
   LICENCE_SOURCE,
   LICENCE_STATE_CLASS,
-  LICENCE_SUBMIT_CLASS,
   LICENCE_TERM_CLASS,
   LICENCE_TIER_TERM,
   LICENCE_TITLE,
-  LICENCE_UNREADABLE_WORD,
   LICENCE_VALUE_CLASS,
   LICENCE_WORD_CLASS,
   buildLicence,
   fillLicence,
-  licenceSaveOutcomeOf,
-  renderLicenceOutcome,
 } from '../../src/renderer/screens/licence'
 import type { ScreenElement, ScreenFactory } from '../../src/renderer/screens/licence'
-import { REFUSAL_UNREADABLE } from '../../src/renderer/screens/degraded'
+import { LAPSE_REFUSAL } from '../../src/main/licence-state'
 
 // ---------------------------------------------------------------------------
 // The harness: a fake element that refuses what a screen may not do.
@@ -204,10 +198,11 @@ describe('the licence key’s section', () => {
     expect(drawn(section)).toContain('entitlements, fleet')
     // No reason sentence is drawn beside a state the verifier answered.
     expect(all(section, LICENCE_BECAUSE_CLASS)).toHaveLength(0)
-    // And the box, with the hint that says where the key goes.
-    expect(one(section, LICENCE_BOX_CLASS).getAttribute('type')).toBe('text')
-    expect(one(section, LICENCE_SUBMIT_CLASS).textContent).not.toBeNull()
-    expect(drawn(section)).toContain(LICENCE_HINT)
+    // And the one control, the Edit button that opens the dialog.
+    expect(one(section, LICENCE_EDIT_CLASS).getAttribute('data-operation')).toBe(
+      LICENCE_EDITOR_OPERATION,
+    )
+    expect(drawn(section)).toContain(LICENCE_EDIT_WORD)
   })
 
   it('draws an organisation that reads as a machine name whole, beside the rest of the row', () => {
@@ -245,7 +240,7 @@ describe('the licence key’s section', () => {
     expect(all(section, LICENCE_VALUE_CLASS)).toHaveLength(2)
   })
 
-  it('draws a key that does not verify as a state, with the verifier’s own sentence, and keeps the box', () => {
+  it('draws a key that does not verify as a state, with the verifier’s own sentence, and keeps Edit', () => {
     const { drawn: section } = drawnSection({
       raw: { state: 'refused', reason: 'the licence key’s signature does not verify' },
       because: null,
@@ -255,8 +250,8 @@ describe('the licence key’s section', () => {
     expect(one(section, LICENCE_WORD_CLASS).textContent).toBe(LICENCE_REFUSED_WORD)
     expect(drawn(section)).toContain('the licence key’s signature does not verify')
     expect(all(section, LICENCE_CLAIMS_CLASS)).toHaveLength(0)
-    // The way out of this state is a paste, so the box is here.
-    expect(all(section, LICENCE_BOX_CLASS)).toHaveLength(1)
+    // The way out of this state is the dialog, so Edit is here.
+    expect(all(section, LICENCE_EDIT_CLASS)).toHaveLength(1)
   })
 
   it('withholds a state word this build does not know, claims and all', () => {
@@ -273,35 +268,79 @@ describe('the licence key’s section', () => {
     expect(drawn(section)).not.toContain('acme.example')
     expect(drawn(section)).toContain(LICENCE_SHAPE_BECAUSE)
     expect(all(section, LICENCE_CLAIMS_CLASS)).toHaveLength(0)
-    // A read this build could not read is not a paste that would help: the box
+    // A read this build could not read is not a renewed key that would help: Edit
     // is drawn only when the section knows what the store holds.
-    expect(all(section, LICENCE_BOX_CLASS)).toHaveLength(0)
-    expect(all(section, LICENCE_SUBMIT_CLASS)).toHaveLength(0)
+    expect(all(section, LICENCE_EDIT_CLASS)).toHaveLength(0)
   })
 
-  it('draws no key and no reason as a key’s own sentence, and offers no box where the store cannot answer', () => {
-    // The one refusal that takes the box away is a read the console could not
+  it('draws no key and no reason as a key’s own sentence, and offers no Edit where the store cannot answer', () => {
+    // The one refusal that takes the control away is a read the console could not
     // make at all: a machine where the console may not keep records
-    // (`refusedLicenceStore`, `src/main/licence-store.ts`). The box would take a
-    // key the console has nowhere to put.
+    // (`refusedLicenceStore`, `src/main/licence-store.ts`). The dialog would take
+    // a key the console has nowhere to put.
     const { drawn: section } = drawnSection({ raw: null, because: LICENCE_ABSENT_BECAUSE })
     expect(one(section, LICENCE_BECAUSE_CLASS).textContent).toBe(LICENCE_ABSENT_BECAUSE)
-    expect(all(section, LICENCE_BOX_CLASS)).toHaveLength(0)
+    expect(all(section, LICENCE_EDIT_CLASS)).toHaveLength(0)
     // And a bridge that answered something that is not a licence reply at all is
     // the same state -- nothing was answered -- with the section's own sentence
     // rather than a broken one.
     const absent = drawnSection({ raw: 'not a licence reply', because: null })
     expect(drawn(absent.drawn)).toContain(LICENCE_ABSENT_BECAUSE)
-    expect(all(absent.drawn, LICENCE_BOX_CLASS)).toHaveLength(0)
+    expect(all(absent.drawn, LICENCE_EDIT_CLASS)).toHaveLength(0)
   })
 
-  it('offers the box to an installation that holds no key at all, and says which state that is', () => {
+  it('offers Edit to an installation that holds no key at all, and says which state that is', () => {
     // "No key" is a state and not an error: a free installation, or one that has
-    // never been given a key, is exactly the case the box is for.
+    // never been given a key, is exactly the case the dialog is for.
     const { drawn: section } = drawnSection({ raw: { state: 'none' }, because: null })
     expect(one(section, LICENCE_WORD_CLASS).textContent).toBe(LICENCE_NO_KEY_WORD)
-    expect(all(section, LICENCE_BOX_CLASS)).toHaveLength(1)
+    expect(all(section, LICENCE_EDIT_CLASS)).toHaveLength(1)
     expect(all(section, LICENCE_CLAIMS_CLASS)).toHaveLength(0)
+  })
+
+  it('draws no box to type a key into', () => {
+    // D3536/F14: a key is typed into the confirmation window's own secret field,
+    // never here. No state of this section may draw a field for it -- the whole
+    // of the tree is walked, so a box under any spelling (`input`, `textarea`)
+    // is caught wherever it is nested.
+    const states: readonly Parameters<typeof buildLicence>[0][] = [
+      { raw: { state: 'valid', claims: A_CLAIM_SET }, because: null },
+      { raw: { state: 'grace', claims: A_CLAIM_SET }, because: null },
+      { raw: { state: 'none' }, because: null },
+      { raw: { state: 'refused', reason: 'nothing verifies this key' }, because: null },
+      { raw: null, because: LICENCE_ABSENT_BECAUSE },
+    ]
+    for (const inputs of states) {
+      const { drawn: section } = drawnSection(inputs)
+      for (const node of walk(section)) {
+        expect(['input', 'textarea'], `this section drew a ${node.tag}`).not.toContain(node.tag)
+      }
+    }
+  })
+
+  it('Edit opens the dialog', () => {
+    // The one control is a real `button` whose word is `Edit`, and it names the
+    // operation it opens on itself (`data-operation`), which is how the entry --
+    // the one place with a listener to bind -- knows what the press is for.
+    const { drawn: section } = drawnSection({
+      raw: { state: 'valid', claims: A_CLAIM_SET },
+      because: null,
+    })
+    const edit = one(section, LICENCE_EDIT_CLASS)
+    expect(edit.tag).toBe('button')
+    expect(edit.getAttribute('type')).toBe('button')
+    expect(edit.getAttribute('data-operation')).toBe(LICENCE_EDITOR_OPERATION)
+    expect(edit.textContent).toBe(LICENCE_EDIT_WORD)
+  })
+
+  it('the lapse line names Edit', () => {
+    // D3536/F14: the refusal a lapsed console answers with points at the section's
+    // Edit control, not at a box it no longer draws. The screen it names is kept
+    // (§5.6: the key screen is never gated), and it carries no figure (D430).
+    expect(LAPSE_REFUSAL).toContain(LICENCE_EDIT_WORD)
+    expect(LAPSE_REFUSAL).toContain('Project tab')
+    expect(LAPSE_REFUSAL).toContain('Licence key')
+    expect(LAPSE_REFUSAL, 'a figure in a refusal is D430’s own prohibition').not.toMatch(/\d/)
   })
 
   it('carries no link and no address, in any of its states', () => {
@@ -344,51 +383,5 @@ describe('the licence key’s section', () => {
     // The panel still says which state it is in -- not read -- so the absence
     // of a state word is not read as a state word.
     expect(one(unavailable.drawn, LICENCE_STATE_CLASS).textContent).toBe('not read')
-  })
-})
-
-describe('a save’s answer, read closed', () => {
-  it('reads the envelope and nothing else', () => {
-    // The reply is the envelope the main process builds, and a save has no
-    // payload of its own beyond the state the verifier answers with. Anything
-    // else -- a reply that is not an envelope, an `ok` with no `data`, a member
-    // the contract does not give -- is a sentence saying so rather than a screen
-    // that claims a write.
-    expect(licenceSaveOutcomeOf({ ok: true, data: { state: 'valid', claims: A_CLAIM_SET } })).toEqual(
-      { saved: true, sentence: LICENCE_SAVED_WORD },
-    )
-    expect(licenceSaveOutcomeOf({ ok: false, reason: 'the key does not verify' })).toEqual({
-      saved: false,
-      sentence: 'the key does not verify',
-    })
-    for (const reply of [
-      null,
-      'kept',
-      { ok: true },
-      { ok: true, data: { state: 'valid', claims: A_CLAIM_SET }, extra: 1 },
-      { ok: false, reason: 'no', data: {} },
-      { ok: false, reason: '' },
-      { ok: 'yes', data: {} },
-      { ok: true, data: 'kept' },
-      { ok: true, data: { claims: A_CLAIM_SET } },
-    ]) {
-      const read = licenceSaveOutcomeOf(reply)
-      expect(read.saved, `${JSON.stringify(reply)} was read as a write`).toBe(false)
-      expect(read.sentence, `${JSON.stringify(reply)} drew no sentence`).not.toBe('')
-    }
-  })
-
-  it('draws the sentence it read, and nothing else', () => {
-    const host = new FakeScreen('div')
-    host.append(renderLicenceOutcome(factory, { saved: true, sentence: LICENCE_SAVED_WORD }))
-    expect(one(host, LICENCE_OUTCOME_CLASS).textContent).toBe(LICENCE_SAVED_WORD)
-    // One element and one line of text: the entry replaces what the region held
-    // with this, so a second attempt's answer is never drawn under the first's.
-    expect(one(host, LICENCE_OUTCOME_CLASS).childNodes()).toHaveLength(0)
-    // A sentence the console cannot draw at all is the console's own word for it
-    // rather than a blank region (`REFUSAL_UNREADABLE`, `./degraded`).
-    const refused = licenceSaveOutcomeOf({ ok: false, reason: 'x'.repeat(100_000) })
-    expect(refused.sentence).toBe(REFUSAL_UNREADABLE)
-    expect(LICENCE_UNREADABLE_WORD).not.toBe('')
   })
 })

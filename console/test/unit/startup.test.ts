@@ -1212,7 +1212,10 @@ describe('the entry point puts the surface on ipcMain, and only when it may', ()
     // prevent. Naming both keeps the guard this assertion was: a third site, or
     // an operation that resolved a binary for itself, is still a second answer
     // to "which fugaro is this console driving".
+    // The fleet halt (I-HALT) resolves the same record's binary a third time,
+    // for its fixed argv rows only, in `haltRun`.
     expect([...(indexSource.match(/resolve\w*Binary\(/g) ?? [])].sort()).toEqual([
+      'resolveBinary(',
       'resolveHandshakeBinary(',
       'resolveLaunchBinary(',
     ])
