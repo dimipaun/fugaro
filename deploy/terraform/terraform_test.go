@@ -7513,181 +7513,6 @@ var numberWords = map[string]int{"one": 1, "two": 2, "three": 3, "four": 4, "fiv
 	"six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
 	"twelve": 12}
 
-// TestServiceHeldSecretsMatchTheCredentialsService pins the four literals in
-// modules/workflow/sa.tf — the two model-credential variable names, the
-// provider-key prefix and the service-held logical names (empty on this branch,
-// the App key alone once C2.2's release fills them) — to internal/config, and
-// the drop they drive to the opt-in. Terraform cannot ask Go, so the module
-// spells the names out; this test is what keeps the two spellings one rule (the
-// TestLauncherConditionPreconditionMatchesGo precedent).
-//
-// The mutation is any one of the lists: rename a reserved key in Go and the
-// module's literal keeps dropping the accessor of a variable no job has, while
-// the renamed one keeps it — the job's account then reads a credential the
-// service was supposed to be the only holder of. The App key's clause (C2.3)
-// is the one the model lists cannot cover: it is a reserved logical name, not
-// a variable, so dropping it needs its own list, and a module that spells it
-// wrong leaves the job's account with the private key of the installation's
-// GitHub App.
-//
-// The accessor and the mount are one rule and are pinned as one (C2.3, review
-// finding F1): job_secret_names drops what the account may not read, and
-// job_mounts — the container's own env — drops what it may not mount, which is
-// the App key and only the App key, because C1.20 is the task that takes the
-// model credentials' mounts away with the runner's switch to the service.
-//
-// Both of those rules are keyed on service_held_secret_names, and the list is
-// EMPTY on this branch (review finding F1): the App key joins it in the release
-// that also stops the runner reading the key (C2.2), and until then the job
-// keeps the accessor and the mount it needs to run. The pin below is what keeps
-// the module's literal and config.ServiceHeldSecretNames one value, so that
-// release fills both in one commit — with the module's list filled and Go's
-// empty, the plan drops a grant the spec still produces (and the tftest run
-// credentials_service_on_github_app_key_stays fails).
-func TestServiceHeldSecretsMatchTheCredentialsService(t *testing.T) {
-	const path = "gcp/modules/workflow/sa.tf"
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := stripComments(string(b))
-
-	// quotedList is the strings in the list literal the pattern captures.
-	quotedList := func(pattern, what string) []string {
-		t.Helper()
-		m := regexp.MustCompile(pattern).FindStringSubmatch(code)
-		if m == nil {
-			t.Fatalf("%s declares no %s list", path, what)
-		}
-		var got []string
-		for _, q := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(m[1], -1) {
-			got = append(got, q[1])
-		}
-		slices.Sort(got)
-		return got
-	}
-	equal := func(what string, got, want []string, goName string) {
-		t.Helper()
-		w := slices.Clone(want)
-		slices.Sort(w)
-		if !slices.Equal(got, w) {
-			t.Errorf("%s: %s = %v, config.%s = %v", path, what, got, goName, want)
-		}
-	}
-
-	equal("model_secret_env_names",
-		quotedList(`model_secret_env_names\s*=\s*\[([^\]]*)\]`, "model_secret_env_names"),
-		config.ModelSecretEnvs, "ModelSecretEnvs")
-	equal("service_held_secret_names",
-		quotedList(`service_held_secret_names\s*=\s*\[([^\]]*)\]`, "service_held_secret_names"),
-		config.ServiceHeldSecretNames, "ServiceHeldSecretNames")
-
-	p := regexp.MustCompile(`model_secret_env_prefix\s*=\s*"([^"]*)"`).FindStringSubmatch(code)
-	if p == nil || p[1] != config.ProviderKeyEnvPrefix {
-		t.Errorf("%s: model_secret_env_prefix = %v, config.ProviderKeyEnvPrefix = %q", path, p, config.ProviderKeyEnvPrefix)
-	}
-
-	// And the drop itself, clause by clause: a mount is a credential the
-	// service holds exactly when it is a MODEL secret the input says the
-	// service serves this repository (is_served_model_secret, B2.3), OR its
-	// LOGICAL NAME is one the service holds. Pinning the whole expression is
-	// the point — the name clause (C2.3) is the App key, whose variable is a
-	// reserved name the model lists must never grow to cover (D145 keeps
-	// Bitbucket's token with the job, F7), and the model clause is the one the
-	// review's mutation m1 removed (with the prefix gone every
-	// FUGARO_PROVIDER_KEY_* secret keeps its job accessor, which is the one
-	// thing the opt-in exists to take away). Since B2.3 the model clause is
-	// read from the local rather than written here, so that the arms the
-	// service serves and the arms the mount drop removes are one answer:
-	// TestServesAPIKeyAndOAuthWhenTheModeIsOn and its neighbours in
-	// internal/infra/ hold Go's side of it.
-	if !strings.Contains(squash(code), "env => local.is_served_model_secret[env] || contains(local.service_held_secret_names, logical)") {
-		t.Errorf("%s: is_service_held must be `local.is_served_model_secret[env] || contains(service_held_secret_names, logical)`; a missing clause leaves that credential's accessor with the job (review m1, C2.3):\n%s", path, code)
-	}
-	if !strings.Contains(squash(code), "env => local.is_run_model_secret[env] || (var.model_secrets_served == \"all\" && startswith(env, local.model_secret_env_prefix))") {
-		t.Errorf("%s: is_served_model_secret must be the input's three arms — `all` the named model credentials AND every provider key, `anthropic` the named ones alone, `none` neither; a clause that ignores the input takes a provider key's accessor away from a repository the service serves no provider credential to (D2072, G17, R6):\n%s", path, code)
-	}
-
-	// And the one mount those arms leave standing, with Go's half of it: a
-	// mixed stage account's own variant job keeps its Claude OAuth mount,
-	// because that token is the STAGE's — the runner hands it straight to
-	// Anthropic for `review`, `adversarial` and `triage`, the run's gateway
-	// never sees those calls, and the service therefore serves nothing of
-	// theirs. Taking it would leave the stage with a variable nothing mounted,
-	// which every run of such a repository would halt on. The exemption is the
-	// `anthropic` arm's alone (Go's dropModelMounts reads it there too), it is
-	// keyed on the stage-account fact Go passes down, and the two sides are ONE
-	// rule: an account keeping an accessor its mount no longer has is a job
-	// Cloud Run refuses to create (C1.20).
-	tok := regexp.MustCompile(`claude_oauth_token_env\s*=\s*"([^"]*)"`).FindStringSubmatch(code)
-	if tok == nil || tok[1] != config.ReservedSecrets[config.ClaudeOAuthToken] {
-		t.Errorf("%s: claude_oauth_token_env = %v, config.ReservedSecrets[config.ClaudeOAuthToken] = %q: the exemption has to read the variable Go exempts, or the module keeps a token Go's drop takes away (C1.20):\n%s", path, tok, config.ReservedSecrets[config.ClaudeOAuthToken], code)
-	}
-	if !strings.Contains(squash(code), "env => var.workflow.stage_account && env == local.claude_oauth_token_env") {
-		t.Errorf("%s: is_stage_account_token must be the stage-account fact AND the Claude token's variable — the fact alone exempts every mount of that job, the variable alone every job's token:\n%s", path, code)
-	}
-	if !strings.Contains(squash(code), "env => var.model_secrets_served != \"none\" && contains(local.model_secret_env_names, env) && !(var.model_secrets_served == \"anthropic\" && local.is_stage_account_token[env])") {
-		t.Errorf("%s: is_run_model_secret must drop the named model credentials and exempt the stage account's Claude OAuth mount from the `anthropic` arm alone — `all` is the cascade, which holds that token too (D143, C1.18):\n%s", path, code)
-	}
-
-	// The drop is gated on the opt-in, in the same expression that reads the
-	// names: with credentials_service null the set is the workflow's own
-	// secret_env and nothing changes (D147). Two gates, one per half (IS6): the
-	// credentials the service HOLDS leave where it serves this repository
-	// (local.service_serves, false for a `vertex` one, which is handed the
-	// address and served nothing of its own), and the FETCHED class leaves
-	// wherever the job is handed the address at all — that drop is the run's
-	// fetch and not the service's bundle, so a vertex job gives its workflow
-	// secrets up like any other (D3326, F17).
-	if !strings.Contains(squash(code), jobSecretNamesExpr) {
-		t.Errorf("%s: job_secret_names must be the workflow's own secret_env while the credentials service is off, drop the credentials it holds where it serves them, and drop the FETCHED class wherever the job is handed the address:\n%s", path, code)
-	}
-
-	// And the grant the job gains: one invoker grant, on the one service the
-	// installation names, to the job's own account, unconditioned.
-	grants := resourceBlocks(t, path, b, "google_cloud_run_v2_service_iam_member")
-	if len(grants) != 1 {
-		t.Fatalf("%s declares %d invoker grants on the credentials service, want the job's one", path, len(grants))
-	}
-	grant := squash(grants[0].body)
-	for _, want := range []string{
-		"count = var.credentials_service == null ? 0 : 1",
-		"name = var.credentials_service.name",
-		"location = var.credentials_service.region",
-		`role = "roles/run.invoker"`,
-		"member = google_service_account.job.member",
-	} {
-		if !strings.Contains(grant, want) {
-			t.Errorf("%s: the job's invoker grant on the credentials service does not hold %q:\n%s", path, want, grant)
-		}
-	}
-	if strings.Contains(grant, "condition") {
-		t.Errorf("%s: the job's invoker grant carries a condition; the service's own ID-token check is what decides which of the accounts IAM admits are served (Q6):\n%s", path, grant)
-	}
-
-	// And the other half of the same rule (C2.3, review finding F1): the
-	// MOUNT goes with the accessor. A container that still declares a secret
-	// its account may not read is not a job with one credential too many, it
-	// is a job Cloud Run refuses to create -- every GitHub run of an
-	// installation that opted in would fail. The two are one expression's
-	// halves here, and the tftest run credentials_service_on_github_app_key_
-	// stays plans the state this branch ships them in: neither moves, because
-	// the list is empty and the job still reads the key.
-	if !strings.Contains(squash(code), jobMountsExpr) {
-		t.Errorf("%s: job_mounts must keep every mount while the credentials service is off and drop the service-held ones (the App key, the proxied git token) once it is on — and drop the FETCHED class (local.vault_secret_names) wherever the repository is handed the service's ADDRESS, which is one condition wider (IS6, IS9):\n%s", path, code)
-	}
-	// The container is the consumer of that local, and it is what a missing
-	// pass-down would leave out: iterating var.workflow.secret_env instead
-	// plans the App key's mount back into a job whose account cannot read it.
-	jb, err := fs.ReadFile(FS, "gcp/modules/workflow/job.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(squash(stripComments(string(jb))), `dynamic "env" { for_each = local.job_mounts`) {
-		t.Errorf("gcp/modules/workflow/job.tf: the container's secret env must iterate local.job_mounts rather than var.workflow.secret_env, or the App key's mount outlives its accessor (C2.3, F1):\n%s", jb)
-	}
-}
-
 // jobSecretNamesExpr and jobMountsExpr are the workflow module's two drop
 // expressions, squashed byte for byte: the places every test that pins them
 // reads them from, so a rewrite of the rule is one edit and not several that
@@ -7877,80 +7702,63 @@ func TestNoServiceGrantWithoutTheService(t *testing.T) {
 	}
 }
 
-// TestModelSecretsServedValidationMatchesGo is B2.3's mirror of the guard
-// above, for the input that decides the MODEL half of the same drop: the three
-// arms Go writes (config.ModelSecretsServedValues, from infra.ModelSecretsServed)
-// are exactly the three the module's validation accepts, and the default is
-// `all`.
+// TestWorkflowModuleMountsNoModelSecret pins KS14's removal (F9): the model
+// credential is no family of the module's drop any more, so no Terraform input
+// names one and no clause here reads one.
 //
-// Both directions of the drift are a plan that fails on a real installation:
-// an arm Go writes and the module refuses fails the plan of the root the run is
-// applying -- `fugaro update --repo` is the whole upgrade (CLAUDE.md's HARD
-// RULE), so a refusal here is a repository nobody can converge -- and an arm
-// the module accepts and Go never writes is a branch no tfvars reaches, which
-// is a rule this file claims and the module does not hold. The default is read
-// too, and for the third state: a root applied before this input existed plans
-// exactly what it planned then, which is the `all` arm.
-func TestModelSecretsServedValidationMatchesGo(t *testing.T) {
-	const path = "gcp/modules/workflow/variables.tf"
-	b, err := fs.ReadFile(FS, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := stripComments(string(b))
-	i := regexp.MustCompile(`(?m)^\s*variable\s+"model_secrets_served"\s*\{`).FindStringIndex(code)
-	if i == nil {
-		t.Fatalf("%s declares no model_secrets_served variable", path)
-	}
-	end := matchBrace(code, i[1]-1)
-	if end < 0 {
-		t.Fatalf("%s: unbalanced braces in the model_secrets_served variable", path)
-	}
-	body := code[i[1]:end]
-
-	if !hasAttr(body, "default", `"all"`) {
-		t.Errorf("%s: model_secrets_served must default to `all`; a required variable, or any other default, moves the plan of every root whose tfvars was written before the input existed (D2072):\n%s", path, body)
-	}
-	m := regexp.MustCompile(`contains\(\[([^\]]*)\],\s*var\.model_secrets_served\)`).FindStringSubmatch(body)
-	if m == nil {
-		t.Fatalf("%s: model_secrets_served carries no validation on the three arms; an arm Go never writes and a value Go writes and the module refuses are both a plan nobody can apply:\n%s", path, body)
-	}
-	var got []string
-	for _, q := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(m[1], -1) {
-		got = append(got, q[1])
-	}
-	want := slices.Clone(config.ModelSecretsServedValues)
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("%s: model_secrets_served accepts %v, config.ModelSecretsServedValues = %v", path, got, want)
+// The mutation is the drift back: a `model_secrets_served` variable, or a model
+// variable name in the module's code, is a second answer to a question Go has
+// already answered — the spec reaches the module with a served repository's
+// model mounts already gone (dropModelMounts), and a module that decided the
+// same thing again would either withhold an accessor the spec still mounts (a
+// job Cloud Run refuses to create) or drop a mount the run needs. The names
+// come from internal/config so the two spellings cannot part.
+//
+// The variable is declared at three levels and passed down, so all three are
+// checked — one left behind is the hand-written tfvars path this task removes.
+func TestWorkflowModuleMountsNoModelSecret(t *testing.T) {
+	for _, path := range []string{
+		"gcp/modules/workflow/variables.tf",
+		"gcp/modules/repo/variables.tf",
+		"gcp/modules/repo/workflows.tf",
+		"gcp/roots/repo/variables.tf",
+	} {
+		b, err := fs.ReadFile(FS, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(stripComments(string(b)), "model_secrets_served") {
+			t.Errorf("%s still names model_secrets_served: KS14 removed the input from the module, from modules/repo and from the root that passed it down, and Go's spec is the one answer to which model mounts a served repository keeps", path)
+		}
 	}
 
-	// And B2.7's half: the `anthropic` arm stopped being hypothetical when
-	// config.ServiceServedAuths was filled, so the module's own account of
-	// WHICH auths get it is held to that list, the way
-	// TestServiceHeldSecretsMatchTheCredentialsService holds a names list and
-	// TestProxiedGitSecretNamesMatchTheModule holds a per-repository one.
-	// Terraform cannot ask Go, so the module's `api-key`/`oauth` is a literal,
-	// and the two sides drift in both directions: an auth added to the list and
-	// not to the module's words is a repository whose root drops mounts the
-	// module's own description does not know about, and a name the module
-	// promises and the list does not carry is a claim about a job that keeps
-	// every mount. Neither is a plan that fails — which is why nothing else
-	// would catch it — and both are wrong where a reader looks.
-	var promised []string
-	m2 := regexp.MustCompile("`anthropic` for (.*?) one it admits").FindStringSubmatch(string(b))
-	if m2 == nil {
-		t.Fatalf("%s: the model_secrets_served variable's description no longer says which auths the anthropic arm is for (`anthropic` for an `api-key` or `oauth` one it admits): the flip list is held to that sentence, and a rewrite that drops it removes the only place the module names them", path)
+	// The module's code names no model container and no accessor on one.
+	var code strings.Builder
+	for _, name := range []string{"sa.tf", "job.tf", "outputs.tf"} {
+		b, err := fs.ReadFile(FS, "gcp/modules/workflow/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code.WriteString(stripComments(string(b)))
 	}
-	for _, q := range regexp.MustCompile("`([^`]*)`").FindAllStringSubmatch(m2[1], -1) {
-		promised = append(promised, q[1])
+	for _, env := range config.ModelSecretEnvs {
+		if strings.Contains(code.String(), env) {
+			t.Errorf("gcp/modules/workflow names %s: the model containers are Go's own (config.ModelSecretEnvs, internal/infra's dropModelMounts) and this module declares neither a mount nor an accessor for one", env)
+		}
 	}
-	flip := slices.Clone(config.ServiceServedAuths)
-	slices.Sort(promised)
-	slices.Sort(flip)
-	if !slices.Equal(promised, flip) {
-		t.Errorf("%s: the anthropic arm's description names %v, config.ServiceServedAuths = %v: B2.7's flip is the list that decides which auths get that arm, so the two have to name the same ones", path, promised, flip)
+	if strings.Contains(code.String(), config.ProviderKeyEnvPrefix) {
+		t.Errorf("gcp/modules/workflow names %s: provider keys are model credentials too (config.ProviderKeyEnvPrefix), and a served repository mounts none of them (R10, KS13)", config.ProviderKeyEnvPrefix)
+	}
+
+	// And the two drop expressions are the pinned ones — no model clause left
+	// in either, which is what the pins in
+	// TestAppKeyAndProxiedGitClausesStayOnTheVariable hold for every mount.
+	for _, expr := range []string{jobSecretNamesExpr, jobMountsExpr} {
+		for _, env := range config.ModelSecretEnvs {
+			if strings.Contains(expr, env) {
+				t.Errorf("a module drop expression names %s: %s", env, expr)
+			}
+		}
 	}
 }
 
@@ -7968,11 +7776,11 @@ func TestModelSecretsServedValidationMatchesGo(t *testing.T) {
 // B1.13).
 //
 // The MOUNT local is pinned in full, and it is where the third claim is: it
-// names no model credential and never reads the input. The model mounts are Go's
-// to remove (internal/infra's dropModelMounts, whose answer is the same value
-// the accessor drop reads), because a mount this module removed for a runner
-// that cannot read the service yet would break every run — C1.20's pairing,
-// which B2.3 leaves exactly where it is.
+// names no model credential and reads no per-repository model input, because
+// there is none any more (KS14). The model mounts are Go's to remove
+// (internal/infra's dropModelMounts, which answers off the same switch the
+// accessor drop reads), so the tfvars that reach this module hold no model
+// mount for a served repository and no clause here has to decide one.
 func TestAppKeyAndProxiedGitClausesStayOnTheVariable(t *testing.T) {
 	const path = "gcp/modules/workflow/sa.tf"
 	b, err := fs.ReadFile(FS, path)
@@ -8010,7 +7818,7 @@ func TestAppKeyAndProxiedGitClausesStayOnTheVariable(t *testing.T) {
 // modules/workflow/sa.tf's proxied_git_secret_names — and the two clauses it
 // drives to the per-repository input they are keyed on (B1.8, D500, G9).
 //
-// It is the same guard as TestServiceHeldSecretsMatchTheCredentialsService,
+// It is the same guard as TestAppKeyAndProxiedGitClausesStayOnTheVariable,
 // for the list that needs a second one: a git credential the service brokers
 // for a PROXIED repository is held for that repository alone (G15: the
 // published node's block is the one source of whether a repository is
