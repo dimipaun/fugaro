@@ -2469,6 +2469,8 @@ func consoleSpelledNumber(t *testing.T, spelled string) int {
 //     -- `managed.status` and `policy.show`, whose rule 6 rows CM3 had already
 //     written -- to thirty-four, and the subscriptions plan's S2.7 -- the licence
 //     section's `licence.read` and `licence.save`, two of the eleven rows here
+//     (the console-fixes plan's ED2a later replaced the second of them with the
+//     window that takes the key, `licence.editor.open`, for the same count)
 //     that spawn nothing -- to thirty-six, and the graph plan's CG9b --
 //     `graph.watch`, the surface's one long-lived child -- to the thirty-seven
 //     it carried from 2026-11-09, and the subscriptions plan's S4.2 -- the

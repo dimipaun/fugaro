@@ -503,8 +503,9 @@ run "switched_job_gets_the_invoker_grant_and_drops_a_model_mount" {
 
   variables {
     secrets = {
-      github-app-key    = "fugaro-project-aurora-github-app-key-440b21d6e639db12"
-      anthropic-api-key = "fugaro-project-aurora-anthropic-api-key-c07a73f5c7ccc211"
+      github-app-key     = "fugaro-project-aurora-github-app-key-440b21d6e639db12"
+      anthropic-api-key  = "fugaro-project-aurora-anthropic-api-key-c07a73f5c7ccc211"
+      openrouter-api-key = "fugaro-project-aurora-openrouter-api-key-3f9c1a7b2d4e6058"
     }
     job = {
       profile  = "standard"
@@ -525,15 +526,17 @@ run "switched_job_gets_the_invoker_grant_and_drops_a_model_mount" {
         FUGARO_GCP_PROJECT   = "proj-1234"
         FUGARO_REGION        = "us-east5"
       }
-      # Both mounts the flip has to tell apart: the model credential goes, the
-      # App key stays. internal/infra drops the model entry from the tfvars it
+      # Every mount the flip has to tell apart: the model class goes — the named
+      # Anthropic key and a provider's key, which joined it in KS16 — and the App
+      # key stays. internal/infra drops the model entries from the tfvars it
       # writes (projectJobMounts), so a tfvars from a released deployer arrives
-      # without it — this run pins the module's own rule for the case where one
+      # without them — this run pins the module's own rule for the case where one
       # does not, which is the same rule read twice (job_secret_names,
       # job_mounts).
       secret_env = {
-        FUGARO_GITHUB_APP_PRIVATE_KEY = "github-app-key"
-        ANTHROPIC_API_KEY             = "anthropic-api-key"
+        FUGARO_GITHUB_APP_PRIVATE_KEY          = "github-app-key"
+        ANTHROPIC_API_KEY                      = "anthropic-api-key"
+        FUGARO_PROVIDER_KEY_OPENROUTER_API_KEY = "openrouter-api-key"
       }
       bucket_condition = {
         title      = "fugaro-fugaro-p-standard-git-0ca96e64"
@@ -614,6 +617,22 @@ run "switched_job_gets_the_invoker_grant_and_drops_a_model_mount" {
     condition = !anytrue([for e in google_cloud_run_v2_job.this.template[0].template[0].containers[0].env :
     e.name == "ANTHROPIC_API_KEY"])
     error_message = "a switched shared job's container must declare no served model credential, mounted or plain: its profile's repositories are served by the credentials service (B5.7, D2078)"
+  }
+
+  # A provider's key is a model credential of the same class, and since KS16
+  # the service serves one to a profile's shared job: it goes with the two
+  # named ones, from the accessor and from the container alike, because the
+  # class list carries "model" whole and the module's clause reaches the
+  # namespace Go's predicate reaches (config.IsSharedJobServedModelEnv).
+  assert {
+    condition = !anytrue([for m in google_secret_manager_secret_iam_member.job :
+    m.secret_id == var.secrets["openrouter-api-key"]])
+    error_message = "a switched shared job's account must hold no secretAccessor on a provider's key either: the service serves its runs' provider calls, so the container that mounts one would be a second copy of a credential the flip took away (KS16, R6, D1634 read backwards)"
+  }
+  assert {
+    condition = !anytrue([for e in google_cloud_run_v2_job.this.template[0].template[0].containers[0].env :
+    e.name == "FUGARO_PROVIDER_KEY_OPENROUTER_API_KEY"])
+    error_message = "a switched shared job's container must declare no provider's key, mounted or plain: a provider's key is a model credential of the class the service serves this profile (KS16, R6)"
   }
 }
 
