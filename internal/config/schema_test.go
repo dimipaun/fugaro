@@ -400,28 +400,25 @@ func TestCraftBlockDescriptionsNameTheCraftTheyFollow(t *testing.T) {
 // `level:` since LD2 renamed the axis, and `mode:` — the key the level was
 // released under — is still read as that rule's level in both loaders. Both
 // published schemas have to admit it for the same reason the decoder does: a
-// repository's own fugaro.yaml and the project layer `fugaro update` publishes
-// are files nobody has rewritten, and the schema is the half an editor or a
-// repository's CI checks them against, so a schema that called the old key
-// invalid would be the red check nobody can reproduce.
+// project layer `fugaro update` publishes is a file nobody has rewritten, and
+// the schema is the half an editor or a consumer checks it against, so a schema
+// that called the old key invalid would be the red check nobody can reproduce.
 //
 // The fallback is a fallback and not a second truth: `level:` decides where a
 // rule carries both, and a value outside the vocabulary is refused under either
 // key — by the decoder at load and by the schema's enum — which is why every
 // row below carries one verdict for both surfaces.
+//
+// A repository's own file is checked apart, below the table, because from
+// release B (D3237, B11; XB3) it is the one surface where the two disagree: its
+// `rigor.areas` is a lifted key, so fugaro.schema.json refuses the document
+// whatever its rules say, while the decoder this release ships still reads the
+// list and the resolution drops it.
 func TestRigorAreaKeySchemaAgreesWithTheDecoder(t *testing.T) {
 	for _, s := range []struct {
-		name, schema, head, line, tail string
-		parse                          func([]byte) []Problem
+		name, schema, head, line string
+		parse                    func([]byte) []Problem
 	}{
-		{
-			name:   "fugaro.yaml",
-			schema: "fugaro.schema.json",
-			head:   minimalRepo + "git: { provider: github }\nrigor:\n  areas:\n",
-			line:   "    - RULE\n",
-			tail:   "workflows:\n  app:\n    commands: { build: make, test: make test }\n",
-			parse:  func(b []byte) []Problem { _, ps := Parse(b); return ps },
-		},
 		{
 			name:   "project-layer.yaml",
 			schema: "project-layer.schema.json",
@@ -448,7 +445,7 @@ func TestRigorAreaKeySchemaAgreesWithTheDecoder(t *testing.T) {
 			{"a key the rule does not carry", `{ name: docs, match: "docs/**", mode: pro, mode_of: pro }`, false},
 		} {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
-				text := s.head + strings.Replace(s.line, "RULE", tc.rule, 1) + s.tail
+				text := s.head + strings.Replace(s.line, "RULE", tc.rule, 1)
 				if ps := s.parse([]byte(text)); (len(ps) == 0) != tc.ok {
 					t.Fatalf("the decoder accepted = %v, want %v (problems: %v)", len(ps) == 0, tc.ok, ps)
 				}
@@ -457,5 +454,19 @@ func TestRigorAreaKeySchemaAgreesWithTheDecoder(t *testing.T) {
 				}
 			})
 		}
+	}
+
+	// The repository's file, where release B parts the two: the same rule under
+	// a repository's own `rigor:` block is read by this release's decoder (the
+	// list is dropped and named, XB1) and refused by the schema a repository's
+	// CI checks, so a repository cannot be handed a green check on a document
+	// the project owns.
+	text := minimalRepo + "git: { provider: github }\nrigor:\n  areas:\n    - { name: docs, match: \"docs/**\", level: pro }\n" +
+		"workflows:\n  app:\n    commands: { build: make, test: make test }\n"
+	if _, ps := Parse([]byte(text)); len(ps) != 0 {
+		t.Errorf("the decoder refused a repository's area rule, which this release still reads and drops: %v", ps)
+	}
+	if abSchemaAccepts(t, compileABSchema(t, "fugaro.schema.json"), text) {
+		t.Error("fugaro.schema.json accepted a repository's rigor.areas, and the list is the project's from release B on (D3237, B11)")
 	}
 }

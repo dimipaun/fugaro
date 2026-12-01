@@ -305,6 +305,79 @@ func TestFugaroSchemaCorpus(t *testing.T) {
 	}
 }
 
+// TestFugaroSchemaRefusesALiftedKey: the repository schema takes none of the
+// nineteen keys the owner's ruling D3237 moves into the project (lift L8,
+// release B, XB3). The document a repository's file is validated against is
+// the half an editor and a repository's CI check, and release B is the release
+// that stops a repository from writing one, so a key the schema still admitted
+// would hand its author a green check on a file the launch refuses.
+//
+// Every key of config.LiftedKeys is written here, with the same document
+// without it beside it: the pair is what says the refusal is about the key and
+// not about the block around it, and the coverage check at the end fails on a
+// key added to the list with no row rather than leaving it unpinned. What the
+// schema refuses, the decoder this release ships still reads and the
+// resolution drops (release A, XB1), which is the other half of the asymmetry
+// and is pinned in internal/config.
+func TestFugaroSchemaRefusesALiftedKey(t *testing.T) {
+	sch := compile(t, "fugaro.schema.json")
+	const repoHead = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  default:\n    commands: { build: make, test: make test }\n"
+	const m = "anthropic/claude-sonnet-5.5"
+	const craft = "agent:\n  crafts:\n    %s: { model: " + m + ", access: vertex }\n"
+	const craftNoModel = "agent:\n  crafts:\n    %s: { access: vertex }\n"
+	const level = "agent:\n  levels:\n    %s: { model: " + m + ", effort: high }\n"
+	const levelNoModel = "agent:\n  levels:\n    %s: { effort: high }\n"
+	const slot = "agent:\n  models:\n    %s: " + m + "\n"
+	const grade = "model_grades:\n  %s: { model: " + m + ", access: ai-gateway-main }\n"
+	const gradeNoModel = "model_grades:\n  %s: { access: ai-gateway-main }\n"
+	// The five agent.models slots carry no `without`: the block itself is
+	// lifted, so no document states a sibling slot and the document alone is
+	// the pair.
+	rows := []struct{ key, with, without string }{
+		{"ab.rate", "ab: { rate: 0 }\n", "ab: {}\n"},
+		{"agent.crafts.coder.model", fmt.Sprintf(craft, "coder"), fmt.Sprintf(craftNoModel, "coder")},
+		{"agent.crafts.merge-judge.model", fmt.Sprintf(craft, "merge-judge"), fmt.Sprintf(craftNoModel, "merge-judge")},
+		{"agent.crafts.review.model", fmt.Sprintf(craft, "review"), fmt.Sprintf(craftNoModel, "review")},
+		{"agent.crafts.security-review.model", fmt.Sprintf(craft, "security-review"), fmt.Sprintf(craftNoModel, "security-review")},
+		{"agent.crafts.senior-review.model", fmt.Sprintf(craft, "senior-review"), fmt.Sprintf(craftNoModel, "senior-review")},
+		{"agent.levels.l1.model", fmt.Sprintf(level, "l1"), fmt.Sprintf(levelNoModel, "l1")},
+		{"agent.levels.l2.model", fmt.Sprintf(level, "l2"), fmt.Sprintf(levelNoModel, "l2")},
+		{"agent.levels.l3.model", fmt.Sprintf(level, "l3"), fmt.Sprintf(levelNoModel, "l3")},
+		{"agent.model", "agent: { model: " + m + ", auth: vertex }\n", "agent: { auth: vertex }\n"},
+		{"agent.models.background", fmt.Sprintf(slot, "background"), ""},
+		{"agent.models.coder", fmt.Sprintf(slot, "coder"), ""},
+		{"agent.models.diagnose", fmt.Sprintf(slot, "diagnose"), ""},
+		{"agent.models.reviewer", fmt.Sprintf(slot, "reviewer"), ""},
+		{"agent.models.vision", fmt.Sprintf(slot, "vision"), ""},
+		{"model_grades.strong.model", fmt.Sprintf(grade, "strong"), fmt.Sprintf(gradeNoModel, "strong")},
+		{"model_grades.strongest.model", fmt.Sprintf(grade, "strongest"), fmt.Sprintf(gradeNoModel, "strongest")},
+		{"rigor.areas", "rigor:\n  areas:\n    - { name: docs, match: \"docs/**\", level: pro }\n", "rigor: {}\n"},
+		{"rigor.default", "rigor: { default: pro }\n", "rigor: {}\n"},
+	}
+	pinned := make(map[string]bool, len(rows))
+	for _, tc := range rows {
+		pinned[tc.key] = true
+	}
+	for _, tc := range rows {
+		t.Run(tc.key, func(t *testing.T) {
+			if err := sch.Validate(yamlInstance(t, []byte(repoHead+tc.with))); err == nil {
+				t.Errorf("fugaro.schema.json accepts a repository's %s, and the project owns it from release B on (D3237)", tc.key)
+			}
+			if tc.without == "" {
+				return
+			}
+			if err := sch.Validate(yamlInstance(t, []byte(repoHead+tc.without))); err != nil {
+				t.Errorf("fugaro.schema.json refuses the same document without %s: %v", tc.key, err)
+			}
+		})
+	}
+	for _, k := range config.LiftedKeys {
+		if !pinned[k.Key] {
+			t.Errorf("%s: config.LiftedKeys names it and this test writes no document for it, so nothing pins the schema's refusal", k.Key)
+		}
+	}
+}
+
 // TestRigorScalarShorthandIsBothASchemaAndALoaderForm: the repository's rigor
 // block may be written as the level alone beside the mapping (the owner's
 // ruling of 2026-11-18 on item 8's shorthand half), so the two spellings have
@@ -3867,15 +3940,14 @@ func TestSchemasReviewLevelsMatchDecoder(t *testing.T) {
 	}{
 		{
 			"the whole block",
-			"agent:\n  levels:\n    l1: { model: claude-haiku-4-5 }\n    l2: { effort: high, focus: the public API and its callers }\n    l3: { model: claude-opus-5-5, effort: xhigh }\n  adversarial_rounds: 4\n",
+			"agent:\n  levels:\n    l1: { effort: medium }\n    l2: { effort: high, focus: the public API and its callers }\n    l3: { effort: xhigh }\n  adversarial_rounds: 4\n",
 			true,
 		},
 		{"no block", "", true},
 		{"a level that is off", "agent:\n  levels:\n    l3: { none: true }\n", true},
-		{"a level skipped by its model name", "agent:\n  levels:\n    l3: { model: none }\n", true},
 		{"a level that is off beside a round count", "agent:\n  levels:\n    l3: { none: true }\n  adversarial_rounds: 5\n", true},
 		{"a level that is not a mapping", "agent:\n  levels:\n    l1: claude-haiku-4-5\n", false},
-		{"a fourth level", "agent:\n  levels:\n    l4: { model: claude-opus-5-5 }\n", false},
+		{"a fourth level", "agent:\n  levels:\n    l4: { effort: high }\n", false},
 		{"an unknown key in a level", "agent:\n  levels:\n    l2: { rounds: 2 }\n", false},
 		{"an effort outside the five", "agent:\n  levels:\n    l3: { effort: auto }\n", false},
 		{"a focus over the bound", "agent:\n  levels:\n    l1: { focus: " + strings.Repeat("a", 501) + " }\n", false},
@@ -3892,6 +3964,29 @@ func TestSchemasReviewLevelsMatchDecoder(t *testing.T) {
 				text += "defaults:\n" + atLayer(tc.block)
 			}
 			check(t, text, tc.ok, layerSchema, layerProblems)
+		})
+	}
+
+	// A level's model is the project's from release B on (D3237, D3291; XB3):
+	// `agent.levels.lN.model` is a lifted key, so a repository's file that
+	// writes one is refused by the schema while the decoder this release ships
+	// still reads it and the resolution drops it and names it (release A, XB1).
+	// The layer path keeps the key — defaults.agent.levels.lN.model is where
+	// the level's model lives now — which is why every row here is the
+	// repository's own file, and why the tables above write no model at all.
+	for _, tc := range []struct{ name, block string }{
+		{"a level's model", "agent:\n  levels:\n    l1: { model: claude-haiku-4-5 }\n"},
+		{"a level skipped by its model name", "agent:\n  levels:\n    l3: { model: none }\n"},
+		{"a level's model beside another key", "agent:\n  levels:\n    l3: { model: claude-opus-5-5, effort: xhigh }\n"},
+	} {
+		t.Run("repo/schema stricter/"+tc.name, func(t *testing.T) {
+			text := repoHead + tc.block
+			if ps := repoProblems(text); len(ps) != 0 {
+				t.Errorf("the decoder refused it, and release A still reads a repository's level model: %v", ps)
+			}
+			if err := repoSchema.Validate(yamlInstance(t, []byte(text))); err == nil {
+				t.Error("fugaro.schema.json accepted a repository's agent.levels.lN.model, and the level's model is the project's from release B on (D3237)")
+			}
 		})
 	}
 
@@ -3919,17 +4014,18 @@ func TestSchemasReviewLevelsMatchDecoder(t *testing.T) {
 	// The schema is the looser side for `none: true` beside another key, which
 	// config.ReviewLevels.Validate refuses at both paths — a level that is off
 	// has no settings — and which $defs.level says in its own description that
-	// it cannot express. `model: none` is the same switch written the other
-	// way, and the same asymmetry holds for it: the schema reads `model` as any
-	// model ID, and the decoder refuses the block.
+	// it cannot express. The repository's row writes `effort` beside it,
+	// because a repository's file writes no model at all from release B (the
+	// section above); in the layer, which may write one, `model: none` is the
+	// same switch written the other way with the same asymmetry: the schema
+	// reads `model` as any model ID, and the decoder refuses the block.
 	for _, tc := range []struct {
 		name, text string
 		sch        *jsonschema.Schema
 		decode     func(string) []config.Problem
 	}{
-		{"repo", repoHead + "agent:\n  levels:\n    l2: { none: true, model: claude-opus-5-5 }\n", repoSchema, repoProblems},
+		{"repo", repoHead + "agent:\n  levels:\n    l2: { none: true, effort: high }\n", repoSchema, repoProblems},
 		{"layer", head + "defaults:\n  agent:\n    levels:\n      l2: { none: true, model: claude-opus-5-5 }\n", layerSchema, layerProblems},
-		{"repo, model: none beside another key", repoHead + "agent:\n  levels:\n    l2: { model: none, effort: high }\n", repoSchema, repoProblems},
 		{"layer, model: none beside another key", head + "defaults:\n  agent:\n    levels:\n      l2: { model: none, effort: high }\n", layerSchema, layerProblems},
 	} {
 		t.Run("schema looser/"+tc.name, func(t *testing.T) {
@@ -6408,12 +6504,15 @@ func TestSettingsSchemaCoversPlanningKey(t *testing.T) {
 }
 
 // TestSchemasDecodeTheVisionKey (V1, D2003): the fourth model slot is one key
-// in three schemas — a repository's agent.models, the project layer's
-// defaults.agent.models, and the DEFAULT column $defs.keyDefaults is. A
-// repository's CI and a consumer of the settings read check against the
-// documents, so a key the Go types carry and a document does not is a
-// configuration the CLI accepts and a checker refuses; the value is held to the
-// other three slots' shape in each of them, and to nothing more.
+// in three schemas — the project layer's defaults.agent.models, the DEFAULT
+// column $defs.keyDefaults is, and, until release B (XB3), a repository's
+// agent.models. A consumer of the settings read checks against the documents,
+// so a key the Go types carry and a document does not is a configuration the
+// CLI accepts and a checker refuses; the value is held to the other three
+// slots' shape in each of them, and to nothing more. The repository's file is
+// the one of the three that does not carry it: every slot of agent.models is
+// lifted (D3237, V1), so the schema refuses it there and the decoder drops it
+// on an older ref.
 func TestSchemasDecodeTheVisionKey(t *testing.T) {
 	const vision = "deepseek/deepseek-v4.1-flash"
 	const repoHead = "version: 1\nproject: acme\ngit: { provider: github }\nworkflows:\n  default:\n    commands: { build: make, test: make test }\n"
@@ -6424,11 +6523,16 @@ func TestSchemasDecodeTheVisionKey(t *testing.T) {
 		head string
 		ok   string
 		bad  []string
+		// lifted is the repository's own spellings of the slot, which release B
+		// (XB3) refuses: the project layer states the model and the repository's
+		// file writes none, so every one of them is a document this schema
+		// turns away whatever the value says.
+		lifted []string
 	}{
 		{
 			file: "fugaro.schema.json", sch: compile(t, "fugaro.schema.json"), head: repoHead,
-			ok: "agent:\n  models: { vision: " + vision + " }\n",
-			bad: []string{
+			lifted: []string{
+				"agent:\n  models: { vision: " + vision + " }\n",
 				"agent:\n  models: { vision: \"two words\" }\n",
 				"agent:\n  models: { visions: " + vision + " }\n",
 			},
@@ -6448,6 +6552,11 @@ func TestSchemasDecodeTheVisionKey(t *testing.T) {
 		for _, bad := range tc.bad {
 			if err := tc.sch.Validate(yamlInstance(t, []byte(tc.head+bad))); err == nil {
 				t.Errorf("%s accepts %q", tc.file, bad)
+			}
+		}
+		for _, lifted := range tc.lifted {
+			if err := tc.sch.Validate(yamlInstance(t, []byte(tc.head+lifted))); err == nil {
+				t.Errorf("%s accepts %q, and a repository's file writes no agent.models slot from release B on (D3237, XB3)", tc.file, lifted)
 			}
 		}
 	}
@@ -6472,11 +6581,15 @@ func TestSchemasDecodeTheVisionKey(t *testing.T) {
 }
 
 // TestSchemasDecodeTheModelGradesKey (E2, D2039): the escalation ladder's two
-// grades are one block in three schemas — a repository's model_grades:, the
-// project layer's defaults.model_grades, and the DEFAULT column
-// $defs.keyDefaults is. A repository's CI and a consumer of the settings read
-// check against the documents, so a key the Go types carry and a document does
-// not is a configuration the CLI accepts and a checker refuses.
+// grades are one block in three schemas — the project layer's
+// defaults.model_grades, the DEFAULT column $defs.keyDefaults is, and, until
+// release B (XB3), a repository's model_grades:. A consumer of the settings
+// read checks against the documents, so a key the Go types carry and a
+// document does not is a configuration the CLI accepts and a checker refuses.
+// A grade's model is the project's (D3237, L13), so the repository's file
+// writes no model — the schema refuses one that does and the decoder drops it
+// on an older ref — and what is left for a repository to state there is the
+// grade's access, model-credentials-routing's until its release 2.
 //
 // The layer's block is the one place the pair's second half is admitted: a
 // grade named in a project layer may carry an access, which is why
@@ -6494,19 +6607,26 @@ func TestSchemasDecodeTheModelGradesKey(t *testing.T) {
 		head string
 		ok   []string
 		bad  []string
+		// lifted is the repository's own spelling of a grade's model, which
+		// release B (XB3) refuses: the project layer states the grade's model
+		// (D3237, L13) and the repository's file writes none.
+		lifted []string
 	}{
 		{
 			file: "fugaro.schema.json", sch: compile(t, "fugaro.schema.json"), head: head,
 			ok: []string{
-				"model_grades:\n  strong: { model: " + grade + ", access: ai-gateway-main }\n",
-				"model_grades:\n  strongest: { model: " + grade + " }\n",
+				"model_grades:\n  strong: { access: ai-gateway-main }\n",
 				"model_grades: {}\n",
 			},
 			bad: []string{
-				"model_grades:\n  strng: { model: " + grade + " }\n",
+				"model_grades:\n  strng: { access: ai-gateway-main }\n",
+				"model_grades:\n  strong: { access: \"two words\" }\n",
+				"model_grades:\n  strong: { access: ai-gateway-main, creds: x }\n",
+			},
+			lifted: []string{
+				"model_grades:\n  strong: { model: " + grade + ", access: ai-gateway-main }\n",
+				"model_grades:\n  strongest: { model: " + grade + " }\n",
 				"model_grades:\n  strong: { model: \"two words\" }\n",
-				"model_grades:\n  strong: { model: " + grade + ", access: \"two words\" }\n",
-				"model_grades:\n  strong: { model: " + grade + ", creds: x }\n",
 			},
 		},
 		{
@@ -6529,6 +6649,11 @@ func TestSchemasDecodeTheModelGradesKey(t *testing.T) {
 		for _, bad := range tc.bad {
 			if err := tc.sch.Validate(yamlInstance(t, []byte(tc.head+bad))); err == nil {
 				t.Errorf("%s accepts %q", tc.file, bad)
+			}
+		}
+		for _, lifted := range tc.lifted {
+			if err := tc.sch.Validate(yamlInstance(t, []byte(tc.head+lifted))); err == nil {
+				t.Errorf("%s accepts %q, and a repository's file writes no grade's model from release B on (D3237, L13; XB3)", tc.file, lifted)
 			}
 		}
 	}
