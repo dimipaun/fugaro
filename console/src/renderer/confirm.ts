@@ -124,6 +124,8 @@ import { sanitizeText } from '../shared/sanitize'
 import type { TextClass } from '../shared/sanitize'
 import { SETTINGS_ENTRY_READONLY, settingsEntryError } from '../shared/settingsentry'
 import type { SettingsEntryView } from '../shared/settingsentry'
+import { manageAddEntryError } from '../shared/manageadd'
+import type { ManageAddEntryView } from '../shared/manageadd'
 
 /** ConfirmFields is the display-only view this window is shown, mirrored from
  * `ConfirmView` in `src/main/launch.ts` the way the picker's answer types are
@@ -181,6 +183,14 @@ export interface SettingsFields {
  * copy of R5's rule. */
 export type SettingsEntryFields = SettingsEntryView
 
+/** ManageAddEntryFields is the Manage writes' entry form (ED3, D3536), and it is
+ * **not a mirror** either, for `SettingsEntryFields`' reason: the shape is
+ * `src/shared/manageadd.ts`'s `ManageAddEntryView`, the type main builds and this
+ * document draws, because the rule that decides whether OK is enabled
+ * (`manageAddEntryError`) travels with it. A second copy here would be a second
+ * copy of that rule. */
+export type ManageAddEntryFields = ManageAddEntryView
+
 /**
  * SetupFields is what the window is shown for a **first setup** (SW3a, D2904),
  * mirrored from `SetupView` in `src/main/setupview.ts` the way the other two are
@@ -215,10 +225,11 @@ export interface SetupFields {
   readonly notes: readonly string[]
 }
 
-/** ConfirmSubjectFields is what the window is shown: one of the eight subjects
+/** ConfirmSubjectFields is what the window is shown: one of the ten subjects
  * (D1115, D2902, SW3a; MW1's and MW2's writes, HM2's halt and ED2a's licence
- * editor are the last four). One window, one question at a time, and one
- * document that draws all of them. */
+ * editor are four of the later ones, and ED3's two Manage entry forms the last
+ * two). One window, one question at a time, and one document that draws all of
+ * them. */
 export type ConfirmSubjectFields =
   | ConfirmFields
   | SettingsFields
@@ -228,6 +239,7 @@ export type ConfirmSubjectFields =
   | ImageAddFields
   | HaltFields
   | LicenceFields
+  | ManageAddEntryFields
 
 /**
  * LicenceFields is what the window is shown for the **licence editor** (ED2a),
@@ -1267,6 +1279,106 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
     cancel.focus()
   }
 
+  /**
+   * drawManageAddEntryPhase is the Manage writes' entry form (ED3, D3536): the
+   * write's own heading, the installation it lands in, and one field per value
+   * the write collects -- drawn by the same engine the settings entry form uses
+   * (D3537), so a control, a help line and the error line under it look the same
+   * here.
+   *
+   * **OK does not write.** It submits the typed values to the main process, which
+   * puts them through the write's own gate, runs its dry run and settles this
+   * same window with the diff (`drawModelsAdd` / `drawImageAdd`) -- which is the
+   * whole of ED3's "one window does the entry, the diff and the confirmation".
+   * OK is disabled while a required field is empty (`manageAddEntryError`, the
+   * client pre-check R5 asks for), and the engine's own error line is left for
+   * what the main process refuses, which is drawn where the values were typed.
+   * Cancel is focused, as it is on every form here.
+   */
+  const drawManageAddEntryPhase = (entry: ManageAddEntryFields): void => {
+    if (title !== null) title.textContent = drawn(entry.title, 'label', 'manageadd.title')
+    safeRow(FIELDS.project, entry.project, 'project', 'manageadd.project')
+
+    const handles = entry.fields.map((field) => ({
+      key: field.key,
+      handle: drawField(document, fields, {
+        id: `manage-add-${field.key}`,
+        label: drawn(field.label, 'label', 'manageadd.fields[].label'),
+        kind: 'text',
+        value: '',
+      }),
+    }))
+
+    /** values is what has been typed, keyed as the write's own payload carries
+     * it -- one member per field, empty ones included so the pre-check can see
+     * them. */
+    const values = (): Record<string, string> => {
+      const answered: Record<string, string> = {}
+      for (const { key, handle } of handles) answered[key] = handle.read()
+      return answered
+    }
+
+    const ok = document.createElement('button')
+    ok.setAttribute('type', 'button')
+    ok.textContent = ENTRY_OK_LABEL
+
+    const check = (): void => {
+      ok.disabled = manageAddEntryError(entry.fields, values()) !== null
+    }
+
+    /** submit sends the typed values and draws what comes back. A refusal -- a
+     * value the main process's gate refused, a window too young to answer, a
+     * licence that lapsed under it -- leaves this form exactly as it is, with the
+     * sentence in the status line and OK live again; an accepted submit is the
+     * dry run's, and this window's next subject is the diff. */
+    const submit = async (): Promise<void> => {
+      ok.disabled = true
+      if (status !== null) status.textContent = ENTRY_RUNNING
+      const answer = await bridge.answer({ answer: 'submit-fields', values: values() })
+      if (!answer.ok) {
+        if (status !== null) status.textContent = answer.reason
+        check()
+        return
+      }
+      const settled = await bridge.fields()
+      if (!settled.ok) {
+        if (status !== null) status.textContent = settled.reason
+        check()
+        return
+      }
+      const next = settled.data as ConfirmSubjectFields
+      const expected = entry.kind === 'models-add-entry' ? 'models-add' : 'image-add'
+      if (next.kind !== expected) {
+        if (status !== null) status.textContent = ENTRY_SETTLED_UNEXPECTED
+        check()
+        return
+      }
+      // The diff replaces the form in this same window: the rows are cleared and
+      // the same `dl` is drawn again, because the two phases are two shapes of
+      // one subject and a second window would be D2902's two dialogs.
+      if (status !== null) status.textContent = ''
+      if (fields !== null) fields.replaceChildren()
+      if (task !== null) task.textContent = ''
+      if (next.kind === 'models-add') drawModelsAdd(next)
+      else drawImageAdd(next)
+    }
+
+    ok.addEventListener('click', async () => {
+      if (ok.disabled) return
+      await submit()
+    })
+    // Every field re-runs the pre-check as it is typed, so OK comes live the
+    // moment the last required value is there rather than on the next keystroke.
+    for (const { handle } of handles) {
+      handle.control.addEventListener('input', check)
+      handle.control.addEventListener('change', check)
+    }
+
+    check()
+    if (actions !== null) actions.replaceChildren(ok, cancel)
+    cancel.focus()
+  }
+
   /** drawSetup is the first setup's set of rows: the answers as main parsed
    * them -- five of the six, the budget alert having no row here yet (D2210) --
    * the digest of the very bytes the child is given, the two command
@@ -1499,6 +1611,16 @@ export async function mountConfirm(document: ConfirmDocument, bridge: ConfirmBri
   if (subject.kind === 'halt') {
     if (heading !== null) heading.textContent = ''
     drawHalt(subject)
+    return
+  }
+  if (subject.kind === 'models-add-entry') {
+    if (heading !== null) heading.textContent = ''
+    drawManageAddEntryPhase(subject)
+    return
+  }
+  if (subject.kind === 'image-add-entry') {
+    if (heading !== null) heading.textContent = ''
+    drawManageAddEntryPhase(subject)
     return
   }
   if (subject.kind === 'models-add') {

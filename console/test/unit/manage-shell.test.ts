@@ -89,6 +89,7 @@ import {
   MANAGE_ROW_CLASS,
   MANAGE_TABLE_CLASS,
   MANAGE_VIEW_CLASS,
+  MANAGE_WRITE_CLASS,
   mountManage,
 } from '../../src/renderer/manage/shell'
 import type {
@@ -449,6 +450,29 @@ const REPOS = kindOf({
 })
 
 const CAPS = kindOf({ id: 'budget', group: 'Budget', source: 'budget.show', title: 'Caps' })
+
+/** ADDS is a fixture write action: the control the shell draws for a write, and
+ * the fields its window would draw. The shell reads the label and the `open`
+ * operation and nothing else -- `fields` is the confirmation window's, which is
+ * what the case below pins (ED3, D3536). */
+const ADDS = kindOf({
+  id: 'models',
+  group: 'Models & keys',
+  source: 'models.list',
+  title: 'Models',
+  actions: [
+    {
+      kind: 'write',
+      open: 'models.add.open',
+      label: 'Add a model',
+      gate: 'manage-project',
+      fields: [
+        { key: 'id', label: 'Model ID', required: true },
+        { key: 'route', label: 'Route', required: true },
+      ],
+    },
+  ],
+})
 
 /** REFUSAL is a CLI sentence of the shape a permissions refusal really has: it
  * names a role, which is exactly the part `sanitizeRefusal` keeps where the
@@ -882,6 +906,30 @@ describe('the Manage section’s shell', () => {
 
     one(kindSection(root, 'repos'), MANAGE_VIEW_CLASS).fire('click')
     expect(handles.views).toEqual(['spend'])
+  })
+
+  it('add opens the dialog and draws no inline form', async () => {
+    // **The plan's red step for ED3** (D3536, F15): while the control swapped an
+    // inline form in, this case fails -- the press drew boxes under the control
+    // and asked the caller for nothing at all.
+    const { root, handles } = mounted([ADDS])
+    open(root, 'Models & keys')
+    handles.answer(0, [])
+    await settle()
+
+    const section = kindSection(root, 'models')
+    const control = one(section, MANAGE_WRITE_CLASS)
+    expect(control.textContent).toBe('Add a model')
+    control.fire('click')
+    await settle()
+    // One press, one read: the write's **window** operation, and the entry form,
+    // the dry run and the confirmation are that window's (`src/main`).
+    expect(handles.calls).toEqual(['models.list', 'models.add.open'])
+    // **No inline form anywhere**: the one control, and no value box, no field
+    // label and no second button -- the values are typed in the window.
+    expect(all(section, MANAGE_WRITE_CLASS)).toHaveLength(1)
+    expect(walk(section).filter((node) => node.tag === 'input')).toHaveLength(0)
+    expect(walk(section).filter((node) => node.tag === 'label')).toHaveLength(0)
   })
 
   it('draws no control for a kind that offers none, and none at all for a read that refused', async () => {

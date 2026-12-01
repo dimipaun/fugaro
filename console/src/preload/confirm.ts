@@ -10,8 +10,10 @@
 // `{answer: 'yes', ticked?}` is a confirmation -- `ticked` being a widening's
 // checkbox, which the window draws for one shape of question (rule 12, D1109) and
 // which the main process checks rather than trusts -- and
-// `{answer: 'submit', value}` is the entry form's OK, carrying the value the
-// operator typed or `null` for the reset. There is no read of the CLI, no spawn,
+// `{answer: 'submit', value}` is the settings entry form's OK, carrying the value
+// the operator typed or `null` for the reset, and `{answer: 'submit-fields',
+// values}` is the Manage write's entry form's OK (ED3), carrying one value per
+// field the write declared. There is no read of the CLI, no spawn,
 // no `openExternal`, no `installation.*` row and no channel of the dashboard's:
 // the window shows the task -- or the form, or how many runs the fleet halt would
 // stop (HM2) -- and asks one question at a time, and everything else it might
@@ -83,6 +85,12 @@ export type ConfirmAnswer =
   | { readonly answer: 'no' }
   | { readonly answer: 'yes'; readonly ticked?: boolean }
   | { readonly answer: 'submit'; readonly value: string | null }
+  /** the Manage write's entry form (ED3): one answer per field the write
+   * declared, keyed as the operation's payload carries them. It is its own
+   * member rather than a `value` a document folds a record into, because the
+   * window's own answer path reads it strictly and a settings entry's single
+   * value must not be mistaken for it. */
+  | { readonly answer: 'submit-fields'; readonly values: Readonly<Record<string, string>> }
 
 /** ConfirmBridge is what the confirmation document sees: the view it was opened
  * for, and its answer to it. A window that draws no tick sends none, and

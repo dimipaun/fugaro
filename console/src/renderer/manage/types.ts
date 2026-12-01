@@ -169,16 +169,17 @@ export interface WriteField {
  * be a second answer to what is spawned, and rule 11's promise is that the
  * window shows the argv rather than a description of it.
  *
- * **`plan` is the operation the form submits to**, and it is the *plan* one
- * (`models.add.plan`): the window the operator confirms is opened by main from
- * the dry run's own document, and the write that follows is main's on the
- * window's own yes -- a renderer cannot reach it. `gate` is the action RB4 gates
- * it by, asked at drawing time, and `fields` is the form the values are typed
- * into.
+ * **`open` is the operation the control calls**, and it is the *window* operation
+ * (`models.add.open`): pressing the control opens the confirmation window on the
+ * write's entry fields, OK runs the existing dry run and the diff follows in the
+ * **same** window, and the write that follows is main's on the window's own yes
+ * -- a renderer cannot reach it (`ED3`, D3536). `gate` is the action RB4 gates it
+ * by, asked at drawing time, and `fields` is the write's values, which the window
+ * draws (the shell no longer swaps an inline form in).
  */
 export interface WriteAction {
   readonly kind: 'write'
-  readonly plan: string
+  readonly open: string
   readonly label: string
   readonly gate: GateAction
   readonly fields: readonly WriteField[]

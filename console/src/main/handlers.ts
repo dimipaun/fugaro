@@ -94,6 +94,7 @@ import type { ChildSpawner, SpawnTarget, Timers } from './spawn'
 import { createSpawnLog } from './spawnlog'
 import type { SpawnLogWriter } from './spawnlog'
 import type { LaunchConfirmer } from './launch'
+import type { ManageAddConfirmer } from './confirm'
 import { NO_ACTIVE_INSTALLATION, SETUP_ANSWER_KEYS } from './ipc'
 import type { ConsoleHandler, ValidatedArgument, ValidatedArguments } from './ipc'
 import { createModelsAdd } from './modelsadd'
@@ -128,30 +129,42 @@ import {
 // The thirteen rows, by name.
 // ---------------------------------------------------------------------------
 
+/** MODELS_ADD_OPEN_OPERATION and IMAGE_ADD_OPEN_OPERATION are the two Manage
+ * adds' windows (ED3, D3536). They spawn no child of their own -- `command` is
+ * `null` in the surface's table -- so they have no argv row in `spawn.ts`, and
+ * the literals here are one spelling with the surface's. */
+export const MODELS_ADD_OPEN_OPERATION = 'models.add.open'
+export const IMAGE_ADD_OPEN_OPERATION = 'image.add.open'
+
 /**
  * NewOperationHandlerName is every operation this module builds a row for: the
- * contract's nine, and the models and image writes' four.
+ * contract's nine, and the models and image writes' six -- the two writes and
+ * the two windows that reach them.
  *
- * The four are spelled off `spawn.ts`'s own operation constants rather than as
- * literals, so the row's name and the argv row's name are one spelling -- they
- * are operations of `CONSOLE_OPERATIONS` (MW1 and MW2) and not of the contract,
- * which is why they are not in `NEW_OPERATION_NAMES`.
+ * The four argv-spawning ones are spelled off `spawn.ts`'s own operation
+ * constants rather than as literals, so the row's name and the argv row's name
+ * are one spelling -- they are operations of `CONSOLE_OPERATIONS` (MW1 and MW2)
+ * and not of the contract, which is why they are not in `NEW_OPERATION_NAMES`.
  */
 export type NewOperationHandlerName =
   | NewOperationName
+  | typeof MODELS_ADD_OPEN_OPERATION
   | typeof MODELS_ADD_PLAN_OPERATION
   | typeof MODELS_ADD_OPERATION
+  | typeof IMAGE_ADD_OPEN_OPERATION
   | typeof IMAGE_ADD_PLAN_OPERATION
   | typeof IMAGE_ADD_OPERATION
 
 /**
- * NewOperationHandlerNames is those thirteen as a value, so the contract test
+ * NewOperationHandlerNames is those fifteen as a value, so the contract test
  * can hold the row set to the surface's names rather than to a count.
  */
 export const NEW_OPERATION_HANDLER_NAMES: readonly NewOperationHandlerName[] = Object.freeze([
   ...NEW_OPERATION_NAMES,
+  MODELS_ADD_OPEN_OPERATION,
   MODELS_ADD_PLAN_OPERATION,
   MODELS_ADD_OPERATION,
+  IMAGE_ADD_OPEN_OPERATION,
   IMAGE_ADD_PLAN_OPERATION,
   IMAGE_ADD_OPERATION,
 ])
@@ -177,8 +190,10 @@ export interface NewOperationDeps {
    * with the onboarding wizard (`loadSetup`). */
   readonly binding: () => BoundInstallation | null
   /** the one confirmation window, read at call time (SU1's `createConfirmWindow`
-   * is built in `main`, after this surface exists). */
-  readonly confirmer: () => LaunchConfirmer
+   * is built in `main`, after this surface exists). It carries the Manage writes'
+   * two-phase half as well (`ManageAddConfirmer`): a models or image add is the
+   * settings editor's one-modal shape one screen over (ED3, D3536). */
+  readonly confirmer: () => LaunchConfirmer & ManageAddConfirmer
   /** the settings editor's flow behind `settings.editor.open`, read at call time
    * for the confirmer's reason. */
   readonly settingsEditor: () => SettingsEditorRunner
@@ -375,11 +390,13 @@ function imageAddArgs(values: ImageAddValues): ValidatedArguments {
  */
 export function newOperationHandlers(deps: NewOperationDeps): NewOperations {
   const log = deps.log ?? createSpawnLog(deps.appEnv)
-  const confirmer: LaunchConfirmer = {
+  const confirmer: LaunchConfirmer & ManageAddConfirmer = {
     open: (subject, decide) => deps.confirmer().open(subject, decide),
     close: (id) => {
       deps.confirmer().close(id)
     },
+    askAdd: (subject, decide) => deps.confirmer().askAdd(subject, decide),
+    settleAdd: (id, subject) => deps.confirmer().settleAdd(id, subject),
   }
   // The seams every flow of a session is built with, and the unbound wizard's
   // as well: a test's spawner and timers, and nothing else, because everything
@@ -594,8 +611,10 @@ export function newOperationHandlers(deps: NewOperationDeps): NewOperations {
     // bound source's -- so this row reads it at message time and hands the
     // payload straight over, exactly as the row it replaces did.
     'settings.editor.open': (args) => deps.settingsEditor().open(args),
+    'models.add.open': async (args) => (await load()).models['models.add.open'](args),
     'models.add.plan': async (args) => (await load()).models['models.add.plan'](args),
     'models.add': async (args) => (await load()).models['models.add'](args),
+    'image.add.open': async (args) => (await load()).image['image.add.open'](args),
     'image.add.plan': async (args) => (await load()).image['image.add.plan'](args),
     'image.add': async (args) => (await load()).image['image.add'](args),
   }
