@@ -157,6 +157,7 @@ import {
   GRAPH_ESTIMATE_COST_HIDDEN_WORD,
   GRAPH_ESTIMATE_MINUTES,
   GRAPH_ESTIMATE_READY,
+  GRAPH_REFRESH_MS,
   GRAPH_SCOPE_ALL,
   GRAPH_SCOPE_PLAN,
 } from '../../src/renderer/screens/graph'
@@ -8935,6 +8936,56 @@ describe('the Graph window read', () => {
     await flush()
     expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
     expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+  })
+
+  it('keeps an expanded page across the cadence and across a visit served from memory', async () => {
+    // **The page is the reader's, not the read's** (I-WINDOW): the window is
+    // re-read on its own cadence (`GRAPH_REFRESH_MS`) and again on the way back to
+    // the tab, and both land on the same picture with newer figures -- so the
+    // nodes a press expanded must still be drawn. A page that went with the
+    // re-read would take the reader's expansion away within a minute of their
+    // press, which is what `loadWindow` did with every page before this case.
+    vi.useFakeTimers()
+    try {
+      const { bridge, calls } = windowGraphBridge({
+        subscribeLive: () => snapshotReply(frameWithStage('aa02', 'review')),
+        planStatus: (args) =>
+          (args as { expand?: string }).expand === undefined ? planStatusReply(PLAN_WINDOW) : planStatusReply(DONE_PAGE),
+      })
+      const document = await openGraph(bridge)
+      const doneKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:#done`
+      const pageKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:GW0a`
+
+      const card = nodeNamed(document, doneKey)
+      if (card === undefined) throw new Error('the window drew no done card')
+      card.click()
+      await flush()
+      expect(nodeNamed(document, pageKey)).toBeDefined()
+
+      // The cadence. The read is asserted to have happened -- a case that passed
+      // because nothing re-read the window would prove nothing -- and the page is
+      // asserted to have survived it.
+      const before = calls.filter((call) => call.name === 'planStatus').length
+      await vi.advanceTimersByTimeAsync(GRAPH_REFRESH_MS + LIVE_POLL_MS)
+      await flush()
+      expect(
+        calls.filter((call) => call.name === 'planStatus').length,
+        'the cadence never re-read the window',
+      ).toBeGreaterThan(before)
+      expect(nodeNamed(document, pageKey), 'the re-read dropped the page the operator opened').toBeDefined()
+      expect(nodeNamed(document, doneKey)).toBeDefined()
+
+      // And the visit served from the session cache, which draws the window
+      // through the same door.
+      buttonFor(document, 'live').click()
+      await flush()
+      buttonFor(document, 'graph').click()
+      await flush()
+      expect(nodeNamed(document, pageKey), 'coming back to the tab dropped the page').toBeDefined()
+      expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

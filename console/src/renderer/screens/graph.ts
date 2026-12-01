@@ -2881,9 +2881,14 @@ export class GraphScreen {
    * is the window's own or one of its pages, so a drawing made from a window has
    * no stream tab, no release chip and no estimate (I-WINDOW).
    *
-   * **The pages already expanded go with the window they were read for.** A read
-   * that answers with a different window is a new picture, and a page of the old
-   * one is a node of a graph the reader is no longer looking at.
+   * **A page stays with a window that still carries its plan** (I-WINDOW): the
+   * cadence re-reads the window every minute (`GRAPH_REFRESH_MS`) and coming back
+   * to the tab redraws it, and both are the same picture with newer figures, so a
+   * page the reader opened must not go a minute after their press. A plan the
+   * window no longer carries takes its page with it -- a node of a plan that is
+   * not on screen is nothing to draw -- which is what this door did with every
+   * page before. What a kept page adds is its **nodes**: the figures a card wears
+   * are the fresh window's own.
    *
    * The **tab** is deliberately not reset: the window has no streams to narrow to
    * and the model ignores it, and a reader who switches back to the full document
@@ -2892,7 +2897,8 @@ export class GraphScreen {
   async loadWindow(window: PlanWindowDocument, notice: string | null = null): Promise<ScreenElement | null> {
     this.state = { ...this.state, scope: GRAPH_SCOPE_PLAN }
     this.window = window
-    this.pages = []
+    const carried = new Set(window.plans.map((plan) => plan.plan))
+    this.pages = this.pages.filter((page) => carried.has(page.plan))
     this.document = null
     this.feed = []
     this.drawnStages = ''
