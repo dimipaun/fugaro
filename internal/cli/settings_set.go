@@ -550,13 +550,13 @@ repository a run is for, so an account that covers less has every run on the
 rest refused at the launch. ` + "`unset stages.<stage>.claude_account`" + ` puts the key
 back to the project's default account.
 
-Loosening a ceiling key (budget.*, governance.*, the agent caps
-agent.max_budget_usd and agent.max_run_tokens with the layer's own spellings),
-adding a name to a followup.* list or turning one of those keys on, is a
-widening, and a widening is the owner's own step: nothing is asked for it at
-your own terminal, and a coding agent's session is refused it with the command
-to run yourself (D1552). Writing outside a repository is refused in a coding
-agent's session, and no flag lifts that fence.
+Two classes a coding agent's session may not write, and they are the whole of
+what is refused it: a key that raises a budget — a ceiling key (budget.*,
+governance.*, the agent caps agent.max_budget_usd and agent.max_run_tokens with
+the layer's own spellings) loosened, or one of them removed so the layer below
+decides again — and a key that widens an account's allow_data_to. The refusal
+names the key and nothing is written (D1552, D3425 as amended). Your own
+terminal writes either and asks nothing for it.
 
 --dry-run says what the edit would do — the key, the layer, the file, the old
 and the new value, and whether it raises a limit — and writes nothing: no
@@ -614,9 +614,10 @@ indistinguishable from a deliberate pin and silently wrong the day the built-in
 changes. Nothing to remove is a no-op with a sentence and exit 0, so an
 idempotent script does not fail.
 
-Removing a ceiling key is the owner's own step: nothing is asked for it at your
-own terminal, and a coding agent's session is refused it, with the command to
-run yourself (D1552).
+Removing a ceiling key is refused a coding agent's session with the key named:
+taking the cap away hands the decision back to a looser layer, and that is a
+budget raise however it is spelled (D1552, D3425 as amended). Your own terminal
+removes it and asks nothing.
 
 Taking away a workflow's commands or image steps changes what a run of that
 repository executes as shell, so it needs --executable-changes exactly as
@@ -2549,12 +2550,13 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 // session's: a tightening of either, a review round turned down, a mode's rigor
 // lowered.
 //
-// The budget half is the ceiling's own direction (settingsCeilingKey,
-// settingsLoosens), read against the base the typed classification read, so a
-// first write of a cap above what a run gets today is a raise here for the same
-// reason it is a widening there, and a write that lowers one is not. A removal
-// is a raise: it hands the decision back to a looser layer, which is what
-// settingsLoosens says of an unset and what the typed sentence says too.
+// The budget half is the ceiling's own direction (settingsCeilingKey, and the
+// ladder's cost ceiling beside it, settingsEscalationCostKey), read against the
+// base the typed classification read, so a first write of a cap above what a run
+// gets today is a raise here for the same reason it is a widening there, and a
+// write that lowers one is not. A removal is a raise: it hands the decision back
+// to a looser layer, which is what settingsLoosens says of an unset and what the
+// typed sentence says too.
 //
 // The allow_data_to half is structural rather than compared — no registry row
 // names the field, because accounts allow and accounts add write it, and those
@@ -2564,23 +2566,26 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 //
 // The sentence is the whole of the refusal, printed by the fence where no gate
 // is read and judged by the gate as settingsKeepRule where one is, so a session
-// reads one thing whichever door refuses it.
+// reads one thing whichever door refuses it. It names the key because it is the
+// whole of what the reader gets: the fence prints the diff above it and nothing
+// else, and the gate's refusal carries the sentence into the audit record,
+// where the key is what an owner months later is looking for.
 func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) string {
 	if settingsAllowDataToKey(key) {
-		return "this widens allow_data_to: which repository's prompt an account's credential reaches is the owner's to decide"
+		return fmt.Sprintf("refusing %s: this widens allow_data_to, which decides the repositories an account's credential may reach", safetext.Field(key))
 	}
-	if !settingsCeilingKey(key) {
+	if !settingsCeilingKey(key) && !settingsEscalationCostKey(key) {
 		return ""
 	}
 	switch mode {
 	case "unset", "remove-entry", "remove":
-		return "removing a budget hands the decision back to a looser layer"
+		return fmt.Sprintf("refusing %s: removing a budget hands the decision back to a looser layer", safetext.Field(key))
 	case "set", "add-entry":
 		if settingsLoosens(key, oldValue, newValue) {
-			return "this raises a budget: a run's spend is the owner's to decide"
+			return fmt.Sprintf("refusing %s: this raises a budget, and a run's spend is the owner's to decide", safetext.Field(key))
 		}
 	case "add":
-		return "this raises a budget: a run's spend is the owner's to decide"
+		return fmt.Sprintf("refusing %s: this raises a budget, and a run's spend is the owner's to decide", safetext.Field(key))
 	}
 	return ""
 }
@@ -2612,6 +2617,19 @@ func settingsExecutableAgentRefusal(o settingsWriteOptions) error {
 // project layer spells the same field one word deeper.
 func settingsAllowDataToKey(key string) bool {
 	return slices.Contains(strings.Split(key, "."), "allow_data_to")
+}
+
+// settingsEscalationCostKey reports the one budget ceiling the registry's
+// budget keys do not spell: the ladder's own `escalation.cost_ceiling`, whose
+// raise its own sentence reads as "an item may then spend more before the
+// ceiling stops it" (settingsEscalationLoosens). D3425 keeps a budget raise the
+// owner's wherever the budget is written, and `settingsCeilingKey` cannot see
+// this one — the block is the ladder's, under no cap prefix — so the keep rule
+// asks for it here. A mode's own member is the same key one segment deeper, and
+// settingsEscalationName is what reads the two as one.
+func settingsEscalationCostKey(key string) bool {
+	_, leaf := settingsEscalationName(key)
+	return leaf == "cost_ceiling"
 }
 
 // settingsWriteCommand is the command a refusal in a coding agent's session
@@ -3214,9 +3232,10 @@ func settingsChain(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selecti
 //
 // It is asked after the managed gate and after the layer document's own
 // refusals, and never instead of them (the caller says where and why): a key
-// those already refuse — `governance.*` and `budget.*` are the reserved runs as
-// well as ceilings — keeps the sentence and the record of the control that
-// refused it, and this fence is the answer for the rest. It holds where the gate
+// those already refuse — the reserved runs, and the layer's own executable
+// keys — keeps the sentence and the record of the control that refused it, and
+// this fence is the answer for the rest: the ceiling keys whose raise the keep
+// rule cannot classify for want of a base. It holds where the gate
 // admits and where there is no gate at all, which is what makes it a rule of its
 // own rather than one read off the gate's verdict: an unmanaged installation's
 // session has no marks to read and is refused here, and a managed project's

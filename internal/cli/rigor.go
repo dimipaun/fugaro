@@ -78,8 +78,10 @@ import (
 // real lowering. Where the new mode ranks below that answer, the step is the
 // sensitive one; D1180 (config-management's reconciliation) settles what that
 // step IS here: it is the widening of D846/D1552, not D832's typed project
-// name — a coding agent's session is refused it whatever a run carries, and the
-// owner's own terminal reads what it lowers and asks nothing.
+// name — and the widening is one a coding agent's session makes now (D3425 as
+// amended, AG3, "the sensitive direction" lifting for a lowering), so the
+// owner's own terminal reads what it lowers and asks nothing and a session
+// writes it with no command to run.
 //
 // A write that names a repository is ranked over the repository's own inputs:
 // the resolution below reads the layer's block with that repository's name and,
@@ -160,10 +162,10 @@ A mode is ` + "`poc`, `startup`, `pro`, `critical`" + ` or ` + "`hotfix`" + `, a
 no layer sets: it is a per-run mode, reached with
 ` + "`fugaro run --mode hotfix`" + ` from wherever a run is launched — a coding
 agent's session included (the owner's ruling of 2026-11-16). A mode below what the
-project resolves to today is
-the sensitive direction, so a coding agent's session is refused it with the
-command to run at your own terminal, and your own terminal writes it and asks
-nothing.
+project resolves to today is the sensitive direction, and a coding agent's
+session lowers it like any other write into the project layer file: the mode is
+a depth and a cost, not a cap, so D3425's keep is a budget raise and an
+allow_data_to widening and this is neither.
 
 ` + "`fugaro rigor security add|rm`" + ` writes the paths a change has to touch to be
 reviewed as a security-sensitive change, and the project layer's switch that
@@ -210,9 +212,10 @@ the command that states the level here instead. ` + "`--layer local`" + ` is ref
 rigor mode lands in the project layer file and nowhere else.
 
 A mode below what this project's runs resolve to today — with --repo, below what
-that repository's runs resolve to — is the sensitive direction: a coding agent's
-session is refused it with the diff and the command to run at your own terminal,
-and your own terminal writes it and asks nothing. ` + "`hotfix`" + ` is refused in either
+that repository's runs resolve to — is the sensitive direction, and a coding
+agent's session writes it (D3425 as amended, AG3): the layer's mode is a depth
+and a cost, and the two classes a session may not write are a budget raise and
+an allow_data_to widening. ` + "`hotfix`" + ` is refused in either
 form, naming ` + "`fugaro run --mode hotfix`" + `.
 
 The command prints the review floor beside the write, and it cannot lower it:

@@ -109,12 +109,11 @@ reaches runs at the next ` + "`fugaro update`" + `.
 
 ` + "`fugaro rigor floor show`" + ` prints the floor this machine's config sets,
 ` + "`fugaro rigor floor set MODE LEVELS`" + ` writes one mode's floor and
-` + "`fugaro rigor floor unset MODE`" + ` removes it. A removal and a lowering are the
-owner's own step — a floor is a minimum, so taking a level away is a whole
-project reviewing less — and they ask nothing: the write prints what it widens
-and what it writes, and no flag stands in for the owner's own hand. Adding a
-mode the file does not carry, or a level a mode's floor does not carry, asks
-nothing either: it can only require more review.`,
+` + "`fugaro rigor floor unset MODE`" + ` removes it. A removal and a lowering take a
+whole project's review down a level, which the write prints before it lands; no
+flag stands in for that, and a coding agent's session makes both (D3425 as
+amended, AG3). Adding a mode the file does not carry, or a level a mode's floor
+does not carry, asks nothing either: it can only require more review.`,
 	}
 	cmd.AddCommand(newRigorFloorShowCmd())
 	cmd.AddCommand(newRigorFloorSetCmd())
@@ -291,9 +290,9 @@ about the key keeps the node's floor (the floor is the member a publish must not
 lower by accident), while the empty mapping is a floor of nothing, and that is
 what takes the published floor away.
 
-A removal is the owner's own step — what it deletes is a floor, and taking it
-away is a whole project reviewing less — and it asks nothing: nothing stands in
-for the owner's own hand.
+A removal is the lowering direction — what it deletes is a floor, and taking it
+away is a whole project reviewing less — which the command prints before it
+writes and asks nothing for.
 
 It writes one file: this machine's own project config, and the change reaches
 the policy node at the next ` + "`fugaro update`" + `.`,
@@ -603,13 +602,13 @@ func rigorLevelsText(levels []policy.Level) string {
 
 // rigorFloorWhy is the sentence saying what this write widens (settingsEdit's
 // TypedWhy): what the edit takes away, in the words the person reading it acts
-// on. The write path prints it before the write for a Typed edit, and it is the
-// reason the session fence carries beside the marker and the command.
+// on. The write path prints it before the write for a Typed edit, at the
+// owner's terminal and in a coding agent's session alike.
 func rigorFloorWhy(mode rigor.Rigor, remove bool) string {
 	if remove {
-		return fmt.Sprintf("removing %s's review floor is a whole project reviewing less, so it is the owner's own step and no flag stands in for it", mode)
+		return fmt.Sprintf("removing %s's review floor is a whole project reviewing less, and no flag stands in for it", mode)
 	}
-	return fmt.Sprintf("lowering %s's review floor is a whole project reviewing less, so it is the owner's own step and no flag stands in for it", mode)
+	return fmt.Sprintf("lowering %s's review floor is a whole project reviewing less, and no flag stands in for it", mode)
 }
 
 // rigorFloorCommand is this edit spelled for a person's own terminal, which is

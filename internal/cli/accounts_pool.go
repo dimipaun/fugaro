@@ -37,10 +37,10 @@ import (
 // The two writes are the shared settings path's (settings plan F4): they resolve
 // their layer through settingsResolveTarget, are judged by settingsLayerGate,
 // and land through applySettingsEdit, so the diff, the sentence and the fence
-// are the ones every other settings write has. A pool write is refused in a
-// coding agent's session whatever that gate answers (F22, D2617): the document
-// is the owner's own config, which the gate has no marks for, so a refusal that
-// waited on it would be no refusal at all.
+// are the ones every other settings write has. The fence D2617 put in front of a
+// coding agent's session here (F22) is gone with AG3: a pool picks which
+// credential spends, which D3425 hands a session, and it names only accounts the
+// config already declares with their own allow_data_to.
 func newAccountsPoolCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pool",
@@ -106,8 +106,7 @@ type accountsPoolWriteOptions struct {
 	// installation's credentials service and served to the runs that caller
 	// launches, rather than an entry of this project's config. It carries none
 	// of the config flags above, because none of them has a field in that
-	// record, and it is refused in a coding agent's session with the rest of
-	// them.
+	// record.
 	personal bool
 }
 
@@ -485,8 +484,9 @@ migration marked legacy-open are all refused before the file is touched.
 installation's own config, so the only layer it has is local, and --layer with
 any other layer is refused naming the one it does have.
 
-Run it at your own terminal: a pool decides where a project's calls may be
-spent and whose key they may carry, so a coding agent's session is refused.`,
+A pool names only accounts this config already declares, each with its own
+allow_data_to bounding where its key may be sent, so a coding agent's session
+declares one like any other local-config write (D3425 as amended, AG3).`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAccountsPoolAdd(cmd, args[0], args[1:], o)
@@ -736,8 +736,9 @@ pool keeps its own file untouched.
 installation's own config, so the only layer it has is local, and --layer with
 any other layer is refused naming the one it does have.
 
-Run it at your own terminal: a pool decides where a project's calls may be
-spent, so a coding agent's session is refused.`,
+A removal takes no account away — the credentials a pool named stay declared —
+so a coding agent's session makes it like any other local-config write (D3425
+as amended, AG3).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runAccountsPoolRm(cmd, args[0], o) },
 	}

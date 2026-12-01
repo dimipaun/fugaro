@@ -9,6 +9,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -148,7 +149,7 @@ func TestAccountsSwitchWritesEveryKeyAndConverges(t *testing.T) {
 	node["claude_account_stages"] = map[string]any{"review": "team-a"}
 	r.db.Set(projectpolicy.PathShared(), node)
 
-	out, _, err := execute(t, "accounts", "switch", "team-a", "team-b", "--yes")
+	out, _, err := execute(t, "accounts", "switch", "team-a", "team-b")
 	if err != nil {
 		t.Fatalf("accounts switch: %v\nstdout:\n%s", err, out)
 	}
@@ -261,69 +262,94 @@ repos:
       - team-a
 `
 
-// TestAccountsSwitchWritesRefusedInAgentSession: a switch decides which
-// credential this project's stages spend, so it is the owner's own step at their
-// own terminal and a coding agent's session is refused whatever --yes says
-// (D2097, the no-prompt policy D1540). The loop is over agentMarkers itself
-// rather than a copy, so a marker the tree adds is one this command is held to.
+// accountsSessionConvergeLeft holds the half of an accounts command's run that
+// AG3 does not hand a coding agent's session: the local config write is the
+// session's (D3425 as amended), and the converge behind it is the
+// installation's. The stages these doors run are neither `update`'s nor
+// `apply`'s, so no managed gate opens them (initRun.gateable) and every one of
+// them is left for the person in the run's own words — which is the same
+// refusal this command gave a session before AG3, at the step it belongs to.
+// door is the program-and-door the left step names: `fugaro accounts alias` for
+// either leaf of that command.
+func accountsSessionConvergeLeft(t *testing.T, err error, door string) {
+	t.Helper()
+	var ny *initflow.NeedsYouError
+	if !asNeedsYou(err, &ny) {
+		t.Fatalf("the run ended %v, want the installation left for the person at their own terminal", err)
+	}
+	if ny.Left.Stage != initflow.Installation {
+		t.Errorf("the left step is %q, want the installation", ny.Left.Stage)
+	}
+	if !slices.Contains(ny.Left.Commands, door) {
+		t.Errorf("the left step names %v, want a command under %q: nothing tells the person what to run", ny.Left.Commands, door)
+	}
+}
+
+// TestAccountsSwitchWritesInAgentSession: a switch decides which credential
+// this project's stages spend, and that pick is D3425's for a coding agent's
+// session (AG3). The loop is over agentMarkers itself rather than a copy, so a
+// marker the tree adds is one this command is held to.
 //
-// What the sentence has to carry is the marker as well as the command, and what
-// has to be empty is stdout: the write path's own fence is a second one behind
-// this, and it names the same marker and the same command, so a case that only
-// read the outcome would stay green over a deleted call site (applySettingsEdit's
-// refusal is what answers the write form then). The two forms that path never
-// sees are the ones that carry the call site on their own — --dry-run and the
-// form whose plan is empty — and both read the config, the access gate and the
-// plan before printing, which is what D2097 keeps a session out of. The file is
-// byte-identical afterwards, and nothing is printed at all — the refusal is the
-// first thing the command does, which is why no diff is offered here.
-func TestAccountsSwitchWritesRefusedInAgentSession(t *testing.T) {
-	switchFixture(t, switchChoiceTail)
-	before := switchFile(t)
+// The session is handed the PICK and not the deploy: the switch writes the keys
+// it moves, and the converge behind them is left for the person — the stages
+// this door runs are neither `update`'s nor `apply`'s, and a stage no gate opens
+// writes to the installation, which is never a session's
+// (accountsSessionConvergeLeft).
+//
+// Each arm gets the fixture afresh, because the write moves the very keys the
+// next arm reads: the write form moves every key naming team-a to team-b and
+// the file has to carry it; --dry-run prints the same plan and writes nothing;
+// and the third arm is the no-op — team-b is declared and covers every
+// repository the keys serve, and no key names it, so the command says there is
+// nothing to change rather than inventing an edit.
+func TestAccountsSwitchWritesInAgentSession(t *testing.T) {
 	for _, marker := range agentMarkers {
 		t.Run(marker, func(t *testing.T) {
 			t.Setenv(marker, "1")
 
-			for _, tc := range []struct {
-				name string
-				args []string
-			}{
-				{"the write", []string{"accounts", "switch", "team-a", "team-b", "--yes"}},
-				{"--dry-run", []string{"accounts", "switch", "team-a", "team-b", "--dry-run"}},
-				// team-b is declared and its allow_data_to covers every
-				// repository the keys serve, so nothing but the guard refuses
-				// this one: without it the command would print the "no change"
-				// line and exit 0.
-				{"nothing names FROM", []string{"accounts", "switch", "team-b", "team-a"}},
-			} {
-				t.Run(tc.name, func(t *testing.T) {
-					from, to := tc.args[2], tc.args[3]
-					out, errOut, err := execute(t, tc.args...)
-					if err == nil {
-						t.Fatalf("the switch was admitted in a coding agent's session:\n%s\n%s", out, errOut)
-					}
-					if ExitCode(err) != ExitUserError {
-						t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-					}
-					// The guard's own sentence, and not only its shape: a
-					// refusal from anywhere else would name another step.
-					if !strings.Contains(err.Error(), "refusing to switch a model account") {
-						t.Errorf("the refusal is not this command's own (accountsSwitchSession): %v", err)
-					}
-					if !strings.Contains(err.Error(), marker) {
-						t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-					}
-					if !strings.Contains(err.Error(), "fugaro accounts switch "+from+" "+to) {
-						t.Errorf("the refusal does not print the command to run at a terminal: %v", err)
-					}
-					if out != "" {
-						t.Errorf("the refusal printed the plan a person would read:\n%s", out)
-					}
-					if after := switchFile(t); after != before {
-						t.Errorf("the refusal wrote the file anyway:\n%s", after)
-					}
-				})
-			}
+			t.Run("the write", func(t *testing.T) {
+				r := newAddRigWith(t, switchRigLocal)
+				node := switchNode(switchCraftTail...)
+				node["default_claude_account"] = "team-a"
+				node["claude_account_stages"] = map[string]any{"review": "team-a"}
+				r.db.Set(projectpolicy.PathShared(), node)
+
+				out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
+				accountsSessionConvergeLeft(t, err, "fugaro accounts switch")
+				lc := r.addLocal(t)
+				if lc.DefaultClaudeAccount != "team-b" {
+					t.Errorf("default_claude_account = %q, want team-b: the switch did not write the keys it moves\n%s\n%s", lc.DefaultClaudeAccount, out, errOut)
+				}
+				if got := lc.Repos["owner/repo-a"].ClaudeAccounts; !slices.Equal(got, []string{"team-b"}) {
+					t.Errorf("repos.owner/repo-a.claude_accounts = %v, want [team-b]\n%s\n%s", got, out, errOut)
+				}
+			})
+
+			t.Run("--dry-run", func(t *testing.T) {
+				switchFixture(t, switchChoiceTail)
+				before := switchFile(t)
+				out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b", "--dry-run")
+				if err != nil {
+					t.Fatalf("a dry run in a coding agent's session: %v\n%s\n%s", err, out, errOut)
+				}
+				if !strings.Contains(out, "team-b") {
+					t.Errorf("the dry run printed no plan:\n%s", out)
+				}
+				if after := switchFile(t); after != before {
+					t.Errorf("the dry run wrote the file:\n%s", after)
+				}
+			})
+
+			t.Run("nothing names FROM", func(t *testing.T) {
+				switchFixture(t, switchChoiceTail)
+				out, errOut, err := execute(t, "accounts", "switch", "team-b", "team-a")
+				if err != nil {
+					t.Fatalf("a switch where nothing names FROM: %v\n%s\n%s", err, out, errOut)
+				}
+				if !strings.Contains(out, "no change") {
+					t.Errorf("the no-op did not say there is nothing to move:\n%s", out)
+				}
+			})
 		})
 	}
 }
@@ -356,7 +382,7 @@ pools:
 		{"pool-member", "team-cred", "pools.claude-pool.members"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, errOut, err := execute(t, "accounts", "switch", tc.from, "team-b", "--yes")
+			out, errOut, err := execute(t, "accounts", "switch", tc.from, "team-b")
 			if err == nil {
 				t.Fatalf("accounts switch %s team-b was admitted:\n%s\n%s", tc.from, out, errOut)
 			}
@@ -391,7 +417,7 @@ func TestAccountsSwitchRefusesATargetItMayNotUse(t *testing.T) {
 		{"default", "default", "is not an account this config declares"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, errOut, err := execute(t, "accounts", "switch", "team-a", tc.to, "--yes")
+			out, errOut, err := execute(t, "accounts", "switch", "team-a", tc.to)
 			if err == nil {
 				t.Fatalf("accounts switch team-a %s was admitted:\n%s\n%s", tc.to, out, errOut)
 			}
@@ -454,7 +480,7 @@ profiles:
 		t.Run(tc.name, func(t *testing.T) {
 			switchFixture(t, tc.tail)
 			before := switchFile(t)
-			out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-c", "--yes")
+			out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-c")
 			if err == nil {
 				t.Fatalf("the switch onto an account that does not cover the repository was admitted:\n%s\n%s", out, errOut)
 			}
@@ -495,7 +521,7 @@ profiles:
 `+tc.allow+`    claude_accounts: [team-a]
 `)
 			before := switchFile(t)
-			out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b", "--yes")
+			out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
 			if err == nil {
 				t.Fatalf("the switch was admitted over a profile whose coverage is undecidable:\n%s\n%s", out, errOut)
 			}
@@ -542,7 +568,7 @@ func TestAccountsSwitchSaysWhenNoKeyNamesTheAccount(t *testing.T) {
 	switchFixture(t, switchChoiceTail)
 	before := switchFile(t)
 
-	out, errOut, err := execute(t, "accounts", "switch", "team-b", "team-a", "--yes")
+	out, errOut, err := execute(t, "accounts", "switch", "team-b", "team-a")
 	if err != nil {
 		t.Fatalf("accounts switch onto an account no key names: %v\n%s\n%s", err, out, errOut)
 	}
@@ -563,7 +589,7 @@ func TestAccountsSwitchSaysWhenNoKeyNamesTheAccount(t *testing.T) {
 // holds is not doubled, and an entry it holds beside FROM is not dropped.
 func TestAccountsSwitchLeavesAListHoldingBothAccountsAlone(t *testing.T) {
 	r := newAddRigWith(t, switchListRigLocal)
-	out, _, err := execute(t, "accounts", "switch", "team-a", "team-b", "--yes")
+	out, _, err := execute(t, "accounts", "switch", "team-a", "team-b")
 	if err != nil {
 		t.Fatalf("accounts switch: %v\n%s", err, out)
 	}
@@ -647,7 +673,7 @@ repos:
 func TestAccountsSwitchRefusesAChoiceKeyWrittenAsAFlowMapping(t *testing.T) {
 	switchFixture(t, switchFlowTail)
 	before := switchFile(t)
-	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b", "--yes")
+	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
 	if err == nil {
 		t.Fatalf("a key inside a flow mapping was admitted:\n%s\n%s", out, errOut)
 	}
@@ -695,7 +721,7 @@ func TestAccountsSwitchRefusesBeforeItWritesWhenAProjectJobIsRunning(t *testing.
 	r.run.Start(job)
 
 	before := switchFile(t)
-	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b", "--yes")
+	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
 	if err == nil {
 		t.Fatalf("a switch of a profile whose job has a run on it was admitted:\n%s\n%s", out, errOut)
 	}
@@ -725,7 +751,7 @@ func TestAccountsSwitchRefusesWhenTheInstallationsJobsCannotBeRead(t *testing.T)
 	r.run.FailListWith = http.StatusForbidden
 
 	before := switchFile(t)
-	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b", "--yes")
+	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
 	if err == nil {
 		t.Fatalf("a switch whose cloud could not be read was admitted:\n%s\n%s", out, errOut)
 	}
@@ -769,7 +795,7 @@ func TestAccountsSwitchAdmitsAJobItCanRetire(t *testing.T) {
 		projectJobState{job, projectJobStateLabels("standard", "github", "team-a")})}
 	r.save(t)
 
-	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b", "--yes")
+	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
 	if err != nil {
 		t.Fatalf("a switch of a quiet job was refused: %v\n%s\n%s", err, out, errOut)
 	}

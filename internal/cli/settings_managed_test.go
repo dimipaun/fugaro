@@ -219,48 +219,35 @@ func TestSettingsSetManagedAdmitsARegistryKeyInAnAgentSession(t *testing.T) {
 	if rec.MarkerVersion != 1 {
 		t.Errorf("the record names creation fact version %d, want the one in force", rec.MarkerVersion)
 	}
-	for _, want := range []string{"settings registry", "layer this write lands in", "no reserved key", "typed confirmation reserves", "written from the published layer's generation", "no rule of this gate judges is unchanged"} {
+	for _, want := range []string{"settings registry", "layer this write lands in", "no reserved key", "raises no budget and widens no allow_data_to", "written from the published layer's generation", "no rule of this gate judges is unchanged"} {
 		if !slices.ContainsFunc(rec.Rules, func(rule string) bool { return strings.Contains(rule, want) }) {
 			t.Errorf("the record's rules (%v) do not name the rule %q: the record is what an owner reads to see what was judged", rec.Rules, want)
 		}
 	}
 }
 
-// `settings unset` is the same write path and the same row, and the allowlist's
-// two keys are floors: the removal takes the number away and hands the count
-// back to the mode's own row, which this gate does not resolve, so the removal
-// is refused by the gate rather than written. A session that wants another
-// number names one (which is admitted whenever it is at or above today's), and
-// the owner's own hand is what removes the key.
-func TestSettingsUnsetManagedRefusesARemovedFloorKey(t *testing.T) {
+// `settings unset` is the same write path and the same row, and AG3 lifted the
+// removal with the rest of the registry (D3425 as amended): the round-count
+// keys are no floor of this gate's any more, so a session may take its own
+// number away. What this pins is that the removal reaches the gate at all — a
+// session's write to this machine's layer file is judged and recorded, not
+// lifted in silence.
+func TestSettingsUnsetManagedAdmitsARemovedFloorKey(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
 	path := settingsManagedLayerFile(t, minimalAnchored+"defaults:\n  agent: { review_rounds: 6 }\n")
-	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "unset", settingsManagedLayerKey, "--layer", "project")
-	if err == nil {
-		t.Fatalf("a floor key was removed in a managed project's coding agent session:\n%s", out)
+	out, _, err := execute(t, "settings", "unset", settingsManagedLayerKey, "--layer", "project", "--no-apply")
+	if err != nil {
+		t.Fatalf("a floor key was removed in a managed project's coding agent session: %v\n%s", err, out)
 	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "never lowers or removes") {
-		t.Errorf("the refusal is not the floor rule's over the removal: %v", err)
-	}
-	if strings.Contains(err.Error(), "refusing to write") {
-		t.Errorf("the marker's own refusal answered instead of the gate's: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the file changed under a refused removal")
+	if after := readFileString(t, path); strings.Contains(after, "review_rounds") {
+		t.Errorf("the removal did not land:\n%s", after)
 	}
 	recs := r.audits(t)
-	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the removal left %+v, want exactly one refused record", recs)
-	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "never lowers or removes") }) {
-		t.Errorf("the refused record's rules (%v) do not name the rule that refused", recs[0].Rules)
+	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditAdmitted {
+		t.Fatalf("the removal left %+v, want exactly one admitted record", recs)
 	}
 }
 
@@ -268,21 +255,27 @@ func TestSettingsUnsetManagedRefusesARemovedFloorKey(t *testing.T) {
 // anything is written, exactly as `set` is: the two commands are one row and
 // one rule, and a gate that held only the writing direction would be a gate a
 // session steps around by removing the key instead.
+//
+// The key is `agent.oauth_token` — the one reserved run a command line reaches
+// through this door, written where the registry allows it, in the checkout's
+// own fugaro.yaml. `credentials.*` is a block no generic key names any more
+// (D2613) and `clone_urls` is a block this path has no entry write for, so
+// neither resolves to a row the gate could be asked about.
 func TestSettingsUnsetManagedRefusesAReservedKeyByTheGate(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
-	path := settingsManagedLayerFile(t, minimalAnchored+"governance:\n  max_subagents: 4\n")
+	path := settingsWriteCheckout(t, settingsRepoYAML("agent:\n  oauth_token: acme-team\n"))
 	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "unset", "layer.governance.max_subagents", "--layer", "project")
+	out, _, err := execute(t, "settings", "unset", "agent.oauth_token", "--layer", "repo")
 	if err == nil {
 		t.Fatalf("a reserved key was removed in a coding agent's session:\n%s", out)
 	}
 	if !errors.Is(err, managedmode.ErrNotConverged) {
 		t.Fatalf("the reserved key was not refused by the gate: %v", err)
 	}
-	if !strings.Contains(err.Error(), "governance.max_subagents") || strings.Contains(err.Error(), "refusing to write") {
+	if !strings.Contains(err.Error(), "agent.oauth_token") || strings.Contains(err.Error(), "refusing to write") {
 		t.Errorf("the refusal is not the gate's over the reserved run: %v", err)
 	}
 	if readFileString(t, path) != before {
@@ -297,21 +290,23 @@ func TestSettingsUnsetManagedRefusesAReservedKeyByTheGate(t *testing.T) {
 // registry says about it is refused BY THE GATE, before anything is written,
 // and the refusal is recorded like every other (D1025). The session reads the
 // rule that fired and not the marker's own sentence.
+//
+// The key is `agent.oauth_token`, for the reason the removal above states.
 func TestSettingsSetManagedRefusesAReservedKeyByTheGate(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
-	path := settingsManagedLayerFile(t, minimalAnchored)
+	path := settingsWriteCheckout(t, settingsRepoYAML(""))
 	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "set", "layer.governance.max_subagents", "4", "--layer", "project")
+	out, _, err := execute(t, "settings", "set", "agent.oauth_token", "acme-team", "--layer", "repo")
 	if err == nil {
 		t.Fatalf("a reserved key was written in a coding agent's session:\n%s", out)
 	}
 	if !errors.Is(err, managedmode.ErrNotConverged) {
 		t.Fatalf("the reserved key was not refused by the gate, so nothing says which control refused it: %v", err)
 	}
-	if !strings.Contains(err.Error(), "governance.max_subagents") || !strings.Contains(err.Error(), "reserved") {
+	if !strings.Contains(err.Error(), "agent.oauth_token") || !strings.Contains(err.Error(), "reserved") {
 		t.Errorf("the refusal does not name the reserved run that refused: %v", err)
 	}
 	if strings.Contains(err.Error(), "refusing to write") {
@@ -324,18 +319,19 @@ func TestSettingsSetManagedRefusesAReservedKeyByTheGate(t *testing.T) {
 	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
 		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
 	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "governance.max_subagents") }) {
+	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "agent.oauth_token") }) {
 		t.Errorf("the refused record's rules (%v) do not name what refused", recs[0].Rules)
 	}
 }
 
-// The typed widening class (D1026): a direction the typed confirmation reserves
-// for the project's own hand is never admitted by a plan gate, so a session
-// that asks for one reads the rule it moved rather than "run this yourself".
-// Raising a repository's own spend ceiling is such a direction, and it lands in
-// the repository's file — the document a session may otherwise edit — which is
-// what makes it the case only the gate can hold.
-func TestSettingsSetManagedRefusesATypedWideningByTheGate(t *testing.T) {
+// The keep class's first direction (D3425 as amended): a write that RAISES A
+// BUDGET is never admitted by the plan gate, so a session that asks for one
+// reads the rule it moved rather than "run this yourself". Raising a
+// repository's own spend ceiling is such a direction, and it lands in the
+// repository's file — the document a session may otherwise edit — which is what
+// makes it the case only the gate can hold: every other class a session writes
+// there reads no mark at all (TestSettingsSetRepoWriteInAManagedProjectReadsNoMark).
+func TestSettingsSetManagedRefusesABudgetRaiseByTheGate(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
 	path := settingsWriteCheckout(t, settingsRepoYAML("agent:\n  max_budget_usd: 10\n"))
@@ -344,16 +340,16 @@ func TestSettingsSetManagedRefusesATypedWideningByTheGate(t *testing.T) {
 
 	out, _, err := execute(t, "settings", "set", "agent.max_budget_usd", "500", "--layer", "repo")
 	if err == nil {
-		t.Fatalf("a widening was written in a coding agent's session:\n%s", out)
+		t.Fatalf("a budget raise was written in a coding agent's session:\n%s", out)
 	}
 	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the widening was not refused by the gate: %v", err)
+		t.Fatalf("the raise was not refused by the gate: %v", err)
 	}
-	if !strings.Contains(err.Error(), "typed confirmation") {
-		t.Errorf("the refusal does not say which class of step refused it: %v", err)
+	if !strings.Contains(err.Error(), "raises a budget") || !strings.Contains(err.Error(), "agent.max_budget_usd") {
+		t.Errorf("the refusal does not say which write raised a budget: %v", err)
 	}
 	if readFileString(t, path) != before {
-		t.Error("the file changed under a refused widening")
+		t.Error("the file changed under a refused raise")
 	}
 	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
 		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
@@ -361,31 +357,29 @@ func TestSettingsSetManagedRefusesATypedWideningByTheGate(t *testing.T) {
 }
 
 // The entry operation (G1): adding a workflow's secret hands a run a credential
-// it did not reach before, so the operation is the typed direction on that
-// block and the gate refuses it. The block is addressed by the command line and
-// the document the edit rewrites is judged whole.
-func TestSettingsSetManagedRefusesASecretsEntryByTheGate(t *testing.T) {
+// it did not reach before, so it is the typed direction on that block — and AG3
+// lifted every typed direction that is neither a budget raise nor a widening of
+// allow_data_to (D3425 as amended). It enters a NAME and an ENV for a secret
+// somebody else stored, which is not "entering any secret or token value", and
+// the session already edits this very file by hand. What the write is, then, is
+// an ordinary repository write: it lands, and no mark is read for it.
+func TestSettingsSetManagedAdmitsASecretsEntryByTheGate(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
-	r.managedRunsBucket(t)
 	path := settingsWriteCheckout(t, settingsRepoWithEntries)
-	before := readFileString(t, path)
 	agentSession(t)
 
 	out, _, err := execute(t, "settings", "set", "workflows.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "repo")
-	if err == nil {
-		t.Fatalf("a secrets entry was written in a coding agent's session:\n%s", out)
+	if err != nil {
+		t.Fatalf("a secrets entry was refused in a coding agent's session: %v\n%s", err, out)
 	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the entry operation was not refused by the gate: %v", err)
+	if got := readFileString(t, path); !strings.Contains(got, "ci-token") {
+		t.Errorf("the entry did not land:\n%s", got)
 	}
-	if !strings.Contains(err.Error(), "hands a run a credential") || !strings.Contains(err.Error(), "typed confirmation") {
-		t.Errorf("the refusal does not name the rule the entry moved: %v", err)
+	if reqs := r.gcs.Requests(); len(reqs) != 0 {
+		t.Errorf("a repository write today's gate has no class for paid %d calls to read marks:\n%v", len(reqs), reqs)
 	}
-	if readFileString(t, path) != before {
-		t.Error("the file changed under a refused entry operation")
-	}
-	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
+	if recs := r.audits(t); len(recs) != 0 {
+		t.Errorf("a repository write filed %+v", recs)
 	}
 }
 
@@ -474,12 +468,12 @@ func TestSettingsManagedVerdictRefusesAnUnjudgedMember(t *testing.T) {
 	}
 }
 
-// The allowlist (D1027) limits a coding agent's session, not the project's
-// owner: a key off it is refused with an agent marker and admitted for a person
-// at a real terminal (no marker), where every other rule of the verdict still
-// applies. On a managed project the owner at a terminal otherwise could not
-// write an account key that the registry names settings set as the writer of.
-func TestSettingsManagedAllowlistBindsTheSessionAndNotThePerson(t *testing.T) {
+// The allowlist (D1027) is the publish door's list now (D3425 as amended): the
+// settings door orders no key by it any more, so the same document is admitted
+// for a coding agent's session and for a person at a real terminal alike. What
+// binds both hands is the rest of the verdict, and this test says so: a member
+// no rule of the gate reads, changed alongside the write, is refused for either.
+func TestSettingsManagedOrdersNoKeyOffTheAllowlist(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	g := &managedGate{env: managedGateEnv{lc: r.managedLocal(t)}}
 	target := settingsManagedLayerTarget(settingsManagedLayerFile(t, minimalAnchored))
@@ -487,34 +481,37 @@ func TestSettingsManagedAllowlistBindsTheSessionAndNotThePerson(t *testing.T) {
 	judged := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6 }\n")
 	const offList = "stages.review.claude_account"
 
-	err := settingsManagedVerdict(context.Background(), g, "claude-code", target, offList, "", old, judged).Refuse()
-	if err == nil || !strings.Contains(err.Error(), "not a key a coding agent's session writes") {
-		t.Fatalf("a coding agent's session was not refused a key off the allowlist: %v", err)
+	if err := settingsManagedVerdict(context.Background(), g, "claude-code", target, offList, "", old, judged).Refuse(); err != nil {
+		t.Fatalf("a coding agent's session was refused a key off the publish door's allowlist: %v", err)
 	}
 	if err := settingsManagedVerdict(context.Background(), g, "", target, offList, "", old, judged).Refuse(); err != nil {
 		t.Fatalf("a person at a terminal was refused a key off the allowlist: %v", err)
 	}
-	// The person's write is still held to the other rules: a member no rule
-	// reads changed alongside is refused for a person too.
+	// Both writes are still held to the other rules: a member no rule reads
+	// changed alongside is refused for a session and for a person.
 	elsewhere := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6, auth: vertex }\n")
 	if err := settingsManagedVerdict(context.Background(), g, "", target, offList, "", old, elsewhere).Refuse(); err == nil {
 		t.Fatal("a person's write that changed an unjudged member was admitted")
 	}
+	if err := settingsManagedVerdict(context.Background(), g, "claude-code", target, offList, "", old, elsewhere).Refuse(); err == nil {
+		t.Fatal("a session's write that changed an unjudged member was admitted")
+	}
 }
 
-// The floors (review_rounds, adversarial_rounds) bind a coding agent's session,
-// which only raises them: the same document that lowers one is refused with an
-// agent marker and admitted for a person at a real terminal.
-func TestSettingsManagedFloorBindsTheSessionAndNotThePerson(t *testing.T) {
+// The floors (review_rounds, adversarial_rounds) bound no hand: the same
+// document that lowers one is admitted for a coding agent's session and for a
+// person at a real terminal, which is the half of D3425's row that reads
+// "every other refusal lifts" (the lowering was the typed direction before
+// AG3, and the direction that stays is a budget's).
+func TestSettingsManagedLoweringBindsNeitherHand(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	g := &managedGate{env: managedGateEnv{lc: r.managedLocal(t)}}
 	target := settingsManagedLayerTarget(settingsManagedLayerFile(t, minimalAnchored))
 	old := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6 }\n")
 	lowered := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 4 }\n")
 
-	err := settingsManagedVerdict(context.Background(), g, "claude-code", target, settingsManagedLayerKey, "", old, lowered).Refuse()
-	if err == nil || !strings.Contains(err.Error(), "never lowers") {
-		t.Fatalf("a coding agent's session lowered a floor: %v", err)
+	if err := settingsManagedVerdict(context.Background(), g, "claude-code", target, settingsManagedLayerKey, "", old, lowered).Refuse(); err != nil {
+		t.Fatalf("a coding agent's session was refused lowering a floor: %v", err)
 	}
 	if err := settingsManagedVerdict(context.Background(), g, "", target, settingsManagedLayerKey, "", old, lowered).Refuse(); err != nil {
 		t.Fatalf("a person at a terminal was refused lowering a floor: %v", err)
@@ -588,40 +585,40 @@ func TestSettingsSetManagedRecordsNothingWhenThereIsNoWrite(t *testing.T) {
 	}
 }
 
-// An installation that is not managed keeps today's refusal exactly: the file
-// is not written, no record is filed — D1025 writes down nothing about a
-// project that is not managed — and the sentence is the one this command has
-// always used.
-func TestSettingsSetUnmanagedKeepsTheRefusalInAnAgentSession(t *testing.T) {
+// An installation that is not managed is where AG3's lift is plainest: a
+// registry key that raises no budget and widens no allow_data_to is a coding
+// agent's session's own write (D3425 as amended), so the file is written and
+// nothing is recorded — D1025 writes down nothing about a project that is not
+// managed. The program says what it wrote and no more.
+func TestSettingsSetUnmanagedWritesInAnAgentSession(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksNone)
 	path := settingsManagedLayerFile(t, minimalAnchored)
-	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "set", settingsManagedLayerKey, settingsManagedLayerValue, "--layer", "project")
-	if err == nil {
-		t.Fatalf("the command wrote in a coding agent's session:\n%s", out)
+	out, _, err := execute(t, "settings", "set", settingsManagedLayerKey, settingsManagedLayerValue, "--layer", "project", "--no-apply")
+	if err != nil {
+		t.Fatalf("an unmanaged project refused a coding agent's session its own write: %v\n%s", err, out)
 	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
+	if got := readFileString(t, path); !strings.Contains(got, "review_rounds: 6") {
+		t.Errorf("the write did not land:\n%s", got)
 	}
-	if !strings.Contains(err.Error(), "refusing to write") || !strings.Contains(err.Error(), "nothing was written") {
-		t.Errorf("the refusal is not this command's own: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the file changed in a coding agent's session")
+	if strings.Contains(out, "in a coding agent's session") {
+		t.Errorf("the write says it was refused to the session that made it:\n%s", out)
 	}
 	if recs := r.audits(t); len(recs) != 0 {
 		t.Errorf("an unmanaged project filed %+v", recs)
 	}
 }
 
-// A mark read that does not answer fails closed: one half of the fact is not
-// the fact, and a creation fact that cannot be read is not a permission. The
-// project is not one this program can prove is managed, so the command refuses
-// as it always did and nothing is recorded. The wrong answer here would be the
-// admitting one, and this is the test that makes it the refusing one.
-func TestSettingsSetManagedUnreadMarksKeepTheRefusal(t *testing.T) {
+// A mark read that does not answer is not a permission, and it is not a
+// refusal either: the project is not one this program can prove is managed, so
+// the gate leaves nothing of its own behind — and the write is a coding agent's
+// session's own now (AG3), so it lands with no record filed. Failing closed
+// here would refuse a write the same session makes in a project that is
+// unmanaged, and a transient Storage or Resource Manager failure would be what
+// decided it; the keep class is refused by the session's own fence whatever the
+// marks say, which is where the fail-closed half of this rule lives.
+func TestSettingsSetManagedUnreadMarksFileNothing(t *testing.T) {
 	for name, rig := range map[string]func(t *testing.T) *settingsManagedRig{
 		"the creation fact cannot be read": func(t *testing.T) *settingsManagedRig {
 			r := newSettingsManagedRig(t, settingsMarksManaged)
@@ -635,21 +632,14 @@ func TestSettingsSetManagedUnreadMarksKeepTheRefusal(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := rig(t)
 			path := settingsManagedLayerFile(t, minimalAnchored)
-			before := readFileString(t, path)
 			agentSession(t)
 
-			out, _, err := execute(t, "settings", "set", settingsManagedLayerKey, settingsManagedLayerValue, "--layer", "project")
-			if err == nil {
-				t.Fatalf("a project this program cannot prove is managed was admitted:\n%s", out)
+			out, _, err := execute(t, "settings", "set", settingsManagedLayerKey, settingsManagedLayerValue, "--layer", "project", "--no-apply")
+			if err != nil {
+				t.Fatalf("a mark that did not answer refused the session its own write: %v\n%s", err, out)
 			}
-			if ExitCode(err) != ExitUserError {
-				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-			}
-			if !strings.Contains(err.Error(), "refusing to write") || !strings.Contains(err.Error(), "nothing was written") {
-				t.Errorf("the refusal is not this command's own: %v", err)
-			}
-			if readFileString(t, path) != before {
-				t.Error("the file changed under a mark that could not be read")
+			if got := readFileString(t, path); !strings.Contains(got, "review_rounds: 6") {
+				t.Errorf("the write did not land:\n%s", got)
 			}
 			if recs := r.audits(t); len(recs) != 0 {
 				t.Errorf("a project that is not managed filed %+v", recs)
@@ -887,18 +877,18 @@ func TestSettingsSetManagedOwnerTerminalAsksNoConfirmation(t *testing.T) {
 // agent's session whatever the run's own answer says, so the ceiling D1552,
 // D1555 keep for the owner's own hand is reached by a person at a real terminal
 // and by nobody else.
-// The gate is not read for a Typed edit made there, because the refusal it would
-// answer with is the one thing that may not happen to that person: the step IS
-// theirs, and the admission is what every other class is for. Every run below
+// The gate is read there like everywhere else — one read for every write of
+// the command (settingsGateReads) — and it ADMITS: the keep rule is asked of a
+// coding agent's session and of nobody else, so the one class the fence refuses
+// is exactly the class a person at a terminal may write. Every run below
 // therefore writes — raising the ceiling and taking it away, which are the two
-// directions of the one class and the two call sites of the read — which is what
-// the class meant before the gate existed and what a widening's own sentence
-// asks for it.
+// directions of that class and the two call sites of the read — and leaves the
+// admission behind, which is what an owner reads months later (D1014).
 //
-// The mutation caught: reading the gate for every class at a terminal (this is
-// the shape a gate read without the Typed term has), which hands the owner
-// ErrNotConverged for the one edit only the owner may make and leaves every
-// ceiling in a managed project unwidenable.
+// The mutation caught: judging the keep rule for a person too (the shape a
+// verdict without its marker test has), which hands the owner ErrNotConverged
+// for the one edit only the owner may make and leaves every ceiling in a
+// managed project unwidenable.
 func TestSettingsSetManagedOwnerTerminalWidensACeiling(t *testing.T) {
 	for _, tc := range []struct {
 		what string
@@ -936,8 +926,9 @@ func TestSettingsSetManagedOwnerTerminalWidensACeiling(t *testing.T) {
 				t.Errorf("the write does not say what it widens (%q):\n%s", tc.says, out)
 			}
 			assertNoPrompt(t, out)
-			if recs := r.audits(t); len(recs) != 0 {
-				t.Errorf("a step no rule was read for filed %+v", recs)
+			recs := r.audits(t)
+			if len(recs) != 1 || recs[0].Verdict != managedmode.AuditAdmitted {
+				t.Errorf("the owner's own widening left %+v, want exactly one admitted record", recs)
 			}
 		})
 	}
@@ -951,7 +942,9 @@ func TestSettingsSetManagedOwnerTerminalWidensACeiling(t *testing.T) {
 // says a step was announced and no rule read anything.
 //
 // The control is the same session and a project the marks do not prove is
-// managed: the refusal this command has always given, and nothing written.
+// managed: there is no verdict to read, so the write proceeds on the sentence
+// saying what it writes and on nothing else — and it too reads neither of the
+// lines meant for a person at a terminal.
 //
 // The mutation caught: one sentence printed for every session (the arm reading
 // GateOrdinary or GateProceeded with no look at conds.Agent), which hands a
@@ -969,25 +962,23 @@ func TestSettingsSetManagedAgentSessionReadsTheAgentsOwnSentence(t *testing.T) {
 			r := newSettingsManagedRig(t, tc.marks)
 			r.managedRunsBucket(t)
 			path := settingsManagedLayerFile(t, minimalAnchored)
-			before := readFileString(t, path)
 			agentSession(t)
 
 			out, _, err := executeStdin(t, "", "settings", "set", settingsManagedLayerKey, settingsManagedLayerValue, "--layer", "project", "--no-apply")
 			after := readFileString(t, path)
-			if !tc.managed {
-				if err == nil || !strings.Contains(err.Error(), "refusing to write") || !strings.Contains(err.Error(), "nothing was written") {
-					t.Fatalf("a project the marks do not prove is managed was not refused: %v\n%s", err, out)
-				}
-				if after != before {
-					t.Error("the refusal wrote the file anyway")
-				}
-				return
-			}
 			if err != nil {
-				t.Fatalf("a managed project's coding agent session was refused: %v\n%s", err, out)
+				t.Fatalf("a coding agent's session was refused a write AG3 made its own: %v\n%s", err, out)
 			}
 			if !strings.Contains(after, "review_rounds: 6") {
 				t.Errorf("the write did not land:\n%s", after)
+			}
+			if !tc.managed {
+				for _, owner := range []string{initflow.GateProceeded(), initflow.GateOrdinary(), initflow.AgentProceeded("CLAUDECODE")} {
+					if strings.Contains(out, owner) {
+						t.Errorf("a session in a project with no verdict reads a line about a verdict:\n%s", out)
+					}
+				}
+				return
 			}
 			if !strings.Contains(out, initflow.AgentProceeded("CLAUDECODE")) {
 				t.Errorf("the session does not read the sentence for its own case:\n%s", out)
@@ -1065,161 +1056,119 @@ func TestSettingsSetManagedRefusesAProfileKeyByTheGate(t *testing.T) {
 	}
 }
 
-// The allowlist is fail-closed, and this is the key it is fail-closed against
-// for the reason that is easiest to forget: raising `max_parallel` is a
-// registry key the generic path writes, the local layer may hold it, nothing
-// reserves it and no typed confirmation asks for it — so a gate that admitted
-// "a registry key that is not reserved" (the denylist the plan's §2 settings
-// row first asked for) would write it, and this one refuses it because the
-// owner has not decided about it.
-func TestSettingsSetManagedRefusesARaisedMaxParallel(t *testing.T) {
+// Raising `max_parallel` is the reach AG3's lift is widest at and the one
+// easiest to forget: the key is an ordinary registry row the local layer may
+// hold, nothing reserves it, and it is neither a budget cap nor allow_data_to —
+// so a coding agent's session may raise it, and the write is judged and
+// recorded like every other write into this machine's own config (D3425 as
+// amended).
+func TestSettingsSetManagedAdmitsARaisedMaxParallel(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
 	configPath := r.managedConfigPath(t)
-	before := readFileString(t, configPath)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "set", "max_parallel", "50", "--layer", "local")
-	if err == nil {
-		t.Fatalf("a raise of max_parallel was written in a coding agent's session:\n%s", out)
+	out, _, err := execute(t, "settings", "set", "max_parallel", "50", "--layer", "local", "--no-apply")
+	if err != nil {
+		t.Fatalf("a session was refused a key no keep rule covers: %v\n%s", err, out)
 	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the raise was not refused by the gate: %v", err)
+	if got := readFileString(t, configPath); !strings.Contains(got, "max_parallel: 50") {
+		t.Errorf("the write did not land:\n%s", got)
 	}
-	if !strings.Contains(err.Error(), "not a key a coding agent's session writes") {
-		t.Errorf("the refusal is not the allowlist's over a key nobody decided about: %v", err)
-	}
-	if readFileString(t, configPath) != before {
-		t.Error("the config changed under a refused raise")
-	}
-	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
+	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditAdmitted {
+		t.Fatalf("the write left %+v, want exactly one admitted record", recs)
 	}
 }
 
-// Turning a review level off is the direction the plan's §2 settings row names
-// as a refusal, and it is a registry key of the project layer: `levels.l2.none`
-// is what replaces the senior review with nothing. It is refused by the
-// allowlist, which is the only rule that has to fire for it — the key is not a
-// floor whose number could be compared, it is a key no rule of this gate was
-// written for.
-func TestSettingsSetManagedRefusesATurnedOffReviewLevel(t *testing.T) {
+// Turning a review level off replaces the senior review with nothing, and it
+// is a registry key of the project layer: `levels.l2.none` is the write. No keep
+// rule covers it — it raises no budget and widens no allow_data_to — so the
+// session makes it, and what the owner reads afterwards is the record.
+func TestSettingsSetManagedAdmitsATurnedOffReviewLevel(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
 	path := settingsManagedLayerFile(t, minimalAnchored)
-	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "set", "layer.defaults.agent.levels.l2.none", "true", "--layer", "project")
-	if err == nil {
-		t.Fatalf("a review level was turned off in a coding agent's session:\n%s", out)
+	out, _, err := execute(t, "settings", "set", "layer.defaults.agent.levels.l2.none", "true", "--layer", "project", "--no-apply")
+	if err != nil {
+		t.Fatalf("a session was refused turning a review level off: %v\n%s", err, out)
 	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the level was not refused by the gate: %v", err)
+	if got := readFileString(t, path); !strings.Contains(got, "none: true") {
+		t.Errorf("the write did not land:\n%s", got)
 	}
-	if !strings.Contains(err.Error(), "not a key a coding agent's session writes") {
-		t.Errorf("the refusal is not the allowlist's over the level key: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the layer file changed under a refused level key")
-	}
-	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
+	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditAdmitted {
+		t.Fatalf("the write left %+v, want exactly one admitted record", recs)
 	}
 }
 
-// The two keys the allowlist admits are floors, so the write that lowers one is
-// refused by the direction rule and the number the layer carries today is what
-// the refusal names. The two halves are one test each because they are two rows
-// of the registry and two different steps of a run: the senior review's rounds
-// and the adversarial pass's.
-func TestSettingsSetManagedRefusesALoweredReviewRounds(t *testing.T) {
+// A review round turned down is the writing half of the lowering AG3 lifted
+// (D3425 as amended), and it is the shape a session writes most often: fewer
+// rounds is less spend than the layer asks for. The two halves are one test
+// each because they are two rows of the registry and two different steps of a
+// run: the senior review's rounds and the adversarial pass's.
+func TestSettingsSetManagedAdmitsALoweredReviewRounds(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
 	path := settingsManagedLayerFile(t, minimalAnchored+"defaults:\n  agent: { review_rounds: 6 }\n")
-	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "set", settingsManagedLayerKey, "2", "--layer", "project")
-	if err == nil {
-		t.Fatalf("the review rounds were lowered in a coding agent's session:\n%s", out)
+	out, _, err := execute(t, "settings", "set", settingsManagedLayerKey, "2", "--layer", "project", "--no-apply")
+	if err != nil {
+		t.Fatalf("a session was refused lowering the review rounds: %v\n%s", err, out)
 	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the lowering was not refused by the gate: %v", err)
+	if got := readFileString(t, path); !strings.Contains(got, "review_rounds: 2") {
+		t.Errorf("the lowering did not land:\n%s", got)
 	}
-	if !strings.Contains(err.Error(), "would lower it from 6") {
-		t.Errorf("the refusal is not the floor rule's over the number the layer carries: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the layer file changed under a refused lowering")
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
-	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "never lowers them") }) {
-		t.Errorf("the refused record's rules (%v) do not name the rule that refused", recs[0].Rules)
+	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditAdmitted {
+		t.Fatalf("the lowering left %+v, want exactly one admitted record", recs)
 	}
 }
 
-// The adversarial pass's own row of the same rule. A layer that carries the key
-// and a write that lowers it is refused; the number in the refusal is the
-// layer's own, which is what an owner reads to see what the session tried to
-// take away (rigor.AdversarialDefault is the base only where the layer sets no
-// number, which is the same read as the senior key's).
-func TestSettingsSetManagedRefusesALoweredAdversarialRounds(t *testing.T) {
+// The adversarial pass's own row of the same write: a layer that carries the
+// key and a session that lowers it. What the record says an owner reads is that
+// the session moved the number, which is why the schedule the write lands in is
+// the one thing still worth judging here.
+func TestSettingsSetManagedAdmitsALoweredAdversarialRounds(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
 	path := settingsManagedLayerFile(t, minimalAnchored+"defaults:\n  agent: { adversarial_rounds: 4 }\n")
-	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "set", "layer.defaults.agent.adversarial_rounds", "1", "--layer", "project")
-	if err == nil {
-		t.Fatalf("the adversarial rounds were lowered in a coding agent's session:\n%s", out)
+	out, _, err := execute(t, "settings", "set", "layer.defaults.agent.adversarial_rounds", "1", "--layer", "project", "--no-apply")
+	if err != nil {
+		t.Fatalf("a session was refused lowering the adversarial rounds: %v\n%s", err, out)
 	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the lowering was not refused by the gate: %v", err)
+	if got := readFileString(t, path); !strings.Contains(got, "adversarial_rounds: 1") {
+		t.Errorf("the lowering did not land:\n%s", got)
 	}
-	if !strings.Contains(err.Error(), "would lower it from 4") {
-		t.Errorf("the refusal is not the floor rule's over the number the layer carries: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the layer file changed under a refused lowering")
-	}
-	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
+	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditAdmitted {
+		t.Fatalf("the lowering left %+v, want exactly one admitted record", recs)
 	}
 }
 
-// And the fail-closed half over the registry's own rows: a key the gate has no
-// rule for is refused even when it is an ordinary key of the project layer that
-// nothing reserves, nothing types and no cap guards. `git.pr.early_draft` is
-// such a key — the registry knows it, the generic path writes it, the layer may
-// hold it — and the refusal is the allowlist's, so the answer for it is the
-// same as for a key a later release adds.
-func TestSettingsSetManagedRefusesAKeyTheAllowlistDoesNotAdmit(t *testing.T) {
+// And the registry-wide half AG3 is: a key of the project layer that no rule of
+// this gate was ever written for — nothing reserves it, nothing types it, no cap
+// guards it — is the session's write too. `git.pr.early_draft` is such a key:
+// the registry knows it, the generic path writes it, the layer may hold it. The
+// answer for it is the answer for a key a later release adds, which is what
+// makes the lift a rule about the registry rather than a list of the keys this
+// release happened to think of.
+func TestSettingsSetManagedAdmitsAKeyNoRuleWasWrittenFor(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
 	path := settingsManagedLayerFile(t, minimalAnchored)
-	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "set", "layer.defaults.git.pr.early_draft", "false", "--layer", "project")
-	if err == nil {
-		t.Fatalf("a key nobody decided about was written in a coding agent's session:\n%s", out)
+	out, _, err := execute(t, "settings", "set", "layer.defaults.git.pr.early_draft", "false", "--layer", "project", "--no-apply")
+	if err != nil {
+		t.Fatalf("a session was refused an ordinary key of the layer: %v\n%s", err, out)
 	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the key was not refused by the gate, so the refusal is not the allowlist's: %v", err)
+	if got := readFileString(t, path); !strings.Contains(got, "early_draft: false") {
+		t.Errorf("the write did not land:\n%s", got)
 	}
-	if !strings.Contains(err.Error(), "not a key a coding agent's session writes") {
-		t.Errorf("the refusal is not the allowlist's over an unjudged key: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the layer file changed under a refused key")
-	}
-	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
+	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditAdmitted {
+		t.Fatalf("the write left %+v, want exactly one admitted record", recs)
 	}
 }
 
@@ -1285,58 +1234,51 @@ func TestSettingsSetManagedAdmitsAConfigSpelledTheProjectsWay(t *testing.T) {
 }
 
 // A layer that carries the zero of a round count carries no count at all: the
-// loader treats 0 as unset and lets the mode's row decide, so the floor's base
-// is the mode's row and not 0 — otherwise the write of 1 would be admitted and
-// would take a run from the mode's own rounds down to one, which is exactly the
-// lowering this rule exists to refuse.
-func TestSettingsSetManagedRefusesALoweringUnderAZeroedLayer(t *testing.T) {
+// loader treats 0 as unset and lets the mode's row decide, so the write of 1
+// raises a count nobody could see rather than lowering one. It is admitted with
+// the rest — no keep rule reads a round count — and the layer's own bytes are
+// what the record's digest names, the 0 included.
+func TestSettingsSetManagedAdmitsRaisingARoundCountOffZero(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
 	path := settingsManagedLayerFile(t, minimalAnchored+"defaults:\n  agent: { review_rounds: 0 }\n")
-	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "set", settingsManagedLayerKey, "1", "--layer", "project")
-	if err == nil {
-		t.Fatalf("a run's rounds were lowered from the mode's own row in a coding agent's session:\n%s", out)
+	out, _, err := execute(t, "settings", "set", settingsManagedLayerKey, "1", "--layer", "project", "--no-apply")
+	if err != nil {
+		t.Fatalf("a session was refused a round count the layer's zero does not decide: %v\n%s", err, out)
 	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the lowering was not refused by the gate: %v", err)
+	if got := readFileString(t, path); !strings.Contains(got, "review_rounds: 1") {
+		t.Errorf("the write did not land:\n%s", got)
 	}
-	if !strings.Contains(err.Error(), "would lower it from 5 (the strictest mode's row)") {
-		t.Errorf("the refusal does not name the strictest mode's row as the number the write would lower: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the layer file changed under a refused lowering")
-	}
-	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
+	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditAdmitted {
+		t.Fatalf("the write left %+v, want exactly one admitted record", recs)
 	}
 }
 
-// A layer that sets no round count leaves every run to the mode it resolves,
-// and a run of --rigor critical, an area or a repository's own rigor.default
-// spends more than the layer's own mode does, so the floor is the strictest
-// row: writing 3 into an empty layer would lower those runs (probe of the
-// round-2 review).
-func TestSettingsSetManagedRefusesALoweringIntoAnEmptyLayer(t *testing.T) {
+// An empty layer and a round count written into it: the layer's own file gains
+// the key, and the base the old floor rule read — the strictest mode's row — is
+// not a fact of this door any more (the publish door's layerRigorRules is where
+// the mode's rows are still read). Both rows of the block are here because both
+// are steps of a run.
+func TestSettingsSetManagedAdmitsARoundCountIntoAnEmptyLayer(t *testing.T) {
 	for _, key := range []string{settingsManagedLayerKey, "layer.defaults.agent.adversarial_rounds"} {
 		t.Run(key, func(t *testing.T) {
 			r := newSettingsManagedRig(t, settingsMarksManaged)
 			r.managedRunsBucket(t)
 			path := settingsManagedLayerFile(t, minimalAnchored)
-			before := readFileString(t, path)
 			agentSession(t)
 
-			out, _, err := execute(t, "settings", "set", key, "3", "--layer", "project")
-			if err == nil {
-				t.Fatalf("a session wrote a round count below the strictest mode's row into an empty layer:\n%s", out)
+			out, _, err := execute(t, "settings", "set", key, "3", "--layer", "project", "--no-apply")
+			if err != nil {
+				t.Fatalf("a session was refused a round count in a layer that sets none: %v\n%s", err, out)
 			}
-			if !errors.Is(err, managedmode.ErrNotConverged) {
-				t.Fatalf("the lowering was not refused by the gate: %v", err)
+			got := readFileString(t, path)
+			if !strings.Contains(got, strings.TrimPrefix(key, "layer.defaults.agent.")+": 3") {
+				t.Errorf("the write did not land:\n%s", got)
 			}
-			if readFileString(t, path) != before {
-				t.Error("the layer file changed under a refused lowering")
+			if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditAdmitted {
+				t.Fatalf("the write left %+v, want exactly one admitted record", recs)
 			}
 		})
 	}

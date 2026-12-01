@@ -64,6 +64,36 @@ func readFileString(t *testing.T, path string) string {
 	return string(data)
 }
 
+// settingsKeptWriteIsRefused asserts the refusal a coding agent's session reads
+// for the two writes AG3 keeps the owner's. want is the class's own phrase.
+//
+// What the assertion is about is that the class is why, and not the session:
+// the sentence names the key — the audit record carries it, and an owner months
+// later is looking for it — and prints neither the marker a reader could unset
+// nor the command a person would run, because a person at their own terminal
+// writes this by typing what they meant to type. The fence prints the diff above
+// the sentence, so a reader sees the edit it refused. The file is the caller's
+// to compare: a kept write leaves it as it was.
+func settingsKeptWriteIsRefused(t *testing.T, err error, out, key, want string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("the write landed, and %s is the owner's to decide:\n%s", key, out)
+	}
+	for _, s := range []string{key, want} {
+		if !strings.Contains(err.Error(), s) {
+			t.Errorf("the refusal does not name %q: %v", s, err)
+		}
+	}
+	for _, s := range []string{"CLAUDECODE", "at your own terminal"} {
+		if strings.Contains(err.Error(), s) {
+			t.Errorf("the refusal reads as the session's rather than the class's (%q names it): %v", s, err)
+		}
+	}
+	if !strings.Contains(out, "  + ") && !strings.Contains(out, "  - ") {
+		t.Errorf("the refusal prints no diff:\n%s", out)
+	}
+}
+
 // TestSettingsSetRefusesAKeyOwnedByAnotherFamily: `settings set` is the
 // generic path, and a key a dedicated family writes is refused here with that
 // family's command named rather than written by a second path (D853). The
@@ -149,31 +179,24 @@ func TestSettingsSetRepoLayerOutsideACheckoutIsRefused(t *testing.T) {
 	}
 }
 
-// TestSettingsSetRefusesInAnAgentSessionEvenWithYes: a write outside the
-// repository is refused in a coding agent's session, and the refusal prints the
-// diff and the command and writes nothing, --yes included (SD9).
-func TestSettingsSetRefusesInAnAgentSessionEvenWithYes(t *testing.T) {
+// TestSettingsSetWritesInAnAgentSession: the fence SD9 put in front of a coding
+// agent's session is gone with AG3 (D3425 as amended), and an ordinary key is
+// one a session writes wherever it lands — the local config included, which is
+// the file no checkout holds. The two classes that are still refused have their
+// own tests below; --yes was never the thing that lifted the fence and is not
+// what lifts this one either.
+func TestSettingsSetWritesInAnAgentSession(t *testing.T) {
 	_, localPath := settingsWriteHome(t)
-	before := readFileString(t, localPath)
 	t.Setenv("CLAUDECODE", "1")
 	out, _, err := execute(t, "settings", "set", "max_parallel", "5", "--layer", "local")
-	if err == nil {
-		t.Fatal("settings set wrote the local config from a coding agent's session")
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want %d (a user error: nothing was attempted)", ExitCode(err), ExitUserError)
-	}
-	if !strings.Contains(err.Error(), "CLAUDECODE") {
-		t.Errorf("the refusal does not name the marker: %v", err)
-	}
-	if !strings.Contains(err.Error(), "fugaro settings set max_parallel 5 --layer local") {
-		t.Errorf("the refusal does not print the command to run: %v", err)
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused an ordinary key: %v\n%s", err, out)
 	}
 	if !strings.Contains(out, "+ max_parallel: 5") {
-		t.Errorf("the refusal does not print the diff:\n%s", out)
+		t.Errorf("the write does not print the diff:\n%s", out)
 	}
-	if readFileString(t, localPath) != before {
-		t.Error("the refused write changed the local config")
+	if got := readFileString(t, localPath); !strings.Contains(got, "max_parallel: 5") {
+		t.Errorf("the local config does not carry the write:\n%s", got)
 	}
 }
 
@@ -194,27 +217,20 @@ func TestSettingsSetRepoLayerIsAllowedInAnAgentSession(t *testing.T) {
 }
 
 // TestCeilingLooseningRefusesInAnAgentSession: the per-run and per-day ceilings
-// are caps like the budget's, and D1552 fences their loosening exactly as D1542
-// fences a raise — the owner's own session, and no prompt anywhere. A coding
-// agent's session is refused with the command to run itself whatever --yes says,
-// and the owner's own terminal is asked nothing. The direct /config write by a
-// budget admin is not this fence's business: it stays an IAM matter.
+// are caps like the budget's, so loosening one is the raise AG3 keeps the
+// owner's (D3425 as amended) — and what refuses it is the class and not the
+// session: the sentence names the key and the class, and prints neither the
+// marker a reader could unset nor the command a person would run. The owner's
+// own terminal is asked nothing. The direct /config write by a budget admin is
+// not this fence's business: it stays an IAM matter.
 func TestCeilingLooseningRefusesInAnAgentSession(t *testing.T) {
 	settingsWriteHome(t)
 	path := settingsWriteCheckout(t, settingsRepoYAML("budget:\n  per_run_usd: 10\n"))
 	before := readFileString(t, path)
 
 	agentSession(t)
-	_, _, err := execute(t, "settings", "set", "budget.per_run_usd", "50", "--layer", "repo")
-	if err == nil {
-		t.Fatal("a coding agent's session loosened a repository's ceiling")
-	}
-	if !strings.Contains(err.Error(), "CLAUDECODE") {
-		t.Errorf("the refusal does not name the marker: %v", err)
-	}
-	if !strings.Contains(err.Error(), "fugaro settings set budget.per_run_usd 50 --layer repo") {
-		t.Errorf("the refusal does not print the command to run: %v", err)
-	}
+	out, _, err := execute(t, "settings", "set", "budget.per_run_usd", "50", "--layer", "repo")
+	settingsKeptWriteIsRefused(t, err, out, "budget.per_run_usd", "raises a budget")
 	if readFileString(t, path) != before {
 		t.Error("the refused write changed fugaro.yaml")
 	}
@@ -224,7 +240,7 @@ func TestCeilingLooseningRefusesInAnAgentSession(t *testing.T) {
 	// form used to ask for was the last prompt of a raise).
 	noAgentSession(t)
 	typed(t)
-	out, _, err := executeStdin(t, "", "settings", "set", "budget.per_run_usd", "50", "--layer", "repo")
+	out, _, err = executeStdin(t, "", "settings", "set", "budget.per_run_usd", "50", "--layer", "repo")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -233,26 +249,19 @@ func TestCeilingLooseningRefusesInAnAgentSession(t *testing.T) {
 	}
 }
 
-// TestSettingsSetRepoLayerRefusesALooseningInAnAgentSession: the typed-name
-// carve-out (spec §4.2 step 4). The file decides the ceiling of every run the
-// branch starts, so an agent session may propose that edit but not make it,
-// even at --layer repo and even with --yes.
+// TestSettingsSetRepoLayerRefusesALooseningInAnAgentSession: the carve-out AG3
+// left in place. The file decides the ceiling of every run the branch starts, so
+// a session writes it — the repository's own file is one it could edit anyway —
+// except for this edit: a raise is the owner's to decide whoever writes it, at
+// --layer repo included and whatever --yes says.
 func TestSettingsSetRepoLayerRefusesALooseningInAnAgentSession(t *testing.T) {
 	settingsWriteHome(t)
 	path := settingsWriteCheckout(t, settingsRepoYAML("budget:\n  per_run_usd: 10\n"))
 	before := readFileString(t, path)
 	t.Setenv("CLAUDECODE", "1")
 	out, _, err := execute(t, "settings", "set", "budget.per_run_usd", "50", "--layer", "repo")
-	if err == nil {
-		t.Fatal("a coding agent's session loosened a repository's ceiling")
-	}
-	if !strings.Contains(err.Error(), "CLAUDECODE") {
-		t.Errorf("the refusal does not name the marker: %v", err)
-	}
-	if !strings.Contains(err.Error(), "fugaro settings set budget.per_run_usd 50 --layer repo") {
-		t.Errorf("the refusal does not print the command to run: %v", err)
-	}
-	if !strings.Contains(out, "+   per_run_usd: 50") {
+	settingsKeptWriteIsRefused(t, err, out, "budget.per_run_usd", "raises a budget")
+	if !strings.Contains(out, "per_run_usd: 50") {
 		t.Errorf("the refusal does not print the diff:\n%s", out)
 	}
 	if readFileString(t, path) != before {
@@ -1276,14 +1285,12 @@ func TestSettingsSetComparesACeilingAgainstTheValueARunGets(t *testing.T) {
 	before := readFileString(t, path)
 
 	// The repository's file writes no cap; the layer below holds 10, so 50
-	// raises what a run gets: the widening, which this session cannot make
-	// because it is a coding agent's (D1542, D1552) — the comparison is the
-	// reason, not the value on the command line.
+	// raises what a run gets: the raise AG3 keeps the owner's (D3425 as
+	// amended) — the comparison is the reason, not the value on the command
+	// line.
 	agentSession(t)
-	_, _, err := execute(t, "settings", "set", "budget.per_run_usd", "50", "--layer", "repo")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a cap that raises what a run gets was written in an agent session: %v", err)
-	}
+	out, _, err := execute(t, "settings", "set", "budget.per_run_usd", "50", "--layer", "repo")
+	settingsKeptWriteIsRefused(t, err, out, "budget.per_run_usd", "raises a budget")
 	if readFileString(t, path) != before {
 		t.Error("the refused write changed fugaro.yaml")
 	}
@@ -1303,10 +1310,8 @@ func TestSettingsSetComparesACeilingAgainstTheValueARunGets(t *testing.T) {
 	// though a run still gets the layer's.
 	loose := settingsWriteCheckout(t, settingsRepoYAML("budget:\n  per_run_usd: 50\n"))
 	agentSession(t)
-	_, _, err = execute(t, "settings", "set", "budget.per_run_usd", "20", "--layer", "repo")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a cap that raises the file's own ceiling was written in an agent session: %v", err)
-	}
+	out, _, err = execute(t, "settings", "set", "budget.per_run_usd", "20", "--layer", "repo")
+	settingsKeptWriteIsRefused(t, err, out, "budget.per_run_usd", "raises a budget")
 	if got := readFileString(t, loose); !strings.Contains(got, "per_run_usd: 50") {
 		t.Errorf("the refused write changed fugaro.yaml:\n%s", got)
 	}
@@ -2054,9 +2059,15 @@ func TestSettingsSetAddEntryRefusesAnEntryWithNothingBesideItsName(t *testing.T)
 
 // TestSettingsSetAddEntrySecretsMemberIsATypedWidening: an entry write is
 // classified exactly as a scalar write is (D1165), and growing a workflow's
-// secrets hands a run a credential it did not have — so it is the widening
-// D846 reserves, askable with --yes only outside a coding agent's session
-// (D1107). The dry run answers for it and the fence comes first.
+// secrets hands a run a credential it did not have — so it is the widening D846
+// reserves, askable with --yes and asked nothing where a terminal answers it
+// (D1107). The dry run answers for it.
+//
+// AG3 does not keep it (D3425 as amended): a credential a workflow may reach is
+// neither a budget nor allow_data_to, and the fence D846 put in front of a
+// coding agent's session is gone, so the write lands there too — the class that
+// stays the owner's is a name this command has to take from a person's own
+// typed token, which is `credentials` beside it and not this block.
 func TestSettingsSetAddEntrySecretsMemberIsATypedWidening(t *testing.T) {
 	settingsWriteHome(t)
 	path := settingsWriteCheckout(t, settingsRepoWithEntries)
@@ -2071,35 +2082,26 @@ func TestSettingsSetAddEntrySecretsMemberIsATypedWidening(t *testing.T) {
 		t.Error("the dry run changed fugaro.yaml")
 	}
 
-	// A widening asks nothing at the owner's own terminal (D1552, D1555), and
-	// an agent's session is what refuses it instead.
-	agentSession(t)
-	out, _, err := execute(t, "settings", "set", "workflows.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "repo")
-	if err == nil {
-		t.Fatalf("the widening was written in an agent session:\n%s", out)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the refused write changed fugaro.yaml")
-	}
-	noAgentSession(t)
-
+	// A widening asks nothing at the owner's own terminal (D1552, D1555) and is
+	// a coding agent's session's write as well.
 	for _, marker := range agentMarkers {
 		t.Run(marker, func(t *testing.T) {
 			noTerminal(t) // every one of the six is an agent's session with no terminal
 			t.Setenv(marker, "1")
 			out, _, err := execute(t, "settings", "set", "workflows.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "repo")
-			if err == nil {
-				t.Fatalf("--yes lifted the fence for a secrets member:\n%s", out)
+			if err != nil {
+				t.Fatalf("a coding agent's session was refused a secrets member, which is neither a budget nor allow_data_to: %v\n%s", err, out)
 			}
-			if !strings.Contains(err.Error(), "settings set") || !strings.Contains(err.Error(), "--add-entry") {
-				t.Errorf("the refusal does not print the command a person runs at their own terminal: %v", err)
+			if got := readFileString(t, path); !strings.Contains(got, "ci-token") {
+				t.Errorf("the write did not land:\n%s", got)
 			}
-			if readFileString(t, path) != before {
-				t.Error("the refused write changed fugaro.yaml")
+			if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
 
+	noAgentSession(t)
 	if out, _, err := execute(t, "settings", "set", "workflows.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "repo"); err != nil {
 		t.Fatalf("--yes did not answer the widening outside a coding agent's session: %v\n%s", err, out)
 	}
@@ -2316,10 +2318,10 @@ func TestSettingsSetTrustedAddIsAWideningThatAsksNothing(t *testing.T) {
 }
 
 // TestSettingsSetAgentBudgetRaiseRefusesInAnAgentSession: agent.max_budget_usd
-// is a stage's own spend cap, so raising it is the widening D846 types — the
-// file it would edit decides what every run this branch starts may spend — and
-// its fence is the coding agent's session (D1552), the comparison being against
-// what a run gets today rather than against the file's own text: the project
+// is a stage's own spend cap, so raising it is a budget raise, one of the two
+// classes AG3 keeps the owner's (D3425 as amended): the file it would edit
+// decides what every run this branch starts may spend. The comparison is against
+// what a run gets today rather than against the file's own text — the project
 // layer's defaults and the layer file itself are ceilings of the same kind one
 // door along.
 func TestSettingsSetAgentBudgetRaiseRefusesInAnAgentSession(t *testing.T) {
@@ -2327,10 +2329,8 @@ func TestSettingsSetAgentBudgetRaiseRefusesInAnAgentSession(t *testing.T) {
 	path := settingsWriteCheckout(t, settingsRepoYAML("agent:\n  max_budget_usd: 30\n"))
 	before := readFileString(t, path)
 	agentSession(t)
-	_, _, err := execute(t, "settings", "set", "agent.max_budget_usd", "40", "--layer", "repo")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a raised agent budget was written in an agent session: %v", err)
-	}
+	out, _, err := execute(t, "settings", "set", "agent.max_budget_usd", "40", "--layer", "repo")
+	settingsKeptWriteIsRefused(t, err, out, "agent.max_budget_usd", "raises a budget")
 	if readFileString(t, path) != before {
 		t.Error("the refused write changed fugaro.yaml")
 	}
@@ -2350,10 +2350,8 @@ func TestSettingsSetAgentBudgetRaiseRefusesInAnAgentSession(t *testing.T) {
 	// widening under the same fence.
 	settingsWriteLayerFile(t, "defaults:\n  agent:\n    max_budget_usd: 30\n")
 	agentSession(t)
-	_, _, err = execute(t, "settings", "set", "layer.defaults.agent.max_budget_usd", "40", "--layer", "project")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a raised layer default for the agent budget was written in an agent session: %v", err)
-	}
+	out, _, err = execute(t, "settings", "set", "layer.defaults.agent.max_budget_usd", "40", "--layer", "project")
+	settingsKeptWriteIsRefused(t, err, out, "layer.defaults.agent.max_budget_usd", "raises a budget")
 
 	// And what a run gets is the resolved value, not the file being edited: a
 	// repository's file that writes no cap of its own is the same widening when
@@ -2367,30 +2365,26 @@ func TestSettingsSetAgentBudgetRaiseRefusesInAnAgentSession(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = execute(t, "settings", "set", "agent.max_budget_usd", "40", "--layer", "repo")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a budget that raises what a run gets was written in an agent session: %v", err)
-	}
+	out, _, err = execute(t, "settings", "set", "agent.max_budget_usd", "40", "--layer", "repo")
+	settingsKeptWriteIsRefused(t, err, out, "agent.max_budget_usd", "raises a budget")
 }
 
 // TestSettingsSetAgentTokensZeroRefusesInAnAgentSession: agent.max_run_tokens
 // is a whole run's token ceiling, and 0 is not a small cap but no cap at all
 // (`config.Agent`: "0 is none"), so writing it is the act `unset` is under
-// another name — the widening whatever it replaces, a file that holds no cap
-// yet included, and a coding agent's session cannot make one (D1552).
+// another name — a raise whatever it replaces, a file that holds no cap yet
+// included, and AG3 keeps a raise the owner's (D3425 as amended). The two
+// spellings are one class apiece: the removal says what it takes away, the
+// write of a zero says what it raises.
 func TestSettingsSetAgentTokensZeroRefusesInAnAgentSession(t *testing.T) {
 	settingsWriteHome(t)
 	path := settingsWriteCheckout(t, settingsRepoYAML("agent:\n  max_run_tokens: 300000\n"))
 	before := readFileString(t, path)
 	agentSession(t)
-	_, _, err := execute(t, "settings", "set", "agent.max_run_tokens", "0", "--layer", "repo")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a token cap was removed in an agent session: %v", err)
-	}
-	_, _, err = execute(t, "settings", "unset", "agent.max_run_tokens", "--layer", "repo")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a token cap was unset in an agent session: %v", err)
-	}
+	out, _, err := execute(t, "settings", "set", "agent.max_run_tokens", "0", "--layer", "repo")
+	settingsKeptWriteIsRefused(t, err, out, "agent.max_run_tokens", "raises a budget")
+	out, _, err = execute(t, "settings", "unset", "agent.max_run_tokens", "--layer", "repo")
+	settingsKeptWriteIsRefused(t, err, out, "agent.max_run_tokens", "hands the decision back to a looser layer")
 	if readFileString(t, path) != before {
 		t.Error("a refused write changed fugaro.yaml")
 	}
@@ -2406,14 +2400,12 @@ func TestSettingsSetAgentTokensZeroRefusesInAnAgentSession(t *testing.T) {
 	}
 
 	// A file that holds no cap at all is the same act: no cap is the loosest a
-	// ceiling can be written, so a first write of 0 is the same widening.
+	// ceiling can be written, so a first write of 0 is the same raise.
 	fresh := settingsWriteCheckout(t, settingsRepoYAML(""))
 	beforeFresh := readFileString(t, fresh)
 	agentSession(t)
-	_, _, err = execute(t, "settings", "set", "agent.max_run_tokens", "0", "--layer", "repo")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a first write of 0 was written in an agent session: %v", err)
-	}
+	out, _, err = execute(t, "settings", "set", "agent.max_run_tokens", "0", "--layer", "repo")
+	settingsKeptWriteIsRefused(t, err, out, "agent.max_run_tokens", "raises a budget")
 	if readFileString(t, fresh) != beforeFresh {
 		t.Error("the refused write changed fugaro.yaml")
 	}
@@ -2458,10 +2450,8 @@ func TestSettingsSetAgentBudgetRaiseFromTheBuiltInDefaultRefusesInAnAgentSession
 	path := settingsWriteCheckout(t, settingsRepoYAML(""))
 	before := readFileString(t, path)
 	agentSession(t)
-	_, _, err := execute(t, "settings", "set", "agent.max_budget_usd", "1000", "--layer", "repo")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a budget raised from the built-in default was written in an agent session: %v", err)
-	}
+	out, _, err := execute(t, "settings", "set", "agent.max_budget_usd", "1000", "--layer", "repo")
+	settingsKeptWriteIsRefused(t, err, out, "agent.max_budget_usd", "raises a budget")
 	if readFileString(t, path) != before {
 		t.Error("the refused write changed fugaro.yaml")
 	}
@@ -2469,10 +2459,8 @@ func TestSettingsSetAgentBudgetRaiseFromTheBuiltInDefaultRefusesInAnAgentSession
 	// The layer file's own defaults are the same cap, and a layer file that
 	// carries none is under the same built-in one.
 	settingsWriteLayerFile(t, "")
-	_, _, err = execute(t, "settings", "set", "layer.defaults.agent.max_budget_usd", "1000", "--layer", "project")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a layer default raised from the built-in default was written in an agent session: %v", err)
-	}
+	out, _, err = execute(t, "settings", "set", "layer.defaults.agent.max_budget_usd", "1000", "--layer", "project")
+	settingsKeptWriteIsRefused(t, err, out, "layer.defaults.agent.max_budget_usd", "raises a budget")
 
 	// Lowering below the built-in default takes spend away, so it stays the
 	// ordinary write: a terminal answering y is enough. The base is the default
@@ -2488,27 +2476,18 @@ func TestSettingsSetAgentBudgetRaiseFromTheBuiltInDefaultRefusesInAnAgentSession
 	}
 }
 
-// TestSettingsSetAgentBudgetRaiseFromTheDefaultRefusedInAnAgentSession: the
-// built-in default is a ceiling too, so the raise the test above refuses for a
-// session with no terminal is refused in a coding agent's session outright —
-// --yes included, which is where the widening would otherwise land without
-// anyone having read it.
+// TestSettingsSetAgentBudgetRaiseFromTheDefaultRefusedInAnAgentSession: --yes
+// is not what lifts the keep rule. It answers a confirmation, and a raise is not
+// a confirmation's to give — the class is what refuses it, and the class is the
+// owner's whoever passes the flag (D3425 as amended).
 func TestSettingsSetAgentBudgetRaiseFromTheDefaultRefusedInAnAgentSession(t *testing.T) {
 	settingsWriteHome(t)
 	path := settingsWriteCheckout(t, settingsRepoYAML(""))
 	before := readFileString(t, path)
 	t.Setenv("CLAUDECODE", "1")
 
-	out, _, err := execute(t, "settings", "set", "agent.max_budget_usd", "1000", "--layer", "repo")
-	if err == nil {
-		t.Fatal("a budget raised from the built-in default was written in a coding agent's session")
-	}
-	if !strings.Contains(err.Error(), "CLAUDECODE") {
-		t.Errorf("the refusal does not name the variable to unset: %v", err)
-	}
-	if !strings.Contains(err.Error(), "fugaro settings set") {
-		t.Errorf("the refusal does not print the command to run at a terminal: %v", err)
-	}
+	out, _, err := execute(t, "settings", "set", "agent.max_budget_usd", "1000", "--layer", "repo", "--yes")
+	settingsKeptWriteIsRefused(t, err, out, "agent.max_budget_usd", "raises a budget")
 	if !strings.Contains(out, path) {
 		t.Errorf("the refusal does not name the file it refused to write:\n%s", out)
 	}
@@ -2518,12 +2497,12 @@ func TestSettingsSetAgentBudgetRaiseFromTheDefaultRefusedInAnAgentSession(t *tes
 }
 
 // TestSettingsSetTheNewTypedRowsAreRefusedInAnAgentSession: the fence SD9 puts
-// around a coding agent's session belongs to the file, not to the edit — it
-// comes before the confirmation, and --yes never lifts it. A row added to the
-// typed directions is one more edit that fence has to hold, and the loop is over
-// agentenv.Markers itself rather than a copy, so a marker the tree adds is one
-// these rows are held to. Every case names a repository's own file, the one a
-// session may otherwise edit: without the typed form each of them would land.
+// around a coding agent's session belongs to the class now and not to the file,
+// not to the edit and not to --yes (D3425 as amended). Auxiliary: the rows D846
+// typed are the rows AG3 measured, so each of them holds either the keep
+// sentence or the write, and none of them holds a session's fence. The loop is
+// over agentenv.Markers itself rather than a copy, so a marker the tree adds is
+// one these rows are held to. Every case names a repository's own file.
 func TestSettingsSetTheNewTypedRowsAreRefusedInAnAgentSession(t *testing.T) {
 	settingsWriteHome(t)
 	trusted := "followup:\n  trusted:\n    - \"100000001\"\n"
@@ -2532,14 +2511,32 @@ func TestSettingsSetTheNewTypedRowsAreRefusedInAnAgentSession(t *testing.T) {
 		t.Run(marker, func(t *testing.T) {
 			noTerminal(t) // every one of the six is an agent's session with no terminal
 			for _, c := range []struct {
-				name string
-				args []string
-				yaml string
+				name    string
+				args    []string
+				yaml    string
+				want    string // the class's phrase, or "" for a write that lands
+				touched string // a line the landed write leaves in the file
 			}{
-				{"a name added to followup.trusted", []string{"settings", "set", "followup.trusted", "--add", "100000002", "--layer", "repo"}, trusted},
-				{"an agent budget raised", []string{"settings", "set", "agent.max_budget_usd", "1000", "--layer", "repo"}, ""},
-				{"an agent token cap taken to 0", []string{"settings", "set", "agent.max_run_tokens", "0", "--layer", "repo"}, tokens},
-				{"an agent token cap unset", []string{"settings", "unset", "agent.max_run_tokens", "--layer", "repo"}, tokens},
+				{
+					"a name added to followup.trusted",
+					[]string{"settings", "set", "followup.trusted", "--add", "100000002", "--layer", "repo"},
+					trusted, "", "100000002",
+				},
+				{
+					"an agent budget raised",
+					[]string{"settings", "set", "agent.max_budget_usd", "1000", "--layer", "repo"},
+					"", "raises a budget", "max_budget_usd: 1000",
+				},
+				{
+					"an agent token cap taken to 0",
+					[]string{"settings", "set", "agent.max_run_tokens", "0", "--layer", "repo"},
+					tokens, "raises a budget", "max_run_tokens: 0",
+				},
+				{
+					"an agent token cap unset",
+					[]string{"settings", "unset", "agent.max_run_tokens", "--layer", "repo"},
+					tokens, "hands the decision back to a looser layer", "",
+				},
 			} {
 				t.Run(c.name, func(t *testing.T) {
 					path := settingsWriteCheckout(t, settingsRepoYAML(c.yaml))
@@ -2547,20 +2544,17 @@ func TestSettingsSetTheNewTypedRowsAreRefusedInAnAgentSession(t *testing.T) {
 					t.Setenv(marker, "1")
 
 					out, _, err := execute(t, c.args...)
-					if err == nil {
-						t.Fatal("the write landed in a coding agent's session")
+					key := c.args[2]
+					if c.want == "" {
+						if err != nil {
+							t.Fatalf("the write was refused in a coding agent's session and it is not one of the two kept classes: %v\n%s", err, out)
+						}
+						if got := readFileString(t, path); !strings.Contains(got, c.touched) {
+							t.Errorf("the write did not land:\n%s", got)
+						}
+						return
 					}
-					if !strings.Contains(err.Error(), marker) {
-						t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-					}
-					if !strings.Contains(err.Error(), "nothing was written") {
-						t.Errorf("the refusal does not say nothing was written: %v", err)
-					}
-					// The removal spells its diff with a - line and the writes
-					// with a + one, so the test looks for either.
-					if !strings.Contains(out, path) || (!strings.Contains(out, "  + ") && !strings.Contains(out, "  - ")) {
-						t.Errorf("the refusal does not print the file and the diff:\n%s", out)
-					}
+					settingsKeptWriteIsRefused(t, err, out, key, c.want)
 					if readFileString(t, path) != before {
 						t.Error("the file changed in a coding agent's session")
 					}
@@ -2680,10 +2674,8 @@ func TestSettingsCeilingBaseIsNeverLooserThanTheFile(t *testing.T) {
 	path := settingsWriteCheckout(t, settingsRepoYAML("budget:\n  per_run_usd: 50\n"))
 
 	agentSession(t)
-	_, _, err := execute(t, "settings", "set", "budget.per_run_usd", "60", "--layer", "repo")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a cap that raises the file's own ceiling was written in an agent session: %v", err)
-	}
+	out, _, err := execute(t, "settings", "set", "budget.per_run_usd", "60", "--layer", "repo")
+	settingsKeptWriteIsRefused(t, err, out, "budget.per_run_usd", "raises a budget")
 	if got := readFileString(t, path); !strings.Contains(got, "per_run_usd: 50") {
 		t.Errorf("the refused write changed fugaro.yaml:\n%s", got)
 	}
@@ -2761,13 +2753,11 @@ func TestSettingsSetWritingZeroThatRemovesACapIsAWidening(t *testing.T) {
 			}
 			before := readFileString(t, path)
 
-			// The widening is refused in a coding agent's session (D1552), the
-			// fence being the session rather than a prompt (D1540).
+			// Removing a cap is the raise AG3 keeps the owner's (D3425 as
+			// amended), whichever spelling took the cap away (D1540).
 			agentSession(t)
-			_, _, err := execute(t, "settings", "set", c.key, "0", "--layer", c.layer)
-			if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-				t.Fatalf("a cap was removed in an agent session: %v", err)
-			}
+			out, _, err := execute(t, "settings", "set", c.key, "0", "--layer", c.layer)
+			settingsKeptWriteIsRefused(t, err, out, c.key, "raises a budget")
 			if got := readFileString(t, path); got != before {
 				t.Errorf("the refused write changed the file:\n%s", got)
 			}
