@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -55,6 +56,9 @@ type Compute struct {
 	instances map[string]*computeInstance // by zone and name
 	order     []string                    // zone/name, oldest first
 	deletes   []string                    // zone/name, in order
+	// nextID is the id the next instance added gets, so that every instance
+	// carries one as a real one always does (SetInstanceID replaces it).
+	nextID int
 	// families, networks and subnetworks are what the three read-only gets
 	// `fugaro doctor` makes for a Batch installation answer from: the
 	// preload image family a run's bootDisk names, and the network and
@@ -71,6 +75,13 @@ type computeInstance struct {
 	name   string
 	labels map[string]string
 	status string
+	// id is the instance's numeric id, which the API renders as a decimal
+	// string. It is set when the instance is added, so every instance has one
+	// as a real one always does, and SetInstanceID replaces it: a caller that
+	// holds an instance to an id it read elsewhere (the credentials service's
+	// VM-to-job link, whose token names one) needs the two to be able to agree
+	// or to differ.
+	id string
 	// created is what the listing renders as creationTimestamp; rawCreated,
 	// when set, is rendered verbatim instead: the API answers a string, and a
 	// string this build cannot parse is a fact about the instance rather than
@@ -122,8 +133,34 @@ func (f *Compute) add(zone, name string, labels map[string]string, created time.
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	f.instances[zone+"/"+name] = &computeInstance{zone: zone, name: name, labels: labels, status: "RUNNING", created: created}
+	f.nextID++
+	f.instances[zone+"/"+name] = &computeInstance{
+		zone: zone, name: name, labels: labels, status: "RUNNING",
+		id: strconv.Itoa(f.nextID), created: created,
+	}
 	f.order = append(f.order, zone+"/"+name)
+}
+
+// SetInstanceID replaces an instance's numeric id, which the aggregated list
+// and the instance's own get render. The instance has to exist already; a name
+// the fake does not hold is left alone, as SetInstanceCreatedRaw's is.
+func (f *Compute) SetInstanceID(zone, name, id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := f.instances[zone+"/"+name]; i != nil {
+		i.id = id
+	}
+}
+
+// InstanceID is an instance's numeric id as the API renders it, or "" when it
+// does not exist.
+func (f *Compute) InstanceID(zone, name string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := f.instances[zone+"/"+name]; i != nil {
+		return i.id
+	}
+	return ""
 }
 
 // Deletes returns every instances.delete the fake answered, as "zone/name",
@@ -318,6 +355,7 @@ func (f *Compute) render(i *computeInstance) map[string]any {
 	}
 	return map[string]any{
 		"kind":              "compute#instance",
+		"id":                i.id,
 		"name":              i.name,
 		"zone":              "https://www.googleapis.com/compute/v1/projects/" + f.defProject() + "/zones/" + i.zone,
 		"status":            i.status,
