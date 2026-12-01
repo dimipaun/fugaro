@@ -105,9 +105,12 @@ func TestClassifiesATimedOutVerifyStep(t *testing.T) {
 //
 // The stage's own clock is not the governance tripwire of the same word: a
 // stage that passes the checkpoint's bound halts the run, and a halted run
-// carries its halt's family (halted_governance), which is the reason the class
-// is named for the failure and not for the stop.
+// carries its halt's family (halted_governance), which is why this class is
+// named for the failure and not for the stop.
 func TestClassifiesAStageTimeout(t *testing.T) {
+	if string(StageTimeout) != "stage_timeout" {
+		t.Errorf("the class is spelled %q, want %q: the value is what a record carries and what the schema's enum publishes, so another spelling is a class no reader of a record ever finds", StageTimeout, "stage_timeout")
+	}
 	if !slices.Contains(Classes(), StageTimeout) {
 		t.Fatalf("%q is not one of Classes(): the vocabulary is closed, so a class outside it is one no schema's enum and no report's table carries", StageTimeout)
 	}
@@ -118,9 +121,6 @@ func TestClassifiesAStageTimeout(t *testing.T) {
 	if p.Kind != KindInfra || !p.Retryable || !p.NeedsOwner {
 		t.Errorf("stage_timeout's properties = %+v, want the run's own machinery, a re-run that may finish inside the bound, and a setting a person raises: the row is what tells a reader to change the bound rather than the work", p)
 	}
-	if StageTimeout == Unclassified || StageTimeout == TestsFailed || StageTimeout == HaltedGovernance {
-		t.Errorf("stage_timeout is spelled as %q: a class that reads as another is a cause no reader can tell apart from it", StageTimeout)
-	}
 }
 
 // TestClassifiesAMissingCredential: a run that needed a credential the
@@ -129,8 +129,14 @@ func TestClassifiesAStageTimeout(t *testing.T) {
 // run a halt carried there: one record holds one class, and the status says
 // which of the two stops it was.
 func TestClassifiesAMissingCredential(t *testing.T) {
+	if string(NoCredential) != "no_credential" {
+		t.Errorf("the class is spelled %q, want %q: the value is what a record carries and what the schema's enum publishes, so another spelling is a class no reader of a record ever finds", NoCredential, "no_credential")
+	}
 	if !slices.Contains(Classes(), NoCredential) {
 		t.Fatalf("%q is not one of Classes(): the vocabulary is closed, so a class outside it is one no schema's enum and no report's table carries", NoCredential)
+	}
+	if NoCredential == HaltedCredential {
+		t.Errorf("no_credential and halted_credential are one value: a halt's family and the credential a run could not get are two causes, and a report that counts them as one cannot name the fix for either")
 	}
 	p, ok := PropertiesOf(NoCredential)
 	if !ok {
@@ -138,9 +144,6 @@ func TestClassifiesAMissingCredential(t *testing.T) {
 	}
 	if p.Kind != KindInfra || !p.Retryable || !p.NeedsOwner {
 		t.Errorf("no_credential's properties = %+v, want infra, a re-run once the account answers, and a person to make it answer: the class exists so the report names the credential rather than the cap beside it", p)
-	}
-	if NoCredential == HaltedCredential {
-		t.Errorf("no_credential is spelled as %q, the class a halt of the same family writes: two names for one class is a value a reader cannot act on", HaltedCredential)
 	}
 }
 
@@ -150,8 +153,14 @@ func TestClassifiesAMissingCredential(t *testing.T) {
 // says nothing about why, or infra_error, which is a run that never got far
 // enough to name anything at all.
 func TestClassifiesAnAgentCrash(t *testing.T) {
+	if string(Crash) != "crash" {
+		t.Errorf("the class is spelled %q, want %q: the value is what a record carries and what the schema's enum publishes, so another spelling is a class no reader of a record ever finds", Crash, "crash")
+	}
 	if !slices.Contains(Classes(), Crash) {
 		t.Fatalf("%q is not one of Classes(): the vocabulary is closed, so a class outside it is one no schema's enum and no report's table carries", Crash)
+	}
+	if Crash == StageNoResult || Crash == InfraError {
+		t.Errorf("crash is spelled as %q: a class that reads as another is a cause no reader can tell apart from it", Crash)
 	}
 	p, ok := PropertiesOf(Crash)
 	if !ok {
@@ -159,8 +168,5 @@ func TestClassifiesAnAgentCrash(t *testing.T) {
 	}
 	if p.Kind != KindInfra || !p.Retryable || p.NeedsOwner {
 		t.Errorf("crash's properties = %+v, want infra, a re-run that tells a flake from a fault, and nothing a person has to do first: a crash is not a cap to raise or a checkpoint to read", p)
-	}
-	if Crash == StageNoResult || Crash == InfraError {
-		t.Errorf("crash is spelled as %q: a class that reads as another is a cause no reader can tell apart from it", Crash)
 	}
 }
