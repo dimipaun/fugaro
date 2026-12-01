@@ -10603,8 +10603,8 @@ doctor's Batch checks do not pass for this installation -- …` with the first t
 the checks whose fix is `fugaro update` alone (R14: the run accounts' roles and `actAs`, the link's
 two reads) are never among them, because the selection is what triggers that update. Run it as a
 person who is not an operator as well: their selection lands on their own machine and reads `this
-selection is local to this machine: an operator must opt the installation in, then run fugaro
-update` instead of the update line, and writes nothing into the published block. Run
+selection is local to this machine: an operator must opt the installation in` instead of the update
+line, and writes nothing into the published block. Run
 it in a coding agent's session as well: the write is refused there (it is a widening — a run's job
 gets a VM with a Docker daemon on it, design §1 — the same class as the provisioning step's own
 refusal), and `fugaro backends use cloud-run` is never refused. **FACT:** that `backend:` is not

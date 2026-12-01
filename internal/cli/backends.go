@@ -323,7 +323,10 @@ const backendsUseUpdateNext = "fugaro update is the next step: it applies the co
 // backendsUseNeedsAnOperator is what a selection by anyone who is not an
 // operator ends with (R2): the write landed on this machine and nowhere else,
 // and the fact that makes the installation launch is an operator's to write.
-const backendsUseNeedsAnOperator = "this selection is local to this machine: an operator must opt the installation in, then run fugaro update"
+// It names the opt-in and not the update: naming a followed-up command as the
+// reader's own step is the hand-off the acceptance forbids, and this reader is
+// not the one who takes the step either way.
+const backendsUseNeedsAnOperator = "this selection is local to this machine: an operator must opt the installation in"
 
 // backendsUseOperator reports whether the person running this command is an
 // operator of the installation, read off the list the launcher grants are built
