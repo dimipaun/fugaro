@@ -399,11 +399,12 @@ func TestUpgradeCloudStaleJobConfigNoteNeverLeaksAValue(t *testing.T) {
 	}
 }
 
-// TestUpgradeCloudCopyNoteNeverReadsTheCloudUnderCheckOrAgent: --check makes
-// no cloud call (U6) and a coding agent's session never reaches the cloud
-// step at all (U7); the job-config-copy note must not change that, even when
+// TestUpgradeCloudCopyNoteNeverReadsTheCloudUnderCheck: --check makes no cloud
+// call (U6); the job-config-copy note must not change that, even when
 // providers and model_prices are configured, by reading the fake Cloud Run
-// server directly.
+// server directly. A coding agent's session has its own test
+// (TestUpgradeInAnAgentSessionRunsTheCloudStep): since AG5c it runs the step,
+// and the note is read there like anywhere else.
 //
 // Mutation (run, restore): in cloudStep's --check branch, call
 // jobConfigCopyNote(ctx, ...) directly instead of only printing
@@ -433,23 +434,6 @@ func TestUpgradeCloudCopyNoteNeverReadsTheCloudUnderCheckOrAgent(t *testing.T) {
 		}
 		if len(r.run.Requests()) != 0 {
 			t.Fatalf("--check read the cloud: %+v", r.run.Requests())
-		}
-	})
-	t.Run("agent", func(t *testing.T) {
-		r := upgradeRigWithGitHubAppID(t)
-		r.appendConfig(t, providersConfig)
-		stubCurrentRefresh(t, r)
-		setJobConfigCopyEnv(t, r, "api", nil)
-		t.Setenv("CLAUDECODE", "1")
-		out, _, err := runCloudStep(t)
-		if err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		if strings.Contains(out, "job's copy") {
-			t.Fatalf("the agent-session skip reported on the job's copy:\n%s", out)
-		}
-		if len(r.run.Requests()) != 0 {
-			t.Fatalf("the agent session read the cloud: %+v", r.run.Requests())
 		}
 	})
 }
@@ -852,27 +836,9 @@ func upgradeRig(t *testing.T) (*anchorModeRig, string) {
 	return r, loc.Root
 }
 
-func TestUpgradeInAnAgentSessionNeverTouchesTheCloud(t *testing.T) {
-	r, root := upgradeRig(t)
-	t.Setenv("CLAUDECODE", "1")
-	noRecordReads(t)
-	ran := fakeSteps(t, "", nil)
-	out, _, err := runCloudStep(t)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	// One line and not two: the refusal named the same command twice while
-	// --yes was the difference between them (T11).
-	for _, want := range []string{"cloud: skipped: a coding agent's session (CLAUDECODE is set) never applies cloud changes",
-		"in your own terminal window, not through the agent, run fugaro update --repo " + root + " (that terminal is what confirms every step, each billable build included)"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output lacks %q:\n%s", want, out)
-		}
-	}
-	if len(*ran) != 0 || len(r.calls(t)) != 0 || len(r.ar.Requests()) != 0 || strings.Contains(out, "fugaro image refresh of") {
-		t.Fatalf("the cloud was touched: steps %q\n%s", *ran, out)
-	}
-}
+// The cloud step's own half of AG5c is TestAgentMayApply's arm: the step runs
+// the refresh in a coding agent's session like any other run, and the refusal
+// that named the command to run in a terminal is gone.
 
 func TestUpgradeCheckSeesTheCloudWithoutTouchingIt(t *testing.T) {
 	r, root := upgradeRig(t)
@@ -1017,20 +983,21 @@ func TestUpgradeCloudCheckFailureIsAFailedStep(t *testing.T) {
 	}
 }
 
-// TestUpgradeCloudFailedIsSkippedBeforeReadingInAnAgentSession: per U7 the
-// cloud step is skipped before anything is read in an agent's session, so a
-// broken checkout (no origin) does not fail it: exit 0, skipped, the command to
-// run named. --check and a real run still fail it
-// (TestUpgradeCloudCheckFailureIsAFailedStep).
-func TestUpgradeCloudFailedIsSkippedBeforeReadingInAnAgentSession(t *testing.T) {
+// TestUpgradeCloudFailedFailsInAnAgentSession: since AG5c the cloud step reads
+// its verdict in every session, so a real local-file error (a checkout with no
+// origin) is a failed step there too rather than a skip, exactly as it is on a
+// terminal with a marker-less run (TestUpgradeCloudCheckFailureIsAFailedStep).
+func TestUpgradeCloudFailedFailsInAnAgentSession(t *testing.T) {
 	_, root := upgradeRig(t)
 	testutil.Git(t, root, "remote", "remove", "origin")
 	t.Setenv("CLAUDECODE", "1")
 	ran := fakeSteps(t, "", nil)
 	out, _, err := runCloudStep(t)
-	if err != nil || len(*ran) != 0 || !strings.Contains(out, "cloud: skipped: a coding agent's session (CLAUDECODE is set) never applies cloud changes") ||
-		strings.Contains(out, "cloud: failed") || !strings.Contains(out, "fugaro update --repo "+root) {
-		t.Fatalf("%v, steps %q\n%s", err, *ran, out)
+	if ExitCode(err) != ExitUserError || !strings.Contains(out, "cloud: failed:") || !strings.Contains(out, "origin") {
+		t.Fatalf("exit %d, want %d\n%s", ExitCode(err), ExitUserError, out)
+	}
+	if len(*ran) != 0 {
+		t.Fatalf("the refresh ran after cloudCheck already found a real error: %q", *ran)
 	}
 }
 
