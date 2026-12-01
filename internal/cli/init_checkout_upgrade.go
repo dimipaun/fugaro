@@ -103,8 +103,9 @@ func (*checkoutStage) SelfConfirming() {}
 // instead of leaving it for the user (initflow.LocalUnderAgent), so the run
 // reaches the step and its own line rather than one line naming this door and
 // nothing of what became of the images. The stage reads no marker itself
-// (D3425): what a session may not take is the cloud half, and that half
-// answers for itself, in its own sentence, when it runs (cloudAgentRefusal).
+// (D3425), and the cloud step reads none either since AG5c: a session runs it
+// like any other run, and the refresh's own fences — the gate's per-build
+// admission and the steps that would ask for a name — are what answer there.
 // The machine's own writes — the pin and the plugin in the user's own Claude
 // Code — are the plugin stage's since U1, and that stage is LocalUnderAgent for
 // the same reason it is there.
@@ -183,9 +184,10 @@ func (s *checkoutStage) plan(ctx context.Context) ([]repoPlace, string) {
 // config entry for cannot be built from here — the region, the registry host
 // and the image names are read from that entry — and that build is the owner's
 // go (V1, D3350, R20); and a run whose repository stage stopped for the user
-// builds nothing for the repository it stopped on (repositoryStopped). The step
-// a run may not take is not one of them: it answers for itself where it runs
-// (cloudAgentRefusal), so the plan keeps it whatever session this is (D3425).
+// builds nothing for the repository it stopped on (repositoryStopped). The
+// session is not one of them: no marker reaches this plan (D3425, AG5c), so
+// the step is planned whatever session the run is in and answers for itself
+// where it runs.
 func (s *checkoutStage) placeFor(v repoView) repoPlace {
 	p := repoPlace{step: checkoutSteps[0], view: v, state: initflow.RepoDone}
 	switch {
@@ -594,9 +596,9 @@ func (*checkoutStage) Verify(context.Context) error { return nil }
 // and output, the flags the steps read, and the marker of the coding agent's
 // session this run is in — the run's own options().Agent, and not a second read
 // of the environment, so that the stages and the loop that drives them answer
-// the marker the same way. Under a marker the cloud step refuses before it
-// reads anything, so the plugin stage moves the plugin there and the images do
-// not.
+// the marker the same way. A marker no longer stops the cloud step (AG5c,
+// D3425): the step reads its verdict and runs the refresh, whose own fences
+// answer for a session that has no name to type.
 //
 // It is the engine's and not one stage's, because more than one stage of the
 // converge runs one of these steps: the plugin stage the plugin's (`plugin:`,

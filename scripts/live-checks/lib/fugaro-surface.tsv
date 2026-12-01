@@ -945,9 +945,13 @@ flag	plan graph	value		--plan
 flag	plan status	bool		--all
 flag	plan status	bool		--json
 flag	plan status	bool		--no-merges
+flag	plan status	bool		--window
 flag	plan status	bool	-h	--help
 flag	plan status	value		--config
+flag	plan status	value		--expand
 flag	plan status	value		--gcp-project
+flag	plan status	value		--node
+flag	plan status	value		--page
 flag	plan status	value		--project
 flag	plan status	value		--region
 flag	project	bool	-h	--help

@@ -867,6 +867,16 @@ func (d *discovery) extraSecrets(spec RepoSpec, out map[string]string) error {
 			if _, known := spec.Secrets[logical]; known {
 				continue
 			}
+			// A model credential this run releases (CopiedModelSecrets,
+			// KS15/D3005) is not one the labels may adopt back. The release
+			// took the name out of spec.Secrets, so the container is live and
+			// labelled for exactly as long as the run that deletes it takes:
+			// adopting it here would put the name back into the plan's
+			// for_each, write it an import the module no longer declares, and
+			// leave the run planning to keep the container it means to delete.
+			if slices.Contains(spec.CopiedModelSecrets, logical) {
+				continue
+			}
 			out[logical] = sec.Name[strings.LastIndex(sec.Name, "/")+1:]
 		}
 		return nil

@@ -135,7 +135,6 @@ import {
   MAX_INSTALLATION_PROJECT_LENGTH,
   validateInstallationArguments,
 } from '../../src/main/installations'
-import { MAX_LICENCE_KEY_LENGTH } from '../../src/main/licence'
 import { APP_ENTRY_URL } from '../../src/main/protocol'
 import { MAX_ARGUMENT_LENGTH, SPAWN_KIND_FOR, SPAWN_COMMANDS, argvFor, isSafeArgumentValue } from '../../src/main/spawn'
 import {
@@ -1130,6 +1129,10 @@ describe("the allow-list's read-only invariant", () => {
     // **credential** in the console's own store. Nothing about them is an argv
     // -- that is exactly the point of S2.1's hand-off -- so a reader looking for
     // where a key could reach a command line finds these rows and no command.
+    // The editor's row is the window the key is pasted into (ED2a): the text
+    // reaches the store from that window's top frame, and it is not an argument
+    // of any row on this table -- the point of D3549, and the reason
+    // `licence.save` is not on the list below.
     const withoutCommand = CONSOLE_OPERATIONS.filter((operation) => operation.command === null)
     expect(withoutCommand.map((operation) => operation.name)).toEqual([
       'startup.compatibility',
@@ -1141,7 +1144,7 @@ describe("the allow-list's read-only invariant", () => {
       'installation.open',
       'link.openExternal',
       'licence.read',
-      'licence.save',
+      'licence.editor.open',
       'settings.editor.open',
     ])
     // Each of them, by name, so the test fails naming the row rather than on a
@@ -1156,7 +1159,7 @@ describe("the allow-list's read-only invariant", () => {
       'openInstallations',
       'openExternal',
       'readLicence',
-      'saveLicence',
+      'openLicenceEditor',
       'openSettingsEditor',
     ])
   })
@@ -2260,17 +2263,15 @@ const WELL_FORMED: Record<OperationName, Record<string, unknown>> = {
   'installation.remove': { project: 'aurora' },
   'installation.reveal': { project: 'aurora' },
   'installation.open': {},
-  // The licence section's two operations (subscriptions plan S2.7). `licence.read`
-  // takes nothing for the same reason the rail's listing does: the installation
-  // it answers for is the main process's own fact, so there is no project name a
-  // renderer could put in its place. `licence.save` takes the one argument this
-  // surface has whose value is a **credential**, and the value here is a
-  // sentence rather than a key on purpose -- no key material belongs in a test,
-  // and the surface validates the paste's *shape* (trimmed, non-empty, under
-  // `MAX_LICENCE_KEY_LENGTH`, no hidden character) while the *format* is the
-  // verifier's (`verifyLicenceKey`, S2.4), which refuses this text.
+  // The licence section's two operations (subscriptions plan S2.7, ED2a). Both
+  // take nothing: `licence.read` answers for the installation the main process is
+  // driving, so there is no project name a renderer could put in its place, and
+  // `licence.editor.open` opens a window rather than carrying anything -- the key
+  // is pasted into that window's own field and reaches the store from its top
+  // frame, which is the whole of D3549. There is no payload here that could hold
+  // a key, and that is the pin.
   'licence.read': {},
-  'licence.save': { key: 'the key the operator pasted' },
+  'licence.editor.open': {},
   // The empty payload again: the seat estimate takes no argument at all
   // (subscriptions plan S4.2), so the 90 days the command measures back from
   // and the two tables it prints are its own words -- there is no window, no
@@ -2518,7 +2519,7 @@ describe('the argument schemas', () => {
     }
   })
 
-  it('takes no path, wherever a value goes, for every operation but the rail’s two kinds and the licence key’s', () => {
+  it('takes no path, wherever a value goes, for every operation but the rail’s two kinds', () => {
     const paths = ['/etc/passwd', '../../etc/passwd', '/work/repo/fugaro.yaml', 'file:///etc/passwd']
     for (const operation of CONSOLE_OPERATIONS) {
       for (const spec of operation.args) {
@@ -2533,18 +2534,12 @@ describe('the argument schemas', () => {
         //   - `installationName` is a bare word, and what keeps a path-shaped
         //     string harmless is the lookup: a name this console holds no
         //     record for is refused before anything else happens.
-        //   - `licenceKey` is not a grammar for a stronger reason than either
-        //     (S2.7): the row's `command` is `null`, so there is no argv for a
-        //     path-shaped paste to reach at all, and the format is deliberately
-        //     the verifier's rather than this table's (`validateValue`'s note,
-        //     and `verifyLicenceKey` is what refuses the text).
+        // The licence key was the third of these, and it is gone from the table
+        // with `licence.save` (ED2a): a paste is not an argument any more, so
+        // there is no kind here for a path-shaped value to reach.
         //
-        // Each of the three has its own case below rather than a hole here.
-        if (
-          spec.kind === 'installationCheckout' ||
-          spec.kind === 'installationName' ||
-          spec.kind === 'licenceKey'
-        ) {
+        // Each of the two has its own case below rather than a hole here.
+        if (spec.kind === 'installationCheckout' || spec.kind === 'installationName') {
           continue
         }
         for (const path of paths) {
@@ -2604,7 +2599,6 @@ describe('the argument schemas', () => {
         // three do admit and what they never do.
         if (
           spec.kind === 'installationName' ||
-          spec.kind === 'licenceKey' ||
           spec.kind === 'settingKey' ||
           spec.kind === 'planWindowPlan' ||
           spec.kind === 'planWindowNode' ||
@@ -2752,36 +2746,66 @@ describe('the argument schemas', () => {
     }
   })
 
-  it('takes a licence key as a paste: the shape only, and the format is the verifier’s', () => {
-    // The shape this table checks and nothing more (S2.7): the whitespace a
-    // copy adds around a key is trimmed -- a trailing newline is the ordinary
-    // paste -- the value is bounded before anything decodes it, an empty paste
-    // is refused, and the hidden characters every other string argument is held
-    // to are refused here too. Whether the three parts decode, whether the id is
-    // one this build holds and whether the signature covers the payload are
-    // `verifyLicenceKey`'s (S2.4): a grammar here would be a second copy of the
-    // format, which is what `validateValue` says it deliberately is not.
-    const trimmed = validateArguments('licence.save', { key: '  aaa.bbb.ccc\n' })
-    expect(trimmed.ok).toBe(true)
-    expect(trimmed.ok ? trimmed.args['key'] : null).toBe('aaa.bbb.ccc')
+  it('licence.save is not an operation', () => {
+    // **The pin the whole task is for** (ED2a, D3549): the key never crosses the
+    // renderer's IPC, so the operation that carried it as an **argument** is gone
+    // -- from this table, from the preload's phone book, and from the handler map
+    // the surface registers. The key's own kind went with it: there is no
+    // `licenceKey` in `ArgumentKind`, so a later task cannot reintroduce a
+    // credential-shaped argument by naming one.
+    //
+    // Three spellings of the same fact, because a table, a name and a method are
+    // three different ways for it to come back:
+    const names = CONSOLE_OPERATIONS.map((operation) => operation.name)
+    expect(names).not.toContain('licence.save')
+    expect(CONSOLE_OPERATIONS.map((operation) => operation.method)).not.toContain('saveLicence')
+    // And nothing on this table takes a credential-shaped value at all: the
+    // kinds are the closed union, and the one that admitted a key is not in it.
+    for (const operation of CONSOLE_OPERATIONS) {
+      for (const spec of operation.args) {
+        expect(spec.kind as string, `${operation.name}.${spec.key}`).not.toBe('licenceKey')
+      }
+    }
+    // What replaced it takes **no argument**: the key is pasted into the window
+    // the operation opens, so there is no payload here for one to be in.
+    const editor: ConsoleOperation | undefined = CONSOLE_OPERATIONS.find(
+      (operation) => operation.name === 'licence.editor.open',
+    )
+    expect(editor, 'licence.editor.open is not an operation').toBeDefined()
+    expect(editor?.args).toEqual([])
+    expect(editor?.command).toBeNull()
+    expect(editor?.flags).toEqual([])
+    // The read that answers about the key is untouched: this task retires a
+    // write's argument, not the section.
+    expect(names).toContain('licence.read')
+  })
 
-    // **A path-shaped or command-shaped paste is admitted here, and that is the
-    // point of the two sweeps above skipping this kind.** The reason is not
-    // that such a value is harmless as a *value* -- it is that there is nothing
-    // for it to be: the row's `command` is `null`, so no argv exists to carry
-    // it, and what refuses the text is the verifier, one step later and in its
-    // own words.
-    expect(validateArguments('licence.save', { key: '/etc/passwd' }).ok).toBe(true)
-    expect(validateArguments('licence.save', { key: 'budget kill' }).ok).toBe(true)
-
-    // What the shape check does refuse, in the words of the one rule every
-    // string argument of this surface is held to.
-    expect(validateArguments('licence.save', { key: '' }).ok).toBe(false)
-    expect(validateArguments('licence.save', { key: '   ' }).ok).toBe(false)
-    expect(validateArguments('licence.save', { key: 'a'.repeat(MAX_LICENCE_KEY_LENGTH + 1) }).ok).toBe(false)
-    expect(validateArguments('licence.save', { key: 'aaa\u0000bbb' }).ok).toBe(false)
-    expect(validateArguments('licence.save', { key: 'aaa\u202ebbb' }).ok).toBe(false)
-    expect(validateArguments('licence.save', { key: 7 }).ok).toBe(false)
+  it('licence.editor.open answers after a lapse', () => {
+    // The editor is the lapse's way out, exactly as the key screen it will sit
+    // behind is (`docs/lapse-read-only/spec.md`: the key screen is never gated),
+    // so it carries no `refusedAfterLapse` and is on no reduced view. Both halves
+    // are asserted the way the surface asserts them, from the table itself
+    // rather than from a reading of the design: `assertReachableSurface` is what
+    // refuses a row in the lapse's class that spawns nothing, and
+    // `REDUCED_VIEW_OPERATIONS` is what withholds a view.
+    const editor: ConsoleOperation | undefined = CONSOLE_OPERATIONS.find(
+      (operation) => operation.name === 'licence.editor.open',
+    )
+    expect(editor, 'licence.editor.open is not an operation').toBeDefined()
+    expect(editor?.refusedAfterLapse).toBeUndefined()
+    // A window that drives another row belongs to the refused class only through
+    // that row (`drivesOperation`), and this one drives none: what its window
+    // writes is the licence store, which is this process's own.
+    expect(editor?.drivesOperation).toBeUndefined()
+    for (const view of REDUCED_VIEWS) {
+      expect(REDUCED_VIEW_OPERATIONS[view], `${view} withholds licence.editor.open`).not.toContain(
+        'licence.editor.open',
+      )
+    }
+    // And the table registers, which is the guard above read from the other
+    // side: a row that had taken the column while spawning nothing would throw
+    // here rather than answer.
+    expect(() => assertReachableSurface(CONSOLE_OPERATIONS)).not.toThrow()
   })
 
   it('answers for the rail’s two kinds exactly as the store’s own validator does', () => {
@@ -4247,12 +4271,14 @@ const SHIPPED_SURFACE: readonly (readonly [string, string])[] = [
   ['repos.ls', 'listRepos'],
   ['repos.status', 'reposStatus'],
   ['run.launch', 'launchRun'],
-  // The licence section's two (subscriptions plan S2.7), appended for the reason
-  // every row above was: what the task added must be visible as a diff, and the
-  // next task that adds a channel cannot do it quietly. They are the first two
-  // rows here whose operation spawns nothing and keeps a credential.
+  // The licence section's two (subscriptions plan S2.7; ED2a renamed the
+  // second), appended for the reason every row above was: what the task added
+  // must be visible as a diff, and the next task that adds a channel cannot do
+  // it quietly. They are the first two rows here whose operation spawns nothing
+  // and keeps a credential -- the editor's row is the window the key is pasted
+  // into, and the key crosses no channel of this table (D3549).
   ['licence.read', 'readLicence'],
-  ['licence.save', 'saveLicence'],
+  ['licence.editor.open', 'openLicenceEditor'],
   // The seat estimate (subscriptions plan S4.2), appended for the reason every
   // row above was: what the task added must be visible as a diff. It is the
   // surface's one read whose subject is a contract pricing rule rather than a

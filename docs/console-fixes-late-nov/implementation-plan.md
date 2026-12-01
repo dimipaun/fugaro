@@ -377,6 +377,7 @@ The answers that shape the plan most:
 - Depends on: ED1 (the field engine); HM2 (one file, `main/confirm.ts`); RW (one file each: `ipc.ts`, the preload, the spec); RH (one file each: `index.ts`, `ipc.test.ts`).
 - Commit: `console: the licence key travels only through the dialog (D3549)`
 - Reviewer tier: opus (a credential: the licence key), with an independent review (an allow-list change).
+- **Between ED2a and ED2b the Project tab's key box is dead**, and that is the one interim to plan around: `licence.save` is gone from the surface while `src/renderer/entry.ts`'s bridge and `src/renderer/screens/licence.ts`'s box still call it, so a paste there draws the bridge's unreadable word and writes nothing. It is the console's only key entry -- the lapse's way out -- until ED2b lands. **Do not cut a console release between the two merges** (`docs/releases/console/`): the box is dead for every build cut in that window.
 
 #### ED2b: the licence section behind Edit
 - Acceptance: the Project tab's licence section shows the licence's state (organisation, tier and expiry, as `licence-store` reports its claims; never the key) and an **Edit** button that calls `licence.editor.open`. No `<input>` remains in `licence.ts`. The lapse message in `console/src/main/licence-state.ts` points at the Edit button, not at a box (D3536, F14).
@@ -385,6 +386,7 @@ The answers that shape the plan most:
 - Command: `cd console && npm run typecheck && npx vitest run test/unit/licence-screen.test.ts`
 - Red step: `licence-screen.test.ts` finds the inline box.
 - Depends on: ED2a (it calls the operation ED2a adds; a contract for one call would be nearly the task).
+- **Until this merges, the box ED2a left in place writes nothing**: the bridge member behind it answers null for the retired `licence.save`, so a paste draws the unreadable word and no key is kept (ED2a's own note, and why no console release is cut between the two merges).
 - Commit: `console: the licence key is edited behind Edit (D3536)`
 - Reviewer tier: standard.
 
@@ -469,8 +471,7 @@ No level holds two writers of one file, counting every task's Files list. A cont
 
 ### Contract changes anticipated
 
-- **R-window-fields** (C-WINDOW, raised by GW3 if the renderer needs a per-node field to place a `more` node). It would reach GW2a, GW2b, GW3 and RW.
-- **R-halt-count** (C-HALT, raised by HM2 if `budget show --all --json` cannot give the count). It would reach HM2 and RH.
+- **R-window-fields** and **R-halt-count** were never raised and are dropped from the plan: GW3 draws each "+N more" card from the window's own `more[].after`, and HM2 reads the halt's count from `budget show --all --json`; both merged on the contracts as written.
 
 **Follow-ups outside this graph:** CF2's audit lists the other shipped floors. Each becomes its own task with its own feature tests, and each needs the owner's go.
 
