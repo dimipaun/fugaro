@@ -8,19 +8,13 @@ A day or more after the first images exist, read the log the dry run wrote for `
 
 ## Turn it on
 
-**Per installation:**
+**Per installation, and every repository in the same run:**
 
 ```bash
-fugaro update --registry-cleanup on          # only fugaro-base's dry-run flag changes in the plan
+fugaro update --registry-cleanup on          # fugaro-base takes the flag; each repository copies the setting
 ```
 
-**Per repository**, in each checkout:
-
-```bash
-fugaro update --repo                         # no flag: the repository copies the installation's setting
-```
-
-The repository step copies the installation's `registry_cleanup_dry_run` output into that repository's registry, so it takes no flag of its own. Both registries and `fugaro-base` end with the dry run off.
+The repository step copies the installation's `registry_cleanup_dry_run` output into each repository's registry, so the repositories take no flag of their own. Both the repositories' registries and `fugaro-base` end with the dry run off.
 
 **The change is not remembered on this machine.** The flag falls back to `terraform.registry_cleanup` in the local config, and the only path that writes that line is a machine adopting an existing installation ([teammates.md](teammates.md)), so a later `fugaro setup` or `fugaro update` without the flag plans the dry run back — and warns that it does. Pass `--registry-cleanup on` (or `off`) every time.
 
