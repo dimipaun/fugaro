@@ -469,8 +469,7 @@ No level holds two writers of one file, counting every task's Files list. A cont
 
 ### Contract changes anticipated
 
-- **R-window-fields** (C-WINDOW, raised by GW3 if the renderer needs a per-node field to place a `more` node). It would reach GW2a, GW2b, GW3 and RW.
-- **R-halt-count** (C-HALT, raised by HM2 if `budget show --all --json` cannot give the count). It would reach HM2 and RH.
+- **R-window-fields** and **R-halt-count** were never raised and are dropped from the plan: GW3 draws each "+N more" card from the window's own `more[].after`, and HM2 reads the halt's count from `budget show --all --json`; both merged on the contracts as written.
 
 **Follow-ups outside this graph:** CF2's audit lists the other shipped floors. Each becomes its own task with its own feature tests, and each needs the owner's go.
 
