@@ -26,18 +26,18 @@ All answers empty; recommendations marked.
 
 | # | Question | Recommendation | Alternative | Answer |
 | --- | --- | --- | --- | --- |
-| D3620 | Where does the automatic follow-up live: a hand-launched run becomes an item the daemon follows up, or the CLI itself follows up its own runs? | **A run launched by `fugaro run` registers as a daemon item with an implicit approval of 2 attempts** (the person who launched it approved it by launching it). One engine, the F60 to F62 machinery. | A CLI-side `--follow-up N` that launches the next run from the launcher's machine: works with no daemon but ends with the laptop. | |
-| D3621 | Licence: core or `ee/`? | **The follow-up of a stalled PR is core** (a small deterministic loop in `internal/`), the ladder stays `ee/`. | All `ee/`: licensed installations only, contradicts "any user". | |
-| D3622 | How many automatic attempts? | **2 per PR** (matches `ApprovalAttempts`), the spec's number. | 1, or the policy's `orchestrator.attempts` key. | |
-| D3623 | Failure classes that are never retried identically | **Add `verify_timeout`, `stage_timeout`, `crash` and `no_credential` classes; the same class twice stops and names the setting** (the 45m `timeouts.verify`, the stage timeout, the missing credential). | Retry anything twice. | |
-| D3624 | What a stalled PR with passing verify and a ship review does | **Land as-is** (R3's gate, D1245), only off a security path. | Leave it ready for a person. | |
-| D3625 | Where the stop is reported | **`fugaro status` and the orchestrator document**, one line per PR: class of each attempt and the one thing to change. | The PR comment only. | |
-| D3626 | The skill text | **`working` says: follow up a stalled PR yourself, read the failure class first, at most 2, never on a security path without the person's word; `landing` points to it.** | No skill change. | |
-| D3627 | Cost | **Every follow-up spends under the existing budget caps and spawn caps; no new money switch.** | A per-PR spend cap. | |
+| D3620 | Where does the automatic follow-up live: a hand-launched run becomes an item the daemon follows up, or the CLI itself follows up its own runs? | **A run launched by `fugaro run` registers as a daemon item with an implicit approval of 2 attempts** (the person who launched it approved it by launching it). One engine, the F60 to F62 machinery. | A CLI-side `--follow-up N` that launches the next run from the launcher's machine: works with no daemon but ends with the laptop. | 2026-12-01: launch registers an item (Recommended). |
+| D3621 | Licence: core or `ee/`? | **The follow-up of a stalled PR is core** (a small deterministic loop in `internal/`), the ladder stays `ee/`. | All `ee/`: licensed installations only, contradicts "any user". | 2026-12-01: small deterministic loop in the core, ladder stays in `ee/` (Recommended). |
+| D3622 | How many automatic attempts? | **2 per PR** (matches `ApprovalAttempts`), the spec's number. | 1, or the policy's `orchestrator.attempts` key. | 2026-12-01: 2 attempts per PR, counted by failure class (Recommended). |
+| D3623 | Failure classes that are never retried identically | **Add `verify_timeout`, `stage_timeout`, `crash` and `no_credential` classes; the same class twice stops and names the setting** (the 45m `timeouts.verify`, the stage timeout, the missing credential). | Retry anything twice. | 2026-12-01: new classes `verify_timeout`, `stage_timeout`, `crash`, `no_credential`; the same class twice stops and names the setting; `no_credential` never retries (Recommended). |
+| D3624 | What a stalled PR with passing verify and a ship review does | **Land as-is** (R3's gate, D1245), only off a security path. | Leave it ready for a person. | 2026-12-01: land as-is, off security paths (Recommended). |
+| D3625 | Where the stop is reported | **`fugaro status` and the orchestrator document**, one line per PR: class of each attempt and the one thing to change. | The PR comment only. | OPEN (not asked): recommendation stands, `fugaro status` and the orchestrator document. |
+| D3626 | The skill text | **`working` says: follow up a stalled PR yourself, read the failure class first, at most 2, never on a security path without the person's word; `landing` points to it.** | No skill change. | OPEN (not asked): recommendation stands, the `working` skill text. |
+| D3627 | Cost | **Every follow-up spends under the existing budget caps and spawn caps; no new money switch.** | A per-PR spend cap. | OPEN (not asked): recommendation stands, the existing budget and spawn caps. |
 
 ## Open tensions and items
 
-- None between answers (none given).
+- None between the five answers. D3625 to D3627 are open with their recommendations; the tasks that wait on them (SF5, SF6) are marked.
 - Open item: F64's UNVERIFIED daemon state of the owner's installation.
 
 ## UNVERIFIED
