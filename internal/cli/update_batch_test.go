@@ -355,27 +355,28 @@ func TestTheComputeStageUnderUpdateAsksNothing(t *testing.T) {
 	}
 }
 
-// TestTheComputeStageUnderUpdateIsRefusedInAnAgentSession: the fence is the
-// session's (D1555). A coding agent's update is refused before anything of this
-// root runs — no tfvars, no init, no plan, no apply — and what it reads is the
-// command its operator runs themselves.
-func TestTheComputeStageUnderUpdateIsRefusedInAnAgentSession(t *testing.T) {
+// TestTheComputeStageUnderUpdateIsAdmittedInAnAgentSession: a coding agent's
+// update reaches every stage of its door (D3425), and this root is one of them
+// — the gate is what admits it, and what refuses a step is the step's own
+// judgement rather than the loop's refusal for the session
+// (docs/ground-rules/agent-flags.md). The fence this pin read was the stage's
+// own (D1555), which AG2b lifted; that task's sweep missed this file, so the
+// pin was red on the release behind and reads the ruling's truth here: the rig
+// is an operator's opted-in installation, the plan is made and the root is
+// applied.
+func TestTheComputeStageUnderUpdateIsAdmittedInAnAgentSession(t *testing.T) {
 	r := updateBatchRig(t)
 	computeProvisioned(t, r)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
 	agentSession(t)
 	fakeTerminal(t)
 
-	out, errOut, err := executeStdin(t, "", "update")
-	if err == nil {
-		t.Fatalf("a coding agent's session applied the compute root:\n%s", out)
+	out, _, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("a coding agent's update was refused the compute root: %v\n%s", err, out)
 	}
-	got := out + errOut + ErrorText(err)
-	if !strings.Contains(got, "CLAUDECODE") {
-		t.Errorf("the refusal does not name the session's marker: %s", got)
-	}
-	if calls := computeCalls(t, r); len(calls) != 0 {
-		t.Errorf("a coding agent's session reached the compute root: %q", calls)
+	if calls := subcommands(computeCalls(t, r)); !slicesContains(calls, "apply") {
+		t.Errorf("a coding agent's session reached no apply of the compute root: %q\n%s", calls, out)
 	}
 }
 
