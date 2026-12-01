@@ -42,7 +42,9 @@ func TestAgentMayApply(t *testing.T) {
 		if got := storedOrchestratorState(t, f).Goal; got != "ship slice one" {
 			t.Errorf("the goal that landed is %q, want the patch's own", got)
 		}
-		if !strings.Contains(out, "as a session") {
+		// A session is given --json (agentJSON, D3437), so the line that says
+		// which class of actor made the write is the document's own field.
+		if !strings.Contains(out, `"actor": "session"`) && !strings.Contains(out, "as a session") {
 			t.Errorf("the write is not reported as a session's:\n%s", out)
 		}
 	})
