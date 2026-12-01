@@ -101,8 +101,8 @@ func TestAgentSecretsStageSkipsWithLine(t *testing.T) {
 // is in. The fences that keep a step out of such a session are the run's --
 // init.go's confirmation for a step that is money or permanent, and the gate
 // for a root only an opted-in installation applies -- so no stage of these four
-// writes an AgentError or an AgentRefusal, and none reaches for the cloud
-// step's own cloudAgentRefusal either.
+// writes an AgentError or an AgentRefusal, and none reaches for a refusal of
+// the session's own either.
 //
 // The walk is over the syntax tree rather than the text, so a comment saying
 // "the loop refuses it" satisfies nothing here: only a call or a composite
@@ -132,9 +132,10 @@ func TestAgentStagesHaveNoOwnRefusal(t *testing.T) {
 				}
 			case *ast.CallExpr:
 				// calleeName spells a call through a package or a receiver,
-				// so both initflow.AgentRefusal(m) and cloudAgentRefusal(u)
-				// end in AgentRefusal, and the literals above cover both a
-				// plain AgentError and an &initflow.AgentError{}.
+				// so a stage's own helper ending in AgentRefusal and
+				// initflow.AgentRefusal(m) are both found, and the literals
+				// above cover both a plain AgentError and an
+				// &initflow.AgentError{}.
 				if strings.HasSuffix(calleeName(x.Fun), "AgentRefusal") {
 					out = append(out, src.fset.Position(x.Pos()))
 				}

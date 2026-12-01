@@ -49,7 +49,11 @@ The first draft of this section read the design as if it were deployed. It is no
   database, which that member's admins can rewrite (D1943).
 - **An OpenRouter key is mounted in the job that spends it**, one key per declared credential
   (D1634, D1670). The service's provider route can reach OpenRouter upstream, but selection refuses
-  every provider-tier candidate until Check 50 (D150).
+  every provider-tier candidate until Check 50 (D150). *(Amended 2026-11-19: D2975 reverses D1634
+  and D1670 — the key is a bundle entry the credentials service serves, and a job keeps a mount
+  only where no provider entry serves it: a repository the installation has not switched, one in
+  budget mode off, and every shared project job until the plan's KS16 — and D3000 narrows D150's
+  gate to a Claude model, below.)*
 - **A project in no workspace** has only its own store.
 
 ## 3. The proposal
@@ -92,9 +96,10 @@ except D2975.** Three of them withdraw part of an earlier answer: D2975 (D2964's
 credsrv, we want to move away completely from mounting them, too much terraform." It is a ruling
 about every project, not only a workspace's members: no model key is mounted in a job, and the
 credentials service serves all of them. It reverses D1634 and D1670. It is wider than this addendum
-and needs its own spec. **D150's gate stays** (owner, 2026-11-19, as recommended): the service refuses a Claude model through
-a provider key until Check 50 has run and passed, so moving provider keys off job mounts is planned
-now and switches on only after that check.
+and needs its own spec. **D150's gate is narrowed** (owner, 2026-11-19; D3000 of
+[keys-through-service](../keys-through-service/reconciliation.md)): the service refuses a **Claude**
+model through a provider key until Check 50 has run and passed, and serves any other provider model
+without waiting — so no provider key's move waits on that check.
 
 The first option of each is the recommendation.
 

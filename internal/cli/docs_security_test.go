@@ -127,7 +127,9 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 // internal/gitops/credentials.go, internal/gitprov/github/github.go,
 // internal/backend/gcp/build.go (the Cloud Build request's own env, which is
 // where the credential step's mounted variables are declared),
-// internal/cli/gitcred.go (the step that reads them) and deploy/terraform. A
+// internal/cli/gitcred.go (the step that reads them), internal/identitywire's
+// wire.go (the contract that declares the names a launcher and a runner
+// exchange, the identity ticket among them, BR1) and deploy/terraform. A
 // variable renamed in all of them makes a SECURITY.md mention of its old name,
 // and so this test, fail.
 func knownEnvName(t *testing.T, name string) bool {
@@ -138,6 +140,7 @@ func knownEnvName(t *testing.T, name string) bool {
 		"../gitprov/github/github.go",
 		"../backend/gcp/build.go",
 		"gitcred.go",
+		"../identitywire/wire.go",
 	}
 	runnerGo, err := filepath.Glob("../runner/*.go")
 	if err != nil {
@@ -702,17 +705,19 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"turn off its own stop switch or widen the policy it is checked against",
 		"the same identity already holds every model credential a call can be given",
 		"The fence is the service's own behaviour",
-		// The database role's count, scoped (the review finding on B3.5): the
-		// paragraph said it was the account's ONLY project-level grant and
-		// that the installation project holds nothing else of the account's,
-		// which the two project-level Secret Manager bindings of E25 falsify
-		// in the installation project — the prefix-conditioned accessor and
-		// the lister role — in either layout. Pinned as the scoped sentences,
-		// because the flat count is what a reader checks against
+		// The database role's count, scoped (the review finding on B3.5, and
+		// BR5's link beside it): the paragraph said it was the account's ONLY
+		// project-level grant and that the installation project holds nothing
+		// else of the account's, which the two project-level Secret Manager
+		// bindings of E25 — the prefix-conditioned accessor and the lister
+		// role — falsify in the installation project, in either layout, and
+		// which the link's two join wherever Batch is provisioned (D3102 as
+		// amended, BR5, R16). Pinned as the scoped sentences, because the flat
+		// count is what a reader checks against
 		// modules/installation/credentials.tf and finds wrong.
 		"the account's **only grant on the database**",
 		"two of them are project-level in the installation project",
-		"the installation project holds the two Secret Manager bindings and nothing of the database's",
+		"the installation project holds the Secret Manager bindings, the link's two where Batch is on, and nothing of the database's",
 		// The revocation, stated exactly: write-once outcome, and fx as the
 		// only bound until it exists.
 		"the write-once outcome",
@@ -1158,6 +1163,132 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 	} {
 		if strings.Contains(flattenDoc(s), banned) {
 			t.Errorf("SECURITY.md says %q: the proxy narrows the run, and the flip that takes the mount has not landed on this tree", banned)
+		}
+	}
+}
+
+// TestDocsSecurityMdStatesTheBatchRunsIdentity: BR12 of batch-run-identity, whose
+// subject is the identity a Batch run is issued rather than handed (D3101 as
+// amended by LM19 of launcher-does-not-mint). Four sentences of the document
+// are pinned, because each is one a reader takes a reach from:
+//
+//   - the launchers' grant, which the document stated as
+//     `roles/batch.jobsEditor` "on the **project**" while the compute module
+//     binds it under 57a-9's condition to Fugaro-shaped job names — the
+//     condition IS the narrowing, and a document without it claims a launcher
+//     may create any job in the project;
+//   - the run's identity, which is a ticket Batch prints, worth nothing
+//     without the VM of the job the launcher recorded (D3115, D3108, D3114);
+//   - the credentials service's project-level roles, which the document
+//     counted as the database role and the two Secret Manager bindings, and
+//     which the link's two join wherever Batch is provisioned (D3102 as
+//     amended, BR5) — one permission each, never unconditioned;
+//   - the state of the tree, because a document that described the opt-in and
+//     the claim as present tense would promise an operator a fix they cannot
+//     apply: nothing writes the block's fact yet and the service's link to a
+//     claiming VM is not built, so every Batch launch is refused (BR3, BR18,
+//     BR20).
+//
+// The bans are the halves that keep the two old claims from coming back in a
+// reworded form, and the last two pins are the launcher plan's own words for
+// what a launcher may do now (D3121, LM14, LM16), which this document states
+// where a reader meets the launch path.
+func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
+	s := flattenDoc(readDoc(t, "SECURITY.md"))
+	for _, want := range []string{
+		// The launchers' grant, as modules/compute/iam.tf writes it (D3105).
+		"**Who can launch, and what that reaches.** On Batch a launcher needs `roles/batch.jobsEditor` **narrowed by a condition to Fugaro-shaped job names**",
+		"the condition Google was measured accepting on 2026-10-15",
+		"plus `roles/iam.serviceAccountUser` on the accounts a job may run as and on no wider a set",
+		"where Batch is provisioned that includes the shared project job accounts the installation's profiles run on (D3105)",
+		"narrows the job **names** and not what a Fugaro-named job may contain",
+		// The identity: the ticket, what it is worth, and the VM that claims it.
+		"**A Batch run's identity is claimed by its own VM, and no other VM can take it (D3101 as amended, D3115, D3121).**",
+		"carries it on that job as `FUGARO_IDENTITY_TICKET`",
+		"**The ticket is not a secret and is not treated as one:**",
+		"Cloud Logging, the instance's own metadata and the `CreateJob` audit record all carry them",
+		"the reaper can read it back with `gcloud batch jobs describe`",
+		"a **claim the run makes with its own VM's identity token**",
+		"that token's **signed** claims — the instance's id, name, project and zone",
+		"`batch.jobs.get`, under the same Fugaro job-name condition the launchers carry, and `compute.instances.get`, the cross-check on the claims (D3102 as amended, Check 830)",
+		"a job re-created under a name whose registered id is another job's",
+		"a claim whose record names a job and carries **no** attestation (D3108, D3114)",
+		// Who cannot obtain one: the installation that never opted the backend in.
+		"**And the identity is issued only where the installation opted the backend in:**",
+		"refused where the published `batch:` block's opt-in fact is absent or withdrawn",
+		// And the state of the tree the document is read on: the fact has no
+		// writer and the link is unbuilt, so no launch passes and no claim is
+		// served (BR3, BR18, BR20 — the plan's own work, still to land). A
+		// document that described them as present would promise an operator an
+		// opt-in they cannot make.
+		"**and nothing writes that fact yet, so every Batch launch is refused**",
+		"**None of it is served yet:** the service's link from a claiming VM to the job a record names is not built, so a claim on a record that names a job is answered *not served* rather than admitted on the account check alone (D3114)",
+		"no Batch launch passes and the Cloud Run path is the only one that launches",
+		// The service's project-level roles, as the compute root writes them.
+		"**Two more join them wherever the installation has Batch provisioned, and each is one permission of its own (D3102 as amended, BR5):**",
+		"`fugaroBatchLinkJob`, carrying `batch.jobs.get` alone, bound under the same Fugaro job-name condition the launchers' Batch Job Editor carries and never unconditioned",
+		"`fugaroBatchLinkInstance`, carrying `compute.instances.get` alone",
+		"the re-apply that takes Batch back takes them back and leaves the roles themselves standing (R16)",
+		// The launcher plan's own sentence for what a launcher may do (D3121).
+		"**A launcher launches, and the service mints",
+		"may launch any repository its launch scope admits and may not mint",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("SECURITY.md no longer says %q: a Batch run's identity is issued for one recorded job and claimed by that job's VM alone (D3101 as amended, D3105, D3115), and this is where a reader is told so", want)
+		}
+	}
+	for _, never := range []string{
+		"`roles/batch.jobsEditor` on the **project**",
+		"the only project-level role it holds that is not a Secret Manager one",
+	} {
+		if strings.Contains(s, never) {
+			t.Errorf("SECURITY.md still says %q: the launchers' grant carries the job-name condition and the credentials service holds the link's two roles beside its Secret Manager bindings (D3102 as amended, D3105), so the sentence claims a reach the installation does not have", never)
+		}
+	}
+}
+
+// TestDocsBackendsMdSaysHowToReachALaunchingInstallation: BR12's `docs/backends.md`
+// half. An operator asks how to get from a provisioned installation to one
+// that launches, and the answer is three steps — provision, select (which is
+// what opts the installation in), update — followed by the state of the tree
+// they are read on: two of the three have not landed, so the published block
+// carries no opt-in fact, `fugaro update` skips the compute stage and every
+// Batch launch is refused (D3110, D3112, R2, R14, R17; BR3, BR18, BR20). The
+// document said a launch was held back by neither the gate nor the widening,
+// which was true of doctor's checks and is not true of the identity a run has
+// to claim; the ban keeps that sentence from returning unqualified.
+func TestDocsBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
+	s := flattenDoc(readDoc(t, "docs/backends.md"))
+	for _, want := range []string{
+		"### Reaching a launching installation",
+		"**`fugaro setup --provision-batch`**",
+		"**`fugaro backends use cloud-batch`**",
+		"that is to write the block's **opt-in fact** and publish it, so the whole installation is opted in at once",
+		"selects the backend on their own machine and cannot opt the installation in",
+		"**`fugaro update`**",
+		"and deploys the credentials service with the fact",
+		// The state of the tree, not the shape of the design: the selection
+		// publishes nothing and the link is unbuilt, so the third step is not
+		// enough yet and no launch passes. An operator reading this is deciding
+		// whether to select the backend, and the answer has to be the real one.
+		"**Two of the three are not here yet, and until they are no Batch launch passes.**",
+		"the selection is local to the machine that makes it and publishes nothing",
+		"no command withdraws a fact once one is written",
+		"**The claim is not served either:** the service's link from a claiming VM to the job a record names is deliberately absent until its reader is built",
+		"which is the state in which `fugaro update` skips the compute stage with one line saying so and `fugaro run` refuses a Batch launch",
+		"asks the credentials service for a one-time ticket naming the job it is about to create",
+		"the run claims its identity from the VM of that job and from no other",
+		"only the operator's own command withdraws it",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("docs/backends.md no longer says %q: reaching a launching Batch installation is three steps with `fugaro update` as the fix a refused launch names (D3110, D3112, R2, R14, R17), and this is where an operator is told so", want)
+		}
+	}
+	for _, never := range []string{
+		"Neither the gate nor the widening holds a **launch** back: `fugaro run` reads no doctor check, so an installation whose selection and provisioning have drifted apart elsewhere still launches.",
+	} {
+		if strings.Contains(s, never) {
+			t.Errorf("docs/backends.md still says %q: a launch is refused its ticket before anything is created where the installation carries no opt-in fact (D3112, R17), so the sentence promises a launch the installation does not make", never)
 		}
 	}
 }

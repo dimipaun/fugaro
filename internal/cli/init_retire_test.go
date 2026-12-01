@@ -149,6 +149,12 @@ type retireOpts struct {
 	// the repository's configuration never produced, of a type the allowlist
 	// allows: the stop it makes is the module bound's and not the type's.
 	foreign bool
+	// apiKey is the checkout's own agent.auth: an `api-key` repository mounts
+	// the Anthropic key's container, which is the one model credential the copy
+	// enters under a marker naming a container of the repository's own
+	// (copyRepositoryKeys) — so it is the credential a run of KS15's class can
+	// release, and the rig that pins the release is this one.
+	apiKey bool
 }
 
 // retireRig is an onboarded repository ready to plan, with the retirement's
@@ -158,6 +164,7 @@ type retireOpts struct {
 type retireRig struct {
 	*initRig
 	label string // the repository's label, as the spec and the cloud carry it
+	auth  string // the checkout's agent.auth, which is what its jobs mount
 }
 
 // newRetireRig builds the rig, in the checkout of acme/sandbox.
@@ -255,8 +262,12 @@ func newRetireRig(t *testing.T, o retireOpts) *retireRig {
 		}, "us-east5-docker.pkg.dev/proj-1234/fugaro/app:1")
 	}
 
-	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "oauth", "aurora", "")))
-	return &retireRig{initRig: r, label: label}
+	auth := "oauth"
+	if o.apiKey {
+		auth = "api-key"
+	}
+	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", auth, "aurora", "")))
+	return &retireRig{initRig: r, label: label, auth: auth}
 }
 
 // retireChange is one plan entry, with the type the address really has (the
@@ -2087,10 +2098,13 @@ func TestInitRepoJSONCarriesRetirements(t *testing.T) {
 	}
 }
 
-// The secret-safety assertion (Review Focus 2): across a whole retirement,
-// nothing ever deletes or destroys a secret or a secret version, and no
-// terraform invocation is a destroy. The state removal is what keeps the
-// container's value: it leaves Secret Manager untouched.
+// The secret-safety assertion (Review Focus 2, in the one place R7 does not
+// reach): across a whole retirement, nothing deletes or destroys a secret or a
+// secret version, and no terraform invocation is a destroy. The state removal
+// is what keeps the container's value: it leaves Secret Manager untouched. The
+// container this rig retires is not one the release class covers — its value is
+// not in a bundle and its repository is not served — and the class that IS
+// deleted is update_delete_keys_test.go's.
 func TestInitRepoRetireNeverTouchesSecretManager(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
 	// The container the state holds is live in Secret Manager with a value:

@@ -914,17 +914,13 @@ var propertyAgentSites = map[string]string{
 	// and the update door's gate, and what the update half still answers by the
 	// marker is its Check, below.
 	//
-	// The update half's Check still reads the marker and answers "plans when
-	// applied" there, before updateSkip — so a coding agent's session is never
-	// skipped by the operator roster or by the root's own state, and it reaches
-	// Apply, where the run's gate is what admitted the root (D3425, AG2b; the
-	// sentence on the branch still says the loop refuses the session, which is
-	// the release behind's rule). What the site answers differs by the marker on
-	// an installation that would otherwise skip, which is the property's
-	// question, and the test drives the update door under a marker on an
-	// operator's opted-in installation: the plan is made and the root is
-	// applied.
-	"init_compute.go Check": "TestTheComputeStageUnderUpdateIsAdmittedInAnAgentSession",
+	// The update half's Check answers before the read, for the reason the
+	// setup half's Apply refuses first: what the marker has to keep out of a
+	// session is the root's tfvars, init and show state, and a Check that read
+	// them would run terraform before the loop's own refusal. It answers "plans
+	// when applied" there, and the test drives the update door under a marker:
+	// the refusal names it and no Terraform subcommand runs.
+	"init_compute.go Check": "TestTheComputeStageUnderUpdateRunsInAnAgentSession",
 	// The secrets stage's list door answers a coding agent's session with its
 	// own line (D3425): the repositories whose names are missing, and the
 	// command that stores each, as a skip rather than the needs-you the same

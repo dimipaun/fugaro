@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -22,6 +23,18 @@ import (
 // `fugaro secrets set NAME --project-wide` made, which D3323 made the only copy
 // a run read — leaves the installation once its value is in the fugaro_p_<name>
 // grammar and the configuration no longer produces a container for it.
+//
+// It retires two classes through that one mechanism, and KS16 is the second:
+// the installation's project-wide containers holding a model credential a
+// shared project job mounted (infra.ProjectModelContainers), which leave by
+// KS15's rule — once the credentials bundle holds the credential's newest value
+// and no deployed job names the container any more (infra.RetiredProjectModelCopies
+// reads the first fact, infra.ProjectCopiesToDelete the second). The container
+// is the same for_each instance the workflow-secret copies are, so the mark,
+// the address, the state removal and the API delete are the ones below, and the
+// only thing the two classes do not share is what says a copy exists: the
+// fugaro_p_ record IS5 wrote for one, the credentials bundle itself for the
+// other. Each class prints its own line.
 //
 // # Why a state removal is part of it
 //
@@ -99,13 +112,19 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 		return nil
 	}
 	copied, svc := r.workflowCopiesInGrammar(ctx, lc)
-	copies := infra.RetiredProjectCopies(copied, lc.Name, infra.ProjectCopiesDropped)
 	// A name the run's own configuration still produces a container for is not
 	// this run's to retire, whatever the record holds: it is the same
 	// subtraction the state removal makes below, against the config's own half
 	// of spec.ProjectSecrets rather than the plan discovery unions it with.
-	copies = infra.UnplannedCopies(copies, spec.ProjectSecrets)
-	if len(copies) == 0 {
+	copies := infra.UnplannedCopies(infra.RetiredProjectCopies(copied, lc.Name, infra.ProjectCopiesDropped), spec.ProjectSecrets)
+	// KS16's class: the installation's project-wide model containers, which
+	// leave by the same rule and through the same mechanism. The container is
+	// the same for_each instance the D3325 copies are, marked retired by the
+	// same labels, out of the state by the same address and deleted by the same
+	// API call — which is the whole of "the project-wide model containers
+	// follow KS15's rule".
+	models := infra.UnplannedCopies(r.retiredModelCopies(ctx, lc), spec.ProjectSecrets)
+	if len(copies) == 0 && len(models) == 0 {
 		return nil
 	}
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
@@ -126,15 +145,42 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 	// it": with answered false the set is empty, every copy stays alive, and
 	// the next update asks again.
 	deletable := map[string]bool{}
-	for _, cp := range infra.ProjectCopiesToDelete(copies, mounted, answered) {
+	for _, cp := range infra.ProjectCopiesToDelete(append(slices.Clone(copies), models...), mounted, answered) {
 		deletable[cp.ID] = true
 	}
-	var retired []infra.ProjectCopy
-	seen, marked, deleted, kept, later := 0, 0, 0, 0, 0
+	// One line per class: they are two kinds of secret in the operator's
+	// project, and a line that counted them together would leave out which of
+	// the two a number is about.
+	workflow, workflowLater := r.retireCopiesOfClass(ctx, svc, lc, copies, deletable, workflowSecretCopies)
+	modeled, modeledLater := r.retireCopiesOfClass(ctx, svc, lc, models, deletable, projectModelCopies)
+	// A copy this run could not take down is a change left for a later update,
+	// and this run writes no fingerprint over one: the next run would skip the
+	// installation root before reaching this step (D3456).
+	r.rootDeferred = r.rootDeferred || workflowLater > 0 || modeledLater > 0
+	return append(workflow, modeled...)
+}
+
+// copyClass is how one class of retired copies is named in the step's own
+// lines: the kind of secret a copy belongs to, and the plural its summary
+// counts.
+type copyClass struct{ kind, copies string }
+
+var (
+	workflowSecretCopies = copyClass{kind: "workflow secret", copies: "workflow-secret copies"}
+	projectModelCopies   = copyClass{kind: "project-wide model secret", copies: "project-wide model copies"}
+)
+
+// retireCopiesOfClass takes one class of retired copies down: mark (the labels
+// discovery adopts a project-wide container by, which the retirement mark
+// replaces), then delete where nothing deployed names the container, and report
+// the copies the state removal below is owed. It returns the copies whose state
+// row must go, and how many were left for a later update.
+func (r *initRun) retireCopiesOfClass(ctx context.Context, svc *gcp.Secrets, lc *localcfg.Config, copies []infra.ProjectCopy, deletable map[string]bool, class copyClass) (retired []infra.ProjectCopy, later int) {
+	seen, marked, deleted, kept := 0, 0, 0, 0
 	for _, cp := range copies {
 		info, found, err := svc.Container(ctx, cp.ID)
 		if err != nil {
-			r.warn(fmt.Sprintf("workflow secret %s: its project copy could not be read (%s), so it stays", cp.Name, safetext.FieldErr(err)))
+			r.warn(fmt.Sprintf("%s %s: its project copy could not be read (%s), so it stays", class.kind, cp.Name, safetext.FieldErr(err)))
 			continue
 		}
 		if !found {
@@ -147,7 +193,7 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 		seen++
 		alreadyRetired := info.Labels[gcp.LabelRetired] == cp.Name
 		if !alreadyRetired && !infra.HasMarks(info.Labels, projectCopyMarks(lc.Name, cp.Name)) {
-			r.warn(fmt.Sprintf("workflow secret %s: not this installation's project copy (%s)", cp.Name, infra.Marks(info.Labels, projectCopyMarks(lc.Name, cp.Name))))
+			r.warn(fmt.Sprintf("%s %s: not this installation's project copy (%s)", class.kind, cp.Name, infra.Marks(info.Labels, projectCopyMarks(lc.Name, cp.Name))))
 			continue
 		}
 		if !alreadyRetired {
@@ -155,7 +201,7 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 			delete(labels, gcp.LabelSecret)
 			labels[gcp.LabelRetired] = cp.Name
 			if err := svc.SetLabels(ctx, cp.ID, labels); err != nil {
-				r.warn(fmt.Sprintf("workflow secret %s: its project copy could not be marked retired (%s), so the plan still produces it", cp.Name, safetext.FieldErr(err)))
+				r.warn(fmt.Sprintf("%s %s: its project copy could not be marked retired (%s), so the plan still produces it", class.kind, cp.Name, safetext.FieldErr(err)))
 				continue
 			}
 			marked++
@@ -172,20 +218,16 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 			continue
 		}
 		if err := svc.Delete(ctx, cp.ID); err != nil {
-			r.warn(fmt.Sprintf("workflow secret %s: its retired project copy could not be deleted (%s); a later update retries", cp.Name, safetext.FieldErr(err)))
+			r.warn(fmt.Sprintf("%s %s: its retired project copy could not be deleted (%s); a later update retries", class.kind, cp.Name, safetext.FieldErr(err)))
 			later++
 			continue
 		}
 		deleted++
 	}
 	if seen > 0 {
-		fmt.Fprintf(r.w, "retired workflow-secret copies: %d marked, %d deleted (%d left alive)\n", marked, deleted, kept)
+		fmt.Fprintf(r.w, "retired %s: %d marked, %d deleted (%d left alive)\n", class.copies, marked, deleted, kept)
 	}
-	// A copy this run could not take down is a change left for a later update,
-	// and this run writes no fingerprint over one: the next run would skip the
-	// installation root before reaching this step (D3456).
-	r.rootDeferred = r.rootDeferred || later > 0
-	return retired
+	return retired, later
 }
 
 // removeRetiredCopiesFromState takes each retired copy's instance of
@@ -211,21 +253,83 @@ func (r *initRun) removeRetiredCopiesFromState(ctx context.Context, t *tf.TF, co
 	}
 	st, err := t.ShowState(ctx)
 	if err != nil {
-		r.warn(fmt.Sprintf("the retired workflow-secret copies stay in Terraform's state, so this plan refuses to drop them: %s", safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("the retired project copies stay in Terraform's state, so this plan refuses to drop them: %s", safetext.FieldErr(err)))
 		return
 	}
 	removed, gone, err := infra.RemoveFromState(ctx, t.StateRm, infra.ProjectCopyRemovals(st.Addresses(), copies))
 	if err != nil {
-		r.warn(fmt.Sprintf("a retired workflow-secret copy stays in Terraform's state, so this plan refuses to drop it: %s", safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("a retired project copy stays in Terraform's state, so this plan refuses to drop it: %s", safetext.FieldErr(err)))
 		return
 	}
 	if len(removed) == 0 {
 		return
 	}
-	fmt.Fprintf(r.w, "removed %d retired workflow-secret %s from Terraform's state; nothing was destroyed\n", len(removed), plural(len(removed), "copy", "copies"))
+	fmt.Fprintf(r.w, "removed %d retired project %s from Terraform's state; nothing was destroyed\n", len(removed), plural(len(removed), "copy", "copies"))
 	for _, a := range gone {
 		r.warn(a + " was already out of Terraform's state")
 	}
+}
+
+// retiredModelCopies is KS16's class of the retired set: the installation's
+// project-wide model containers whose newest value the credentials bundle
+// already holds, which is the copy KS15's rule waits for — a container goes
+// only once the service serves what its job stops mounting (D3005, R7).
+//
+// The bundle is the reading the repository door's own readiness makes
+// (readCredentialsBundle), so a run with no service, no document or no
+// readable version retires nothing here and asks again on its next update. A
+// coding agent's session is not asked at all: it makes no cloud write, and
+// reading the bundle on it would take a read it can do nothing with, which is
+// the one line the refusal below already prints.
+func (r *initRun) retiredModelCopies(ctx context.Context, lc *localcfg.Config) []infra.ProjectCopy {
+	containers := infra.ProjectModelContainers(lc)
+	if len(containers) == 0 {
+		return nil
+	}
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
+		return nil
+	}
+	names, record := r.readCredentialsBundle(ctx, lc)
+	if !record {
+		return nil
+	}
+	return infra.RetiredProjectModelCopies(containers, copiedModelNames(lc, containers, names, r.credsProviderKey))
+}
+
+// copiedModelNames is the project-wide model containers a bundle reading found
+// a value for: for each, the name its credential is SERVED under, which is not
+// always the container's own logical name — a name the bundle does not hold is
+// the one thing that keeps its container (KS15's "only after its copy").
+//
+// Two of the three kinds are named the same as their container: a reserved
+// model name (the Anthropic key) is served under its own name, and a Claude
+// account's token under the account's, which is resolved through this machine's
+// aliases first — the bundle is keyed by the account a name stands for. The
+// provider key is the one that differs: the bundle holds it under
+// config.ProviderKeyAccount, a name no container is stored under, so it is read
+// from the reading's own flag instead — the same reason it is kept out of the
+// names it returns.
+func copiedModelNames(lc *localcfg.Config, containers map[string]string, names map[string]bool, providerKey bool) []string {
+	out := []string{}
+	for _, name := range slices.Sorted(maps.Keys(containers)) {
+		if _, isProvider := config.ProviderBySecret(lc.Providers, name); isProvider {
+			if providerKey {
+				out = append(out, name)
+			}
+			continue
+		}
+		served := name
+		if account, isAccount := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); isAccount {
+			served = account
+			if resolved, _ := lc.ResolveAccount(account); resolved != "" {
+				served = resolved
+			}
+		}
+		if names[served] {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // workflowCopiesInGrammar is the names whose value the installation already

@@ -355,16 +355,10 @@ func TestTheComputeStageUnderUpdateAsksNothing(t *testing.T) {
 	}
 }
 
-// TestTheComputeStageUnderUpdateIsAdmittedInAnAgentSession: a coding agent's
-// update reaches every stage of its door (D3425), and this root is one of them
-// — the gate is what admits it, and what refuses a step is the step's own
-// judgement rather than the loop's refusal for the session
-// (docs/ground-rules/agent-flags.md). The fence this pin read was the stage's
-// own (D1555), which AG2b lifted; that task's sweep missed this file, so the
-// pin was red on the release behind and reads the ruling's truth here: the rig
-// is an operator's opted-in installation, the plan is made and the root is
-// applied.
-func TestTheComputeStageUnderUpdateIsAdmittedInAnAgentSession(t *testing.T) {
+// TestTheComputeStageUnderUpdateRunsInAnAgentSession: a coding agent's update
+// reaches every stage of its door (D3425), the compute root included, so the
+// operator's opt-in fact is the authorization here as it is at a terminal.
+func TestTheComputeStageUnderUpdateRunsInAnAgentSession(t *testing.T) {
 	r := updateBatchRig(t)
 	computeProvisioned(t, r)
 	computePlans(t, r, launcherGrantChange(updateBatchOperator))
@@ -373,10 +367,10 @@ func TestTheComputeStageUnderUpdateIsAdmittedInAnAgentSession(t *testing.T) {
 
 	out, _, err := executeStdin(t, "", "update")
 	if err != nil {
-		t.Fatalf("a coding agent's update was refused the compute root: %v\n%s", err, out)
+		t.Fatalf("%v\n%s", err, out)
 	}
 	if calls := subcommands(computeCalls(t, r)); !slicesContains(calls, "apply") {
-		t.Errorf("a coding agent's session reached no apply of the compute root: %q\n%s", calls, out)
+		t.Errorf("a coding agent's update did not apply the compute root: %q\n%s", calls, out)
 	}
 }
 
