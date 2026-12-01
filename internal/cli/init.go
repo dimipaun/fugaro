@@ -7350,6 +7350,14 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 			return infra.RepoSpec{}, nil, err
 		}
 	}
+	// KS15 (R7, D3005): the repository's own model containers whose newest
+	// value the credentials service's bundle already holds and which no job
+	// mounts are released before anything reads the spec -- the discovery
+	// below (which may not adopt one back), the plan's repo.secrets, and the
+	// retirement set, which is what turns each into a state removal, an apply
+	// and a delete through Secret Manager's API. The read answers nothing on
+	// every run that may not release, so the ordinary update is unchanged.
+	spec = spec.RetireCopiedModelSecrets(r.copiedModelSecrets(ctx, lc, spec))
 	im, ex, err := infra.DiscoverRepo(ctx, c, spec)
 	if err != nil {
 		return infra.RepoSpec{}, nil, initErr(err)
