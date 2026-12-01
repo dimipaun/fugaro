@@ -1087,14 +1087,22 @@ var runJobWorkflowModule = "deploy/terraform/gcp/modules/workflow"
 // so a reference outside an exclusion is a mount that admits the class.
 var runJobMountClassTokens = []string{"vault_secret_names", "build_secrets"}
 
-// runJobMountUntilRows are T1's two until-rows, and the whole of what this
-// rule allows: the classes a shared job still mounts and this plan's flip does
-// not end, each with the task whose pull request deletes its row. T3 scopes the
-// rule to the workflow-secret and build-secret classes, so neither row is a hit
-// today — they are held here, and checked below, because a rule that never
-// names the two debts is a rule a later reader cannot see them in. Nothing else
-// may be added: a class that mounts is either one of these two, with the plan
-// that ends it, or a hit.
+// runJobMountUntilRows are T1's until-rows, and the whole of what this rule
+// allows: the classes a shared job still mounts and this plan's flip does not
+// end, each with the task whose pull request deletes its row. T3 scopes the
+// rule to the workflow-secret and build-secret classes, so the row is no hit
+// today — it is held here, and checked below, because a rule that never names
+// the debt is a rule a later reader cannot see it in. Nothing else may be
+// added: a class that mounts is either this one, with the plan that ends it, or
+// a hit.
+//
+// U2 left in keys-through-service's KS16, which is what T1 says the owning
+// task's pull request does with its row: the credentials service serves a
+// provider's key to a profile's shared job there, so a switched job mounts none
+// of them and the FUGARO_PROVIDER_KEY_* class is a hit like any other — the
+// guard's own scan is what would catch such a mount now
+// (TestRunJobsMountNoWorkflowSecret's Go half reads internal/infra's
+// projectjobs.go, whose drop reads config.IsSharedJobServedModelEnv).
 var runJobMountUntilRows = []struct {
 	id    string
 	class string
@@ -1106,12 +1114,6 @@ var runJobMountUntilRows = []struct {
 		class: "the shared jobs' GitHub App key",
 		key:   "deploy/terraform/gcp/modules/project/job.tf google_cloud_run_v2_job.this",
 		task:  "C2.3",
-	},
-	{
-		id:    "U2",
-		class: "the shared jobs' provider keys",
-		key:   "deploy/terraform/gcp/modules/project/job.tf google_cloud_run_v2_job.this",
-		task:  "KS16",
 	},
 }
 
@@ -1187,12 +1189,12 @@ func TestRunJobsMountNoWorkflowSecret(t *testing.T) {
 		t.Errorf("a run job mounts a class D3331's rule takes off every job spec (T3, IS6, IS8):\n\t%s", strings.Join(hits, "\n\t"))
 	}
 
-	// T1: exactly two until-rows, each naming a class the shared jobs really
-	// mount and the task whose pull request deletes it. A third row is the
-	// widening T1 refuses, and a row whose class this rule claims is the
-	// contradiction T3 refuses.
-	if len(runJobMountUntilRows) != 2 {
-		t.Fatalf("the guard allows exactly two until-rows (T1), and this table has %d", len(runJobMountUntilRows))
+	// T1: exactly the until-rows left standing, each naming a class the shared
+	// jobs really mount and the task whose pull request deletes it. A row
+	// beyond them is the widening T1 refuses, and a row whose class this rule
+	// claims is the contradiction T3 refuses.
+	if len(runJobMountUntilRows) != 1 {
+		t.Fatalf("the guard allows one until-row after KS16 deleted U2 (T1), and this table has %d", len(runJobMountUntilRows))
 	}
 	var files []tfFile
 	for _, dir := range runJobModules {
