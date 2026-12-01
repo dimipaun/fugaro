@@ -683,3 +683,56 @@ func TestHoldingAnIdentityBeforeTheTaskIsRead(t *testing.T) {
 		t.Fatalf("an identity naming a workflow was refused before the task was read: %v", err)
 	}
 }
+
+// TestRunHoldsTheIdentityOpenRunBucketClaimed: the process claims the ticket
+// once, in OpenRunBucket, and the run it then starts holds that identity. A
+// second claim of the same ticket is refused (R5) and the run would halt on its
+// own first claim, which is what a 0.32.0 job did on every launch.
+func TestRunHoldsTheIdentityOpenRunBucketClaimed(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerClaim(t, b, func(n int, _ http.Header, _ []byte) anthropicfake.Reply {
+		if n > 1 {
+			body, _ := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+			return anthropicfake.Reply{Status: http.StatusForbidden, Header: jsonHeader(), Body: string(body)}
+		}
+		return claimAnswer(t, custom)
+	})
+	claimed(t, b)
+	b.deps.ClaimedToken = custom
+
+	rec, err := b.run(t, implement("feature"), review("ship", 0))
+	if err != nil || rec == nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("a run that holds the identity its process claimed must finish on it: rec = %+v, err = %v", rec, err)
+	}
+	if got := len(claimCalls(t, b.fake)); got != 0 {
+		t.Errorf("the run claimed the ticket %d times after its process had claimed it, want none: a ticket is claimed once (R5)", got)
+	}
+}
+
+// TestRunHoldsAClaimedIdentityToItsTask: the identity the process claimed
+// before the task was read is held to the task once it is read, so one signed
+// for another workflow is refused with no second claim made.
+func TestRunHoldsAClaimedIdentityToItsTask(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	other, err := mintClaimed(t, b, claimedClaims("another"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed(t, b)
+	b.deps.ClaimedToken = other
+
+	rec, err := b.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatalf("a halt is an outcome and not an error: %v", err)
+	}
+	if rec == nil || rec.Status != runstore.StatusHalted || rec.Halt == nil || rec.Halt.Reason != runstore.HaltBudgetUnavailable {
+		t.Fatalf("the run did not halt on a held identity signed for another workflow: %+v", rec)
+	}
+	if got := len(claimCalls(t, b.fake)); got != 0 {
+		t.Errorf("the claim was sent %d times, want none", got)
+	}
+}
