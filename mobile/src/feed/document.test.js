@@ -305,14 +305,16 @@ test('the runs bucket is not the phone\'s, and an empty array is not a run title
 
 /** VS4's recording: a paused run that fell back, its node and its record
  * (`docs/model-credentials-routing`, contract-pause.md C3 and contract-table.md
- * C1). Read from the file rather than built here, so the shapes in it are the
- * ones a recording replaces at I2. */
+ * C1). Recorded at I2 by
+ * `internal/cli/pause_end_to_end_test.go` (`-update-pause-fixtures`, the bytes
+ * held under `internal/cli/testdata/pause_e2e`) and read from the file rather
+ * than built here, so every value in it is the end-to-end run's own. */
 const PAUSED = JSON.parse(readFileSync(new URL('./fixtures/paused.json', import.meta.url), 'utf8'));
 /** The paused run's own node: `paused/<slug>/<run>` (`runstore.PauseNodePath`). */
 const PAUSED_PATH = `paused/${PAUSED.slug}/${PAUSED.run}`;
 /** The recording's second path: a run that never paused, which the database
  * answers with nothing. */
-const NEVER_PAUSED_PATH = `paused/${PAUSED.slug}/20261121-090000-ffff`;
+const NEVER_PAUSED_PATH = `paused/${PAUSED.slug}/20261130-111500-ffff`;
 
 test('a paused run is read from its node, and its resume time reaches the row (VS4)', () => {
   // C3's node, read the way every launcher reads it: `resume_at` is epoch
@@ -321,7 +323,7 @@ test('a paused run is read from its node, and its resume time reaches the row (V
   // carries the instant the reader produced.
   const read = readPause(PAUSED.nodes[PAUSED_PATH]);
   assert.equal(read.ok, true);
-  assert.equal(read.pause.resumeAt, '2026-11-23T04:02:00.000Z');
+  assert.equal(read.pause.resumeAt, '2026-11-30T13:00:00.000Z');
   assert.equal(read.pause.cancelled, false);
   // The node's own other members -- the launcher and pool a resume is bound to
   // (an identifier, never display text), the chain and the chain's paused time
@@ -352,7 +354,7 @@ test('a paused run is read from its node, and its resume time reaches the row (V
   );
   assert.equal(judged.ok, true, JSON.stringify(judged));
   assert.deepEqual(judged.document.runs, [
-    { run: PAUSED.run, fallback: true, resumeAt: '2026-11-23T04:02:00.000Z', cancelled: false },
+    { run: PAUSED.run, fallback: true, resumeAt: '2026-11-30T13:00:00.000Z', cancelled: false },
   ]);
   // A row is not a figure: the document's figures are still the total's eight
   // and the repositories' own, so nothing here can be added to a spend.
@@ -370,9 +372,9 @@ test('a pause node this reader cannot read is still a pause, and its instant is 
     assert.equal(read.ok, true, String(bad));
     assert.equal(read.pause.resumeAt, null, String(bad));
   }
-  const cancelled = readPause({ chain: 'r1', resume_at: 1795406520000, cancelled: true });
+  const cancelled = readPause({ chain: 'r1', resume_at: 1796043600000, cancelled: true });
   assert.equal(cancelled.pause.cancelled, true, 'a cancelled pause is still a pause to draw');
-  assert.equal(cancelled.pause.resumeAt, '2026-11-23T04:02:00.000Z');
+  assert.equal(cancelled.pause.resumeAt, '2026-11-30T13:00:00.000Z');
   // A value that is not a node at all is refused, as every reader here refuses
   // one: the caller asked for a pause and got something it cannot read.
   assert.equal(readPause('nonsense').code, NODE_CODES.NOT_AN_OBJECT);

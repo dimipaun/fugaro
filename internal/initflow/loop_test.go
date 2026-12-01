@@ -143,7 +143,7 @@ func reporterTo(out *bytes.Buffer, o report.Options) *report.Reporter {
 // marks are the reporter's own markers, read from a reporter rather than
 // copied: the tests below assert the loop's lines carry them, so a change to
 // a mark stays a change in one place.
-type marks struct{ done, skipped, failed, left, waiting string }
+type marks struct{ done, unchanged, skipped, failed, left, waiting string }
 
 func reporterMarks(t *testing.T) marks {
 	t.Helper()
@@ -156,11 +156,12 @@ func reporterMarks(t *testing.T) marks {
 	var w bytes.Buffer
 	report.New(report.Options{Out: &w, NoColor: true}).Waits([]string{"probe"}, "x")
 	return marks{
-		done:    probe(func(s *report.Step) { s.Done("") }),
-		skipped: probe(func(s *report.Step) { s.Skipped("") }),
-		failed:  probe(func(s *report.Step) { s.Failed(errors.New("x"), nil) }),
-		left:    probe(func(s *report.Step) { s.Left("") }),
-		waiting: strings.Fields(strings.TrimSpace(w.String()))[0],
+		done:      probe(func(s *report.Step) { s.Done("") }),
+		unchanged: probe(func(s *report.Step) { s.Unchanged("") }),
+		skipped:   probe(func(s *report.Step) { s.Skipped("") }),
+		failed:    probe(func(s *report.Step) { s.Failed(errors.New("x"), nil) }),
+		left:      probe(func(s *report.Step) { s.Left("") }),
+		waiting:   strings.Fields(strings.TrimSpace(w.String()))[0],
 	}
 }
 
@@ -178,7 +179,7 @@ func (m marks) steps(view string) []string {
 }
 
 func (m marks) isStep(line string) bool {
-	for _, mark := range []string{m.done, m.skipped, m.failed, m.left, m.waiting} {
+	for _, mark := range []string{m.done, m.unchanged, m.skipped, m.failed, m.left, m.waiting} {
 		if strings.HasPrefix(line, mark+" ") {
 			return true
 		}
@@ -193,7 +194,7 @@ func (m marks) isStep(line string) bool {
 // installation).
 func (m marks) line(view, stage string) string {
 	for _, l := range m.steps(view) {
-		for _, mark := range []string{m.done, m.skipped, m.failed, m.left, m.waiting} {
+		for _, mark := range []string{m.done, m.unchanged, m.skipped, m.failed, m.left, m.waiting} {
 			rest, ok := strings.CutPrefix(l, mark+" "+DisplayName(stage))
 			if ok && (rest == "" || strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, ":")) {
 				return l
@@ -1919,8 +1920,11 @@ func TestLoopDefaultViewIsOneLinePerStage(t *testing.T) {
 			t.Errorf("step %d is %q, want the stage %s:\n%s", i, got[i], name, out.String())
 		}
 	}
-	if !strings.HasPrefix(got[0], m.done) || !strings.HasPrefix(got[1], m.done) {
-		t.Errorf("a stage that is done or changed does not carry the tick:\n%s", out.String())
+	// A stage that changed nothing carries the unchanged mark and the one that
+	// applied carries the tick (D3474): the two are what a repeat update is
+	// read for, and one mark for both says the run did the work over.
+	if !strings.HasPrefix(got[0], m.unchanged) || !strings.HasPrefix(got[1], m.done) {
+		t.Errorf("a done stage and a changed one do not carry their own marks:\n%s", out.String())
 	}
 	if !strings.HasPrefix(got[2], m.left) {
 		t.Errorf("the stage the user owes does not carry the left-for-you marker:\n%s", out.String())
@@ -1938,7 +1942,7 @@ func TestLoopDefaultViewIsOneLinePerStage(t *testing.T) {
 		t.Errorf("the plan view's words are in the run's account:\n%s", out.String())
 	}
 	lines := outputLines(out.String())
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Left for you in ") || !strings.HasSuffix(last, ", 4 steps") {
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Left for you in ") || !strings.Contains(last, ", 4 steps (") {
 		t.Errorf("the account does not end in the run's closing line: %q\n%s", last, out.String())
 	}
 }
@@ -2348,8 +2352,8 @@ func TestLoopBillingStagesAreNotTicks(t *testing.T) {
 	if line := m.line(got, Project); !strings.HasPrefix(line, m.left+" "+DisplayName(Project)) {
 		t.Errorf("%s is %q, want the reporter's left-for-you marker:\n%s", Project, line, got)
 	}
-	if line := m.line(got, Preflight); !strings.HasPrefix(line, m.done+" "+DisplayName(Preflight)) {
-		t.Errorf("%s is %q, want the tick:\n%s", Preflight, line, got)
+	if line := m.line(got, Preflight); !strings.HasPrefix(line, m.unchanged+" "+DisplayName(Preflight)) {
+		t.Errorf("%s is %q, want the unchanged mark (it ran and changed nothing):\n%s", Preflight, line, got)
 	}
 	if line := m.line(got, Plugin); !strings.HasPrefix(line, m.done+" "+DisplayName(Plugin)) {
 		t.Errorf("the stage that needs no billing is %q, want the tick:\n%s", line, got)
@@ -2450,5 +2454,115 @@ func TestStageDisplayNames(t *testing.T) {
 		if !strings.Contains(sink.String(), want.log) {
 			t.Errorf("%s does not keep the stage's own ID %q in the log:\n%s", want.what, want.log, sink.String())
 		}
+	}
+}
+
+// TestUnchangedHasItsOwnMark: a stage that changed nothing and one that
+// changed something are drawn differently (D3474). The tick is the step that
+// did some work; a repeat update is read for the ones that did not, and one
+// mark for both makes a run that converged look like a run that rebuilt the
+// installation. The three ends a step can have here — changed, done with no
+// changes, skipped — are three marks.
+func TestUnchangedHasItsOwnMark(t *testing.T) {
+	var log []string
+	var out bytes.Buffer
+	opts := yesOpts()
+	opts.Out = &out
+	opts.Report = reporterTo(&out, report.Options{})
+	// Preflight is itself done; Installation applies; Secrets the user owes;
+	// Repository is a separate run below.
+	stages := fakes(&log, Preflight, Installation)
+	stages[0].(*fake).status = Status{State: Done}
+	if _, err := Run(context.Background(), stages, opts); err != nil {
+		t.Fatal(err)
+	}
+	m := reporterMarks(t)
+	done, unchanged := m.line(out.String(), Preflight), m.line(out.String(), Installation)
+	if done == "" || unchanged == "" {
+		t.Fatalf("the run printed no line for one of the two stages:\n%s", out.String())
+	}
+	if !strings.HasPrefix(done, m.unchanged+" ") {
+		t.Errorf("the stage that changed nothing is %q, want the unchanged mark %q", done, m.unchanged)
+	}
+	if !strings.HasPrefix(unchanged, m.done+" ") {
+		t.Errorf("the stage that applied is %q, want the tick %q", unchanged, m.done)
+	}
+	if m.done == m.unchanged {
+		t.Errorf("changed and unchanged are drawn with the same mark %q, so a person cannot tell them apart", m.done)
+	}
+
+	// And a stage skipped for its own reason keeps the third mark, distinct
+	// from both.
+	st := fakes(&log, Repository)
+	st[0].(*fake).status = Status{State: Skipped, Detail: "unchanged: nothing it plans with has moved"}
+	var skipped bytes.Buffer
+	sopts := yesOpts()
+	sopts.Out = &skipped
+	sopts.Report = reporterTo(&skipped, report.Options{})
+	if _, err := Run(context.Background(), st, sopts); err != nil {
+		t.Fatal(err)
+	}
+	line := m.line(skipped.String(), Repository)
+	if !strings.HasPrefix(line, m.skipped+" ") {
+		t.Errorf("the skipped stage is %q, want the skipped mark %q", line, m.skipped)
+	}
+	if m.skipped == m.unchanged || m.skipped == m.done {
+		t.Errorf("the three ends of a step are not three marks: done=%q unchanged=%q skipped=%q", m.done, m.unchanged, m.skipped)
+	}
+}
+
+// TestStageGateStopsAtTheStageBoundary: StageGate is the run's own "may I
+// still do this", asked before each stage's check. A refusal fails that stage
+// there — its check, its plan and its apply never run, and neither does
+// anything after it — and the refusal is the stage's own error, word for word,
+// so the run ends in the line the caller wrote rather than in a generic one
+// (UP1b, D3478). A nil gate is every other caller and is what every test above
+// this one runs with.
+func TestStageGateStopsAtTheStageBoundary(t *testing.T) {
+	var log []string
+	stages := fakes(&log, Preflight, Installation, Firebase, Images)
+	refusal := errors.New("another fugaro update on builder-9 (pid 5150) took over the update lease of project p; this run stopped there")
+	o := yesOpts()
+	var asked []string
+	o.StageGate = func(_ context.Context, stage string) error {
+		asked = append(asked, stage)
+		if stage == Firebase {
+			return refusal
+		}
+		return nil
+	}
+	res, err := Run(context.Background(), stages, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{Preflight, Installation, Firebase}; !slices.Equal(asked, want) {
+		t.Errorf("the gate was asked about %v, want %v: once per stage the run reached", asked, want)
+	}
+	// Nothing of the refused stage ran, and nothing after it: the preview pass
+	// above checked every stage (it changes nothing and reaches no gate), and
+	// from the moment the converge starts — its `check preflight`, the second
+	// one — the refused stage's check, plan, apply and verify are all absent.
+	converge := 0
+	for i, l := range log {
+		if l == "check "+Preflight {
+			converge = i
+		}
+	}
+	for _, l := range log[converge:] {
+		if strings.HasSuffix(l, " "+Firebase) || strings.HasSuffix(l, " "+Images) {
+			t.Errorf("the run went on past the refusal: %s", l)
+		}
+	}
+	if res.Failed == nil || res.Failed.Stage != Firebase || res.Failed.Error != refusal.Error() {
+		t.Errorf("the run failed with %+v, want %s's own refusal", res.Failed, Firebase)
+	}
+	if !errors.Is(res.Cause, refusal) {
+		t.Errorf("the cause is %v, want the gate's refusal", res.Cause)
+	}
+	if got := states(res); got[Firebase] != Failed || got[Images] != Blocked {
+		t.Errorf("the stages after the refusal are %v, want %s failed and %s blocked", got, Firebase, Images)
+	}
+	if res.ExitCode() != 2 {
+		t.Errorf("exit %d, want 2", res.ExitCode())
 	}
 }
