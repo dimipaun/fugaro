@@ -310,6 +310,13 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 	// otherwise fail the next plan outright (P2, extended; N4) -- so every
 	// correctly-labelled one discovery found is unioned back in. Only the
 	// mount is dropped, by SecretMounts's own, config-driven output.
+	//
+	// A model credential this run releases (CopiedModelSecrets, KS15/D3005) is
+	// not in ExtraSecrets at all: discovery leaves a released name out of it
+	// (discover.go's extraSecrets), which is what keeps this union from
+	// bringing a deleted container back. The union is the one reader that
+	// turns a live container into a produced address, so a name it never
+	// receives is a name no plan re-produces.
 	maps.Copy(out.Secrets, ex.ExtraSecrets)
 	versions := map[string]bool{} // secret ID → has an enabled version
 	var missing []Missing
@@ -901,6 +908,7 @@ func setCheckGitSecretID(check *CheckSpec, id string) error {
 func cloneRepoSpec(spec RepoSpec) RepoSpec {
 	out := spec
 	out.Secrets = maps.Clone(spec.Secrets)
+	out.CopiedModelSecrets = slices.Clone(spec.CopiedModelSecrets)
 	out.BuildSecrets = slices.Clone(spec.BuildSecrets)
 	out.Installation.Launchers = slices.Clone(spec.Installation.Launchers)
 	out.Installation.Operators = slices.Clone(spec.Installation.Operators)

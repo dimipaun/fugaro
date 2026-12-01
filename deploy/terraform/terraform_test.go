@@ -8026,13 +8026,11 @@ func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 	// Go's predicate says stays, or keep one it says goes, and the accessor
 	// with it.
 	//
-	// A provider's key is NOT among them, and the absence is pinned: it is a
-	// model credential in Go (config.IsModelSecretEnv) but nothing serves one
-	// yet, so the deployer holds it back (config.IsSharedJobServedModelEnv) and
-	// the module must not reintroduce the provider-key clause — a shared job
-	// that lost the key would have no model credential at all for a
-	// provider-model run, and its drop is the keys-through-service plan's KS16
-	// (R6, D1634).
+	// A provider's key is NOT among the NAMES, and the absence is pinned: it is
+	// a model credential in Go (config.IsModelSecretEnv) whose variable is
+	// derived from the secret's own name (config.ProviderKeyEnv), so no list of
+	// names carries every one of them — its clause is the prefix below, and the
+	// two together are that predicate read in HCL (KS16).
 	if m := regexp.MustCompile(`model_secret_env_names\s*=\s*\[([^\]]*)\]`).FindStringSubmatch(code); m == nil {
 		t.Errorf("%s declares no model_secret_env_names list", path)
 	} else {
@@ -8046,6 +8044,17 @@ func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 		if !slices.Equal(names, want) {
 			t.Errorf("%s: model_secret_env_names = %v, config.ModelSecretEnvs = %v: the module and the deployer must call the same variables model credentials, or one drops a mount the other keeps", path, names, config.ModelSecretEnvs)
 		}
+	}
+
+	// The provider-key namespace, which is the third arm of the same predicate
+	// and cannot be a name (config.ProviderKeyEnvPrefix): a shared job that
+	// kept the key would carry a model credential the service serves its runs
+	// (KS5's route, KS16's drop), and its account would keep the accessor that
+	// reads it (C2.3, R6, D1634 read backwards).
+	if m := regexp.MustCompile(`provider_key_env_prefix\s*=\s*"([^"]*)"`).FindStringSubmatch(code); m == nil {
+		t.Errorf("%s declares no provider_key_env_prefix local: a provider's key is a model credential of the class (config.IsModelSecretEnv), and the module's own per-mount local has to reach it the way Go does", path)
+	} else if m[1] != config.ProviderKeyEnvPrefix {
+		t.Errorf("%s: provider_key_env_prefix = %q, config.ProviderKeyEnvPrefix = %q: the two are one namespace, and a prefix that drifted here leaves a served shared job mounting every provider key it was given", path, m[1], config.ProviderKeyEnvPrefix)
 	}
 
 	// The per-mount local both clauses read, and the two halves of its
@@ -8064,11 +8073,9 @@ func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 		return strings.TrimPrefix(squash(found[1]), "env => ")
 	}
 	if got := local("is_shared_job_served_model"); !strings.Contains(got, `var.job.credentials_service != null && contains(local.shared_job_served_secret_classes, "model")`) ||
-		!strings.Contains(got, "contains(local.model_secret_env_names, env)") {
-		t.Errorf("%s: is_shared_job_served_model = %s: a mount is served exactly when the class list carries \"model\", the profile's own switch is on (B5.2) and the mount's variable is one of the two named model credentials", path, got)
-	}
-	if strings.Contains(code, "model_secret_env_prefix") || strings.Contains(code, "startswith(env,") {
-		t.Errorf("%s names the provider-key namespace: a shared job keeps every provider key it mounts until the service serves one, and that drop is the keys-through-service plan's KS16 (config.IsSharedJobServedModelEnv, R6, D1634):\n%s", path, code)
+		!strings.Contains(got, "contains(local.model_secret_env_names, env)") ||
+		!strings.Contains(got, "startswith(env, local.provider_key_env_prefix)") {
+		t.Errorf("%s: is_shared_job_served_model = %s: a mount is served exactly when the class list carries \"model\", the profile's own switch is on (B5.2) and the mount's variable is a model credential — one of the two named ones, or a provider's key under the namespace (KS16)", path, got)
 	}
 	for _, name := range []string{"job_secret_names", "job_mounts"} {
 		if got := local(name); got != "logical if !local.is_shared_job_served_model[env]" {
@@ -8088,6 +8095,78 @@ func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 	}
 	if !strings.Contains(stripComments(string(jb)), "for_each = local.job_mounts") {
 		t.Error("gcp/modules/project/job.tf: the job's secret mounts do not read local.job_mounts: a switched profile's job would mount a model credential its account keeps no accessor on, and Cloud Run refuses to create such a job (B5.7, C2.3)")
+	}
+}
+
+// TestASharedJobMountsNoProviderKey is KS16 read as the agreement it has to be:
+// the module's own per-mount clause over a provider key's variable and Go's
+// config.IsSharedJobServedModelEnv answer the same for every variable, so a
+// profile the credentials service serves deploys no shared job mounting a
+// provider's key — not the container's env (job.tf's local.job_mounts, which
+// is local.job_secret_names read a second time) and not the account's
+// secretAccessor.
+//
+// KS16 is where the provider key joined the class. While nothing served one the
+// class was filled whole and this one arm was held back by Go alone, so the
+// module's clause had no provider arm at all and the two answers differed on
+// every FUGARO_PROVIDER_KEY_* variable — deliberately, and the test that
+// refused the clause is the one this replaces. The service serves one now
+// (KS5's route, R2), so the three arms of Go's predicate are the three clauses
+// of local.is_shared_job_served_model, and the table below is read from the
+// module's own literals rather than from a second copy of them.
+//
+// What it does not cover, and cannot: the class list and the switch. Both are
+// pinned where they are decided (TestSharedJobServedClassesMatchTheModule, and
+// the installation root's own tftest run), and a table over variables says
+// nothing about either.
+func TestASharedJobMountsNoProviderKey(t *testing.T) {
+	const path = "gcp/modules/project/sa.tf"
+	b, err := fs.ReadFile(FS, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := stripComments(string(b))
+
+	prefix := ""
+	if m := regexp.MustCompile(`provider_key_env_prefix\s*=\s*"([^"]*)"`).FindStringSubmatch(code); m == nil {
+		t.Fatalf("%s declares no provider_key_env_prefix local: without it a served shared job keeps every provider key it mounts (KS16)", path)
+	} else {
+		prefix = m[1]
+	}
+	names := map[string]bool{}
+	if m := regexp.MustCompile(`model_secret_env_names\s*=\s*\[([^\]]*)\]`).FindStringSubmatch(code); m == nil {
+		t.Fatalf("%s declares no model_secret_env_names list", path)
+	} else {
+		for _, q := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(m[1], -1) {
+			names[q[1]] = true
+		}
+	}
+	// The module's clause, evaluated from the module's own two literals: the
+	// named variables, or the provider-key namespace.
+	module := func(env string) bool { return names[env] || strings.HasPrefix(env, prefix) }
+
+	for _, tc := range []struct {
+		env  string
+		why  string
+		want bool
+	}{
+		{"ANTHROPIC_API_KEY", "the named Anthropic key", true},
+		{"CLAUDE_CODE_OAUTH_TOKEN", "the account's own token", true},
+		{config.ProviderKeyEnv("openrouter-api-key"), "a provider's key, derived from the secret's name", true},
+		{config.ProviderKeyEnvPrefix + "OPENROUTER_API_KEY", "the same namespace spelled by hand, which config.IsProviderKeyEnv also calls one", true},
+		{config.ProviderKeyEnvPrefix, "the namespace itself, which config.IsProviderKeyEnv reads the same way", true},
+		{"FUGARO_GITHUB_APP_PRIVATE_KEY", "the App key, whose drop is config.ServiceHeldSecretNames' own flip (G22)", false},
+		{"FUGARO_BITBUCKET_TOKEN", "a git credential, which is no model credential (D145)", false},
+		{"SANDBOX_PROBE", "a variable of the platform's own", false},
+		{"", "no variable at all", false},
+	} {
+		got := config.IsSharedJobServedModelEnv(tc.env)
+		if got != tc.want {
+			t.Errorf("config.IsSharedJobServedModelEnv(%q) = %v, want %v (%s): the class list carries %q", tc.env, got, tc.want, tc.why, config.SharedJobClassModel)
+		}
+		if module(tc.env) != got {
+			t.Errorf("%s's per-mount clause answers %v for %q and config.IsSharedJobServedModelEnv answers %v (%s): the two have to agree per variable, or a job keeps an accessor on a credential its container no longer mounts — which Cloud Run refuses — or mounts one its account may not read (C2.3, KS16)", path, module(tc.env), tc.env, got, tc.why)
+		}
 	}
 }
 

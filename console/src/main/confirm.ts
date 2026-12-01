@@ -18,8 +18,8 @@
 // same window, the same gate and the same keyboard: what differs is the
 // *subject* -- `ConfirmSubject`, the union of a frozen launch's view, a settings
 // edit's entry form, the diff that replaces it in the same window, a setup's own
-// view, a models write's own view (MW1), an image write's own view (MW2) and the
-// fleet halt's own question (HM2) --
+// view, a models write's own view (MW1), an image write's own view (MW2), the
+// fleet halt's own question (HM2) and the licence editor's one field (ED2a) --
 // and the gates a question carries:
 // the tick a widening needs (D1109, `CONFIRM_TICK_NEEDED`, which the settings
 // edit and the models write are the two of), the entry form's answer being a
@@ -78,6 +78,11 @@ import { join } from 'node:path'
 import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from 'electron'
 
 import type { ConfirmSubject, LaunchConfirmer, SettingsConfirmView } from './launch'
+import type { LicenceEntryView } from './launch'
+import { MAX_LICENCE_KEY_LENGTH } from './licence'
+import type { LicenceSaveResult } from './licence-store'
+import type { LicenceConfirmer } from './licenceedit'
+import { licenceConfirmID, licenceKeptSentence } from './licenceedit'
 import { setupConfirmID } from './setupview'
 import type { ConsoleEventLike, IpcMainLike } from './ipc'
 import { SENDER_REFUSAL } from './ipc'
@@ -97,13 +102,14 @@ import {
 } from './window'
 
 /** ConfirmWindowSeams is what `createConfirmWindow` answers with: the launch's
- * one-question seam (`LaunchConfirmer`) and the settings editor's two-phase one
- * (`SettingsEditorConfirmer`), over **one** window (D1115, D2902). The entry
- * point hands the one object to both, which is what makes "one modal" a property
- * of the process rather than a promise each caller keeps; the two seams share
- * `close`, so an installation that moves reaches whichever question is on
- * screen. */
-export type ConfirmWindowSeams = LaunchConfirmer & SettingsEditorConfirmer
+ * one-question seam (`LaunchConfirmer`), the settings editor's two-phase one
+ * (`SettingsEditorConfirmer`) and the licence editor's one-paste one
+ * (`LicenceConfirmer`), over **one** window (D1115, D2902, ED2a). The entry
+ * point hands the one object to all three, which is what makes "one modal" a
+ * property of the process rather than a promise each caller keeps; the three
+ * seams share `close`, so an installation that moves reaches whichever question
+ * is on screen. */
+export type ConfirmWindowSeams = LaunchConfirmer & SettingsEditorConfirmer & LicenceConfirmer
 
 /** CONFIRM_CHANNEL_PREFIX is the whole of this window's IPC surface, and it is a
  * prefix of its own: neither the dashboard's `fugaro:console/` nor the picker's
@@ -221,13 +227,18 @@ export const CONFIRM_TICK_NEEDED = 'this confirmation raises a limit: tick the b
  * spelling again (`modelsAddConfirmID`, `imageAddConfirmID`, `haltConfirmID`),
  * each defined beside the flow that opens its window, and each with a prefix of
  * its own -- so a close meant for one question's window reaches that window and
- * never another question's about the same project. */
+ * never another question's about the same project. The licence editor's is
+ * `licenceConfirmID(project)`, defined beside its own flow (`licenceedit.ts`) for
+ * the same reason and with a prefix of its own for the same one: a settings
+ * window and a licence window are two questions about one project, and a cancel
+ * meant for either must reach neither of the other. */
 export function confirmSubjectID(subject: ConfirmSubject): string {
   if (subject.kind === 'launch') return subject.runId
   if (subject.kind === 'setup') return setupConfirmID(subject.project)
   if (subject.kind === 'models-add') return modelsAddConfirmID(subject.project)
   if (subject.kind === 'image-add') return imageAddConfirmID(subject.project)
   if (subject.kind === 'halt') return haltConfirmID(subject.project)
+  if (subject.kind === 'licence-entry') return licenceConfirmID(subject.project)
   return settingsConfirmID(subject.project)
 }
 
@@ -387,6 +398,13 @@ interface ConfirmEntry {
   readonly window: BrowserWindow
   readonly contents: BrowserWindow['webContents']
   state: ConfirmState
+  /** licenceSave is the licence editor's one dependency: the store's `save` for
+   * the installation this window was opened on, reached from the window's own
+   * answer path and from nowhere else. It is null for every other subject -- only
+   * a `licence-entry` window may write a key -- which is what makes "the key never
+   * crosses the renderer's IPC" (D3549) a property of this entry rather than of
+   * the flow that opened it. */
+  readonly licenceSave: ((key: string) => LicenceSaveResult) | null
   /** pending is a submit's answer, held until the window settles or goes away:
    * the document's `answer({answer:'submit'})` does not resolve while the dry
    * run is in flight, so what it draws afterwards is the diff the flow really
@@ -481,7 +499,14 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
    * what says which one is on screen. */
   function phaseTakes(subject: ConfirmSubject, answer: ConfirmAnswer): boolean {
     if (answer.answer === 'no') return true
+    // The licence editor is answered with a **submit** too (ED2a), and for the
+    // entry form's reason: what it carries is the text the operator typed, not a
+    // yes. It is its own line rather than a second condition on the one above
+    // because the two submits mean different things -- a value the dry run reads,
+    // and a credential the store verifies -- and the answer path below tells them
+    // apart by the subject it is answering.
     if (subject.kind === 'settings-entry') return answer.answer === 'submit'
+    if (subject.kind === 'licence-entry') return answer.answer === 'submit'
     // Every other subject -- a launch, a diff, a setup (SW3a), a models write
     // (MW1), an image write (MW2), the fleet halt (HM2) -- is answered with a yes
     // and nothing else, written per subject rather than as the entry form's
@@ -504,19 +529,26 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
     if (waiting !== null) waiting(reply)
   }
 
-  /** finish is the one path to a terminal answer, and it is reachable at most
-   * once per window: an answer already given is not given again, and the close
-   * that follows it is not a cancel.
+  /** finish is the one path to a terminal answer, and the decision it carries is
+   * given at most once per window: an answer already given is not given again.
    *
-   * The close is the decision's *consequence*, so a window that is already gone
-   * is not closed again: `close()` on a destroyed window throws, and the path
-   * that reaches here with one is the `closed` listener's, whose decision has
-   * already been given above. */
+   * The close that follows it is not a cancel, and it happens **whether or not**
+   * the decision was already given: the licence editor is the one window that
+   * stays open on its answer (ED2a -- the verdict is drawn under the field the
+   * key was pasted into, and the operator reads it there), so Escape, the close
+   * box and its own Close reach here with the decision already made and still
+   * have to take the window off the screen. Without that, an answered licence
+   * window would be one nothing could close at all.
+   *
+   * A window that is already gone is not closed again: `close()` on a destroyed
+   * window throws, and the path that reaches here with one is the `closed`
+   * listener's. */
   function finish(entry: ConfirmEntry, answer: SettingsEditorAnswer): void {
-    if (entry.state === 'answered') return
-    entry.state = 'answered'
-    settleReply(entry, { ok: false, reason: CONFIRM_NOT_SETTLED })
-    entry.decide(answer)
+    if (entry.state !== 'answered') {
+      entry.state = 'answered'
+      settleReply(entry, { ok: false, reason: CONFIRM_NOT_SETTLED })
+      entry.decide(answer)
+    }
     if (!entry.window.isDestroyed()) entry.window.close()
   }
 
@@ -534,6 +566,53 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
     return { ok: true, data: { answered: true } }
   }
 
+  /**
+   * licenceAnswer is the licence editor's OK (ED2a), and it is the one answer in
+   * this module that reaches a **store** rather than a flow: the text the operator
+   * pasted goes to the store's own `save` for the installation this window was
+   * opened on, and what comes back is drawn under the field it was pasted into.
+   *
+   * **This is the door the key arrives at, and the bound is here** (D3549). While
+   * `licence.save` was an operation the text crossed the renderer's IPC as its
+   * `licenceKey` argument, and the decode held the length bound (`ipc.ts`); with
+   * that operation gone the only path a key has is this one, from the confirmation
+   * document's own top frame, and the bound moved with it. What is **not** repeated
+   * here is the format: whether the three parts decode, whether the id is one this
+   * build holds and whether the signature covers the payload are the verifier's
+   * (`licence.ts`), and its sentence is the one the operator reads -- a second
+   * grammar here would be a second copy of the format to drift from the first.
+   *
+   * The trim is the decode's own, and so is its reason: a key pasted out of a
+   * mail or a document arrives with whitespace around it, and what is measured and
+   * saved is the **trimmed** text, so what is verified, stored and handed to a
+   * child is one spelling of the key.
+   *
+   * A refused key is answered as a refusal and the window **stays open on the same
+   * field**: the operator reads the verifier's sentence where they pasted and
+   * their next try is the one that counts. A kept key decides the flow with
+   * `kept`, answers the document with the state it is now in, and leaves the
+   * window on the verdict -- the decision is given once and the window goes away
+   * when the operator closes it.
+   */
+  function licenceAnswer(entry: ConfirmEntry, value: string | null): AnswerReply {
+    const save = entry.licenceSave
+    // A licence window with no store behind it is a window this process did not
+    // build (the seam's `licence` is the only way to set one), so this is a
+    // refusal and never a write of nothing.
+    if (save === null) return { ok: false, reason: CONFIRM_ANSWER_REFUSAL }
+    const pasted = (value ?? '').trim()
+    if (pasted.length > MAX_LICENCE_KEY_LENGTH) {
+      return { ok: false, reason: `the key is longer than ${String(MAX_LICENCE_KEY_LENGTH)} characters` }
+    }
+    if (pasted === '') return { ok: false, reason: 'paste the key before keeping it' }
+    const saved = save(pasted)
+    if (!saved.ok) return { ok: false, reason: saved.reason }
+    const sentence = licenceKeptSentence(saved.reply)
+    entry.state = 'answered'
+    entry.decide({ kind: 'kept', sentence })
+    return { ok: true, data: { kept: true, sentence } }
+  }
+
   deps.ipcMain.handle(confirmChannel('fields'), (event) => {
     const entry = entryFor(event)
     if (entry === null) return { ok: false, reason: SENDER_REFUSAL }
@@ -545,7 +624,17 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
     if (entry === null) return { ok: false, reason: SENDER_REFUSAL }
     const answer = readAnswer(raw)
     if (answer === null) return { ok: false, reason: CONFIRM_ANSWER_REFUSAL }
-    if (entry.state === 'answered') return { ok: false, reason: CONFIRM_ALREADY_ANSWERED }
+    if (entry.state === 'answered') {
+      // An answered window is on its way out, and one of them is still on
+      // screen: the licence editor keeps its window open on the verdict it drew
+      // (ED2a), so the no its Close button sends is what takes it away. Every
+      // other answer to an answered window decides nothing more.
+      if (entry.subject.kind === 'licence-entry' && answer.answer === 'no') {
+        if (!entry.window.isDestroyed()) entry.window.close()
+        return { ok: true, data: { answered: true } }
+      }
+      return { ok: false, reason: CONFIRM_ALREADY_ANSWERED }
+    }
     // A form whose OK has arrived is not answered again while its own flow runs
     // the dry run: what the operator can still do is take it back, and that
     // closes the window without the flow being told anything new.
@@ -570,6 +659,10 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
       return { ok: false, reason: CONFIRM_TICK_NEEDED }
     }
     if (answer.answer === 'submit') {
+      // The licence editor's OK is the one submit that reaches a **store** rather
+      // than a flow, and it is answered here rather than held: the verdict is
+      // what the operator is waiting for under the field (ED2a).
+      if (entry.subject.kind === 'licence-entry') return licenceAnswer(entry, answer.value)
       // The window **stays open on the form** and the answer is held: the flow
       // it is handed to runs the dry run and then either settles this same
       // window on the diff (`settle`, which resolves this promise ok) or gives
@@ -603,7 +696,11 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
    * adapter and the settings flow each wrap -- and it is called with the answer
    * the window's gates let through and with nothing else.
    */
-  function openWindow(subject: ConfirmSubject, decide: (answer: SettingsEditorAnswer) => void): void {
+  function openWindow(
+    subject: ConfirmSubject,
+    decide: (answer: SettingsEditorAnswer) => void,
+    licenceSave: ((key: string) => LicenceSaveResult) | null = null,
+  ): void {
       const window = new deps.BrowserWindow(
         confirmOptions(confirmPreloadPath(deps.appPath), deps.parent(), deps.session),
       )
@@ -617,6 +714,7 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
         window,
         contents,
         state: 'asking',
+        licenceSave,
         pending: null,
         readyAt: Number.POSITIVE_INFINITY,
       }
@@ -726,6 +824,28 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
      */
     ask(subject: SettingsEntryView, decide: (answer: SettingsEditorAnswer) => void): void {
       openWindow(subject, decide)
+    },
+
+    /**
+     * licence is the licence editor's one question (ED2a): the window opens on
+     * the key's own view -- the project, and the one secret field -- and `decide`
+     * is delivered `kept` once the store has taken the key and `declined` on every
+     * other way out.
+     *
+     * **`save` is this process's, and it is the whole of why the key never crosses
+     * the renderer's IPC** (D3549): the flow hands it in, the window calls it from
+     * its own answer path with the text its own top frame sent, and the document
+     * that typed the key is answered with a sentence rather than with anything it
+     * could read a key back out of. A window opened without one refuses every
+     * submit (`licenceAnswer`), because a lane with no store is not a lane this
+     * window may invent.
+     */
+    licence(
+      subject: LicenceEntryView,
+      save: (key: string) => LicenceSaveResult,
+      decide: (answer: SettingsEditorAnswer) => void,
+    ): void {
+      openWindow(subject, decide, save)
     },
 
     /**

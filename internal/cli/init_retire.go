@@ -337,7 +337,7 @@ func (r *initRun) retireSummary(w io.Writer, spec infra.RepoSpec, rets []infra.R
 	fmt.Fprintf(w, "\nOrder of operations:\n  1. remove %d %s from Terraform's state without destroying %s: the addresses no apply can delete (a secret container's prevent_destroy, a job whose deletion_protection the state says is on). Nothing in the cloud is deleted by this step.\n",
 		n, plural(n, "address", "addresses"), plural(n, "it", "them"))
 	fmt.Fprintln(w, "  2. plan, show the plan's own counts and its full delete list, and ask again — answered by the person at a real terminal.")
-	fmt.Fprintf(w, "  3. apply, then delete the %d orphaned Cloud Run %s through the API.\n", len(api), plural(len(api), "job", "jobs"))
+	fmt.Fprintf(w, "  3. apply, then delete the %d orphaned %s through the API.\n", len(api), deletedKinds(api))
 	// A whole root is retired by the update that enrols the repository (M2):
 	// the flow runs inside `fugaro update` itself and asks its confirmations
 	// there, so naming --retire would send the reader to a flag they do not
@@ -358,6 +358,34 @@ func (r *initRun) retireRows(w io.Writer, rows []string) {
 	for _, l := range rows {
 		fmt.Fprint(w, l)
 	}
+}
+
+// deletedKinds names the API-deleted rows in the summary's step 3: the Cloud
+// Run jobs the retirement finishes, and the model containers a KS15 release
+// deleted through Secret Manager's API (R7, D3005; the two are the same step,
+// after the last apply). A list of jobs alone would be a summary that named a
+// container's deletion as a job's, and a person reads that line to know what
+// the step does.
+func deletedKinds(api []infra.Retirement) string {
+	jobs, containers := 0, 0
+	for _, ret := range api {
+		if ret.Kind == "secret container" {
+			containers++
+			continue
+		}
+		jobs++
+	}
+	var parts []string
+	if jobs > 0 {
+		parts = append(parts, "Cloud Run "+plural(jobs, "job", "jobs"))
+	}
+	if containers > 0 {
+		parts = append(parts, "model "+plural(containers, "container", "containers"))
+	}
+	if len(parts) == 0 {
+		return "nothing"
+	}
+	return strings.Join(parts, " and ")
 }
 
 // retireRemovals is Removals over the state this run read: the protected
@@ -1383,9 +1411,10 @@ func nonEmpty(s, fallback string) string {
 
 // retireDelete is the run's last step: the jobs the state removal left
 // unmanaged, deleted through the Cloud Run API under the operator's own
-// credentials. Each one is deleted only after its labels say it is this
-// repository's job, and the delete's operation is polled to a terminal state
-// before the run reports anything as done.
+// credentials, and the model containers a KS15 release took out of the spec,
+// deleted through Secret Manager's. Each one is deleted only after its labels
+// say it is this repository's, and a job's delete operation is polled to a
+// terminal state before the run reports anything as done.
 func (r *initRun) retireDelete(ctx context.Context, c *infra.Clients, spec infra.RepoSpec) error {
 	var firstErr error
 	// Only the rows the API delete is what finishes: a job the state still
@@ -1393,6 +1422,16 @@ func (r *initRun) retireDelete(ctx context.Context, c *infra.Clients, spec infra
 	// it would be a second delete of a resource the apply already took.
 	api := r.retireAPI(spec, r.retireSet)
 	for _, ret := range api {
+		// A container this run released (SecretDeleteLabels, KS15/D3005) is
+		// the one other resource a retirement finishes through an API. It is
+		// asked first: the two rules never both answer for one row, and this
+		// reads which one this is before a job's name is asked for.
+		if want, ok := infra.SecretDeleteLabels(spec, ret); ok {
+			if err := r.deleteReleasedContainer(ctx, c, spec, ret, want); err != nil && firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
 		want, ok := infra.JobDeleteLabels(spec, ret)
 		if !ok {
 			continue
@@ -1442,10 +1481,44 @@ func (r *initRun) retireDelete(ctx context.Context, c *infra.Clients, spec infra
 	return firstErr
 }
 
+// deleteReleasedContainer deletes one model container this run released
+// (KS15, D3005) through Secret Manager's API, after the last apply, and says
+// in one line what happened. It is deleteOrphanedJob's own shape, because it
+// is the same three outcomes: deleted, 404 read as already done, and a delete
+// the operator's credentials were refused — with the one difference the
+// resource makes, that Secret Manager's delete is synchronous and there is no
+// operation to wait on.
+//
+// The container's ID is the state's own `secret_id` (infra.FillFromState), and
+// a row without one is named and left rather than guessed: the address left
+// Terraform's state in step 1, so no apply can delete it either.
+//
+// The value is never in any of these lines: a container is named by its Secret
+// Manager ID and by the logical name of the credential it holds, and neither is
+// a value.
+func (r *initRun) deleteReleasedContainer(ctx context.Context, c *infra.Clients, spec infra.RepoSpec, ret infra.Retirement, want map[string]string) error {
+	if ret.SecretID == "" {
+		err := fmt.Errorf("its Secret Manager ID could not be read from Terraform's state, so the API delete has no name to call: %s", gcloudSecretList(spec.GCPProject, want))
+		fmt.Fprintf(r.w, "apply ok, container delete impossible: the model container behind %s is alive in GCP with nothing managing it: %v\n", ret.Address, err)
+		r.retireFailed(err)
+		return userErr("the model container behind %s was removed from Terraform's state and is alive in GCP with nothing managing it: %v", ret.Address, err)
+	}
+	err := deleteOrphanedContainer(ctx, c, spec.GCPProject, ret.SecretID, want)
+	if err == nil {
+		fmt.Fprintf(r.w, "deleted the repository's model container %s (%s)\n", ret.SecretID, ret.Address)
+		return nil
+	}
+	fmt.Fprintf(r.w, "apply ok, container delete failed: %v\n", err)
+	fmt.Fprintf(r.w, "apply ok, and the container is out of Terraform's state and fugaro.yaml; %s\n", retireNextCommand)
+	r.retireFailed(err)
+	return userErr("apply ok, container delete failed for Secret Manager container %s (%s): %v\nRerun %s: it re-attempts the delete, which is safe (%s)",
+		ret.SecretID, ret.Address, err, retireNextCommand, "the container is out of state and the plan is clean")
+}
+
 // retireFailed records a delete that did not finish, so --json says the same
 // thing the run printed.
 func (r *initRun) retireFailed(err error) {
-	r.res.Warnings = append(r.res.Warnings, "the retirement's job delete did not finish: "+err.Error())
+	r.res.Warnings = append(r.res.Warnings, "the retirement's delete did not finish: "+err.Error())
 }
 
 // stillDeletingError is a job delete whose operation had not reached a

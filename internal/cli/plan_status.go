@@ -93,13 +93,27 @@ func newPlanStatusCmd() *cobra.Command {
 			"docs/plans/foo/bar.graph.json both give plans/foo — cannot be joined apart,\n" +
 			"so the second is not listed and a warning names both.\n\n" +
 			"Merged and cancelled tasks are counted per release and not listed; --all\n" +
-			"lists them too. This command writes nothing.",
+			"lists them too. This command writes nothing.\n\n" +
+			"--window prints the plan window instead: every plan's open work, each chain\n" +
+			"followed three hops downstream of where it opens, what is past that\n" +
+			"collapsed into one \"+N more\", and the closed work collapsed into one count\n" +
+			"(the plan-window schema, C-WINDOW). It is the read a screen paints first,\n" +
+			"and it asks about fewer runs than the full read: the follow-up queries it\n" +
+			"makes cover the pull requests of the tasks the window draws.\n\n" +
+			"--expand pages one plan's closed or cut work: the plan word names a plan\n" +
+			"this read discovered (never a path), --node names the cut point to page and\n" +
+			"--page the token a previous page answered with. A page carries 100 nodes\n" +
+			"and says so when there is another.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runPlanStatus(cmd, &o) },
 	}
 	f := cmd.Flags()
 	f.BoolVar(&o.all, "all", false, "list the closed tasks too (merged and cancelled) instead of counting them per release")
 	f.BoolVar(&o.noMerges, "no-merges", false, "spawn no gh: every task whose run recorded a ready pull request reads merge unknown")
+	f.BoolVar(&o.window, "window", false, "print each plan's open work, cut three hops downstream of its chain heads")
+	f.StringVar(&o.expand, "expand", "", "page one plan's closed or cut work: the plan id this read discovered")
+	f.StringVar(&o.node, "node", "", "with --expand: the cut point to page, a cut's after")
+	f.StringVar(&o.page, "page", "", "with --expand: the page token a previous page answered with")
 	f.BoolVar(&o.asJSON, "json", false, "print machine-readable output")
 	addCloudFlags(cmd, &o.cloud)
 	return cmd
@@ -113,7 +127,25 @@ type planStatusOptions struct {
 	// merge state. The default keeps the lookups, because `closed`, `mark` and
 	// `--all` already mean what a lookup answers to every console installed.
 	noMerges bool
-	asJSON   bool
+	// window is --window and expand/--node/--page are the paged read of one plan
+	// (GW2b, D3534). They are the plan-window contract's argv (C-WINDOW): a
+	// screen paints the window of every plan first and pages one plan's closed
+	// or cut work on demand, rather than reading every task of every plan to
+	// draw the few that are open.
+	window bool
+	expand string
+	node   string
+	page   string
+	asJSON bool
+}
+
+// planWindowAsked is whether the read is a window read rather than the plain
+// one: any of the four window words, --window, --expand, --node or --page. A
+// flag a caller did not name is not an ask, which is why an --expand with an
+// empty word is still one; --node and --page are an ask too, so that naming one
+// without a plan to page is refused rather than silently read past.
+func planWindowAsked(cmd *cobra.Command, o *planStatusOptions) bool {
+	return o.window || o.node != "" || o.page != "" || cmd.Flags().Changed("expand")
 }
 
 // The read's own names. planDocsDir is the checkout's docs directory and is the
@@ -269,6 +301,14 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 		plans = append(plans, plan.PlanRef{ID: id, Doc: d})
 	}
 
+	// The window read is the same walk and the same join, cut to what a screen
+	// draws, and it is a read of its own from here on: what it prints carries no
+	// releases, streams, estimates or totals (C-WINDOW, "What the document does
+	// not carry").
+	if planWindowAsked(cmd, o) {
+		return runPlanStatusWindow(cmd, o, plans, paths, cat, doc, warn)
+	}
+
 	// The runs of this checkout's own repository. An origin that cannot be read
 	// is not a reason to refuse the read: a plan's graph says a great deal on
 	// its own, and what is lost is said in a warning. The join itself is
@@ -286,36 +326,24 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 		elapsed map[string]time.Duration
 		joined  []plan.RunFact
 	)
-	if repo, err := originRepo(ctx); err != nil {
+	cloud, ok, err := openPlanStatusCloud(ctx, o)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		doc.Warnings = append(doc.Warnings, "this checkout's repository could not be read: no run is joined")
 	} else {
-		doc.Repo = repo
-		env, err := openCloud(ctx, o.cloud)
-		if err != nil {
-			return err
-		}
-		defer env.Close()
-		slug, err := env.repoSlug(repo, checkoutOf(ctx, repo))
-		if err != nil {
-			return err
-		}
-		maxRunning = env.lc.MaxParallel
+		defer cloud.env.Close()
+		doc.Repo = cloud.repo
+		maxRunning = cloud.env.lc.MaxParallel
+		doc.IndexComplete, doc.FoldedThrough = cloud.summary.Complete, cloud.summary.FoldedThrough
 		// The runs come from the index: one query per plan this checkout holds,
 		// plus one per pull request the runs of those plans carry, which is how
 		// a follow-up that was given no plan task of its own is joined
 		// (plan/state.go's rule iii). No listing of the runs bucket is made at
 		// all, so the read costs what the plans hold rather than what the
 		// repository's history holds (D3205, F1, D3535).
-		reader, err := runIndexReader(ctx, env)
-		if err != nil {
-			return err
-		}
-		sum, err := reader.Summary(ctx)
-		if err != nil {
-			return err
-		}
-		doc.IndexComplete, doc.FoldedThrough = sum.Complete, sum.FoldedThrough
-		entries, err := planIndexRuns(ctx, reader, plans, slug, warn)
+		entries, err := planIndexRuns(ctx, cloud.reader, plans, cloud.slug, warn)
 		if err != nil {
 			return err
 		}
@@ -328,7 +356,7 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 		// from costing what the plans hold rather than what the repository's whole
 		// history holds.
 		joined = plan.JoinedRuns(plans, facts, doc.Repo)
-		table = planIndexTable(sum, warn)
+		table = planIndexTable(cloud.summary, warn)
 	}
 
 	// The merge lookups are the default read and stay the default read (F37):
@@ -386,6 +414,272 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 		doc.Totals.Open += p.Open
 	}
 	return printPlanStatus(cmd.OutOrStdout(), doc, o.asJSON)
+}
+
+// planStatusCloud is the cloud half of a plan status read: the checkout's own
+// repository, the selected project's run index and its summary, and the slug
+// every query is scoped to.
+type planStatusCloud struct {
+	repo    string
+	slug    string
+	env     *cloudEnv
+	reader  runindex.Reader
+	summary runindex.Summary
+}
+
+// openPlanStatusCloud opens the cloud half both plan status reads share. It
+// answers ok=false when the checkout's own repository could not be read, which
+// is a warning rather than a refusal — a plan's graph says a great deal on its
+// own, and the join reads nothing when the repository is unknown. A caller that
+// gets ok=true closes env.
+func openPlanStatusCloud(ctx context.Context, o *planStatusOptions) (planStatusCloud, bool, error) {
+	var c planStatusCloud
+	repo, err := originRepo(ctx)
+	if err != nil {
+		return c, false, nil
+	}
+	env, err := openCloud(ctx, o.cloud)
+	if err != nil {
+		return c, false, err
+	}
+	slug, err := env.repoSlug(repo, checkoutOf(ctx, repo))
+	if err != nil {
+		env.Close()
+		return c, false, err
+	}
+	reader, err := runIndexReader(ctx, env)
+	if err != nil {
+		env.Close()
+		return c, false, err
+	}
+	sum, err := reader.Summary(ctx)
+	if err != nil {
+		env.Close()
+		return c, false, err
+	}
+	c = planStatusCloud{repo: repo, slug: slug, env: env, reader: reader, summary: sum}
+	return c, true, nil
+}
+
+// runPlanStatusWindow is the window read (GW2b, D3534): the walk and the join
+// the plain read makes, printed as the plan-window document (C-WINDOW) instead
+// of the full graph.
+//
+// Two things about it are its own, and both are what make it the read a screen
+// paints first rather than a second way to read everything:
+//
+//   - **An --expand names a plan of this checkout's own walk.** The word is
+//     looked up among the plans discovered above and refused in one line when
+//     none of them is it: it is never joined into a path and never read as one,
+//     so a word a caller composed cannot reach a file.
+//   - **Its follow-up queries cover the tasks the window draws.** The per-plan
+//     pass reads every run that claims one of these plans, as the plain read
+//     does, and the second pass — the one that places a follow-up by its pull
+//     request (plan/state.go's rule iii) — is made only for the pull requests of
+//     runs whose task the window still draws. A done task's pull request is
+//     therefore never asked about, which is what keeps a plan whose finished
+//     work outnumbers its live work from costing what its whole history costs.
+//
+// The merge lookups are the plain read's own over the same runs, because the
+// window and the full document have to agree about a task's state: a screen that
+// drew a task done from one read and open from the other would be two answers to
+// one question.
+func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.PlanRef, paths map[string]string, cat streams.Catalogue, doc planStatusDoc, warn func(string)) error {
+	ctx := cmd.Context()
+	expandSet := cmd.Flags().Changed("expand")
+	switch {
+	case o.window && expandSet:
+		return userErr("--window and --expand are alternatives; name one")
+	case (o.node != "" || o.page != "") && !expandSet:
+		return userErr("--node and --page page an --expand; name the plan to page")
+	case expandSet && o.expand == "":
+		return userErr("--expand needs a plan id")
+	}
+	if expandSet {
+		known := false
+		for _, p := range plans {
+			if p.ID == o.expand {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return userErr("no plan %s under %s", planCell(o.expand), planDocsDir)
+		}
+	}
+
+	var merge plan.MergeCheck
+	entries := []runindex.Entry{}
+	cloud, ok, err := openPlanStatusCloud(ctx, o)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		doc.Warnings = append(doc.Warnings, "this checkout's repository could not be read: no run is joined")
+	} else {
+		defer cloud.env.Close()
+		doc.Repo = cloud.repo
+		doc.IndexComplete, doc.FoldedThrough = cloud.summary.Complete, cloud.summary.FoldedThrough
+		// The merge lookups are read before the follow-up pass because they are
+		// what says which tasks the window draws, and the pass is scoped to
+		// those. They are the plain read's own over the same runs.
+		entries, err = planIndexByPlan(ctx, cloud.reader, plans, cloud.slug, warn)
+		if err != nil {
+			return err
+		}
+		facts := planRunFacts(entries)
+		joined := plan.JoinedRuns(plans, facts, doc.Repo)
+		if !o.noMerges {
+			merge = planMerges(ctx, joined, doc.Repo, warn)
+		}
+		open := windowOpenTasks(plans, paths, joined, doc.Repo, cat, merge)
+		prs := []int{}
+		seen := map[int]bool{}
+		for _, e := range entries {
+			n := planEntryPR(e)
+			if n == 0 || seen[n] || !open[planEntryTask(e)] {
+				continue
+			}
+			seen[n] = true
+			prs = append(prs, n)
+		}
+		following, err := planIndexList(ctx, cloud.reader, prs, func(n int) runindex.Filter {
+			return runindex.Filter{Slugs: []string{cloud.slug}, PR: n}
+		})
+		if err != nil {
+			return err
+		}
+		entries = planEntriesOnce(append(entries, following...))
+	}
+
+	states := make([]plan.StatePlan, 0, len(plans))
+	byPlan := make(map[string]plan.StatePlan, len(plans))
+	errw := cmd.ErrOrStderr()
+	facts := planRunFacts(entries)
+	joined := plan.JoinedRuns(plans, facts, doc.Repo)
+	for _, p := range plans {
+		// --all, because the window's own count of closed work and an expanded
+		// done page both read the closed nodes: a collapsed read carries none.
+		st, err := plan.State(p.ID, p.Doc, joined, plan.StateOptions{
+			Artifact: paths[p.ID], Repo: doc.Repo, All: true, Catalogue: cat, Merge: merge,
+		})
+		if err != nil {
+			fmt.Fprintf(errw, "warning: %s\n", oneLine(err.Error()))
+			doc.Warnings = append(doc.Warnings, planCell(paths[p.ID])+" could not be read: its tasks are not listed")
+			continue
+		}
+		states = append(states, st)
+		byPlan[p.ID] = st
+	}
+
+	if expandSet {
+		st, ok := byPlan[o.expand]
+		if !ok {
+			return userErr("no plan %s under %s", planCell(o.expand), planDocsDir)
+		}
+		if o.node != "" && !windowCut(st, o.node) {
+			return userErr("no cut after %s in plan %s", planCell(o.node), planCell(o.expand))
+		}
+		page, err := plan.Expand([]plan.StatePlan{st}, o.expand, o.node, o.page, 0)
+		if err != nil {
+			return userErr("%s", oneLine(err.Error()))
+		}
+		page.Warnings = doc.Warnings
+		return printPlanWindow(cmd.OutOrStdout(), page, o.asJSON)
+	}
+	window := plan.Window(states)
+	window.Warnings = doc.Warnings
+	return printPlanWindow(cmd.OutOrStdout(), window, o.asJSON)
+}
+
+// planEntriesOnce is the entries of one read, each run once and in the order the
+// queries answered: the per-plan pass and the follow-up pass answer the same run
+// where a run's pull request is one the plans' own runs carry, and joining it
+// twice would count it twice.
+func planEntriesOnce(entries []runindex.Entry) []runindex.Entry {
+	out := make([]runindex.Entry, 0, len(entries))
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if !seen[e.RunID] {
+			seen[e.RunID] = true
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// windowOpenTasks is the plan tasks the window draws, as `<plan>/<task>`: every
+// task that is not closed in the state these runs answer. It is what scopes the
+// follow-up queries and the merge lookups of a window read to the work a screen
+// actually paints — a closed task is a figure in the plan's count and nothing
+// reads its pull request again.
+//
+// A plan this read refuses contributes nothing: it is not drawn either.
+func windowOpenTasks(plans []plan.PlanRef, paths map[string]string, joined []plan.RunFact, repo string, cat streams.Catalogue, merge plan.MergeCheck) map[string]bool {
+	open := map[string]bool{}
+	for _, p := range plans {
+		st, err := plan.State(p.ID, p.Doc, joined, plan.StateOptions{
+			Artifact: paths[p.ID], Repo: repo, All: true, Catalogue: cat, Merge: merge,
+		})
+		if err != nil {
+			continue
+		}
+		for _, n := range st.Nodes {
+			if !n.Closed {
+				open[p.ID+"/"+n.ID] = true
+			}
+		}
+	}
+	return open
+}
+
+// windowCut is whether node is a cut point of the plan's window: the `after` of
+// one of its cuts, which is the only node word --node can page. A word that is
+// no cut point is a request the read cannot place rather than an empty page, so
+// it is refused by name (C-WINDOW).
+func windowCut(st plan.StatePlan, node string) bool {
+	for _, m := range plan.Window([]plan.StatePlan{st}).Plans[0].More {
+		if m.After == node {
+			return true
+		}
+	}
+	return false
+}
+
+// printPlanWindow writes a window document: the JSON as it is, or, for a person,
+// the nodes the window draws, one line per plan.
+func printPlanWindow(w io.Writer, doc plan.WindowDoc, asJSON bool) error {
+	if asJSON {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(doc)
+	}
+	for _, line := range doc.Warnings {
+		fmt.Fprintf(w, "warning: %s\n", line)
+	}
+	if len(doc.Plans) == 0 {
+		fmt.Fprintf(w, "no plan found under %s\n", planDocsDir)
+		return nil
+	}
+	for i, p := range doc.Plans {
+		if i > 0 {
+			fmt.Fprintln(w)
+		}
+		fmt.Fprintf(w, "%s\n", planCell(p.Plan))
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		for _, n := range p.Nodes {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\n", planCell(n.ID), planCell(n.State), planCell(n.Title))
+		}
+		_ = tw.Flush()
+		for _, m := range p.More {
+			fmt.Fprintf(w, "  +%d more after %s\n", m.Count, planCell(m.After))
+		}
+		fmt.Fprintf(w, "  %d done\n", p.DoneCount)
+	}
+	if doc.NextPage != "" {
+		fmt.Fprintf(w, "next page: %s\n", planCell(doc.NextPage))
+	}
+	return nil
 }
 
 // planArtifacts lists the graph artifacts under dir, in path order.
