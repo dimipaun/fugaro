@@ -439,7 +439,9 @@ const (
 
 // repoFlagNote is the one line `--repo` prints (UO4a, D3461): the flag is
 // hidden and deprecated, still works, and the reader is told which command
-// covers the whole project rather than one checkout of it.
+// covers the whole project rather than one checkout of it. It is the door's
+// stderr, not its stdout: --print-vars' variables and --json's document own
+// stdout, and a note about a flag is not either of them.
 const repoFlagNote = "--repo is deprecated: plain `fugaro update` covers every repository of the project, their records and the retirement of their old roots"
 
 // budgetFlagHelp is --budget's help, and on `fugaro update` it carries the two
@@ -522,7 +524,7 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 				//
 				// The installation is the checkout at PATH, which is the one
 				// runInitRepo acts on and not the working directory's.
-				fmt.Fprintln(r.w, repoFlagNote)
+				fmt.Fprintln(cmd.ErrOrStderr(), repoFlagNote)
 				if err = refuseUpdateBelowTheStamp(cmd, o, stampDoor{dir: repoDir(args)}); err == nil {
 					err = runInitRepo(r, args)
 				}
@@ -2618,10 +2620,10 @@ func (o *initOptions) check() error {
 		}
 	}
 	if o.firebase == "" && (o.budgetMode != "" || o.budgetAdminsChanged) {
-		// Door-relative for the same reason as the --no-build refusal above:
-		// --firebase-project is both doors' flag (init_firebase.go's prompts
-		// already name the reader's door), so a setup user who passed
-		// --budget-mode is told to add it to the run they are in.
+		// Door-relative: --firebase-project is both doors' flag
+		// (init_firebase.go's prompts already name the reader's door), so a
+		// setup user who passed --budget-mode is told to add it to the run
+		// they are in.
 		return userErr("--budget-mode and --budget-admin are for %s --firebase-project <gcp-project-id>", o.doorProgram())
 	}
 	// fp is the Firebase project the run works in: --firebase-project when it

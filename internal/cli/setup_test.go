@@ -73,15 +73,25 @@ func declaredFlags(door string) map[string]bool {
 // sharedFlagsFloor names flags the converge cannot be without. It is not the
 // check below — that one reads the two doors' own flag sets — but the floor
 // under it: two doors that lost the same flag at once would leave the two sets
-// equal to each other and empty of it.
+// equal to each other and empty of it. --repo is not here: both doors declare
+// it and both hide it since UO4a (D3461), so the floor that holds a flag
+// visible is the wrong hold for it, and hiddenSharedFlags carries it below.
 var sharedFlagsFloor = []string{
-	"repo", "firebase-project", "plan-only", "print-vars", "config-only",
-	"json", "retire", "gcp-project", "region", "name",
+	"firebase-project", "plan-only", "print-vars", "config-only",
+	"json", "gcp-project", "region", "name",
 }
 
+// hiddenSharedFlags names flags both doors declare and hide: the ones a reader
+// is not offered because the command beside them does the job. --repo is the
+// first of them (UO4a, D3461): it still works, and `fugaro update` covers every
+// repository of the project, so the help sends nobody to the one checkout.
+var hiddenSharedFlags = []string{"repo"}
+
 // TestBothDoorsTakeTheSharedFlags: the flags that belong to the converge are
-// on both doors, and they are *declared* there rather than hidden: a user
-// reading `fugaro update --help` has to find --repo and --firebase-project.
+// on both doors, and the ones the converge offers are *declared* there rather
+// than hidden: a user reading `fugaro update --help` has to find
+// --firebase-project. --repo is the exception both doors keep the same way,
+// hidden on each (hiddenSharedFlags).
 //
 // The two doors' declared sets are read off the commands and held to each
 // other rather than compared against a list written here. A list cannot say
@@ -109,6 +119,18 @@ func TestBothDoorsTakeTheSharedFlags(t *testing.T) {
 			}
 			if f.Hidden {
 				t.Errorf("fugaro %s hides --%s, which it takes", name, flag)
+			}
+		}
+	}
+	for _, flag := range hiddenSharedFlags {
+		for name, build := range doorCommands {
+			f := build().Flags().Lookup(flag)
+			if f == nil {
+				t.Errorf("fugaro %s has no --%s", name, flag)
+				continue
+			}
+			if !f.Hidden {
+				t.Errorf("fugaro %s offers --%s in its help, and the command beside it covers every repository of the project", name, flag)
 			}
 		}
 	}
@@ -274,12 +296,12 @@ func TestNoDoorsFlagHelpNamesTheOtherDoor(t *testing.T) {
 	}
 }
 
-// TestTheDoorIndependentRefusalsNameTheReadersDoor: two refusals in
+// TestTheDoorIndependentRefusalsNameTheReadersDoor: the refusals in
 // initOptions.check live outside any door branch -- it runs for both doors, and
 // the flags they speak about are declared on both (setupDoor.foreign is
-// --forget alone). What those flags want is the --repo converge, or --firebase-project,
-// and both doors take those, so the sentence has to name the door the reader is
-// at: a first run told to type `fugaro update --repo` is sent to the other door
+// --forget alone). What those flags want is --firebase-project, which both
+// doors take, so the sentence has to name the door the reader is at: a first
+// run told to type `fugaro update --firebase-project` is sent to the other door
 // for a command its own would have run. This is the check() half of
 // TestNoDoorsFlagHelpNamesTheOtherDoor, on the strings rather than the help.
 //
@@ -293,18 +315,6 @@ func TestTheDoorIndependentRefusalsNameTheReadersDoor(t *testing.T) {
 		flag string
 		o    *initOptions
 	}{{
-		name: "--no-build, --allow-job-delete and --retire",
-		flag: "--no-build",
-		o:    &initOptions{noBuild: true},
-	}, {
-		name: "--allow-job-delete",
-		flag: "--allow-job-delete",
-		o:    &initOptions{allowJobDelete: true},
-	}, {
-		name: "--retire",
-		flag: "--retire",
-		o:    &initOptions{retire: true},
-	}, {
 		name: "--budget-mode",
 		flag: "--budget-mode",
 		o:    &initOptions{budgetMode: "observe"},

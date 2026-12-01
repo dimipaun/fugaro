@@ -312,7 +312,7 @@ func TestUpdateManagedStopsAtADataHoldingAddress(t *testing.T) {
 				"a managed project's own update retires the derived resources it created and no others",
 				tc.addr, tc.why,
 				// Today's refusal, unchanged, for the protected job beside it.
-				"no apply can delete", retireNextCommand,
+				"no apply can delete", updateNextCommand,
 			} {
 				if !strings.Contains(text, want) {
 					t.Errorf("the stop does not say %q:\n%s", want, text)
@@ -347,7 +347,7 @@ func TestUpdateUnmanagedStillRefusesTheSameRetirement(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s; want the refusal an unmanaged project has always had", ExitCode(err), err, text)
 	}
-	for _, want := range []string{"no apply can delete", retireNextCommand} {
+	for _, want := range []string{"no apply can delete", updateNextCommand} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the refusal does not say %q:\n%s", want, text)
 		}
@@ -373,7 +373,7 @@ func TestUpdateManagedAgentSessionIsNotRetired(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s; want the refusal a session has always read", ExitCode(err), err, text)
 	}
-	if !strings.Contains(text, "no apply can delete") || !strings.Contains(text, retireNextCommand) {
+	if !strings.Contains(text, "no apply can delete") || !strings.Contains(text, updateNextCommand) {
 		t.Errorf("the session does not read the refusal that names --retire:\n%s", text)
 	}
 	noRetirementRan(t, r, text)

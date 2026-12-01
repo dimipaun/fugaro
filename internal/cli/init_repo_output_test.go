@@ -89,7 +89,7 @@ func TestUpdateRepoKeepsTerraformsOutputInTheLog(t *testing.T) {
 	r.script["plan"] = map[string]any{"exit": 2, "stdout": terraformNoise}
 	r.save(t)
 
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -129,7 +129,7 @@ func TestUpdateRepoGuardRefusalIsShortAtTheTerminal(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: false, outside: refused})
 	r.unmarkedInstallation(t)
 	before := logNames(t, "update")
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s%s; want the guard's refusal", ExitCode(err), err, out, errOut)
 	}
@@ -139,7 +139,7 @@ func TestUpdateRepoGuardRefusalIsShortAtTheTerminal(t *testing.T) {
 		"what goes: ",
 		"refused (1):\n  " + refused,
 		"update never deletes an irreplaceable resource",
-		"Next command:\n  " + retireNextCommand,
+		"Next command:\n  " + updateNextCommand,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the refusal does not say %q:\n%s", want, text)
@@ -168,7 +168,7 @@ func TestUpdateRepoRefusalListsFiveAddressesAndPointsAtTheLog(t *testing.T) {
 	}
 	repoDeletePlan(t, r, addrs...)
 
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s%s; want the guard's refusal", ExitCode(err), err, out, errOut)
 	}
@@ -223,7 +223,7 @@ func TestUpdateRepoGuardRefusalSplitsTheAgentFromThePerson(t *testing.T) {
 			if tc.agent {
 				t.Setenv("CLAUDECODE", "1")
 			}
-			out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+			out, errOut, err := executeStdin(t, "", "update", "--repo")
 			if ExitCode(err) != ExitUserError {
 				t.Fatalf("exit %d, err %v\n%s%s; want the guard's refusal", ExitCode(err), err, out, errOut)
 			}
@@ -248,7 +248,7 @@ func TestUpdateRepoRefusalJSONKeepsGuardsOwnText(t *testing.T) {
 	r := repoOutputRig(t)
 	addrs := []string{retireSvcAddr, retireRegistryAddr}
 	repoDeletePlan(t, r, addrs...)
-	out, _, err := executeStdin(t, "", "update", "--repo", "--no-build", "--json")
+	out, _, err := executeStdin(t, "", "update", "--repo", "--json")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s; want the guard's refusal", ExitCode(err), err, out)
 	}
@@ -326,7 +326,7 @@ func TestUpdateRepoRepointedGrantsAreTheUpdatesOwnDecision(t *testing.T) {
 	r.setPlanAt(t, "repo", repointedGrants()...)
 	r.script["plan"] = map[string]any{"exit": 2}
 	r.save(t)
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo")
 	text := readOut(out, errOut, err)
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s; want the re-pointed grants admitted, not refused", ExitCode(err), err, text)

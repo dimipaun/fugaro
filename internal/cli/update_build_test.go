@@ -74,7 +74,7 @@ func TestUpdateConvergesTheBuildFlipOnAProjectThatIsNotManaged(t *testing.T) {
 	t.Run("the flip's own delete is applied", func(t *testing.T) {
 		r := buildFlipRig(t, buildAccessorAddr)
 		before := logNames(t, "update")
-		out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+		out, errOut, err := executeStdin(t, "", "update", "--repo")
 		if err != nil {
 			t.Fatalf("one plain fugaro update --repo did not converge B4.9's flip on a project that is not managed, so the one command is not the whole upgrade for it: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
 		}
@@ -93,7 +93,7 @@ func TestUpdateConvergesTheBuildFlipOnAProjectThatIsNotManaged(t *testing.T) {
 	t.Run("a delete the flip does not make is refused", func(t *testing.T) {
 		other := strings.Replace(buildAccessorAddr, buildSecretName, "some-other-secret", 1)
 		r := buildFlipRig(t, other)
-		out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+		out, errOut, err := executeStdin(t, "", "update", "--repo")
 		text := out + errOut + ErrorText(err)
 		if err == nil {
 			t.Fatalf("the run applied a plan that deletes %s, an accessor on a name this repository never declared: the allowance would be a licence for any accessor delete rather than the flip's own\nstdout:\n%s\nstderr:\n%s", other, out, errOut)

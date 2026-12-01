@@ -1024,7 +1024,6 @@ var initFlagCases = map[string]string{
 	"create-project":   "its creation confirms through askTyped/canType, both covered",
 	"link-billing":     "the billing link confirms through askTyped/canType, both covered",
 	"replace-image":    "names the intent only; replacing confirms through askTyped (covered)",
-	"retire":           "both confirmations are askTyped; retireConfirm's agent refusal is an inline site (covered)",
 	"repo":             "the repository's applies confirm through ask/askOrdinary (covered)",
 	"firebase-project": "its applies confirm through ask (covered); the Firestore database's location is no confirmation of its own at all — the run prints where it goes and creates it (LP10, D3090), so there is nothing here for the property to cover",
 	"forget":           "its state removals confirm through ask (covered)",
@@ -1035,13 +1034,11 @@ var initFlagCases = map[string]string{
 	// --allow-delete was one of these until DG2 took it away (D3431): a
 	// removal is judged by what it deletes (D3430), so no argument feeds the
 	// guard and the flag is gone from the command.
-	"allow-job-delete": "OUTSIDE the property: changes what a --repo plan holds, not whether it is confirmed",
-	"check":            "OUTSIDE the property: the read-only mode, which runs no step of any stage, so nothing is confirmed and --yes is refused beside it (refuseConvergeFlags, update_check.go). It is `fugaro update`'s alone (D948, U4 of docs/plugin-user-scope/implementation-plan.md) and `fugaro setup` declares it hidden and refuses it by name (setupDoor.foreign), the shape --forget has on that door",
-	"print-vars":       "no cloud call and no confirmation (canAsk is false under it)",
-	"events":           "OUTSIDE the property: it chooses the shape of the run's output (setup_events.go, ST2/D2904 of docs/console-improvements) and changes no step. It is only ever a --json run's flag — without --json it is refused by name before any stage — and a --json run confirms nothing in the first place (unconfirmedWhy), so every step that needs a person still arrives as left_for_you: the flag adds no confirmation and takes none away",
-	"no-build":         "only drops the first image build's offer (a step only the person's own answer gives); takes nothing away from a confirmation",
-	"provision-batch":  "main's compute stage (0.9.5, init_compute.go): registered noYes, its confirmation is the person's own (no answer a run carries reaches it), so --yes never covers it; added on the merge of main into next-0.8.5, the confirm table does not drive this stage itself",
-	"coordinator":      "the coordinator's opt-in (P5): it is an apply of the installation's own roots whose steps confirm through ask (covered), and --yes is refused beside it (checkCoordinator); the session's own refusal is gone since AG2a (D3425) — what is left of refuseCoordinatorUnattended is the run with no terminal at all, an outside site. The flag also needs --firebase-project, which stays an installation-shaping flag",
+	"check":           "OUTSIDE the property: the read-only mode, which runs no step of any stage, so nothing is confirmed and --yes is refused beside it (refuseConvergeFlags, update_check.go). It is `fugaro update`'s alone (D948, U4 of docs/plugin-user-scope/implementation-plan.md) and `fugaro setup` declares it hidden and refuses it by name (setupDoor.foreign), the shape --forget has on that door",
+	"print-vars":      "no cloud call and no confirmation (canAsk is false under it)",
+	"events":          "OUTSIDE the property: it chooses the shape of the run's output (setup_events.go, ST2/D2904 of docs/console-improvements) and changes no step. It is only ever a --json run's flag — without --json it is refused by name before any stage — and a --json run confirms nothing in the first place (unconfirmedWhy), so every step that needs a person still arrives as left_for_you: the flag adds no confirmation and takes none away",
+	"provision-batch": "main's compute stage (0.9.5, init_compute.go): registered noYes, its confirmation is the person's own (no answer a run carries reaches it), so --yes never covers it; added on the merge of main into next-0.8.5, the confirm table does not drive this stage itself",
+	"coordinator":     "the coordinator's opt-in (P5): it is an apply of the installation's own roots whose steps confirm through ask (covered), and --yes is refused beside it (checkCoordinator); the session's own refusal is gone since AG2a (D3425) — what is left of refuseCoordinatorUnattended is the run with no terminal at all, an outside site. The flag also needs --firebase-project, which stays an installation-shaping flag",
 	// Values a confirmed step carries: they change what is confirmed, never whether.
 	// bake-repos (IS7) is one of them: it answers the wizard's own question and
 	// writes the switch, and it is asked — and taken — on a first run of setup
