@@ -28,7 +28,6 @@ Subcommands:
 
 - `fugaro ab` -- Report model A/B results: pairs, wins, cost and the recommendation per group
 - `fugaro accounts` -- List the named Claude accounts a repository may use
-- `fugaro allow-delete` -- Record the objects a run may delete or replace, by address (the project's owner)
 - `fugaro apply` -- Run the follow-up steps a management command saved for later
 - `fugaro artifacts` -- List and download what an artifact run delivered
 - `fugaro backends` -- List the compute backends an installation can run its jobs on
@@ -567,8 +566,8 @@ approves nothing: it takes off a hold the service placed, on a credential you
 have already replaced the token for, and the service marks it broken again if
 the token is still refused. fugaro budget set and fugaro budget kill — the
 same kind of write to the same database, with the same credentials — refuse no
-agent either, and fugaro allow-delete and fugaro managed flag, which do, are
-commands whose own output is an approval of a later cloud change.
+agent either, and fugaro managed flag, which does, is a
+command whose own output is an approval of a later cloud change.
 
 Usage: `fugaro accounts clear NAME`
 
@@ -1355,143 +1354,6 @@ Flags:
 | `--dry-run` | bool | `false` | no | print the keys the switch would rewrite and write nothing |
 | `-h`, `--help` | bool | `false` | no | help for switch |
 | `--yes` | bool | `false` | no | confirm the switch without a prompt |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro allow-delete`
-
-Record the objects a run may delete or replace, by address (the project's owner)
-
-Record which Terraform addresses the project's owner approves for deletion or
-replacement, and which object at each address is approved, in a managed
-project's fugaro/allow-delete.json at the root of the runs bucket. An approval
-lives in that object and nowhere else: this command is Fugaro's only writer of
-it, with the operator's own credentials.
-
-An argument is an address and the identity of the object approved there,
-written as ADDRESS=IDENTITY: the Terraform address a plan reports, as in
-google_cloud_run_v2_job.web or module.web.google_storage_bucket.data,
-followed by the identity a refused managed apply printed for the object that
-address removes, as in
-
-  fugaro allow-delete 'module.web.google_storage_bucket.data=type=google_storage_bucket project=proj-1234 name=data id=data-bucket instance=2026-01-02T03:04:05.678Z'
-
-An approval is of one object and not of the address: the same address carrying
-another object later — another name, a renamed or replaced resource, one moved
-in from elsewhere — is not approved by it, so an entry an earlier apply already
-used admits nothing more. The identity is compared character for character with
-the one the plan's before view shows, so copy it from the refusal rather than
-retyping it. A refusal prints it inside a sentence of its own, so copy the
-identity up to and not including the ')' that closes that sentence's
-parenthetical — pasting that bracket as well is forgiven, once, since the
-sentence put it there; one matched pair of double quotes is stripped the same
-way, because a shell or a message may have added them (a quote at one end only
-is a character of the identity, and is kept). What is not forgiven is any other
-parenthesis: an identity holds none — a value's '(' and ')' are escaped with
-everything else this program's printers would touch — so an argument that still
-holds one is refused rather than recorded as an entry that would match no
-removal. The two ends agree byte for byte because the identity is written in an
-escaped form — a space in a value as \x20, a backslash as \\, a parenthesis as
-\x28 and \x29, any other byte with no printable form as \xHH, and every byte a
-shell reads in a way of its own — a separator, a pipe, a redirection, a
-substitution, a quote, a glob, an expansion — as \xHH as well, so that what a
-refusal prints holds no byte that can begin, end or continue a command, and is
-exactly what a plan shows. Two bytes a shell rewrites are in it all the same,
-because the form needs them: the single space between two parts, and the
-backslash that introduces an escape. A paste that does not keep those two whole
-arrives here as several arguments and is refused rather than recorded — nothing
-is written, and no entry is made that would match no removal — but the identity
-has to reach this command as one argument, byte for byte as the plan shows it,
-for the loop to close. An identity longer than 8192
-characters is refused here and by the plan: no refusal prints one, and the plan
-refuses the removal rather than matching a printed part of it, so recording it
-would be an approval that deletes nothing.
-
-What the identity tells apart, and what it does not, said here rather than left
-to be discovered. For the seven managed types whose state carries a value the
-provider mints once per instance — a bucket's time_created, a secret's or an
-artifact repository's create_time, a Cloud Run job's or an API key's uid, a
-service account's unique_id, a bucket object's generation — the identity
-carries that value, so an object of one of those types deleted and then created
-again under the same name at the same address carries a DIFFERENT identity and
-this entry no longer approves its removal. It does not for the seven types that
-have no such value: a Cloud Scheduler job, a project service, and the five
-*_iam_member types, whose whole state is the grant they carry. For those the
-identity is the named object, and a re-creation under the same name at the same
-address is approved by the entry that named it. The provider's own id is not
-one of the instance values: for every managed type it is derived from the
-configured name (an API key's id is projects/P/locations/global/keys/NAME).
-If the difference matters for a resource of the second kind, review the list
-rather than rely on the entry having been used up.
-
-Nothing else is recorded — no note and no reason: the object's own version
-history is the record of who approved what and when, and the identity is what
-the approved delete is identified by.
-
-Run it in your own terminal, as an operator, with your own credentials. Pass
-the entries to approve, and they replace the list: an invocation that leaves an
-entry out removes that approval, so the command names the entries it would drop
-and asks for the project's name before writing such a list. With no arguments
-the command prints the list — each entry in the same ADDRESS=IDENTITY form —
-and writes nothing; it never empties the list, because an empty list is what an
-absent one already means. A printed line is one you can paste back as far as its
-IDENTITY half goes: the command that recorded the entry escaped it, so the
-printers leave it alone and a line inside the listing's own bound carries it
-back byte for byte. The address half is the plan's own — not escaped here and
-not bounded here — so an address holding a tab, a run of spaces or a byte
-outside printable ASCII is printed as the printers rewrite it: that line is not
-the entry, and pasting it back records an entry about an address no plan has,
-which the plan refuses rather than deleting anything. A line longer than twice
-the identity's own bound is printed through the bounded sanitiser instead, cut
-and marked as cut: what you read there is visibly a text and not an entry. The
-entry itself is unchanged in the object either way.
-
-What the object is for: a run's own credentials cannot write it, and the
-deployer account a managed apply impersonates will not be able to (D75, Task
-1.5), so a managed apply can take its allow-list from the owner's object
-instead of from the command line of whatever session is applying: fugaro
-managed apply reads this object and takes no address flag of its own, so the
-session that applies cannot widen the list. (the converge still honours its own
---allow-delete on its own command line, where the addresses go to tf.Guard
-directly.) What this does not do: a coding agent's session holds the
-operator's credentials, so it can write this object directly (gcloud storage
-cp) or unset its agent marker and run this command itself. The refusal below is a speed bump against
-an agent that uses the program, not a boundary against one that goes around it
-(SECURITY.md records the wider Owner/Editor bypass).
-
-On a project that is not managed, printing the list is admitted — it is a read,
-and it is how you read what is approved — and writing it is refused, naming
-fugaro managed flag: the list is a leaf of the policy the project publishes,
-so the mark that command writes is what makes a project one whose deletes this
-program approves. The bucket check stands either way: the list lives in the
-project's own runs bucket and no other.
-
-The list is read fail-closed: an absent object, an empty one, one naming
-another project, one written by an older Fugaro (its addresses carry no
-identities, so nothing in it says which object was approved), one whose
-identities are an earlier build's (an entry that names the object without the
-per-instance value its type has matches no removal the gate identifies, so it
-approves nothing — re-approve it from a current refusal), one whose fields
-are not exactly the ones this command writes, or one this package cannot read
-is no entries — and no entries refuses every delete and replacement rather
-than permitting them. The write is fail-closed too: if the current list cannot
-be read, nothing is written, and the write is conditioned on the object being
-unchanged since that read, so a concurrent write is never silently overwritten
-(run the command again).
-
-Usage: `fugaro allow-delete [ADDRESS=IDENTITY...]`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
-| `-h`, `--help` | bool | `false` | no | help for allow-delete |
-| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
-| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 
@@ -5606,20 +5468,18 @@ workdir — never run in place, so terraform's plan file, lock file and provider
 directory are not written beside the configuration under review — the state
 backend is set to the project's own managed state bucket, the root is planned
 into a saved plan file, the plan is gated against the project's managed
-allowlist and against the addresses the project's OWNER approved, and the saved
+allowlist and by what each removal of it deletes, and the saved
 plan file is applied as the project's deployer service account.
 
-An address this command may delete or replace is never one of this command's
-arguments: an approval lives in the owner's object at
-gs://<runs bucket>/fugaro/allow-delete.json, written with the operator's own
-credentials by fugaro allow-delete. This command registers no flag for one, so
-there is no way to pass one.
+This command registers no flag and no argument that names an address: what a
+removal may delete or replace is judged by what it deletes (a recreatable one
+passes, an irreplaceable one is refused), so no session can approve one.
 
 The refusal this command's apply does not carry is the coding agent's: in a
 managed project a coding agent's session applies cloud changes with no human
 prompt, and what replaces the prompt is the gate (a refused plan is not
-applied), the marker (an unreadable one is not an apply), the owner's list (an
-address the owner did not approve is refused) and the deployer account (which
+applied), the marker (an unreadable one is not an apply), the guard (an
+irreplaceable removal is refused) and the deployer account (which
 holds no project-level IAM permission and cannot write the runs bucket). None
 of the four is a boundary against a session that goes around this program.
 
@@ -5700,10 +5560,9 @@ back, so that refusal says which half is there and which is missing.
 
 What flagging gives up, stated before it writes: the marker is what turns the
 typed confirmation off (D55), so from this project's next apply on, the
-deterministic gate, the whole-project inventory, the owner-written delete list
-(fugaro allow-delete) and the recorded budget are what stand in the
-confirmation's place — and a coding agent's session can apply a plan the gate
-admitted with no human prompt.
+deterministic gate, the whole-project inventory and the recorded budget are
+what stand in the confirmation's place — and a coding agent's session can
+apply a plan the gate admitted with no human prompt.
 
 What it does not do: it is not a boundary against a session that goes around
 this program. A coding agent's session holds the operator's credentials, can
@@ -8303,8 +8162,8 @@ Rebuild a managed project from zero, into a new GCP project ID, and print what i
 
 Rebuild a managed project from zero into a NEW GCP project ID.
 
-A managed project is one fugaro created, with a marker and an owner-written
-delete list. When it is lost — deleted, or closed — its ID stays reserved for
+A managed project is one fugaro created, with a marker. When it is lost —
+deleted, or closed — its ID stays reserved for
 about thirty days, so this is a restore into a new project:
 
   - NEW_PROJECT_ID is the GCP project the installation is rebuilt in. It is
@@ -8316,7 +8175,7 @@ about thirty days, so this is a restore into a new project:
   - ROOT is the repository's agent-authored Terraform root, in the checkout
     whose fugaro.yaml names the project. It is applied from zero through the
     SAME path fugaro managed apply runs — the managed allowlist, the
-    deterministic gate over the saved plan, the owner's delete list, and the
+    deterministic gate over the saved plan, and the
     deployer account of D75 — into the dedicated state bucket the new project
     was created with. No prior state is read: the state lived in the project
     that was lost.
@@ -8347,11 +8206,8 @@ command is refused in a coding agent's session.
 It ends by printing what was NOT restored, as a list: the runs that were in
 flight and their counters, the spend history and the kill-switch state, the
 Firestore and RTDB application data, the Firestore database's location (which
-is permanent and can never be changed), every secret value, the plan files
-that were never stored, and the owner-written delete list — fugaro/allow-delete.json
-is not carried across and nothing here re-creates it, so until the owner writes
-it again with fugaro allow-delete every delete and replace in the new project
-is refused (D74). The project layer and the project's recipes are not held by
+is permanent and can never be changed), every secret value, and the plan files
+that were never stored. The project layer and the project's recipes are not held by
 the repository and are not re-published: the command names them and the one
 command that publishes each. The deployer account is the one thing that is
 re-created rather than lost, and the output says so.

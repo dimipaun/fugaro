@@ -84,7 +84,7 @@ func stampRecordRule() string {
 // The node the stage writes is the release every member of the project has to
 // run, so before the gate the stage was one a session stopped at — it is
 // registered with the stages that write what a deployed reader reads. With its
-// entry in gatedStages and its own gateStep it is judged like the rules
+// own gateStep it is judged like the rules
 // generation and the policy node, and an admitted step raises the node without
 // the confirmation the verdict replaces.
 func TestUpdateManagedGatesTheVersionStampStage(t *testing.T) {

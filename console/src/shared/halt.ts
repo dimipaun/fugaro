@@ -26,9 +26,10 @@
 // **The module is in `src/shared/` and not beside the view.** The renderer is
 // sandboxed and imports nothing from `src/main/`, so the member the preload
 // exposes and the outcome the renderer reads are types both halves must name;
-// the factory and its seams are here for the same reason, so the stub (this
-// task) and the real one (HM2) are two implementations of one declared shape.
-// `src/main/halt-stub.ts` is the stub; I-HALT deletes it and re-exports HM2's.
+// the factory and its seams are here for the same reason, so the stub that
+// stood behind `src/main/halt-entry.ts` while the halt was being granted and the
+// real factory (`src/main/halt.ts`) are two implementations of one declared
+// shape.
 
 /** FLEET_HALT_OPERATION is the operation's name in `CONSOLE_OPERATIONS`
  * (`console/src/main/ipc.ts`) and the operation's name in the contract. */

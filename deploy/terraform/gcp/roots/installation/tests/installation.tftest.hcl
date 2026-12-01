@@ -95,6 +95,63 @@ run "root_passes_inputs" {
   }
 }
 
+# The one service account every profile job runs as (design
+# docs/job-model/spec.md item 5; plan task J2a). These two runs plan the ROOT,
+# so they can read the account and its one grant; the module runs below cannot
+# see them. The account is not conditional on the service — a profile job is
+# deployed whether the service is on or not, and the account it runs as is the
+# installation's one — so only the invoker grant is, because there is no service
+# to bind it on without one.
+run "one_profile_job_account" {
+  command = plan
+
+  variables {
+    credentials_service = {
+      account_id       = "fugaro-credentials"
+      service          = "fugaro-credentials"
+      image            = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-credentials:0.15.0@sha256:9f2c7b1e4d6a8305c1b7e9f2a4d6c8b0e3f5a7c9d1b3e5f7a9c1e3d5b7f9a1c3"
+      bundle_secret    = "fugaro-project-aurora-creds-bundle-6b0e9a4c7d21f358"
+      firebase_project = "aurora-fp"
+      rtdb_url         = "https://aurora-fp-default-rtdb.firebaseio.com"
+      job_accounts = [{
+        provider = "bitbucket"
+        repo     = "owner/repo-a"
+        workflow = "web"
+      }]
+    }
+  }
+
+  assert {
+    condition     = google_service_account.profile_job.account_id == "fugaro-profile-job" && google_service_account.profile_job.project == "proj-1234"
+    error_message = "the root must create the one profile-job account of internal/identitywire.ProfileJobAccountID, in the installation's own project (the address a claim is admitted by)"
+  }
+  assert {
+    condition = (
+      one(google_cloud_run_v2_service_iam_member.profile_job_invoker[*].member) == "serviceAccount:fugaro-profile-job@proj-1234.iam.gserviceaccount.com" &&
+      one(google_cloud_run_v2_service_iam_member.profile_job_invoker[*].role) == "roles/run.invoker" &&
+      one(google_cloud_run_v2_service_iam_member.profile_job_invoker[*].name) == "fugaro-credentials"
+    )
+    error_message = "the profile-job account's whole reach is the credentials service's invoker bit (RS1): the member is its own address, the role is run.invoker and the service is the installation's own"
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_service_iam_member.profile_job_invoker[0].condition) == 0
+    error_message = "the invoker bit is the whole of the grant, with no condition to narrow it"
+  }
+}
+
+run "the_account_is_not_conditional_on_the_service" {
+  command = plan
+
+  assert {
+    condition     = google_service_account.profile_job.account_id == "fugaro-profile-job"
+    error_message = "the profile-job account is the installation's, not the credentials service's: an installation that has not deployed the service yet still has the account a profile job runs as"
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_service_iam_member.profile_job_invoker) == 0
+    error_message = "with no credentials service there is no service to grant the invoker bit on, so the binding must not be planned"
+  }
+}
+
 run "bucket_is_marked" {
   command = plan
 

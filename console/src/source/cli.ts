@@ -80,6 +80,7 @@ import {
   noApplySupported,
   orchestratorMapSupported,
   planStatusNoMergesSupported,
+  planStatusWindowSupported,
 } from '../shared/version'
 import {
   SourceRefusal,
@@ -90,6 +91,7 @@ import {
   NO_ORCHESTRATOR_MAP_BUILD,
   NO_PLAN_CHECKOUT,
   NO_PLAN_NO_MERGES,
+  NO_PLAN_WINDOW,
   NO_ROADMAP_NODE,
   NO_ROADMAP_READ,
   NO_ROADMAP_RELEASE,
@@ -1975,11 +1977,24 @@ export function createBoundSource(deps: BoundSourceDeps): BoundSource {
      * the merges-included document under this argument would be a screen told
      * the merges were not read when they were.
      *
+     * **The third precondition is the version floor on the plan window** (RW,
+     * D3534): `--window`, `--expand`, `--node` and `--page` are one read, newer
+     * than every CLI that has shipped, so a payload naming any of them below
+     * `PLAN_STATUS_WINDOW_CLI_FLOOR` is refused with `NO_PLAN_WINDOW` before
+     * `resolve`, for `--no-merges`'s reason -- an older CLI answers `unknown
+     * flag: --window` and fails the whole read. The four are asked as one fact
+     * because the release that carries one carries all of them, and a payload
+     * carries an expand's `--node` only beside its `--expand`.
+     *
      * The cadence is `PLAN_STATUS_MIN_INTERVAL_MS`, keyed by the binding *and*
      * the argv the arguments become (`--all` is a different document, not a
      * wider one; `all: false` is the same argv as no `all`, and `--no-merges` is
      * a third document -- the same canvas with no merge state read -- so it must
-     * not be served the merges-included read for up to a minute). The entry is
+     * not be served the merges-included read for up to a minute). **The window's
+     * four are four more keys**: a page the paged read answers with is a
+     * different document from the window's own, so an expand must never be
+     * served the window's entry, and the two plans a paged read can name are two
+     * documents besides. The entry is
      * the read itself, **in flight** as well as answered, so calls that arrive
      * while the child runs share it rather than each spawning one, and a refused
      * read holds the floor like an answered one. The `at` recorded is the clock
@@ -1994,7 +2009,21 @@ export function createBoundSource(deps: BoundSourceDeps): BoundSource {
       if (args['noMerges'] === true && !planStatusNoMergesSupported(installation.version ?? '')) {
         throw new SourceRefusal(NO_PLAN_NO_MERGES)
       }
-      const words = `${args['all'] === true ? '--all' : ''}\u0000${args['noMerges'] === true ? '--no-merges' : ''}`
+      const asksForWindow =
+        args['window'] === true ||
+        typeof args['expand'] === 'string' ||
+        typeof args['node'] === 'string' ||
+        typeof args['page'] === 'string'
+      if (asksForWindow && !planStatusWindowSupported(installation.version ?? '')) {
+        throw new SourceRefusal(NO_PLAN_WINDOW)
+      }
+      const words =
+        `${args['all'] === true ? '--all' : ''}\u0000` +
+        `${args['noMerges'] === true ? '--no-merges' : ''}\u0000` +
+        `${args['window'] === true ? '--window' : ''}\u0000` +
+        `${typeof args['expand'] === 'string' ? `--expand=${args['expand']}` : ''}\u0000` +
+        `${typeof args['node'] === 'string' ? `--node=${args['node']}` : ''}\u0000` +
+        `${typeof args['page'] === 'string' ? `--page=${args['page']}` : ''}`
       const key = `${bindingKey(installation)}\u0000${words}`
       const cached = planReads.get(key)
       if (cached !== undefined && (cached.at === null || nowMs() - cached.at < PLAN_STATUS_MIN_INTERVAL_MS)) {

@@ -81,13 +81,14 @@ func callsNow(t *testing.T, r *initRig) callSnapshot {
 
 // writes are the calls the rig's fakes recorded since p that are not reads: the
 // managed read is a read and reaches both fakes, so what a stopped run may not
-// have left behind is a write.
+// have left behind is a write — the door's own update lease excepted, which is
+// the one write an update makes on its way to a stop of its own (leaseWrite).
 func (p callSnapshot) writes(t *testing.T, r *initRig) []gcpfake.Request {
 	t.Helper()
 	all := append(append([]gcpfake.Request{}, r.gcs.Requests()[len(p.gcs):]...), r.crm.Requests()[len(p.crm):]...)
 	var out []gcpfake.Request
 	for _, req := range all {
-		if req.Method != http.MethodGet {
+		if req.Method != http.MethodGet && !leaseWrite(req) {
 			out = append(out, req)
 		}
 	}
@@ -101,8 +102,14 @@ func (p callSnapshot) terraform(t *testing.T, r *initRig) [][]string {
 }
 
 // wroteNothing is the whole of what a run that stops at the head may have done:
-// no cloud write, no project created, and no terraform started (the toolchain's own version read starts nothing). It is the F16
-// assertion every refusal below makes.
+// no cloud write, no project created, and no terraform started (the toolchain's
+// own version read starts nothing). It is the F16 assertion every refusal below
+// makes.
+//
+// The update door's own lease (D3478) is not one of the writes it counts: the
+// door takes it before the converge and gives it back on the way out whatever
+// the converge answered, so a refused update leaves the project's bucket as it
+// found it (leaseWrite).
 func wroteNothing(t *testing.T, r *initRig, p callSnapshot, what string) {
 	t.Helper()
 	var started [][]string

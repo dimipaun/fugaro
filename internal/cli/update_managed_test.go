@@ -1475,7 +1475,8 @@ func TestUpdateManagedDefaultViewShowsTheStepsOnly(t *testing.T) {
 	if l := stepLineOf(lines, initflow.Installation); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") {
 		t.Errorf("the applied step is not on the screen: %q\n%s", l, got)
 	}
-	if l := stepLineOf(lines, initflow.Preflight); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Preflight)) {
+	// The preflight writes nothing, so its line is the unchanged one (D3474).
+	if l := stepLineOf(lines, initflow.Preflight); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Preflight)) {
 		t.Errorf("the run's first step is not on the screen: %q\n%s", l, got)
 	}
 	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Done in ") && !strings.HasPrefix(last, "Failed in ") {
@@ -1711,11 +1712,16 @@ func TestUpdateManagedPluginStageAsksNothing(t *testing.T) {
 
 // The secrets stage is never admitted (§3.2), whatever the project is: a step
 // whose whole subject is a secret the user types has nothing a gate could read
-// — no plan, no digest, no rule — so the gate does not name it, and a coding
-// agent's session reads the route it always read. This is the gate's own
-// narrowing (D1011's never-list) and the reason the map has no entry for it.
+// — no plan, no digest, no rule — so the gate does not name it. This is the
+// gate's own narrowing (D1011's never-list) and the reason the map has no entry
+// for it.
+//
+// What a coding agent's session gets instead is the line the stage's own door
+// answers it with (D3425): the commands that store each missing name, and the
+// update going on past the stage — no step left for the owner, because nobody
+// was stopped on this one.
 func TestUpdateManagedNeverAdmitsTheSecretsStage(t *testing.T) {
-	if gatedStages[initflow.Secrets] {
+	if !gateNeverStages[initflow.Secrets] {
 		t.Fatal("the gate names the secrets stage: a step whose document is a secret has nothing the gate could judge")
 	}
 	spy := &readerSpy{Reader: strings.NewReader("")}
@@ -1734,22 +1740,23 @@ func TestUpdateManagedNeverAdmitsTheSecretsStage(t *testing.T) {
 	if spy.read || r.store.setCalls() != 0 {
 		t.Fatalf("the secrets stage read stdin (%v) or stored a secret (%d sets) with the gate open", spy.read, r.store.setCalls())
 	}
-	if stateOf(res, initflow.Secrets) != initflow.NeedsYou || len(res.Left) != 1 {
-		t.Fatalf("the secrets stage is %s with %d step(s) left, want the owner's own step", stateOf(res, initflow.Secrets), len(res.Left))
+	if stateOf(res, initflow.Secrets) != initflow.Skipped || len(res.Left) != 0 {
+		t.Fatalf("the secrets stage is %s with %d step(s) left, want the session skipped and nothing left", stateOf(res, initflow.Secrets), len(res.Left))
 	}
-	if !strings.Contains(resultJSON(t, res), "your own terminal") {
-		t.Errorf("the step left for the owner does not name the route a coding agent can take:\n%s", resultJSON(t, res))
+	if line := stageDetailOf(res, initflow.Secrets); !strings.Contains(line, "fugaro secrets set") {
+		t.Errorf("the session's skip names no command that stores the value: %q", line)
 	}
 	if len(r.store.secrets) != 0 {
 		t.Errorf("a secret was stored: %v", r.store.secrets)
 	}
 }
 
-// The stage that provisions money-bearing infrastructure stays the owner's: it
-// is `noYes` in the stage table, it is not in the gate's own set, and on this
-// door it is not even reachable — `fugaro update` does not take
-// --provision-batch at all. A clean plan verdict cannot reach it (D1026: the
-// gate narrows, and a stage --yes never covered has nothing to narrow).
+// The stage that provisions money-bearing infrastructure reaches an agent's
+// session through the gate like every other stage of an update (D3425), and no
+// flag of this door may apply it: it is `noYes` in the stage table, so a clean
+// plan verdict cannot reach it (D1026: the gate narrows, and a stage --yes
+// never covered has nothing to narrow). What refuses it in a session is the
+// stage's own fence, which is AG2b's to lift.
 //
 // The credentials service's own block is not a stage of its own (DON1, the
 // owner's ruling of 2026-11-05): it is written by every installation's own
@@ -1763,8 +1770,8 @@ func TestUpdateManagedLeavesComputeOwnerRun(t *testing.T) {
 	if initflow.YesCovers(name) || initflow.RunCovers(name) {
 		t.Errorf("--yes covers the %s stage: it is money or permanent", name)
 	}
-	if gatedStages[name] {
-		t.Errorf("the gate names the %s stage: a step with no plan and no confirmation class the gate covers is never an agent-runnable one", name)
+	if gateNeverStages[name] {
+		t.Errorf("the gate never names the %s stage: D3425's rule is that an agent's update reaches every stage, and this one's own fence is what refuses it", name)
 	}
 
 	r := updateManagedRig(t)
@@ -1782,7 +1789,7 @@ func TestUpdateManagedLeavesComputeOwnerRun(t *testing.T) {
 	}
 }
 
-// The credentials-service stage is in the gate's own set, and this is the entry
+// The credentials-service stage is one the gate opens, and this is the entry
 // no other test can drop silently: a coding agent's session never reaches the
 // gate here at all — the stage's own skip answers a marker first
 // (init_stages.go's newCredentialsStage returns credentialsSessionHeld, and the
@@ -1806,8 +1813,8 @@ func TestUpdateManagedGatesTheCredentialsServiceStage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.remove {
-				delete(gatedStages, initflow.CredentialsService)
-				t.Cleanup(func() { gatedStages[initflow.CredentialsService] = true })
+				gateNeverStages[initflow.CredentialsService] = true
+				t.Cleanup(func() { delete(gateNeverStages, initflow.CredentialsService) })
 			}
 			got, applies := credentialsStageRun(t)
 			if tc.remove {

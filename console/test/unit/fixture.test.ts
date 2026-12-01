@@ -710,16 +710,20 @@ describe('the committed synthetic fixture', () => {
       // `run-source.test.ts` feeds this document to `buildRunModel` directly.
       'run-fallback.json',
       'run-fallback.json.license',
-      // `paused-run.json` is the ninth invented document (the
-      // model-credentials-routing plan's VS3): one `watch --json` feed whose
-      // `finished[]` carries the four rows the paused drawing turns on -- a
-      // pause a later run resumed (both `resume_at` and `resumed_by`), one
-      // still standing (`resume_at` alone), one carrying neither, and one whose
+      // `paused-run.json` is the model-credentials-routing plan's VS3
+      // fixture, recorded at I2: one `watch --json` feed, built by
+      // `internal/watch`'s own writer over the run
+      // `internal/cli/pause_end_to_end_test.go` drives and held byte for byte
+      // under `internal/cli/testdata/pause_e2e` (the copy is made from those
+      // bytes the way the two I1 documents above are). Its `finished[]` carries
+      // the four rows the paused drawing turns on -- the run that really
+      // paused and was resumed (both `resume_at` and `resumed_by`), one still
+      // standing (`resume_at` alone), one carrying neither, and one whose
       // `status` this build has never been taught, which must draw as unknown
-      // rather than fail. Written from `internal/watch/json.go`'s
-      // `JSONFinished` rather than recorded, for the same reason as
-      // `run-fallback.json`, and fed by `run-paused.test.ts` to
-      // `decodeSnapshot` and to `buildLiveModel` directly.
+      // rather than fail. The last three are the shapes one hermetic run cannot
+      // produce at once, and they are the feed's beside the recorded row.
+      // `run-paused.test.ts` feeds it to `decodeSnapshot` and to
+      // `buildLiveModel` directly.
       'paused-run.json',
       'paused-run.json.license',
       // `plan-window.json` is the tenth invented document and the graph-window

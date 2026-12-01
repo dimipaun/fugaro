@@ -684,6 +684,21 @@ type WorkflowSpec struct {
 	Labels              map[string]string `json:"-"` // on the job
 	// SecretIDs are the secret IDs of the logical secrets the job mounts.
 	SecretIDs map[string]string `json:"-"`
+	// ServedModelSecretNames are the logical names of the model credentials
+	// this job's mounts gave up because the credentials service serves them to
+	// its repository (dropModelMounts, sorted): the provider keys the `all` arm
+	// takes beside the two Claude names, each recorded as the drop takes it.
+	//
+	// They are here because the readers that ask about such a credential have
+	// only its name: a provider key's logical name is the owner's own and says
+	// nothing about being a model credential, so the variable the job mounted
+	// it as — which the drop read and the mount no longer carries — is the only
+	// evidence there is (config.IsServiceHeldModelSecret, RepoSpec.ServedModelSecrets).
+	//
+	// json:"-": the module drops a model mount's accessor from
+	// model_secrets_served and the job's own mount list, so no Terraform input
+	// carries this and no root plans differently for it.
+	ServedModelSecretNames []string `json:"-"`
 	// GitSecret is the logical name of the provider credential.
 	GitSecret string `json:"-"`
 	// BuildSecrets are the logical secrets the workflow's image build
@@ -1690,14 +1705,14 @@ type SecretMount struct{ Logical, Env string }
 // secret (config.ClaudeAccountSecret) for oauth, and for an api-key job the
 // stage account's token when a stage key named one — the keys of the model
 // providers the owner's local config allows repo to send code to (only with
-// api-key, and under the credential's own container where the installation
-// declares a runner-path key credential of that provider's name,
-// runnerKeyCredential), and the workflow's own secrets. It is the one place
-// that decides it, for the job's spec and for the secrets init asks for.
+// api-key, each under the provider's own declared container), and the
+// workflow's own secrets. It is the one place that decides it, for the job's
+// spec and for the secrets init asks for.
 //
-// A provider's key is the runner's, for its gateway, and only a repository
-// the owner allowed to send code there gets it, as a variable the agent's
-// environment never carries.
+// A provider's key is mounted for the runs the credentials service does not
+// serve it to — a repository whose bundle is not ready, one the switch holds
+// off — and only a repository the owner allowed to send code there gets it, as
+// a variable the agent's environment never carries.
 //
 // Limitation: every workflow of an allowed repository gets the key, whether
 // or not its pins name that provider's models. The spec sees only the
@@ -1705,7 +1720,7 @@ type SecretMount struct{ Logical, Env string }
 // uses come from the branch's fugaro.yaml and a task's --model override,
 // neither known when the job is deployed; gating on the visible pins would
 // make a run that pins a provider model later fail for a missing key. The
-// key reaches only the runner, never the agent, and the repository is
+// key reaches the job's own gateway, never the agent, and the repository is
 // already one the owner allowed to send code to the provider.
 func SecretMounts(gitSecret string, cfg *config.Config, name, token string, w config.Workflow, lc *localcfg.Config, repo string) ([]SecretMount, error) {
 	out := []SecretMount{{gitSecret, config.ReservedSecrets[gitSecret]}}
@@ -1728,18 +1743,13 @@ func SecretMounts(gitSecret string, cfg *config.Config, name, token string, w co
 			if !p.AllowsData(repo) {
 				continue
 			}
-			// A runner-path key credential of the provider's own name is that
-			// provider's key (D1670, MC23): the value the credential's own
-			// declaration bounds is stored under the credential's derived secret
-			// name, and this mount is the half of the run that carries it to the
-			// call. The provider's own .secret is superseded and not mounted
-			// beside it: one variable carries one key, and a second container for
-			// it would be a copy no run reads.
-			logical := p.Secret
-			if s, ok := runnerKeyCredential(lc, pn, repo); ok {
-				logical = s
-			}
-			out = append(out, SecretMount{logical, p.SecretEnv()})
+			// The variable carries the provider's own declared container and
+			// nothing else since KS11 (D1670 reversed by D2975): a provider
+			// key's value belongs to the credentials service's bundle, entered
+			// once per repository, so no credential's derived secret is
+			// mounted here any more — and on a repository whose bundle is ready
+			// this mount is dropped altogether (dropModelMounts).
+			out = append(out, SecretMount{p.Secret, p.SecretEnv()})
 		}
 		// The one mix the owner's B0 ruling admits: the stage account's own
 		// job mounts its token (mixedStageAccounts). That mount is the
@@ -1773,76 +1783,6 @@ func SecretMounts(gitSecret string, cfg *config.Config, name, token string, w co
 		out = append(out, SecretMount{s.Name, s.Env})
 	}
 	return out, nil
-}
-
-// runnerKeyCredential is the container holding the key of the runner-path key
-// credential that serves provider pn for repo, when this installation declares
-// one (D1670, MC23). The provider of that name is the one a pool member of the
-// name is served by (config.PoolMemberServesModel, whose openrouter member
-// indexes providers by its own name), so the credential's declaration and the
-// provider's entry are the two halves of one wiring, and this function is where
-// they meet.
-//
-// The container is the credential's OWN derived secret name, which is what
-// `fugaro accounts add <name> --type openrouter` writes the value into: a
-// provider's .secret may not name it (config.ValidateModelProviders refuses the
-// name there, because the name is derived from a credential and never chosen),
-// so the mount is built from the credential's declaration rather than from the
-// provider entry's own field.
-//
-// It is bounded the way the credential is: claude_accounts.<name>.allow_data_to
-// names the repositories its key may be sent to, and a repository the list does
-// not name gets the provider's own .secret mounted as before. A credential of
-// the service's path (anthropic) is not one of these — the credentials service
-// serves it out of the bundle and this job mounts nothing for it — and a name
-// this config declares no key credential for is the ordinary provider key.
-func runnerKeyCredential(lc *localcfg.Config, provider, repo string) (string, bool) {
-	secret := config.CredentialSecret(provider)
-	if _, ok := runnerKeyCredentialName(lc, secret); !ok || !lc.ClaudeAccounts[provider].AllowsData(repo) {
-		return "", false
-	}
-	return secret, true
-}
-
-// RunnerKeyCredential is runnerKeyCredential for a reader outside this package:
-// the container the runner-path key credential of provider's own name holds the
-// key in, for the repositories claude_accounts.<provider>.allow_data_to names.
-//
-// The reader is internal/cli's copy of the installation's model keys into the
-// credentials service's bundle (KS12): which container a repository's runs are
-// served a provider's key from is this function's answer and nobody else's, and
-// an entry the copy wrote holding a key the repository's own job does not mount
-// is a key no released run is served (F27, R6). It is exported rather than
-// spelled a second time there so the two cannot disagree.
-func RunnerKeyCredential(lc *localcfg.Config, provider, repo string) (string, bool) {
-	return runnerKeyCredential(lc, provider, repo)
-}
-
-// runnerKeyCredentialName is the credential a logical secret is the derived
-// container of, when this installation declares it as a RUNNER-path key
-// credential (D1670, MC23). It is the one place that reads the half off a
-// container name, so the two rules that meet on it cannot disagree: the mount
-// SecretMounts builds for a provider of that name, and the project-secret
-// candidate ProjectSecretCandidateFromNode answers for -- a name the first
-// mounts and the second refuses is a mount Readiness can never resolve, which
-// is a job it refuses to deploy (or, for a job that exists, one whose mount is
-// dropped) over a key the operator did store.
-//
-// The serving path is the clause that keeps the other half out: a
-// service-served credential (anthropic) is read from the credentials service's
-// bundle and mounted nowhere, so its container is no job's secret and no
-// candidate; and a name in the namespace with no such credential declared
-// belongs to no mount either.
-func runnerKeyCredentialName(lc *localcfg.Config, secret string) (string, bool) {
-	name, ok := config.CredentialBySecret(secret)
-	if !ok {
-		return "", false
-	}
-	cred, declared := config.CredentialNamed(lc.Credentials, name)
-	if !declared || !config.KeyCredentialType(cred.Type) || config.CredentialServingPath(cred.Type) != config.CredentialPathRunner {
-		return "", false
-	}
-	return name, true
 }
 
 // WorkflowAccounts are the Claude accounts each of repo's workflows gets a
@@ -2563,26 +2503,15 @@ func ProjectSecretCandidateFromNode(lc *localcfg.Config, logical, repo, provider
 	if !eligible && namedProvider {
 		eligible = lc.Providers[modelProvider].AllowsData(repo)
 	}
-	// A runner-path key credential's own container is the fifth source, with a
-	// named account's shape: the credential is a declaration of this
-	// installation's config, its key is what the job mounts for the provider of
-	// its name (SecretMounts), and claude_accounts.<name>.allow_data_to is the
-	// reach the key may be sent to -- the field `fugaro accounts add --type
-	// openrouter` writes before the value is stored under that container
-	// (D1670, MC23). The branch is what makes the mount resolvable at all: the
-	// container is neither project_secrets nor an account's token nor a
-	// provider's .secret, so without it Readiness finds no copy of a name a job
-	// mounts, and the command it names for that state is not one the CLI accepts
-	// for this namespace.
-	//
-	// The serving path is what keeps the other half out: a service-served
-	// credential's container is read from the credentials service's bundle and
-	// mounted nowhere, so it is no job's secret and no candidate here.
-	keyCredential, namedKeyCredential := runnerKeyCredentialName(lc, logical)
-	if !eligible && namedKeyCredential {
-		eligible = lc.ClaudeAccounts[keyCredential].AllowsData(repo)
-	}
-	claimed := listed || swept || namedAccount || namedProvider || namedKeyCredential
+	// A provider key credential's own derived container (credential-<name>-key)
+	// is deliberately NOT a source any more (KS11, D1670 reversed by D2975): a
+	// provider key's home is the credentials service's bundle, no job mounts
+	// that container, and a name a job does not mount is no candidate here.
+	// What an installation still holds under it belongs to a service-served
+	// credential of the anthropic type, whose own entry the bundle carries
+	// (credsvc's KeyCredentialSecret arm) and which is copied by
+	// `fugaro creds set`.
+	claimed := listed || swept || namedAccount || namedProvider
 	if !eligible && !claimed {
 		// workflow_secrets is the fourth and last source, asked only for a
 		// name none of the others claims -- the order is the gate, so a
@@ -2647,6 +2576,28 @@ func (rs RepoSpec) MountSecretID(logical string) string {
 		return id
 	}
 	return rs.Secrets[logical]
+}
+
+// ServedModelSecrets are the logical names of the model credentials the
+// credentials service serves to this repository: the union, sorted, of every
+// job's ServedModelSecretNames — the mounts the arm this spec was built with
+// took away (dropModelMounts).
+//
+// It answers for a repository rather than for one job because that is the
+// question its readers ask: a container no job mounts any more and a "still
+// missing" row are both the repository's, and one job that gave a name up has
+// already made the name one the service holds for it.
+//
+// Read through config.IsServiceHeldModelSecret beside the arm
+// (RepoSpec.ModelSecretsServed), which is where the rule and the reason each
+// name is in the list live.
+func (rs RepoSpec) ServedModelSecrets() []string {
+	var out []string
+	for _, ws := range rs.Workflows {
+		out = append(out, ws.ServedModelSecretNames...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // UsesVertex reports whether this repository's runs reach Vertex AI at all,

@@ -96,6 +96,11 @@ type Outcome struct {
 	// Steps counts the steps that reached a result. It is stages, not the
 	// work under them.
 	Steps int
+	// Changed and Unchanged split those steps by what they did (D3474): a step
+	// that changed something, and one that reached a result without changing
+	// anything, which is every other end a step can have. The two always add up
+	// to Steps.
+	Changed, Unchanged int
 	// Elapsed is the run's wall time, read from the injected clock.
 	Elapsed time.Duration
 }
@@ -117,6 +122,8 @@ type Reporter struct {
 	mu         sync.Mutex
 	start      time.Time
 	steps      int
+	changed    int
+	unchanged  int
 	state      State
 	summarised bool
 	// rerunProgram, rerunStep and rerunShown are what a stopped run's closing
@@ -237,7 +244,7 @@ func (r *Reporter) Summary() Outcome {
 	defer r.mu.Unlock()
 	r.stopSpinner()
 	r.spinName, r.spinPaused = "", false
-	o := Outcome{State: r.state, Steps: r.steps, Elapsed: r.o.Now().Sub(r.start)}
+	o := Outcome{State: r.state, Steps: r.steps, Changed: r.changed, Unchanged: r.unchanged, Elapsed: r.o.Now().Sub(r.start)}
 	if !r.summarised && o.Steps > 0 {
 		logged, shown := r.closingLine(o)
 		r.logLine(logged + "\n")
@@ -324,13 +331,13 @@ type Step struct {
 // label is the name the step's own line carries on the screen.
 func (s *Step) label() string { return shownName(s.name, s.shown) }
 
-// Done ends the step with a tick. detail says what changed, when there is
-// anything to say: a stage that did nothing and one that changed something
-// are both a tick. Under Brief the screen carries its first clause and the log
-// the whole of it (end); DoneWhole is the same result for a detail that is not
-// a reason.
+// Done ends the step with a tick, for work that changed something: detail says
+// what it did, when there is anything to say, and a step that changed nothing
+// ends in Unchanged instead (D3474). Under Brief the screen carries the
+// detail's first clause and the log the whole of it (end); DoneWhole is the
+// same result for a detail that is not a reason.
 func (s *Step) Done(detail string) {
-	s.end(glyphDone, colourDone, Done, " ", detail, nil, cutReason)
+	s.end(glyphDone, colourDone, Done, " ", detail, nil, cutReason, true)
 }
 
 // DoneWhole ends the step with a tick and a detail the screen keeps whole:
@@ -341,13 +348,34 @@ func (s *Step) Done(detail string) {
 // it would take away the count and the path and leave the one step line saying
 // less than nothing.
 func (s *Step) DoneWhole(detail string) {
-	s.end(glyphDone, colourDone, Done, " ", detail, nil, keepWhole)
+	s.end(glyphDone, colourDone, Done, " ", detail, nil, keepWhole, true)
+}
+
+// Unchanged ends the step without a tick, for work that was done and had
+// nothing to change: the stage's inputs matched, or a tail step found what it
+// derives already written (D3474). It is what a repeat update is read for —
+// the tick is the step that did change something — so it is drawn in the
+// quiet grey and with the mark of its own, and reason says, in one clause,
+// why nothing changed where the step has anything to say about it.
+func (s *Step) Unchanged(reason string) {
+	s.end(glyphUnchanged, colourUnchanged, Done, " ", reason, nil, cutReason, false)
+}
+
+// Wrote ends the step with a tick and the lines the step itself wrote beneath
+// it, two spaces in as a failure's context is. Done is what a stage that
+// applied something ends with; Wrote is a tail step's own end, because what
+// such a step prints is a sentence written to be read on its own — the edit a
+// release behind left, the objects the walk wrote — and it is not a reason to
+// be cut into one clause: the step's line names the work and the sentence
+// stands under it whole (D3474).
+func (s *Step) Wrote(lines []string) {
+	s.end(glyphDone, colourDone, Done, " ", "", lines, keepWhole, true)
 }
 
 // Skipped ends the step without a tick: the work was not needed, and reason
 // is why. A skipped step is neither a failure nor a step the user owes.
 func (s *Step) Skipped(reason string) {
-	s.end(glyphSkipped, colourSkipped, Done, " ", reason, nil, cutReason)
+	s.end(glyphSkipped, colourSkipped, Done, " ", reason, nil, cutReason, false)
 }
 
 // reasonView is what end puts on the screen for a step's reason under the
@@ -376,7 +404,7 @@ func (s *Step) Failed(err error, context []string) {
 	r := s.r
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !s.begin(Failed) {
+	if !s.begin(Failed, false) {
 		return
 	}
 	var msg []string
@@ -426,7 +454,7 @@ func splitLines(msg string) []string {
 func (s *Step) Left(text string) {
 	var lines []string
 	s.r.appendLogLine(&lines)
-	s.end(glyphLeft, colourLeft, Left, ": ", text, lines, cutReason)
+	s.end(glyphLeft, colourLeft, Left, ": ", text, lines, cutReason, false)
 }
 
 // Refused ends the step with a cross and the log's path, and it is Left all
@@ -438,7 +466,7 @@ func (s *Step) Left(text string) {
 func (s *Step) Refused(text string) {
 	var lines []string
 	s.r.appendLogLine(&lines)
-	s.end(glyphFailed, colourFailed, Left, ": ", text, lines, cutReason)
+	s.end(glyphFailed, colourFailed, Left, ": ", text, lines, cutReason, false)
 }
 
 // Abandon ends the step without a line and without counting it: the run never
@@ -466,12 +494,13 @@ func (s *Step) Abandon() {
 // the rest, and its path is under a failure and under a step left for the
 // user (D1352) — so `under` and the log line stay exactly as they were. view
 // is whether that cut applies at all, and it is what DoneWhole turns off for
-// a detail the cut would be the loss of.
-func (s *Step) end(g glyph, c termenv.ANSIColor, state State, sep, reason string, under []string, view reasonView) {
+// a detail the cut would be the loss of. changed is whether the step changed
+// anything, which is what the run's closing line counts.
+func (s *Step) end(g glyph, c termenv.ANSIColor, state State, sep, reason string, under []string, view reasonView, changed bool) {
 	r := s.r
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !s.begin(state) {
+	if !s.begin(state, changed) {
 		return
 	}
 	tail := ""
@@ -496,8 +525,9 @@ func (s *Step) end(g glyph, c termenv.ANSIColor, state State, sep, reason string
 // begin takes the step's result: it clears the line in flight, counts the step
 // and records what the result means for the run. It answers false for a step
 // that already ended, so the caller prints nothing the second time. The lock
-// is the caller's, held on the way in and released on the way out.
-func (s *Step) begin(state State) bool {
+// is the caller's, held on the way in and released on the way out. changed is
+// whether the step changed anything, which the closing line counts.
+func (s *Step) begin(state State, changed bool) bool {
 	r := s.r
 	if s.ended {
 		return false
@@ -506,6 +536,16 @@ func (s *Step) begin(state State) bool {
 	r.stopSpinner()
 	r.spinName, r.spinPaused = "", false
 	r.steps++
+	// A step counts as changed when it ended in the one result that says so
+	// (Step.Changed, and the loop's Changed state). Every other end reached a
+	// result without changing anything — done, unchanged, skipped, left, failed
+	// — so the two counters add up to steps and the closing line can say what a
+	// repeat update did in one place (D3474).
+	if changed {
+		r.changed++
+	} else {
+		r.unchanged++
+	}
 	if state > r.state {
 		r.state = state
 	}
@@ -681,6 +721,12 @@ func (r *Reporter) appendDiagnoseLine(lines *[]string) {
 
 // summaryLine is the run's closing line, the spec's shape, with the three
 // outcomes named rather than a tick that cannot show them (G3).
+//
+// A run that reached its end says what it did with the steps it counted
+// (D3474): a repeat update is read for the ones that changed nothing, and the
+// split says it without a person scrolling back through the lines above. A
+// failure does not — most of its steps are the ones it never reached, and the
+// count beside "Failed" is already the least of what that line has to say.
 func summaryLine(o Outcome) string {
 	steps := fmt.Sprintf("%d steps", o.Steps)
 	if o.Steps == 1 {
@@ -689,10 +735,12 @@ func summaryLine(o Outcome) string {
 	switch o.State {
 	case Failed:
 		return fmt.Sprintf("Failed in %s, %s", elapsedOf(o), steps)
-	case Left:
-		return fmt.Sprintf("Left for you in %s, %s", elapsedOf(o), steps)
 	default:
-		return fmt.Sprintf("Done in %s, %s", elapsedOf(o), steps)
+		counts := fmt.Sprintf(" (%d changed, %d unchanged)", o.Changed, o.Unchanged)
+		if o.State == Left {
+			return fmt.Sprintf("Left for you in %s, %s%s", elapsedOf(o), steps, counts)
+		}
+		return fmt.Sprintf("Done in %s, %s%s", elapsedOf(o), steps, counts)
 	}
 }
 

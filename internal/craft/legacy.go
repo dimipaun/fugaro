@@ -270,7 +270,7 @@ func (in LegacyInput) credential(name, typ string, chosen bool) Access {
 	return Access{
 		Kind:    AccessCredential,
 		Name:    name,
-		Members: []config.PoolMember{{Name: name, Type: typ, Path: config.CredentialServingPath(typ)}},
+		Members: []config.PoolMember{{Name: name, Type: typ, Path: config.PoolWalkPath(typ)}},
 		Chosen:  chosen,
 	}
 }

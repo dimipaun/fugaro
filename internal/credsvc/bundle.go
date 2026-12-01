@@ -1057,10 +1057,14 @@ func CredentialKey(key string) (name string, kind Kind, tier creds.Tier, ok bool
 		// would rotate it, so a document holding one is refused rather than
 		// loaded under a name the rest of the service cannot speak.
 		//
-		// A runner-path key credential (openrouter) never reaches this
-		// document, and the loader cannot know that: what keeps it out is the
-		// write (config.CredentialServingPath at `fugaro creds set`, and the
-		// job's own mount carrying the value to the run that spends it).
+		// A model provider's key reaches this document through the
+		// per-repository family above and not through a container of its own:
+		// no command writes credential-<name>-key for a provider type since
+		// KS11 (D1634 reversed by D2975), so a document that still carries one
+		// is a leftover of an earlier release. This rule answers the key
+		// credential the service SERVES — `<name> --type anthropic` — whose
+		// container is the credential's own (config.CredentialSecret) and whose
+		// write is `fugaro creds set`.
 		if name, ok := config.CredentialBySecret(key); ok {
 			return name, KindModel, creds.TierB, true
 		}

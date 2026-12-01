@@ -259,12 +259,19 @@ func TestCheckMixBudgetIsTheModeClause(t *testing.T) {
 	}
 }
 
-// TestPoolServingPathsPlacesEveryMemberOnItsOwnPath pins D1634's reading: an
-// OAuth or Anthropic-key member is served by the credentials service, an
-// OpenRouter or Vertex member by the run's own gateway, a pool of one kind is a
-// list one path can walk, and a pool of two kinds is one that can only fail
-// over at a stage boundary (F7). The built-in vertex is placed without being
-// defined, which is what makes it usable as a pool's last member (D1624).
+// TestPoolServingPathsPlacesEveryMemberOnItsOwnPath pins the half a pool's
+// members are WALKED by (PoolWalkPath, which is what a pool's order is about):
+// an OAuth or Anthropic-key member by the credentials service, an OpenRouter
+// or Vertex member by the run's own gateway, a pool of one kind a list one path
+// can walk, and a pool of two kinds one that can only fail over at a stage
+// boundary (F7, F24).
+//
+// A provider key is the one type whose WALK path is not its SERVING path since
+// KS11 (CredentialServingPath, D1634 reversed by D2975), and this is the half
+// the crossing rule and the split are about: the gateway names one provider per
+// route (R1) and chooses the member at the stage boundary, so the run still
+// walks the list. The built-in vertex is placed without being defined, which is
+// what makes it usable as a pool's last member (D1624).
 func TestPoolServingPathsPlacesEveryMemberOnItsOwnPath(t *testing.T) {
 	creds := []Credential{
 		{Name: "acme-oauth", Type: CredentialTypeClaudeOAuth},
@@ -303,11 +310,16 @@ func TestPoolServingPathsPlacesEveryMemberOnItsOwnPath(t *testing.T) {
 // type neither path serves is "" rather than a guess, so a caller that places
 // credentials refuses it instead of sending it somewhere it could not be
 // served.
+//
+// The provider key is the flip KS11 makes (D1634 reversed by D2975): the
+// credentials service HOLDS it, and the run's own gateway still WALKS a pool
+// that lists it (PoolWalkPath) — which is why this test and the walk one above
+// disagree about that one type, deliberately.
 func TestCredentialServingPathPlacesOnlyTheTypesThatShip(t *testing.T) {
 	for _, tc := range []struct{ typ, want string }{
 		{CredentialTypeClaudeOAuth, CredentialPathCredsvc},
 		{CredentialTypeAnthropic, CredentialPathCredsvc},
-		{CredentialTypeOpenRouter, CredentialPathRunner},
+		{CredentialTypeOpenRouter, CredentialPathCredsvc},
 		{CredentialTypeVertex, CredentialPathRunner},
 		{CredentialTypeOpenAI, ""},
 		{CredentialTypeCodexOAuth, ""},
@@ -317,6 +329,53 @@ func TestCredentialServingPathPlacesOnlyTheTypesThatShip(t *testing.T) {
 		if got := CredentialServingPath(tc.typ); got != tc.want {
 			t.Errorf("CredentialServingPath(%q) = %q, want %q", tc.typ, got, tc.want)
 		}
+	}
+}
+
+// TestAnOpenRouterCredentialIsServedByTheService is KS11's own red step
+// (D1634 reversed by D2975), and it states the whole of what the flip did and
+// did not move: the credentials service holds a provider's key, the run's own
+// gateway still walks a pool that lists one, and the type is still a key's and
+// still a MODEL PROVIDER's — the two facts a writer needs to know which family
+// its value goes into.
+func TestAnOpenRouterCredentialIsServedByTheService(t *testing.T) {
+	if got := CredentialServingPath(CredentialTypeOpenRouter); got != CredentialPathCredsvc {
+		t.Fatalf("CredentialServingPath(openrouter) = %q, want %q: the credentials service holds a model provider's key since KS11 (D1634 reversed by D2975, D3008)", got, CredentialPathCredsvc)
+	}
+	// The walk did NOT move, and that is the half a reader may not conflate: the
+	// gateway names one provider per route (R1) and chooses the member at the
+	// stage boundary, so the list a pool's order is about is still the run's.
+	if got := PoolWalkPath(CredentialTypeOpenRouter); got != CredentialPathRunner {
+		t.Errorf("PoolWalkPath(openrouter) = %q, want %q: a pool's failover between provider members is the stage boundary's, not the service's (F24, D1668)", got, CredentialPathRunner)
+	}
+	if !KeyCredentialType(CredentialTypeOpenRouter) || !ProviderKeyCredentialType(CredentialTypeOpenRouter) {
+		t.Errorf("openrouter is a key credential of a model provider = %v/%v, want both true: which bundle family its value goes into is a TYPE rule and not the serving path",
+			KeyCredentialType(CredentialTypeOpenRouter), ProviderKeyCredentialType(CredentialTypeOpenRouter))
+	}
+	if ProviderKeyCredentialType(CredentialTypeAnthropic) {
+		t.Error("Anthropic's own key is a model provider's key, which would send its value into the per-repository family: it is a key of Anthropic's, held once for the project under the credential's own name (D3008)")
+	}
+}
+
+// TestVertexStaysOnTheRunner is the flip's other edge (D498, A2, F24): the
+// built-in Vertex is the one credential no service holds and no bundle carries
+// — its calls are the project's own GCP service, made where the run
+// authenticates as vertex — so it answers the runner path in every read, and it
+// is the member a pool may name without declaring it (D1624).
+func TestVertexStaysOnTheRunner(t *testing.T) {
+	if got := CredentialServingPath(CredentialTypeVertex); got != CredentialPathRunner {
+		t.Fatalf("CredentialServingPath(vertex) = %q, want %q: no service holds the platform credential", got, CredentialPathRunner)
+	}
+	if got := PoolWalkPath(CredentialTypeVertex); got != CredentialPathRunner {
+		t.Errorf("PoolWalkPath(vertex) = %q, want %q: it is the one type the two answers agree on, and the member the gateway reaches by authenticating as vertex", got, CredentialPathRunner)
+	}
+	// Undeclared and placed: a pool naming vertex alone is one half's list, and
+	// it is no key credential of any provider.
+	if paths, unplaced := PoolServingPaths(Pool{Name: "fallback", Members: []string{CredentialVertex}}, nil); len(unplaced) != 0 || !slices.Equal(paths, []string{CredentialPathRunner}) {
+		t.Errorf("PoolServingPaths = %v (unplaced %v), want the runner path alone: the built-in vertex is placed without being defined (D1624)", paths, unplaced)
+	}
+	if KeyCredentialType(CredentialTypeVertex) || ProviderKeyCredentialType(CredentialTypeVertex) {
+		t.Error("the built-in vertex is a key credential: it is not a key at all, so no writer may derive a container for it")
 	}
 }
 
@@ -399,8 +458,9 @@ var poolCreds = []Credential{
 // TestPoolMembersKeepTheOrderAndCarryTheType pins the pool read the walk
 // stands on: the members in the order the pool lists them — the order is what
 // failover walks (D1632), so a set would lose the only thing the list is for —
-// each with the type it was defined with and the path that serves it, and the
-// built-in vertex placed without any layer defining it (D1624).
+// each with the type it was defined with and the half that WALKS it
+// (PoolWalkPath, which is not CredentialServingPath for a provider key since
+// KS11), and the built-in vertex placed without any layer defining it (D1624).
 func TestPoolMembersKeepTheOrderAndCarryTheType(t *testing.T) {
 	p := Pool{Name: "acme-pool", Members: []string{"acme-router", "vertex", "acme-oauth", "acme-key"}}
 	want := []PoolMember{

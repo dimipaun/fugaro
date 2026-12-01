@@ -349,7 +349,7 @@ func TestManagedUnflagNamesOneProjectAndNoOther(t *testing.T) {
 // that added one would break.
 func TestUnflagOffersNoWayAroundTheArgument(t *testing.T) {
 	cmd := newManagedUnflagCmd()
-	for _, name := range []string{"yes", "non-interactive", "all", "projects", "force", "prefix", "allow-delete"} {
+	for _, name := range []string{"yes", "non-interactive", "all", "projects", "force", "prefix"} {
 		if cmd.Flags().Lookup(name) != nil || cmd.PersistentFlags().Lookup(name) != nil {
 			t.Errorf("fugaro managed unflag defines --%s: the GCP project ID as the argument is the only consent it takes", name)
 		}

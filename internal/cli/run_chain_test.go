@@ -30,10 +30,12 @@ const chainLevelModel = "gpt-5"
 // the job image's runner is what honours it (a file this launcher reads is
 // dropped — S1, config.Resolve), and a job image older than release A — l8Since,
 // which is where the runner stops honouring it — is what L8's own gate refuses
-// (l8LiftedKeyLaunch). The arms below therefore move the fixture's base image to
-// l8Since, so a refusal they read is the table's and not that one's; and the
-// model the launch prices the run by is published as the project layer
-// (chainCheckout), which is where a launch reads a repository's model now.
+// (l8LiftedKeyLaunch); release B's gate refuses the same file below
+// liftRefusalSince, where the reader refuses the key rather than dropping it
+// (XB1, XB4). The arms below therefore move the fixture's base image past both,
+// so a refusal they read is the table's and not an image's; and the model the
+// launch prices the run by is published as the project layer (chainCheckout),
+// which is where a launch reads a repository's model now.
 const chainLaunchYAML = `version: 1
 project: aurora
 git:
@@ -246,7 +248,7 @@ func TestRunRefusesAnUnroutedModel(t *testing.T) {
 		// The fixture's base image is the release the policy node needs, which
 		// is older than the one a repository's own agent.model needs (L8): the
 		// gate this arm reads is the table's, so the image moves first.
-		f.rewriteConfig(t, "fugaro-base/fugaro-base:"+nodeRelease, "fugaro-base/fugaro-base:"+l8Since)
+		f.rewriteConfig(t, "fugaro-base/fugaro-base:"+nodeRelease, "fugaro-base/fugaro-base:"+liftRefusalSince)
 		f.appendConfig(t, chainUnroutedYAML)
 		chainCheckout(t, f.cloudFixture, chainLaunchYAML)
 		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", runID, "Add a feature")

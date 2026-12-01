@@ -138,6 +138,7 @@ import {
   isNeverReachable,
 } from './ipc'
 import { FLEET_HALT_OPERATION, HALT_REASON } from '../shared/halt'
+import { PLAN_WINDOW_NODE_RE, PLAN_WINDOW_PAGE_RE, PLAN_WINDOW_PLAN_RE } from '../shared/planwindow'
 import type { ArgumentKind, OperationName, ValidatedArgument, ValidatedArguments } from './ipc'
 import type { SpawnLogWriter } from './spawnlog'
 // The WSL seam, and the one import that closes a cycle: `wsl.ts` imports this
@@ -467,6 +468,17 @@ export const CHILD_ENV_KEYS: readonly string[] = Object.freeze([
  */
 export const WSLENV_KEY = 'WSLENV'
 
+/** PLAN_WINDOW_FLAG, PLAN_EXPAND_FLAG, PLAN_NODE_FLAG and PLAN_PAGE_FLAG are
+ * the plan window's four words (the console-fixes plan's RW, D3534; C-WINDOW's
+ * grammar). They are named once because three of them are read from two tables
+ * -- the row below and the gate that holds them -- and a word spelled twice is
+ * a word that can disagree with itself. `plan.status`'s argv is their only
+ * user. */
+export const PLAN_WINDOW_FLAG = '--window'
+export const PLAN_EXPAND_FLAG = '--expand'
+export const PLAN_NODE_FLAG = '--node'
+export const PLAN_PAGE_FLAG = '--page'
+
 /**
  * SPAWN_FLAGS is every flag this module may emit. It is the argv half of the
  * allow-list and it is narrower than the CLI's own set: `--project`, `--config`
@@ -536,7 +548,7 @@ export const SPAWN_FLAGS: readonly string[] = Object.freeze([
   // (`addNoApplyFlag`): `settings set` and `settings unset` gain it with that
   // plan's AP5 and AP6, and no release of the CLI registers it yet -- which is
   // why the console holds it behind `NO_APPLY_CLI_FLOOR`
-  // (`SETTINGS_EDIT_PHASE_WORD_GATES`) and passes it to no child today. **It is
+  // (`SPAWN_WORD_GATES`) and passes it to no child today. **It is
   // on this list because the row word is the plan's** (D1572: the design's row,
   // the equality test and the typed contract all carry it), and the gate is
   // what keeps a word no CLI answers off the wire. Where it does go out, the
@@ -597,6 +609,20 @@ export const SPAWN_FLAGS: readonly string[] = Object.freeze([
   // the one argv of this table that records *why*, which is why the word is
   // held to the row rather than admitted as a flag the surface may fix.
   '--reason',
+  // The plan window's four (the console-fixes plan's RW, D3534; C-WINDOW's
+  // grammar), and `plan.status`'s argv is their only user: `--window` is the
+  // graph's first paint, `--expand <plan>` the paged read of one plan, and
+  // `--node <node>`/`--page <token>` the cut point and the token behind it.
+  // **They are the second group on this list a release has to carry before it
+  // may go out**: no command of this tree registers any of the four yet (GW2b
+  // lands the read), so they are held behind `PLAN_STATUS_WINDOW_CLI_FLOOR`
+  // (`src/shared/version.ts`), whose `planWindow` gate is what
+  // `test/unit/spawn.test.ts` and `docs_desktop_console_test.go` read to know
+  // that the words are held rather than forgotten.
+  PLAN_WINDOW_FLAG,
+  PLAN_EXPAND_FLAG,
+  PLAN_NODE_FLAG,
+  PLAN_PAGE_FLAG,
 ])
 
 /** DEFAULT_BACKOFF is the CLI's own stream backoff (`backMin`/`backMax`,
@@ -807,6 +833,18 @@ export type SpawnArgumentKind =
   // (printable, no newline, at most 200) is `ipc.ts`'s.
   | 'equalsList'
   | 'equalsText'
+  // The plan window's three (the console-fixes plan's RW, D3534): the plan word
+  // `--expand` takes, the node word `--node` takes and the page token `--page`
+  // takes, each emitted as **two words** (`--expand <plan>`, the space form the
+  // contract's argv has). They are three kinds rather than one because each is
+  // held to its own pattern from `src/shared/planwindow.ts`, and each pattern is
+  // asked again here rather than trusted -- the schema is the renderer's gate
+  // (`ipc.ts`) and this is the argv's, the way `summarySince`'s window and
+  // `equalsList`'s members are. `planWindowPage` is the one word of this table
+  // whose alphabet is not `ARGUMENT_RE`'s: a page token may carry `=`.
+  | 'planWindowPlan'
+  | 'planWindowNode'
+  | 'planWindowPage'
 
 /**
  * SPAWN_KIND_FOR is the one place the two kind vocabularies are related: the
@@ -890,6 +928,14 @@ export const SPAWN_KIND_FOR: Record<ArgumentKind, SpawnArgumentKind> = Object.fr
   // do (S2.1's hand-off: the key travels in a child's environment and in no
   // argv).
   licenceKey: 'value',
+  // The plan window's three (RW, D3534). The mapping is the identity, which is
+  // what the total record over ipc.ts's kinds needs: each is a word of its own
+  // pattern and the two vocabularies name it the same way, so a fourth word with
+  // no argv spelling here would be a compile error rather than an argument that
+  // silently rides `value`.
+  planWindowPlan: 'planWindowPlan',
+  planWindowNode: 'planWindowNode',
+  planWindowPage: 'planWindowPage',
 })
 
 /** SpawnArgument is one declared argument of one command. `flag` is null for a
@@ -1152,6 +1198,10 @@ export const SPAWN_COMMANDS: readonly SpawnCommand[] = Object.freeze([
     args: [
       { key: 'all', flag: '--all', kind: 'boolean' },
       { key: 'noMerges', flag: '--no-merges', kind: 'boolean' },
+      { key: 'window', flag: PLAN_WINDOW_FLAG, kind: 'boolean' },
+      { key: 'expand', flag: PLAN_EXPAND_FLAG, kind: 'planWindowPlan' },
+      { key: 'node', flag: PLAN_NODE_FLAG, kind: 'planWindowNode' },
+      { key: 'page', flag: PLAN_PAGE_FLAG, kind: 'planWindowPage' },
     ],
     dirFlag: false,
   },
@@ -2156,12 +2206,12 @@ export type SettingsEditFacts = {
   readonly noApply?: boolean
 }
 
-/** SettingsEditGate is the plan fact a phase word can be held behind: the
- * boolean facts of `SettingsEditFacts` and nothing else, so a word cannot be
- * gated on the phase or the layer -- both of those decide the argv rather than
- * permit a word of it, and a table entry that named one would hold a word off
- * the wire for every plan. */
-export type SettingsEditGate = 'noApply'
+/** SpawnWordGate is the release fact a word of an argv can be held behind: the
+ * boolean facts of `SettingsEditFacts` and the plan window's own, and nothing
+ * else, so a word cannot be gated on the phase or the layer -- both of those
+ * decide the argv rather than permit a word of it, and a table entry that named
+ * one would hold a word off the wire for every plan. */
+export type SpawnWordGate = 'noApply' | 'planWindow'
 
 /** NO_APPLY_PHASE_WORD is the write's one phase word, named once so the table
  * below and the gate that holds it are the same string read twice rather than
@@ -2177,32 +2227,46 @@ export const NO_APPLY_PHASE_WORD = '--no-apply'
  * **The table is the spelling and not the argv**: the write's one word is
  * emitted only for a plan whose `settingsEdit.noApply` is set, which is the main
  * process's answer to `NO_APPLY_CLI_FLOOR` for the resolved binary
- * (`SETTINGS_EDIT_PHASE_WORD_GATES` below states which word that is), so the
- * three spellings here stay whole while the wire carries what the child's own
- * version can take. */
+ * (`SPAWN_WORD_GATES` below states which word that is), so the three spellings
+ * here stay whole while the wire carries what the child's own version can take.
+ */
 export const SETTINGS_EDIT_PHASE_WORDS: Readonly<Record<SettingsEditPhase, readonly string[]>> = Object.freeze({
   'dry-run': Object.freeze(['--dry-run', '--json']),
   widening: Object.freeze([NO_APPLY_PHASE_WORD]),
   narrowing: Object.freeze([NO_APPLY_PHASE_WORD]),
 })
 
-/** SETTINGS_EDIT_PHASE_WORD_GATES is, per phase word a release has to carry
- * before it may go out, the fact on the plan that answers for it: `--no-apply`
- * is emitted only for a plan whose `settingsEdit.noApply` is set, which is
- * `CliSource`'s answer to `NO_APPLY_CLI_FLOOR` for the resolved binary
- * (`noApplySupported`, `src/shared/version.ts`). Every other word of
- * `SETTINGS_EDIT_PHASE_WORDS` is one every CLI this console drives registers,
- * so it is emitted whenever its phase is.
+/** SPAWN_WORD_GATES is, per flag word a release has to carry before it may go
+ * out, the fact that answers for it. It is the table the two Go and TypeScript
+ * pins read to know which words the console is *holding* rather than emitting,
+ * so a word no command of this tree registers is either a row here or a defect.
  *
- * The table is one entry because one word is newer than the command it goes on,
- * and it is what makes the gate readable rather than implied: `argvFor` reads
- * the entry for a word before emitting it, so a second word that a release has
- * to carry is a row here and no branch. The Go pin beside it
- * (`docs_desktop_console_test.go`) holds every word of this table and of
- * `SPAWN_FLAGS` to the flags the CLI in this tree registers, and fails when a
- * word here gains the flag -- so the entry and the constant move together. */
-export const SETTINGS_EDIT_PHASE_WORD_GATES: Readonly<Record<string, SettingsEditGate>> = Object.freeze({
+ * The settings write's entry is the older one: `--no-apply` is emitted only for
+ * a plan whose `settingsEdit.noApply` is set, which is `CliSource`'s answer to
+ * `NO_APPLY_CLI_FLOOR` for the resolved binary (`noApplySupported`,
+ * `src/shared/version.ts`); every other word of `SETTINGS_EDIT_PHASE_WORDS` is
+ * one every CLI this console drives registers, so it is emitted whenever its
+ * phase is.
+ *
+ * **The plan window's four are the newer group, and their hold is the source's
+ * rather than `argvFor`'s** (RW, D3534): no command of this tree registers
+ * `--window`, `--expand`, `--node` or `--page` yet (GW2b lands the read), so
+ * `planStatus` refuses a payload that names one of them below
+ * `PLAN_STATUS_WINDOW_CLI_FLOOR` **before** `resolve` -- the reading
+ * `--no-merges` already has -- and the row is here so the hold is stated once
+ * rather than implied. The word goes to a child only from the release whose CLI
+ * answers for it.
+ *
+ * The Go pin beside it (`docs_desktop_console_test.go`) holds every word of this
+ * table and of `SPAWN_FLAGS` to the flags the CLI in this tree registers, and
+ * fails when a word here gains the flag -- so the entry and the constant move
+ * together. */
+export const SPAWN_WORD_GATES: Readonly<Record<string, SpawnWordGate>> = Object.freeze({
   [NO_APPLY_PHASE_WORD]: 'noApply',
+  [PLAN_WINDOW_FLAG]: 'planWindow',
+  [PLAN_EXPAND_FLAG]: 'planWindow',
+  [PLAN_NODE_FLAG]: 'planWindow',
+  [PLAN_PAGE_FLAG]: 'planWindow',
 })
 
 /** SETTINGS_REPO_LAYER is the one of the three whose document is a
@@ -2782,6 +2846,36 @@ export function argvFor(
         argv.push(`${spec.flag ?? ''}${value}`)
         break
       }
+      case 'planWindowPlan':
+      case 'planWindowNode':
+      case 'planWindowPage': {
+        // Two words, `--expand <plan>`, `--node <node>`, `--page <token>`: the
+        // space form the contract's argv has (RW, D3534), and the flag is the
+        // row's own declared one so this case cannot spell a word the row does
+        // not carry.
+        //
+        // **Each word is held to its own pattern here as well as at the schema**
+        // (`ipc.ts`'s three kinds), which is the rule every grammar-carrying
+        // argument of this module follows: this is the argv's own gate, and the
+        // two could disagree about a word the pattern admits and the alphabet
+        // does not -- `..` is in `ARGUMENT_RE` and is no plan id, and a page
+        // token may carry `=` where `ARGUMENT_RE` refuses it. A plan word is the
+        // one that matters most: `--expand ../../etc` must never be a value this
+        // console hands a child, whatever a renderer sent.
+        if (typeof value !== 'string') refused(`${operation}'s ${spec.key} is not a string`)
+        const pattern =
+          spec.kind === 'planWindowPlan'
+            ? PLAN_WINDOW_PLAN_RE
+            : spec.kind === 'planWindowNode'
+              ? PLAN_WINDOW_NODE_RE
+              : PLAN_WINDOW_PAGE_RE
+        if (!pattern.test(value) || value.includes('\u0000') || value.length > MAX_ARGUMENT_LENGTH) {
+          refused(`${operation}'s ${spec.key} is not a word of the plan window’s grammar`)
+        }
+        if (spec.flag !== null) argv.push(spec.flag)
+        argv.push(value)
+        break
+      }
     }
   }
 
@@ -2844,14 +2938,20 @@ export function argvFor(
       refused(`${operation} was given a phase that is neither a dry run nor a write`)
     }
     for (const word of words) {
-      // A word a release has to carry (`SETTINGS_EDIT_PHASE_WORD_GATES`) goes
+      // A word a release has to carry (`SPAWN_WORD_GATES`) goes
       // out only for a plan whose fact answers for it -- an absent `noApply` is
       // a child whose CLI does not register the word, and the write is spawned
       // without it rather than into a refusal. Nothing a renderer sends reaches
       // this: the fact is the main process's own reading of the binary's
       // version.
-      const gate = SETTINGS_EDIT_PHASE_WORD_GATES[word]
-      if (gate !== undefined && edit[gate] !== true) continue
+      const gate = SPAWN_WORD_GATES[word]
+      if (gate !== undefined) {
+        // A word held behind a fact this plan does not carry is held off the
+        // wire: the plan window's four are the source's hold, and no phase of a
+        // settings edit names one of them.
+        if (gate === 'planWindow') continue
+        if (edit[gate] !== true) continue
+      }
       argv.push(word)
     }
   } else if (context.settingsEdit !== undefined) {
@@ -2969,6 +3069,9 @@ function emitsArgvWord(spec: SpawnArgument, value: ValidatedArgument): boolean {
     case 'terminatedValue':
     case 'equalsList':
     case 'equalsText':
+    case 'planWindowPlan':
+    case 'planWindowNode':
+    case 'planWindowPage':
       return true
   }
 }

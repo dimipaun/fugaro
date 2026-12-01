@@ -142,7 +142,7 @@ var allowedTypes = map[string]bool{
 // fugaroSecretLister), each narrowed further by the condition it must carry
 // (dynamicSecretsGrant) and, for the runs bucket's one object, by the bucket
 // and the object (intakeAdminListGrant).
-type who uint16
+type who uint32
 
 const (
 	toPeople who = 1 << iota
@@ -224,6 +224,14 @@ const (
 	// a note: the next kind widens the type (to uint32, which shifts no bit
 	// above) instead of overflowing.
 	toHistory
+	// The one account every profile job runs as (design docs/job-model/spec.md
+	// item 5, plan task J2a), the kind the comment above anticipated and
+	// appended for the reports job's reason. ProfileJobAccountID says why it is
+	// a kind of its own: as one of FugaroAccounts every toAccounts row would
+	// have accepted it, while item 5 gives it no secret grant and no bucket
+	// grant — its whole reach is the credentials service's invoker bit, which
+	// is the one row that carries the bit.
+	toProfileJob
 )
 
 // customKey is how grantRules names a custom role of the installation (by its
@@ -661,7 +669,12 @@ var grantRules = map[string]map[string]who{
 		// the ONE service the module deploys for this installation, and what
 		// answers the call after the front end is the class: the account is
 		// named on FUGARO_ORCHESTRATOR_ACCOUNTS and on no other list.
-		"roles/run.invoker": toAccounts | toPeople | toCoordinator | toVerifier | toBuildIdentity | toOrchestrator,
+		// toProfileJob is the one account every profile job runs as (spec item
+		// 5, plan task J2a): the same invoker bit, on the same service, held by
+		// the account a run claims its identity with (RS1). It is the whole of
+		// that account's reach, and its own kind rather than toAccounts, so a
+		// plan that gave it a second role is refused.
+		"roles/run.invoker": toAccounts | toPeople | toCoordinator | toVerifier | toBuildIdentity | toOrchestrator | toProfileJob,
 	},
 	"google_logging_log_view_iam_member": {
 		"roles/logging.viewAccessor": toPeople,
@@ -838,6 +851,20 @@ const (
 	BatchLinkJobRole      = "fugaroBatchLinkJob"
 	BatchLinkInstanceRole = "fugaroBatchLinkInstance"
 )
+
+// ProfileJobAccountID is the one account every profile job runs as (design
+// docs/job-model/spec.md item 5; plan task J2a). It is identitywire's spelling
+// (identitywire.ProfileJobAccountID), which is the ONE Go spelling the
+// credentials service and the installation share — the service admits a claim
+// by comparing the caller's verified address with it (RS1), and the root
+// creates the account at that address — so the two cannot drift apart.
+// deploy/terraform's TestSharedAccountHasNoGrants holds this constant, that
+// one and the root's literal to one another.
+//
+// It is NOT among FugaroAccounts: the accounts there hold roles of their own,
+// and this one holds the credentials service's invoker bit and nothing else,
+// which is why it is its own kind (toProfileJob).
+const ProfileJobAccountID = "fugaro-profile-job"
 
 // CoordinatorAccountID is the coordinator's writer account (internal/infra's
 // CoordinatorAccountID; coordinator plan P3, D194), created in the
@@ -1656,6 +1683,14 @@ func (c Cover) isLicenceMember(m string) bool {
 func (c Cover) isBuildIdentityMember(m string) bool {
 	p := c.installationProject()
 	return p != "" && m == "serviceAccount:"+BuildIdentityAccountID+"@"+p+".iam.gserviceaccount.com"
+}
+
+// isProfileJobMember is whether m is exactly the one account every profile job
+// runs as, in the installation's project: the account the root creates and
+// every profile job is deployed on (ProfileJobAccountID).
+func (c Cover) isProfileJobMember(m string) bool {
+	p := c.installationProject()
+	return p != "" && m == "serviceAccount:"+ProfileJobAccountID+"@"+p+".iam.gserviceaccount.com"
 }
 
 // isMCPMember is whether m is exactly the front door's own account as an IAM
@@ -3383,6 +3418,17 @@ func (c Cover) checkGrant(typ string, ch Change, hasSA, createsRole, createsDepl
 			// account is that a catalog build reaches the one service and
 			// nothing else of this installation's.
 			kind = toBuildIdentity
+		case c.isProfileJobMember(m):
+			// ... and the one account every profile job runs as (spec item 5,
+			// plan task J2a): its own kind, whose one row is the credentials
+			// service's invoker bit, so every other grant it is given — a
+			// secret, a bucket, any other role — is refused and the update
+			// that carries one asks its owner. Read here, before the review
+			// screen's list, for the deployer's reason: this account serves
+			// every repository a profile admits, so a plan that listed its
+			// address would otherwise be able to grant it any toAccounts
+			// row's role, which is exactly what item 5 forbids it.
+			kind = toProfileJob
 		case slices.Contains(c.Listed, m):
 			if !strings.HasPrefix(m, "user:") && !strings.HasPrefix(m, "group:") && !strings.HasPrefix(m, "serviceAccount:") {
 				return fmt.Sprintf("grants to %s, which is not a user, group or service account", m)
@@ -6334,6 +6380,7 @@ var fugaroGrantAccountIDs = []string{
 	OrchestratorAccountID, VoiceAccountID, MobileAccountID,
 	DeviceSignerAccountID, DeployerAccountID,
 	WorkspaceServiceAccountID, WorkspaceIAMAccountID,
+	ProfileJobAccountID,
 }
 
 // fugaroAccountMember reports whether member is a grant to a service account

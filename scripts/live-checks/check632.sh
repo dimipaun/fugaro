@@ -221,6 +221,10 @@ def flag(value):
     return "true" if value else "false"
 
 
+# The half that WALKS a pool's list, which is what decides whether a pool spans
+# both halves at all (config.PoolWalkPath): a provider member is the run's own
+# gateway's even though the credentials service holds its key since KS11. A
+# credential's own serving_path is the other question, and this table is not it.
 PATHS = {
     "claude-oauth": "credsvc",
     "anthropic": "credsvc",

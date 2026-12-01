@@ -233,30 +233,84 @@ func TestPoolMembersAreServedByTierOrder(t *testing.T) {
 	}
 }
 
-// TestOpenRouterAndVertexMembersNeverReachCredsvc is D1634's half of F7: an
-// OpenRouter and the built-in vertex member are the runner path's — the job
-// that holds their key is the one that spends it — so this service serves
-// neither of them, and a pool whose members are all of that other path is
-// refused rather than served by something the pool does not name.
+// TestAProviderPoolIsNotACraftListAndACrossingIsRefused is F7's half of the
+// pool rules as KS11 leaves them (D1634 reversed by D2975).
 //
-// A pool that listed them BESIDE a subscription is no longer a node this
-// service can be handed at all: one pool is served by one half of a run from
-// MC20 (D1668), so the crossing is refused at the node's read — by this
-// service's own reader, before any member is chosen — and the seam this test
-// was written for is closed by that refusal rather than by poolOfferingOf
-// skipping the member.
-func TestOpenRouterAndVertexMembersNeverReachCredsvc(t *testing.T) {
-	t.Run("a pool naming both halves is refused before this service reads it", func(t *testing.T) {
+// A provider key is this service's to HOLD now, but it is served by the provider
+// ROUTE the run's gateway names and never from a craft's candidate list: a craft
+// whose access names a pool of provider members contributes nothing, and a call
+// it stands for is refused rather than served by something the pool does not
+// name. The built-in vertex is the one member the run's own gateway is left, and
+// a pool that lists it BESIDE a service member is a crossing — refused at the
+// node's read, by this service's own reader, before any member is chosen. The
+// two are WALKED by the same half either way (config.PoolWalkPath), which is why
+// the provider pool is read and the crossing is about vertex alone.
+func TestAProviderPoolIsNotACraftListAndACrossingIsRefused(t *testing.T) {
+	t.Run("a provider key and the built-in vertex are each answered for their own reason", func(t *testing.T) {
+		// Both members are the run's own gateway's to walk, so the node is not a
+		// crossing and this service reads it. It can serve neither of them, and
+		// it may not answer both with the built-in Vertex's reason: a provider
+		// key is the run's own gateway's member because the run names one
+		// provider per route (R1), which is a different sentence from the
+		// platform credential's (F24).
+		s := poolSvc(t, `"credentials": {"fallback": "auto"},
+			`+poolCraftBlock(
+			`{"name": "`+testRouterCredential+`", "type": "openrouter"}`,
+			testRouterCredential, config.CredentialVertex))
+
+		resp, body := s.call(t, callBody("pool-provider-and-vertex"))
+		if resp.StatusCode == http.StatusOK {
+			t.Fatalf("a pool this service can serve none of served a call: %d %s", resp.StatusCode, body)
+		}
+		e := refusal(t, resp.StatusCode, body)
+		for _, want := range []string{
+			testPoolName,
+			// Each member with its OWN reason: the provider key's is the route
+			// the run's gateway names, and the vertex's is the platform
+			// credential — a clause list that gave the second for both would
+			// send the owner looking for a provider key in the wrong place.
+			testRouterCredential + " (a model provider's key",
+			config.CredentialVertex + " (the built-in Vertex credential",
+		} {
+			if !strings.Contains(e.Message, want) {
+				t.Errorf("the refusal %q does not name %q: the operator has to be told what became of each member", e.Message, want)
+			}
+		}
+		if line := auditLines(t, s.audit); len(line) != 1 {
+			t.Errorf("a refusal wrote %d audit lines, want exactly one", len(line))
+		}
+	})
+
+	t.Run("a pool of provider members alone leaves the craft nothing", func(t *testing.T) {
+		s := poolSvc(t, `"credentials": {"fallback": "auto"},
+			`+poolCraftBlock(
+			`{"name": "`+testRouterCredential+`", "type": "openrouter"}`,
+			testRouterCredential))
+
+		resp, body := s.call(t, callBody("pool-provider-only"))
+		if resp.StatusCode == http.StatusOK {
+			t.Fatalf("a pool of provider members served a craft's call: %d %s", resp.StatusCode, body)
+		}
+		e := refusal(t, resp.StatusCode, body)
+		if !strings.Contains(e.Message, testPoolName) || !strings.Contains(e.Message, testRouterCredential) {
+			t.Errorf("the refusal %q names neither the pool nor the member this path does not select", e.Message)
+		}
+		if line := auditLines(t, s.audit); len(line) != 1 {
+			t.Errorf("a refusal wrote %d audit lines, want exactly one", len(line))
+		}
+	})
+
+	t.Run("a pool naming a provider key beside a subscription still crosses", func(t *testing.T) {
 		block := `"credentials": {"fallback": "auto"},
 			` + poolCraftBlock(
 			`{"name": "`+testRouterCredential+`", "type": "openrouter"},
 				{"name": "`+testAccount+`", "type": "claude-oauth"}`,
-			testRouterCredential, config.CredentialVertex, testAccount) + `,
+			testAccount, testRouterCredential) + `,
 			"subscription_spread": true`
 
 		p, found, err := projectpolicy.Decode([]byte(poolNode(block)))
 		if err == nil || p != nil {
-			t.Fatalf("the node's read = (%+v, %v), want a refusal: this service holds no OpenRouter key, and a pool's listed order can span only one half of a run", p, err)
+			t.Fatalf("the node's read = (%+v, %v), want a refusal: the flip moved the provider key's value and not the walk, and a pool's listed order can span only one half of a run", p, err)
 		}
 		if !found {
 			t.Error("the node exists and cannot be used, so found must be true (fail closed)")
@@ -266,24 +320,10 @@ func TestOpenRouterAndVertexMembersNeverReachCredsvc(t *testing.T) {
 				t.Errorf("the refusal %q does not name %q: the operator has to be told which two members cross and what the fix is", err, want)
 			}
 		}
-	})
-
-	t.Run("a pool this service cannot serve is refused", func(t *testing.T) {
-		s := poolSvc(t, `"credentials": {"fallback": "auto"},
-			`+poolCraftBlock(
-			`{"name": "`+testRouterCredential+`", "type": "openrouter"}`,
-			testRouterCredential))
-
-		resp, body := s.call(t, callBody("pool-runner-only"))
-		if resp.StatusCode == http.StatusOK {
-			t.Fatalf("a pool of OpenRouter members served the call: %d %s", resp.StatusCode, body)
-		}
-		e := refusal(t, resp.StatusCode, body)
-		if !strings.Contains(e.Message, testPoolName) || !strings.Contains(e.Message, testRouterCredential) {
-			t.Errorf("the refusal %q names neither the pool nor the member this path cannot serve", e.Message)
-		}
-		if line := auditLines(t, s.audit); len(line) != 1 {
-			t.Errorf("a refusal wrote %d audit lines, want exactly one", len(line))
+		// Named in path order, the credentials service's member first: the
+		// sentence reads the same whichever way the pool listed them.
+		if got := err.Error(); strings.Index(got, testAccount) > strings.Index(got, testRouterCredential) {
+			t.Errorf("the refusal %q names the run's own gateway's member first, want the credentials service's member first", got)
 		}
 	})
 }
@@ -785,18 +825,19 @@ func TestPublishedPoolOrderReachesTheService(t *testing.T) {
 
 // TestRunnerPathMemberIsNotOfferedToTheService is MC19's seam, and the reason a
 // crossing pool is harmless on this path: a node may list a member of the path
-// this service does not serve — an OpenRouter key, whose value is mounted in the
-// job that spends it (D1634). The reader refuses such a pool now: the refusal
-// that splits a crossing pool is the write door's (config.ValidatePoolPaths) and
-// a published node's read's (ValidatePublishedPools, MC20), and converging a
-// node an earlier release published is MC21's migration (the activation plan's
-// row 43). So the crossing this test offers is rebuilt below from a node the
-// reader accepts. This service is where the crossing is answered for a call, and
-// it answers it by not offering the member at all: the pool's own service-path
-// member serves, and the runner path's is not in the candidate list.
+// this service does not serve — the built-in vertex, the one member the run's
+// own gateway is left since KS11 (D1634 reversed by D2975). The reader refuses
+// such a pool when it is written or read: the refusal that splits a crossing
+// pool is the write door's (config.ValidatePoolPaths) and a published node's
+// read's (ValidatePublishedPools, MC20), and converging a node an earlier
+// release published is MC21's migration (the activation plan's row 43). So the
+// crossing this test offers is rebuilt below from a node the reader accepts.
+// This service is where the crossing is answered for a call, and it answers it
+// by not offering the member at all: the pool's own service-path member serves,
+// and the runner path's is not in the candidate list.
 // internal/projectpolicy's TestTheNodeRefusesACrossPathPool is the reader's
-// half, and TestOpenRouterAndVertexMembersNeverReachCredsvc is what this service
-// ANSWERS such a pool (MC6).
+// half, and TestAProviderPoolIsNotACraftListAndACrossingIsRefused is what this
+// service ANSWERS such a pool (MC6).
 //
 // The fixture's bundle holds a model credential NAMED after the member, so that
 // the member's path is the only thing that can keep it out of the offering: a
@@ -807,13 +848,17 @@ func TestPublishedPoolOrderReachesTheService(t *testing.T) {
 // meet: the node points the name at the runner's path and the bundle could
 // serve a call by it.
 func TestRunnerPathMemberIsNotOfferedToTheService(t *testing.T) {
-	if config.CredentialServingPath(config.CredentialTypeOpenRouter) != config.CredentialPathRunner {
-		t.Fatalf("the fixture's OpenRouter credential is served by %q, and this test is written against it being the runner path's",
+	if config.CredentialServingPath(config.CredentialTypeOpenRouter) != config.CredentialPathCredsvc {
+		t.Fatalf("a provider key is served by %q, and this test's fixture is written against it being the service's since KS11 (D1634 reversed by D2975)",
 			config.CredentialServingPath(config.CredentialTypeOpenRouter))
 	}
-	// The reader now refuses a pool naming both halves (MC21), so the crossing
-	// the old reader accepted is rebuilt from a node it accepts: both members
-	// are written as subscriptions, and the router's type is changed after the
+	if config.CredentialServingPath(config.CredentialTypeVertex) != config.CredentialPathRunner {
+		t.Fatalf("the built-in vertex is served by %q, and this test is written against it being the runner path's",
+			config.CredentialServingPath(config.CredentialTypeVertex))
+	}
+	// The reader refuses a pool naming both halves (MC21), so the crossing the
+	// old reader accepted is rebuilt from a node it accepts: both members are
+	// written as subscriptions, and the router's type is changed after the
 	// decode, which leaves the offering the same document the earlier release
 	// published would have produced.
 	s := newSvcWith(t, func(s *svc, _ *Config) {
@@ -826,7 +871,7 @@ func TestRunnerPathMemberIsNotOfferedToTheService(t *testing.T) {
 		"subscription_spread": true`))
 		for i := range p.CraftCredentials {
 			if p.CraftCredentials[i].Name == testRouterCredential {
-				p.CraftCredentials[i].Type = config.CredentialTypeOpenRouter
+				p.CraftCredentials[i].Type = config.CredentialTypeVertex
 			}
 		}
 		s.policy.shared = p
