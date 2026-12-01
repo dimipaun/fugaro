@@ -4071,9 +4071,10 @@ func TestRunRefusesVisionOnACloneWorkflowsOlderBaseImage(t *testing.T) {
 
 // TestVisionSinceIsTheReleaseTheDocsName holds visionSince to the readers that
 // state its number: docs/release.md's Before-you-tag bullet and the
-// descriptions of the three schemas both new members live in — the vision slot
-// in fugaro.schema.json and project-layer.schema.json, and the two members' rows
-// in settings.schema.json, V1's key and V2's price member. It is the
+// descriptions of the schemas both new members live in — the vision slot in
+// project-layer.schema.json (the repository's own file carries none from
+// release B on: the key is the project's, D3237), and the two members' rows in
+// settings.schema.json, V1's key and V2's price member. It is the
 // planningSince test's shape, and it is what makes a release verify the number
 // against the tag it cuts: every other reader moves with the constant and stays
 // green at any number.
@@ -4102,12 +4103,18 @@ func TestVisionSinceIsTheReleaseTheDocsName(t *testing.T) {
 	if strings.Contains(bullet, "not tagged yet") {
 		t.Errorf("docs/release.md's visionSince bullet calls the release uncut, and %s is the tag that carries both members: the number is a cut one", visionSince)
 	}
-	// The schemas' own rows: the slot's line in each of the two files an
-	// operator writes it in, and the two registry rows settings.schema.json
+	// The repository's own schema carries no vision slot from release B on:
+	// agent.models is the project's whole (D3237), so the file that writes one
+	// is refused by the member's absence, and there is no row left in it to
+	// state the release the key ships in.
+	if strings.Contains(readDoc(t, "schemas/fugaro.schema.json"), "vision") {
+		t.Error("schemas/fugaro.schema.json names a vision slot: the key is the project's from release B on (D3237), and a repository's file writes no agent.models at all")
+	}
+	// The schemas' own rows: the slot's line in the layer an operator writes it
+	// in from release B on, and the two registry rows settings.schema.json
 	// carries — a row block rather than a line, since a row's key, default and
 	// description are three lines of the unrolled document.
 	for _, tc := range []struct{ file, anchor, want string }{
-		{"schemas/fugaro.schema.json", `"vision": { "$ref": "#/$defs/modelName"`, "refuses the key"},
 		{"schemas/project-layer.schema.json", `"vision": { "type": "string", "maxLength": 100`, "refuses the key"},
 		{"schemas/settings.schema.json", `"agent.models.vision": {`, "refuses the key"},
 		{"schemas/settings.schema.json", `"layer.defaults.agent.models.vision": {`, "refuses the key"},

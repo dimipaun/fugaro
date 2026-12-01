@@ -609,7 +609,6 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 		creds   map[string]any
 		mode    string
 		managed bool
-		retire  bool
 		// extra is what a row adds to the fixture's local config and release
 		// what it makes this binary read as: only the Bitbucket proxy switch's
 		// row needs either of them, the flip being gated on the credentials
@@ -658,11 +657,6 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 		},
 		{
 			name: "the retirement a managed project runs", mode: budget.ModeEnforce, managed: true,
-			want:    []string{"1 run in flight", "retirement:", "orphaned job"},
-			notWant: []string{"budget mode", "policy:"},
-		},
-		{
-			name: "the retirement --retire asks for", mode: budget.ModeEnforce, retire: true,
 			want:    []string{"1 run in flight", "retirement:", "orphaned job"},
 			notWant: []string{"budget mode", "policy:"},
 		},
@@ -736,7 +730,7 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 				f.db.Set(projectpolicy.PathWorkspaceCredentials("aurora"), tc.creds)
 			}
 			f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
-			h := newMigrationRig(t, f, &initOptions{retire: tc.retire})
+			h := newMigrationRig(t, f, &initOptions{})
 			if tc.managed {
 				h.managedGate()
 			}
@@ -1746,7 +1740,7 @@ func TestGuardSkipsRootWithJobInFlight(t *testing.T) {
 	r.run.SetJob(job, nil, "")
 	r.run.Start(job)
 
-	_, _, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	_, _, err := executeStdin(t, "", "update", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v", ExitCode(err), err)
 	}

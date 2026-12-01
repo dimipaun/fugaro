@@ -982,24 +982,23 @@ func (e *initEngine) markerConverges(ctx context.Context) bool {
 	return err == nil && f.Managed && f.Version == managed.MarkerVersionBuilds
 }
 
-// retireTakesExecutions is whether this run can retire at all: the two ways one
-// is reached, `--retire` and a managed project's own retirement (retireManaged,
-// issue #1794), which a plain `fugaro update` runs with no flag at all and
-// behind the gate rather than behind a typed confirmation.
+// retireTakesExecutions is whether this run can retire at all: a managed
+// project's own retirement (retireManaged, issue #1794), which a plain
+// `fugaro update` makes with no flag at all and behind the gate rather than
+// behind a typed confirmation, and the retirement a run at a terminal makes
+// for a project nothing flags (UO4a, D3421: the flag that used to ask for it
+// is gone). Retirement has no flag any more, so those two are the whole of the
+// question.
 //
-// The second half is asked of the project's mark and not of the retirement the
-// repository stage has yet to read: whether this config change stops producing
-// an address is a fact of the stage's plan, which has not run when the door
-// speaks, so a managed update names the retirement whether or not this one will
-// delete anything. A run executing on a job the config no longer produces is
-// exactly the run this clause is for, and the alternative — silence over a
-// deletion that then happens — is the direction that leaves a person surprised.
+// It is asked of the project's mark and not of the retirement the repository
+// stage has yet to read: whether this config change stops producing an address
+// is a fact of the stage's plan, which has not run when the door speaks, so a
+// managed update names the retirement whether or not this one will delete
+// anything. A run executing on a job the config no longer produces is exactly
+// the run this clause is for, and the alternative — silence over a deletion
+// that then happens — is the direction that leaves a person surprised.
 func (e *initEngine) retireTakesExecutions(managed bool) bool {
-	o := e.r.o
-	if o.retire {
-		return true
-	}
-	return managed
+	return managed || e.r.retireByItself()
 }
 
 // sharedRootRetires is M2's own retirement: whether this update can take a
