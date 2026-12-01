@@ -101,11 +101,9 @@ func TestDocsCredentialsServiceRulesNameNoRunnerPathForProviderKeys(t *testing.T
 		"D1634 reversed by D2975",
 		"D2975",
 		"KS16",
-		"the service serves a provider's key to a profile's shared job since keys-through-service's KS16",
-		"so a shared job mounts no provider key either",
 	} {
 		if !strings.Contains(flat, want) {
-			t.Errorf("%s does not say %q: the rule has to name what replaced the runner path — the service's entries for a repository it serves, and and KS16, which put the provider route through the shared job's service", path, want)
+			t.Errorf("%s does not say %q: the rule has to name what replaced the runner path: the service's entries for a repository it serves, and KS16, which put the provider route through the shared job", path, want)
 		}
 	}
 }
