@@ -4092,9 +4092,14 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// just fetched its base above, and a follow-up's or a review run's
 	// configuration already *is* the base's. A first run's own read asks
 	// origin for the default branch, which is the file the project check and
-	// the policy are read from — the checkout cannot choose it. It never
-	// fails the run — the mode acts on nothing yet.
-	r.bootstrapRigor(ctx)
+	// the policy are read from — the checkout cannot choose it. It fails the
+	// run for one answer only, release B's refusal of a default branch that
+	// still writes a lifted key (XB2); every other read it cannot make leaves
+	// the mode where the project layer put it, since the mode acts on nothing
+	// yet.
+	if err := r.bootstrapRigor(ctx); err != nil {
+		return err
+	}
 	if err := r.checkProject(ctx, cfg); err != nil {
 		return err
 	}
@@ -4589,6 +4594,30 @@ type ConfigResolution struct {
 // one its pull request targets — and so does a task carrying none, which is
 // every task that resolved no such default.
 func ResolveConfig(data []byte, pl *task.ProjectLayer, project, base string) ConfigResolution {
+	return resolveConfigData(data, pl, project, base, false)
+}
+
+// ResolveConfigAtDefaultBranch is ResolveConfig for the repository's default
+// branch, where release B refuses what release A only dropped and named (XB2,
+// R2, D3298): a file that writes a lifted key, or that is left with an empty
+// rigor: block, resolves to the problems C1's sentences state
+// (config.ResolveDefaultBranch, config.RefusesLiftedKeys) rather than to a
+// config a run goes on with. It is the same resolution in everything else, so a
+// default branch that writes neither answers byte for byte what ResolveConfig
+// answers.
+//
+// Only the file that *is* the default branch's is resolved this way. The runner
+// reads three other refs — a follow-up's and a review's base (readBaseConfig), a
+// first run's own ref, and a --ref branch — and each of those keeps the naming
+// mode: a branch under review may write a key the project owns, and the run
+// that resolves it drops the key and names it.
+func ResolveConfigAtDefaultBranch(data []byte, pl *task.ProjectLayer, project, base string) ConfigResolution {
+	return resolveConfigData(data, pl, project, base, true)
+}
+
+// resolveConfigData is ResolveConfig and ResolveConfigAtDefaultBranch:
+// refuseLifted is which of config's two readers the file is read with.
+func resolveConfigData(data []byte, pl *task.ProjectLayer, project, base string, refuseLifted bool) ConfigResolution {
 	var out ConfigResolution
 	var layer *config.ProjectLayer
 	if pl != nil {
@@ -4605,7 +4634,11 @@ func ResolveConfig(data []byte, pl *task.ProjectLayer, project, base string) Con
 			layer = l
 		}
 	}
-	out.Cfg, out.Res, out.Problems = config.Resolve(data, layer)
+	if refuseLifted {
+		out.Cfg, out.Res, out.Problems = config.ResolveDefaultBranch(data, layer)
+	} else {
+		out.Cfg, out.Res, out.Problems = config.Resolve(data, layer)
+	}
 	if base != "" && out.Cfg != nil && out.Res.SourceOf("git.base_branch") != config.SourceRepo {
 		// The file's own value is asked for by its source, never by comparing
 		// with the default: Resolve fills main in, so a file that writes
@@ -4625,6 +4658,13 @@ func ResolveConfig(data []byte, pl *task.ProjectLayer, project, base string) Con
 // checkout may carry one for a file that is not, and the record says the
 // layer was not applied. An invalid layer fails bootstrap, as an invalid
 // fugaro.yaml does.
+//
+// It is the naming mode: every ref's file a run reads this way — a follow-up's
+// and a review's base (readBaseConfig), the ref a first run works on, a --ref
+// branch included — drops a lifted key and names it (R2, noteLifted). The one
+// file release B refuses rather than drops is the repository's default branch's,
+// and it is not read here: the run's own level read resolves it
+// (baseRigorConfig, ResolveConfigAtDefaultBranch).
 func (r *run) resolveConfig(data []byte) (*config.Config, error) {
 	pl := r.spec.ProjectLayer
 	out := ResolveConfig(data, pl, r.d.Project, r.spec.BaseBranch)
@@ -4653,6 +4693,12 @@ func (r *run) resolveConfig(data []byte) (*config.Config, error) {
 	if len(out.Problems) > 0 {
 		return nil, endClass{failure.ConfigInvalid, fmt.Errorf("fugaro.yaml is invalid: %s", problemsText(out.Problems))}
 	}
+	// Every lifted key the file wrote, named: the drop is silent in the config
+	// a run carries (config.Resolve), so this line is where a person reads what
+	// the repository's file said and the run does not honour (R2, D3237). The
+	// launcher prints the same sentence for the launch, and release B refuses
+	// the file where the runner reads the default branch's.
+	r.noteLifted(out.Res.Lifted)
 	// The layer's claims are merged here, before anything reads a route:
 	// bootstrap reaches this at runner.go's own first step, and the plan that
 	// reads a claim — planOf's FirstLineOn about the reviewer, derived after
@@ -4705,6 +4751,23 @@ func (r *run) resolveConfig(data []byte) (*config.Config, error) {
 		out.Cfg.Agent.Compression = ""
 	}
 	return out.Cfg, nil
+}
+
+// noteLifted names every lifted key the file a run resolved still writes. The
+// drop is silent in the configuration that comes out (config.Resolve), so the
+// log line is where a person reads what the repository's file says and the run
+// does not honour (R2, D3237). It is release A's naming on every ref a run
+// reads this way — a follow-up's and a review's base, the ref a first run works
+// on (XB2) — and the sentence is C1's, the same one the launcher prints and
+// release B refuses the default branch's file with, so a key a repository has to
+// move reads the same wherever it is met.
+func (r *run) noteLifted(notes []config.RetiredKeyNote) {
+	if r.d.Log == nil {
+		return
+	}
+	for _, n := range notes {
+		r.d.Log.Warn("a lifted key is written in fugaro.yaml and not honoured", "key", n.Path, "why", n.Why)
+	}
 }
 
 // modelProviders are the providers this run routes by: Deps.Providers with
