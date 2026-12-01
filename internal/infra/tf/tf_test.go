@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPlanExitCodeTwoIsChanges(t *testing.T) {
@@ -422,5 +423,72 @@ func TestStateAddresses(t *testing.T) {
 	var nilState *State
 	if got := nilState.Addresses(); len(got) != 0 {
 		t.Errorf("nil state: %q", got)
+	}
+}
+
+// TestStateLockTimeoutOnlyUnderLease pins the one thing UP1b changes about the
+// commands themselves: the run that holds the project's update lease waits
+// fifteen minutes for a state lock rather than a minute, because the lease
+// already says no other update of this project is running anywhere -- what
+// still holds the lock is this run's own terraform or a machine that died
+// holding one, and neither clears in a minute. Every other caller leaves
+// LockTimeout zero and keeps terraform's own 60 seconds.
+func TestStateLockTimeoutOnlyUnderLease(t *testing.T) {
+	ctx := context.Background()
+	out := "tfplan"
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		want    string
+	}{
+		{name: "the update that holds the lease", timeout: 15 * time.Minute, want: "-lock-timeout=15m0s"},
+		{name: "every other command", timeout: 0, want: "-lock-timeout=60s"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.script["plan"] = map[string]any{"stderr": "Acquiring state lock. This may take a few moments...\n"}
+			tf := r.tf(t, nil)
+			tf.LockTimeout = tc.timeout
+			var lines []string
+			tf.LockWait = func(line string) { lines = append(lines, line) }
+
+			if _, err := tf.Plan(ctx, out); err != nil {
+				t.Fatal(err)
+			}
+			if got := r.call(t, "plan").Args; !slices.Contains(got, tc.want) {
+				t.Errorf("plan argv = %q, want it to carry %s", got, tc.want)
+			}
+			if len(lines) != 1 || lines[0] != "terraform is waiting for the state lock" {
+				t.Errorf("the wait was said %q, want the one line", lines)
+			}
+			// Once per command, not per line of terraform's output: a second
+			// command that waits says it again, and the lines beside it say
+			// which lock it is.
+			if _, err := tf.Plan(ctx, out); err != nil {
+				t.Fatal(err)
+			}
+			if len(lines) != 2 {
+				t.Errorf("two commands that waited said %q, want two lines", lines)
+			}
+		})
+	}
+}
+
+// TestLockWaitSilentWithoutTheMarker: a command that never waited says
+// nothing. The line is read out of terraform's own text, so a version that
+// words the wait differently leaves it unsaid rather than printing a line
+// about a wait that is not happening.
+func TestLockWaitSilentWithoutTheMarker(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	r.script["plan"] = map[string]any{"stderr": "Refreshing state...\n"}
+	tf := r.tf(t, nil)
+	var lines []string
+	tf.LockWait = func(line string) { lines = append(lines, line) }
+	if _, err := tf.Plan(ctx, "tfplan"); err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 0 {
+		t.Errorf("a plan that took the lock at once said %q, want nothing", lines)
 	}
 }
