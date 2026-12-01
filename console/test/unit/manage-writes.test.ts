@@ -14,11 +14,12 @@
 //     not use binds nothing at all. The plan's own red step is the second case
 //     below: it fails the moment the action is enabled for every role, because
 //     the shell asked no gate;
-//   - **the form collects and submits, and decides nothing.** Its values go to
-//     the kind's *plan* operation -- one of MW1's and MW2's own -- and what comes
-//     back is main's: a window, or the CLI's own refusal sentence drawn in the
-//     box. A required box that is empty leaves the submit disabled, which is a
-//     pre-check for a button and never the decision (`types.ts`'s `WriteField`);
+//   - **the control opens the window, and decides nothing.** One press asks for
+//     the kind's *window* operation -- one of MW1's and MW2's own -- and what
+//     comes back is main's: the confirmation window, where the values are typed
+//     and the dry run's diff follows, or the CLI's own refusal sentence drawn
+//     beside the control. The section draws no form of its own, holds no value
+//     and knows no field (ED3, D3536);
 //   - **the window draws what main sent, and nothing else.** The two subjects
 //     below are built by main's own builders (`modelsAddView`, `imageAddView`,
 //     over plan documents read by their own strict readers), and each case
@@ -30,7 +31,7 @@
 //
 // The harness is `manage-shell.test.ts`'s fake element and `confirm-view.ts`'s
 // fake document, in this file's own words: the first because the shell owns its
-// interaction (the control, the form, the submit) and a case has to press a
+// interaction (the control and the sentence under it) and a case has to press a
 // control, the second because the window's document has no markup slot at all.
 
 import { readFileSync } from 'node:fs'
@@ -68,11 +69,8 @@ import {
   MANAGE_COPY_CLASS,
   MANAGE_COPY_CONSEQUENCE_CLASS,
   MANAGE_REFUSAL_CLASS,
-  MANAGE_WRITE_CANCEL_CLASS,
+  MANAGE_WRITE_BOX_CLASS,
   MANAGE_WRITE_CLASS,
-  MANAGE_WRITE_FIELD_CLASS,
-  MANAGE_WRITE_FORM_CLASS,
-  MANAGE_WRITE_INPUT_CLASS,
   mountManage,
 } from '../../src/renderer/manage/shell'
 import type { ManageDeps, ManageElement, ManageFactory } from '../../src/renderer/manage/shell'
@@ -101,15 +99,15 @@ const FLOOR = '0.120.0'
 
 /** CASES is the two kinds, above their floor, with the four facts a case about a
  * write action reads: the kind's own id and group, the label on its control, the
- * plan operation its form submits to, and the command the kind offers below the
- * floor instead. */
+ * **window operation** its control opens (ED3, D3536), and the command the kind
+ * offers below the floor instead. */
 const CASES = [
   {
     name: 'models',
     id: 'models',
     group: 'Models & keys',
     label: MODELS_ADD_LABEL,
-    plan: 'models.add.plan',
+    open: 'models.add.open',
     below: 'fugaro models add',
     kind: modelsKindFor(ABOVE, FLOOR),
     under: modelsKindFor(BELOW, FLOOR),
@@ -119,7 +117,7 @@ const CASES = [
     id: 'images',
     group: 'Code',
     label: IMAGE_ADD_LABEL,
-    plan: 'image.add.plan',
+    open: 'image.add.open',
     below: 'fugaro image add',
     kind: imagesKindFor(ABOVE, FLOOR),
     under: imagesKindFor(BELOW, FLOOR),
@@ -133,9 +131,8 @@ const CASES = [
 /** FakeManage is the element the shell draws into. It records text, classes,
  * attributes and listeners, and it **throws on the attributes a section must
  * never set** -- the navigating attribute, a resource, a style and any handler.
- * `value` and `disabled` are the form's own: they are what a control holds and
- * whether a button may be pressed, and they are read back off the element rather
- * than kept beside it. */
+ * `value` and `disabled` are a control's own: what it holds and whether it may
+ * be pressed, and they are read back off the element rather than kept beside it. */
 class FakeManage implements ManageElement {
   readonly attributes = new Map<string, string>()
   readonly nodes: FakeManage[] = []
@@ -585,7 +582,7 @@ describe('the floor a Manage write waits on', () => {
   it('offers the write above the floor and the Copy-command below it, for both kinds', () => {
     for (const one_ of CASES) {
       const above = writeAction(one_.kind)
-      expect(above.plan, one_.name).toBe(one_.plan)
+      expect(above.open, one_.name).toBe(one_.open)
       expect(above.label, one_.name).toBe(one_.label)
       // The role is never spelled at the control (F19): the action names the
       // thing it does, and the shell looks the role up.
@@ -658,24 +655,26 @@ describe('the role a Manage write asks for', () => {
       expect(control.getAttribute('title'), one_.name).toBe(
         `${one_.label} needs the admin role at project scope and your role is viewer at project scope`,
       )
-      // Nothing behind it: no form is drawn, the press opens nothing, and the
-      // only read the section made is the kind's own.
-      expect(all(root, MANAGE_WRITE_FORM_CLASS), one_.name).toHaveLength(0)
+      // Nothing behind it: the press binds nothing at all, no window is opened,
+      // and the only read the section made is the kind's own.
       control.fire('click')
       await settled()
-      expect(all(root, MANAGE_WRITE_FORM_CLASS), one_.name).toHaveLength(0)
       expect(section.operations, one_.name).toEqual([one_.kind.source])
     }
   })
 
   it('draws the live control for a project admin, and a refusal names the scope it is held at', async () => {
     const admin = gateFrom({ version: 1, role: 'admin', scope: 'project', repos: [] })
-    const { root } = await drawSection(CASES[0].kind, CASES[0].group, admin.can)
+    const { section, root } = await drawSection(CASES[0].kind, CASES[0].group, admin.can)
     const control = one(root, MANAGE_WRITE_CLASS)
     expect(control.getAttribute('aria-disabled')).toBeNull()
     expect(control.textContent).toBe(MODELS_ADD_LABEL)
+    // The control a role may use opens the write's **window** and nothing else:
+    // one read, the kind's own `open` operation, with no payload at all -- the
+    // values are typed in the window main opens (ED3, D3536).
     control.fire('click')
-    expect(all(root, MANAGE_WRITE_FORM_CLASS)).toHaveLength(1)
+    await settled()
+    expect(section.calls[1]).toEqual({ operation: CASES[0].open, args: {} })
 
     // An admin at **every repository** holds no project-level action
     // (`EffectiveAtProject`, F19), and the sentence says where their role is:
@@ -701,147 +700,100 @@ describe('the role a Manage write asks for', () => {
 })
 
 // ---------------------------------------------------------------------------
-// The form: the values, the plan, and the CLI's sentence when it refuses
+// The window: one control, one read, and the CLI's sentence when it refuses
 // ---------------------------------------------------------------------------
 
-/** formOf opens the write's form and answers its boxes and its two buttons, in
- * the order they were drawn. */
-function formOf(root: ManageElement): {
-  readonly labels: readonly string[]
-  readonly boxes: readonly FakeManage[]
-  readonly submit: FakeManage
-  readonly back: FakeManage
-  readonly status: FakeManage
-} {
-  const form = one(root, MANAGE_WRITE_FORM_CLASS)
-  const boxes = all(form, MANAGE_WRITE_INPUT_CLASS)
-  const labels = all(form, MANAGE_WRITE_FIELD_CLASS).map((line) => line.textContent ?? '')
-  const buttons = all(form, MANAGE_WRITE_CLASS)
-  const backs = all(form, MANAGE_WRITE_CANCEL_CLASS)
-  const submit = buttons[0]
-  const back = backs[0]
-  if (submit === undefined || back === undefined) throw new Error('the form drew no buttons')
-  return { labels, boxes, submit, back, status: one(form, MANAGE_REFUSAL_CLASS) }
+/** writeBox is the write's own box: the one control, and the sentence a refused
+ * press draws under it. */
+function writeBox(root: ManageElement): { readonly control: FakeManage; readonly status: FakeManage } {
+  return { control: one(root, MANAGE_WRITE_CLASS), status: one(root, MANAGE_REFUSAL_CLASS) }
 }
 
-describe('the form a write action opens', () => {
-  it('labels one box per field the action declared', async () => {
+describe('the window a write action opens', () => {
+  it('opens the kind’s own window operation, with no payload and no form of its own', async () => {
+    // The plan's own red step (ED3, D3536): while the control swapped an inline
+    // form in, this case fails -- the press asked for a form and sent the values
+    // it collected to the kind's **plan** operation.
     for (const one_ of CASES) {
-      const { root } = await drawSection(one_.kind, one_.group)
-      one(root, MANAGE_WRITE_CLASS).fire('click')
-      const form = formOf(root)
-      const fields = writeAction(one_.kind).fields
-      expect(form.labels, one_.name).toEqual(fields.map((field) => field.label))
-      // One value box per field, and every one of them a text box: the console
-      // sends words, and main holds each to its own grammar (`ipc.ts`).
-      expect(form.boxes, one_.name).toHaveLength(fields.length)
-      for (const box of form.boxes) expect(box.getAttribute('type'), one_.name).toBe('text')
-      // The form is inside the actions line, under the control's own box, and
-      // the way out is the same word the window's Cancel carries.
+      const { section, root } = await drawSection(one_.kind, one_.group)
+      const { control } = writeBox(root)
+      const box = one(root, MANAGE_WRITE_BOX_CLASS)
+      control.fire('click')
+      await settled()
+      // One press, one read: the kind's own list and then the write's window
+      // operation, with the empty payload every window operation carries -- the
+      // values are typed in the window main opens (`ipc.ts`).
+      expect(section.operations, one_.name).toEqual([one_.kind.source, one_.open])
+      expect(section.calls[1], one_.name).toEqual({ operation: one_.open, args: {} })
+      // **Nothing is drawn behind it**: one control and its sentence, no value
+      // box, no second button and no field label anywhere in the box.
+      expect(all(box, MANAGE_WRITE_CLASS), one_.name).toHaveLength(1)
+      expect(walk(box).filter((node) => node.tag === 'input'), one_.name).toHaveLength(0)
       expect(all(root, MANAGE_ACTIONS_CLASS), one_.name).toHaveLength(1)
-      expect(form.back.textContent, one_.name).toBe('Cancel')
     }
   })
 
-  it('submits the typed values to the kind’s plan operation, and no empty optional one', async () => {
+  it('holds the control disabled while the window is being opened', async () => {
     const { section, root } = await drawSection(CASES[0].kind, CASES[0].group)
-    one(root, MANAGE_WRITE_CLASS).fire('click')
-    const form = formOf(root)
-    // Both required boxes empty: the submit is disabled, and a press of it asks
-    // the console for nothing at all.
-    expect(form.submit.disabled).toBe(true)
-    form.submit.fire('click')
+    const { control } = writeBox(root)
+    control.fire('click')
+    // The read is still waiting: a second press would open a second window, so
+    // the control is unusable until main has answered the first.
+    expect(control.disabled).toBe(true)
+    expect(section.operations).toEqual(['models.list', CASES[0].open])
+    section.answer(1, {})
     await settled()
-    expect(section.operations).toEqual(['models.list'])
-    // A required box holding nothing but spaces is still empty for the button:
-    // `check` trims, because a value a grammar would refuse is not a value this
-    // form should send (`ipc.ts` holds the same words to their own grammars).
-    form.boxes[0]!.value = '   '
-    form.boxes[0]!.fire('input')
-    expect(form.submit.disabled).toBe(true)
-    form.boxes[0]!.value = 'deepseek-v4.1-flash'
-    form.boxes[0]!.fire('input')
-    form.boxes[1]!.value = 'gateway'
-    form.boxes[1]!.fire('input')
-    expect(form.submit.disabled).toBe(false)
-    form.boxes[3]!.value = '0.28'
-    form.boxes[3]!.fire('input')
-    form.submit.fire('click')
-    await settled()
-    expect(section.calls[1]).toEqual({
-      operation: 'models.add.plan',
-      // Only what was typed: the empty optional box sends **no member**, which
-      // is a different message from an empty one (`types.ts`'s `WriteField`).
-      args: { id: 'deepseek-v4.1-flash', route: 'gateway', priceOut: '0.28' },
-    })
+    expect(control.disabled).toBe(false)
   })
 
-  it('draws the CLI’s own sentence when the plan refuses, and leaves the values in place', async () => {
+  it('draws the CLI’s own sentence when the window refuses, and leaves the control usable', async () => {
+    // The sequence the review found: the operator presses while a window is
+    // already waiting for an answer, and main refuses the press with its own
+    // sentence -- which is drawn beside the control, the same door a refused
+    // read's sentence comes through.
     const { section, root } = await drawSection(CASES[1].kind, CASES[1].group)
-    one(root, MANAGE_WRITE_CLASS).fire('click')
-    const form = formOf(root)
-    form.boxes[0]!.value = 'ci-runner'
-    form.boxes[0]!.fire('input')
-    form.boxes[1]!.value = 'owner/repo:images/ci.Dockerfile'
-    form.boxes[1]!.fire('input')
-    form.submit.fire('click')
+    const { control, status } = writeBox(root)
+    control.fire('click')
     await settled()
-    expect(section.operations).toEqual(['image.catalog.ls', 'image.add.plan'])
+    expect(section.operations).toEqual(['image.catalog.ls', CASES[1].open])
     section.refuse(1, new Error('a window is already waiting for an answer'))
     await settled()
-    expect(form.status.textContent).toBe('a window is already waiting for an answer')
-    // The values stay typed and the buttons are usable again: the operator's
-    // next step after a refusal is another press, not retyping.
-    expect(form.boxes[0]!.value).toBe('ci-runner')
-    expect(form.submit.disabled).toBe(false)
-    // And Cancel puts the control back exactly as it was.
-    form.back.fire('click')
-    expect(all(root, MANAGE_WRITE_FORM_CLASS)).toHaveLength(0)
-    expect(one(root, MANAGE_WRITE_CLASS).textContent).toBe(IMAGE_ADD_LABEL)
+    expect(status.textContent).toBe('a window is already waiting for an answer')
+    // The control is usable again, and the label never moved: the operator's
+    // next step after a refusal is another press.
+    expect(control.disabled).toBe(false)
+    expect(control.textContent).toBe(IMAGE_ADD_LABEL)
   })
 
-  it('clears the sentence an earlier press drew when a later plan lands', async () => {
-    // The sequence the review found: one press is refused (`a window is already
-    // waiting for an answer`, main's sentence for the press behind a window), the
-    // operator presses again, and **this** press opens the window. The refusal
-    // that no longer holds must not stand beside it -- main has a window waiting
-    // for an answer while the box would say the plan was refused.
+  it('clears the sentence an earlier press drew when a later press opens the window', async () => {
+    // One press is refused (`a window is already waiting for an answer`, main's
+    // sentence for the press behind a window), the operator presses again, and
+    // **this** press opens the window. The refusal that no longer holds must not
+    // stand beside it: main has a window waiting for an answer while the box
+    // would say the write had nothing to show.
     const { section, root } = await drawSection(CASES[0].kind, CASES[0].group)
-    one(root, MANAGE_WRITE_CLASS).fire('click')
-    const form = formOf(root)
-    form.boxes[0]!.value = 'deepseek-v4.1-flash'
-    form.boxes[0]!.fire('input')
-    form.boxes[1]!.value = 'gateway'
-    form.boxes[1]!.fire('input')
-    form.submit.fire('click')
+    const { control, status } = writeBox(root)
+    control.fire('click')
     await settled()
     section.refuse(1, new Error('a window is already waiting for an answer'))
     await settled()
-    expect(form.status.textContent).toBe('a window is already waiting for an answer')
-    form.submit.fire('click')
+    expect(status.textContent).toBe('a window is already waiting for an answer')
+    control.fire('click')
     await settled()
-    section.answer(2, modelsWindow())
+    section.answer(2, {})
     await settled()
-    expect(form.status.textContent).toBe('')
-    expect(section.calls[2]).toEqual({
-      operation: 'models.add.plan',
-      args: { id: 'deepseek-v4.1-flash', route: 'gateway' },
-    })
+    expect(status.textContent).toBe('')
+    expect(section.operations).toEqual(['models.list', CASES[0].open, CASES[0].open])
   })
 
   it('draws the console’s own sentence when the refusal carried none', async () => {
     const { section, root } = await drawSection(CASES[0].kind, CASES[0].group)
-    one(root, MANAGE_WRITE_CLASS).fire('click')
-    const form = formOf(root)
-    form.boxes[0]!.value = 'x'
-    form.boxes[0]!.fire('input')
-    form.boxes[1]!.value = 'gateway'
-    form.boxes[1]!.fire('input')
-    form.submit.fire('click')
+    const { control, status } = writeBox(root)
+    control.fire('click')
     await settled()
     section.refuse(1, new Error(''))
     await settled()
-    expect(form.status.textContent).toBe('no plan arrived for the write `models.add.plan`')
+    expect(status.textContent).toBe('no window opened for the write `models.add.open`')
   })
 })
 

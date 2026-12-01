@@ -561,6 +561,17 @@ func (r *run) takeBudgetToken(ctx context.Context) (string, error) {
 		// custom token it answers is exchanged below with that key, and a
 		// claimed launch minted no object, so the runs bucket is not read and
 		// its absence is not an error here.
+		if held := r.d.ClaimedToken; held != "" {
+			// OpenRunBucket claimed this run's ticket before the task was
+			// read, and a ticket is claimed once (R5): a second claim is
+			// refused and the run would halt on its own first. The identity
+			// is held to the task now that it is read.
+			r.addSecret(held)
+			if err := r.holdClaimedIdentity(held); err != nil {
+				return "", err
+			}
+			return held, nil
+		}
 		custom, err := r.claimBudgetIdentity(ctx, b.Ticket)
 		if err != nil {
 			return "", err

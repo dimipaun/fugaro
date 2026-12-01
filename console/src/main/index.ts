@@ -73,7 +73,8 @@ import { createCrashSettings, readCrashSwitch } from './crashstore'
 import { startUpdates } from './updater-electron'
 import { createUpdateSettings } from './updatestore'
 import type { UpdateController } from './updates'
-import { CONFIRM_ENTRY_URL, createConfirmWindow } from './confirm'
+import { CONFIRM_ENTRY_URL, DECLINING_MANAGE_ADD_CONFIRMER, createConfirmWindow } from './confirm'
+import type { ManageAddConfirmer } from './confirm'
 import {
   createSettingsEdit,
   createSettingsEditor,
@@ -948,8 +949,15 @@ let licenceEditorRunner: LicenceEditorRunner = DECLINING_LICENCE_EDITOR
  * `ipcMain` only from `onDecided`, which only `lifecycle.start()` and `choose`
  * reach, both from inside `main` -- so the order is the launcher's own, and the
  * two runners beside this name are the same shape.
+ *
+ * **It carries the Manage writes' two-phase half too** (ED3, D3536): a models or
+ * image add opens the same one window, so this name is the whole seam set and
+ * its default declines the adds as well (`DECLINING_MANAGE_ADD_CONFIRMER`).
  */
-let confirmWindow: LaunchConfirmer = DECLINING_CONFIRMER
+let confirmWindow: LaunchConfirmer & ManageAddConfirmer = {
+  ...DECLINING_CONFIRMER,
+  ...DECLINING_MANAGE_ADD_CONFIRMER,
+}
 
 /** HaltSpawnRow is one of the halt's two argv as the allow-list spells it: the
  * contract's own words (`src/shared/halt.ts`), and the operation whose row

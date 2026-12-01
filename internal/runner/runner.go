@@ -139,6 +139,11 @@ type Deps struct {
 	// value is none, and the run is M9a's. It is used only when the merged
 	// budget mode is observe or enforce.
 	Backend Backend
+	// ClaimedToken is the custom token OpenRunBucket's claim of this run's
+	// ticket answered. A ticket is claimed once, so the run holds this
+	// identity and claims nothing again; empty where nothing was claimed
+	// ahead of the run.
+	ClaimedToken string
 	// BackendErr is BackendFromEnv's error: bootstrap fails with it once the
 	// run's record is claimed.
 	BackendErr error
@@ -915,6 +920,10 @@ type RunBucketConfig struct {
 	Log *slog.Logger
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Claimed, when set, receives the custom token the claim answered, so the
+	// run that follows holds the identity it already claimed instead of
+	// claiming the same ticket a second time (a ticket is claimed once, R5).
+	Claimed *string
 }
 
 // OpenRunBucket opens the runs bucket this run reads task.json and everything
@@ -971,6 +980,9 @@ func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, err
 		return nil, err
 	}
 	r.addSecret(custom)
+	if cfg.Claimed != nil {
+		*cfg.Claimed = custom
+	}
 	bcfg := r.budgetConfig()
 	if _, err := r.exchangeIdentity(ctx, &bcfg, custom); err != nil {
 		return nil, r.budgetIdentityError(err)

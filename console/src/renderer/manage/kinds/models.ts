@@ -38,6 +38,7 @@
 // repository and a role no model's row carries.
 
 import { formatReading, readNumber } from '../../../shared/availability'
+import { MODELS_ADD_FIELDS } from '../../../shared/manageadd'
 import { decodeModelsList } from '../../../shared/schema'
 import type { ModelsListModel } from '../../../shared/schema'
 import { MODELS_ADD_CLI_FLOOR, modelsAddSupported } from '../../../shared/version'
@@ -49,7 +50,6 @@ import type {
   ManageKind,
   ManageRow,
   WriteAction,
-  WriteField,
 } from '../types'
 
 /**
@@ -109,17 +109,12 @@ function modelsRow(model: ModelsListModel): ManageRow {
  * It says what the write does and not which command runs it. */
 export const MODELS_ADD_LABEL = 'Add a model'
 
-/** MODELS_ADD_FIELDS is the form's four boxes, keyed as `models.add.plan`'s
- * payload carries them and labelled as the CLI names the values. The two rates
- * are optional: a model the built-in catalog already prices needs neither, and
- * the CLI refuses a half-given pair with its own sentence -- which is the reason
- * this form does not pair them itself. */
-export const MODELS_ADD_FIELDS: readonly WriteField[] = Object.freeze([
-  { key: 'id', label: 'Model ID', required: true },
-  { key: 'route', label: 'Route', required: true },
-  { key: 'priceIn', label: 'Input $/M', required: false },
-  { key: 'priceOut', label: 'Output $/M', required: false },
-])
+/** MODELS_ADD_FIELDS is the write's four values, keyed as `models.add.plan`'s
+ * payload carries them and labelled as the CLI names the values. The list lives
+ * in `src/shared/manageadd.ts` because the **confirmation window** draws it: the
+ * shell no longer swaps a form in, and main builds the window's entry view from
+ * the same constant this kind declares (`ED3`, D3536). */
+export { MODELS_ADD_FIELDS }
 
 /** MODELS_ADD_BELOW_FLOOR is the sentence the Copy-command is drawn with when
  * this CLI cannot be shown the write. It is the console's own words and it says
@@ -148,7 +143,7 @@ const MODELS_ADD_BELOW_FLOOR_ARGV = Object.freeze([
 /** MODELS_ADD_ACTION is the write the kind offers above the floor. */
 const MODELS_ADD_ACTION: WriteAction = Object.freeze({
   kind: 'write',
-  plan: 'models.add.plan',
+  open: 'models.add.open',
   label: MODELS_ADD_LABEL,
   gate: 'manage-project',
   fields: MODELS_ADD_FIELDS,
