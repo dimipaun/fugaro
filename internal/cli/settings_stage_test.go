@@ -135,11 +135,10 @@ func TestStageTimeoutRepoMayOnlyTighten(t *testing.T) {
 // so what a run gets today is Fugaro's own — no bound of its own, which is a
 // state and not a number (settingsGovernanceBuiltIn,
 // settingsCeilingUnset) — and a first write over it is a raise nobody can prove
-// tightens. In a coding agent's session that is the typed widening D1026 keeps
-// from every gate, so the refusal is the managed gate's own (ErrNotConverged)
-// and names the typed class rather than the class of keys an agent's session
-// never writes: remove the fence and the same write is refused for the other
-// reason, which is what makes this test the fence's.
+// tightens. In a coding agent's session that is a raise of a budget, which AG3
+// keeps the owner's (D3425 as amended), so the refusal is the managed gate's own
+// (ErrNotConverged) and carries the keep class's sentence: remove the fence and
+// the same write is admitted, which is what makes this test the fence's.
 //
 // The rig is W1's: a managed project — both marks — so the blanket refusal an
 // unmanaged installation gives every project-layer write is not what answers,
@@ -158,8 +157,8 @@ func TestStageTimeoutRaiseRefusedInAnAgentSession(t *testing.T) {
 	if !errors.Is(err, managedmode.ErrNotConverged) {
 		t.Fatalf("the raise was not refused by the gate, so nothing says which control refused it: %v", err)
 	}
-	if !strings.Contains(err.Error(), "typed confirmation") {
-		t.Errorf("the refusal does not name the typed class, so the write was not read as a raise over Fugaro's own figure: %v", err)
+	if !strings.Contains(err.Error(), "raises a budget") {
+		t.Errorf("the refusal does not name the raise, so the write was not read as one over Fugaro's own figure: %v", err)
 	}
 	if readFileString(t, path) != before {
 		t.Error("the file changed under a refused raise")
@@ -168,8 +167,8 @@ func TestStageTimeoutRaiseRefusedInAnAgentSession(t *testing.T) {
 	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
 		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
 	}
-	if !strings.Contains(strings.Join(recs[0].Rules, " "), "typed confirmation") {
-		t.Errorf("the refused record's rules (%v) do not name the typed class", recs[0].Rules)
+	if !strings.Contains(strings.Join(recs[0].Rules, " "), "raises a budget") {
+		t.Errorf("the refused record's rules (%v) do not name the raise", recs[0].Rules)
 	}
 }
 
@@ -195,11 +194,12 @@ func TestStageTimeoutRaiseRefusedInAnAgentSession(t *testing.T) {
 // the tighter value through, so the pair of writes is what says the branch ran.
 //
 // The writes are the repository's own (--layer repo), which is the layer this
-// session may write at all: the widening is refused by the session's own refusal
-// (settingsWrite), where a project-layer write in a managed project meets the
-// gate's allowlist first and would be refused for a reason that is not this
-// fence's. The value each write is measured against is the same either way — no
-// layer states one, so it is the shipped figure.
+// session may write at all: the raise is refused by the keep class's own
+// sentence, which the write path's fence prints (settingsAgentKeepRefusal),
+// where a project-layer write in a managed project meets the gate first and
+// would be refused for a reason that is not this fence's. The value each write
+// is measured against is the same either way — no layer states one, so it is the
+// shipped figure.
 func TestStageBudgetAboveAShippedFigureIsRefusedInAnAgentSession(t *testing.T) {
 	shipped := policy.Governance{
 		StageBudget: policy.StageBudget{Implement: 0.4, Review: 0.15, Fix: 0.25},
@@ -229,8 +229,8 @@ func TestStageBudgetAboveAShippedFigureIsRefusedInAnAgentSession(t *testing.T) {
 
 			if out, _, err := execute(t, "settings", "set", tc.key, tc.above, "--layer", "repo"); err == nil {
 				t.Fatalf("%s was raised over the figure Fugaro ships for it in a coding agent's session:\n%s", tc.what, out)
-			} else if !strings.Contains(err.Error(), "coding agent's session") {
-				t.Errorf("the raise was refused, and not by the session fence: %v", err)
+			} else if !strings.Contains(err.Error(), "raises a budget") {
+				t.Errorf("the raise was refused, and not by the keep class: %v", err)
 			}
 			if got := readFileString(t, repoPath); strings.Contains(got, tc.land) {
 				t.Errorf("the refused raise wrote the repository's file anyway:\n%s", got)

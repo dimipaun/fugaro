@@ -251,19 +251,17 @@ func TestSettingsSetLayerRigorEntryRemovalIsAFloorRemoval(t *testing.T) {
 		t.Errorf("the document says %q -> %q, and the file holds the floor and the removal leaves the entry gone", doc.Old, doc.New)
 	}
 
-	// The class is the write's and not the window's: a session asking for the
-	// same removal is refused whatever --yes says, and the file keeps its floor.
+	// The class is the write's and not the window's: a floor taken off a
+	// profile is a rigor lowering, the direction AG3 hands a coding agent's
+	// session — neither a budget nor an allow_data_to widening (D3425 as
+	// amended) — so the same removal lands and the file loses the entry.
 	agentSession(t)
-	out, _, err := execute(t, "settings", "set", "layer.defaults.rigor",
-		"--remove-entry", "default", "--layer", "project")
-	if err == nil {
-		t.Fatalf("a session removed the layer's rigor floor:\n%s", out)
+	if out, _, err := execute(t, "settings", "set", "layer.defaults.rigor",
+		"--remove-entry", "default", "--layer", "project"); err != nil {
+		t.Fatalf("a coding agent's session was refused a floor removal: %v\n%s", err, out)
 	}
-	if !strings.Contains(err.Error(), "run this yourself at your own terminal") {
-		t.Errorf("the removal was not refused as the owner's own step: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the layer file changed under a refused floor removal")
+	if got := readFileString(t, path); got == before || strings.Contains(got, "default: pro") {
+		t.Errorf("the layer file still carries the floor the removal took:\n%s", got)
 	}
 }
 
@@ -284,7 +282,6 @@ func TestSettingsSetLayerRigorEntryRemovalIsAFloorRemoval(t *testing.T) {
 func TestSettingsSetLayerRigorEntryRemovingTheAreasIsAFloorRemoval(t *testing.T) {
 	settingsWriteHome(t)
 	path := settingsWriteLayerFile(t, settingsLayerRigorFloor)
-	before := readFileString(t, path)
 	noTerminal(t)
 
 	doc := settingsDryRunDoc(t, "settings", "set", "layer.defaults.rigor",
@@ -303,18 +300,17 @@ func TestSettingsSetLayerRigorEntryRemovingTheAreasIsAFloorRemoval(t *testing.T)
 	}
 
 	// The class is the write's and not the window's: a session asking for the
-	// same removal is refused whatever --yes says, and the file keeps its rules.
+	// same removal writes it — a rigor rule taken off a profile is neither a
+	// budget nor allow_data_to, and AG3 hands the lowering direction to a
+	// coding agent's session (D3425 as amended).
 	agentSession(t)
 	out, _, err := execute(t, "settings", "set", "layer.defaults.rigor",
 		"--remove-entry", "areas", "--layer", "project")
-	if err == nil {
-		t.Fatalf("a session removed the layer's rigor rules:\n%s", out)
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused a rigor rule removal: %v\n%s", err, out)
 	}
-	if !strings.Contains(err.Error(), "run this yourself at your own terminal") {
-		t.Errorf("the removal was not refused as the owner's own step: %v", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("the layer file changed under a refused rigor rule removal")
+	if got := readFileString(t, path); strings.Contains(got, "areas") {
+		t.Errorf("the layer file still carries the rigor rules the removal took:\n%s", got)
 	}
 }
 

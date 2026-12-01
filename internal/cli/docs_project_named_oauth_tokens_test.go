@@ -307,7 +307,7 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		"**its own exact\n  `allow_repos`**",
 		"**No Anthropic API key beside the accounts (D4).**",
 		// What init deploys, and the rollout.
-		"`fugaro update --repo .`",
+		"**Per installation** (and for a repository, out of its checkout, under `fugaro update`)",
 		"fugaro project policy publish --delete",
 		// Selection.
 		"oauth_token: acme-team",
