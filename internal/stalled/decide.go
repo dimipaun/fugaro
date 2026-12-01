@@ -16,6 +16,8 @@
 package stalled
 
 import (
+	"slices"
+
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -74,10 +76,11 @@ const (
 // (D3622, orchestrator.ApprovalAttempts). A third is a person's.
 const MaxAttempts = 2
 
-// Setting is the one thing a person changes for a class to stop happening: a
-// settings key where the class names a setting, and the credential itself where
-// the class is a missing one. It is a name and never a sentence or a command —
-// a print puts the class and this beside each other (SF5).
+// Setting is the one thing a person changes for a class to stop happening: the
+// settings key where a class names one, and otherwise the thing itself — a
+// credential, the budget, the published policy. It is a name and never a
+// sentence or a command: a print puts the class and this beside each other
+// (SF5).
 type Setting string
 
 const (
@@ -93,6 +96,13 @@ const (
 	// that ran out of credential sources names the credential, whose fix is
 	// the runbook's (docs/credentials-service/runbook.md §4).
 	SettingCredential Setting = "credentials"
+	// SettingBudget is the project's budget — its caps, and the kill switch
+	// beside them, which `fugaro budget show` names (the credentials runbook,
+	// §7).
+	SettingBudget Setting = "budget"
+	// SettingPolicy is the project's published policy, the document a
+	// governance refusal read and refused.
+	SettingPolicy Setting = "policy"
 )
 
 // The three class names this rule reads by name. SF1 of
@@ -113,13 +123,36 @@ const (
 	classNoCredential  failure.Class = "no_credential"
 )
 
+// needsAPerson is every class whose fix a person owes before a run could end
+// any differently, and it is spec point 3's list: a missing credential, a
+// budget cap, a policy refusal — and the two ways a person stops a run
+// themselves, the kill switch and a cancel, which a follow-up must not undo by
+// starting the run again.
+//
+// Until SF1 lands, the class a missing credential's halt carries is
+// halted_credential and not no_credential (internal/failure's own table), so
+// both are named here: the vocabulary of the records this build reads and the
+// one it is about to read.
+var needsAPerson = []failure.Class{
+	classNoCredential,
+	failure.HaltedCredential,
+	failure.HaltedBudget,
+	failure.HaltedGovernance,
+	failure.HaltedKillSwitch,
+	failure.Cancelled,
+}
+
 // settings is the one thing a person changes for a class to stop happening.
 // It is why the rule stops at the second identical failure rather than handing
 // a person a pull request and no idea what to do with it.
 var settings = map[failure.Class]Setting{
-	classVerifyTimeout: SettingVerifyTimeout,
-	classStageTimeout:  SettingStageTimeout,
-	classNoCredential:  SettingCredential,
+	classVerifyTimeout:       SettingVerifyTimeout,
+	classStageTimeout:        SettingStageTimeout,
+	classNoCredential:        SettingCredential,
+	failure.HaltedCredential: SettingCredential,
+	failure.HaltedBudget:     SettingBudget,
+	failure.HaltedGovernance: SettingPolicy,
+	failure.HaltedKillSwitch: SettingBudget,
 }
 
 // settingOf is the setting that class names, and none where it names one this
@@ -141,8 +174,26 @@ type Decision struct {
 	Setting Setting
 }
 
+// PR is the pull request the decision is about: its runs, oldest first, and
+// the one fact that belongs to the pull request rather than to any of them.
+type PR struct {
+	// Runs are the pull request's runs, oldest first. A review run belongs
+	// here too and is not an attempt (Run.Outcome).
+	Runs []Run
+	// SecurityPath is whether the pull request's own changed paths are a
+	// security path, as the path classifier answers them over the whole diff
+	// — the read the R3 gate makes (internal/orchestrator/escalate_merge.go,
+	// sensitivity.Classify over the host's paths).
+	//
+	// It is the pull request's fact and never one run's: a pull request is
+	// landed whole, so the head a landing would merge carries every path its
+	// runs ever changed, and a last run that only touched tests would answer
+	// for a smaller change than the one the merge takes (D3624, spec point 6).
+	SecurityPath bool
+}
+
 // Run is one run of the pull request, as this rule reads it: the four facts a
-// record carries that decide a follow-up, and the one about the work itself.
+// record carries that decide a follow-up.
 //
 // It is a row and not the record, because the rule reads no field it is not
 // given and a record reaches it with a store's weight behind it (the reason
@@ -165,15 +216,9 @@ type Run struct {
 	// Verdict is the run's deciding review verdict (runstore.VerdictShip
 	// when the review shipped).
 	Verdict string
-	// SecurityPath is whether the run's changed paths are a security path, as
-	// the path classifier answers them (internal/orchestrator/sensitivity).
-	// A landing is never taken on one without the person's word (D3624, spec
-	// point 6).
-	SecurityPath bool
 }
 
-// Decide is the rule: the pull request's runs, oldest first, and what to do
-// about them.
+// Decide is the rule: the pull request and what to do about it.
 //
 // The order the clauses are tried in is part of the rule, the way the ladder's
 // outcomes are ordered (internal/orchestrator's triage): the class a person has
@@ -182,17 +227,17 @@ type Run struct {
 // however many runs it took to get there, a class only a person can clear stops
 // the follow-up whatever else the runs say, and a follow-up is launched only
 // for a pull request with something left to try.
-func Decide(runs []Run) Decision {
-	attempts := attemptsOf(runs)
+func Decide(pr PR) Decision {
+	attempts := attemptsOf(pr.Runs)
 	if len(attempts) == 0 {
 		return stop(ReasonNoRun, "", "")
 	}
 	last := attempts[len(attempts)-1]
-	if last.Class == classNoCredential {
+	if slices.Contains(needsAPerson, last.Class) {
 		return stop(ReasonNeedsAPerson, last.Class, settingOf(last.Class))
 	}
 	if last.Verified && last.Verdict == runstore.VerdictShip {
-		if last.SecurityPath {
+		if pr.SecurityPath {
 			return stop(ReasonSecurityPath, "", "")
 		}
 		return Decision{Kind: Land, Reason: ReasonVerifiedAndShipped}

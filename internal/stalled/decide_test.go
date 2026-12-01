@@ -20,7 +20,10 @@ func TestDecideTable(t *testing.T) {
 	tests := []struct {
 		name string
 		runs []Run
-		want Decision
+		// security is the pull request's own answer to the path classifier,
+		// apart from any run's: a landing takes the whole diff.
+		security bool
+		want     Decision
 	}{
 		{
 			name: "one failed run is followed up",
@@ -53,9 +56,19 @@ func TestDecideTable(t *testing.T) {
 			want: Decision{Kind: Launch, Reason: ReasonStalled},
 		},
 		{
-			name: "a security path holds the landing for a person",
-			runs: []Run{{Outcome: draft, Verified: true, Verdict: runstore.VerdictShip, SecurityPath: true}},
-			want: Decision{Kind: Stop, Reason: ReasonSecurityPath},
+			name:     "a security path holds the landing for a person",
+			runs:     []Run{{Outcome: draft, Verified: true, Verdict: runstore.VerdictShip}},
+			security: true,
+			want:     Decision{Kind: Stop, Reason: ReasonSecurityPath},
+		},
+		{
+			name: "a security path on an earlier run holds the landing too",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Outcome: draft, Verified: true, Verdict: runstore.VerdictShip},
+			},
+			security: true,
+			want:     Decision{Kind: Stop, Reason: ReasonSecurityPath},
 		},
 		{
 			name: "a landing is taken after the allowance is spent",
@@ -120,6 +133,39 @@ func TestDecideTable(t *testing.T) {
 			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: "no_credential", Setting: SettingCredential},
 		},
 		{
+			name: "a credential halt is never followed up",
+			runs: []Run{{Class: failure.HaltedCredential, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.HaltedCredential, Setting: SettingCredential},
+		},
+		{
+			name: "a budget halt is never followed up",
+			runs: []Run{{Class: failure.HaltedBudget, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.HaltedBudget, Setting: SettingBudget},
+		},
+		{
+			name: "a governance halt is never followed up",
+			runs: []Run{{Class: failure.HaltedGovernance, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.HaltedGovernance, Setting: SettingPolicy},
+		},
+		{
+			name: "the kill switch is never followed up",
+			runs: []Run{{Class: failure.HaltedKillSwitch, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.HaltedKillSwitch, Setting: SettingBudget},
+		},
+		{
+			name: "a cancelled run is never followed up",
+			runs: []Run{{Class: failure.Cancelled, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.Cancelled},
+		},
+		{
+			name: "a halt a person owes stops after another class too",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Class: failure.HaltedBudget, Outcome: draft},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.HaltedBudget, Setting: SettingBudget},
+		},
+		{
 			name: "a stop names the last attempt's class and setting",
 			runs: []Run{
 				{Class: "no_credential", Outcome: draft},
@@ -164,8 +210,9 @@ func TestDecideTable(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := Decide(tt.runs); got != tt.want {
-				t.Errorf("Decide(%+v) = %+v, want %+v", tt.runs, got, tt.want)
+			pr := PR{Runs: tt.runs, SecurityPath: tt.security}
+			if got := Decide(pr); got != tt.want {
+				t.Errorf("Decide(%+v) = %+v, want %+v", pr, got, tt.want)
 			}
 		})
 	}
