@@ -1658,6 +1658,44 @@ func projectSecretEnv(lc *localcfg.Config, name string) (string, bool) {
 	return "", false
 }
 
+// ProjectModelContainers is the installation's project-wide containers holding
+// a model credential a shared project job mounted: the provider keys, the
+// reserved model names an operator stored project-wide, and the Claude account
+// tokens, keyed by the logical name each is stored under.
+//
+// It is the container side of the drop the mounts move by — the same
+// config.IsSharedJobServedModelEnv read from projectJobSecrets' answer
+// (projectSecretEnv) and from an account's own token, the two ways a model
+// credential reaches a shared job. So every name here is one a served profile
+// no longer mounts (KS16, F27), and a name the drop does not reach — the
+// Bitbucket token, a workflow secret — is never one of them: the class is
+// model credentials alone, and the retirement built on it (KS15's rule) deletes
+// nothing else (D3005).
+//
+// Whether a job still mounts one is a fact about the cloud, asked where the
+// retirement is decided (DeployedSecretIDs): a container of a profile no
+// profile of this installation serves is in this map and mounted by nothing.
+func ProjectModelContainers(lc *localcfg.Config) map[string]string {
+	containers := projectSecretContainers(lc)
+	out := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(containers)) {
+		env, ok := projectSecretEnv(lc, name)
+		if !ok {
+			// An account's token is the second way a model credential reaches a
+			// shared job, and it is mounted by projectAccountMount rather than
+			// by projectSecretEnv (which deliberately answers for the reserved
+			// names and a provider's key alone).
+			if _, isAccount := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); isAccount {
+				env, ok = config.ModelSecretEnvs[0], true
+			}
+		}
+		if ok && config.IsSharedJobServedModelEnv(env) {
+			out[name] = containers[name]
+		}
+	}
+	return out
+}
+
 // projectJobAddress is the address of a job of the installation root whose
 // module protects it from deletion: a project job's Cloud Run job
 // (roots/installation/main.tf calls modules/project as "project", one instance

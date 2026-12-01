@@ -81,6 +81,8 @@ import {
   DECLINING_SETTINGS_EDITOR_FLOW,
 } from './settingsedit'
 import type { SettingsEditRunner, SettingsEditorRunner } from './settingsedit'
+import { DECLINING_LICENCE_EDITOR, createLicenceEditor } from './licenceedit'
+import type { LicenceEditorRunner } from './licenceedit'
 import { launchFingerprint } from './launchrules'
 import type { LaunchRecordFacts } from './launchrules'
 import type { InstallationsListReply } from './onboarding'
@@ -559,24 +561,6 @@ function licenceReplyFor(installation: string | undefined): LicenceReply {
   return licenceStore.read(project, new Date())
 }
 
-/** licenceSave is `licence.save`'s handler, and the console's fourth write --
- * the one that writes and spawns nothing, which is why it has no row of the
- * design's section 8 (`console/docs/json-contract.md` states the count): the key
- * the operator pasted, verified before it is kept. A key that does not
- * verify is a **throw**, which `registerConsoleHandlers` turns into the reply's
- * `reason` -- the verifier's own sentence, drawn beside the box -- and the
- * installation keeps the key it had. */
-function licenceSave(args: ValidatedArguments): unknown {
-  const key = args['key']
-  // The schema makes `key` required and its kind a string, so this is a
-  // narrowing and not a second check; a payload that somehow carried none is a
-  // refusal rather than a paste of nothing.
-  if (typeof key !== 'string') throw new Error('licence.save needs a key')
-  const saved = licenceStore.save(activeLicenceProject(), key, new Date())
-  if (!saved.ok) throw new Error(saved.reason)
-  return saved.reply
-}
-
 /**
  * boundSource is the `FugaroSource` the whole surface is built over: the real
  * `CliSource` for the active installation, built by `sourceFor` and cached by
@@ -931,6 +915,28 @@ let settingsEditRunner: SettingsEditRunner = DECLINING_SETTINGS_EDITOR
 let settingsEditorRunner: SettingsEditorRunner = DECLINING_SETTINGS_EDITOR_FLOW
 
 /**
+ * licenceEditorRunner is the flow behind `licence.editor.open` (the
+ * console-fixes-late-nov plan's ED2a, D3549): the one field a licence key is
+ * pasted into. It defaults to its own declining twin for the two runners'
+ * reason -- before `main` has built the window and the store a paste has nowhere
+ * to go, and `DECLINING_LICENCE_EDITOR` answers every open with
+ * `LICENCE_EDITOR_UNBUILT` rather than leaving a half-built flow the surface
+ * could reach. `main` replaces it over the **same** window the other three use
+ * (D1115: one window, four questions).
+ *
+ * **The store is wired in here and not into `gated`**, and that is the point of
+ * the whole task: what the window saves through is `licenceStore.save` bound to
+ * the active installation and to the clock, handed to the runner at build time.
+ * The operation itself takes no argument, so no renderer can name a key, a
+ * project or a moment for it.
+ *
+ * Its `cancelFor` is called from the two places the rail learns an installation
+ * moved, beside the other runners': a key must not be kept for an installation
+ * the operator has just left.
+ */
+let licenceEditorRunner: LicenceEditorRunner = DECLINING_LICENCE_EDITOR
+
+/**
  * confirmWindow is the one confirmation window as the console improvements'
  * handlers read it (I-OPS): built in `main` over `createConfirmWindow`, and
  * `DECLINING_CONFIRMER` until then, so a wizard, a models write or an image
@@ -1162,13 +1168,24 @@ const gated: ConsoleHandlers = {
   // (`CliBackedHandlers` in `src/source/source.ts` says so from the other side)
   // -- `command: null` is the same fact from the table's side: neither of these
   // two spawns a child, and of every row there of that kind they are the only
-  // two that keep a **credential**. Both read `licenceStore`, which is built
-  // above and answers for the active installation, and both are unreachable in
+  // two that keep a **credential**. `licence.read` reads `licenceStore`, which is
+  // built above and answers for the active installation; the editor keeps a key
+  // through the same store, handed to the confirmation window's own answer path
+  // and never carried here (`licenceEditorRunner` below). Both are unreachable in
   // a reduced console's withheld views by not being on one: a lapsed
-  // installation is exactly the case in which the box that takes a renewal has
+  // installation is exactly the case in which the field that takes a renewal has
   // to open (`docs/lapse-read-only/spec.md`).
   'licence.read': () => licenceRead(),
-  'licence.save': (args) => licenceSave(args),
+  // **The licence editor, and the one operation whose key never crosses the
+  // renderer's IPC** (the console-fixes-late-nov plan's ED2a, D3549). It is the
+  // settings editor's shape one section over: not a read of a source, so
+  // `handlersFor` leaves it out, and what it needs is the confirmation window,
+  // built in `main` after this constant. So the runner is read at message time --
+  // before `main` a paste meets `DECLINING_LICENCE_EDITOR` and writes nothing --
+  // and the **store** the window saves through is wired into the runner there,
+  // which is what keeps the key out of an argument rather than merely out of a
+  // reply.
+  'licence.editor.open': () => licenceEditorRunner.open(),
   // **The fleet halt** (the console-fixes plan's RH, D3530): the More menu's one
   // action, and the surface's only kill. It is joined here for the launch's
   // reason -- it is not a read of a source, so `handlersFor` leaves it out
@@ -1473,6 +1490,24 @@ async function main(): Promise<void> {
     spawnEdit: (args, phase, layer, shown) => boundSource.settingsEdit(args, phase, layer, shown),
     confirmer,
   })
+  // **The licence editor, over the same window and this process's own store**
+  // (ED2a, D3549). It is built inside `main` for the runners' reason -- the
+  // window exists nowhere else -- and it is built **here** rather than in the
+  // surface's table for the key's own reason: `save` closes over `licenceStore`
+  // and over the installation the window was opened for, so the text the window
+  // sends is verified and kept by this process and never passed through a
+  // handler argument. That project is read **once**, when the window opens
+  // (`licenceedit.ts`), and the save is bound to it: a key pasted into a window
+  // that outlived an installation change lands in the installation the window
+  // was opened for, never in whichever one is active by then. The `cancelFor`
+  // calls below close such a window by the **removed** project on a removal and
+  // by the **newly chosen** one on a choose -- the sibling runners' own shape,
+  // and not a close of the installation the operator is leaving.
+  licenceEditorRunner = createLicenceEditor({
+    project: () => activeLicenceProject(),
+    save: (project, key) => licenceStore.save(project, key, new Date()),
+    confirmer,
+  })
   // **The update policy comes up with the launcher it defers to**, and before
   // the surface exists: `startUpdates` answers null on anything but a packaged
   // macOS app, so this is a no-op on the Linux build and in development, and on
@@ -1530,13 +1565,15 @@ async function main(): Promise<void> {
       // the active one, so the installation being chosen again is the window
       // that must close. Before `lifecycle.choose`, so the cancel is decided
       // while the old installation's window is still the only one open. The
-      // settings edit's window is the same window (D1115) -- the older flow's
-      // and the one modal's both, and one subject id between them -- so the same
-      // move cancels all three: an edit read from a project that is no longer
-      // the active one would write to the wrong installation.
+      // settings edit's window is the same window (D1115) -- the older flow's,
+      // the one modal's and the licence editor's, one subject id each -- so the
+      // same move cancels all four: an edit read from a project that is no
+      // longer the active one would write to the wrong installation, and so
+      // would a key pasted for it.
       launchRunner.cancelFor(chosen.project)
       settingsEditRunner.cancelFor(chosen.project)
       settingsEditorRunner.cancelFor(chosen.project)
+      licenceEditorRunner.cancelFor(chosen.project)
       // The console improvements' three window subjects (I-OPS) -- the wizard's
       // plan, the models write's and the image write's: each is keyed by the
       // project it affects, so re-choosing an installation closes whichever of
@@ -1586,12 +1623,13 @@ async function main(): Promise<void> {
     // the **active** installation away, and it is handed a record **id**, while
     // a launch in flight names its own installation and the launcher closes a
     // window by project. So every removal this console performs closes the
-    // launch that project has open, active row or not -- and the settings
-    // window the project has open, either flow's (D1115).
+    // launch that project has open, active row or not -- and the settings or
+    // licence window the project has open, any flow's (D1115).
     onRecordRemoved: (project) => {
       launchRunner.cancelFor(project)
       settingsEditRunner.cancelFor(project)
       settingsEditorRunner.cancelFor(project)
+      licenceEditorRunner.cancelFor(project)
       // Rule 11's "removed", the console improvements' half (I-OPS): a record a
       // removal took away closes whatever of the wizard's, the models write's
       // and the image write's windows that project had open -- active row or

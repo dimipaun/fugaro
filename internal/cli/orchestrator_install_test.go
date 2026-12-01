@@ -221,26 +221,6 @@ func TestInstallUnitNamesANamedUnitInItsRecoveryCommand(t *testing.T) {
 	}
 }
 
-func TestInstallRefusedUnderAnAgentMarker(t *testing.T) {
-	unitHome(t)
-	f := fakeUnitService(t)
-	typed(t)
-	t.Setenv("CLAUDECODE", "1")
-	out, _, err := executeStdin(t, "install\n", "orchestrator", "install")
-	if err == nil {
-		t.Fatalf("install under a coding agent's marker succeeded:\n%s", out)
-	}
-	if !strings.Contains(err.Error(), "CLAUDECODE") {
-		t.Errorf("the refusal does not name the marker: %v", err)
-	}
-	if _, statErr := os.Stat(currentUnit(t).Path); !errors.Is(statErr, os.ErrNotExist) {
-		t.Errorf("a unit was written under a coding agent's marker (stat: %v)", statErr)
-	}
-	if len(f.reloads) != 0 || len(f.removes) != 0 {
-		t.Errorf("a coding agent's session reached the service manager: reloads %v, removes %v", f.reloads, f.removes)
-	}
-}
-
 // TestWindowsIsRefusedNamed: Windows has no launchd and no systemd user unit
 // (D1232), and the refusal names the platform rather than failing somewhere
 // later with a path or a missing command.

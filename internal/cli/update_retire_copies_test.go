@@ -200,7 +200,7 @@ func TestUpdateRetiresTheProjectCopiesItCopied(t *testing.T) {
 	if !strings.Contains(out, "retired workflow-secret copies: 2 marked, 1 deleted (1 left alive)") {
 		t.Errorf("the run did not report the retirement:\n%s", out)
 	}
-	if !strings.Contains(out, "removed 2 retired workflow-secret copies from Terraform's state; nothing was destroyed") {
+	if !strings.Contains(out, "removed 2 retired project copies from Terraform's state; nothing was destroyed") {
 		t.Errorf("the run did not report the state removal:\n%s", out)
 	}
 	// The removal is one call per address, and it names exactly the two the
@@ -332,7 +332,7 @@ func TestUpdateRetiresNothingBeforeTheReleaseDropsTheKeys(t *testing.T) {
 			t.Errorf("terraform was handed %v; want no state removal before the release drops the keys", c)
 		}
 	}
-	for _, line := range []string{"retired workflow-secret copies:", "removed 2 retired workflow-secret"} {
+	for _, line := range []string{"retired workflow-secret copies:", "removed 2 retired project"} {
 		if strings.Contains(out, line) {
 			t.Errorf("the run reported %q at the release that still derives the containers:\n%s", line, out)
 		}

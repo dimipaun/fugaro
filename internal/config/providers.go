@@ -939,10 +939,10 @@ const SharedJobClassModel = "model"
 // moves no accessor and no mount of the App key — TestFilledSharedJobListKeepsTheAppKey
 // pins exactly that.
 //
-// The class is filled whole and the drop is not: IsSharedJobServedModelEnv
-// holds a provider's key back, because nothing serves one yet — see that
-// function, and the keys-through-service plan's KS16 for the drop that follows
-// there.
+// The class is filled whole and so is the drop it drives: IsSharedJobServedModelEnv
+// answers for every model credential the class covers, a provider's key
+// included — held back only until the service served one, which is KS5's route
+// and KS16's drop (see that function).
 //
 // The class list is a list rather than a boolean so a class can be added or
 // held back one at a time, and it carries the model class since the flip's
@@ -978,22 +978,21 @@ func SharedJobServesClass(class string) bool {
 }
 
 // IsSharedJobServedModelEnv reports whether a shared job's variable carries a
-// mount the credentials service serves that job: one of the two NAMED model
-// credentials (ModelSecretEnvs — the Claude account token and the Anthropic
-// key), while the class list above names "model".
+// mount the credentials service serves that job: every model credential
+// (IsModelSecretEnv — the Claude account token, the Anthropic key, and a
+// provider's key), while the class list above names "model".
 //
-// A provider's key is deliberately not dropped here, although it is a model
-// credential everywhere else (IsModelSecretEnv): nothing serves one yet. The
-// runner reads a provider's key from its own environment (internal/runner's
-// ProviderCredential) and the gateway sends a routed call to the provider with
-// the job's own key, so a shared job that gave the key up would have no model
-// credential at all for a provider-model run. Serving one is the work of the
-// keys-through-service plan: KS5 wires the provider route through the service,
-// and the drop follows in KS16, whose acceptance, red step and file list are
-// written for exactly this state ("the shared job still mounts the profile's
-// provider key", docs/keys-through-service/implementation-plan.md, which names
-// this flip as what it waits on). Till then a shared job keeps every provider
-// key it mounted, and its account keeps the accessor that reads it (R6, D1634).
+// The provider's key is in it, and KS16 is what put it there: the class above
+// was filled whole from B5.7 (D505, D2078) and the drop held the provider key
+// back only while nothing served one — the runner read it from its own
+// environment and the gateway routed the call with the job's own key. KS5 wired
+// the provider route through the service (R2), so a profile the switch serves
+// has a served credential for a provider-model run and the key may go with the
+// rest of the class (docs/keys-through-service, KS16; R6, D1634 read
+// backwards). It is still one class and not two: a provider's key is a model
+// credential everywhere else in this package, and the deployer, the module's
+// per-mount local and the runner's door on the served fact all read the same
+// answer.
 //
 // It is the one predicate both halves of the deployer's drop read
 // (projectJobMounts for the profile's own mounts, projectAccountMount for the
@@ -1001,7 +1000,7 @@ func SharedJobServesClass(class string) bool {
 // have to answer the same per variable, because a mount the job's account keeps
 // no accessor on is a job Cloud Run refuses to create (C2.3).
 func IsSharedJobServedModelEnv(env string) bool {
-	return SharedJobServesClass(SharedJobClassModel) && slices.Contains(ModelSecretEnvs, env)
+	return SharedJobServesClass(SharedJobClassModel) && IsModelSecretEnv(env)
 }
 
 // ProxiedGitSecretNames are the git credential logical names a job gives up

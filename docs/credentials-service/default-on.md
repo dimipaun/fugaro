@@ -51,6 +51,7 @@ that finds every place it is written and every test that pins it.
 | **Amended after review** | 2026-11-07 — **the record is a tri-state, not a boolean, and the upgrade's backfill reads the INSTALLATION's own state** (the seventh review round, three findings, §3 DON8). *No record* and a recorded `false` are two documents (`localcfg.Repo.CredentialsServiceReady` is a pointer): the first means no machine has judged that root, the second is an apply that ran with the switch off, and only the first may be refilled — so `MergeShared` carries a published record over a local entry that has none, or every machine that did not apply that root would publish the absence over the record the machine that did wrote, leaving a `cascade` repository's runs with no address on every machine of the installation. The backfill's evidence is the repository root's **state in the installation's state bucket** (`infra.RepoCredentialsServiceApplied`) and not the tfvars in this machine's workdir, which per-machine — and per-checkout — state would leave an installation whose roots a teammate applied converging one `fugaro update --repo` at a time, the operator step the HARD RULE forbids. And a repository the local config does not hold gets its entry **before** `infra.Repo` reads it, so a first onboarding plans the switched-on root and records it in one run, as it did before this release |
 | **Amended after review** | 2026-11-07 — **the backfill corrects the record in both directions** (the ninth review round, one finding, §3 DON8): it skipped every entry recorded `true`, which left the mirror of the stale `false` — a `true` outliving the apply that re-applied that root held off, so its jobs have their model mounts back and no `roles/run.invoker` grant — and the stale `true` was published over the `false` that apply wrote, handing every console launch's job an address whose mint the service refuses (bootstrap failure, no PR). The state read now runs for every entry the config holds, and a record is written `false` where the state shows no grant |
 | **Amended after review** | 2026-11-07 — **a launch that cannot read its document falls back to the record, and the backfill re-reads a recorded `false`** (the eighth review round, two findings, §3 DON8). The workdir's tfvars are one answer and not the only one: the machine that never applied that root holds none of them, and that is every console launch (`console/src/main/launch.ts` spawns `fugaro run --repo` from a private empty directory), so an empty `agent.auth` is judged on `installed && (record || deployed)` — withholding the address there starts a `cascade` run whose job mounts no model credential (D143). And the upgrade's backfill skips no entry at all (the ninth round completed it): a record carries no stamp, so an earlier apply's answer outranks the one the root's later apply published, installation-wide and with no `fugaro update`-only way back — in both directions, a stale `false` withholding the address from a job with no mounts and a stale `true` handing one to a job with no grant. The backfill reads the installation's own state for every entry the config holds and writes the record the state and this run's bundle agree on: `true` where the state shows the grant, `false` where it shows none, and nothing where there is no record and no grant |
+| **Amended later** | 2026-12-01 — **`model-credentials-routing` retired a repository's auth mode**, so §1.5's third condition and the sentence below it that names "the workflow's `agent.auth`" are read as the key they have been migrated from: the project's **routing table** decides which credential reaches which model, and the switch stays exactly where this file put it. §7 states what now serves a call — the chain, the pools and the pause — and what the switch's third condition reads there |
 | **The Open item, answered** | **2026-11-05: DEPLOY NOW, SWITCH LATER.** The service deploys everywhere; the switch happens **per repository** and only where the service can serve that repository's runs — its auth mode must be one the service serves **and** the bundle must hold what that mode needs. §1.5 states what the switch flips; §3 DON8 is the task |
 | **Does not touch** | Q6, D143, D145, D146, D147, Global Constraints 6 and 12, Checks 90–99, D130–D159, and every task in [implementation-plan.md](implementation-plan.md) |
 
@@ -1530,3 +1531,61 @@ which is the class of decision this file does not make for the owner. **The owne
 | V8 | That the deployed service really **mints** an installation token from the bundle's App key, so the App key's own accessor can be dropped (C2.3, `config.ServiceHeldSecretNames`, #907) | §1.5's flip 2 and §4.3's "Check 96 does not gate the switch": the switch mints through the service, and the **runner half is wired today** (`internal/runner/runner.go:1119`) — but "wired" is not "proven to mint" | **The owner's live Check 96**, which is why the App key's drop is held behind it and the model-credential drop is not. **This file does not claim the mint works**; it claims the switch does not depend on the answer |
 | V9 | That **`fugaro update --repo PATH` is the only door that applies a repository root** — the fact §1.4's "the next time that root is applied" and DON8's "which door applies its root" both rest on | §1.4 says the drop lands on the repository root's next apply and not on DON1's own convergence; if some other path applied repository roots, the failure would arrive sooner than this file says | Read out of `internal/cli/init.go:344`'s door switch (`case o.repo: runInitRepo`) and by the absence of any `infra.Repo` call in `internal/cli/run.go` and in `internal/runner`. **Read, not proven exhaustive** — a third caller this amendment did not find would move the timing and not the conclusion |
 | V10 | That `fugaro update`'s convergence can read the bundle **in the stage that writes the local config**, so DON8's record write needs no new cloud client on that path | DON8's design is that the readiness read is the one `doctorBundleChecks` already makes (`internal/cli/doctor_brokering.go:432`). Whether that read is available at the moment the record is written is a fact about the stage order, and **DON8's own implementation determines it** — the fallback is a separate read in the stage, which changes no interface | Read out of `internal/cli/init.go`'s stage list by DON8's own red step, which is why that task determines rather than assumes it |
+
+---
+
+## 7. What serves a call now, amended 2026-12-01 by `model-credentials-routing`
+
+This section is added, not rewritten: everything above stands as the record of the ruling of 2026-11-05
+and its two review rounds. What changed on 2026-12-01 is one of §1.5's inputs — a repository no longer
+chooses an auth mode — so §1.5's **third flip** and its "**Three things the switch does NOT flip**" list
+are read through this section. The switch itself is untouched: still one switch, still flipped by
+`fugaro update`, still one Terraform apply over the installation and the repository root (§1.4).
+
+**The routing table decides the source.** A project's `model_routing:` — the same project file the
+project layer already lives in, read by `fugaro routing ls|set|rm` — maps a model, or a pattern that
+matches one, to an ordered **chain** of sources. A call walks the chain in order and takes the first
+source that can serve it. The sources are the launcher's own pool, one of the project's pools, the
+project's Anthropic key, a provider's key, and Vertex. The provider key is **forwarded, never attached**:
+the service hands the provider the key and the call is the provider's, which is why a provider key is
+never a credential the repository holds. Vertex is called **on the service's own identity**, which is
+what the switch's first flip mounts — so on a switched installation Vertex is admitted to a chain the
+way a key is, and capped as far as a key is by the budget (§5's budget cap, unchanged).
+
+**Flip 3's condition, restated.** §1.5 says the URL flip lands where "the workflow's `agent.auth` must be
+one the service serves", and today that sentence reads: **the project's routing table must name a source
+for the model the run calls.** The retired `agent.auth` key is what `fugaro update` migrates into that
+table — a repository that still writes one is named, and its mode becomes a chain — so an installation
+mid-migration is served by the chain the key was migrated into, not by the key. The consequence §1.5
+drew is unchanged and now truer: **a repository with no source for a model is not switched**, and the URL
+buys it nothing. What the switch does **not** flip, therefore, is still the choice of source: it mounts
+the identity, and the table says which identity answers which model.
+
+**Pools.** A subscription token — a Claude subscription, a provider plan — lives in a **pool**, never on a
+repository and never in the repository's `fugaro.yaml`. A pool has a **principal**: a person, a service
+account, or the project (shared). Its **rules** are `ordered`, `round-robin` or `failover`, and the older
+`strategy` key still accepts `failover` and `round-robin`. A pool whose principal is a person serves
+**only that person's runs, a resumed run included** — a resume is not a different owner — and its runs
+name it with `fugaro run --pool <name>`. Designation and contribution are `fugaro accounts pool
+ls|add|rm|designate|contribute|withdraw|rm-member`; `--token`, which used to put a token on a run's
+command line, is retired, because a token that reaches a command line has left the pool it belongs in.
+
+**The pause.** When a chain offers nothing usable, the **service** decides, never the user (R19), and
+there are three answers:
+
+| Answer | What happens | Bounds |
+|---|---|---|
+| **wait in the job** | the run sleeps in its own job until the source the service named resets | `pause.wait_in_job`, five minutes by default |
+| **pause** | the run saves its session and checkpoint, writes a **paused** node holding the time it resumes, and exits `paused`; the resident orchestrator resumes it **on the original launcher's pool** at that time | `pause.min_pause` 30 minutes, `pause.max_pause` 6 hours |
+| **halt** | the run ends `no_credential` | — |
+
+A **hotfix** run never waits and never pauses: it halts `no_credential` at once (R10). An installation
+with no orchestrator to resume it fails fast rather than pausing into a wait nothing will end (D3186). A
+halt is the only one of the three that is a person's (§4): the run is over, and §4's `no_credential` row
+says what the service's refusal meant. **A paused run needs nothing from a person** — it is waiting, the
+orchestrator holds it, and the person's installation is not required to be awake.
+
+**What this does not change here.** §5's open items stay open, §6's UNVERIFIED rows stay unverified, and
+the switch's three flips and their conditions stay as §1.5 wrote them apart from flip 3's input above. The
+model-credential half of the drop is still gated by the switch and not by Check 96 (§6 V8), and the App
+key's overview is unchanged.

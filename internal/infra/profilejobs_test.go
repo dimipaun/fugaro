@@ -153,6 +153,34 @@ func TestProfileJobEntriesWithNoCatalog(t *testing.T) {
 	}
 }
 
+// TestProfileJobOfAnUnbuiltEntryRunsTheProjectImage: an entry built from a
+// source has no :latest until its build lands, and the update's migration
+// builds it best-effort, so its job must not name that image before the switch
+// (J4): Cloud Run refuses a job whose image is missing, and `fugaro update`
+// would fail on an installation whose build was skipped.
+func TestProfileJobOfAnUnbuiltEntryRunsTheProjectImage(t *testing.T) {
+	catalog := `image_catalog:
+  entries:
+    - name: base
+      default: true
+      source: { kind: image, image: ghcr.io/dimipaun/aurora-base:1.0 }
+    - name: fast
+      source: { kind: dockerfile, repo: acme/app, path: .fugaro/fast.Dockerfile }
+`
+	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+
+		profileJobsProfilesLCBlock+profileJobsMappingLCBlock+catalog)
+	jobs, err := ProfileJobs(lc, "fugaro-runs-proj-1234", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := profileJobEntryImages["base"]
+	for _, job := range jobs {
+		if job.Image != want {
+			t.Errorf("%s (entry %s) runs %q, want the project image %q", job.Job, job.Entry, job.Image, want)
+		}
+	}
+}
+
 // TestProfileJobsNeedAProfile: an installation whose local config declares no
 // profile gets no profile job at all — the map is nil, the tfvars key is
 // absent and the root creates nothing, so the plan of an installation the job

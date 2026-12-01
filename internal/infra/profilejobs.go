@@ -146,6 +146,12 @@ func addProfileJob(out map[string]ProfileJob, j ProfileJob) error {
 // which is the catalog's default entry and the installation's base image when
 // the project states neither.
 //
+// Only an entry that names a prebuilt image runs its own reference. One built
+// from a source has no :latest until its build lands, the update's migration
+// builds it best-effort, and a job naming a missing image is refused by Cloud
+// Run: such an entry runs projectJobImage until the switch (J4) requires its
+// build.
+//
 // Nothing is refused for an entry the catalog does not hold: the mapping is
 // inert until the switch (J4), which is the release that requires every mapped
 // entry's image to be built, and a refusal here would stop an installation
@@ -154,7 +160,7 @@ func profileJobImages(lc *localcfg.Config, entries []string) (map[string]string,
 	out := make(map[string]string, len(entries))
 	for _, entry := range entries {
 		e, ok := catalogEntryNamed(lc.ImageCatalog, entry)
-		if !ok {
+		if !ok || e.Source.Kind != config.SourceImage {
 			image, err := projectJobImage(lc)
 			if err != nil {
 				return nil, err

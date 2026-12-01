@@ -22,6 +22,7 @@ import (
 	"google.golang.org/api/googleapi"
 	storage "google.golang.org/api/storage/v1"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -319,6 +320,56 @@ func (m Marker) Bytes() ([]byte, error) {
 // sentinel so a caller can tell a refused write from a failed one, and so what
 // a person reads is the writer's sentence rather than a shared and vaguer one.
 var ErrAlreadyMarked = errors.New("the project already records a marker")
+
+// ErrRefused is what this package's own refusals wrap: the caller asked for a
+// write this package will not make, or named a bucket that does not identify
+// the project's own. It says nothing about the cloud's answer — a 403 is not
+// one of these — so a caller can tell "the operator named the wrong project"
+// (their own error to fix) from "the operator's credentials were refused" (an
+// operator's or IAM's).
+var ErrRefused = errors.New("refused")
+
+// refusedf is a refusal of this package's own (ErrRefused): the caller's
+// arguments or the bucket they named, never the cloud's answer.
+func refusedf(format string, a ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrRefused}, a...)...)
+}
+
+// proveRunsBucket reads bucket and reports whether it is gcpProject's own: the
+// project number the caller read, and the label the installation sets. A
+// bucket name is global, so neither alone is worth anything — and this is the
+// read half, an error meaning "do not believe anything in it".
+//
+// what is the object the caller is about — MarkerObject for the marker's own
+// writers and readers — and it appears in the one message that names the read
+// that could not be made; the refusal below is about the bucket and names no
+// object, because it is the same answer for everybody. It is one function for
+// every caller so the rule that decides whether an object in a bucket is about
+// this project exists once: three copies of it would be three chances for one
+// of them to drift.
+func proveRunsBucket(ctx context.Context, s *storage.Service, bucket, gcpProject, what string, number uint64) error {
+	b, err := s.Buckets.Get(bucket).Context(ctx).Do()
+	if err != nil {
+		// A 404 and a 403 are answers rather than failures, the way the read
+		// of the marker treats them (readFact): Google answers a bucket the
+		// caller may not read the same way it answers one that is not there,
+		// so the refusal says which name was looked for instead of guessing
+		// which of the two it was. Both directions are fail-closed: nothing
+		// is written into a bucket this call could not look at, and nothing
+		// in one is believed.
+		var ge *googleapi.Error
+		if errors.As(err, &ge) && (ge.Code == http.StatusForbidden || ge.Code == http.StatusNotFound) {
+			return refusedf("gs://%s is not there, or cannot be read, so %s has no runs bucket to hold %s (an installation that never made its runs bucket has none)",
+				bucket, gcpProject, what)
+		}
+		return fmt.Errorf("reading gs://%s before reading %s for %s: %w", bucket, what, gcpProject, err)
+	}
+	if b.ProjectNumber != number || b.Labels[gcp.LabelManaged] != gcp.ManagedValue {
+		return refusedf("gs://%s is not %s's own runs bucket (project number %d, label %s=%s)",
+			bucket, gcpProject, number, gcp.LabelManaged, gcp.ManagedValue)
+	}
+	return nil
+}
 
 // markerAt is MarkerObject as it is now: its bytes, and the generation those
 // bytes are. ok is false when nothing is there, which is generation 0 — the

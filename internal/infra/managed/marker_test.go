@@ -451,8 +451,7 @@ func TestWriteMarkerNeedsTheProjectsOwnRunsBucket(t *testing.T) {
 		t.Fatalf("the project's own runs bucket was refused: %v", err)
 	}
 	// And the client the rows above all have: a call with none is a refusal
-	// rather than a panic, the way WriteDeleteList's own nil-client branch is
-	// (deletelist_test.go, the same assertion for the other object).
+	// rather than a panic.
 	if err := WriteMarker(ctx, nil, testBucket, testProject, testProject, testProjectNumber, nil); err == nil {
 		t.Error("the write was made with no storage client")
 	}
@@ -609,8 +608,7 @@ func TestWriteManagedLabel(t *testing.T) {
 	}
 
 	// And the client the rows above all have: a call with none is a refusal
-	// rather than a panic (WriteMarker's own nil-client branch, and
-	// WriteDeleteList's).
+	// rather than a panic (WriteMarker's own nil-client branch).
 	if err := WriteManagedLabel(ctx, nil, testProject, testProject); err == nil {
 		t.Error("the write was made with no Resource Manager client")
 	}
@@ -910,9 +908,9 @@ func TestRemoveManagedLabelSendsTheLabelsFieldWhenItEmpties(t *testing.T) {
 // check and does not look at it; the transitive-reach half is Check 67, still
 // unwritten.)
 func TestRunAccountsHaveNoWritePathToTheMarker(t *testing.T) {
-	// The objects at the bucket's root that a run must never write: the
-	// creation fact this task writes, and the delete list Task 1.4 will.
-	root := []string{MarkerObject, "fugaro/allow-delete.json"}
+	// The object at the bucket's root that a run must never write: the
+	// creation fact this task writes.
+	root := []string{MarkerObject}
 	for name, expr := range map[string]string{
 		"a job account's grant": gcp.BucketCondition(testBucket, gcp.JobBucketPrefixes, "web-a1b2c3"),
 		// A project job's widened grant (phase 3, Task 3.2): no slug, but
@@ -1989,6 +1987,28 @@ var runAccountGrants = setOf(
 	// TestTheServiceVertexRoleIsItsOwn, and the gate (the service deployed AND
 	// the API enabled) is what keeps it off every other installation.
 	`google_project_iam_member | "projects/${var.project}/roles/fugaroCredentialsVertex" | project=var.project | google_service_account.credentials[0].member | for_each= | perms=aiplatform.endpoints.predict`,
+	// Reviewed for BR5 (docs/batch-run-identity, D3102 as amended, R16): the
+	// credentials service's own account, on the compute module's two
+	// one-permission read roles — the whole of what the Batch link reads, and
+	// the reason the account is granted anything in that module at all. The
+	// job role is batch.jobs.get ALONE (roles/batch.jobEditor, which the
+	// launchers hold, also creates, cancels and deletes jobs), and it is
+	// conditioned on the Fugaro job-name prefix, the same condition the
+	// launchers' row carries: the link reads no job this backend did not
+	// launch. The instance role is compute.instances.get ALONE — the
+	// cross-check that the VM which presented the token is the one the claim
+	// names — with no lifecycle permission, no list, no serial port and no
+	// actAs. Neither role carries a storage noun, an IAM write or a token
+	// mint, and both are granted at the installation project rather than on
+	// the runs bucket: no link read writes an object, so neither reaches
+	// fugaro/managed.json nor the owner's delete list. The module plans both
+	// only where Batch is provisioned (count over var.skip_batch_grants), and
+	// the R16 withdrawal drops both rows while the roles stay; their whole
+	// permission lists are pinned by internal/infra/tf's RolePermissions and
+	// by deploy/terraform's custom-role snapshot, and by
+	// TestTheComputeRootsNewTypesAreCovered against the plan.
+	`google_project_iam_member | "projects/${var.project}/roles/${var.names.link_job_role_id}" | project=var.project | local.credentials_account | for_each= | perms=batch.jobs.get`,
+	`google_project_iam_member | "projects/${var.project}/roles/${var.names.link_instance_role_id}" | project=var.project | local.credentials_account | for_each= | perms=compute.instances.get`,
 	// Reviewed for P5 (the public mobile service; D2782 as amended by F31, O1,
 	// O8): the second Cloud Run service of the credentials image, running beside
 	// the private one on the same switch, and the three rows that are the whole
@@ -3791,9 +3811,22 @@ var storageReadPerms = map[string]bool{
 // the literal projects/<project>/roles/<id> Task 1.5's step 5 writes the id —
 // a grant whose role the plan knows, so that a plan which creates a deployer
 // role can refuse every project grant of a role known only after apply
-// (internal/infra/tf, checkGrant).
+// (internal/infra/tf, checkGrant). The compute module writes the same literal
+// with the id still inside its names object (var.names.link_job_role_id,
+// BR5): that variable IS the role_id's last segment, so the interpolation
+// resolves to the key customRolePermissions filed the role under.
 func customRoleRef(role string) string {
-	role = strings.ReplaceAll(strings.ReplaceAll(unquote(role), "[0]", ""), ".name", "")
+	role = unquote(role)
+	// The names object is read first: the .name replacement below eats the
+	// "e" of "names", so by then the interpolation is unrecognisable.
+	if _, id, ok := strings.Cut(role, "/roles/"); ok {
+		if name, ok := strings.CutPrefix(id, "${var.names."); ok {
+			if name, ok = strings.CutSuffix(name, "}"); ok {
+				return name
+			}
+		}
+	}
+	role = strings.ReplaceAll(strings.ReplaceAll(role, "[0]", ""), ".name", "")
 	if strings.HasPrefix(role, "google_project_iam_custom_role.") || strings.HasPrefix(role, "google_organization_iam_custom_role.") {
 		return role
 	}
