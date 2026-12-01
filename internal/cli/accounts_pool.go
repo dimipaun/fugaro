@@ -602,7 +602,7 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 	if _, err := localcfg.Parse(next); err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
-	if err := settingsLayerGate(cmd, target, wo, key, old, next); err != nil {
+	if err := settingsLayerGate(cmd, target, wo, key, "", old, next); err != nil {
 		return err
 	}
 	command := accountsPoolAddCommand(name, members, o)
@@ -805,7 +805,7 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 	if _, err := localcfg.Parse(next); err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
-	if err := settingsLayerGate(cmd, target, wo, key, old, next); err != nil {
+	if err := settingsLayerGate(cmd, target, wo, key, "", old, next); err != nil {
 		return err
 	}
 	what := fmt.Sprintf("remove pools.%s (members %s) and record it as removed, for a reconcile that is not in this release: the node goes on serving it", pluginwire.Printable(name), strings.Join(pool.Members, ", "))
@@ -835,6 +835,11 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 // sent — so a session writing one enters no value and raises no cap.
 func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, key string) error {
 	e.AgentWrite = true
+	// The aim is the accounts doors' own answer and not a reading of the path:
+	// the pool commands take neither --config nor --project (settingsSelection),
+	// so the file this write lands in is the one the installation resolved
+	// (accountsAimedAtTheInstallation).
+	e.AgentAimed = accountsAimedAtTheInstallation
 	if err := applySettingsEdit(cmd, lc, e); err != nil {
 		return err
 	}

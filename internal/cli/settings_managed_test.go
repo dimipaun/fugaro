@@ -531,7 +531,7 @@ func TestSettingsManagedFilesTheAdmissionOnlyAfterTheWrite(t *testing.T) {
 	old := []byte(minimalAnchored)
 	doc := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6 }\n")
 
-	m, gate, err := settingsManagedStep(context.Background(), r.managedLocal(t), r.managedConfigPath(t), target, settingsManagedLayerKey, "", old, doc, "settings set", false)
+	m, gate, err := settingsManagedStep(context.Background(), r.managedLocal(t), r.managedConfigPath(t), target, settingsManagedLayerKey, "", false, old, doc, "settings set", false)
 	if err != nil {
 		t.Fatalf("a registry key was refused: %v", err)
 	}
@@ -749,7 +749,7 @@ func TestSettingsSetGateYesTermReadsNoMark(t *testing.T) {
 	// The helper's own boundary, asked directly — a real terminal, yes=true, the
 	// ordinary class, which is the combination the term is about — reads nothing
 	// and answers the zero value.
-	m, gate, err := settingsManagedStep(context.Background(), r.managedLocal(t), r.managedConfigPath(t), target, settingsManagedLayerKey, "", old, doc, "settings set", settingsGateReads(gateCmd(), true, false, false))
+	m, gate, err := settingsManagedStep(context.Background(), r.managedLocal(t), r.managedConfigPath(t), target, settingsManagedLayerKey, "", false, old, doc, "settings set", settingsGateReads(gateCmd(), true, false, false))
 	if err != nil {
 		t.Fatalf("a person's own terminal was refused by the gate: %v", err)
 	}

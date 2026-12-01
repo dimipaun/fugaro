@@ -165,6 +165,7 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 		Kind:       settingsDocLocal,
 		Command:    command,
 		AgentWrite: true,
+		AgentAimed: accountsAimedAtTheInstallation,
 	}); err != nil {
 		return err
 	}

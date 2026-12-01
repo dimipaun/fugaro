@@ -147,6 +147,7 @@ func runAccountsAliasSet(cmd *cobra.Command, alias, account string) error {
 		Kind:       settingsDocLocal,
 		Command:    accountsAliasSetCommand(alias, account),
 		AgentWrite: true,
+		AgentAimed: accountsAimedAtTheInstallation,
 	}); err != nil {
 		return err
 	}
@@ -185,6 +186,7 @@ func runAccountsAliasRm(cmd *cobra.Command, alias string) error {
 		Kind:       settingsDocLocal,
 		Command:    accountsAliasRmCommand(alias),
 		AgentWrite: true,
+		AgentAimed: accountsAimedAtTheInstallation,
 	}); err != nil {
 		return err
 	}
@@ -370,6 +372,15 @@ func accountsAliasLogName(removing bool) string {
 	}
 	return "accounts-alias-set"
 }
+
+// accountsAimedAtTheInstallation is settingsEdit.AgentAimed for the accounts
+// doors, which are the ones this fact is true of by construction: they take
+// neither --config nor --project (settingsSelection), so the file they write is
+// the config the installation resolved rather than one a session named, and the
+// lift AG3 gives them is the project's own (settingsWrite.go's AgentAimed).
+// settingsAimedAtTheProject is the answer for the doors that CAN aim (settings,
+// rigor), where a session-chosen path is a session-chosen project.
+const accountsAimedAtTheInstallation = true
 
 // accountsAliasDoor is the verb this command's own converge runs under: the door
 // accountsAddRunStages names on every line it prints, and the fact

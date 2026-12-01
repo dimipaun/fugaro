@@ -2476,17 +2476,18 @@ func TestSettingsSetAgentBudgetRaiseFromTheBuiltInDefaultRefusesInAnAgentSession
 	}
 }
 
-// TestSettingsSetAgentBudgetRaiseFromTheDefaultRefusedInAnAgentSession: --yes
-// is not what lifts the keep rule. It answers a confirmation, and a raise is not
-// a confirmation's to give — the class is what refuses it, and the class is the
-// owner's whoever passes the flag (D3425 as amended).
+// TestSettingsSetAgentBudgetRaiseFromTheDefaultRefusedInAnAgentSession: nothing
+// a coding agent's session can pass lifts the keep rule. The flag that used to
+// answer this command's confirmation is gone (D1540), and a raise was never a
+// confirmation's to give in the first place — the class is what refuses it, and
+// the class is the owner's (D3425 as amended).
 func TestSettingsSetAgentBudgetRaiseFromTheDefaultRefusedInAnAgentSession(t *testing.T) {
 	settingsWriteHome(t)
 	path := settingsWriteCheckout(t, settingsRepoYAML(""))
 	before := readFileString(t, path)
 	t.Setenv("CLAUDECODE", "1")
 
-	out, _, err := execute(t, "settings", "set", "agent.max_budget_usd", "1000", "--layer", "repo", "--yes")
+	out, _, err := execute(t, "settings", "set", "agent.max_budget_usd", "1000", "--layer", "repo")
 	settingsKeptWriteIsRefused(t, err, out, "agent.max_budget_usd", "raises a budget")
 	if !strings.Contains(out, path) {
 		t.Errorf("the refusal does not name the file it refused to write:\n%s", out)

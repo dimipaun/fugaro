@@ -57,11 +57,21 @@ type settingsEdit struct {
 	// was, which is what every command outside the agent's reach does.
 	AgentWrite bool
 	// AgentRefusal is why a write an agent's session may otherwise make is
-	// still the owner's — it raises a budget or widens allow_data_to — or "".
-	// It is the whole of the sentence the refusal prints: the caller's
-	// classification computed it, and the managed gate judges the same
-	// sentence under its own rule, so the two doors refuse in one voice.
+	// still the owner's — it raises a budget, widens allow_data_to or widens
+	// the A/B sampling — or "". It is the whole of the sentence the refusal
+	// prints: the caller's classification computed it, and the managed gate
+	// judges the same sentence under its own rule, so the two doors refuse in
+	// one voice.
 	AgentRefusal string
+	// AgentAimed is whether the edit is aimed at the installation's own config
+	// file (settingsConfigIsTheProjects). The lift above is the project's: a
+	// session that named another config with --config or $FUGARO_CONFIG named
+	// another installation, whose marks are the session's to choose and are
+	// read about nobody's project, so the write keeps the fence as it was. It
+	// is the caller's fact because only the caller read the selection, and the
+	// file this write lands in cannot say it: the layer file is the
+	// installation's own whoever the selected config belongs to.
+	AgentAimed bool
 	// TypedWhy is the sentence saying what this form widens: it is printed
 	// before the write, and it is the sentence the coding-agent refusal above
 	// carries beside the marker and the command.
@@ -132,10 +142,13 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 	// diff this prints — so what is refused here is the write and the sentence,
 	// never the read. A caller that lifts its own writes for a coding agent's
 	// session (AgentWrite, D3425 as amended) is refused only by AgentRefusal,
-	// the one class the agent's reach does not cover. Every other caller keeps
-	// the fence as it was: a session outside a repository writes nothing at
-	// all, `--yes` included, and a session inside one writes the file it could
-	// edit anyway, except when the edit is the widening one.
+	// the class the agent's reach does not cover, and only while the write is
+	// aimed at the installation's own config (AgentAimed): the lift is the
+	// project's, so a session that aimed the write at a config it named itself
+	// keeps the fence below. Every other caller keeps the fence as it was: a
+	// session outside a repository writes nothing at all, `--yes` included, and
+	// a session inside one writes the file it could edit anyway, except when
+	// the edit is the widening one.
 	//
 	// The other thing that lifts the refusal is the managed gate's answer
 	// (D1012): a caller that read the gate and was admitted for THIS edit passes
@@ -152,10 +165,12 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 		case e.AgentWrite && e.AgentRefusal != "":
 			fmt.Fprintf(out, "%s\n%s", e.Path, diff)
 			return userErr("%s", e.AgentRefusal)
-		case e.AgentWrite:
+		case e.AgentWrite && e.AgentAimed:
 			// An edit this command's own classification says a session may
-			// make: the fence has nothing to add, and the managed gate has
-			// already been asked where it was the one to ask.
+			// make, aimed at this installation's own config: the fence has
+			// nothing to add, and the managed gate has already been asked
+			// where it was the one to ask. A write the session aimed
+			// elsewhere falls through to the refusal below.
 		case (!e.insideRepo() || e.Typed) && (e.Typed || !initflow.GateStandsIn(conds, e.Managed)):
 			fmt.Fprintf(out, "%s\n%s", e.Path, diff)
 			return userErr("refusing to write %s in a coding agent's session (%s is set): %s; run this yourself at your own terminal: %s; nothing was written",

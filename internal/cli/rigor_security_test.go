@@ -572,7 +572,7 @@ func TestSecurityPathLoweringWritesInAnAgentSession(t *testing.T) {
 		t.Fatalf("--ask in an installation that is not managed refused a write AG3 hands a session: %v\n%s", err, out)
 	}
 	assertNoPrompt(t, out)
-	if !strings.Contains(out, "does not answer") {
+	if !strings.Contains(out, "do not answer") {
 		t.Errorf("--ask printed no sentence of its own:\n%s", out)
 	}
 	if got := readFileString(t, layerPath); strings.Contains(got, "billing") {

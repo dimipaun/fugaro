@@ -223,18 +223,19 @@ func TestSettingsUnsetAimedAtTwoInstallationsIsRefused(t *testing.T) {
 	settingsAimDisagreement(t, "unset", "max_parallel")
 }
 
-// TestSettingsAimedWriteInAnAgentSession: aiming a write says which
-// installation the edit is about, and AG3 makes an ordinary key's write a coding
-// agent's session's own (D3425 as amended) — no budget moves and no
-// allow_data_to widens. What the aim has to keep doing is the whole of what this
-// test is about: the write lands in the named installation's config and in
-// neither of the other two, where the environment would have selected one of
-// them without the flags. The loop is over agentenv.Markers itself rather than a
-// copy, so a marker the tree adds is one this rule is held to.
+// TestSettingsAimedWriteInAnAgentSessionIsRefused: aiming a write does not lift
+// the fence. The aim says which installation the edit is about; it says nothing
+// about who is asking, and the refusal comes first with --yes answering nothing
+// (D1107). The command the refusal prints carries the aim, because the person
+// who pastes it at their own terminal has the same environment as the session
+// that was refused: without the two flags the pasted command would edit whichever
+// installation that environment selects. The loop is over agentenv.Markers itself
+// rather than a copy, so a marker the tree adds is one this rule is held to.
 //
-// The config sits in a directory with a space in its name: a config path is one
-// a person types, and the aim reads it as one word whatever the shell left.
-func TestSettingsAimedWriteInAnAgentSession(t *testing.T) {
+// The config sits in a directory with a space in its name, so the printed
+// command has to quote the path: a person copies that one line, and an unquoted
+// path would arrive as two arguments.
+func TestSettingsAimedWriteInAnAgentSessionIsRefused(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		t.Run(marker, func(t *testing.T) {
 			first, second := settingsAimHome(t)
@@ -250,15 +251,27 @@ func TestSettingsAimedWriteInAnAgentSession(t *testing.T) {
 			}
 			t.Setenv(marker, "1")
 
-			out, _, err := execute(t, "settings", "set", "max_parallel", "9", "--layer", "local", "--project", "basalt", "--config", aimed)
-			if err != nil {
-				t.Fatalf("a coding agent's session was refused a write aimed at an installation: %v\n%s", err, out)
+			_, _, err := execute(t, "settings", "set", "max_parallel", "9", "--layer", "local", "--project", "basalt", "--config", aimed)
+			if err == nil {
+				t.Fatal("--yes lifted the agent-session fence for a write aimed at an installation")
 			}
-			if got := readFileString(t, aimed); !strings.Contains(got, "max_parallel: 9") {
-				t.Errorf("the write did not land in the aimed installation:\n%s", got)
+			if ExitCode(err) != ExitUserError {
+				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
 			}
-			if readFileString(t, first) != beforeFirst || readFileString(t, second) != beforeSecond {
-				t.Error("the aimed write changed another installation's config")
+			if !strings.Contains(err.Error(), marker) {
+				t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
+			}
+			if !strings.Contains(err.Error(), "--project basalt") {
+				t.Errorf("the printed command drops --project, so pasting it edits whichever installation this environment selects: %v", err)
+			}
+			if !strings.Contains(err.Error(), "--config '"+aimed+"'") {
+				t.Errorf("the printed command does not carry --config %s as one quoted word: %v", aimed, err)
+			}
+			if !strings.Contains(err.Error(), "nothing was written") {
+				t.Errorf("the refusal does not say nothing was written: %v", err)
+			}
+			if readFileString(t, first) != beforeFirst || readFileString(t, second) != beforeSecond || readFileString(t, aimed) != beforeSecond {
+				t.Error("the refused write changed a config in a coding agent's session")
 			}
 		})
 	}

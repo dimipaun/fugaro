@@ -550,13 +550,15 @@ repository a run is for, so an account that covers less has every run on the
 rest refused at the launch. ` + "`unset stages.<stage>.claude_account`" + ` puts the key
 back to the project's default account.
 
-Two classes a coding agent's session may not write, and they are the whole of
+Three classes a coding agent's session may not write, and they are the whole of
 what is refused it: a key that raises a budget — a ceiling key (budget.*,
 governance.*, the agent caps agent.max_budget_usd and agent.max_run_tokens with
 the layer's own spellings) loosened, or one of them removed so the layer below
-decides again — and a key that widens an account's allow_data_to. The refusal
-names the key and nothing is written (D1552, D3425 as amended). Your own
-terminal writes either and asks nothing for it.
+decides again — a key that widens an account's allow_data_to, and a write that
+puts more of the project's runs into the A/B sampling (ab.rate and
+ab.max_pairs_per_day raised, a challenger added). The refusal names the key and
+nothing is written (D1552, D3425 as amended). Your own terminal writes any of
+them and asks nothing for it.
 
 --dry-run says what the edit would do — the key, the layer, the file, the old
 and the new value, and whether it raises a limit — and writes nothing: no
@@ -2457,6 +2459,68 @@ func settingsRigorBlockRules(target settingsTarget, old, next []byte) []string {
 	return layerRigorRules(prev, nl)
 }
 
+// settingsSamplingRefusal is the A/B sampling direction of the keep class
+// (settingsKeepRule): the sentence the fence prints and the managed gate judges
+// for a write that puts more of the project's runs into the sampling — an added
+// challenger, a raised rate, a raised daily count.
+//
+// It exists because the sampling is spending without a cap: the terms that
+// decide it are members of no block the registry caps, so
+// settingsAgentKeepRefusal cannot see them, and `config publish` refuses the
+// same three over the whole document (layerWideningRules). A session that could
+// raise the rate through this door would reach exactly what that door refuses
+// it, which is the reading AG3 keeps: what a run spends is the owner's to
+// decide.
+//
+// The comparison is over the two layers this write is about, parsed with the
+// target's own anchor — the parse settingsReparse has just accepted, exactly as
+// settingsRigorBlockRules reads its own block. A document that does not parse
+// answers "", the call site's fall-back: a layer nobody can read is refused by
+// the write path before it gets here, and old alone can be the unreadable one.
+func settingsSamplingRefusal(key string, target settingsTarget, old, next []byte) string {
+	if target.kind != settingsDocLayer || !settingsABBlockKey(key) {
+		return ""
+	}
+	prev, problems := config.ParseProjectLayer(old, target.anchor)
+	if len(problems) > 0 {
+		return ""
+	}
+	nl, problems := config.ParseProjectLayer(next, target.anchor)
+	if len(problems) > 0 {
+		return ""
+	}
+	rules := layerSamplingRules(prev, nl)
+	if len(rules) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("refusing %s: this %s, and a run's spend is the owner's to decide", safetext.Field(key), rules[0])
+}
+
+// settingsABBlockKey is whether a written key is the A/B sampling block itself
+// or one of its members: `layer.ab` and `layer.ab.*` in the registry's spelling
+// (settingsEntryBlockPattern names the same block).
+func settingsABBlockKey(key string) bool {
+	k := strings.TrimPrefix(key, "layer.")
+	return k == "ab" || strings.HasPrefix(k, "ab.")
+}
+
+// settingsAimedAtTheProject is whether this write is aimed at the installation's
+// own config file — the fact the fence's agent lift is conditioned on
+// (settingsEdit.AgentAimed). The selection's own path is what is compared and
+// never the file the edit lands in: the layer file is the installation's own
+// whoever the selected config belongs to, and the project the marks would be
+// read about is the selected config's.
+//
+// A selection that named no config at all is not the project's own file either,
+// and the root flag takes the same answer as the gate's own read
+// (settingsConfigIsTheProjects): fail closed.
+func settingsAimedAtTheProject(sel localcfg.Selection, lc *localcfg.Config) bool {
+	if lc == nil {
+		return false
+	}
+	return settingsConfigIsTheProjects(sel.Path, lc.Name)
+}
+
 // settingsTypedWrite reports whether this write is one D846 reserves for the
 // owner's own hand, and the sentence saying what it widens: the write prints it
 // and the dry run carries it as `why`, and it no longer ends by naming a
@@ -2918,8 +2982,30 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// one is. An edit that writes nothing raises nothing, for the reason the
 	// typed form is cleared above.
 	keep := settingsAgentKeepRefusal(checked.Key, base, checkedNew, mode)
+	if keep == "" {
+		keep = settingsSamplingRefusal(checked.Key, target, old, newData)
+	}
+	// A ceiling no layer and no built-in default states has no figure to compare
+	// the write against, so no direction can be read off it (settingsCeilingBase
+	// answers "") — and it is exactly the write that may raise the cap every run
+	// of the project starts under, which is why settingsChainCapFence refuses it
+	// where no gate is read. Where this machine does publish the key, the class
+	// is the keep's and the gate judges it like any other raise (F13).
+	if keep == "" && base == "" && settingsCeilingKey(checked.Key) && settingsChainPublishes(writersTableStore(target.layer), checked.Key) {
+		keep = fmt.Sprintf("refusing %s: this raises a budget nothing states, and a run's spend is the owner's to decide", safetext.Field(checked.Key))
+	}
+	// The reserved runs are the other class a session may not write, and the
+	// one the fence no longer refuses by itself (AgentWrite admits every key
+	// now): its sentence is the fall-back the fence prints where no gate is
+	// read, and its presence is what makes the gate be asked for a repository
+	// write, whose rule is the same sentence read into the record.
+	reserved := settingsReservedRefusal(key)
 	if !changed {
-		keep = ""
+		keep, reserved = "", ""
+	}
+	refusal := keep
+	if refusal == "" {
+		refusal = reserved
 	}
 	edit := settingsEdit{
 		Path:         target.path,
@@ -2929,7 +3015,8 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		Typed:        typed,
 		TypedWhy:     why,
 		AgentWrite:   true,
-		AgentRefusal: keep,
+		AgentRefusal: refusal,
+		AgentAimed:   settingsAimedAtTheProject(sel, lc),
 		Kind:         target.kind,
 		Command:      settingsWriteCommand("set", key, value, o, target.layer),
 		Yes:          o.yes,
@@ -2953,15 +3040,16 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// session's rule, and the owner standing at that terminal is not a
 	// session), so there is no class left to skip and the owner's write is
 	// recorded like every other.
-	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, keep, old, newData, "settings set", settingsGateReads(cmd, o.yes, o.ask, false))
+	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, keep, reserved != "", old, newData, "settings set", settingsGateReads(cmd, o.yes, o.ask, false))
 	if err != nil {
 		return err
 	}
 	// The layer document's own two refusals (D1175, spec §4.2, §3.6), after the
 	// gate and never instead of it: a managed project's gate refuses and records
 	// its own answer for this document, and these are the sentences the project
-	// whose marks prove nothing keeps.
-	if err := settingsLayerGate(cmd, target, o, key, old, newData); err != nil {
+	// whose marks prove nothing keeps. keep is handed over with them because a
+	// write of 0 is the keep class's own direction (settingsLayerReservedGate).
+	if err := settingsLayerGate(cmd, target, o, key, keep, old, newData); err != nil {
 		return err
 	}
 	// The cap fence, after the gate and after the layer document's own refusals
@@ -3079,8 +3167,16 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	// removing a cap hands the decision back to a looser layer, so a session
 	// reads the keep refusal here rather than the typed one.
 	keep := settingsAgentKeepRefusal(row.Key, oldValue, "", "unset")
+	if keep == "" {
+		keep = settingsSamplingRefusal(row.Key, target, old, newData)
+	}
+	reserved := settingsReservedRefusal(key)
 	if !yamledit.Changed(old, newData) {
-		keep = ""
+		keep, reserved = "", ""
+	}
+	refusal := keep
+	if refusal == "" {
+		refusal = reserved
 	}
 	edit := settingsEdit{
 		Path:         target.path,
@@ -3090,7 +3186,8 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 		Typed:        typed,
 		TypedWhy:     why,
 		AgentWrite:   true,
-		AgentRefusal: keep,
+		AgentRefusal: refusal,
+		AgentAimed:   settingsAimedAtTheProject(sel, lc),
 		Kind:         target.kind,
 		Command:      settingsWriteCommand("unset", key, "", o, target.layer),
 		Yes:          o.yes,
@@ -3101,12 +3198,16 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	}
 	// The read and the flag's own sentence: the same pair, in the same order,
 	// as the set path above (settingsGateReads is the condition both pass).
-	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, keep, old, newData, "settings unset", settingsGateReads(cmd, o.yes, o.ask, false))
+	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, keep, reserved != "", old, newData, "settings unset", settingsGateReads(cmd, o.yes, o.ask, false))
 	if err != nil {
 		return err
 	}
-	// The layer document's own two refusals, as on the set path above.
-	if err := settingsLayerGate(cmd, target, o, key, old, newData); err != nil {
+	// The layer document's own two refusals, as on the set path above — and
+	// with no sentence handed over: this path's removal reads the door's own,
+	// because taking a reserved run out of the file the project publishes is the
+	// layer's answer and not the fence's
+	// (TestSettingsUnsetLayerRefusesAReservedKeyInASession).
+	if err := settingsLayerGate(cmd, target, o, key, "", old, newData); err != nil {
 		return err
 	}
 	if err := askDecide(cmd.OutOrStdout(), askFlags{ask: o.ask}, managed.Managed, settingsEditConditions(cmd, edit)); err != nil {
@@ -3249,15 +3350,24 @@ func settingsChainCapFence(cmd *cobra.Command, key, base, command string, store 
 	if base != "" || !settingsCeilingKey(key) {
 		return nil
 	}
-	if len(apply.WriteSteps(apply.Change{Kind: apply.Setting, Key: key}, store)) == 0 {
+	if !settingsChainPublishes(store, key) {
 		return nil
 	}
 	return raiseOwnerOnly(cmd, fmt.Sprintf("writing %s, whose ceiling nothing here states: the write may raise it, and this machine publishes it to every run of the project", safetext.Field(key)), command)
 }
 
+// settingsChainPublishes is whether a write of this ceiling key lands where the
+// chain publishes it (D1564): the whole of what makes an unstated ceiling this
+// machine's to refuse rather than a checkout's own business. The fence above asks
+// it too, so the write path's keep clause and the fence cannot disagree about
+// which keys are that class.
+func settingsChainPublishes(store settings.Store, key string) bool {
+	return len(apply.WriteSteps(apply.Change{Kind: apply.Setting, Key: key}, store)) != 0
+}
+
 // settingsLayerReservedGate is config publish's reserved-run refusal
-// (settingsReservedRefusal, over its own layerReservedRuns) read over the key a
-// project-layer edit names, in a coding agent's session.
+// (settingsLayerReservedRefusal, over its own layerReservedRuns) read over the
+// key a project-layer edit names, in a coding agent's session.
 //
 // It is the layer file's own answer rather than the session fence's: this file
 // decides which profile every repository of the project runs under, so a session
@@ -3271,11 +3381,22 @@ func settingsChainCapFence(cmd *cobra.Command, key, base, command string, store 
 // The diff comes first, as it does before the fence: a session that was refused
 // reads what it tried to write. Nothing else of the edit happens — no backup, no
 // write (SD9).
-func settingsLayerReservedGate(cmd *cobra.Command, target settingsTarget, key string, old, newData []byte) error {
+//
+// keep is the sentence the caller's own classification handed the write, and it
+// is the one direction this door hands back rather than refuses: a write of 0
+// takes the cap away, which is `unset` spelled as a write (D1540), and that is
+// the keep class's refusal wherever it lands — the fence prints it with the same
+// diff this door would print. Every other value of a reserved run is this door's
+// own sentence, which is what makes `settings set layer.governance.review_ratio
+// 0` the class's and `... 0.9` the layer document's.
+func settingsLayerReservedGate(cmd *cobra.Command, target settingsTarget, key, keep string, old, newData []byte) error {
 	if target.kind != settingsDocLayer || settingsGateMarker(processTerminal()) == "" {
 		return nil
 	}
-	refusal := settingsReservedRefusal(key)
+	if keep != "" && settingsValueIn(newData, target.keyPath) == "0" {
+		return nil
+	}
+	refusal := settingsLayerReservedRefusal(key)
 	if refusal == "" {
 		return nil
 	}

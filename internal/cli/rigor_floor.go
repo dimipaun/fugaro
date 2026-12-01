@@ -374,6 +374,7 @@ func runRigorFloor(cmd *cobra.Command, o rigorFloorOptions, modeArg, levelsArg s
 		Typed:      taking,
 		TypedWhy:   rigorFloorWhy(mode, remove),
 		AgentWrite: true,
+		AgentAimed: settingsAimedAtTheProject(sel, lc),
 		Kind:       target.kind,
 		Command:    rigorFloorCommand(o, modeArg, levelsArg, remove),
 		Yes:        o.yes,

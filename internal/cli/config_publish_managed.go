@@ -931,6 +931,41 @@ func layerWideningRules(prev, next *config.ProjectLayer) []string {
 	return rules
 }
 
+// layerSamplingRules is the A/B block's own half of layerWideningRules: the
+// three changes that put more of the project's runs into the sampling — an
+// added challenger, a raised ab.rate and a raised ab.max_pairs_per_day — named
+// for the settings door, whose keep class refuses them to a coding agent's
+// session.
+//
+// It is the publish door's comparison and never a second one: the publish door
+// judges the same three terms over a whole document (layerWideningRules), and a
+// session that could raise the rate through one door would be refused by the
+// other for the same change. The three are the terms that spend the project's
+// money without changing any cap the keep rule reads: a challenger is a second
+// run, the rate is how often one is started, and the daily count is how many
+// may go at once.
+//
+// A layer that lowers one of them, or that adds nothing, passes: fewer
+// challengers is the direction AG3 hands a session, like every other
+// tightening.
+func layerSamplingRules(prev, next *config.ProjectLayer) []string {
+	if next == nil {
+		return nil
+	}
+	was, now := ab(prev), ab(next)
+	var rules []string
+	if added := addedStrings(was.Challengers, now.Challengers); len(added) > 0 {
+		rules = append(rules, "adds the A/B challenger(s) "+safetext.FieldListLine(added))
+	}
+	if now.Rate > was.Rate {
+		rules = append(rules, fmt.Sprintf("raises ab.rate from %v to %v, so more of the project's runs become challengers", was.Rate, now.Rate))
+	}
+	if was.MaxPairs() < now.MaxPairs() {
+		rules = append(rules, fmt.Sprintf("raises ab.max_pairs_per_day from %d to %d, so more of the project's runs are sampled at once", was.MaxPairs(), now.MaxPairs()))
+	}
+	return rules
+}
+
 // ab is a layer's A/B block, with a nil layer read as the block a project that
 // published none has: the zero value, whose MaxPairs takes the shipped default
 // exactly as a run's own resolution does.

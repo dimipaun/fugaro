@@ -349,6 +349,7 @@ func runRigorSecurity(cmd *cobra.Command, o securityOptions, remove bool) error 
 		Typed:      typed,
 		TypedWhy:   why,
 		AgentWrite: true,
+		AgentAimed: settingsAimedAtTheProject(sel, lc),
 		Kind:       target.kind,
 		Command:    securityCommand(o, remove),
 		Yes:        o.yes,
@@ -359,7 +360,7 @@ func runRigorSecurity(cmd *cobra.Command, o securityOptions, remove bool) error 
 	// row — is a write a session may make (D3425, AG3), so the fence refuses
 	// none of it and the gate is the only door: it hands the gate no keep
 	// sentence, because a security path is neither a budget nor allow_data_to.
-	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, "", old, next, "rigor security", settingsGateReads(cmd, o.yes, o.ask, false))
+	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, "", false, old, next, "rigor security", settingsGateReads(cmd, o.yes, o.ask, false))
 	if err != nil {
 		return err
 	}
@@ -369,7 +370,7 @@ func runRigorSecurity(cmd *cobra.Command, o securityOptions, remove bool) error 
 	// write and a later change to what the key holds would otherwise bypass it.
 	// A repository's own file is no layer file, and settingsLayerGate answers
 	// nothing for it.
-	if err := settingsLayerGate(cmd, target, settingsWriteOptions{layer: layer}, key, old, next); err != nil {
+	if err := settingsLayerGate(cmd, target, settingsWriteOptions{layer: layer}, key, "", old, next); err != nil {
 		return err
 	}
 	if err := askDecide(cmd.OutOrStdout(), askFlags{ask: o.ask}, managed.Managed, settingsEditConditions(cmd, edit)); err != nil {

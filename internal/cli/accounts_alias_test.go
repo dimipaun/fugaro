@@ -163,7 +163,7 @@ func TestAccountsAliasWritesInAgentSession(t *testing.T) {
 			t.Setenv(marker, "1")
 
 			out, _, err := execute(t, "accounts", "alias", "set", "reviewer", "team-b")
-			accountsSessionConvergeLeft(t, err, "fugaro accounts alias")
+			accountsSessionConvergeLeft(t, err, "accounts alias")
 			if got := r.addLocal(t).ClaudeAccountAliases["reviewer"]; got != "team-b" {
 				t.Errorf("claude_account_aliases.reviewer = %q, want team-b: the write did not land\n%s", got, out)
 			}
@@ -180,7 +180,7 @@ func TestAccountsAliasWritesInAgentSession(t *testing.T) {
 			t.Setenv(marker, "1")
 
 			out, _, err := execute(t, "accounts", "alias", "rm", "reviewer")
-			accountsSessionConvergeLeft(t, err, "fugaro accounts alias")
+			accountsSessionConvergeLeft(t, err, "accounts alias")
 			if _, still := r.addLocal(t).ClaudeAccountAliases["reviewer"]; still {
 				t.Errorf("claude_account_aliases.reviewer survived the removal:\n%s", out)
 			}

@@ -269,8 +269,12 @@ repos:
 // `apply`'s, so no managed gate opens them (initRun.gateable) and every one of
 // them is left for the person in the run's own words — which is the same
 // refusal this command gave a session before AG3, at the step it belongs to.
-// door is the program-and-door the left step names: `fugaro accounts alias` for
-// either leaf of that command.
+// door is the door the left step names — `accounts alias` for either leaf of
+// that command — and it is asked as the tail of the command line: what stands
+// in front of it is the program the run was started as (selfCommand), which in
+// a test is this process's own name rather than `fugaro`. The assertion is
+// therefore on the door and its arguments and not on the word in front of them,
+// as this file's other command-line assertions are.
 func accountsSessionConvergeLeft(t *testing.T, err error, door string) {
 	t.Helper()
 	var ny *initflow.NeedsYouError
@@ -280,8 +284,11 @@ func accountsSessionConvergeLeft(t *testing.T, err error, door string) {
 	if ny.Left.Stage != initflow.Installation {
 		t.Errorf("the left step is %q, want the installation", ny.Left.Stage)
 	}
-	if !slices.Contains(ny.Left.Commands, door) {
-		t.Errorf("the left step names %v, want a command under %q: nothing tells the person what to run", ny.Left.Commands, door)
+	named := slices.ContainsFunc(ny.Left.Commands, func(c string) bool {
+		return c == door || strings.HasSuffix(c, " "+door)
+	})
+	if !named {
+		t.Errorf("the left step names %v, want a command ending in %q: nothing tells the person what to run", ny.Left.Commands, door)
 	}
 }
 
@@ -305,7 +312,13 @@ func accountsSessionConvergeLeft(t *testing.T, err error, door string) {
 func TestAccountsSwitchWritesInAgentSession(t *testing.T) {
 	for _, marker := range agentMarkers {
 		t.Run(marker, func(t *testing.T) {
-			t.Setenv(marker, "1")
+			// The marker is set AFTER each arm's own rig, and not before it: a
+			// rig clears every marker it is built over (newAddRigWith and
+			// switchFixture both call noAgentSession, which is what a fixture
+			// that means "the owner, at their own terminal" wants), so a marker
+			// set first would be wiped by the rig and the arm would run as the
+			// person's own terminal — the one state this test must not study the
+			// pick in.
 
 			t.Run("the write", func(t *testing.T) {
 				r := newAddRigWith(t, switchRigLocal)
@@ -313,9 +326,10 @@ func TestAccountsSwitchWritesInAgentSession(t *testing.T) {
 				node["default_claude_account"] = "team-a"
 				node["claude_account_stages"] = map[string]any{"review": "team-a"}
 				r.db.Set(projectpolicy.PathShared(), node)
+				t.Setenv(marker, "1")
 
 				out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
-				accountsSessionConvergeLeft(t, err, "fugaro accounts switch")
+				accountsSessionConvergeLeft(t, err, "accounts switch")
 				lc := r.addLocal(t)
 				if lc.DefaultClaudeAccount != "team-b" {
 					t.Errorf("default_claude_account = %q, want team-b: the switch did not write the keys it moves\n%s\n%s", lc.DefaultClaudeAccount, out, errOut)
@@ -327,6 +341,7 @@ func TestAccountsSwitchWritesInAgentSession(t *testing.T) {
 
 			t.Run("--dry-run", func(t *testing.T) {
 				switchFixture(t, switchChoiceTail)
+				t.Setenv(marker, "1")
 				before := switchFile(t)
 				out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b", "--dry-run")
 				if err != nil {
@@ -342,6 +357,7 @@ func TestAccountsSwitchWritesInAgentSession(t *testing.T) {
 
 			t.Run("nothing names FROM", func(t *testing.T) {
 				switchFixture(t, switchChoiceTail)
+				t.Setenv(marker, "1")
 				out, errOut, err := execute(t, "accounts", "switch", "team-b", "team-a")
 				if err != nil {
 					t.Fatalf("a switch where nothing names FROM: %v\n%s\n%s", err, out, errOut)

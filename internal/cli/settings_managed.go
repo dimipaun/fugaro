@@ -171,14 +171,16 @@ func settingsGateReads(cmd *cobra.Command, yes, ask, ownerOnly bool) bool {
 // condition, and a gate consulted anywhere else would be reading marks for a
 // write this condition does not cover (D1025).
 //
-// keep is why a repository write is the exception it is (AG3): a session's
-// ordinary repo write is admitted with no mark read, but a keep write — one
-// that raises a budget or widens allow_data_to — is refused at the fence, so
-// the gate is asked about it and the session reads the gate's own rule rather
-// than only the fence's sentence.
-func settingsGateAsks(marker string, asks bool, kind settingsDocKind, keep bool) bool {
+// keep and reserved are the two classes that make a repository write the
+// exception it is (AG3): a session's ordinary repo write is admitted with no
+// mark read, but a keep write — one that raises a budget or widens
+// allow_data_to — or a reserved one — a key that carries a secret or a token,
+// which the session's fence admits and this gate refuses — is one the session
+// may not make, so the gate is asked about it and the session reads the gate's
+// own rule rather than only the fence's sentence.
+func settingsGateAsks(marker string, asks bool, kind settingsDocKind, keep, reserved bool) bool {
 	if marker != "" {
-		return kind != settingsDocRepo || keep
+		return kind != settingsDocRepo || keep || reserved
 	}
 	return asks
 }
@@ -294,9 +296,9 @@ func settingsWriteGate(ctx context.Context, lc *localcfg.Config, marker, subcomm
 // nothing unless
 // `selPath` is the selected project's own config file
 // (settingsConfigIsTheProjects).
-func settingsManagedStep(ctx context.Context, lc *localcfg.Config, selPath string, target settingsTarget, key string, keep string, old, newData []byte, subcommand string, asks bool) (initflow.Managed, managedGate, error) {
+func settingsManagedStep(ctx context.Context, lc *localcfg.Config, selPath string, target settingsTarget, key string, keep string, reserved bool, old, newData []byte, subcommand string, asks bool) (initflow.Managed, managedGate, error) {
 	marker := settingsGateMarker(processTerminal())
-	if lc == nil || !settingsGateAsks(marker, asks, target.kind, keep != "") {
+	if lc == nil || !settingsGateAsks(marker, asks, target.kind, keep != "", reserved) {
 		return initflow.Managed{}, managedGate{}, nil
 	}
 	if !settingsConfigIsTheProjects(selPath, lc.Name) {
@@ -404,12 +406,14 @@ const (
 	settingsRegistryRule = "the key is one the settings registry knows and this path writes (spec §4.4)"
 	settingsLayerRule    = "the key may be set at the layer this write lands in (the registry's Layers, spec §4.2 step 2)"
 	// settingsKeepRule is what a coding agent's session may not write (D3425
-	// as amended): a write that raises a budget, or one that widens
-	// allow_data_to. It is asked of every write a session makes through this
-	// gate, at every layer, and its refusal is the caller's own sentence —
-	// settingsAgentKeepRefusal's, which is the same sentence the write path's
+	// as amended): a write that raises a budget, one that widens allow_data_to,
+	// or one that puts more of the project's runs into the A/B sampling — the
+	// three directions whose spend is the owner's. It is asked of every write a
+	// session makes through this gate, at every layer, and its refusal is the
+	// caller's own sentence — settingsAgentKeepRefusal's or
+	// settingsSamplingRefusal's, which is the same sentence the write path's
 	// fence prints where no gate is read, so the two doors say one thing.
-	settingsKeepRule = "the write raises no budget and widens no allow_data_to, the two directions a coding agent's session may not make (D3425)"
+	settingsKeepRule = "the write raises no budget and widens no allow_data_to, the directions a coding agent's session may not make (D3425)"
 	// settingsProfilesRule is spec §4.2's executable-key guard over the project
 	// layer's profiles block. The keys it protects are the ones that run as
 	// shell — a build script, an apt package, a command — and they are
@@ -547,6 +551,30 @@ var settingsReservedRuns = [][]string{
 // published document.
 func settingsReservedRefusal(key string) string {
 	run := layerReservedRunIn(settingsReservedRuns, strings.Split(key, "."))
+	if len(run) == 0 {
+		return ""
+	}
+	return ruleSaid(settingsReservedRule, fmt.Sprintf("%s is a key no coding agent's session writes, whatever the registry says about it: the project's owner writes it at their own terminal", safetext.Field(strings.Join(run, "."))))
+}
+
+// settingsLayerReservedRefusal is settingsReservedRefusal over the runs the
+// PROJECT LAYER's own door refuses (layerReservedRuns): the list `fugaro
+// config publish` reads, two runs wider than the settings door's — `budget.*`
+// and `governance.*`. The settings door hands those two to its keep rule,
+// because a session may tighten a cap and may not raise one; the layer file is
+// no document of a session's at all, so its door refuses the run whole, exactly
+// as the publish door does and in its words.
+//
+// Two doors, two lists: `settings set --layer repo` writes a checkout's file,
+// where a cap's direction is the whole question, and `settings set --layer
+// project` writes the file every repository of the project runs under.
+//
+// The one direction the layer door hands back instead of refusing is a write of
+// 0, which is `unset` spelled as a write (D1540): that is the keep class's
+// sentence wherever it lands, and settingsLayerReservedGate is where the two
+// lists meet.
+func settingsLayerReservedRefusal(key string) string {
+	run := layerReservedRunIn(layerReservedRuns, strings.Split(key, "."))
 	if len(run) == 0 {
 		return ""
 	}

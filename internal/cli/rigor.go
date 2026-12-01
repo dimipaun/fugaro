@@ -525,6 +525,7 @@ func runRigorSet(cmd *cobra.Command, name string, o rigorOptions) error {
 		Typed:      typed,
 		TypedWhy:   why,
 		AgentWrite: true,
+		AgentAimed: settingsAimedAtTheProject(sel, lc),
 		Kind:       target.kind,
 		Command:    rigorSetCommand(name, o),
 		Yes:        o.yes,
@@ -536,7 +537,7 @@ func runRigorSet(cmd *cobra.Command, name string, o rigorOptions) error {
 	// verdict. Lowering rigor is a write a session may make (D3425 as amended,
 	// AG3), so it hands the gate no keep sentence — the typed form is still the
 	// fence's, and no rigor edit raises a budget or widens allow_data_to.
-	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, "", old, next, "rigor set", settingsGateReads(cmd, o.yes, o.ask, false))
+	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, "", false, old, next, "rigor set", settingsGateReads(cmd, o.yes, o.ask, false))
 	if err != nil {
 		return err
 	}
@@ -544,7 +545,7 @@ func runRigorSet(cmd *cobra.Command, name string, o rigorOptions) error {
 	// of it: the reserved keys and the keys that run as shell (spec §3.6, D1175).
 	// A rigor edit moves neither, and the check is here because this is a layer
 	// write and a later change to what the key holds would otherwise bypass it.
-	if err := settingsLayerGate(cmd, target, settingsWriteOptions{layer: layer}, key, old, next); err != nil {
+	if err := settingsLayerGate(cmd, target, settingsWriteOptions{layer: layer}, key, "", old, next); err != nil {
 		return err
 	}
 	if err := askDecide(cmd.OutOrStdout(), askFlags{ask: o.ask}, managed.Managed, settingsEditConditions(cmd, edit)); err != nil {
