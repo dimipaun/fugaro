@@ -281,24 +281,19 @@ func (r *run) launchAccount() string {
 // a repoint that fails a launched, not-yet-bootstrapped run closed
 // (docs/account-aliases/reconciliation.md F3 and its alternative (c)).
 //
-// The repository the list is read about is named the way this run's own job
-// names it, which is the pair the rest of the run reads: a project job's
-// provider is the one its own name pins (job.Provider, as checkProviderAdmission
-// and stageAccountCandidates read it) and a per-repository run's is the kind the
-// slug it was launched with derives (providerForSlug). A run admitted to a
-// project job is therefore judged by its job's provider and not by its slug.
+// The repository the list is read about is named the way this run's own
+// identity decides it, which is the pair the rest of the run reads (runKind, as
+// checkProviderAdmission and stageAccountCandidates read it): a per-account
+// project job's provider is the one its own name pins, a profile job's and a
+// per-repository run's the kind the slug derives. A run admitted to a project
+// job is therefore judged by that kind and not by its slug.
 func (r *run) admitStageAccount(p *projectpolicy.Policy, stage, own, node string) error {
 	acct, ok := p.Accounts[own]
 	if !ok {
 		return nil
 	}
 	intro := fmt.Sprintf("the %s stage is %q in the published policy and this run was launched with %q: a repoint moves new launches only (D2094), so this run keeps the account its launch resolved, and it may keep it only where the node still admits this repository to that account", stage, node, own)
-	kind := ""
-	if job, project := r.projectJob(); project {
-		kind = job.Provider
-	} else if k, ok := providerForSlug(r.d.Store.Slug(), r.spec.Repo); ok {
-		kind = k
-	}
+	kind, _ := r.runKind()
 	canonical := ""
 	if kind != "" {
 		var err error

@@ -556,6 +556,34 @@ func TestWorkspaceServiceAdmitsTheOwnerOnGcloudsAudience(t *testing.T) {
 	}
 }
 
+// TestWorkspaceServiceAdmitsTheOwnerOnTheADCAudience: the other audience one of
+// the workspace owner's people mints for is the id their Application Default
+// Credentials answer with (ADCAudience), and it is admitted on exactly the
+// class gcloud's own audience is admitted on and on no other — a person whose
+// gcloud login has expired and whose ADC is fresh reads a workspace-wide route
+// with it, and a member's job still may not present it.
+func TestWorkspaceServiceAdmitsTheOwnerOnTheADCAudience(t *testing.T) {
+	f := newWSFixture(t)
+	ctx := context.Background()
+	adc := func(c map[string]any) { c["aud"] = ADCAudience }
+	owner, err := f.ws.Owner(ctx, f.ownerToken(adc))
+	if err != nil {
+		t.Fatalf("Owner for one of the workspace owner's people on the ADC audience: %v", err)
+	}
+	if owner.Class != ClassWorkspaceOwner || owner.Account != wsOwner {
+		t.Errorf("the caller resolved to %+v, want the workspace owner's own person", owner)
+	}
+	if err := f.ws.WorkspaceWide(owner); err != nil {
+		t.Errorf("WorkspaceWide for the owner's person on the ADC audience = %v, want it admitted: the class is admitted nowhere else", err)
+	}
+	if _, err := f.ws.Caller(ctx, f.jobToken(wsAccountA, adc)); !errors.Is(err, ErrUnverifiedJob) {
+		t.Errorf("Caller for a member's job on the ADC audience = %v, want ErrUnverifiedJob: that audience is the person class's alone", err)
+	}
+	if _, err := f.ws.Caller(ctx, f.jobToken(wsMemberPerson, adc)); !errors.Is(err, ErrUnverifiedJob) {
+		t.Errorf("Caller for an address on neither list on the ADC audience = %v, want ErrUnverifiedJob", err)
+	}
+}
+
 // TestWorkspaceServiceAnswersTheConfiguredSpellingOfAnAccount: what a caller is
 // answered with is the address the OPERATOR configured, not the one the token
 // presented. The fold is what matches them, and two spellings that fold together

@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repourl"
@@ -46,17 +47,34 @@ func cloudRunExecution(job string) string {
 	return "projects/aurora-fp/locations/europe-west1/jobs/" + job + "/executions/" + job + "-aaaaa"
 }
 
-// projectJob is one run's job identity as a fixture builds it: the triple the
-// job's name is computed from (gcp.ProjectJobName, plan task 3.2 step 1) and
-// the two repositories the run's own halves name — the slug it was launched for
-// (FUGARO_RUN) and the repository its task.json names. The two are the same
-// repository in every test but the binding's own.
+// projectJob is one run's job identity as a fixture builds it: the name the
+// platform reports an execution of and the two repositories the run's own
+// halves name — the slug it was launched for (FUGARO_RUN) and the repository
+// its task.json names. The two are the same repository in every test but the
+// binding's own.
+//
+// Which name that is, is the entry: a profile job's name is written from its
+// profile and its catalog entry (gcp.ProfileJobName, J1) and a per-account
+// job's from its (profile, provider, account) triple (gcp.ProjectJobName, plan
+// task 3.2 step 1), and the empty entry is the per-account shape. A profile
+// job's provider and account are the fixture's own spelling of "the name
+// carries neither" and reach no name: they are what the run must not read.
 type projectJob struct {
 	profile  string
 	provider string
 	account  string
+	entry    string // "" is a per-account job; a profile job's catalog entry otherwise
 	slugRepo string
 	specRepo string // "" is the same repository as slugRepo (the bound case)
+}
+
+// jobName is the name the fixture's job is deployed and reported under: the
+// pair of a profile job, the triple of a per-account one.
+func (j projectJob) jobName() string {
+	if j.entry != "" {
+		return gcp.ProfileJobName(j.profile, j.entry)
+	}
+	return gcp.ProjectJobName(j.profile, j.provider, j.account)
 }
 
 // projectJobOf is the fixture's own project job: the default profile, serving
@@ -108,7 +126,7 @@ func projectRunCfg(t *testing.T, job projectJob, cfg, mode, capUSD, policy strin
 		// nothing to refuse (admissionRunCfg's check, for the same reason).
 		t.Fatalf("task.Slug(%q, %q) is the fixture's own slug; the test would check nothing", job.provider, job.slugRepo)
 	}
-	b.deps.Execution = cloudRunExecution(gcp.ProjectJobName(job.profile, job.provider, job.account))
+	b.deps.Execution = cloudRunExecution(job.jobName())
 	if slug != repoSlug || job.specRepo != "acme/app" {
 		store := runstore.Open(b.harness.bucket, slug, runID)
 		// The project layer travels with the task, as it does at a launch: it
@@ -136,6 +154,30 @@ func projectRunCfg(t *testing.T, job projectJob, cfg, mode, capUSD, policy strin
 	if policy != "" {
 		b.db.Set(projectpolicy.PathShared(), json.RawMessage(policy))
 	}
+	return b
+}
+
+// profileJobRun is projectRunCfg re-homed on a run in a profile job (J1): the
+// platform reports an execution of gcp.ProfileJobName(profile, entry), a name
+// written from a profile and a catalog entry and from nothing else (spec item
+// 2), and the run's own identity is the fixture's repository under github — its
+// slug and its task.json, which is the whole of the repository, the forge, the
+// workflow and the purpose a run of it has.
+//
+// The container is a job's and not a local invocation's (Deps.Local false, and
+// the project a cloud run carries), because a profile job mounts no model
+// credential at all (spec item 5): its environment carries the installation's
+// credentials service and nothing a model call could authenticate with, so the
+// run's model path is the service's, and the fixture's test upstream is taken
+// out of it — a run whose calls are the service's has the installation's own
+// service as its upstream and never a stand-in (serviceUpstream). Nothing is
+// called at the URL: no step of these fixtures makes a model call.
+func profileJobRun(t *testing.T, profile, entry, cfg, mode, capUSD, policy string) *bk {
+	t.Helper()
+	job := projectJob{profile: profile, entry: entry, provider: "github", slugRepo: "acme/app"}
+	b := projectRunCfg(t, job, cfg, mode, capUSD, policy)
+	b.deps.Local, b.deps.Project, b.deps.GatewayUpstream = false, "aurora", ""
+	b.deps.Env = append(b.deps.Env, providers.EnvCredentialsServiceURL+"="+proxyServiceEnv)
 	return b
 }
 
@@ -185,6 +227,18 @@ func projectPolicyNamed(name, project, profile string) string {
 // publish publishes.
 func projectPolicyCloning(project, url string) string {
 	return `{"version":9,"allow_repos":` + project + `,"clone_urls":{"github%2Facme%2Fapp":"` + url + `"},` +
+		`"profiles":{"standard":{"provider":"github",` + profileShape + `}}}`
+}
+
+// projectPolicyMapped is projectPolicyFor plus the workflow_images mapping the
+// profile-job tests run under (IM7): the fixture's repository and workflow
+// mapped to one catalog entry, so the entry's job is one this project deploys.
+// The member name is the escaped spelling the node holds — a canonical
+// repository name carries slashes and RTDB refuses a key containing one
+// (projectpolicy's WorkflowImages) — so the fixture publishes what a real
+// publish publishes.
+func projectPolicyMapped(project, entry string) string {
+	return `{"version":9,"allow_repos":` + project + `,"workflow_images":{"github%2Facme%2Fapp%2Fapp":"` + entry + `"},` +
 		`"profiles":{"standard":{"provider":"github",` + profileShape + `}}}`
 }
 
@@ -314,6 +368,88 @@ func TestProjectJobRunsWhenTheProfileAdmitsTheRepository(t *testing.T) {
 	b := projectRun(t, projectJobOf(), "off", "", projectPolicyFor(`["github/acme/*"]`, ""))
 	projectHost(t, b)
 	projectSucceeded(t, b)
+}
+
+// TestRunnerPlacesByProfileEntry (J1): a run in a profile job is placed by the
+// pair its name was written from — a profile the published policy defines and a
+// catalog entry this project deploys (gcp.ProfileJobName, profileJobCandidates)
+// — and by nothing else. A profile job's name carries no forge, no account, no
+// repository and no review twin (spec item 2), so a run of one takes its
+// repository, its forge, its workflow and its purpose from its own identity:
+// the slug it was launched with, the task.json it read and its own mode.
+//
+// The placements are the two axes of the pair and the fallback between them:
+// the pair the project's workflow mapping names (IM7), which is the entry the
+// workflow's image is run on and the whole reason the entry axis exists; the
+// default entry, which is the job every workflow that maps nothing runs on
+// (F13) and the one an installation that has migrated no workflow already
+// deploys; and a second profile's job, selected by the workflow the way a
+// launch selects one (job_profile), which is the profile axis. Then the two
+// refusals that keep the placement a match and not a guess: an entry no mapping
+// names is not a job of this project's policy, and the launcher's provider
+// claim cannot put a forge on a job whose name holds none — it may only refuse.
+//
+// Mutation (run, restored): match the per-account names alone (J1's red step,
+// before the profile pass existed), or drop the mapping's entries from the
+// candidate set. The first two subtests halt with cannotPlaceJob, and the
+// third — the entry axis — does too: a profile job is one the runner cannot
+// place.
+func TestRunnerPlacesByProfileEntry(t *testing.T) {
+	const (
+		mapped = "go"
+		heavy  = "heavy"
+	)
+	t.Run("the pair the workflow mapping names", func(t *testing.T) {
+		b := profileJobRun(t, projectpolicy.DefaultProfileName, mapped, gwConfig(t, ""), "off", "",
+			projectPolicyMapped(`["github/acme/*"]`, mapped))
+		projectHost(t, b)
+		projectSucceeded(t, b)
+	})
+	t.Run("the default entry, on a project that maps no workflow", func(t *testing.T) {
+		b := profileJobRun(t, projectpolicy.DefaultProfileName, config.DefaultCatalogEntry, gwConfig(t, ""), "off", "",
+			projectPolicyFor(`["github/acme/*"]`, ""))
+		projectHost(t, b)
+		projectSucceeded(t, b)
+	})
+	t.Run("a second profile's job, on the workflow that selects it", func(t *testing.T) {
+		b := profileJobRun(t, heavy, config.DefaultCatalogEntry, selectingProfile(t, heavy), "off", "",
+			projectPolicyNamed(heavy, `["github/acme/*"]`, ""))
+		projectHost(t, b)
+		projectSucceeded(t, b)
+	})
+	t.Run("an entry no mapping names is not a job of this project", func(t *testing.T) {
+		b := profileJobRun(t, projectpolicy.DefaultProfileName, "node", gwConfig(t, ""), "off", "",
+			projectPolicyMapped(`["github/acme/*"]`, mapped))
+		projectHost(t, b)
+		rec, err := b.run(t)
+		refusedAdmission(t, b, rec, err,
+			gcp.ProfileJobName(projectpolicy.DefaultProfileName, "node"),
+			"neither a project job of this project's policy", "profile job", "catalog entry")
+	})
+	t.Run("the launcher's provider claim may only refuse", func(t *testing.T) {
+		b := profileJobRun(t, projectpolicy.DefaultProfileName, config.DefaultCatalogEntry, gwConfig(t, ""), "off", "",
+			projectPolicyFor(`["github/acme/*"]`, ""))
+		b.deps.ProviderKind = "bitbucket"
+		projectHost(t, b)
+		rec, err := b.run(t)
+		refusedAdmission(t, b, rec, err,
+			"bitbucket", runner.GitProviderEnv, "profile job",
+			gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry),
+			"may only tighten")
+	})
+}
+
+// selectingProfile is the fixture's config with the workflow selecting a job
+// profile by name: the selection a launch computes the job's name from and the
+// one checkJobProfile holds the job a run is in to.
+func selectingProfile(t *testing.T, name string) string {
+	t.Helper()
+	base := gwConfig(t, "")
+	cfg := strings.Replace(base, "    commands:", "    job_profile: "+name+"\n    commands:", 1)
+	if cfg == base {
+		t.Fatal("the fixture's workflow no longer writes commands:")
+	}
+	return cfg
 }
 
 // classConfig is the fixture's config with the workflow's clock moved out to an

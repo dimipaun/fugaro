@@ -16,6 +16,7 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/ee/coordinator"
+	fcli "github.com/dimipaun/fugaro/internal/cli"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
@@ -421,7 +422,9 @@ func newBitbucketStatusFixture(t *testing.T, mint *readMintServer) *bitbucketSta
 
 	api := newBitbucketAPI(t, "acme", "legacy", bitbucketSweepPR)
 	prevID, prevPerson, prevProvider := coordinatorIdentityToken, coordinatorPersonIdentity, coordinatorBitbucketProvider
-	coordinatorPersonIdentity = func(context.Context, string) (string, error) { return personIdentity, nil }
+	coordinatorPersonIdentity = func(context.Context, string) (fcli.PersonMint, error) {
+		return fcli.PersonMint{Token: personIdentity}, nil
+	}
 	// The job's seam is the one this command must NOT use: a person's status
 	// read presents the person (G4), and a metadata-server identity here would
 	// be the coordinator class arriving on a machine that is not the job.

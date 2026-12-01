@@ -149,10 +149,10 @@ An item whose read has not answered yet shows its skeleton and no count.
 
 | Item | The read behind it | Flags | Size | Time |
 | --- | --- | --- | --- | --- |
-| **A pull request waiting for review or merge** | `fugaro coordinator status --from-store --all --json` (`coordinator.status`, `ee/coordinator/cli/coordinator_view.go` `runCoordinatorStatusFromStore`) | `--from-store --all --json`, fixed words of the row | ~724 KB | `(unmeasured)` |
-| **A halted or failed job** | `fugaro runs ls --json --since 24h --limit 20` (`runs.list` + the two new flags of D818) | `--since 24h --limit 20` | `(unmeasured)` | about 5.8 s at 24 h, plus the parse |
-| **A plan task ready to launch** | `fugaro plan status --json --all` (`plan.status`, `internal/cli/plan_status.go`) | `--all`, from the row's own declared argument | `(unmeasured)` | `(unmeasured)` — it walks the checkout and spawns one `gh` per joined pull request, up to 32 |
-| **A budget alert** | `fugaro budget show --json` (`budget.show`) | `--repo` per repository, `--all` for the fleet | `(unmeasured)` | `(unmeasured)` |
+| **A pull request waiting for review or merge** | `fugaro coordinator status --from-store --all --json` (`coordinator.status`, `ee/coordinator/cli/coordinator_view.go` `runCoordinatorStatusFromStore`) | `--from-store --all --json`, fixed words of the row | about 3.0 MB (679 records, 650 pull requests; the earlier ~724 KB is stale) | about 10.0 s |
+| **A halted or failed job** | `fugaro runs ls --json --since 24h --limit 20` (`runs.list` + the two new flags of D818) | `--since 24h --limit 20` | about 62.9 KB | about 5.8 s (the unlimited 24 h read takes 6.7 s: `--limit` trims the output, not the read), plus the parse |
+| **A plan task ready to launch** | `fugaro plan status --json --all` (`plan.status`, `internal/cli/plan_status.go`) | `--all`, from the row's own declared argument | about 407.7 KB (38 plans, 963 tasks) | about 46.9 s — it walks the checkout and spawns one `gh` per joined pull request, up to 32 |
+| **A budget alert** | `fugaro budget show --json` (`budget.show`) | `--repo` per repository, `--all` for the fleet | about 3.8 KB | about 1.2 s |
 
 **Which pull requests are "waiting for you" is computed, never looked up.** A record is in the queue
 when all three hold, and each is a field the stored view already carries:

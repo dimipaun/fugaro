@@ -300,18 +300,13 @@ func (r *run) stageAccountCandidates(ctx context.Context) ([]string, error) {
 // repositories, "" when this run cannot name it that way. It is the name every
 // admission rule about this run's repository is asked with — the walk's list
 // (stageAccountCandidates) and a pool member's own allow_repos (poolchoice.go)
-// — so no two of them judge one repository under two names. A project job's
-// provider is the one its own name pins (job.Provider, as checkProviderAdmission
-// reads it) and a per-repository run's is the kind the slug it was launched with
-// derives (providerForSlug): a run admitted to a project job is judged by its
-// job's provider and not by its slug.
+// — so no two of them judge one repository under two names. The kind is the one
+// the run's own identity decides for it (runKind: a per-account project job's
+// is the one its own name pins, a profile job's and a per-repository run's the
+// one the slug derives), so a run admitted to a project job is judged by that
+// kind and not by its slug's.
 func (r *run) canonicalRepo() (string, error) {
-	kind := ""
-	if job, project := r.projectJob(); project {
-		kind = job.Provider
-	} else if k, ok := providerForSlug(r.d.Store.Slug(), r.spec.Repo); ok {
-		kind = k
-	}
+	kind, _ := r.runKind()
 	if kind == "" {
 		return "", nil
 	}
