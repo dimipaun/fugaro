@@ -59,6 +59,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -485,11 +486,18 @@ func refusalOf(t *testing.T, body []byte) credsvc.WireError {
 // TestRunScopeEndToEnd is I-RS's own test: the stub is gone, and a run on a
 // profile job is served its git token, its workflow secrets and its bucket by
 // its claim set alone — and refused another's.
+//
+// The claim set's job name is built with gcp.ProfileJobName, the launcher's own
+// derivation (C-JOBNAME), and NOT with anything the service holds: the service
+// is what this test cross-checks, so a name it spells for itself is a name the
+// claim agrees with by construction. This test asked the service for the name
+// once, and the spelling it answered with — the entry where the provider goes —
+// was refused by nothing until the claim stopped being written from it.
 func TestRunScopeEndToEnd(t *testing.T) {
 	w := rsE2EWorldUp(t)
 	otherSlug := w.slug(rsE2EOtherProv, rsE2EOtherRepo)
-	appJob := credsvc.ProfileJobName(rsE2EAppProfile, rsE2EEntry)
-	otherJob := credsvc.ProfileJobName(rsE2EOtherProfile, rsE2EEntry)
+	appJob := gcp.ProfileJobName(rsE2EAppProfile, rsE2EEntry)
+	otherJob := gcp.ProfileJobName(rsE2EOtherProfile, rsE2EEntry)
 	app := rsE2ERun{slug: w.appSlug(), run: "20261130-051158-aa11", claims: rsE2ECodeClaims(rsE2EWorkflow, appJob)}
 	appWeb := w.value(rsE2EAppProv, rsE2EAppRepo, rsE2EWorkflow)
 	appNightly := w.value(rsE2EAppProv, rsE2EAppRepo, rsE2EOtherWorkflow)

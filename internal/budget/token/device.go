@@ -346,11 +346,6 @@ const (
 	// agreement's key this one and not a key some other use of the same ECDH
 	// secret would derive (§8).
 	deliveryInfo = "fugaro-pairing-v1"
-	// nonceSize and tagSize are AES-GCM's, and they are the two sizes this
-	// envelope's format is laid out from: a nonce before the ciphertext and a
-	// tag after it.
-	nonceSize = 12
-	tagSize   = 16
 	// deliveryMinEnvelope is a version byte, the ephemeral key, a nonce and a
 	// tag: an envelope whose plaintext is empty is still this long, so anything
 	// shorter is not one.
