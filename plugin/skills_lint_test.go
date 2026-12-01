@@ -1375,7 +1375,7 @@ func TestLintSetupAndUpdateApplyOnlyInUserRuns(t *testing.T) {
 	expectViolation(t, demoTree(t, "Then run `fugaro update`.\n"), "applying fugaro update")
 	expectViolation(t, demoTree(t, "Never run `fugaro update`.\n"), "applying fugaro update")
 	expectViolation(t, demoTree(t, "```bash\nfugaro update\n```\n"), "applying fugaro update")
-	expectClean(t, demoTree(t, "Run `fugaro update --repo --plan-only` and `fugaro update --print-vars`.\n"))
+	expectClean(t, demoTree(t, "Run `fugaro update --plan-only` and `fugaro update --print-vars`.\n"))
 	expectClean(t, demoTree(t, "The user runs this in their own terminal after an upgrade, not through the agent:\n\n```bash user-runs\nfugaro update\n```\n"))
 }
 

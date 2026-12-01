@@ -105,7 +105,7 @@ func TestSetupSkillOpensBySayingWhichCommandItIs(t *testing.T) {
 // never with a flag that stands in for the user's own approval, and the
 // user-runs blocks name them only as the user's own step. Both doors apply —
 // setup creates and update re-converges — so both are the user's to run, and
-// the read-only plan the agent may run is `fugaro update --repo --plan-only`.
+// the read-only plan the agent may run is `fugaro update --plan-only`.
 func TestSetupSkillNeverApplies(t *testing.T) {
 	initRE := regexp.MustCompile(`fugaro (?:setup|update)\b[^\n]*`)
 	yesRE := regexp.MustCompile(`(^|\s)(--allow-delete|--forget|--allow-job-delete)(\s|$|\x60)`)
@@ -128,14 +128,14 @@ func TestSetupSkillNeverApplies(t *testing.T) {
 				if inFence && !inUserRuns && !planOnly {
 					t.Errorf("%s:%d: an applying command in a block that is not user-runs: %s", name, i+1, cmd)
 				}
-				if strings.Contains(cmd, "--plan-only") && strings.Contains(cmd, "--repo") {
+				if strings.Contains(cmd, "--plan-only") {
 					sawPlan = true
 				}
 			}
 		}
 	}
 	if !sawPlan {
-		t.Error("the skill never gives `fugaro update --repo --plan-only`")
+		t.Error("the skill never gives `fugaro update --plan-only`")
 	}
 }
 
@@ -368,7 +368,7 @@ func TestSetupSkillContent(t *testing.T) {
 	for file, wants := range map[string][]string{
 		"skills/setup/SKILL.md": {
 			"fugaro doctor --json", "fugaro secrets ls --repo --json", "fugaro image render", "fugaro image build --workflow <name>",
-			"fugaro image status --json", "fugaro image ls --json", "fugaro validate --json", "fugaro update --repo --plan-only", ".fugaro/<workflow>.Dockerfile", "blank Dockerfile",
+			"fugaro image status --json", "fugaro image ls --json", "fugaro validate --json", "fugaro update --plan-only", ".fugaro/<workflow>.Dockerfile", "blank Dockerfile",
 			".github/workflows", "Docker daemon", "`fugaro_yaml`", "WSL2", "agent.instructions",
 			"whole content", "_.source", "[hooks]",
 			"https://github.com/dimipaun/fugaro/blob/main/docs/base-image-migration.md",
