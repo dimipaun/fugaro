@@ -229,6 +229,11 @@ var settingSteps = []struct {
 	// after it (BR18); what a machine's `fugaro apply` makes of the entry is the
 	// same step, run where a person is at the terminal.
 	//
+	// The WITHDRAWAL is the same row's other writer and the same step (R16,
+	// D3111, BR21): the fact's third state is a written value, and what makes it
+	// live is this root applied with the Batch grants off — the same stage, on
+	// the same update, and no step of its own.
+	//
 	// The policy stage is restated beside it because a row of this table
 	// REPLACES what the registry declares for the key it answers and never adds
 	// to it: the fact's own row is the local config's (`loc`, both `local` and

@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
@@ -104,7 +105,8 @@ func newComputeStage(e *initEngine) *computeStage { return &computeStage{e: e} }
 // newUpdateComputeStage is the stage `fugaro update` registers where the
 // installation's own opt-in fact says it is on Batch (R2, D3110): the same root,
 // converged by the one command the upgrade is, on an installation that asked for
-// it.
+// it — and where the fact is the WITHDRAWAL, on the installation that asked for
+// the grants to come off (R16, BR21).
 func newUpdateComputeStage(e *initEngine) *computeStage {
 	return &computeStage{e: e, underUpdate: true}
 }
@@ -393,7 +395,25 @@ func (s *computeStage) updateApply(ctx context.Context) (initflow.Outcome, error
 	}
 	counts := infra.CountPlan(plan)
 	s.changes = &counts
-	if n := s.batchRunsInFlight(ctx); n > 0 {
+	if s.spec.SkipBatchGrants {
+		// The withdrawal, and the two things it says (R16, BR21). A Batch run in
+		// flight — a queued job included — holds exactly what this apply would
+		// take off it: the grants are what its VM claims with and is served by, so
+		// the update removes none of them here, says the count in one line and
+		// leaves the removal to the next update. That is the owner's requirement
+		// of 2026-11-09 and not a politeness: the grants going off under a queued
+		// job is a run that starts and cannot work. The block is written on this
+		// path as it is on every other (R10): what this run does not remove is
+		// still what it records about the installation.
+		if n := s.batchRunsInFlight(ctx); n > 0 {
+			fmt.Fprintf(r.w, "%s in flight: the Batch grants stay; the next update takes them off\n", runsPhrase(n))
+			if err := s.recordBatchBlock(ctx); err != nil {
+				return initflow.Outcome{}, err
+			}
+			return initflow.Outcome{Detail: "an opt-out waits for the " + runsPhrase(n)}, nil
+		}
+		fmt.Fprintln(r.w, "opted out: the Batch grants come off (the credentials service's bindings, the shared job accounts' roles and actAs); the custom role stays")
+	} else if n := s.batchRunsInFlight(ctx); n > 0 {
 		fmt.Fprintf(r.w, "%s in flight: this step changes nothing it holds\n", runsPhrase(n))
 	}
 	if err := s.apply(ctx, plan); err != nil {
@@ -447,27 +467,30 @@ func planChangesSomething(rc tf.ResourceChange) bool {
 }
 
 // batchRunsInFlight counts this project's runs in flight that were launched on
-// the Batch backend: the registry's entries, and each run's own launch record,
-// which is where the backend it started on is written (runstore.Launch.Backend).
-// It is the count R12's line carries.
+// the Batch backend, each narrowed by its own launch record, which is where the
+// backend it started on is written (runstore.Launch.Backend): a run on Cloud Run
+// holds nothing the compute root touches. It is the count R12's and R16's lines
+// carry.
 //
-// It reads the runs the way the update's own note does (announceRunsInFlight,
-// update_in_flight.go), narrowed to the runs whose record names this backend: a
-// run on Cloud Run holds nothing the compute root touches. Every failure is
-// silence and not an error -- the note's own rule: a count that could not be read
-// is a line nobody printed, never a reason for the one command the upgrade is to
-// stop.
+// Two reads make it up, because one of them alone misses the run R16 must wait
+// for. The first is the registry the update's own note reads
+// (announceRunsInFlight, update_in_flight.go) — a run's entry is written by the
+// run's OWN bootstrap, so it names only the runs that have already started. The
+// second is the runs the bucket holds a launch record for and no record yet: the
+// launcher writes that record when its job is created, before the job can have a
+// VM, so a queued Batch job is a run in flight that no registry entry names
+// (U9), and it is exactly the run the withdrawal must not strand — it would
+// start with the grants already off. The listing is the orchestrator's own
+// (runstore.ListSlugs, ListRunIDs), bounded to the window a run can still be in
+// flight for; a run that ended wrote its record and is left out, and a run that
+// died without writing one holds no more than a stale registry entry does.
+//
+// Every failure is silence and not an error — the note's own rule: a count that
+// could not be read is a line nobody printed, never a reason for the one command
+// the upgrade is to stop.
 func (s *computeStage) batchRunsInFlight(ctx context.Context) int {
 	e := s.e
 	if e.lc == nil {
-		return 0
-	}
-	lc, db, err := budgetDBFor(ctx, e.lc)
-	if err != nil {
-		return 0
-	}
-	agents, err := inFlightRegistry(ctx, db, lc)
-	if err != nil || len(agents) == 0 {
 		return 0
 	}
 	url := recordReadURL(e.lc)
@@ -479,16 +502,52 @@ func (s *computeStage) batchRunsInFlight(ctx context.Context) int {
 		return 0
 	}
 	defer b.Close()
+	seen := map[string]bool{}
 	n := 0
-	for slug, runs := range agents {
-		for runID := range runs {
-			launch, err := runstore.Open(b.Bucket, slug, runID).ReadLaunch(ctx)
-			if err != nil || launch == nil {
+	counted := func(slug, runID string) {
+		if seen[slug+"/"+runID] {
+			return
+		}
+		launch, err := runstore.Open(b.Bucket, slug, runID).ReadLaunch(ctx)
+		if err != nil || launch == nil || launch.Backend != backend.CloudBatch {
+			return
+		}
+		seen[slug+"/"+runID] = true
+		n++
+	}
+	if _, db, err := budgetDBFor(ctx, e.lc); err == nil {
+		if agents, err := inFlightRegistry(ctx, db, e.lc); err == nil {
+			for slug, runs := range agents {
+				for runID := range runs {
+					counted(slug, runID)
+				}
+			}
+		}
+	}
+	slugs, err := runstore.ListSlugs(ctx, b.Bucket)
+	if err != nil {
+		return n
+	}
+	since := time.Now().UTC().Add(-runInFlightWindow)
+	for _, slug := range slugs {
+		ids, err := runstore.ListRunIDs(ctx, b.Bucket, slug, since)
+		if err != nil {
+			continue
+		}
+		for _, runID := range ids {
+			if seen[slug+"/"+runID] {
 				continue
 			}
-			if launch.Backend == backend.CloudBatch {
-				n++
+			st := runstore.Open(b.Bucket, slug, runID)
+			launch, err := st.ReadLaunch(ctx)
+			if err != nil || launch == nil || launch.Backend != backend.CloudBatch {
+				continue
 			}
+			if _, err := st.ReadRecord(ctx); err == nil {
+				continue
+			}
+			seen[slug+"/"+runID] = true
+			n++
 		}
 	}
 	return n
@@ -745,6 +804,17 @@ func (s *computeStage) prepare(ctx context.Context) error {
 		CredentialsAccountID: credentialsAccountID(e.lc),
 
 		ReaperRefuseProjects: refuse,
+	}
+	// The withdrawal (R16, BR21, D3111): an installation whose fact is the
+	// WRITTEN withdrawal has the root applied with every Batch grant OFF — the
+	// service's two bindings and the shared project job accounts' Batch role and
+	// the launchers' actAs on them go, while the custom roles and everything else
+	// this root provisions stay as they are (SkipBatchGrants' own comment,
+	// modules/compute/iam.tf). It is the update door's rule and no other's:
+	// `--provision-batch` is the first provisioning, the one the owner asks for by
+	// its own flag, and the fact's other two states apply the full root.
+	if s.underUpdate && e.lc.Batch.OptInWithdrawn() {
+		spec.SkipBatchGrants = true
 	}
 	vars, err := infra.ComputeVars(spec)
 	if err != nil {

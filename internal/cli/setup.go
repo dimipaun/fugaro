@@ -998,11 +998,14 @@ func (e *initEngine) firstRun() bool {
 //
 // A machine's own `backend:` is not read either way: a machine that has selected
 // nothing, or one that has selected cloud-run, converges the same root as one
-// that selected cloud-batch (F32). A nil config, an absent fact and a
-// withdrawn one are all "not in", and a withdrawn one is BR20's and BR21's own
-// step rather than this one's.
+// that selected cloud-batch (F32). A nil config and an absent fact are both
+// "never opted in" and reach nothing; a WITHDRAWN fact reaches the stage too
+// (R16, BR21), because the step that takes the grants off is this one — the root
+// applied with the grants off — and a door cannot leave alone what it never
+// reaches. What the stage does with the fact is its own (computeStage.prepare,
+// updateApply).
 func (e *initEngine) updatesComputeRoot() bool {
-	if e.lc == nil || !e.lc.Batch.OptedIn() {
+	if e.lc == nil || (!e.lc.Batch.OptedIn() && !e.lc.Batch.OptInWithdrawn()) {
 		return false
 	}
 	switch e.r.o.door {
