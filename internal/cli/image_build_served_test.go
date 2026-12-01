@@ -33,11 +33,12 @@ func TestImageBuildServedNamesNoSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// newCloudFixture already records the repository's root as applied with the
-	// service on, which is the world this test means: the build of a served
-	// repository names no secret.
-	if !strings.Contains(string(data), ", credentials_service_ready: true }") {
-		t.Fatalf("the fixture's repos entry is not the one this test means:\n%s", data)
+	switched := strings.Replace(string(data), "workflows: [web] }", "workflows: [web], credentials_service_ready: true }", 1)
+	if switched == string(data) {
+		t.Fatalf("the fixture's repos entry is not the one this rewrites:\n%s", data)
+	}
+	if err := os.WriteFile(path, []byte(switched), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
 	_, stderr, err := executeBuild(t, "image", "build", "--base", "b:1")

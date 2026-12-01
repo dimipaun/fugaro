@@ -147,31 +147,19 @@ func newProjectJobFixtureMode(t *testing.T, mode string) *projectJobFixture {
 
 // addRepoToConfig adds repo to the fixture's local config, beside acme/app:
 // newCloudFixture writes the repos block whole, and a second top-level repos
-// key would be a duplicate YAML key. The entry it adds carries the served
-// record newCloudFixture writes for acme/app: a launch asks the service for its
-// run's ticket and signs nothing itself (LM18), so a repository the config does
-// not record as served cannot be launched at all.
+// key would be a duplicate YAML key.
 func addRepoToConfig(t *testing.T, f *cloudFixture, repo, provider string) {
-	t.Helper()
-	addRepoToConfigWorkflow(t, f, repo, provider, "web")
-}
-
-// addRepoToConfigWorkflow is addRepoToConfig for the repository whose workflow
-// the launch is not "web": the entry's workflows list is the selection a launch
-// reads, so a repository whose own file names another one has to be recorded
-// with that one.
-func addRepoToConfigWorkflow(t *testing.T, f *cloudFixture, repo, provider, workflow string) {
 	t.Helper()
 	path := os.Getenv("FUGARO_CONFIG")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const app = "  acme/app: { provider: github, base_branch: main, workflows: [web], credentials_service_ready: true }\n"
+	const app = "  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
 	if !strings.Contains(string(data), app) {
 		t.Fatalf("the fixture's local config no longer holds %q:\n%s", app, data)
 	}
-	added := app + "  " + repo + ": { provider: " + provider + ", base_branch: main, workflows: [" + workflow + "], credentials_service_ready: true }\n"
+	added := app + "  " + repo + ": { provider: " + provider + ", base_branch: main, workflows: [web] }\n"
 	if err := os.WriteFile(path, []byte(strings.Replace(string(data), app, added, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -395,17 +383,18 @@ func TestMaxParallelCountsExecutionsNotJobs(t *testing.T) {
 	}
 }
 
-// TestLaunchAsksTheSelectedJobsTimeout pins the launcher's other reader of
-// the job: the window it asks the credentials service to issue the run's
-// identity for is the target job's own task timeout, and on a project job
-// that job is the profile's, not the per-repository job of the slug the run is
-// stored under — which on a migrated installation does not exist at all, and
-// would leave every run of a profile with a long timeout with an identity that
-// expires in the default ten minutes.
+// TestLaunchMintsTheSelectedJobsTimeout pins the launcher's other reader of
+// the job: the budget token's window is the target job's own task timeout
+// (mintBudgetToken), and on a project job that job is the profile's, not the
+// per-repository job of the slug the run is stored under — which on a
+// migrated installation does not exist at all, and would leave every run of a
+// profile with a long timeout with a token that expires in the default ten
+// minutes.
 //
 // Mutation (run, restore): read TaskTimeout(slug, variant) unconditionally
-// again — the ask falls back to the ten-minute default and this test fails.
-func TestLaunchAsksTheSelectedJobsTimeout(t *testing.T) {
+// again — the token's fx falls back to the ten-minute default and this test
+// fails.
+func TestLaunchMintsTheSelectedJobsTimeout(t *testing.T) {
 	f := newProjectJobFixture(t)
 	projectJobCheckout(t)
 	const run = "20261016-130000-aaaa"
@@ -413,10 +402,19 @@ func TestLaunchAsksTheSelectedJobsTimeout(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", run, "Add a feature"); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
-	// The profile's six hours, plus the allowances the ask adds. The default
-	// ten minutes is well below it.
-	if got := askedWindow(t, f.launchBudgetFixture, start); got.Before(start.Add(projectJobTimeout)) {
-		t.Errorf("the asked window ends at %s, before the profile's own %s", got, projectJobTimeout)
+	// The object in the bucket is a sealed envelope, not the token (the
+	// seal's launcher half): launchedToken opens it with the key this
+	// launch's execution received, and fails if the launch minted none.
+	tok := launchedToken(t, f.cloudFixture, run)
+	fx, _ := claimsOf(t, f.launchBudgetFixture, tok)["fx"].(json.Number)
+	ms, err := fx.Int64()
+	if err != nil {
+		t.Fatalf("the token's fx = %v", fx)
+	}
+	// The profile's six hours, plus the queueing margin the mint adds. The
+	// default ten minutes is well below it.
+	if got := time.UnixMilli(ms); got.Before(start.Add(projectJobTimeout)) {
+		t.Errorf("the token expires at %s, before the profile's own %s", got, projectJobTimeout)
 	}
 }
 
@@ -531,13 +529,13 @@ func TestLaunchTargetsProfileEntry(t *testing.T) {
 // switched installation deployed for (profile, entry) carries Cloud Run's
 // maximum timeout, so the launcher itself is what bounds the execution — with
 // the workflow's own timeouts.total plus the slack the backend adds — and the
-// window the run's identity is asked for is that same clock. The profile's
-// timeout_class, which bounded the run of a job deployed with it, is no part of
-// either (F24: the timeout is the run's, with no per-profile ceiling).
+// budget token's window is that same clock. The profile's timeout_class, which
+// bounded the run of a job deployed with it, is no part of either (F24: the
+// timeout is the run's, with no per-profile ceiling).
 //
 // Mutation (run, restore): bound the run with the profile's class again — set
 // the override from the launch's Timeout, as this launcher read before the
-// change — and the asked window, asserted below, is the class's six hours
+// change — and the token's window, asserted below, is the class's six hours
 // rather than the workflow's own clock.
 func TestTimeoutFromWorkflow(t *testing.T) {
 	f := newMappedProjectJobFixture(t)
@@ -559,11 +557,17 @@ func TestTimeoutFromWorkflow(t *testing.T) {
 	if got, wantStr := calls[0].Timeout, fmt.Sprintf("%ds", int(want/time.Second)); got != wantStr {
 		t.Errorf("the execution's timeout override = %q, want %q: the workflow's timeouts.total plus the slack the backend adds", got, wantStr)
 	}
-	// The identity the launch asks for lives as long as the execution it is
-	// for (launchIdentityWindow): the workflow's clock, and never the
-	// profile's six hours, which a run of this workflow cannot reach.
-	if got := askedWindow(t, f.launchBudgetFixture, start); !got.Before(start.Add(projectJobTimeout)) {
-		t.Errorf("the asked window ends at %s, which reaches the profile's own %s: the window is the workflow's clock (%s) plus the ask's allowances", got, projectJobTimeout, want)
+	// The identity the launch mints lives as long as the execution it is for
+	// (launchIdentityWindow): the workflow's clock, and never the profile's
+	// six hours, which a run of this workflow cannot reach.
+	tok := launchedToken(t, f.cloudFixture, run)
+	fx, _ := claimsOf(t, f.launchBudgetFixture, tok)["fx"].(json.Number)
+	ms, err := fx.Int64()
+	if err != nil {
+		t.Fatalf("the token's fx = %v", fx)
+	}
+	if got := time.UnixMilli(ms); !got.Before(start.Add(projectJobTimeout)) {
+		t.Errorf("the token expires at %s, which reaches the profile's own %s: the window is the workflow's clock (%s) plus the mint's allowances", got, projectJobTimeout, want)
 	}
 }
 
@@ -1318,8 +1322,8 @@ func TestProjectJobOAuthRefusedAccountNotListed(t *testing.T) {
 	if calls := f.run.RunRequests(); len(calls) != 0 {
 		t.Errorf("the refused launch made %d jobs.run calls (%+v), want none", len(calls), calls)
 	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("the refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+	if tok := readToken(t, f.cloudFixture, run); tok != "" {
+		t.Errorf("the refused launch minted a budget token: %s", tok)
 	}
 }
 
@@ -1510,8 +1514,8 @@ func TestProjectJobSentinelRefusedWhereTheProfileDoesNotServeIt(t *testing.T) {
 	if calls := f.run.RunRequests(); len(calls) != 0 {
 		t.Errorf("the refused launch made %d jobs.run calls (%+v), want none", len(calls), calls)
 	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("the refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+	if tok := readToken(t, f.cloudFixture, run); tok != "" {
+		t.Errorf("the refused launch minted a budget token: %s", tok)
 	}
 }
 
@@ -1627,8 +1631,8 @@ func TestProjectJobSentinelIsAllowedOnlyForAnAPIKeyWorkflow(t *testing.T) {
 			if calls := f.run.RunRequests(); len(calls) != 0 {
 				t.Errorf("the refused launch made %d jobs.run calls (%+v), want none", len(calls), calls)
 			}
-			if n := len(askedTickets(t, f.service)); n != 0 {
-				t.Errorf("the refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+			if tok := readToken(t, f.cloudFixture, run); tok != "" {
+				t.Errorf("the refused launch minted a budget token: %s", tok)
 			}
 		})
 	}
@@ -1699,8 +1703,8 @@ func TestProjectJobSentinelRefusedOnAMixedRun(t *testing.T) {
 	if calls := f.run.RunRequests(); len(calls) != 0 {
 		t.Errorf("the refused launch made %d jobs.run calls (%+v), want none", len(calls), calls)
 	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("the refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+	if tok := readToken(t, f.cloudFixture, run); tok != "" {
+		t.Errorf("the refused launch minted a budget token: %s", tok)
 	}
 }
 
@@ -1829,8 +1833,8 @@ func TestProjectJobSentinelRefusedWhenTheRunIsNotAnAPIKeyRun(t *testing.T) {
 				if calls := f.run.RunRequests(); len(calls) != 0 {
 					t.Errorf("the refused launch made %d jobs.run calls (%+v), want none", len(calls), calls)
 				}
-				if n := len(askedTickets(t, f.service)); n != 0 {
-					t.Errorf("the refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+				if tok := readToken(t, f.cloudFixture, spec.RunID); tok != "" {
+					t.Errorf("the refused launch minted a budget token: %s", tok)
 				}
 			})
 		}
@@ -1883,8 +1887,8 @@ func TestProjectJobSentinelRefusedOnAPerRepositoryJob(t *testing.T) {
 	if calls := f.run.RunRequests(); len(calls) != 0 {
 		t.Errorf("the refused launch made %d jobs.run calls (%+v), want none", len(calls), calls)
 	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("the refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+	if tok := readToken(t, f.cloudFixture, run); tok != "" {
+		t.Errorf("the refused launch minted a budget token: %s", tok)
 	}
 }
 
@@ -2075,8 +2079,8 @@ func TestProviderKeyIsNotAClaudeAccount(t *testing.T) {
 			if len(f.run.Executions()) != 0 || len(f.run.RunRequests()) != 0 {
 				t.Errorf("the refused %s launch reached Cloud Run", auth)
 			}
-			if n := len(askedTickets(t, f.service)); n != 0 {
-				t.Errorf("the refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+			if tok := readToken(t, f.cloudFixture, run); tok != "" {
+				t.Errorf("the refused %s launch minted a budget token: %s", auth, tok)
 			}
 		}
 	})
@@ -2146,8 +2150,8 @@ func TestLaunchRefusesAPolicyMountingAClaudeOAuthToken(t *testing.T) {
 	if calls := f.run.RunRequests(); len(calls) != 0 {
 		t.Errorf("the refused launch made %d jobs.run calls (%+v), want none", len(calls), calls)
 	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("the refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+	if tok := readToken(t, f.cloudFixture, run); tok != "" {
+		t.Errorf("the refused launch minted a budget token: %s", tok)
 	}
 }
 
@@ -2292,8 +2296,8 @@ func TestLaunchRefusesARepositoryTheProfileDoesNotAdmit(t *testing.T) {
 	if storedTask(t, f.cloudFixture) {
 		t.Error("the refused launch stored a task")
 	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("the refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+	if tok := readToken(t, f.cloudFixture, run); tok != "" {
+		t.Errorf("the refused launch minted a budget token: %q", tok)
 	}
 	// The same policy, the repository the profile does admit: the launch takes
 	// the shared job, so what refused the one above is the profile's list and
@@ -2895,7 +2899,7 @@ func TestNoCheckoutBitbucketKeepsItsPerRepositoryJob(t *testing.T) {
 	// has to know how to read (launch_seal_test.go's fixture writes the same
 	// record for acme/app's web workflow) — and the launch reads the policy the
 	// fixture publishes, so the record's base is the release that introduced
-	// the node's version (releasePolicy, not releaseIdentity).
+	// the node's version (releasePolicy, not releaseSeal).
 	writeBuildRecord(t, f.cloudFixture, bbSlug, "web", releasePolicy)
 	// The project publishes a profile (the fixture's own github one, which is
 	// what makes the refusal fire) and admits the Bitbucket repository, so

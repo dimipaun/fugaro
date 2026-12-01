@@ -57,7 +57,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
-	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repourl"
@@ -109,11 +108,6 @@ const (
 	// "the resumed run draws on the original launcher's pool" a comparison
 	// between two non-empty names rather than between two empty strings (D3191).
 	pauseNamedPool = "cascade"
-	// pauseTicketRuntime is the runtime the fixture's launch asks each run's
-	// identity for: the same six hours the sealed token's own FX carried before
-	// LM18. It is well under the service's ceiling (identityMaxRuntime) and past
-	// every instant this fixture's clock advances to while a run is live.
-	pauseTicketRuntime = 6 * time.Hour
 )
 
 // pauseWorld is I1's migrated installation with the two things a hermetic run
@@ -133,15 +127,10 @@ type pauseWorld struct {
 	meta *httptest.Server
 	iam  *gcpfake.IAMCredentials
 
-	raw    *blob.Bucket
-	bucket *blobx.Bucket
-	store  *runstore.Store
-	// tickets is the identity ticket of each run's launch, by run id: the value
-	// the execution carries under identitywire.TicketEnv and the run claims its
-	// identity with (LM6, LM7). A launcher of this release signs nothing
-	// itself, so a run whose launch was issued no ticket has no identity to
-	// claim and stops at bootstrap.
-	tickets map[string]string
+	raw     *blob.Bucket
+	bucket  *blobx.Bucket
+	store   *runstore.Store
+	sealKey []byte
 	remote  string
 	prov    *fake.Provider
 	work    string
@@ -176,17 +165,6 @@ func pauseWorldUp(t *testing.T) *pauseWorld {
 		iam: gcpfake.NewIAMCredentials(t), logs: &lockedSlogBuf{}, orchestrator: true,
 	}
 	w.iam.AddSigner(testutil.BudgetSigner)
-	// The one seam this fixture moves on the service's side, exactly as
-	// launch_identity_e2e_test.go does: where the service's own credential comes
-	// from. Every run's identity is signed over this fixture's IAM endpoint, and
-	// the claims, the checks and the record are the real code.
-	prevSigner := credsvc.IdentitySignerFor
-	credsvc.IdentitySignerFor = func(_ context.Context, email string) (token.Signer, error) {
-		return token.NewIAMSigner(email,
-			oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.fixture"}),
-			token.WithIAMEndpoint(w.iam.URL))
-	}
-	t.Cleanup(func() { credsvc.IdentitySignerFor = prevSigner })
 	w.itk = w.identityToolkit()
 	w.meta = w.metadataServer()
 	w.publish(t)
@@ -246,13 +224,6 @@ func (w *pauseWorld) pauseAnswers() {
 	if err != nil {
 		t.Fatalf("the fixture's credentials service's front door could not be built: %v", err)
 	}
-	scope, err := credentialsIdentityScope(w.db, map[string]string{
-		chainSlug(t, chainProviderA, chainAppRepo):   chainCanonical(t, chainProviderA, chainAppRepo),
-		chainSlug(t, chainProviderB, chainOtherRepo): chainCanonical(t, chainProviderB, chainOtherRepo),
-	}, nil, "aurora")
-	if err != nil {
-		t.Fatalf("the fixture's launch-scope check could not be built: %v", err)
-	}
 	srv, err := credsvc.NewServer(credsvc.Config{
 		Auth:            auth,
 		AuditLog:        slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}),
@@ -267,18 +238,6 @@ func (w *pauseWorld) pauseAnswers() {
 		BuildPairs:      &creds.RTDBStore{DB: w.db},
 		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: w.db},
 		Client:          w.side.outside.client(),
-		// The identity half (LM18, C1): the issuer a launcher of this release
-		// reaches for its run's ticket, and the run for the claim that turns it
-		// into a token. Signer is the account the fixture's IAM endpoint signs
-		// as (IdentitySignerFor below), the store is the real issuance record
-		// (LM1) and the scope is the real launch-scope check (LM23, LM24) built
-		// over the same database as the rest of this configuration.
-		Identity: credsvc.IdentityConfig{
-			Signer:     testutil.BudgetSigner,
-			MaxRuntime: identityMaxRuntime,
-			Store:      credsvc.NewIssuanceStore(w.db),
-			Scope:      scope,
-		},
 		// The service's own clock, which is the fixture's: the pause's instant
 		// and the resume's due date are both compared against it (Config.Now
 		// and not AuthConfig's, which is the front door's).
@@ -435,10 +394,10 @@ func (w *pauseWorld) pauseSpec(t *testing.T, run string, opts ...func(*task.Spec
 	return spec
 }
 
-// mint launches one run the way `fugaro run` does: the task it leaves in the
-// bucket, the identity ticket it asks the fixture's own credentials service for
-// and puts on the execution (LM6), and the slip entry the run's environment
-// carries, granted over the same service by the launcher's own token.
+// mint writes one run into the bucket — the task the launcher left and the
+// budget token sealed under the launcher's own key — and answers the slip entry
+// the run's environment carries, granted over the fixture's own service by the
+// launcher's own token, exactly as `fugaro run` grants one.
 //
 // A resume's slip is not minted here: it is granted on the orchestrator's own
 // identity by resumeSlip, which is the only class a `resumes` travels on.
@@ -454,7 +413,10 @@ func (w *pauseWorld) mint(t *testing.T, spec *task.Spec) string {
 		w.raw = memblob.OpenBucket(nil)
 		t.Cleanup(func() { _ = w.raw.Close() })
 		w.bucket = blobx.Wrap(w.raw)
-		w.tickets = map[string]string{}
+		w.sealKey = make([]byte, token.KeySize)
+		for i := range w.sealKey {
+			w.sealKey[i] = byte(i*7 + 11)
+		}
 	}
 	slug := chainSlug(t, chainProviderA, chainAppRepo)
 	ctx := context.Background()
@@ -462,7 +424,22 @@ func (w *pauseWorld) mint(t *testing.T, spec *task.Spec) string {
 	if err := w.store.WriteTask(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	w.tickets[spec.RunID] = w.ticket(t, slug, spec)
+	signer, err := token.NewIAMSigner(testutil.BudgetSigner,
+		oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.launcher"}), token.WithIAMEndpoint(w.iam.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := w.now
+	custom, err := token.MintAt(ctx, signer, token.Claims{
+		Slug: slug, Run: spec.RunID, FX: token.ExpiryFX(now, 6*time.Hour),
+		FP: "aurora", RB: pauseOwner, Branch: "fugaro/" + spec.RunID,
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := token.PutObject(ctx, w.bucket, slug, spec.RunID, custom, w.sealKey); err != nil {
+		t.Fatal(err)
+	}
 
 	prevIdentity, prevWarn, prevGrant := slipIdentity, launchWarn, slipGrant
 	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: w.launcherToken()}, nil }
@@ -485,42 +462,6 @@ func (w *pauseWorld) mint(t *testing.T, spec *task.Spec) string {
 	return env[0]
 }
 
-// ticket asks the installation's credentials service for one run's identity
-// ticket, exactly as the launcher does (launchTicketFor): the launcher's own
-// Google ID token is presented to the fixture's real service, and the ask names
-// the run, the account the execution runs as, the branch it works on and the
-// workflow it implements — the ingredients the service turns into the record's
-// claims (R3, RS7).
-//
-// LM18 removed the bridge a launcher of the release behind signed a run's
-// identity with: there is nothing to mint here, and the one source of a run's
-// identity is this ask.
-func (w *pauseWorld) ticket(t *testing.T, slug string, spec *task.Spec) string {
-	t.Helper()
-	// TestMain answers the ticket ask with "not served" for every test that is
-	// not about the identity route (main_test.go); this one is, so the ask is
-	// the real one against the fixture's own service.
-	prevAsk := launchAskTicket
-	launchAskTicket = func(ctx context.Context, i *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
-		return i.askRetry(ctx, req)
-	}
-	t.Cleanup(func() { launchAskTicket = prevAsk })
-	i := &launchIssuer{service: w.svc.address(), now: w.now,
-		identity: func(context.Context, string) (personMint, error) { return personMint{Token: w.launcherToken()}, nil }}
-	ans, err := launchAskTicket(context.Background(), i, identitywire.TicketRequest{
-		Slug: slug, Run: spec.RunID, Account: chainAppAccount, Launcher: pauseOwner,
-		Branch: "fugaro/" + spec.RunID, MaxRuntimeSeconds: int(pauseTicketRuntime / time.Second),
-		Workflow: spec.Workflow, Purpose: identitywire.PurposeCode,
-	})
-	if err != nil {
-		t.Fatalf("asking the installation's credentials service for run %s's ticket: %v", spec.RunID, err)
-	}
-	if ans.Ticket == "" {
-		t.Fatalf("the credentials service answered run %s's ask with no ticket: a run with no ticket has no identity to claim (LM6)", spec.RunID)
-	}
-	return ans.Ticket
-}
-
 // envOf is the launch's own environment: the local config the update migrated,
 // the pool the launch names (--pool), and a bucket nothing of this reads, since
 // the run's document is read out of the checkout the launcher stands in
@@ -531,22 +472,16 @@ func (w *pauseWorld) envOf() *cloudEnv {
 
 // runEnv is the environment the run is handed: what a platform supplies a
 // container (a PATH, a HOME, the metadata server's address, the model key the
-// agent would be given) plus the three things this installation's job carries —
-// the credentials service's address, the identity ticket the launcher was
-// issued for this run (LM6) and the slip the launcher was granted.
-func (w *pauseWorld) runEnv(t *testing.T, spec *task.Spec, slip string) []string {
+// agent would be given) plus the two things this installation's job carries —
+// the credentials service's address and the slip the launcher was granted.
+func (w *pauseWorld) runEnv(t *testing.T, slip string) []string {
 	t.Helper()
-	ticket, ok := w.tickets[spec.RunID]
-	if !ok {
-		t.Fatalf("run %s has no identity ticket: a launch of this release signs nothing itself and a run with no ticket stops at bootstrap (LM18)", spec.RunID)
-	}
 	return []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + t.TempDir(),
 		"ANTHROPIC_API_KEY=test-key",
 		"GCE_METADATA_HOST=" + strings.TrimPrefix(w.meta.URL, "http://"),
 		providers.EnvCredentialsServiceURL + "=" + w.svc.address(),
-		identitywire.TicketEnv + "=" + ticket,
 		slip,
 	}
 }
@@ -554,7 +489,7 @@ func (w *pauseWorld) runEnv(t *testing.T, spec *task.Spec, slip string) []string
 // deps is the run's dependencies: the fixture's database and identity exchange
 // as the project's backend, the provider its pull request is opened through, and
 // the deployed job's name as the platform's report of the execution.
-func (w *pauseWorld) deps(t *testing.T, spec *task.Spec, slip string, ag agent.Agent) runner.Deps {
+func (w *pauseWorld) deps(t *testing.T, slip string, ag agent.Agent) runner.Deps {
 	t.Helper()
 	// ONE working directory for the whole world and not one per leg: a resumed
 	// run restores a session whose record names the working directory it ran in,
@@ -579,7 +514,7 @@ func (w *pauseWorld) deps(t *testing.T, spec *task.Spec, slip string, ag agent.A
 	}
 	return runner.Deps{
 		Store: w.store, OpenProvider: gitprov.Static(w.prov),
-		Agent: ag, WorkDir: work, StateDir: state, Env: w.runEnv(t, spec, slip),
+		Agent: ag, WorkDir: work, StateDir: state, Env: w.runEnv(t, slip),
 		// The repository's own remote, which the launcher puts on the execution:
 		// this installation's acme/app runs in the repository's own job, and that
 		// job clones the repository's remote and nothing else.
@@ -590,11 +525,7 @@ func (w *pauseWorld) deps(t *testing.T, spec *task.Spec, slip string, ag agent.A
 		Project:   "aurora", Bucket: w.bucket, Now: func() time.Time { return w.now },
 		Backend: runner.Backend{
 			RTDBURL: w.f.db.URL, APIKey: testutil.BudgetAPIKey,
-			// The identity ticket the launch was issued for this run, carried
-			// into the run the way BackendFromEnv reads it out of the job's
-			// environment: the run claims its identity with it at bootstrap
-			// (LM7), and a run with no ticket has no identity at all.
-			Ticket: w.tickets[spec.RunID],
+			TokenMarked: true, TokenKey: w.sealKey,
 			Tune: func(c *budget.Config) {
 				c.IdentityURL, c.SecureTokenURL = w.itk.URL, w.itk.URL
 				c.HeartbeatEvery, c.RetryEvery, c.CapRetryWait = 30*time.Millisecond, 20*time.Millisecond, 30*time.Millisecond
@@ -1018,7 +949,7 @@ func (w *pauseWorld) leg(t *testing.T, spec *task.Spec, slip string, steps ...sh
 	if slip != "" {
 		entry = slip
 	}
-	return runner.Run(context.Background(), w.deps(t, spec, entry, &pauseAgent{t: t, steps: steps}))
+	return runner.Run(context.Background(), w.deps(t, entry, &pauseAgent{t: t, steps: steps}))
 }
 
 func statusOf(rec *runstore.Record) string {
@@ -1326,7 +1257,7 @@ func testPauseAndResume(t *testing.T) {
 	// checkpoint, tells the service and ends `paused`.
 	spec := w.pauseSpec(t, pauseRunID)
 	pausedEntry := w.mint(t, spec)
-	rec, err := runner.Run(ctx, w.deps(t, spec, pausedEntry, &pauseAgent{
+	rec, err := runner.Run(ctx, w.deps(t, pausedEntry, &pauseAgent{
 		t: t, steps: []sharedJobE2EStep{w.exhaustingWalk(pauseSession)}}))
 	if err != nil {
 		t.Fatalf("the run of the exhausted chain ended with %v, want a suspended run: %s", err, w.logs.String())

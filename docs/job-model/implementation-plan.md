@@ -287,8 +287,8 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 
 #### J2c: goldens and guard tests
 - Acceptance: the golden plans and the module guard tests describe both job families.
-- Files: `scripts/gen-golden-plans.sh`, `internal/infra/tf/testdata/` (regenerated goldens), `deploy/terraform/terraform_test.go`.
-- Tests: `TestSharedJobServedClassesMatchTheModule` and the golden test. Command: `go test ./deploy/terraform/ ./internal/infra/tf/ -count=1`
+- Files: `scripts/gen-golden-plans.sh`, `internal/infra/tf/testdata/` (regenerated goldens), `internal/infra/tf/project_golden_test.go`, `deploy/terraform/terraform_test.go`.
+- Tests: `TestGoldenInstallationHasOneProfileJobPerProfileEntry`, `TestSharedJobServedClassesMatchTheModule`. Command: `go test ./deploy/terraform/ ./internal/infra/tf/ -count=1`
 - Red step: the profile axis's golden assertion — the pair of `TestGoldenInstallationHasOneProjectJobPerTriple`, which this task adds — fails until this task regenerates the goldens: J2b changed the installation root's plan and left the regeneration here, and `internal/infra/testdata/installation-budget-job.tfvars.json` declares its `profile_jobs` from J2b on. J2b's own tests pass with the goldens stale, because nothing compares a fresh plan against one.
 - Depends on: J2b (behaviour: the goldens are its output). Commit: `job-model J2c: goldens for profile jobs`. Reviewer tier: standard.
 

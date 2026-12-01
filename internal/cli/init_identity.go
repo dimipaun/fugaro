@@ -42,6 +42,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -158,13 +159,9 @@ func (e *initEngine) minterRowsStillThere() bool {
 	}
 	off, err := infra.PeopleMinterOff(doc)
 	if err != nil || !off {
-		return true // the installation's own document still keeps the row
+		return true // the installation's own document still keeps the rows
 	}
-	// The Firebase root's people's rows are not read here any more: LM18 took
-	// them and the switch that gated them out of that module, so no document's
-	// answer can keep them and the installation's own row is the whole of what
-	// a move has left to make.
-	return false
+	return !e.firebaseMinterOff()
 }
 
 // minterMoveAtTheDoor reports whether this run will move the grant, and it is
@@ -234,6 +231,27 @@ func (e *initEngine) minterGrantOwed() bool {
 	return true
 }
 
+// firebaseMinterOff reports whether the Firebase root's own document says the
+// switch is off. A document that is not there, and one this build cannot read,
+// answer false: the rows may still be in the Firebase project, and the move is
+// the direction that must not be missed.
+func (e *initEngine) firebaseMinterOff() bool {
+	lc := e.lc
+	if lc == nil {
+		return false
+	}
+	dir, err := infra.FirebaseWorkdir(os.Getenv, lc.GCPProject)
+	if err != nil {
+		return false
+	}
+	vars, err := infra.ReadWorkdirVars(dir, "firebase")
+	if err != nil {
+		return false
+	}
+	off, err := infra.PeopleMinterOff(vars)
+	return err == nil && off
+}
+
 // probeTheIssuer asks the installation's credentials service to sign the
 // contract's fixed payload as the runs' signer, and answers whether the grant
 // may move and — when it may not — the clause the one line says.
@@ -272,6 +290,43 @@ func (e *initEngine) probeTheIssuer(ctx context.Context) (bool, string) {
 		return false, fmt.Sprintf("the service signs as %s, and this installation's runs are signed by %s", oneLine(ans.Signer), safetext.Field(want))
 	}
 	return true, ""
+}
+
+// removePeopleRows applies the Firebase root with the switch off: the second
+// half of R8's move, and the one the installation root's own apply cannot make,
+// the people's rows living in the Firebase root (modules/firebase/iam.tf).
+//
+// It is applyFirebaseRoot and not the Firebase stage: that stage's work — the
+// database, Identity Platform, the rules, the local config — is done and
+// unchanged, and what this run owes is the one apply that plans the rows away.
+// The state decides the run index's gate (dbKnown false), which is the
+// direction that never plans an installation's indexes away, and the issuer's
+// row is the installation root's own output, read back from the apply the
+// caller has just made.
+func (e *initEngine) removePeopleRows(ctx context.Context, outs infra.InstallationOutputs, spec infra.InstallationSpec) error {
+	lc := e.lc
+	if lc.Budget == nil || lc.Budget.FirebaseProject == "" {
+		// No Firebase project recorded is no Firebase root: the rows live in
+		// one this installation has never had.
+		return nil
+	}
+	admins, skipped, _, err := infra.ProjectAdmins(ctx, e.c, lc.GCPProject)
+	if err != nil {
+		return initErr(err)
+	}
+	for _, s := range skipped {
+		e.r.warn("not a budget admin (owners and editors who are users or groups are; a service account can be added with --budget-admin): " + s)
+	}
+	issuer := ""
+	if cs := outs.CredentialsService; cs != nil {
+		issuer = cs.Account
+	}
+	off := false
+	_, _, err = e.r.applyFirebaseRoot(ctx, e.c, e.bin, lc, spec, firebaseRootInputs{
+		fp: lc.Budget.FirebaseProject, admins: admins, outs: outs, issuer: issuer,
+		peopleMinter: &off,
+	})
+	return err
 }
 
 // announceIdentityMove prints R10's lines at the update door, before the note

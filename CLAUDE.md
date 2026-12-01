@@ -14,6 +14,16 @@ Don't assume, don't hide confusion, surface tradeoffs. State your assumptions; i
 
 **Fugaro asks for nothing.** No command waits for interactive input — no y/N, no typing a name back, no "are you sure" — at the owner's terminal or in an agent's session, and no command may hang on a closed stdin. What replaces a prompt is a budget cap, a refusal printed with the fix, or a fence that keeps a raise to the owner's own session — none of them asks a question, and none of them waits. `--ask` is the whole of the exemption (opt-in per invocation, the owner's terminal only, never an agent session, never `--json`); a value only a person can type fails at once with no terminal rather than waiting. The policy and every decision under it are in `docs/no-prompt-policy/` — its spec is the owner's, and its reconciliation, which holds D1540–D1559, wins where the two disagree. **Do not add a confirmation step "for safety".** A change that seems to need one is a design decision to raise first (spec §5), never something to slip into a diff.
 
+## Reporting to the owner (survives compaction)
+
+A long session is compacted often; these rules live here so that no summary can drop them.
+
+- **Name a run by its short ID**: the last four characters of the run ID (one more while another run in the same report shares them), and a plan task by its plan name. A full ID goes only inside a command that needs it. This is the `working` skill's rule; after a compaction, load that skill again before writing a report.
+- **Give the exact line, never a placeholder**: a command the owner runs is complete, with real paths, repositories and flags, and is checked against the journal and `docs/gcp-live-checklist.md` so it is not one already passed or one that fails at once.
+- **Owner-run checks are the owner's**: an agent's session never runs them (they refuse `CLAUDECODE`); filter out what is already recorded as passed, and record each pasted result in the checklist.
+- **A decision for the owner is asked with `AskUserQuestion`**, one question each with a recommendation, never buried in a report.
+- **Night and batch work keeps its guards** (the `nightmode` skill): no `.github/workflows` edit, no tag or `brew upgrade` without the owner's word, no `--total-timeout`, launches only while `main` is green, a journal line per action.
+
 ## Path-scoped rules
 
 Short area rules live under `.claude/rules/` and load automatically when Claude touches matching files:

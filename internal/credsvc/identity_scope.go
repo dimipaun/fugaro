@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -419,6 +418,16 @@ func scopeRefusal(address, verb, repo string, needs accesslib.Role, held accessl
 // so what a reader can do with a name or an address is spell what the policy
 // implies and compare — the same rule projectStem states for the per-account
 // jobs.
+//
+// What a pair is spelled WITH is gcp.ProfileJobName and nothing this package
+// holds (C-JOBNAME, F13): it is the name RS7 puts in the run's claims (C-RS's
+// `job`) and the one thing that tells two of a repository's jobs apart, since
+// every profile job is called by the same account. This package held a spelling
+// of its own that put the entry where the provider goes — a different string,
+// confusable with a per-account name — and no test saw it: the end-to-end test
+// built the claim from that same spelling. The service calls the one derivation
+// now, and internal/cli's runscope_e2e_test.go builds the claim with it too, so
+// a second rule here is a run this service refuses.
 
 // ProfileJobAccountID is the ID of the one service account every profile job of
 // an installation runs as (spec item 5). J2a creates it in the installation's
@@ -437,23 +446,6 @@ func scopeRefusal(address, verb, repo string, needs accesslib.Role, held accessl
 // the one that exists — would be the drift a second literal buys. The test
 // beside this file holds the two together.
 const ProfileJobAccountID = identitywire.ProfileJobAccountID
-
-// ProfileJobName is the job (profile, entry) runs on (F13, C-JOBNAME): the name
-// fugaro-p-<profile>-<entry>, truncated and hashed exactly as the per-account
-// project job's name is, with the catalog entry in the segment the provider
-// occupies today.
-//
-// It is the name RS7 puts in the run's claims (C-RS's `job`), and the one thing
-// that tells two of a repository's jobs apart: every profile job is called by
-// the same account. It is spelled here by CALLING the derivation —
-// gcp.ProjectJobName with the entry where the provider goes and no account —
-// rather than by a second copy of the rule, so a launcher and this service
-// cannot disagree about which jobs a policy implies. C-JOBNAME ships the same
-// call as gcp.ProfileJobName and I-JOBNAME is the task with the test that holds
-// the launcher, the runner and the deployer to one spelling.
-func ProfileJobName(profile, entry string) string {
-	return gcp.ProjectJobName(profile, entry, "")
-}
 
 // ProfileJobAccount is that account's address at an installation's project: the
 // derived address C-RS documents, the address J2a creates and the address an
