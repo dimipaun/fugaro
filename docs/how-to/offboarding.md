@@ -4,7 +4,7 @@ Offboarding is taking one repository's cloud resources and its records out of an
 
 Every resource that could lose data is protected on purpose: jobs by `deletion_protection`, and secrets, the runs bucket and every registry by `prevent_destroy`, so a destroy plan fails at plan time until you edit the module. The hand steps below have not been exercised live.
 
-## 1. Un-enrol it (**per project**)
+## 1. Un-enrol it (**per installation**)
 
 ```bash
 fugaro project repos rm <provider>/owner/name

@@ -2,7 +2,7 @@
 
 Retiring is removing something from `fugaro.yaml` — a workflow, a named Claude account, a secret no job mounts any more — and letting the plan delete what it declared.
 
-**One `fugaro update` does it, and it is the whole command.** It runs once for the project and covers every enrolled repository, so a removal in one repository's `fugaro.yaml` is carried out by the same run that converges the installation and every other repository: no repository flag, no second subcommand. What it does, in the order the design fixes ([config-transitions/spec.md](../config-transitions/spec.md)):
+**Per installation, one `fugaro update` does it, and it is the whole command.** It runs once for the project and covers every enrolled repository, so a removal in one repository's `fugaro.yaml` is carried out by the same run that converges the installation and every other repository: no repository flag, no second subcommand. What it does, in the order the design fixes ([config-transitions/spec.md](../config-transitions/spec.md)):
 
 1. **Read the retirement set** — the protected addresses the state still holds, and the labelled jobs and containers no apply can reach — and print one summary line: how many addresses the change retires, how many go away, how many are kept, and the log holding the rest.
 2. **Remove the protected addresses from Terraform's state**, with `terraform state rm` — a secret container, a job whose variant has left the configuration. This destroys nothing in GCP, and it runs before the plan because no plan can be made until it has.
