@@ -2423,6 +2423,12 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 		if err := checkCloneL8Image(ctx, env, spec, warn); err != nil {
 			return config.Inputs{}, err
 		}
+		// And release B's own refusal of that same file and folder, after
+		// the image gate that owes an older image the same two triggers:
+		// see releaseBRefusal.
+		if err := releaseBRefusal(ctx, env, spec, warn); err != nil {
+			return config.Inputs{}, err
+		}
 	} else {
 		if needsRecipeImage(spec, agentRecipe) {
 			if err := checkRecipeImage(ctx, env, slug, spec, kind, warn); err != nil {
@@ -2644,6 +2650,11 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 		}
 		// The same gate as the clone branch's above: see checkL8Image.
 		if err := checkL8Image(ctx, env, slug, spec, kind, warn); err != nil {
+			return config.Inputs{}, err
+		}
+		// And the same refusal as the clone branch's above: see
+		// releaseBRefusal.
+		if err := releaseBRefusal(ctx, env, spec, warn); err != nil {
 			return config.Inputs{}, err
 		}
 		// The digest drift, and the only image read of this branch that
@@ -4956,6 +4967,69 @@ func launchRecipeCleanupLines(ctx context.Context, env *cloudEnv, provider, repo
 		out = append(out, p.Path+" "+p.Message)
 	}
 	return out
+}
+
+// releaseBRefusal refuses a launch of a repository that has not moved what
+// release B refuses (XB2, XB1, XB3, B16): its default branch's fugaro.yaml may
+// write no lifted key and may not be left with an empty rigor: block, and
+// .fugaro/recipes/ may not be on that branch at all. It is the file and the
+// folder the runner itself would stop on — the key's own sentence is the one
+// the run ends with (baseRigor) — refused here, before the task, the token, the
+// claim and the execution, the way the image gates beside it are: a launch
+// release B stops is not one that is paid for first.
+//
+// Everything is read from the default branch of the checkout (R16,
+// defaultBranchParse, defaultBranchRef) and nothing at all for a launch with no
+// checkout of the repository, which is the pattern every other config-key gate
+// follows: a launch from outside the repository is judged on what the task
+// carries rather than refused for a read this CLI cannot make. The ref the run
+// checks out decides nothing here — a repository fixes its default branch, and
+// the branch under review may go on writing what the project owns (R2).
+//
+// The two keys L13 killed are not a trigger, for the gate's own reason (DK2,
+// R11): a runner older than release A already dropped them, so
+// deadGradeModelsRefusal refuses them whatever the image and whatever this
+// release is. The empty rigor: block is a trigger here as it is there: the
+// block is what release B refuses to resolve (XB1), and the sentence is
+// rigor.default's own, read from the list (config.RigorEmptyWhy).
+//
+// The folder's refusal prints PR5's lines first — one per file, and the removal
+// only where the store holds every one of them (refRecipesCleanupLines) — so a
+// person reads what to do with each file before the sentence that refuses the
+// launch, and a folder that cannot be removed whole is named file by file
+// rather than offered as a deletion that would lose one. An installation whose
+// runs bucket is not the one project recipes live in prints no line at all
+// (projectRecipesNote): the store would be read from a bucket that does not
+// hold it, and every file would be told it has no copy.
+func releaseBRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec, warn io.Writer) error {
+	root := checkoutRoot(ctx, spec.Repo)
+	if root == "" {
+		return nil
+	}
+	repo := pluginwire.Printable(spec.Repo)
+	db := defaultBranchParse(ctx, root)
+	if !db.read {
+		return nil
+	}
+	notes := config.LiftedKeyNotes(db.data)
+	notes = slices.DeleteFunc(notes, func(n config.RetiredKeyNote) bool { return deadGradeModelPath(n.Path) })
+	if len(notes) > 0 {
+		return userErr("%s (the default branch of %s)", notes[0].Why, repo)
+	}
+	if emptyRigorBlock(db.cfg) {
+		return userErr("%s (the default branch of %s)", config.RigorEmptyWhy(), repo)
+	}
+	files, known := refRecipeFiles(ctx, root, db.ref)
+	if !known || len(files) == 0 {
+		return nil
+	}
+	if projectRecipesNote(env.lc) == "" {
+		provider := env.repoProvider(spec.Repo, db.cfg)
+		for _, p := range recipesCleanupDiff(files, recipesStoreFor(ctx, env, provider, spec.Repo, files)) {
+			io.WriteString(warn, noteLine(p.Path+" "+p.Message))
+		}
+	}
+	return userErr("the default branch of %s still holds %s/: a run resolves this repository's recipes from the project store now", repo, recipe.RepoDir)
 }
 
 // printRecipeNote prints rr's note when the user chose the recipe by name

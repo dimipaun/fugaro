@@ -42,6 +42,13 @@ import "gopkg.in/yaml.v3"
 //   - config.Resolve is the only place that drops. No reader honours a lifted
 //     key by accident, and no reader needs a rule of its own.
 
+// CodeLiftedRefused is the Code of release B's refusal (XB1, XB2): the problem
+// a default branch's file earns for a lifted key it writes, or for the empty
+// rigor: block the drop leaves. Every refusal carries it, so a caller tells one
+// from a problem with the file without reading a sentence
+// (config.RefusesLiftedKeys).
+const CodeLiftedRefused = "lifted_refused"
+
 // LiftedKey is one lifted key where it was and where it lives now: the path a
 // repository's file writes, the project home that replaces it, and the sentence
 // a person reads.
