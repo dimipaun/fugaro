@@ -442,7 +442,15 @@ func (r *run) pairingNamesAProjectKey() bool {
 // of config.AnthropicKeyAccount: the class's credential is the project's own
 // Anthropic API key, which the service holds at tier B and sends to Anthropic
 // itself (D1417).
+//
+// A profile job is never one of these pairings: its name carries no account
+// segment at all (spec item 2), so there is nothing for a variant to be spelled
+// on, and a review on one is served by the service's review class, walked from
+// the run's own identity (reviewClassRun).
 func (r *run) pairingNamesTheProjectsKey() bool {
+	if r.job.profileJob() {
+		return false
+	}
 	return r.job.Account == reviewVariantAccount(config.AnthropicKeyAccount)
 }
 
@@ -452,12 +460,17 @@ func (r *run) pairingNamesTheProjectsKey() bool {
 // own endpoint with the provider's auth shape — both of them out of the same
 // document (D1418, AK6b).
 //
+// A profile job is never one of these pairings, for the reason above.
+//
 // It is what agentenv.go reads to launch the class's stages as a provider's
 // (providerServedReview): the run's own routes cannot say it, because a review
 // class run is in a shared project job, whose environment carries no
 // FUGARO_MODEL_PROVIDERS, and the class's credential is the pairing's and not
 // the job's.
 func (r *run) pairingNamesTheProjectsProviderKey() bool {
+	if r.job.profileJob() {
+		return false
+	}
 	return r.job.Account == reviewVariantAccount(config.ProviderKeyAccount)
 }
 

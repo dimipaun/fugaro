@@ -217,12 +217,15 @@ func noopMarks(r *convergeRig) []noopMark {
 }
 
 // noopWritesOnlyTheRepositoryRecords fails on every write the repeat run made
-// that is not one of the two records a stage's own plan writes.
+// that is not one of the two records a stage's own plan writes or the door's
+// own update lease. The lease is the run's and not a step's: it is taken before
+// the first stage and given back after the last, and a run that finds nothing
+// to do takes it like any other (UP1b, the plan's own exception for it).
 func noopWritesOnlyTheRepositoryRecords(t *testing.T, marks []noopMark, out string) {
 	t.Helper()
 	for _, m := range marks {
 		for _, rq := range m.srv.Requests()[m.from:] {
-			if !noopWrite(rq) {
+			if !noopWrite(rq) || leaseWrite(rq) {
 				continue
 			}
 			if strings.HasPrefix(rq.Path, "/creds/workflowsecrets/") || strings.HasPrefix(rq.Path, "/creds/repoauth/") {

@@ -1,0 +1,129 @@
+{
+  "note": "A paused run that fell back, recorded by I2's end-to-end test (docs/model-credentials-routing, contract-pause.md C3 and contract-table.md C1). `nodes` is a value per path the way fixtures/nodes.js records one, including the paths the database answers with nothing (null): the first is what the credentials service wrote at paused/\u003cslug\u003e/\u003crun\u003e, the second is a run that never paused. `record` is the paused run's own result.json, whose stages[].fallback and cost.fallback_usd are C1's members -- the record is the runs bucket's and the phone cannot read it, so the test reads it here and nowhere else. The reason, the start sha and the pushed head are dropped: each carries a wall-clock instant or a commit of the recording run, so no two recordings of one test are the same bytes with them in.",
+  "recorded_at": "2026-11-30T12:00:00Z",
+  "project": "aurora",
+  "slug": "acme-app-dc4d4e59e884fc44",
+  "run": "20261130-120000-9a11",
+  "nodes": {
+    "paused/acme-app-dc4d4e59e884fc44/20261130-111500-ffff": null,
+    "paused/acme-app-dc4d4e59e884fc44/20261130-120000-9a11": {
+      "launcher": "104329501182774832335",
+      "pool": "cascade",
+      "resume_at": 1796043600000,
+      "chain": "20261130-120000-9a11",
+      "paused_seconds": 3600
+    }
+  },
+  "record": {
+    "version": 1,
+    "run_id": "20261130-120000-9a11",
+    "repo": "acme/app",
+    "workflow": "app",
+    "oauth_account": "repo-credential--acme-app-dc4d4e59e884fc44--anthropic-api-key--project",
+    "execution": "projects/proj-1234/locations/us-east5/jobs/fugaro-acme-app-app-97863ad4761e/executions/fugaro-acme-app-app-97863ad4761e-aaaaa",
+    "status": "paused",
+    "stage": "writeback",
+    "outcome": "none",
+    "branch": "fugaro/20261130-120000-9a11",
+    "base_branch": "main",
+    "cost_usd": 0.000022,
+    "cost": {
+      "model_usd": 0.000022,
+      "compute_usd": 0,
+      "compute_estimated": false,
+      "total_usd": 0,
+      "estimate": true,
+      "model_basis": "api-list",
+      "model_source": "gateway",
+      "fallback_usd": 0.000022,
+      "model_by": {
+        "claude-haiku-4-5": 0.000022
+      },
+      "unreported_calls": 2,
+      "model_tokens": {
+        "claude-haiku-4-5": {
+          "input": 12,
+          "output": 2,
+          "cache_read": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0
+        }
+      }
+    },
+    "stages": [
+      {
+        "name": "implement",
+        "started_at": "2026-11-30T12:00:00Z",
+        "duration_s": 0,
+        "calls": 2,
+        "agents": 0,
+        "repeats": 0,
+        "model_usd": 0.000022,
+        "model": "claude-haiku-4-5",
+        "source": {
+          "kind": "anthropic",
+          "name": ""
+        },
+        "fallback": true
+      }
+    ],
+    "started_at": "2026-11-30T12:00:00Z",
+    "deadline": "2026-11-30T15:03:00Z",
+    "finished_at": "2026-11-30T12:00:00Z",
+    "finalize_reserve_s": 300,
+    "policy": {
+      "effective": {
+        "per_run_usd": 17,
+        "mode": "observe"
+      },
+      "sources": {
+        "mode": "ceiling",
+        "per_run_usd": "ceiling"
+      }
+    },
+    "recipe": {
+      "name": "default",
+      "source": "catalog",
+      "sha256": "0c42726a0cc37a5415cfac83a74d25cfc041eb1d5a52a7d0533fcdcffb5202fc"
+    },
+    "project_layer": {
+      "sha256": "3e35092e474e43d219320ab869f958cef2c1ef8a816ed6483f75a2f4e5d810ec",
+      "applied": true
+    },
+    "config_sha256": "ec10acf69e91f48832414adf1222f6cd7e5208294624a8277e36211b655e1883",
+    "budget": {
+      "day": 20787,
+      "granted_micros": 2000000,
+      "released_micros": 1999978,
+      "mode": "observe",
+      "backend": "rtdb"
+    },
+    "changed_files": {
+      "paths": [],
+      "total": 0
+    },
+    "rigor": {
+      "mode": "pro",
+      "level": "pro",
+      "from": "default",
+      "at": "bootstrap",
+      "revision": "origin/main"
+    },
+    "plan": {
+      "steps": [
+        {
+          "kind": "review",
+          "rounds": 3
+        }
+      ]
+    },
+    "messages": {
+      "accepting": true,
+      "format": 1,
+      "flags": [
+        "now",
+        "wrap_up"
+      ]
+    }
+  }
+}

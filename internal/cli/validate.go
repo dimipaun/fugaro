@@ -57,14 +57,53 @@ const anthropicKeyNoEnforce = "needs a stored Anthropic API key: the budget isn'
 // key such a run never uses. A layer whose claims the rules refuse changes
 // nothing here (layerRoutes answers with lc.Providers): the run would not start
 // either, and the key is then asked for rather than promised unnecessary.
+//
+// A repository whose model credentials the credentials service serves needs no
+// key of its own at all (repoModelSecretsServed): its run reads the key from
+// the installation's entry, no job of it mounts the name, and a step asking the
+// owner to store one would send them to a container the run never reads.
 func needsAnthropicKey(lc *localcfg.Config, cfg *config.Config, repo string) bool {
-	mode := policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode
-	var layer *config.ProjectLayer
-	if cfg != nil {
-		layer = cfg.Layer
+	if cfg == nil || repoModelSecretsServed(lc, cfg, repo) {
+		return false
 	}
+	mode := policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode
+	layer := cfg.Layer
 	providers, _, _ := layerRoutes(lc, layer, repo)
 	return config.AnthropicKeyNeeded(cfg.Agent, providers, repo, mode, accountServedStages(lc, cfg, repo))
+}
+
+// repoModelSecretsServed is infra.ModelSecretsServed asked of a repository the
+// caller has the local config for and no plan of -- whether the credentials
+// service serves this repository's model credentials at all, which is the fact
+// the repository root's own tfvars carry (RepoSpec.ModelSecretsServed).
+// Readiness drops the job's model mounts on it (dropModelMounts) and the runner
+// takes its keys from the service, so every reader that is about to ask the
+// owner for one of those keys asks here first.
+//
+// It is the plan's own rule and not a second one: the same three inputs infra's
+// resolve reads for the spec -- the installation's block, this repository's
+// record of a root applied with the service on (localcfg.Repo.CredentialsServiceOn),
+// and the routing table of the project's published policy (CredentialsServiceServesChains,
+// which does not read agent.auth at all) -- through the same two predicates.
+// The two extra arms of that resolve are not the model flip's: a `vertex`
+// repository is handed the address and keeps its mounts (ModelSecretsServed
+// answers `none` for it), and the address alone (CredentialsServiceAddress) is
+// the release-1 bridge, which serves no key this function is asked about.
+//
+// A nil local config or file answers false: a key is then asked for rather than
+// promised unnecessary, which is the direction that leaves a run with the
+// credential it may need (G17).
+func repoModelSecretsServed(lc *localcfg.Config, cfg *config.Config, repo string) bool {
+	if lc == nil || cfg == nil {
+		return false
+	}
+	entry, _ := lc.RepoFor(repo)
+	installed := lc.CredentialsService != nil
+	ready := entry.CredentialsServiceOn()
+	plan := infra.ChainPlanFor(lc, repo)
+	serves := infra.CredentialsServiceServes(installed, ready, cfg.Agent.Auth) ||
+		infra.CredentialsServiceServesChains(installed, ready, plan)
+	return infra.ModelSecretsServed(plan, serves, cfg.Agent.Auth) != config.ModelSecretServedNone
 }
 
 // accountServedStages are the mix stages of this configuration that a Claude OAuth

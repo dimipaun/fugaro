@@ -905,6 +905,57 @@ export function planStatusNoMergesSupported(
 }
 
 /**
+ * PLAN_STATUS_WINDOW_CLI_FLOOR is the release that first carries the plan
+ * window's four words -- `plan status --window --json`, and the paged read's
+ * `--expand <plan>`, `--node <node>` and `--page <token>` (C-WINDOW's contract,
+ * D3533/D3534). Below the floor the read is the single `plan status --json
+ * --all` the console has always asked for: the gated canvas is not drawn at
+ * all, so there is no document to be short of, and an installation on an older
+ * CLI gets today's drawing rather than a child that answers `unknown flag:
+ * --window`.
+ *
+ * **`GW2b` (`internal/cli/plan_status.go`, the flags and the read) has not
+ * landed and no release carries it, so the constant is `null`** -- the same
+ * state `PLAN_STATUS_NO_MERGES_CLI_FLOOR` was in before 0.28.0, and its rules
+ * hold: a floor is a claim about a release that exists, and the release that
+ * ships the read sets this constant to its own version in a one-line pull
+ * request, a release step rather than a task of the plan. It is a named
+ * exclusion in `scripts/floors-table.json` while that is so: the audit names a
+ * null floor the table does not cover, and this one has no Go registration to
+ * record until GW2b is in the tree, at which point the release adds the row and
+ * drops the exclusion.
+ *
+ * The claim is **not** the window's alone: the four words arrive together in one
+ * read, so one constant answers for all of them rather than one per word.
+ */
+export const PLAN_STATUS_WINDOW_CLI_FLOOR: string | null = null
+
+/**
+ * planStatusWindowSupported answers whether one version line may be asked for
+ * the plan window, by comparing the line against
+ * `PLAN_STATUS_WINDOW_CLI_FLOOR` at the patch level.
+ *
+ * **Its caller is `CliSource`'s `planStatus` handler** (`src/source/cli.ts`),
+ * which refuses any payload naming one of the four window words below the floor
+ * with `NO_PLAN_WINDOW`, before `resolve` and before any word of an argv is
+ * built -- so the words are behind the floor rather than beside it. The
+ * renderer's own side asks the same floor before it draws the gated canvas
+ * (I-WINDOW), so a console whose CLI is below the floor makes the plain read and
+ * says what it is waiting for instead of spawning a child into a refusal.
+ *
+ * `floor` is the constant by default and an argument only so that both branches
+ * can be tested: a `null` floor refuses every version, and a named one is
+ * `meetsCliFloor`'s comparison (`version.test.ts` drives both).
+ */
+export function planStatusWindowSupported(
+  version: string,
+  floor: string | null = PLAN_STATUS_WINDOW_CLI_FLOOR,
+): boolean {
+  if (floor === null) return false
+  return meetsCliFloor(version, floor)
+}
+
+/**
  * CONSOLE_CLI_UPGRADE_COMMAND is the fix line an *old* CLI's banner offers. It
  * is the CLI's own constant rather than one this file invented:
  * `internal/updatecheck/updatecheck.go`'s `BrewCommand`, which is the command

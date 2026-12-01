@@ -52,15 +52,19 @@ import {
   cliSentence,
   planFor,
   privateWorkingDirectory,
+  resolveBinary,
   resolveHandshakeBinary,
   runToCompletion,
+  sameArgv,
 } from './spawn'
 import type { SpawnTarget } from './spawn'
 import { createSpawnLog } from './spawnlog'
 import type { SpawnLogWriter } from './spawnlog'
 import { parseInstallationsDocument } from './installlist'
 import { createHaltFleet } from './halt-entry'
-import type { HaltConfirmer, HaltFleet, HaltSpawner } from '../shared/halt'
+import { haltConfirmer } from './halt'
+import { HALT_COUNT_ARGV, HALT_KILL_ARGV } from '../shared/halt'
+import type { HaltFleet, HaltOutcome, HaltRun } from '../shared/halt'
 import { createLaunchRunner, DECLINING_CONFIRMER } from './launch'
 import type { FrozenLaunch, LaunchConfirmer, LaunchRequest, TargetLookup } from './launch'
 import type { CrashReportingHandle } from './crash-electron'
@@ -941,36 +945,122 @@ let settingsEditorRunner: SettingsEditorRunner = DECLINING_SETTINGS_EDITOR_FLOW
  */
 let confirmWindow: LaunchConfirmer = DECLINING_CONFIRMER
 
-/** DECLINING_HALT_SPAWN is the halt's spawner before one exists: it refuses
- * rather than answering, so a halt that somehow reached it is a `refused`
- * outcome and no child is made. */
-const DECLINING_HALT_SPAWN: HaltSpawner = () =>
-  Promise.reject(new Error('the fleet halt is not built in this console yet'))
-
-/** DECLINING_HALT_CONFIRMER is the halt's window before one exists, and its
- * answer is `false` -- Cancel, and every other way of not choosing, which is the
- * same answer the operator's own Cancel gives. */
-const DECLINING_HALT_CONFIRMER: HaltConfirmer = () => Promise.resolve(false)
+/** HaltSpawnRow is one of the halt's two argv as the allow-list spells it: the
+ * contract's own words (`src/shared/halt.ts`), and the operation whose row
+ * builds the same command line plus the installation's flags (`planFor`). The
+ * count read is `budget.show`'s row with its `all` argument, which is what
+ * `--all` in the contract's words means; the halt is the one kill row. Nothing
+ * here is a plan: the row is a lookup, so an argv this table does not carry
+ * cannot reach a child. */
+const HALT_SPAWN_ROWS: readonly {
+  readonly argv: readonly string[]
+  readonly operation: 'budget.show' | 'fleet.halt'
+  readonly args: ValidatedArguments
+}[] = Object.freeze([
+  Object.freeze({ argv: HALT_COUNT_ARGV, operation: 'budget.show', args: { all: true } }),
+  Object.freeze({ argv: HALT_KILL_ARGV, operation: 'fleet.halt', args: {} }),
+])
 
 /**
- * haltFleet is the surface's `fleet.halt` handler (the console-fixes plan's RH,
- * D3530), read **at message time** for `launchRunner`'s reason: the factory is
- * `halt-entry.ts`'s, and what it is built over is the confirmation window's halt
- * phase and the source's spawner, both of which `main` builds after this
- * constant.
+ * haltRun is `HaltDeps.spawn` (the console-fixes plan's I-HALT, D3530): one of
+ * the halt's two argv, run against the installation this console is driving at
+ * the moment of the spawn, and written to rule 10's log like every other child.
  *
- * **RH is the allow-list and nothing else**: the factory behind the re-export is
- * still the stub, which answers `cancelled` and reads none of its deps -- so no
- * console on this tree can spawn a kill yet, and the deps here are the declining
- * pair above with no project. I-HALT replaces the re-export with HM2's real
- * factory and passes the window's halt phase, the source's spawner and the
- * active installation's project.
+ * **The resolution is the source's own** -- the record's optional override
+ * first, then the well-known prefixes, with the checkout or the console's
+ * private directory as the child's working directory -- asked here rather than
+ * held, so a halt lands in the installation the console is pointed at now and
+ * not in the one it was pointed at when the surface was registered. It is the
+ * resolution `handlers.ts` gives the console-improvements rows for the same
+ * reason, through the same function and the same arguments.
+ *
+ * **A refusal is a throw, and the factory is what turns it into a sentence**: a
+ * console with no binary resolved, or an argv this table does not carry, is a
+ * `refused` outcome whose line the operator reads (`HALT_UNREACHABLE`), never a
+ * child. The one thing this function never does is invent a word: every argv it
+ * spawns is the contract's constant, mapped to its own row.
  */
-let haltFleet: HaltFleet = createHaltFleet({
-  spawn: DECLINING_HALT_SPAWN,
-  openConfirm: DECLINING_HALT_CONFIRMER,
-  project: '',
-})
+async function haltRun(argv: readonly string[]): Promise<HaltRun> {
+  const binding = activeBinding()
+  if (binding === null) throw new Error(NO_ACTIVE_INSTALLATION)
+  const row = HALT_SPAWN_ROWS.find((candidate) => sameArgv(candidate.argv, argv))
+  if (row === undefined) throw new Error('the halt asked for an argv this console does not run')
+  const target: SpawnTarget = {
+    project: binding.project,
+    ...(binding.configPath === undefined ? {} : { configPath: binding.configPath }),
+  }
+  const directory = binding.checkout ?? privateWorkingDirectory()
+  const log = createSpawnLog(process.env)
+  try {
+    const resolution = await resolveBinary({
+      ...(binding.binaryPath === undefined || binding.binaryPath === ''
+        ? {}
+        : { configuredPath: binding.binaryPath }),
+      appEnv: process.env,
+      directory,
+      target,
+      log,
+    })
+    if (!resolution.ok) throw new Error(resolution.reason)
+    const run = await runToCompletion(
+      planFor(row.operation, row.args, {
+        target,
+        binaryPath: resolution.path,
+        directory,
+        appEnv: process.env,
+      }),
+      { log },
+    )
+    return { code: run.code, stdout: run.stdout, stderr: run.stderr }
+  } finally {
+    log.close()
+  }
+}
+
+/** haltFleet is the halt built for one project and the project it was built
+ * for, or `null` before the first ask. It is keyed by the project because the
+ * factory's deps carry the name its dialog states, which is a fact of the
+ * installation the console is driving; it is kept rather than rebuilt per
+ * message because the factory's `busy` guard is its own state -- a second click
+ * while the window is open must reach the same fleet to be answered `busy`
+ * instead of opening a second window (`src/main/halt.ts`). */
+let haltFleet: { readonly project: string; readonly fleet: HaltFleet } | null = null
+
+/**
+ * haltFleetFor is the surface's `fleet.halt` handler (the console-fixes plan's
+ * RH and I-HALT, D3530), read **at message time** for `launchRunner`'s reason:
+ * the active installation, the confirmation window's halt phase and the CLI's
+ * own spawner are the facts a fleet is built over, and `main` builds two of the
+ * three after this constant.
+ *
+ * **The project and the window are read when the halt is asked for, not when
+ * this file loads**: the fleet names the installation the console is driving at
+ * the click, and `openConfirm` goes through `confirmWindow` by name, so a halt
+ * asked for before `main` has built the window is declined by it
+ * (`DECLINING_CONFIRMER`) rather than shown a half-built one. A console with no
+ * installation has nothing to halt and says so, which is the same sentence the
+ * rest of the surface answers with.
+ */
+function haltFleetFor(): Promise<HaltOutcome> {
+  const project = activeBinding()?.project
+  if (project === undefined) {
+    return Promise.resolve({ kind: 'refused', count: null, error: NO_ACTIVE_INSTALLATION })
+  }
+  if (haltFleet === null || haltFleet.project !== project) {
+    haltFleet = {
+      project,
+      fleet: createHaltFleet({
+        spawn: haltRun,
+        // Read through the name, never captured: `main` replaces
+        // `DECLINING_CONFIRMER` with the window's own confirmer, and a halt
+        // asked for before that must reach whichever of the two is current.
+        openConfirm: (question) => haltConfirmer(confirmWindow)(question),
+        project,
+      }),
+    }
+  }
+  return haltFleet.fleet()
+}
 
 /**
  * newOperations is the console improvements' thirteen rows (I-OPS): the nine of
@@ -1089,9 +1179,10 @@ const gated: ConsoleHandlers = {
   // **The renderer sends nothing.** The operation takes no argument, so what a
   // halt lands in is main's own read of the active installation and the sentence
   // it records is the contract's own word: a renderer cannot name a project, a
-  // repository or a reason. It is read at message time, so before `main` the
-  // factory is the stub and no kill is in reach.
-  'fleet.halt': () => haltFleet(),
+  // repository or a reason. It is read at message time, and I-HALT is what the
+  // read now reaches: the fleet is the real factory over `haltRun` and the
+  // window's halt phase, built for the installation the click found.
+  'fleet.halt': () => haltFleetFor(),
   // **The console-improvements operations, on their real handlers** (I-OPS).
   // They are spread from one table rather than named one by one, and the table
   // is `handlers.ts`'s: the nine the contract names, the models and image

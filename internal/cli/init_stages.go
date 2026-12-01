@@ -260,6 +260,13 @@ func (e *initEngine) options() initflow.Options {
 		// it only in a coding agent's session, so a person's run never reads a
 		// mark on account of this line.
 		ManagedGate: e.managedStage,
+		// A run that holds the project's update lease asks before every stage
+		// whether it still does (UP1b, D3478): the Terraform commands of the
+		// stages are guarded too (init.Terraform's tf.Guard), and this is the
+		// boundary between them — a stage whose first act is not a Terraform
+		// command, or a root that does no Terraform at all, would otherwise go
+		// on inside a project the run no longer holds.
+		StageGate: func(ctx context.Context, _ string) error { return r.leaseHeld(ctx) },
 	}
 	// The event feed (setup_events.go): a run told to write one hands the loop
 	// the three moments a consumer renders — a stage reached, a stage settled,
@@ -623,7 +630,12 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// it is the steps themselves.
 	e.r.printRunHeader(e.lc.Name, "")
 	fmt.Fprintln(e.r.w, e.r.qs.Header(convergeSection(e.r.o)))
-	res, err := e.r.runStages(ctx, stages, e.options())
+	// The closing line is printed by outcome, after the tail steps have each
+	// said their own line (D3474): the line counts what changed, and the steps
+	// it counts include those.
+	opts := e.options()
+	opts.DeferClosingLine = true
+	res, err := e.r.runStages(ctx, stages, opts)
 	// The steps this run answered are steps nothing owes any more: `update`
 	// runs every stage, and the entries of the stages it ran successfully are
 	// cleared here and nowhere else (D1567). It is after the loop because the
@@ -631,6 +643,17 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// leaves its step owed — and it never touches a catalog build, which
 	// `update` does not run (D1577).
 	e.clearAnsweredSteps(res)
+	// The two writes below are the project's, and a run whose update lease is
+	// another machine's has none to make (UP1b, D3478): the stages' gate is
+	// behind it, and the last stage's own Terraform command may be the one it
+	// lost the lease under, so the check is asked once more here and the run
+	// carries on without them. Nothing is lost by skipping them — the migration
+	// record is one the next update writes (update_lift.go, D3305) and the
+	// routing table is one it migrates (update_routing_migrate.go).
+	if lost := e.r.leaseHeld(ctx); lost != nil {
+		fmt.Fprintln(e.r.notes(), lost)
+		return e.outcome(ctx, res, err)
+	}
 	// The migration records this run may write, and they are written HERE
 	// rather than by the stage that planned them: a record claims that a
 	// repository's migration has landed, and the layer half of it lands in the
@@ -659,6 +682,62 @@ func convergeSection(o *initOptions) string {
 		return "Planning"
 	}
 	return "Applying"
+}
+
+// tailStep runs one of the converge's tail steps and draws it as a step line
+// (D3474). The loop's stage lines have all printed by the time these run, and
+// the answer a repeat update owes the person reading it is which of them had
+// anything left to write: a tail step that printed nothing reached its end
+// with the world already what it derives, and it is drawn unchanged rather
+// than left silent.
+//
+// The step runs with the run's own writer diverted, so the lines it printed
+// stand under its own line, whole as the step wrote them (report.Step.Wrote),
+// and a step that printed none ends unchanged. A warning is not a change: these
+// steps warn when a write
+// they meant to make did not land, and the object they could not write is
+// exactly what the run found, so a step that recorded one ends unchanged with
+// its warning printed where it always was.
+//
+// Outside the update door there is no line to draw: every one of these steps
+// is `update`'s own (each guards on the door itself), so a `setup` run would
+// otherwise print a column of unchanged lines for steps that are not its to
+// take at all. A run that planned is the same — it wrote nothing and its tail
+// steps did nothing — and so is a run with no reporter.
+func (e *initEngine) tailStep(name string, run func()) {
+	r := e.r
+	if r.rep == nil || r.o.planOnly || r.o.doorName() != updateDoor.name {
+		run()
+		return
+	}
+	step := r.rep.Step(name)
+	held, warned := r.w, len(r.res.Warnings)
+	var out bytes.Buffer
+	r.w = &out
+	run()
+	r.w = held
+	lines := printedLines(out.String())
+	if len(lines) == 0 || len(r.res.Warnings) > warned {
+		// The warning, or whatever else the step said before it stopped, goes
+		// where it was printed before: the step line above it says the step
+		// ran and changed nothing.
+		fmt.Fprint(r.w, out.String())
+		step.Unchanged("")
+		return
+	}
+	step.Wrote(lines)
+}
+
+// printedLines is what a tail step wrote on the run's writer, as the lines a
+// step carries under it: one per non-blank line, trimmed.
+func printedLines(s string) []string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // outcome maps a loop result to init's error, keeping the exit codes the
@@ -705,6 +784,12 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 		// screen. Nothing printed it, so main's line is the only place it is
 		// said (TestFailureLineIsPrintedOnlyUnderALog/a_failed_plan-only_run).
 		_ = r.printResult()
+		// The closing line the loop left here (DeferClosingLine): a stopped run
+		// has no tail steps to wait for, and the line that says what it stopped
+		// at is the run's last word as it always was.
+		if r.rep != nil {
+			r.rep.Summary()
+		}
 		if res.PlanOnly {
 			return res.Cause
 		}
@@ -718,7 +803,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// whole upgrade — so it is a statement and not a branch, and it is before
 	// printResult for the reason the two above are: what it printed and
 	// recorded belongs to this run's result.
-	e.raiseBudgetMode(ctx)
+	e.tailStep("Raising the budget mode", func() { e.raiseBudgetMode(ctx) })
 	// And U6a's: the two dead values a release behind this one left on an
 	// enrolled repository's default branch — the plugin pin in
 	// .claude/settings.json and budget.mode: off in fugaro.yaml — each get one
@@ -727,7 +812,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// the repository's own change to make. It is here with the raise above
 	// because both are steps of the update door's and neither may fail an
 	// update (the HARD RULE).
-	e.noticeRepoValues(ctx)
+	e.tailStep("Naming the values a release behind left", func() { e.noticeRepoValues(ctx) })
 	// And D1543's: the creation fact a release behind left at version 3 carries
 	// the image build count this one no longer bounds a build by, and a fact is
 	// migrated where it was written (update_marker_version.go). It converges
@@ -736,14 +821,14 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// release's. Like the two above it returns no error — a fact left behind is
 	// one this build still reads — and it is before printResult for the same
 	// reason.
-	e.convergeMarkerVersion(ctx)
+	e.tailStep("Converging the creation fact", func() { e.convergeMarkerVersion(ctx) })
 	// And D1940's: the roster's project-scoped admins, published for the intake
 	// that admits a caller to the shared prefix and may hold no database role
 	// (update.go's writeAdminList). It is here for the reason above — the
 	// converge has applied everything it had, so the roster it reads is the one
 	// this run leaves behind — and it returns no error either: the list is a derived
 	// object, and failing an upgrade over one is what the HARD RULE forbids.
-	e.writeAdminList(ctx)
+	e.tailStep("Publishing the project's admins", func() { e.writeAdminList(ctx) })
 	// And D3325's: every workflow secret's project copy moves into the
 	// `fugaro_p_` grammar the intake writes and the credentials service serves,
 	// as the operator (update_workflowsecrets.go's copyWorkflowSecretsToGrammar).
@@ -752,7 +837,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// ones this run leaves behind — and it returns no error either: a name that
 	// was not copied keeps its mount and its copy, and the next update copies it
 	// (the HARD RULE, G4).
-	e.copyWorkflowSecretsToGrammar(ctx)
+	e.tailStep("Copying workflow secrets", func() { e.copyWorkflowSecretsToGrammar(ctx) })
 	// And D3087's: where the installation's located things are, read from the
 	// cloud and written down in this machine's own config (LP14 of
 	// docs/location-preference/, docs/location-preference/record.md). It is
@@ -764,14 +849,14 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// and it never asks a question. It is the one step here whose writer is
 	// both doors — `fugaro setup` creates the installation whose record this
 	// is, and `fugaro update` is the command that keeps it true.
-	e.recordLocations(ctx)
+	e.tailStep("Writing the installation's locations", func() { e.recordLocations(ctx) })
 	// And D2966's: the run summaries the runs before this release have none of,
 	// created in place so `runs ls` reads two objects a row instead of three
 	// (update_summary.go). It is here for the reason above — the converge
 	// applied everything it had, so the runs it walks are the ones this run
 	// leaves behind — and it returns no error either: a summary is a derived
 	// hint, and failing an upgrade over one is what the HARD RULE forbids.
-	e.backfillRunSummary(ctx)
+	e.tailStep("Backfilling run summaries", func() { e.backfillRunSummary(ctx) })
 	// And D2716's: the checkout's docs/backlog/ folder, folded into the
 	// project's standing backlog once (update_backlog.go). It is here for the
 	// reason the four above are — the converge has applied everything it had, so
@@ -781,7 +866,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// otherwise converged, never a reason to fail one (the HARD RULE). It is the
 	// one step here that reads the checkout this run was started in, and the one
 	// that does nothing at all outside one.
-	e.foldBacklog(ctx)
+	e.tailStep("Folding the checkout's backlog", func() { e.foldBacklog(ctx) })
 	// And RI5's: the run index an installation of an earlier release has never
 	// built, marked for a rebuild and started once (update_runindex.go). It is
 	// here for the reason the six above are -- the converge has applied
@@ -789,7 +874,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// whose index is walked -- and it returns no error either: the index is a
 	// derived object, the mark it leaves is what every later sweep continues on
 	// its own, and failing an upgrade over one is what the HARD RULE forbids.
-	e.reindexRunIndex(ctx)
+	e.tailStep("Rebuilding the run index", func() { e.reindexRunIndex(ctx) })
 	// And the owner's rule of 2026-11-24's: every repository this config lists
 	// has its deployed jobs checked against what its workflows resolve to now,
 	// and moved where they differ (update_jobimages.go). It is here for the
@@ -798,7 +883,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// and it returns no error either: a repository nobody could read, a job the
 	// API refuses to move, is a line and a step the next update takes again,
 	// never a failed upgrade (the HARD RULE).
-	e.reconcileRepoJobs(ctx)
+	e.tailStep("Moving repository jobs", func() { e.reconcileRepoJobs(ctx) })
 	// And T-RU5's, the sixth and last: what this release fixes about the
 	// project's filed issues, which is a step of the run and not of the door
 	// (update_resolved.go) because --json's document carries it and is printed
@@ -807,7 +892,15 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// that no mode has to exclude twice: what it writes to the shared store is
 	// the store's own guarded write, and what it prints is a line nobody has
 	// to act on.
-	r.updateResolved(ctx)
+	e.tailStep("Filing resolved issues", func() { r.updateResolved(ctx) })
+	// The run's closing line, and it is here rather than where the loop ends
+	// (DeferClosingLine, D3474): the tail steps above are steps of this run,
+	// each with its own line, and the line that counts what changed prints
+	// once they have all ended. It is the run's own last word before the two
+	// announcements below, exactly as it was when the loop printed it.
+	if r.rep != nil {
+		r.rep.Summary()
+	}
 	if err := r.printResult(); err != nil {
 		return err
 	}

@@ -48,11 +48,25 @@ import (
 //
 // A zero triple is not an identity: it is what a run in a per-repository job
 // has, and r.job.Profile == "" is how every reader tells the two apart.
+//
+// A profile job — a job of (profile, catalog entry), the model's own (J1, spec
+// item 2) — is the same struct with Entry set and the two per-account axes left
+// empty, which is what jobTriple.profileJob reads. The two kinds share the type
+// and not the axes: every reader that used to take the provider, the account or
+// the class off the triple asks for it through the function that knows which
+// kind it is looking at (runKind, checkJobClass, reviewClassRun), so a
+// profile job is never read as a per-account one with empty axes.
 type jobTriple struct {
 	Profile  string
 	Provider string
 	Account  string
-	Class    jobClass
+	// Entry is the catalog entry of a profile job (J1): the second half of its
+	// identity, and what says this triple IS a profile job. It is empty on
+	// every per-account one, whose name carries no entry (F13's names — the
+	// per-account jobs until J5 and the Batch backend — are ProjectJobName's
+	// triple).
+	Entry string
+	Class jobClass
 	// Implicit marks the one kind of project job that is the installation's own
 	// rather than a published policy profile's: the implicit review-only job of
 	// the repository's provider (implicitReviewCandidates), the review job a
@@ -133,8 +147,72 @@ func reviewVariantAccount(account string) string {
 // a shared project job at all. A run that is not on a project job keeps phase
 // 1's rules: the provider comes from the slug and the repository, only the
 // project's allow_repos applies, and the clone URL is the job's environment's.
+//
+// A profile job is a project job — the shared kind of the model, and the only
+// one that survives J5 — so this answers true for it too, and it is the two
+// axes a profile job does not carry that its readers ask about separately
+// (jobTriple.profileJob, runKind).
 func (r *run) projectJob() (jobTriple, bool) {
 	return r.job, r.job.Profile != ""
+}
+
+// profileJob reports whether this identity is a profile job: a job of (profile,
+// catalog entry), which carries no provider, no account and no review twin
+// (J1, spec item 2). The entry is what says so, because the entry is the axis
+// only a profile job's name has.
+func (t jobTriple) profileJob() bool { return t.Entry != "" }
+
+// name is the job's own name, as the platform reported it and as a message
+// spells it: gcp.ProfileJobName of a profile job's pair, and gcp.ProjectJobName
+// of a per-account triple. Both are written, never parsed (R2-5), and a triple
+// that is neither — the zero value of a run in a per-repository job — is named
+// by neither side and never reaches a message: every reader asks for this
+// behind projectJob().
+func (t jobTriple) name() string {
+	if t.profileJob() {
+		return gcp.ProfileJobName(t.Profile, t.Entry)
+	}
+	return gcp.ProjectJobName(t.Profile, t.Provider, t.Account)
+}
+
+// reviewClassJob reports whether the review class's model path may be served
+// from this job: the per-account review-only variant, whose Class was matched,
+// or any profile job at all.
+//
+// A profile job carries no review twin (spec item 2), so a review is a run on
+// an ordinary profile job and not a job of its own (spec item 7): its identity
+// is what says review — the credentials service hands it read-only tokens for
+// the same repository — and the class is the run's own marker (r.runClass).
+// Nothing else in the container says it: a profile job mounts no model
+// credential and no Claude token at all, so there is no coding class's
+// credential for a review run to be taking instead, which is the whole reason
+// the per-account variant and this door exist.
+func (t jobTriple) reviewClassJob() bool {
+	return t.profileJob() || t.Class == classReview
+}
+
+// runKind is the git provider kind this run may act as, and whether it can
+// name one at all. It is the forge the run's identity decides, and it is the
+// one function every reader of the kind goes through, because where it comes
+// from is a property of the job's model:
+//
+//   - a per-account project job pins it in its own name, and the name is what
+//     admissionCheck matched, so the value is the policy's and never a
+//     launcher's (finding 4, 12a item 2);
+//   - every other job carries none: a per-repository job's name is (slug,
+//     workflow) and a profile job's is (profile, catalog entry) — neither holds
+//     a forge (spec item 2, J1). There the kind is derived from the run's own
+//     identity, the storage slug it was launched with and the repository its
+//     task.json names (providerForSlug), which is what a per-repository run has
+//     always done.
+//
+// A slug no kind produces answers ok = false, and the caller refuses: the slug
+// and the repository disagree, and no guess at the kind is a placement.
+func (r *run) runKind() (string, bool) {
+	if job, project := r.projectJob(); project && !job.profileJob() {
+		return job.Provider, true
+	}
+	return providerForSlug(r.d.Store.Slug(), r.spec.Repo)
 }
 
 // clampTotalToJob bounds this run's clock by the shared job it is in: the
@@ -179,6 +257,17 @@ func (r *run) clampTotalToJob(ctx context.Context, wf *config.Workflow) error {
 	if r.spec.Overrides.TotalTimeout != "" {
 		return nil
 	}
+	if job.profileJob() {
+		// A profile job has no class to clamp to: the timeout is the run's
+		// (spec item 6, F7). The job is deployed with Cloud Run's maximum and
+		// the launcher sets the execution's own task timeout from the workflow's
+		// timeouts.total plus backend.TaskTimeoutSlack (J3), so the platform
+		// holds this run to its own total and there is no class to shorten it
+		// to. Reading the profile the name pins anyway would bound the run by a
+		// class its job was not deployed with, and the run would be killed
+		// before it finalized for no reason at all.
+		return nil
+	}
 	if job.Implicit {
 		// The installation's implicit default review-only job has no class to
 		// clamp to: the deployment sized it at the total a repository workflow
@@ -218,7 +307,7 @@ func (r *run) clampTotalToJob(ctx context.Context, wf *config.Workflow) error {
 	}
 	r.d.Log.Warn("the run's timeouts.total is longer than the shared job it runs on; the run is bounded by the job's timeout_class",
 		"total", wf.Timeouts.Total.Duration, "timeout_class", class,
-		"job_profile", job.Profile, "job", gcp.ProjectJobName(job.Profile, job.Provider, job.Account))
+		"job_profile", job.Profile, "job", job.name())
 	wf.Timeouts.Total.Duration = class
 	if res := wf.Timeouts.FinalizeReserve.Duration; res >= class {
 		wf.Timeouts.FinalizeReserve.Duration = class / 5
@@ -240,16 +329,19 @@ func (r *run) clampTotalToJob(ctx context.Context, wf *config.Workflow) error {
 // admissionCheck, which is the one place that runs for a run with a Cloud Run
 // execution and before any git credential exists.
 //
-// It returns the (profile, provider, account) of a matched project job, or
-// three empty strings and no error for a run in a per-repository job (the
-// phase-1 path) and for a run with no Cloud Run execution at all. An error is
-// a halt: a job the run cannot place is a job it may not adopt an identity
-// from.
+// It returns the (profile, provider, account) of a matched per-account project
+// job — the provider and the account empty on a profile job, whose identity is
+// its profile and its catalog entry — or three empty strings and no error for a
+// run in a per-repository job (the phase-1 path) and for a run with no Cloud Run
+// execution at all. An error is a halt: a job the run cannot place is a job it
+// may not adopt an identity from.
 //
 // The published policy is read here (memoized, so it is the same read the rest
 // of the run uses: one node, one decode, one token take) because the set of
-// names to compute *is* the policy: every profile it defines, with that
-// profile's own provider and the account its mounts name.
+// names to compute *is* the policy: every profile it defines — with the
+// profile's own provider and the account its mounts name on the per-account
+// jobs, and with every catalog entry in use on the profile jobs (F13, J1's
+// half of the job model).
 func (r *run) jobIdentity(ctx context.Context) (profile, provider, account string, err error) {
 	job, err := r.jobName()
 	if err != nil {
@@ -303,6 +395,15 @@ func (r *run) jobIdentity(ctx context.Context) (profile, provider, account strin
 // starts (the platform mounts it), so a run in the wrong job has already been
 // handed the wrong container, and the only safe answer is to stop.
 func (r *run) checkJobClass(id jobTriple) error {
+	if id.profileJob() {
+		// A profile job has one class and no twin: it mounts no App key and no
+		// Claude token either way (spec items 2 and 5 — every credential is the
+		// credentials service's, per run), so there is no second container for a
+		// run of another class to be in, and a review is a run on an ordinary
+		// profile job rather than a job of its own (spec item 7). What a run of
+		// it may do is its own identity's business at the service.
+		return nil
+	}
 	class := r.runClass()
 	if id.Class == class {
 		return nil
@@ -418,10 +519,18 @@ func (r *run) batchDeployedJob() (string, error) {
 // project job whose computed name it is (project = true), or the per-repository
 // job of (slug, workflow, token) (project = false), or a halt.
 //
-// The order is the plan's: the computed project names first, because that match
-// carries an identity, and it is the one name a policy need not derive itself:
-// the installation's implicit review-only job of this run's provider is in the
-// set whether or not a policy is published (implicitReviewCandidates), and a
+// The order is the plan's: the profile jobs first, then the per-account ones,
+// then the run's own per-repository name. A profile job is the model's own and
+// the only kind of project job that survives J5 (spec item 2), and matching it
+// first is what lets a run in one be placed whether or not its project has
+// migrated: the name it carries is (profile, catalog entry) and nothing else
+// (F13). The two namespaces cannot collide — ProfileJobName hashes the pair
+// under its own "profile\0" domain and ProjectJobName the triple under joined
+// NULs — so the order decides nothing about a name either could compute, and
+// the entries are the same job either way. Then the per-account names, which
+// carry an identity and are the ones a policy need not derive itself: the
+// installation's implicit review-only job of this run's provider is in the set
+// whether or not a policy is published (implicitReviewCandidates), and a
 // profile the policy defines under the same name wins, which is the same job
 // the deployer's collision gate leaves standing (internal/infra's
 // implicitReviewVariant); then the run's own per-repository job name, recomputed
@@ -433,6 +542,11 @@ func (r *run) batchDeployedJob() (string, error) {
 // follow-up); then nothing.
 func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflow, token string) (jobTriple, bool, error) {
 	if found {
+		for _, c := range profileJobCandidates(p) {
+			if gcp.ProfileJobName(c.Profile, c.Entry) == job {
+				return c, true, nil
+			}
+		}
 		for _, c := range projectJobCandidates(p) {
 			if gcp.ProjectJobName(c.Profile, c.Provider, c.Account) == job {
 				return c, true, nil
@@ -452,6 +566,48 @@ func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflo
 		return jobTriple{}, false, nil
 	}
 	return jobTriple{}, false, cannotPlaceJob(job, p, found, slug, workflow, variant)
+}
+
+// profileJobCandidates is every (profile, catalog entry) the published policy's
+// project deploys a profile job for (J1, spec item 2): each profile the policy
+// defines, and each catalog entry in use — projectpolicy.ProfileJobEntries,
+// which is the default entry every workflow that names none runs (F13) plus
+// every entry the project's workflow mapping names (IM7).
+//
+// The entries come from that one function and not from a rule of this file's
+// own: the installer deploys this set (J2b) and the launcher targets it (J3),
+// so a name one of the three computes and another does not is a run that halts
+// in the job it is in, or a job nobody places. The set is computed once per run
+// from the one policy read, and its size is the plan's cost note taken one
+// axis further: N profiles × E entries of string comparisons, no regex and no
+// prefix test.
+//
+// The triple a match produces carries the pair and nothing else — no provider,
+// no account, no class — because that is what the name encodes (R2-5: a name is
+// matched against computed names, never parsed). A profile job's forge, its
+// repository and its purpose are the run's own identity's (runKind,
+// r.runClass): the name holds no forge, no account, no repository and no review
+// twin to read one from.
+//
+// A policy of nil — a project that has published none — has no profile to
+// compute a name from and answers nothing here, which is the phase-2
+// installation the per-account and per-repository paths keep serving.
+func profileJobCandidates(p *projectpolicy.Policy) []jobTriple {
+	if p == nil {
+		return nil
+	}
+	names := p.ProfileNames()
+	if len(names) == 0 {
+		return nil
+	}
+	entries := p.ProfileJobEntries()
+	out := make([]jobTriple, 0, len(names)*len(entries))
+	for _, name := range names {
+		for _, entry := range entries {
+			out = append(out, jobTriple{Profile: name, Entry: entry})
+		}
+	}
+	return out
 }
 
 // projectJobCandidates is every (profile, provider, account) the published
@@ -730,7 +886,7 @@ func cannotPlaceJob(job string, p *projectpolicy.Policy, found bool, slug, workf
 	fix := "The fix is `fugaro doctor`, then `fugaro project policy publish` with the profiles this project's fugaro.yaml defines"
 	if found {
 		if names := p.ProfileNames(); len(names) > 0 {
-			detail = fmt.Sprintf("This project's published policy defines the job profiles %s, and a project job is one whose name is gcp.ProjectJobName of one of their (profile, provider, account) triples", strings.Join(names, ", "))
+			detail = fmt.Sprintf("This project's published policy defines the job profiles %s, and a project job is one of two shapes: a profile job, whose name is gcp.ProfileJobName of one of them and a catalog entry of the project's image catalog (every job name carries an entry, the default one included), or one of the per-account jobs, whose name is gcp.ProjectJobName of one of their (profile, provider, account) triples", strings.Join(names, ", "))
 			fix = "The fix is `fugaro doctor`, then `fugaro update` with the current Fugaro, whose first apply is the one that deploys this project's jobs from that policy"
 		} else {
 			implicit := implicitReviewCandidates()
@@ -774,9 +930,20 @@ func cannotPlaceJob(job string, p *projectpolicy.Policy, found bool, slug, workf
 // the provider is opened, so every refusal below is a run that requested no git
 // credential and fetched nothing.
 func (r *run) checkProjectCheckoutOrigin(ctx context.Context, remote string) error {
-	job, project := r.projectJob()
+	_, project := r.projectJob()
 	if !project {
 		return nil
+	}
+	// The provider this run may act as, which is the job's own on a per-account
+	// job and the run's identity's on a profile one (runKind).
+	kind, ok := r.runKind()
+	if !ok {
+		// Unreachable: admissionCheck refused a run whose slug and repository
+		// name no one repository under any kind before any checkout was opened,
+		// and it is the same derivation both times. The empty kind stays
+		// fail-closed: remoteAdmissionErr compares the checkout's origin
+		// against a kind no host belongs to.
+		kind = ""
 	}
 	// A tree this run may not work on goes and the run clones its own (CF1,
 	// D3440): the refusal a guard below writes is this run's answer to a
@@ -791,7 +958,7 @@ func (r *run) checkProjectCheckoutOrigin(ctx context.Context, remote string) err
 	// ends the run rather than sending it to clone its own: neither is a tree to
 	// log a line about and clone over, and both end the run in openBakedCheckout,
 	// which asks the same questions of the other job class.
-	err := r.settleProjectCheckout(ctx, job, remote)
+	err := r.settleProjectCheckout(ctx, kind, remote)
 	if err == nil {
 		return nil
 	}
@@ -828,7 +995,7 @@ func (e treeUnusable) Unwrap() error { return e.err }
 // project's repositories and this run's is not among them — so the run clones
 // its own, and the clone path is the absence of a usable bake and nothing else
 // (openCheckout reads r.cloned, D3440, F35).
-func (r *run) settleProjectCheckout(ctx context.Context, job jobTriple, remote string) error {
+func (r *run) settleProjectCheckout(ctx context.Context, kind, remote string) error {
 	if err := r.removeOtherBakedRepos(); err != nil {
 		return err
 	}
@@ -852,7 +1019,7 @@ func (r *run) settleProjectCheckout(ctx context.Context, job jobTriple, remote s
 	// line of it this run quotes: registered before anything can print it, as
 	// the job's remote and a work-directory checkout's are (bootstrap).
 	r.addRemoteSecrets(origin)
-	if err := remoteAdmissionErr(origin, job.Provider, r.spec.Repo, r.d.Store.Slug()); err != nil {
+	if err := remoteAdmissionErr(origin, kind, r.spec.Repo, r.d.Store.Slug()); err != nil {
 		return treeUnusable{fmt.Errorf("the checkout this run found at %s is not this run's repository (origin %s): %w", dir, remoteDisplay(origin), err)}
 	}
 	if err := strip(repo).ResetBakedGit(ctx, remote, r.bakedHooksDir()); err != nil {
@@ -869,7 +1036,7 @@ func (r *run) settleProjectCheckout(ctx context.Context, job jobTriple, remote s
 	// left unchecked would readmit exactly that — the read of /work/repo C5's
 	// refusal was about — because the run adopts the per-slug directory and
 	// never looks at the work directory again.
-	if err := r.refuseForeignWorkDirCheckout(ctx, job); err != nil {
+	if err := r.refuseForeignWorkDirCheckout(ctx, kind); err != nil {
 		return treeUnusable{err}
 	}
 	// From here the checkout this run works on is this one, as it is for a
@@ -932,7 +1099,7 @@ func (r *run) bakedProjectCheckout() string {
 // A checkout of this run's own repository in the work directory is left where
 // it is: it is the source this run holds a grant over, and what the run works
 // on is the checkout it reset and adopted.
-func (r *run) refuseForeignWorkDirCheckout(ctx context.Context, job jobTriple) error {
+func (r *run) refuseForeignWorkDirCheckout(ctx context.Context, kind string) error {
 	repo, err := gitops.Open(r.d.WorkDir, nil)
 	if err != nil {
 		return nil // no checkout beside this run's own: the run adopts what it found
@@ -942,7 +1109,7 @@ func (r *run) refuseForeignWorkDirCheckout(ctx context.Context, job jobTriple) e
 		return fmt.Errorf("the checkout this run found at %s cannot be verified as this run's: %w", r.d.WorkDir, err)
 	}
 	r.addRemoteSecrets(origin)
-	if err := remoteAdmissionErr(origin, job.Provider, r.spec.Repo, r.d.Store.Slug()); err != nil {
+	if err := remoteAdmissionErr(origin, kind, r.spec.Repo, r.d.Store.Slug()); err != nil {
 		return fmt.Errorf("the checkout this run found at %s is not this run's repository (origin %s): %w", r.d.WorkDir, remoteDisplay(origin), err)
 	}
 	return nil
@@ -1050,7 +1217,17 @@ func (r *run) bakedHooksDir() string {
 func (r *run) cloneURL(ctx context.Context) (string, error) {
 	job, project := r.projectJob()
 	if project {
-		return r.policyCloneURL(ctx, job.Provider, fmt.Sprintf("on the job profile %q", job.Profile))
+		// The kind is the run's own on a profile job and the job's own name's
+		// on a per-account one (runKind): task.json's repository, that
+		// kind and the policy's clone URL are the three inputs either way.
+		kind, ok := r.runKind()
+		if !ok {
+			// Unreachable: admissionCheck refused a run whose slug and
+			// repository name no one repository under any kind, and it runs
+			// before anything is cloned.
+			return "", fmt.Errorf("this run is in the project job %s, and the slug it was launched with is not the slug of the repository its task names under any provider kind, so this run has no clone URL to compute", job.name())
+		}
+		return r.policyCloneURL(ctx, kind, fmt.Sprintf("on the job profile %q", job.Profile))
 	}
 	if remote := r.originURL(ctx); remote != "" {
 		return remote, nil
@@ -1136,6 +1313,15 @@ func (r *run) policyCloneURL(ctx context.Context, kind, where string) (string, e
 // is part of the job's own name (gcp.WorkflowVariant), the job mounts exactly
 // the selected account's token, and the per-repository rules hold unchanged.
 //
+// A run in a profile job is the served arm's (checkProjectJobServed), whatever
+// the container's environment says: such a job mounts nothing at all — no
+// Claude token, no App key, no forge env (spec items 2 and 5) — so the account
+// axis, which is a statement about the token a job mounts, has no answer for it,
+// and every credential a run of it uses is the credentials service's, chosen per
+// run from the run's own identity (RS1, F4). Reading the axis anyway would
+// compare the run's own credential against an empty account segment that names
+// no job and admit an OAuth run onto a container that holds no token.
+//
 // A run in a review-only variant is the review arm's
 // (checkProjectReviewJobAccount), and it is asked before the published policy is
 // read at all: the variant holds no token whose account the policy could bound,
@@ -1145,6 +1331,9 @@ func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
 	job, project := r.projectJob()
 	if !project {
 		return nil
+	}
+	if job.profileJob() {
+		return r.checkProjectJobServed(job, auth)
 	}
 	if job.Class == classReview {
 		// The review arm is asked before the policy is, because nothing it
@@ -1163,7 +1352,7 @@ func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
 		// (internal/infra's reviewVariant clones it), so a served profile's
 		// review job carries this fact too — an arm asked first would admit
 		// the very run the review arm exists to refuse.
-		return r.checkProjectJobServed(job)
+		return r.checkProjectJobServed(job, auth)
 	}
 	p, found, err := r.projectPolicy(ctx)
 	if err != nil {
@@ -1175,11 +1364,11 @@ func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
 		// read a policy. Kept as the halt it would be — a token is not
 		// allowed to ride on an identity nothing describes.
 		return fmt.Errorf("this run is in the project job %s, and this project has published no policy to read its account from: the run stops rather than holding a credential no policy bounds",
-			gcp.ProjectJobName(job.Profile, job.Provider, job.Account))
+			job.name())
 	}
 	pr, err := p.ProfileFor(job.Profile)
 	if err != nil {
-		return fmt.Errorf("this run is in the project job %s: %w", gcp.ProjectJobName(job.Profile, job.Provider, job.Account), err)
+		return fmt.Errorf("this run is in the project job %s: %w", job.name(), err)
 	}
 	account, oauth := "", auth == "oauth"
 	if oauth {
@@ -1191,13 +1380,13 @@ func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
 		// job is for; an OAuth one has nothing to authenticate with.
 		if oauth {
 			return fmt.Errorf("this run's own credential is the Claude OAuth account %q, and this run is in the project job %s, which holds no Claude token: the job profile %q serves no such account on it — the account's token is mounted into the job of that account and no other, and the profile's no-account job mounts one only when the profile lists %q (config.ProjectJobTokenAccount) — so this run would start with no credential at all. The run stops rather than authenticating as something its own configuration did not choose or falling back to an API key: agent.auth is oauth, and this release writes no API key for one (agent.BuildEnv). The fix is the launcher's: an OAuth run is only launched onto the job of the account its own credential selects. This run's job is the no-account job of the profile %s",
-				selectedName(r.spec.OAuthToken), gcp.ProjectJobName(job.Profile, job.Provider, job.Account), job.Profile, config.DefaultClaudeAccount, job.Profile)
+				selectedName(r.spec.OAuthToken), job.name(), job.Profile, config.DefaultClaudeAccount, job.Profile)
 		}
 		return nil
 	}
 	if account != job.Account {
 		return fmt.Errorf("this run is in the project job %s, whose container holds the Claude account %q's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) for every run of it, and the run's own credential is not that account's: agent.auth is %q and the task selects %q (the default account and no selection are the same selection). A project job holds one account's token and no other, and the platform mounts it before the run starts, so this run would hold a credential its own configuration does not use — and would use the account's token for whatever the run does. The run stops rather than running as an account its own configuration did not choose. The fix is the launcher's: a run is only launched onto the job of the account it selects",
-			gcp.ProjectJobName(job.Profile, job.Provider, job.Account), tokenAccount,
+			job.name(), tokenAccount,
 			config.ClaudeAccountSecret(tokenAccount), auth, selectedName(r.spec.OAuthToken))
 	}
 	acc, ok := p.Accounts[tokenAccount]
@@ -1208,7 +1397,7 @@ func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
 		// list is the whole of the rule that bounds the token (D3) and an
 		// absent one is a gate that is not there.
 		return fmt.Errorf("this run is in the project job %s, which holds the Claude account %q's token (%s), and the published policy describes no list of repositories that token may be used by: accounts.%s is absent, so nothing bounds which repositories may hold it. The run stops rather than using an unbounded token",
-			gcp.ProjectJobName(job.Profile, job.Provider, job.Account), tokenAccount, config.ClaudeAccountSecret(tokenAccount), tokenAccount)
+			job.name(), tokenAccount, config.ClaudeAccountSecret(tokenAccount), tokenAccount)
 	}
 	canonical, err := projectpolicy.Canonical(job.Provider, r.spec.Repo)
 	if err != nil {
@@ -1218,7 +1407,7 @@ func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
 		return nil
 	}
 	return fmt.Errorf("this run is in the project job %s, which holds the Claude account %q's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN), and this repository is not on the list of repositories that token may be used by: accounts.%s.allow_repos is %s, and %s is not one of them. The account's list is derived at publish from the project's local config (%s), and it is the per-repository decision of which runs may use that token (D3). The run stops before the agent starts, independently of the launcher that started it",
-		gcp.ProjectJobName(job.Profile, job.Provider, job.Account), tokenAccount, config.ClaudeAccountSecret(tokenAccount),
+		job.name(), tokenAccount, config.ClaudeAccountSecret(tokenAccount),
 		tokenAccount, strings.Join(acc.AllowRepos, ", "), canonical, allowReposSource(tokenAccount))
 }
 
@@ -1267,7 +1456,7 @@ func (r *run) checkProjectReviewJobAccount(job jobTriple) error {
 		// run's second, independent door on the credential it holds and a door
 		// that admits what the first refused is not one.
 		return fmt.Errorf("this run is in the review-only project job %s, and it is neither a review nor a diagnosis: that job's container holds no Claude token and no App key, and what a run of it may do is decided by its class, so no other run may be admitted to it. The run stops before the agent starts",
-			gcp.ProjectJobName(job.Profile, job.Provider, job.Account))
+			job.name())
 	}
 	return nil
 }
@@ -1311,7 +1500,18 @@ func mountedModelEnv(env []string) bool {
 }
 
 // checkProjectJobServed is checkProjectJobAccount's arm for a job whose model
-// credentials the credentials service serves (projectJobServed).
+// credentials the credentials service serves: a per-account job whose container
+// the service serves (projectJobServed), and every profile job — a profile job
+// mounts no model credential and no Claude token at all (spec items 2 and 5),
+// so its run has nothing to authenticate a model call with either, every
+// credential of it is the service's, chosen per run from the run's own identity
+// (RS1, F4), and the account axis names no job for it.
+//
+// auth is the run's own configuration's auth, handed in by the caller
+// (checkProjectJobAccount's own argument) rather than read here: this arm is
+// asked before the run's configuration is resolved, so r.modelAuth answers ""
+// — and the two arms that ask it disagreeing about a run's model path is
+// exactly what this door exists to prevent.
 //
 // The coding arm's three rules are each refused for a reason that does not hold
 // here, and the first is what this arm exists for:
@@ -1346,12 +1546,37 @@ func mountedModelEnv(env []string) bool {
 // and the service serves no such credential (config.IsSharedJobServedModelEnv
 // holds a provider's key back for the same reason, and Vertex is not even a
 // key).
-func (r *run) checkProjectJobServed(job jobTriple) error {
-	if r.serviceModelPath() || r.modelAuth() == "vertex" {
+func (r *run) checkProjectJobServed(job jobTriple, auth string) error {
+	if r.servedModelPath(auth) || auth == "vertex" {
 		return nil
 	}
 	return fmt.Errorf("this run is in the project job %s, which the credentials service serves: its container mounts none of the model credentials that class covers, so a run of it reaches a model through the service or not at all, and this run's model path reaches neither — agent.auth is %q, and the execution's environment carries no %s for the service. The fix is the launcher's: a run on a served job is handed the service's address, and which profiles are served at all is the deployer's own answer for the profile (B5.7), read from the repositories' records and not from this run. The run stops before the agent starts rather than reaching its first model call with no credential",
-		gcp.ProjectJobName(job.Profile, job.Provider, job.Account), r.modelAuth(), credentialsServiceURLEnv)
+		job.name(), auth, credentialsServiceURLEnv)
+}
+
+// servedModelPath is serviceModelPath asked with the auth given rather than
+// read from the run's configuration: the same arms, at the one point where the
+// configuration is not resolved yet (checkProjectJobAccount is handed
+// cfg.Agent.Auth for that reason, and modelAuth answers "" before r.cfg is set).
+//
+// The two must answer one rule, and the switched half is written once
+// (switchedAuth, which serviceSwitched calls): a run's model calls reach the
+// credentials service when its auth is one the service serves and this job
+// carries the service's URL (B2.2), when its auth is the cascade (the service
+// is the whole of that path), or when the run is a review class run, whose path
+// is spelled cascade (reviewClassRun) — and never in a local invocation, which
+// has no path to a private service (D149).
+//
+// The cascade and the class are admitted without the URL on purpose, exactly as
+// serviceModelPath admits them: a job that carries none is a run the gateway
+// refuses with the refusal that names the missing address and the fix
+// (serviceUpstream), which is a better sentence than this door could write for
+// a run whose credential is not the file's at all.
+func (r *run) servedModelPath(auth string) bool {
+	if r.d.Local {
+		return false
+	}
+	return r.switchedAuth(auth) || auth == config.AuthCascade || r.reviewClassRun()
 }
 
 // allowReposSource is where an account's policy list is derived from at publish

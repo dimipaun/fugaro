@@ -322,6 +322,38 @@ func (o RTDBOutcomes) OutcomeExists(ctx context.Context, day int64, slug, run st
 // class's two, the grant route and the intake (DS1.3, DS2.1).
 const GcloudAudience = "32555940559.apps.googleusercontent.com"
 
+// ADCAudience is the audience a person's Application Default Credentials mint
+// into an ID token: gcloud's own ADC OAuth client id, which is what the
+// refresh-token exchange at Google's token endpoint answers (internal/cli's
+// person mint), and not this service's URL. It is an identifier and not a
+// secret — it is in every ADC login URL — and the classes that are PEOPLE
+// admit it exactly as they admit GcloudAudience: the person class
+// (VerifyReadCaller and VerifyPersonCaller) and the launcher class
+// (VerifyLauncher), on the same routes and no others.
+//
+// Why it is admitted, and it is a person's own requirement: a gcloud LOGIN and
+// a person's ADC expire separately, so a machine whose Workspace session has
+// been re-authenticated has fresh ADC and an expired gcloud login.
+// `gcloud auth print-identity-token` reads the gcloud login and not the ADC, so
+// a person minting with it has to log in again every day; minting from the ADC
+// refresh token is what makes `gcloud auth application-default login` alone
+// enough to launch.
+//
+// The tradeoff, stated where the check lives, and it is GcloudAudience's: a
+// token with this audience is not scoped to this service. It is a bearer token
+// for gcloud's ADC client id, it is valid for about an hour, and Cloud Run's
+// own front door already accepts it for an invoker — a Cloud Run service the
+// person holds run.invoker on admits it whatever audience its own code
+// expects. So the audience check on these classes buys nothing beyond what the
+// email list and email_verified buy: it is this service's check of WHO called,
+// and the replay window is the token's own hour, exactly as it is for a job's
+// token. What it is NOT is a widening of any other class: job, review, verifier
+// and coordinator callers still have to present a token minted for this
+// service's own URL, and a token for this audience is refused on every route
+// but the two read mints and the launcher class's two, the grant route and the
+// intake.
+const ADCAudience = "764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleusercontent.com"
+
 // AuthConfig is the service's identity configuration. Everything a check
 // depends on is required: a service that cannot check one of these does not
 // start, because the alternative is a service that admits what it cannot
@@ -339,10 +371,10 @@ type AuthConfig struct {
 	// Audience is the audience every caller's Google ID token must carry —
 	// the service's own URL, which is what Cloud Run IAM checked it against.
 	// The two classes that are people — the person class and the launcher
-	// class — also admit GcloudAudience, the audience a user account's mint
-	// carries; which classes check what is readCallerClass's and
-	// checkCallerAudience's, and GcloudAudience's doc comment states why those
-	// classes can afford it.
+	// class — also admit GcloudAudience and ADCAudience, the two audiences a
+	// person's own mint carries; which classes check what is
+	// readCallerClass's and checkCallerAudience's, and those constants' doc
+	// comments state why those classes can afford it.
 	Audience string
 	// JobAccounts are the installation's per-repository job service accounts,
 	// by email: the identities that may call the service at all (the owner's
@@ -1478,14 +1510,14 @@ func (a *Authenticator) VerifyReadCaller(ctx context.Context, tok string) (strin
 // audiences the class's ID token may carry.
 //
 // The two sets are the route's whole class rule and they are deliberately
-// different sizes: the person admits GcloudAudience beside this service's URL,
-// and the coordinator admits this service's URL alone. That asymmetry is the
+// different sizes: the person admits GcloudAudience and ADCAudience beside
+// this service's URL, and the coordinator admits this service's URL alone. That asymmetry is the
 // owner's ruling of 2026-11-04, and it is here rather than at the two call
 // sites so that no entry point can admit a class with another class's
 // audiences.
 func (a *Authenticator) readCallerClass(folded string) (account string, auds []string, ok bool) {
 	if account, ok := a.personAccounts[folded]; ok {
-		return account, []string{a.cfg.Audience, GcloudAudience}, true
+		return account, []string{a.cfg.Audience, GcloudAudience, ADCAudience}, true
 	}
 	if a.coordinatorAccount != "" && folded == a.coordinatorAccount {
 		return a.cfg.CoordinatorAccount, []string{a.cfg.Audience}, true
@@ -1505,9 +1537,10 @@ func (a *Authenticator) readCallerClass(folded string) (account string, auds []s
 // own window are the same shared code (callerClaims, checkCallerToken). What it
 // leaves out is the coordinator, and that is the whole of the difference — the
 // audience is not a difference at all: this route's one class is the person,
-// and the person is the one class OF THIS ROUTE that admits gcloud's own client
-// id beside this service's URL (GcloudAudience admits it to the launcher class
-// too, which is another route's caller: D1938).
+// and the person is the one class OF THIS ROUTE that admits the two audiences a
+// person's own mint carries beside this service's URL (GcloudAudience and
+// ADCAudience admit them to the launcher class too, which is another route's
+// caller: D1938).
 //
 // The coordinator class is NOT admitted here on purpose. It is admitted on the
 // Bitbucket read mint because it holds no Bitbucket credential of its own: BB4's
@@ -1535,7 +1568,7 @@ func (a *Authenticator) VerifyPersonCaller(ctx context.Context, tok string) (str
 		// VerifyVerifier's does.
 		return "", fmt.Errorf("%w: the caller is not one of this installation's people, so it may not mint a GitHub read token", ErrUnverifiedJob)
 	}
-	if err := checkCallerAudience(claims, a.cfg.Audience, GcloudAudience); err != nil {
+	if err := checkCallerAudience(claims, a.cfg.Audience, GcloudAudience, ADCAudience); err != nil {
 		return "", err
 	}
 	if err := checkCallerToken(claims, now); err != nil {
@@ -1750,10 +1783,11 @@ const maxLauncherSubDigits = gateway.MaxCredentialOwnerDigits
 // the token's own window are the shared code (callerClaims, checkCallerToken),
 // and the audience is this class's own line. Which audiences those are is the
 // same answer the person class gives — this service's URL and gcloud's own
-// client id (GcloudAudience) — and for the same reason: a launcher's token is
-// minted on their own machine, and a user account cannot mint for another
-// audience at all (`gcloud auth print-identity-token --audiences` is refused
-// for one). The gcloud audience is not scoped to this service and is
+// client id (GcloudAudience) and the client id its ADC mints for (ADCAudience)
+// — and for the same reason: a launcher's token is minted on their own machine,
+// and a user account cannot mint for another audience at all (`gcloud auth
+// print-identity-token --audiences` is refused for one). Neither audience is
+// scoped to this service and either is
 // replayable at it for about an hour (F26, D1939, D1944, which accept it and
 // leave the SECURITY.md text that says so to DS4.3): what bounds the replay is
 // the class's own admission, the
@@ -1841,10 +1875,10 @@ func launcherSub(claims map[string]any) (string, bool) {
 
 // checkCallerAudience holds the caller's ID token to the audiences its OWN
 // class may carry, and it is a per-class check rather than a shared one: the
-// person class admits gcloud's own client id beside this service's URL
-// (GcloudAudience, the owner's ruling of 2026-11-04), and so does the launcher
-// class (D1944) — every other class, job, review, verifier and coordinator,
-// admits this service's URL alone.
+// person class admits the two audiences a person's own mint carries beside this
+// service's URL (GcloudAudience, the owner's ruling of 2026-11-04, and
+// ADCAudience), and so does the launcher class (D1944) — every other class,
+// job, review, verifier and coordinator, admits this service's URL alone.
 //
 // A caller that presents anything else is refused, and the refusal names no
 // audience: which audiences this service would have taken is not a fact a

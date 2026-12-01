@@ -684,6 +684,21 @@ type WorkflowSpec struct {
 	Labels              map[string]string `json:"-"` // on the job
 	// SecretIDs are the secret IDs of the logical secrets the job mounts.
 	SecretIDs map[string]string `json:"-"`
+	// ServedModelSecretNames are the logical names of the model credentials
+	// this job's mounts gave up because the credentials service serves them to
+	// its repository (dropModelMounts, sorted): the provider keys the `all` arm
+	// takes beside the two Claude names, each recorded as the drop takes it.
+	//
+	// They are here because the readers that ask about such a credential have
+	// only its name: a provider key's logical name is the owner's own and says
+	// nothing about being a model credential, so the variable the job mounted
+	// it as — which the drop read and the mount no longer carries — is the only
+	// evidence there is (config.IsServiceHeldModelSecret, RepoSpec.ServedModelSecrets).
+	//
+	// json:"-": the module drops a model mount's accessor from
+	// model_secrets_served and the job's own mount list, so no Terraform input
+	// carries this and no root plans differently for it.
+	ServedModelSecretNames []string `json:"-"`
 	// GitSecret is the logical name of the provider credential.
 	GitSecret string `json:"-"`
 	// BuildSecrets are the logical secrets the workflow's image build
@@ -2561,6 +2576,28 @@ func (rs RepoSpec) MountSecretID(logical string) string {
 		return id
 	}
 	return rs.Secrets[logical]
+}
+
+// ServedModelSecrets are the logical names of the model credentials the
+// credentials service serves to this repository: the union, sorted, of every
+// job's ServedModelSecretNames — the mounts the arm this spec was built with
+// took away (dropModelMounts).
+//
+// It answers for a repository rather than for one job because that is the
+// question its readers ask: a container no job mounts any more and a "still
+// missing" row are both the repository's, and one job that gave a name up has
+// already made the name one the service holds for it.
+//
+// Read through config.IsServiceHeldModelSecret beside the arm
+// (RepoSpec.ModelSecretsServed), which is where the rule and the reason each
+// name is in the list live.
+func (rs RepoSpec) ServedModelSecrets() []string {
+	var out []string
+	for _, ws := range rs.Workflows {
+		out = append(out, ws.ServedModelSecretNames...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // UsesVertex reports whether this repository's runs reach Vertex AI at all,

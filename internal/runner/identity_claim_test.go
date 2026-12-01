@@ -666,3 +666,20 @@ func TestRunnerHaltsOnAnIdentityForAnotherWorkflow(t *testing.T) {
 		t.Errorf("the claim was sent %d times, want the run's one", got)
 	}
 }
+
+// TestHoldingAnIdentityBeforeTheTaskIsRead: OpenRunBucket claims the run's
+// identity before it has read the task, so the run holds no spec; a token that
+// names a workflow must be held without a nil dereference.
+//
+// Mutation (verified, run and restored): drop the `r.spec != nil` guard in
+// holdClaimedIdentity — this test panics.
+func TestHoldingAnIdentityBeforeTheTaskIsRead(t *testing.T) {
+	b := newCascade(t, cascadeConfig(t), &cascadeService{})
+	custom, err := mintClaimed(t, b, claimedClaims("feature"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.HoldClaimedIdentityNoSpec(custom); err != nil {
+		t.Fatalf("an identity naming a workflow was refused before the task was read: %v", err)
+	}
+}

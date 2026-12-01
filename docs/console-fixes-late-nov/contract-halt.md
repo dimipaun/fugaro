@@ -5,8 +5,9 @@ frozen; everything else in the plan is still unapproved.**
 
 This document is the contract [implementation-plan.md](implementation-plan.md) asks C-HALT for, and it is what the
 tasks that follow read instead of each other's code. The types and the argv live in
-[`console/src/shared/halt.ts`](../../console/src/shared/halt.ts), the stub factory is
-[`console/src/main/halt-stub.ts`](../../console/src/main/halt-stub.ts), and
+[`console/src/shared/halt.ts`](../../console/src/shared/halt.ts), the factory is
+[`console/src/main/halt.ts`](../../console/src/main/halt.ts) behind the entry seam
+[`console/src/main/halt-entry.ts`](../../console/src/main/halt-entry.ts), and
 [`console/test/unit/halt-contract.test.ts`](../../console/test/unit/halt-contract.test.ts) holds the two to each
 other. The decisions behind it are **D3530** (the menu's halt action really halts, through a new IPC operation driven
 from the main-process confirm window) and **D3532** (what the dialog counts and says), and the findings it answers are
@@ -68,9 +69,9 @@ function createHaltFleet(deps: HaltDeps): () => Promise<HaltOutcome>
 ```
 
 The factory is the whole of the wiring: the handler in `console/src/main/index.ts` stays `createHaltFleet(deps)`
-whether `spawn` and `openConfirm` are the stub's or the real ones, so **I-HALT changes no handler** — it swaps the
-re-export in `console/src/main/halt-entry.ts` for HM2's factory and passes the confirm window's halt phase into the
-deps. `HaltSpawner` takes the argv as words, so the seam carries no plan and no flag a caller could add; `HaltConfirmer`
+whether `spawn` and `openConfirm` are the stub's or the real ones, so **I-HALT changes no operation and no row of the
+allow-list** — it swaps the re-export in `console/src/main/halt-entry.ts` for HM2's factory and passes the confirm
+window's halt phase, the CLI's own spawner and the active installation's project into the deps. `HaltSpawner` takes the argv as words, so the seam carries no plan and no flag a caller could add; `HaltConfirmer`
 carries the question the window is shown and answers whether **Halt** was chosen (`false` is Cancel, the window closed
 and every other way of not choosing).
 
@@ -111,11 +112,13 @@ about this one (D3530):
 
 The dialog asks for **no typed text** (D3531, F5): one click on Halt, or Cancel.
 
-## The stub
+## The stub, and its deletion
 
-`console/src/main/halt-stub.ts` exports `createHaltFleet` with the contract's signature and no behaviour: it answers
-`{kind: 'cancelled', count: null, error: null}` and reads none of its deps — it spawns no child and opens no window.
-It exists so RH and HM1 can be built and reviewed against a registered handler that cannot spend; I-HALT deletes it.
+C-HALT's `console/src/main/halt-stub.ts` exported `createHaltFleet` with the contract's signature and no behaviour: it
+answered `{kind: 'cancelled', count: null, error: null}` and read none of its deps — it spawned no child and opened no
+window. It existed so RH and HM1 could be built and reviewed against a registered handler that cannot spend, and
+**I-HALT deleted it**: the seam `console/src/main/halt-entry.ts` re-exports the real factory in its place, and
+`main/index.ts` builds that factory over the confirm window's halt phase and the CLI's own spawner.
 
 ## The one edit outside C-HALT's own files
 

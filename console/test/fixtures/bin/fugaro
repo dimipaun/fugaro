@@ -73,6 +73,13 @@
 #     about twenty-three: a spec that wants the two sections to land apart gives
 #     the two files different delays. Its answer is a `budget` line in the same
 #     `reads.log`.
+#   * `budget kill --all --reason <sentence> --project P` -- the **fleet halt**
+#     (the console-fixes plan's I-HALT), the console's one kill and the only
+#     write this stub answers. It writes nothing -- there is no database here to
+#     halt -- and prints the sentence a kill ends with, so a spec can tell a halt
+#     that ran from one the CLI refused. The whole command line goes to
+#     `reads.log` like the settings write's, which is what lets a spec hold the
+#     argv the console really spawned to the contract's own words.
 #   * `models ls --json --project P` -- the document in `models-ls.json` beside
 #     it, which `cliStub.ts`'s `seedModels` writes. This is the read the
 #     **Project** tab's models panel makes (console 0.119.0, contract section
@@ -207,7 +214,7 @@ refuse() {
 # failing spec's message is the only place a reader learns what it would have
 # answered.
 refuse_allowlist() {
-  echo "the stub fugaro answers 'version', 'config list --json', 'plan status --json', 'doctor --json', 'watch --json', 'report --json', 'budget show --json', 'models ls --json', 'settings --json', 'settings set|unset', 'managed status --json', 'project policy show --json', 'project repos ls --json', 'project repos status --json', 'runs summary --json' and 'run --task-file - --json', and was asked for '$1'" >&2
+  echo "the stub fugaro answers 'version', 'config list --json', 'plan status --json', 'doctor --json', 'watch --json', 'report --json', 'budget show --json', 'budget kill --all', 'models ls --json', 'settings --json', 'settings set|unset', 'managed status --json', 'project policy show --json', 'project repos ls --json', 'project repos status --json', 'runs summary --json' and 'run --task-file - --json', and was asked for '$1'" >&2
   exit 2
 }
 
@@ -360,6 +367,51 @@ case "$command" in
     fi
     ;;
   budget)
+    # The fleet halt (the console-fixes plan's I-HALT): `budget kill --all
+    # --reason <the halt's own sentence> --project P`, the console's one kill and
+    # the only write this stub answers. There is no database here to halt, so it
+    # writes nothing and prints the sentence a kill ends with -- which is what
+    # lets a spec tell a halt that ran (exit 0) from one the CLI refused. The
+    # whole command line is appended to `reads.log` like the settings write's, so
+    # a spec can hold the argv the console really spawned to the contract's own
+    # words; the console's spawn log is the other witness, and the two must agree.
+    #
+    # `--all` is the row's only scope and `--repo` is not on it at all (the
+    # contract puts every other `budget kill` scope out of reach), so a kill
+    # carrying one is refused rather than answered.
+    if [ "${1:-}" = 'kill' ]; then
+      log "$command $*"
+      shift
+      reason=''
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --all)
+            shift
+            ;;
+          --reason)
+            if [ $# -lt 2 ]; then
+              refuse "'budget kill' was given '--reason' with no value"
+            fi
+            reason=$2
+            shift 2
+            ;;
+          --project | --config)
+            if [ $# -lt 2 ]; then
+              refuse "'budget kill' was given '$1' with no value"
+            fi
+            shift 2
+            ;;
+          *)
+            refuse "'budget kill' was asked for '$1'"
+            ;;
+        esac
+      done
+      if [ -z "$reason" ]; then
+        refuse "'budget kill' was asked for no --reason, and this stub answers no halt without one"
+      fi
+      echo "halted every run of this installation"
+      exit 0
+    fi
     # The Spend view's caps section (console 0.116.1), the read the owner's own
     # installation answers in about a second. `--repo`, `--all` and `--compute`
     # are the row's optional flags and are accepted as the allow-list emits them;
