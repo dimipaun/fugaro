@@ -6672,9 +6672,15 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// did apply, the state did change, and the config file is the record of
 	// what the deployment now is. The error is returned after step 8, so the
 	// run still exits nonzero and still says what was left behind.
+	// ready, not spec: the retirement was read from Readiness's output, which is
+	// the one spec carrying the containers this run released (KS15/D3005, the
+	// release planRepo made before the discovery). The pre-Readiness spec never
+	// names them, and the API delete asks that list to tell a released
+	// container from a job -- so passing it would leave every released container
+	// out of the state, alive in GCP and unnamed.
 	var deleteErr error
 	if r.retireApplied {
-		deleteErr = r.retireDelete(ctx, c, spec)
+		deleteErr = r.retireDelete(ctx, c, ready)
 	}
 
 	// 8. The local config.

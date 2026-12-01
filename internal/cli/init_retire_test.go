@@ -149,6 +149,12 @@ type retireOpts struct {
 	// the repository's configuration never produced, of a type the allowlist
 	// allows: the stop it makes is the module bound's and not the type's.
 	foreign bool
+	// apiKey is the checkout's own agent.auth: an `api-key` repository mounts
+	// the Anthropic key's container, which is the one model credential the copy
+	// enters under a marker naming a container of the repository's own
+	// (copyRepositoryKeys) — so it is the credential a run of KS15's class can
+	// release, and the rig that pins the release is this one.
+	apiKey bool
 }
 
 // retireRig is an onboarded repository ready to plan, with the retirement's
@@ -158,6 +164,7 @@ type retireOpts struct {
 type retireRig struct {
 	*initRig
 	label string // the repository's label, as the spec and the cloud carry it
+	auth  string // the checkout's agent.auth, which is what its jobs mount
 }
 
 // newRetireRig builds the rig, in the checkout of acme/sandbox.
@@ -255,8 +262,12 @@ func newRetireRig(t *testing.T, o retireOpts) *retireRig {
 		}, "us-east5-docker.pkg.dev/proj-1234/fugaro/app:1")
 	}
 
-	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "oauth", "aurora", "")))
-	return &retireRig{initRig: r, label: label}
+	auth := "oauth"
+	if o.apiKey {
+		auth = "api-key"
+	}
+	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", auth, "aurora", "")))
+	return &retireRig{initRig: r, label: label, auth: auth}
 }
 
 // retireChange is one plan entry, with the type the address really has (the

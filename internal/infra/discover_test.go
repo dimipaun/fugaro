@@ -2595,3 +2595,85 @@ func TestProjectSecretsFixtureIsTheGoldenPlusOneKey(t *testing.T) {
 		t.Errorf("project-secrets.tfvars.json is not bitbucket-oauth.tfvars.json plus the one project_secrets key:\n got %v\nwant %v", got, want)
 	}
 }
+
+
+// TestDiscoveryDoesNotBringADeletedContainerBack is KS15's discovery half
+// (R7, D3005). The release takes the name out of the spec's Secrets before
+// anything reads the cloud, and the container is still live and still labelled
+// while the run that means to delete it goes on -- so the label read that adopts
+// a container the configuration no longer computes (N4) has to skip it. A name
+// it adopted back would be planned for, imported and kept, and the deletion the
+// run is about to make would be a deletion of a container its own plan says to
+// keep.
+//
+// The repository is the switched one the release happens on: a repository the
+// credentials service serves mounts no model credential at all
+// (infra.RepoSpec.ModelSecretsServed == all), which is what makes an unmounted
+// model container possible in the first place.
+//
+// The pair of cases is the whole of it -- the SAME live, labelled, unmounted
+// container, once as an ordinary extra secret and once as one the run released.
+// The first is unioned back into the plan's Secrets, which is the floor under
+// the second: discovery answers nothing for a released name, so Readiness (the
+// union that could put it back) has nothing to put back.
+func TestDiscoveryDoesNotBringADeletedContainerBack(t *testing.T) {
+	f := newCloud(t)
+	spec := repoRootServed(t, chainAPIKeyAgent, repoRootAPIKeyLC, config.BudgetObserve)
+	logical := config.AnthropicSecret
+	id := spec.Secrets[logical]
+	if id == "" {
+		t.Fatalf("the fixture's served spec declares no %s container: %v", logical, spec.Secrets)
+	}
+	if got := spec.CopiedModelContainerCandidates(); !slices.Contains(got, logical) {
+		t.Fatalf("the fixture is not the release's class: candidates = %v, want %s", got, logical)
+	}
+	liveContainer(f, spec, id, logical)
+
+	// The ordinary update: the configuration no longer computes the name, and a
+	// live labelled container is the whole of what the labels know.
+	plain := cloneRepoSpec(spec)
+	delete(plain.Secrets, logical)
+	_, ex, err := DiscoverRepo(context.Background(), f.c, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ex.ExtraSecrets[logical] != id {
+		t.Fatalf("the fixture does not adopt a live labelled container: ExtraSecrets = %v, want %s -> %s", ex.ExtraSecrets, logical, id)
+	}
+	if got, _, err := Readiness(context.Background(), f.c, plain, ex, false, "update"); err != nil {
+		t.Fatal(err)
+	} else if got.Secrets[logical] != id {
+		t.Errorf("out.Secrets = %v, want the live container unioned back (N4)", got.Secrets)
+	}
+
+	// The run that releases it: the same spec, with the name its own bundle read
+	// released. Discovery must answer nothing for it, write no import for it,
+	// and leave the union nothing to re-produce.
+	released := cloneRepoSpec(plain)
+	released.CopiedModelSecrets = []string{logical}
+	im, ex, err := DiscoverRepo(context.Background(), f.c, released)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := ex.ExtraSecrets[logical]; ok {
+		t.Errorf("discovery adopted a released container back: ExtraSecrets[%s] = %s", logical, got)
+	}
+	addr := secretContainerAddress(logical)
+	if slices.ContainsFunc(im.List, func(i Import) bool {
+		return i.To == addr && i.ID == "projects/"+released.GCPProject+"/secrets/"+id
+	}) {
+		t.Errorf("an import was written for a released container: imports = %+v", im.List)
+	}
+	got, _, err := Readiness(context.Background(), f.c, released, ex, false, "update")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got.Secrets[logical]; ok {
+		t.Errorf("Readiness unioned a released name back into the plan's Secrets: %v", got.Secrets)
+	}
+	// And the spec the root is planned with therefore declares no container for
+	// the name: the release is a spec and no .tf edit (F35).
+	if slices.Contains(got.Addresses(), addr) {
+		t.Errorf("the plan still produces the released container's address %s", addr)
+	}
+}
