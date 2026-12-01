@@ -15,9 +15,9 @@ package runner
 //
 // It goes in where the sealed object used to be taken from: takeBudgetToken
 // (projectpolicy.go) is the one take both the budget session and the policy
-// read share, and it is the place the launch hands the run its identity, so
-// the policy read and the session are one identity and one take
-// (TestTheBudgetTokenIsTakenAtOneCallSite).
+// read share, and it is the place both mechanisms hand the run its identity
+// from, so that whichever the launch left, the policy read and the session are
+// one identity and one take (TestTheBudgetTokenIsTakenAtOneCallSite).
 //
 // Four rules shape everything below.
 //
@@ -46,9 +46,14 @@ package runner
 //     exchange halts the run where it stands: an installation with no service
 //     address in the job's environment, a URL this run will not present its own
 //     identity token to, a nonce it could not draw, a refusal, an answer that
-//     is not this contract's. A run with a ticket has no second mechanism: the
-//     seal the release behind's launcher left is gone (LM18), so the
-//     alternative to stopping is running with no identity at all.
+//     is not this contract's. A run with a ticket has no second mechanism to
+//     fall back to -- it holds no seal key, because its launcher minted nothing
+//     -- so the alternative to stopping is running with no identity at all.
+//
+// The bridge's other arm is not here: an execution that carries the old marker
+// opens the sealed object as before (Backend.TokenMarked, takeBudgetToken's
+// bucket half), and the two mechanisms live together for one release (R7,
+// LM18).
 
 import (
 	"bytes"
@@ -434,7 +439,20 @@ func claimRefusalCodeSuffix(status int, answer []byte) string {
 // environment: the launcher asked an issuer for this run's ticket, which it
 // only does when the project has a shared budget or a published policy, so this
 // run has a ceiling it cannot read and must stop before admission and before
-// any git credential exists (M2).
+// any git credential exists (M2, the marker's own refusal, one mechanism over).
 func ticketNoBackend() error {
 	return fmt.Errorf("this run was launched with an identity ticket ("+identitywire.TicketEnv+" is set in the job's environment), so this repository has a shared budget or a published policy, but its job carries no budget backend (%s is not set in the job's environment): run fugaro update for this repository, then launch the run again", RTDBURLEnv)
+}
+
+// noBackendForWhatTheLauncherLeft is M2's refusal for a job whose launcher
+// provisioned this run's identity and whose environment carries no database to
+// be accounted in. The two mechanisms have a sentence each, because what the
+// launcher left is what the fix is about: the marker's is about a budget token
+// that was minted and cannot be read, the ticket's about an identity asked for
+// from a service this job cannot reach.
+func noBackendForWhatTheLauncherLeft(b Backend) error {
+	if b.Ticket != "" {
+		return ticketNoBackend()
+	}
+	return strayTokenNoBackend()
 }

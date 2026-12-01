@@ -243,24 +243,6 @@ func (f *Run) SetDefaultJobEnv(env map[string]string) {
 	f.defaultEnv = maps.Clone(env)
 }
 
-// ClearJobEnvKey takes key out of the default environment and out of every job
-// the fake has created, so a caller that means the installation recomposed its
-// jobs without an entry says so once (a root applied with the credentials
-// service off is the one a launch fixture means this with). A job's other
-// entries keep their values.
-func (f *Run) ClearJobEnvKey(key string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.defaultEnv, key)
-	for _, j := range f.jobs {
-		if j.env == nil {
-			continue
-		}
-		delete(j.env, key)
-		j.raw = nil
-	}
-}
-
 // AddJob creates a job with the given CPU and memory limits.
 func (f *Run) AddJob(name string, cpu, memory string) {
 	f.mu.Lock()

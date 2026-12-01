@@ -2787,10 +2787,8 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			// LM14: the runs' identity grant moves here, after the image move
 			// above and before the apply below. The probe is what licenses it
 			// (R8), and the switch it turns off is what the apply below carries
-			// into the installation root — the resident orchestrator's row. The
-			// people's rows need no apply of their own since LM18: the Firebase
-			// module declares neither them nor their switch, so the root's own
-			// apply plans them away.
+			// into the installation root — the resident orchestrator's row —
+			// and removePeopleRows into the Firebase root.
 			moved, why := false, ""
 			if e.minterGrantOwed() {
 				moved, why = e.probeTheIssuer(ctx)
@@ -2802,7 +2800,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					fmt.Fprintf(e.r.w, "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
-			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+			outs, _, err := e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
 			}
@@ -2810,7 +2808,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				return nil
 			}
 			fmt.Fprintf(e.r.w, "the runs' identity grant moved to the credentials service: the people's minter rows and the resident orchestrator's are gone\n")
-			return nil
+			return e.removePeopleRows(ctx, outs, e.spec)
 		},
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}
