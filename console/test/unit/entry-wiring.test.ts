@@ -463,10 +463,12 @@ function syntheticDocuments(): readonly Readonly<Record<string, unknown>>[] {
     .map((record) => ('document' in record ? record.document : {}))
 }
 
-/** pausedFrame is the invented paused feed (`test/fixtures/paused-run.json`),
- * read as one JSON object rather than through `src/source/fixture.ts` -- that
- * reader is the header-and-digest one for a **recorded** `.ndjson` feed, and
- * this document is invented (VS3; `run-paused.test.ts` reads it the same way).
+/** pausedFrame is the paused feed recorded from I2's end-to-end run
+ * (`internal/cli/pause_end_to_end_test.go`, `-update-pause-fixtures`) and kept
+ * at `test/fixtures/paused-run.json`, read as one JSON object rather than
+ * through `src/source/fixture.ts` -- that reader is the header-and-digest one
+ * for an `.ndjson` feed, and this document is a single `watch --json` frame
+ * (VS3; `run-paused.test.ts` reads it the same way).
  * The entry decodes it like any other frame, so what is driven here is the
  * same document the screen suite draws. */
 function pausedFrame(): Readonly<Record<string, unknown>> {
@@ -829,14 +831,14 @@ describe('the dashboard the entry mounts', () => {
     const panel = panelOf(document)
     const rows = classed(panel, 'live-paused-row')
     expect(rows.map((row) => classed(row, 'live-paused-run-id')[0]?.textContent)).toEqual([
-      '9a3c',
+      '9a11',
       '4e77',
       '1f22',
     ])
     const resumer = classed(rows[0] as FakeNode, 'live-paused-by-id')[0]
     // The cell draws the ending and keeps the whole id for the door.
-    expect(resumer?.textContent).toBe('77b1')
-    expect(resumer?.getAttribute('data-run-id')).toBe('20261124-113000-77b1')
+    expect(resumer?.textContent).toBe('9a22')
+    expect(resumer?.getAttribute('data-run-id')).toBe('20261130-130000-9a22')
 
     // **Its own click opens that run, and the event is stopped**: the row's
     // listener is bound on the row, and in a window that bubbles it would
@@ -844,7 +846,7 @@ describe('the dashboard the entry mounts', () => {
     expect(resumer?.click().propagationStopped).toBe(true)
     await flush()
     expect(calls.filter((call) => call.name === 'diagnoseRun').map((call) => call.args)).toEqual([
-      { run: '20261124-113000-77b1' },
+      { run: '20261130-130000-9a22' },
     ])
   })
 
@@ -869,7 +871,7 @@ describe('the dashboard the entry mounts', () => {
     ;(rows[1] as FakeNode).click()
     await flush()
     expect(calls.filter((call) => call.name === 'diagnoseRun').map((call) => call.args)).toEqual([
-      { run: '20261124-091000-4e77' },
+      { run: '20261130-115000-4e77' },
     ])
   })
 
