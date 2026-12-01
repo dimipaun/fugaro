@@ -235,21 +235,15 @@ export const MANAGE_VIEW_CLASS = 'manage-view'
 export const MANAGE_COPY_BOX_CLASS = 'manage-copy-box'
 export const MANAGE_COPY_CONSEQUENCE_CLASS = 'manage-copy-consequence'
 /** MANAGE_WRITE_CLASS is the control a write action is drawn as -- the button
- * the operator presses to open the form, and the button that submits it -- and
- * MANAGE_WRITE_BOX_CLASS, MANAGE_WRITE_FORM_CLASS, MANAGE_WRITE_FIELD_CLASS,
- * MANAGE_WRITE_INPUT_CLASS and MANAGE_WRITE_CANCEL_CLASS are the rest of that
- * drawing: the write's own box in the actions line, the form inside it, one row
- * per field, the box a value is typed into, and the way out. */
+ * the operator presses to open the write's window -- and MANAGE_WRITE_BOX_CLASS
+ * is the box it sits in, in the actions line. The values are typed in that
+ * window, so this section draws no form of its own (ED3, D3536). */
 export const MANAGE_WRITE_CLASS = 'manage-write'
 export const MANAGE_WRITE_BOX_CLASS = 'manage-write-box'
-export const MANAGE_WRITE_FORM_CLASS = 'manage-write-form'
-export const MANAGE_WRITE_FIELD_CLASS = 'manage-write-field'
-export const MANAGE_WRITE_INPUT_CLASS = 'manage-write-input'
-export const MANAGE_WRITE_CANCEL_CLASS = 'manage-write-cancel'
 /** MANAGE_REFUSAL_CLASS is the CLI's own sentence for a read that did not
  * answer, and MANAGE_EMPTY_CLASS the console's sentence for a read that
  * answered with nothing. They are two elements because they are two facts. A
- * refused **plan** is drawn as the first of them, inside the write's own box. */
+ * refused **window** is drawn as the first of them, inside the write's own box. */
 export const MANAGE_REFUSAL_CLASS = 'manage-refusal'
 export const MANAGE_EMPTY_CLASS = 'manage-empty'
 

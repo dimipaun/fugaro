@@ -2382,6 +2382,28 @@ export const CONSOLE_OPERATIONS = [
     args: [],
   },
   {
+    // The models write's window (the console-fixes-late-nov plan's ED3, D3536,
+    // F15): the Manage tab's add control, and the models plan's own window. Its
+    // command is **null**, as `settings.editor.open`'s is, because it fixes no
+    // argv of its own: the entry form, the dry run (`models.add.plan`'s own argv,
+    // through that operation's gate) and the confirmation window are the window's,
+    // and the write's argv is the one the dry run's document showed.
+    //
+    // **The payload is empty and that is the point.** The four values are typed
+    // into the window rather than sent by the renderer that asks for it, so a
+    // renderer cannot name a model, a route or a rate -- the typed values pass
+    // `models.add.plan`'s own grammars in main before any child exists. The
+    // installation is main's read of the active project, as it is for the write.
+    name: 'models.add.open',
+    method: 'openModelsAdd',
+    command: null,
+    drivesOperation: 'models.add',
+    refusedAfterLapse: true,
+    flags: [],
+    summary: 'the models write’s window: the entry form, the dry run’s diff and the operator’s confirmation',
+    args: [],
+  },
+  {
     // The models write's plan (the console improvements plan's MW1, D2903):
     // `models add --no-apply --dry-run --json --route=<route> --price-in=<usd>
     // --price-out=<usd> --project <name> [--config <path>] -- <model id>`.
@@ -2497,25 +2519,20 @@ export const CONSOLE_OPERATIONS = [
     ],
   },
   {
-    // The models write's window (the console-fixes-late-nov plan's ED3, D3536,
-    // F15): the Manage tab's add control, and the models plan's own window. Its
-    // command is **null**, as `settings.editor.open`'s is, because it fixes no
-    // argv of its own: the entry form, the dry run (`models.add.plan`'s own argv,
-    // through that operation's gate) and the confirmation window are the window's,
-    // and the write's argv is the one the dry run's document showed.
-    //
-    // **The payload is empty and that is the point.** The four values are typed
-    // into the window rather than sent by the renderer that asks for it, so a
-    // renderer cannot name a model, a route or a rate -- the typed values pass
-    // `models.add.plan`'s own grammars in main before any child exists. The
-    // installation is main's read of the active project, as it is for the write.
-    name: 'models.add.open',
-    method: 'openModelsAdd',
+    // The image write's window (the console-fixes-late-nov plan's ED3, D3536,
+    // F15): the Manage tab's add control, and the image plan's own window. It is
+    // `models.add.open`'s shape one command over -- command `null`, an empty
+    // payload, and the same three phases in the same one window -- and it is in
+    // the lapse's refused class beside the write, because a lapse that refused
+    // `image.add` and kept the window would leave the add control on screen with
+    // a working write behind it.
+    name: 'image.add.open',
+    method: 'openImageAdd',
     command: null,
-    drivesOperation: 'models.add',
+    drivesOperation: 'image.add',
     refusedAfterLapse: true,
     flags: [],
-    summary: 'the models write’s window: the entry form, the dry run’s diff and the operator’s confirmation',
+    summary: 'the image write’s window: the entry form, the dry run’s diff and the operator’s confirmation',
     args: [],
   },
   {
@@ -2658,23 +2675,6 @@ export const CONSOLE_OPERATIONS = [
         why: 'the description the confirmed plan showed, or absent',
       },
     ],
-  },
-  {
-    // The image write's window (the console-fixes-late-nov plan's ED3, D3536,
-    // F15): the Manage tab's add control, and the image plan's own window. It is
-    // `models.add.open`'s shape one command over -- command `null`, an empty
-    // payload, and the same three phases in the same one window -- and it is in
-    // the lapse's refused class beside the write, because a lapse that refused
-    // `image.add` and kept the window would leave the add control on screen with
-    // a working write behind it.
-    name: 'image.add.open',
-    method: 'openImageAdd',
-    command: null,
-    drivesOperation: 'image.add',
-    refusedAfterLapse: true,
-    flags: [],
-    summary: 'the image write’s window: the entry form, the dry run’s diff and the operator’s confirmation',
-    args: [],
   },
   {
     // The settings editor (SU1, D2902): the settings write reached through the
