@@ -6568,6 +6568,13 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	if err := r.refuseTheProxiedDrop(ctx, lc, outs, spec); err != nil {
 		return err
 	}
+	// D3012's stop, beside it and on the same reading: the apply that takes a
+	// repository's model mounts away must not run while the credentials
+	// service's bundle holds nothing to serve its runs with (KS14,
+	// update_mounts_gate.go).
+	if err := r.refuseTheMountsDrop(ctx, lc, outs, in.Policy, spec, repo, cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, lc, repo)); err != nil {
+		return err
+	}
 	if err := t.Init(ctx, backend); err != nil {
 		return remote(err)
 	}
