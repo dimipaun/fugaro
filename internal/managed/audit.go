@@ -82,9 +82,9 @@ const AuditVersion = 1
 
 // AuditPrefix is the family's place in the runs bucket: one directory per UTC
 // date under it, and one object per applied command inside that. It sits under
-// the same owner-only prefix as the creation fact and the owner's delete list,
-// and beside them rather than among them, because it is written far more often
-// than either and read by a different surface.
+// the same owner-only prefix as the creation fact, and beside it rather than
+// with it, because it is written far more often and read by a different
+// surface.
 const AuditPrefix = "fugaro/managed-audit/"
 
 // AuditDateLayout is how a date directory is spelled, in UTC and in the one
@@ -164,11 +164,6 @@ type AuditFacts struct {
 	// field rather than as a zero that reads as a generation.
 	MarkerVersion    int
 	MarkerGeneration int64
-	// DeleteListGeneration is the version of the owner's delete list that was in
-	// force where a removal was judged, and it is 0 when no removal was: the two
-	// are told apart in the record by an EMPTY field and never by a zero, since
-	// "generation 0 of the owner's list" names a list that cannot exist.
-	DeleteListGeneration int64
 	// At is when, in UTC. The record's date directory comes from it.
 	At time.Time
 }
@@ -199,14 +194,27 @@ type AuditRecord struct {
 	// be misread — and a reader that knows the field reads it on a refusal the
 	// way it reads it on a warning: the same findings of the same gate, so no
 	// field changes meaning and no name is reused for another one.
-	Warnings             []string  `json:"warnings,omitempty"`
-	MarkerVersion        int       `json:"marker_version"`
-	MarkerGeneration     string    `json:"marker_generation"`
-	DeleteListGeneration string    `json:"delete_list_generation,omitempty"`
+	Warnings         []string `json:"warnings,omitempty"`
+	MarkerVersion    int      `json:"marker_version"`
+	MarkerGeneration string   `json:"marker_generation"`
+	// DeleteListGeneration is always DeleteListGenerationZero now that no list is
+	// consulted (DG1c, D3452). The field keeps its name, its type and its
+	// meaning — which of the owner's delete lists was in force — and it needs no
+	// version bump for a value that says what the field has always said when
+	// there was no list to read: 0.
+	DeleteListGeneration string    `json:"delete_list_generation"`
 	AgentMarker          string    `json:"agent_marker,omitempty"`
 	Identity             string    `json:"identity"`
 	At                   time.Time `json:"at"`
 }
+
+// DeleteListGenerationZero is what DeleteListGeneration holds: "no list
+// consulted" (D3452). The owner's delete list and the command that wrote it are
+// gone (DG1b, DG1c), so no record of this build can name a generation of one —
+// and the field stays rather than being removed, which would bump the record's
+// version for a fact an owner already reads aright. A record an older build
+// wrote may carry a generation or an empty field; both still read (Validate).
+const DeleteListGenerationZero = "0"
 
 // AuditRecordFor is the one mapping from a command's facts and the gate's
 // verdict to the record: the verdict is read off the gate rather than passed
@@ -242,18 +250,18 @@ func AuditRecordFor(f AuditFacts, c Converge) AuditRecord {
 		Warnings:             c.Warnings(),
 		MarkerVersion:        f.MarkerVersion,
 		MarkerGeneration:     auditGeneration(f.MarkerGeneration),
-		DeleteListGeneration: auditGeneration(f.DeleteListGeneration),
+		DeleteListGeneration: DeleteListGenerationZero,
 		AgentMarker:          f.AgentMarker,
 		Identity:             f.Identity,
 		At:                   f.At.UTC(),
 	}
 }
 
-// auditGeneration is one generation as the record spells it: the number in
-// decimal, and "" for one nothing read. The two are different facts and the
-// record keeps them apart, because a zero generation is a generation no list
-// can have — the object's generations start at 1 — and a reader that saw 0
-// would compare a removal against a list version that never existed.
+// auditGeneration is the marker's generation as the record spells it: the
+// number in decimal, and "" for one nothing read. The two are different facts
+// and the record keeps them apart, because a zero generation is a generation no
+// object can have — an object's generations start at 1 — and a reader that saw
+// 0 would take it for a fact that was in force.
 func auditGeneration(g int64) string {
 	if g <= 0 {
 		return ""
@@ -274,9 +282,11 @@ var auditDigestRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // for each field is the one its reader acts on — a record with no command names
 // nothing, a record with no digest cannot be checked against the plan, a record
 // whose verdict is none of the three is an answer nothing handles — and
-// the two fields that may be empty (a marker or delete-list generation nothing
-// read, an agent marker outside a session) are the two the record itself says
-// may be.
+// the two fields that may be empty (a marker generation nothing read, an agent
+// marker outside a session) are the two the record itself says may be. A
+// delete_list_generation an older build wrote may be empty or a generation
+// beside this build's own 0: all three read, because the field is a fact for an
+// owner to read and not one a reader acts on.
 func (r AuditRecord) Validate() error {
 	switch {
 	case r.Version != AuditVersion:
@@ -300,17 +310,13 @@ func (r AuditRecord) Validate() error {
 	case r.At.IsZero():
 		return fmt.Errorf("the audit record carries no time: %s", r.says())
 	}
-	for _, g := range []struct {
-		field string
-		value string
-	}{{"marker_generation", r.MarkerGeneration}, {"delete_list_generation", r.DeleteListGeneration}} {
-		if g.value == "" {
-			continue
-		}
-		if !auditGenerationRE.MatchString(g.value) {
-			return fmt.Errorf("the audit record's %s is %q, which is not a generation: an object's generations are decimal counts from 1 (%s)",
-				g.field, safetext.Field(g.value), r.says())
-		}
+	if r.MarkerGeneration != "" && !auditGenerationRE.MatchString(r.MarkerGeneration) {
+		return fmt.Errorf("the audit record's marker_generation is %q, which is not a generation: an object's generations are decimal counts from 1 (%s)",
+			safetext.Field(r.MarkerGeneration), r.says())
+	}
+	if r.DeleteListGeneration != "" && r.DeleteListGeneration != DeleteListGenerationZero && !auditGenerationRE.MatchString(r.DeleteListGeneration) {
+		return fmt.Errorf("the audit record's delete_list_generation is %q, which is neither %s (no list consulted) nor a generation: an owner's list's generations are decimal counts from 1 (%s)",
+			safetext.Field(r.DeleteListGeneration), DeleteListGenerationZero, r.says())
 	}
 	return nil
 }

@@ -16,9 +16,8 @@
 // through /proc and the job's service account through the metadata server
 // (SECURITY.md), so it can apply directly, write the marker with the
 // operator's own credentials, or unset its marker and run this command
-// itself. What the gate, the delete list and the marker stop is the accident:
-// a session that goes through this program applies only what the owner's
-// rules admit.
+// itself. What the gate and the marker stop is the accident: a session that
+// goes through this program applies only what the owner's rules admit.
 //
 // And every path below is behind Request.Enable, whose zero value is closed
 // (enable.go). The required budget (Task 4.2) is in the build, and the one
@@ -192,13 +191,6 @@ type Request struct {
 	// managed project's own allowlist (Task 1.1), with the projects, region
 	// and buckets of this installation.
 	Cover Cover
-	// AllowDelete is the owner's own object, read fail-closed by the caller
-	// (infra/managed.GuardAllowList): for each address they approve, the
-	// identity of the object that was at it when they approved it (Task 6.3).
-	// An empty list allows no delete and no replace at all, and so does an
-	// entry about another object than the one a plan removes; either is what
-	// the gate then refuses.
-	AllowDelete []tf.DeleteEntry
 	// Removal is what a removal this plan makes is judged with beside the plan
 	// (tf.RemovalFacts, Spec.Removal): the roster of recorded member removals
 	// and the jobs an execution is running on, which are what D3430's class
@@ -286,24 +278,14 @@ type Result struct {
 // RefusedError is the gate's refusal, carried out of Apply with the verdict
 // that made it: every refusal, each with the gate that made it, the address it
 // is about and the rule's own words. Nothing is applied when this is returned.
-//
-// Advice is the one sentence this refusal ends with, when the mode has one:
-// the managed sentence (DeleteAdvice), which names the owner's object and the
-// owner-run command that writes it rather than a flag of the applying command.
-// It is a field of the error and not of the Verdict because it is what the
-// caller says about the mode — a verdict is a judgement about a plan (plan.go)
-// and knows nothing about who is applying it — and it is rendered here, where
-// the refusal a person reads is rendered, so the sentence has one home.
 type RefusedError struct {
 	Verdict Verdict
-	Advice  string
 }
 
 // Error is the refusal as a person reads it: one line per refused change — at
 // most safetext.FieldListMax of them, with the rest counted in this program's
 // own words — each with the gate that refused it and the address and rule's
-// own words, and then the mode's advice when there is one. The count in the
-// first line is every refusal, listed or not.
+// own words. The count in the first line is every refusal, listed or not.
 //
 // Every part of it that can come from somewhere else is one bounded field
 // first (safetext.Field): an address is read out of a plan and out of objects
@@ -311,12 +293,11 @@ type RefusedError struct {
 // through it would be this program printing text of someone else's choosing —
 // in text the session that reads it acts on — and a value of any length would
 // push the rest out of sight. A rule's own words are rendered by refusalWhy and
-// not by Field: the two gates that judge a change against the owner's delete
-// list are bounded already where the rule built them (refusalWhyMax), and
-// Field's own cut would fall inside the identity a removal rule prints for its
-// reader to approve, which is the one part of the line that has to reach the
-// terminal whole — every other gate's why is one Field, as it was. The advice
-// is this program's own and is rendered as it is.
+// not by Field: the gates that judge a removal are bounded already where the
+// rule built them (refusalWhyMax), and Field's own cut would fall inside the
+// identity a removal rule prints for its reader, which is the one part of the
+// line that has to reach the terminal whole — every other gate's why is one
+// Field, as it was.
 func (e *RefusedError) Error() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s, so nothing is applied (%d refusal(s))", ErrRefused, len(e.Verdict.Refusals))
@@ -349,50 +330,10 @@ func (e *RefusedError) Error() string {
 		b.WriteString(safetext.FieldListNote(n))
 		b.WriteString(")")
 	}
-	if e.Advice != "" {
-		b.WriteString("\n")
-		b.WriteString(e.Advice)
-	}
 	return b.String()
 }
 
 func (e *RefusedError) Unwrap() error { return ErrRefused }
-
-// DeleteAdvice is the one sentence a managed apply's deletion refusal ends
-// with: what to do, and who can do it. It is not a managed `fugaro setup`'s
-// sentence — setup's guard is tf.Guard over its own `--allow-delete` addresses,
-// fugaro's own roots, and its refusal ends with internal/cli's
-// initManagedDeleteAdvice, which does not point at this list at all: the list
-// approves deletes in the project's agent-authored root, which is what a
-// managed apply applies, and nothing setup or update plans.
-// The owner's own object is named by its whole address, the command that writes
-// it is named, and no address of an applying command's own is accepted — so the
-// loop a refusal starts is refusal → the owner copies the entry the refusal's
-// own line printed, an address AND the identity of the object the plan removes
-// (tf.RemoveIdentityText) → fugaro allow-delete → the next plan passes (D74,
-// and the entries rule of Task 6.3: what is listed is an entry, so the sentence
-// does not promise that an address alone can be approved, which is a command
-// that would refuse it).
-//
-// It names no flag and no agent marker, and that is the rule rather than the
-// wording: a refusal is read by the session it refuses — in a managed project
-// that session may be a coding agent's — and a flag or a variable named here is
-// a recipe for getting past a check, which has no business in text an agent
-// reads (internal/initflow's IDEHint, and the plan's Task 3.2). The flag this
-// project's apply refuses is therefore described and never spelled, and the
-// test that holds it is the negative one over these strings.
-//
-// gcpProject is the GCP project the object is read from; with no project name
-// there is no bucket to name, and the sentence says only what to do and who
-// does it.
-func DeleteAdvice(gcpProject string) string {
-	where := "the owner's own list"
-	if gcpProject != "" {
-		where = "the owner's own list at gs://fugaro-runs-" + safetext.Field(gcpProject) + "/fugaro/allow-delete.json"
-	}
-	return "the addresses a managed project may delete or replace are " + where +
-		", which the owner writes with their own credentials and the owner-run command fugaro allow-delete, and no address named on the command line of an applying command approves one: what the owner approves is an entry — an address AND the identity of the object the plan removes, which the refusal above printed — so an address alone is not an approval"
-}
 
 // Apply is the managed apply: the gate's verdict is the whole of the decision,
 // and every refusal below returns before anything is applied.
@@ -528,10 +469,10 @@ func Apply(ctx context.Context, r Request) (Result, error) {
 	return res, nil
 }
 
-// refuseSession is D72/D74's refusal, in the words infra/managed.GuardAllowList
-// uses: it names the addresses and the owner's object, and it names no flag at
-// all — a refusal that named one would be read by the session it refuses as a
-// thing to pass.
+// refuseSession is D72/D74's refusal: an address named by the session that
+// applies the plan is refused by name, and the refusal names no flag at all —
+// a refusal that named one would be read by the session it refuses as a thing
+// to pass.
 func (r Request) refuseSession() error {
 	// The addresses are the applying session's own arguments and are bounded
 	// like every other untrusted value before they are interpolated: a refusal
@@ -543,8 +484,8 @@ func (r Request) refuseSession() error {
 	named := slices.Clone(r.Session)
 	slices.Sort(named)
 	line := safetext.FieldListLine(named)
-	return fmt.Errorf("%w: refusing the addresses this command's own command line named (%s): in a managed project the addresses a run may delete or replace come from the owner's own list at gs://%s/%s, written with the operator's credentials by fugaro allow-delete, never from the arguments of the command that applies the plan; ask the owner to approve %s",
-		ErrSessionAddresses, line, r.runsBucket(), "fugaro/allow-delete.json", line)
+	return fmt.Errorf("%w: refusing the addresses this command's own command line named (%s): in a managed project the addresses a run may delete or replace are the plan's own, judged by the gate that reads it, never the arguments of the command that applies it; apply the plan with no address named",
+		ErrSessionAddresses, line)
 }
 
 // fact is the creation fact's own rule: this command applies only for a
@@ -607,7 +548,7 @@ func (r Request) writeVars() error {
 	return os.WriteFile(path, []byte("{}\n"), 0o600)
 }
 
-// runsBucket is the name the marker and the delete list live under, the one
+// runsBucket is the name the marker lives under, the one
 // infra/managed reads (its runsBucketName): the default, never the config's
 // runs_bucket, because a managed object in another bucket is read by nobody.
 // The project in it is bounded (safetext.Field) because this name is printed:
@@ -631,13 +572,13 @@ func (r Request) what() string {
 	return "this project"
 }
 
-// spec is the gate's own input: the managed cover, the owner's addresses, the
-// discovery's imports and the terraform the saved plan is read with — the one
+// spec is the gate's own input: the managed cover, the discovery's imports and
+// the terraform the saved plan is read with — the one
 // the apply already built around the deployer's credential, so the show the
 // gate reads and the apply it admits are the same identity's.
 func (r Request) spec(t *tf.TF) Spec {
 	return Spec{Project: r.Project, GCPProject: r.GCPProject, Cover: r.Cover,
-		AllowDelete: r.AllowDelete, Removal: r.Removal, Imports: r.Imports, TF: t}
+		Removal: r.Removal, Imports: r.Imports, TF: t}
 }
 
 // gateAndApply is the second half of Apply, inside the deployer's assumption:
@@ -692,9 +633,9 @@ func (r Request) gateAndApply(ctx context.Context, t *tf.TF, cred Credential, pl
 		// The refusal is a hard return: there is no "apply anyway" here, and
 		// the only action a false verdict permits is a confirmation, which in
 		// the session a managed apply runs in means the step does not proceed.
-		// Its sentence is the mode's own (advice): the refusal a person reads
-		// says what to do about it, and in a managed project that is the
-		// owner's object and not a flag of this command.
+		// The refusal a person reads carries the plan's own words and nothing
+		// beside them: in a managed project no flag of this command and no
+		// object of the owner's clears a removal the gate refuses (D3431).
 		//
 		// The record is written BEFORE the refusal is returned, so a refusal is
 		// recorded too (D1025) — an owner whose plan was refused wants the
@@ -711,7 +652,7 @@ func (r Request) gateAndApply(ctx context.Context, t *tf.TF, cred Credential, pl
 		// with is the caller's mapping and not this sequence's: the refusal is
 		// what this command's own mapping reads first, so a record that could
 		// not be written is reported under the refusal it was refused with.
-		refusal := &RefusedError{Verdict: v, Advice: r.advice(v)}
+		refusal := &RefusedError{Verdict: v}
 		if werr := r.Recorder.Record(ctx, conv); werr != nil {
 			return res, fmt.Errorf("%w: %w", refusal, werr)
 		}
@@ -863,29 +804,6 @@ func printWarnings(w io.Writer, findings []string) {
 	for _, f := range findings {
 		fmt.Fprintf(w, "  %s\n", f)
 	}
-}
-
-// advice is the sentence a refusal ends with, when the mode has one: a
-// refused plan whose guard refused a delete or replace a new entry in the
-// owner's list would admit — one naming the address AND the identity of the
-// object the plan removes (Verdict.Listable, whose rule is tf.ListableEntries')
-// — ends with DeleteAdvice, since that is the one thing its reader can act on.
-// Nothing else gets it: a refusal from the cover or the cost list alone says
-// what the plan is, not who may approve it, and a guard refusal made only of
-// what no entry clears — an object moved here from another address, an action
-// the guard does not know, a change with no actions, a removal whose before
-// view identifies nothing — would send the owner to record an entry and the
-// next plan would be refused the same way. No advice rather than the wrong one.
-func (r Request) advice(v Verdict) string {
-	if len(v.Listable) == 0 {
-		return ""
-	}
-	for _, ref := range v.Refusals {
-		if ref.Gate == guardGate {
-			return DeleteAdvice(r.GCPProject)
-		}
-	}
-	return ""
 }
 
 // confirm is D55's rule, in the two halves initflow decides it in: the gate's

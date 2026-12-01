@@ -22,12 +22,15 @@ machines with different files:
 Neither is the agent's: `fugaro secrets set` reads a value only from stdin or a hidden prompt, and
 never from an argument, a flag or the environment.
 
-**§12 to §14 are the vocabulary built on top of this page.** An account is one type of a
+**§12 to §17 are the vocabulary built on top of this page.** An account is one type of a
 **credential** (§12), credentials group into ordered **pools** (§13), and the five **crafts** of a
 run — coder, first-line review, senior review, security review and the escalation ladder's merge
-judge — choose the model and the credential or pool their calls go out on (§14). §1 to §11 describe the account itself, and every rule in them
-still holds; §15 adds one further indirection over the account-choice keys of §8, without changing any
-of them, and §16 is the one command that moves those keys off one account and onto another.
+judge — choose the model they run (§14). What serves a craft's calls is the project's **routing
+table** (§17): each model matches one entry, and the entry's ordered chain of sources — the
+launcher's pool, a named pool, the project's Anthropic key, a provider key or Vertex — is where the
+call goes. §1 to §11 describe the account itself, and every rule in them still holds; §15 adds one
+further indirection over the account-choice keys of §8, without changing any of them, and §16 is the
+one command that moves those keys off one account and onto another.
 
 ## 1. What a named account is
 
@@ -781,21 +784,21 @@ which half serves a pool's members. A pool an earlier release wrote is read as i
 installation's own config keeps loading, `fugaro update`'s own load included — and the step that
 splits such a pool into one pool per half ships in the same release as this rule.
 
-**A pool of two or more Claude OAuth credentials serves nothing until the owner says otherwise.**
-Fugaro spreads one run across subscriptions only once the project's `subscription_spread` switch is
-on — `fugaro settings set subscription_spread true`, off by default — and while it is off a craft
-whose access names such a pool is **inert**: `fugaro craft ls` marks the row — it is offline, so it
-reads the switch from this machine's own config, the value `fugaro update` publishes into the node —
-and a call that would have been served by it is refused with the switch named. That is the switch §1's terms question is
-about, kept explicit for the reason the accounts' own agreement gives.
+**A pool of two or more Claude OAuth credentials rotates among its tokens by its own rule.** The
+project's `subscription_spread` switch is **retired** (D3177): a pool is walked by the `rule` it
+declares — `ordered`, `round-robin` or `failover` (§17) — and a pool written before rules existed
+keeps the `strategy` it named, `failover` where it named none. So a pool that served nothing while
+the switch was off walks its tokens from the release that retires it, and `fugaro update` says so,
+one line per pool, before it writes anything. That is the switch §1's terms question was about, and
+what replaces it is the rule written where the pool is.
 
 ## 14. Crafts: which model, and whose credential
 
 There are five **crafts**: `coder`, `review` (the first-line review), `senior-review`,
 `security-review` and the escalation ladder's `merge-judge`, which a judge run's single stage is
-charged to. Each craft has **two halves** — the model it runs, and the **access**: the credential or
-pool its calls go out on — and the two halves **inherit separately**, so a craft that sets one half
-keeps the other half it follows:
+charged to. Each craft has **two halves** — the model it runs, and the **access**: what its calls go
+out on — and the two halves **inherit separately**, so a craft that sets one half keeps the other
+half it follows:
 
 | Craft | Follows |
 | --- | --- |
@@ -803,19 +806,22 @@ keeps the other half it follows:
 | `security-review` | `senior-review` |
 | `merge-judge` | `coder` |
 
-A craft no layer sets an access for resolves to the project's **default credential**, which is the
-built-in `vertex` at the floor of the layers.
+**A craft's access is no longer a craft key.** What serves a craft's calls is the chain the project's
+**routing table** resolves the craft's model to (§17), and the table is the project's own choice in
+this machine's config — never a repository's. A model no entry of the table matches is a run that
+cannot start, and `fugaro routing ls` names it. The keys that used to make this choice are **retired**
+in the repository's `fugaro.yaml` — `agent.auth`, `agent.oauth_token` and
+`agent.crafts.<craft>.access` — and `fugaro update` reports each one it finds and writes the table it
+was standing in for (§16).
 
-**Where each half may be written:**
+**Where the model half may be written:**
 
-- a craft's **access** is the repository's own act: `agent.crafts.<craft>.access` in `fugaro.yaml`
-  (§6's file), and only there. A project layer may set a craft's **model** for every repository of
-  it and never its access, because an access names a credential or pool the owner's own config
-  holds, and a file anyone who can write the runs bucket can write is not where that choice lives
+- a craft's **model** is `agent.crafts.<craft>.model`, and a project layer may set it for every
+  repository of it, because it chooses a model and never a credential
   ([project-layer.md](project-layer.md)).
-- the name must be one the installation **holds** — a credential or a pool of §12 and §13, or
-  `vertex`. A name no layer holds is reported by `fugaro craft ls` and by `fugaro validate`, and it
-  is refused at the launch, before the run's first call.
+- a **source** the table names must be one the installation **holds** — a credential or a pool of §12
+  and §13, a provider key, or `vertex` — and a name no layer holds is reported by `fugaro routing ls`
+  and by `fugaro validate`, and refused at the launch, before the run's first call.
 
 `fugaro craft ls` is the read that answers the question the three documents answer only by hand:
 
@@ -840,11 +846,11 @@ being read only, and what stands in their place:
   price row `cost.go` charges and the run record's `StageTiming.Model` name one answer
   ([multi-model.md](multi-model.md), [models-commands/spec.md](models-commands/spec.md)).
 - **The published node is what serves a run.** `fugaro project policy publish` writes the crafts, the
-  credentials and the pools **from this installation's own config**, and a run is served from the
-  node: the credentials service reads a pool's members there on every call, and the run's own gateway
-  reads the craft whose stages it runs. So the pool an access names is the list that serves the
-  craft's calls, in the order the node lists its members, on the one half §13 keeps a pool on
-  ([project-layer.md](project-layer.md)).
+  credentials, the pools and the routing table **from this installation's own config**, and a run is
+  served from the node: the credentials service reads a pool's members there on every call, and the
+  run's own gateway reads the craft whose stages it runs. So the pool a chain names is the list that
+  serves the craft's calls, in the order the node lists its members, on the one half §13 keeps a pool
+  on ([project-layer.md](project-layer.md)).
 
 ## 15. Aliases: one name the choice keys may hold
 
@@ -985,6 +991,73 @@ settles them.
 its job mounts that account's token and the runner read the account choice once, at bootstrap, so
 nothing here rewrites a record, a ledger or a counter
 ([design/update-in-flight.md](design/update-in-flight.md)).
+
+## 17. The routing table: which source serves a model
+
+§12 and §13 name the credentials and the pools; the **routing table** is what spends them. It is the
+project's own — it lives in **this machine's config**, under `model_routing:`, and a repository's
+`fugaro.yaml` has no such key.
+
+The table is one list of entries. Each entry matches a model or a pattern and names an ordered
+**chain** of **sources**, the first usable one of which serves the call:
+
+| Source | What it is |
+| --- | --- |
+| `launcher-pool` | the pool the run's launcher designated for their own runs |
+| `pool:NAME` | a pool this project declares (§13) |
+| `anthropic` | the project's Anthropic key (§5) |
+| `provider:NAME` | a provider key this project declares, by name ([multi-model.md](multi-model.md)) |
+| `vertex` | the built-in Vertex (§12) |
+
+```yaml
+# per installation: the project's local config
+model_routing:
+  - match: "claude-*"
+    chain:
+      - {kind: launcher-pool}
+      - {kind: anthropic}
+  - match: "claude-sonnet-5-5"
+    chain:
+      - {kind: pool, pool: acme-claude}
+      - {kind: anthropic}
+```
+
+A call goes out on the **first usable source** of its entry's chain: a source this repository is not
+admitted to (§4), or a pool whose members are all spent, is **skipped** and the next one serves —
+which the run records and the console marks as a fallback. **The most specific match wins**: an exact
+ID over a pattern, and the longer pattern over the shorter, so `claude-*` and one exact model sit
+beside each other. A model **no entry matches is refused**: a run that would call it cannot start, and
+`fugaro routing ls` says so per model. Nothing is downgraded silently — a source that should serve
+another model says so in the entry, `provider:openrouter@claude-sonnet-5`.
+
+`fugaro routing ls` prints the table and, under it, one row per model a run of this project can be
+served on, with the entry that answers it and why. `fugaro routing set <pattern> <source>...` writes
+one entry — replacing the entry that pattern already answers, where it stands — and
+`fugaro routing rm <pattern>` takes one out. Both are the **owner's**, refused in a coding agent's
+session for the reason §13 gives, and both write nothing while the table they would leave is one the
+checks refuse, each refusal naming the fix. The table reaches a run through the published policy,
+which `fugaro update` publishes.
+
+**The table replaced the craft access keys.** A craft's model resolves to the entry that matches it,
+and `fugaro craft ls` prints that entry's chain in its `CHAIN` column (§14). The repository keys that
+used to make this choice — `agent.auth`, `agent.oauth_token` and `agent.crafts.<craft>.access` — are
+**retired**: `fugaro update` reports each one it finds and writes the table it was standing in for,
+and the release after refuses them (§16). `fugaro run --pool` names, for one run, the pool a chain's
+`launcher-pool` source resolves to; `--token` is retired with the keys it named.
+
+**A pool's own members.** A pool is a name, a `rule` and the members it walks, in order; its
+`principal` is who its tokens are handed to, and its `owner` stays the email of the person it is
+served to (§13). `fugaro accounts pool designate` records which pool your own runs go out on — what a
+chain's `launcher-pool` source resolves to — and `fugaro accounts pool contribute` puts your own
+token into a pool that takes contributions, with `withdraw` and `rm-member` taking it back out.
+`fugaro accounts pool ls` prints each pool with its rule, its members and the half that serves them.
+
+**What this release leaves on the bridge.** A configuration the checks would refuse — a Claude model
+through a provider before the live check that admits it, a Vertex model with no checked-in spelling —
+is **not** written into the table: `fugaro update` leaves it where it was and names it, one line per
+entry, so a run that depended on it is served as it was. The repository's old record,
+`creds/repoauth/<slug>`, is still written beside the table for this release, so a run whose image
+predates the table still resolves.
 
 ## See also
 

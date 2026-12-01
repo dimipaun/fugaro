@@ -248,8 +248,8 @@ func TestManagedGateAdmitsAConvergedStepAndRecordsIt(t *testing.T) {
 	if want := strconv.FormatInt(r.markerGeneration(t), 10); rec.MarkerGeneration != want {
 		t.Errorf("the record's marker_generation is %q, want %q, the generation of the fact the write ran under", rec.MarkerGeneration, want)
 	}
-	if rec.DeleteListGeneration != "" {
-		t.Errorf("the record's delete_list_generation is %q, and this step judged no removal", rec.DeleteListGeneration)
+	if rec.DeleteListGeneration != managedmode.DeleteListGenerationZero {
+		t.Errorf("the record's delete_list_generation is %q, want %q: no list is consulted (D3452)", rec.DeleteListGeneration, managedmode.DeleteListGenerationZero)
 	}
 	if !rec.At.Equal(managedGateTestNow) {
 		t.Errorf("the record's time is %s, want %s", rec.At, managedGateTestNow)

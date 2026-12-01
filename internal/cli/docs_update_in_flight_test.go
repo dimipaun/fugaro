@@ -109,3 +109,49 @@ func TestDocsUpdateInFlightRepositoryRowCarriesTheMountDrop(t *testing.T) {
 		t.Errorf("internal/cli/update_in_flight.go prints no line for the mount drop %s's repository row names: the note is one short line per step (KS13, R10)", path)
 	}
 }
+
+// TestDocsUpdateInFlightRowCarriesTheReleasedContainerDelete (KS15, R7, D3005):
+// the deletion this release adds is the retirement's own last step, so
+// docs/design/update-in-flight.md's table has a row for it beside the rows the
+// other retirement steps already have — and the row has to carry the two facts a
+// reader of the note comes for: that the class deleted is exactly the containers
+// no job mounts, so no run in flight is reached, and that nothing else is ever
+// deleted. The order is part of the row's claim too (F35): the container and its
+// grants leave Terraform's state before the API delete, because a grant left in
+// state fails the next apply once its container is gone.
+//
+// The row and the line are held together the same way the mount drop's are: the
+// note prints one short line per step it can reach a run with, and silence over
+// a deletion would be the reading the note exists to prevent.
+func TestDocsUpdateInFlightRowCarriesTheReleasedContainerDelete(t *testing.T) {
+	const path = "docs/design/update-in-flight.md"
+	doc := readDoc(t, path)
+	var row string
+	for _, line := range strings.Split(doc, "\n") {
+		if strings.HasPrefix(line, "| retire, a repository's released model container (KS15, D3005, R7) |") {
+			row = line
+			break
+		}
+	}
+	if row == "" {
+		t.Fatalf("%s has no row for KS15's released model container: the table is the audit of every update step, and the step a repository's old model secret is deleted by is gone", path)
+	}
+	for _, want := range []string{
+		"KS15", "D3005", "R7", "CopiedModelSecrets", "RetireCopiedModelSecrets", "RetireSplit",
+		"SecretDeleteLabels", "retireDelete", "deleteReleasedContainer", "extraSecrets",
+		"no `.tf` file changes", "no job mounts", "Nothing else is ever deleted",
+		"an operator's update deletes nothing", "oldModelSecretsGo",
+	} {
+		if !strings.Contains(row, want) {
+			t.Errorf("%s's released-container row does not say %q: the row is where a reader learns which container the update deletes, in what order, and that no run in flight and no other secret is reached\n\nrow: %s", path, want, row)
+		}
+	}
+
+	src, err := os.ReadFile("../../internal/cli/update_in_flight.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "model container: an unmounted model secret of a served repository is deleted") {
+		t.Errorf("internal/cli/update_in_flight.go prints no line for the release %s's row names: the note is one short line per step that can reach a run (KS15, R6)", path)
+	}
+}
