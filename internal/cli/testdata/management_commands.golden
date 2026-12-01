@@ -2,7 +2,7 @@
 # D1566's list (docs/composite-commands/spec.md): the commands that write a
 # change whose steps exist, plus `project policy publish`, which is itself one of
 # the steps. A command the spec puts OUT of the set — `budget set`,
-# `secrets`/`creds set`, `recipes publish`, `allow-delete` — is not here, because
+# `secrets`/`creds set`, `recipes publish` — is not here, because
 # it writes the cloud in the same act and has no follow-up to leave owed.
 #
 # Columns, tab separated, five of them:

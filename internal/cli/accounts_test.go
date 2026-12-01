@@ -790,9 +790,9 @@ func TestAccountsRefuseHTTP2DebugBeforeOpening(t *testing.T) {
 }
 
 // TestAccountsClearRefusesNoAgentsSession: the clear takes no agent-marker
-// refusal, and that is a decision rather than an omission. The commands that
-// refuse one — fugaro allow-delete and fugaro managed flag — are the ones
-// whose own output is an approval of a later cloud change, read back by a
+// refusal, and that is a decision rather than an omission. The command that
+// refuses one — fugaro managed flag — is one whose own output is an approval
+// of a later cloud change, read back by a
 // gate; this command approves nothing and records no owner decision, and its
 // neighbours are fugaro budget set and fugaro budget kill, the same write to
 // the same database with the same person's credentials, which refuse no agent

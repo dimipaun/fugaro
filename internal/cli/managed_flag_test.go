@@ -108,7 +108,7 @@ func TestManagedFlagWritesTheMarker(t *testing.T) {
 	// The output is the answer's other half: it states, before the write and
 	// after it, what flagging gives up — the typed confirmation this project's
 	// applies stop taking (D55) — and what stands in its place.
-	for _, want := range []string{"gives up", "typed confirmation", "gate", "allow-delete", "budget"} {
+	for _, want := range []string{"gives up", "typed confirmation", "gate", "budget"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the command does not say %q in what flagging gives up:\n%s", want, out)
 		}
@@ -685,7 +685,7 @@ func TestManagedFlagNeedsTheProjectsOwnRunsBucket(t *testing.T) {
 
 // TestManagedFlagNeedsTheDefaultRunsBucket: the marker is only ever read from
 // the project's runs bucket under its default name — the rule the managed
-// apply and fugaro allow-delete already apply — so a marker written into a
+// apply already applies — so a marker written into a
 // bucket the config names instead would be read by nobody, which is the fail-
 // open direction of a command whose whole point is the object it writes.
 func TestManagedFlagNeedsTheDefaultRunsBucket(t *testing.T) {
@@ -859,7 +859,7 @@ func TestManagedFlagRefusesAProjectThatAlreadyRecordsAnAmount(t *testing.T) {
 // that added one would break.
 func TestManagedFlagOffersNoWayAroundTheArgument(t *testing.T) {
 	cmd := newManagedFlagCmd()
-	for _, name := range []string{"yes", "non-interactive", "all", "projects", "force", "allow-delete"} {
+	for _, name := range []string{"yes", "non-interactive", "all", "projects", "force"} {
 		if cmd.Flags().Lookup(name) != nil || cmd.PersistentFlags().Lookup(name) != nil {
 			t.Errorf("fugaro managed flag defines --%s: the project named by the argument, or by the selection when there is none, is the only consent it takes", name)
 		}

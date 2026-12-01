@@ -445,11 +445,6 @@ func TestARefusedCommandKeepsNoLog(t *testing.T) {
 			_, _, err := execute(t, "restore", "proj-new-id", t.TempDir())
 			return err
 		}},
-		{"an allow-delete argument that is not an entry", func(t *testing.T) error {
-			allowDeleteRig(t)
-			_, _, err := execute(t, append(allowDeleteArgs(), "not-an-entry")...)
-			return err
-		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
