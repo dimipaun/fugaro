@@ -380,7 +380,7 @@ func TestSetupSkillContent(t *testing.T) {
 		},
 		"skills/setup/reference/decisions.md": {
 			"followup.allow_public", "agent.max_run_tokens", "agent.max_budget_usd", "fugaro budget prices", "never set `allow_public` without their explicit decision",
-			"own terminal", "## 9. `agent.recipe`", "Only the people the user names", "list only the people the user names", "recommend asking the user for a number", "`vertex` supports `observe` only", "Ask the user whether the repository is public", "never from CODEOWNERS",
+			"own terminal", "## 9. `agent.recipe`", "Only the people the user names", "list only the people the user names", "recommend asking the user for a number", "fugaro routing ls", "Ask the user whether the repository is public", "never from CODEOWNERS",
 		},
 		"skills/setup/reference/validation.md": {
 			"root-scan", "managed-settings-dir", "mise-cache-dir", "runs the repository's code", "Don't have the token put into your own environment", "visible to the repository's code in the build and to every command your agent runs",
@@ -547,8 +547,8 @@ func TestSetupSkillVerifiesBeforeRecommending(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"never mark `vertex` recommended on a guess", "could not verify it", "`oauth` when the user says they have a subscription",
-		"`api-key` when the team wants pay-per-token dollar caps", "Claude on Vertex AI is verified usable",
+		"never mark `vertex` recommended on a guess", "could not verify it", "a subscription pool when the user says they have a subscription",
+		"the Anthropic key when the team wants pay-per-token dollar caps", "Claude on Vertex AI is verified usable",
 		"give the reason for each role", "because it writes the change", "never recommend a model only because it is the biggest",
 	} {
 		if !strings.Contains(dec, want) {
@@ -757,7 +757,7 @@ func TestSetupSkillRecommendationAnchors(t *testing.T) {
 	skill, dec := files["skills/setup/SKILL.md"], files["skills/setup/reference/decisions.md"]
 	for _, want := range []string{
 		"checked with a read-only command you may run, or stated by the user",
-		"Recommend the credential the evidence supports; `vertex` only once the facts are verified",
+		"Recommend the source the evidence supports; `vertex` only once the facts are verified",
 		"The App's four repository permissions are Contents Read & write",
 		"Pull requests Read & write, Issues Read & write and Metadata Read, and never Workflows",
 		"skipped, with a one-line confirmation",

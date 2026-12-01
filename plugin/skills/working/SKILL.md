@@ -54,7 +54,7 @@ A long-lived branch (`integration-0.9.x`) is launched with `--ref BRANCH`, and t
 
 `--ref BRANCH` is the one way to start a run's work on BRANCH. Never launch from main and have the task check BRANCH out inside the run (`git checkout -b work origin/BRANCH`): the run is cut from main, and its review reads BRANCH's whole divergence from main. Launched without `--ref` from a checkout on a pushed branch other than the base branch, `fugaro run` uses that branch and says so on stderr (`using --ref BRANCH: this checkout is on BRANCH; pass --ref main to run from the default branch`); the launch's `branch` line names the ref the run is cut from.
 
-Review cost scales with the diff against the base: keep each pull request small and merge main in often, and a wide batch onto one branch pays it once per run (the `parallelism` skill).
+Review cost scales with the diff against the base: keep each pull request small and merge main in often (the `parallelism` skill).
 
 A halt with `run_cap` is the run reaching its dollar cap: `reference/diagnose.md` has the row, and where the base is far from main the review can reach the cap alone.
 On a pull request that was retargeted, check the base its runs recorded before launching a fix round: the plain listing prints none, `fugaro diagnose RUN --json` prints it as `row.base_branch`.
@@ -62,6 +62,8 @@ On a pull request that was retargeted, check the base its runs recorded before l
 ## A launch with a limit
 
 `--max-usd`, `--max-tokens`, `--max-time` and `--max-review-rounds` cap the whole **chain** and only tighten (above the ceiling is refused); name one only when asked. `fugaro runs show RUN` prints the chain's limits and what is left. A continuation inherits what is left; nothing left is refused at launch. `--continues RUN-ID` continues a chain with no PR. `fugaro budget chain raise RUN --max-usd N --reason TEXT` raises a spent chain, refused in a session: name it for the user.
+
+`--pool <name>` on `fugaro run` draws the run's calls on a pool the launcher may use; a follow-up names its own, and a resume keeps the pause's.
 
 ## Monitor
 
@@ -91,7 +93,7 @@ On a pull request that was retargeted, check the base its runs recorded before l
 - **Draft or ready.** A run ends a ready pull request with a passing test run and a senior review verdict of `ship`, and a draft otherwise. A draft appears early, at the run's first checkpoint push, its status section reading "not verified" until a passing test covers the commit. Reviewers are requested only when it becomes ready.
 - **A failed or halted run is not always a bad one.** Its draft pull request holds the work: look at CI before deciding.
 - **Two review tiers.** A run may have a first-line review by a cheaper coder model before the senior review; only the senior review decides readiness.
-- **Cost.** `fugaro diagnose` shows it, and its JSON has `row.cost.route_by`, splitting the spend by route, and `row.cost.reported_usd`, what a provider claimed — the figure a complete call on a provider route settles on. Subscription (`oauth`) spend is notional, never billed. What this run would have cost on another model is `fugaro estimate --run ID --model ID`: it reprices the run's recorded tokens at that model's list rates: the figure is an estimate, not the run's bill.
+- **Cost.** `fugaro diagnose` shows it, and its JSON has `row.cost.route_by`, splitting the spend by route, and `row.cost.reported_usd`, what a provider claimed — the figure a complete call on a provider route settles on. Pool spend is notional, never billed. What this run would have cost on another model is `fugaro estimate --run ID --model ID`: it reprices the run's recorded tokens at that model's list rates: the figure is an estimate, not the run's bill.
 - **Statuses and halts** are in `reference/status.md` and `reference/diagnose.md`. A halt is a budget cap or a kill switch, or a review that stopped because what comes next is the owner's decision, not a code change (reason `owner_decision`): then say what is waiting on them and stop, and never launch the follow-up without their ruling (`--owner-ruled`).
 
 ## The findings a run left behind
@@ -122,7 +124,7 @@ A member joins the workspace's table with `fugaro workspace project add`, but th
 
 `fugaro workspace user grant` lands the grant in the member's own roster, and the binding it means appears at that member's own `fugaro update`, which `fugaro workspace project status` reports as still pending (D2801). The member list a workspace mirrors into a member's database is advisory, because that member's own database admin can rewrite it, so the fence is drift, read against the workspace's own record (D2813). And neither audit trail is tamper-proof: each is written with the permission the roster write itself needs (D2811).
 
-**A person's own Claude token is the workspace's personal half (D3148).** They store it once, from outside any project's checkout, with `fugaro secrets user set claude-oauth-token --config <the file the workspace's owner sends>`, at their own terminal and never yours; their runs there draw on it ahead of the shared entries, and `fugaro run --no-personal-token` launches one that does not.
+**A person's own Claude token is the workspace's personal half (D3148).** They store it once with `fugaro secrets user set claude-oauth-token --config <the file the workspace's owner sends>`, at their own terminal; their runs there draw on it first, and `fugaro run --no-personal-token` launches one that does not.
 
 ## What dogfooding taught
 
