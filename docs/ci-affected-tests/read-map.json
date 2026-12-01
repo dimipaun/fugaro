@@ -7645,6 +7645,7 @@
         "docs/generic-tool/implementation-plan.md",
         "docs/generic-tool/spec.md",
         "docs/git-providers.md",
+        "docs/ground-rules/agent-flags.md",
         "docs/headroom-compression/**",
         "docs/headroom-compression/implementation-plan.md",
         "docs/headroom-compression/spec.md",

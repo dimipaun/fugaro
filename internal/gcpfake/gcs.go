@@ -535,7 +535,7 @@ func (g *GCS) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 			g.delete(w, r, bucket, name)
 			return
 		case http.MethodPatch:
-			g.patch(w, bucket, name, body)
+			g.patch(w, r, bucket, name, body)
 			return
 		}
 	}
@@ -908,13 +908,22 @@ func (g *GCS) delete(w http.ResponseWriter, r *http.Request, bucket, name string
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (g *GCS) patch(w http.ResponseWriter, bucket, name string, body []byte) {
+func (g *GCS) patch(w http.ResponseWriter, r *http.Request, bucket, name string, body []byte) {
 	if g.deniedWrite(w, bucket, name) {
+		return
+	}
+	cond, err := ifGenerationMatch(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 		return
 	}
 	o := g.buckets[bucket][name]
 	if o == nil {
 		g.notFound(w, bucket, name)
+		return
+	}
+	if !precondition(cond, o) {
+		writeError(w, http.StatusPreconditionFailed, "FAILED_PRECONDITION", "At least one of the pre-conditions you specified did not hold.")
 		return
 	}
 	var req struct {
@@ -927,6 +936,12 @@ func (g *GCS) patch(w http.ResponseWriter, bucket, name string, body []byte) {
 	if req.CustomTime != nil {
 		o.customTime = req.CustomTime.UTC()
 	}
+	// A metadata patch leaves the object's generation alone and moves its
+	// metageneration, which is what GCS does: the generation is the content's
+	// version and changes only when the object is written again. A reader
+	// that watches a lease for life watches both — the generation for "another
+	// run owns this now", the metageneration for "the holder is renewing"
+	// (internal/infra/updatelease.go).
 	o.metagen++
 	o.updated = time.Now().UTC()
 	writeJSON(w, http.StatusOK, meta(bucket, name, o))

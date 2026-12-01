@@ -30,8 +30,10 @@ import (
 const releaseSeal = "ghcr.io/dimipaun/fugaro-base:" + sealSince
 
 // releaseL8 is the base image of release A: the launch gate that judges a
-// recipe copy, the recipes folder, ab.repos and a lifted key (l8Since) lets it
-// through.
+// recipe copy, the recipes folder and ab.repos (l8Since) lets it through. It is
+// not enough for a repository writing a lifted key, which release B's own gate
+// refuses below liftRefusalSince (XB4), so a fixture that writes one names that
+// release instead.
 const releaseL8 = "ghcr.io/dimipaun/fugaro-base:" + l8Since
 
 // nodeRelease is the release that introduced the policy node's current version

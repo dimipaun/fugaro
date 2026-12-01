@@ -146,7 +146,7 @@ func (p *versionStampPlan) line() string {
 // the workspace, the route, the layer and the credentials copy: it takes its
 // own confirmation (confirmStageWrite) and refuses a coding agent's session.
 //
-// A managed project's gate is asked before that refusal (gatedStages,
+// A managed project's gate is asked before that refusal (D3425,
 // versionStampStage.gateStep): the document it judges is the exact bytes this
 // stage's one conditional PUT writes, and an admitted step proceeds without the
 // confirmation the verdict replaces.

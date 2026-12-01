@@ -530,7 +530,7 @@ func fieldName(e ast.Expr) string {
 }
 
 // reporterPath maps a log name back to the command it is filed under, for the
-// commands whose own name holds a dash of its own (`allow-delete` is one word
+// commands whose own name holds a dash of its own (`update-skills` is one word
 // of the path, not two).
 func reporterPath(name string) (string, bool) {
 	for _, cand := range []string{strings.ReplaceAll(name, "-", " "), name} {

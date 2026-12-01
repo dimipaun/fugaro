@@ -135,15 +135,20 @@ func TestTheCoordinatorOptInIsRefusedWhereItCannotBeConfirmed(t *testing.T) {
 	}
 }
 
-// TestTheCoordinatorOptInRefusesAnUnattendedRun: a coding agent's session and
-// a run with no terminal are refused before anything is read or applied.
+// TestTheCoordinatorOptInRefusesAnUnattendedRun: neither a coding agent's
+// session nor a run with no terminal converges the opt-in. The session is no
+// longer refused by the flag itself (D3425): it is admitted, and what stops it
+// is the run's own answer — --firebase-project shapes the installation, so the
+// gate is closed for the whole run and the first stage that would apply leaves
+// the step to the owner. A run with no terminal is refused by the flag's own
+// check, before anything is read or applied.
 func TestTheCoordinatorOptInRefusesAnUnattendedRun(t *testing.T) {
 	r := newFBRig(t)
 	t.Setenv("CLAUDECODE", "1")
 	fakeTerminal(t)
 	_, _, err := executeStdin(t, "", "update", "--firebase-project", fpID, "--coordinator")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "--coordinator") {
-		t.Errorf("in an agent's session: exit %d, err %v", ExitCode(err), err)
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "left for you") {
+		t.Errorf("in an agent's session: exit %d, err %v, want the run stopped with the step left for the owner", ExitCode(err), err)
 	}
 	t.Setenv("CLAUDECODE", "")
 	noTerminal(t)

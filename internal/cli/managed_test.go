@@ -816,10 +816,11 @@ var inlineAgentSites = []inlineAgentSite{
 		}
 		return err == nil
 	}},
-	{"init.go checkOnboardRepo", "init.go checkOnboardRepo", func(t *testing.T, r *initRun, e *initEngine, _ string) bool {
-		r.o.onboardRepo = "acme/app"
-		return r.o.checkOnboardRepo() == nil
-	}},
+	// --onboard-repo's own check was an inline site here until AG2a admitted the
+	// flag in a coding agent's session (D3425): whether the run may onboard at
+	// all is authState's answer and stays an inline site above, so what the
+	// property drives is the opt-in itself and not the flag's validation.
+	//
 	// The images stage's catalog build lease (UP2, D3465) is a write to the
 	// installation's state bucket, so a coding agent's session takes one only
 	// under the managed gate — the same gate every other cloud write of this
@@ -840,10 +841,6 @@ var inlineAgentSites = []inlineAgentSite{
 		defer env.close()
 		return env.store != nil
 	}},
-	{"init.go refuseCoordinatorUnattended", "init.go refuseCoordinatorUnattended (the --coordinator opt-in)", func(t *testing.T, r *initRun, e *initEngine, _ string) bool {
-		r.o.coordinator = true
-		return r.refuseCoordinatorUnattended() == nil
-	}},
 }
 
 // propertyAgentSites are the agent-marker sites the other ManagedXxx tests
@@ -861,7 +858,13 @@ var propertyAgentSites = map[string]string{
 	// The policy stage refuses a marker itself rather than leaning on the
 	// loop's gate: it is SelfConfirming, so the loop would call it.
 	"init.go settleRootFingerprint": "TestAgentSessionWritesNoFingerprint (a coding agent's session stores no fingerprint: the record is a cloud write)",
-	"init_policy_migrate.go Apply":  "TestUpdatePolicyMigrationRefusedInAgentSession",
+	// The door's own lease (UP1b) is a cloud write too — an object in the
+	// installation's state bucket — so a coding agent's session takes one only
+	// under the managed gate, and takes none without it: the door still takes
+	// this machine's workdir locks, and the second update that would wait on
+	// the lease is a run the session could not make anyway.
+	"init.go holdUpdateLease":      "TestUpdateLeaseUnderTheManagedGate (a coding agent's session takes none and one under the gate; the owner's own terminal takes one)",
+	"init_policy_migrate.go Apply": "TestUpdatePolicyMigrationRefusedInAgentSession",
 	// The re-pin is not a confirmation and refuses nothing: it SKIPS under a
 	// marker, because the engine stages are planned in an agent's session and
 	// the run continues. What must not happen there is cosign and the registry
@@ -940,7 +943,7 @@ var propertyAgentSites = map[string]string{
 // outsideAgentSites are the agent-marker sites the property does not cover,
 // each with the reason.
 var outsideAgentSites = map[string]string{
-	"init.go runInit":                     "OUTSIDE: --publish-config's refusal before any write; not a confirmation (initFlagCases: publish-config)",
+	"init.go refuseCoordinatorUnattended": "OUTSIDE: the marker is admitted (D3425) — a coding agent's session is read here and passes, so no marker refusal is left to drive. What the site refuses is a run with no terminal at all, marker or not, which is the flag's own requirement rather than a confirmation (the --coordinator opt-in; checkCoordinator's own arms refuse --yes beside it, and its steps confirm through ask, covered)",
 	"init.go publishSharedConfig":         "OUTSIDE: the shared-config publish after the local config is written; not a confirmation, it skips with a note under a marker",
 	"initsecrets.go Check":                "OUTSIDE: the wording of the secrets stage's detail, and the skip a coding agent's session is answered with (D3425), which TestAgentSecretsStageSkipsWithLine drives on this door; whether it prompts is canPrompt (an inline site)",
 	"init_stages.go moveCredentialsImage": "OUTSIDE: unreachable under a marker through the loop — the credentials-service stage's own skip answers first (newCredentialsStage, in propertyAgentSites) and the loop never runs a stage it skipped, so this is the second of the two guards and no test drives it under one. It stays because what it guards is the resolve (cosign and the registry on the operator's ADC) and the tfvars write after it, which a session must not do even if a caller reaches the method by another route",
@@ -1026,8 +1029,8 @@ var initFlagCases = map[string]string{
 	"firebase-project": "its applies confirm through ask (covered); the Firestore database's location is no confirmation of its own at all — the run prints where it goes and creates it (LP10, D3090), so there is nothing here for the property to cover",
 	"forget":           "its state removals confirm through ask (covered)",
 	"config-only":      "writes the local config; any confirmation is ask's (covered)",
-	"onboard-repo":     "an opt-in in place of the typed owner/name: refused under a marker (checkOnboardRepo, authState: inline sites, covered); for a non-managed project without a marker it opts in without typing, which is NOT in the table",
-	"publish-config":   "OUTSIDE the property: refused under a marker in init.go before any write; no confirmation",
+	"onboard-repo":     "an opt-in in place of the typed owner/name: the flag itself is admitted in a coding agent's session since AG2a (D3425) — what it validates is the value, not the session — while whether the run may onboard at all is authState's answer and stays an inline site (covered); for a non-managed project without a marker it opts in without typing, which is NOT in the table",
+	"publish-config":   "admitted in a coding agent's session since AG2a (D3425): the publish itself is init.go publishSharedConfig, which skips with a note under a marker (an outside site), and the flag takes no confirmation of its own",
 	"check-github-app": "OUTSIDE the property: a secret read, refused under a marker (githubapp.go); no confirmation",
 	// --allow-delete was one of these until DG2 took it away (D3431): a
 	// removal is judged by what it deletes (D3430), so no argument feeds the
@@ -1038,7 +1041,7 @@ var initFlagCases = map[string]string{
 	"events":           "OUTSIDE the property: it chooses the shape of the run's output (setup_events.go, ST2/D2904 of docs/console-improvements) and changes no step. It is only ever a --json run's flag — without --json it is refused by name before any stage — and a --json run confirms nothing in the first place (unconfirmedWhy), so every step that needs a person still arrives as left_for_you: the flag adds no confirmation and takes none away",
 	"no-build":         "only drops the first image build's offer (a step only the person's own answer gives); takes nothing away from a confirmation",
 	"provision-batch":  "main's compute stage (0.9.5, init_compute.go): registered noYes, its confirmation is the person's own (no answer a run carries reaches it), so --yes never covers it; added on the merge of main into next-0.8.5, the confirm table does not drive this stage itself",
-	"coordinator":      "the coordinator's opt-in (P5): it is an apply of the installation's own roots whose steps confirm through ask (covered), but --yes is refused beside it (checkCoordinator), and a coding agent's session and a run with no terminal are refused before anything is read (refuseCoordinatorUnattended, an inline site, covered)",
+	"coordinator":      "the coordinator's opt-in (P5): it is an apply of the installation's own roots whose steps confirm through ask (covered), and --yes is refused beside it (checkCoordinator); the session's own refusal is gone since AG2a (D3425) — what is left of refuseCoordinatorUnattended is the run with no terminal at all, an outside site. The flag also needs --firebase-project, which stays an installation-shaping flag",
 	// Values a confirmed step carries: they change what is confirmed, never whether.
 	// bake-repos (IS7) is one of them: it answers the wizard's own question and
 	// writes the switch, and it is asked — and taken — on a first run of setup
@@ -1351,7 +1354,13 @@ func TestManagedPluginStageApplyIsTheInstallUnderEveryMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "newPluginStage(e), e.repo)") || !strings.Contains(string(src), "e.r.runStages(ctx, stages, e.options())") {
+	// The options the loop is handed are the engine's own, built by e.options()
+	// with the closing line deferred to the tail steps (D3474): the gate they
+	// carry (ManagedGate) is what decides this stage's Apply, so a call that
+	// built its own options there would be the bug this is here for.
+	if !strings.Contains(string(src), "newPluginStage(e), e.repo)") ||
+		!strings.Contains(string(src), "opts := e.options()") ||
+		!strings.Contains(string(src), "e.r.runStages(ctx, stages, opts)") {
 		t.Error("init_stages.go no longer hands the plugin stage to the loop with e.options(): re-check what gates its Apply")
 	}
 	for _, path := range mustGlob(t, "*.go") {

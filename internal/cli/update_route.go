@@ -614,8 +614,9 @@ func routeSkipOf(err error) (routeSkip, bool) {
 // workspace and the layer stages: it shows its own diff, takes its own
 // confirmation and refuses a coding agent's session.
 //
-// It is NOT a stage of the managed gate (gatedStages, update_managed.go), and
-// that is this stage's own answer rather than an omission: what it writes is a
+// The gate opens this stage like every other stage of the door (D3425), and
+// what refuses it in a coding agent's session is its own confirmation, which is
+// this stage's own answer rather than an omission: what it writes is a
 // leaf derived from two lists the member's own machine holds — its bundle and
 // its published policy — and it admits nothing, removes no access and spends
 // nothing. The gate's admission is for the writes a managed project's coding

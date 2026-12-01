@@ -1032,10 +1032,11 @@ const bitbucketTokenSince = "0.24.0"
 // reads the bundle's key-credential family (config.CredentialSecret,
 // config.CredentialBySecret, D1670 of docs/model-crafts, MC23): the entries
 // credential-<name>-key, each holding one declared credential's key — the
-// service-served half of the types config.CredentialServingPath answers
-// CredentialPathCredsvc for, offered to a craft's calls at the tier of a paid
-// API key exactly as the project's own Anthropic key is. It is the family's own
-// entry of the same kind as providerEntrySince above, and a constant of its own
+// service-served key credentials that are NOT a model provider's
+// (`<name> --type anthropic`, KS11), offered to a craft's calls at the tier of
+// a paid API key exactly as the project's own Anthropic key is. It is the
+// family's own entry of the same kind as providerEntrySince above, and a
+// constant of its own
 // for the reason that entry's comment gives: the loader refuses the WHOLE
 // document for a key it does not know, so the release a document is readable by
 // is decided by the newest entry it holds and not by one release for the
@@ -1044,11 +1045,10 @@ const bitbucketTokenSince = "0.24.0"
 // `fugaro creds set` is the bundle's only writer, so the guard is at that write
 // too (creds.go's refuseAnEntryTheServiceCannotRead, which judges the release
 // that SERVES the document rather than the installation's pin). It is the
-// guard's third entry and not a second writer: a RUNNER-path key type has been
-// refused at that write since KS2 (D1670 reversed by D2975) and its key is
-// written into repoCredentialSince's family instead, so the entries of THIS
-// family are the service-served credentials' alone and no write of a provider
-// key adds one.
+// guard's third entry and not a second writer: a PROVIDER key type has been
+// refused at that write (D1670 reversed by D2975) and its key is written into
+// repoCredentialSince's family instead, so the entries of THIS family are the
+// credentials that are not a provider's key and no write of one adds an entry.
 //
 // It names 0.26.0, the release this work ships in, and it is the first constant
 // of this file whose reader has never been in a released image: MC22's
@@ -5918,7 +5918,39 @@ const abReposSince = l8Since
 // launch the newer CLI would run is one the older runner cannot.
 const recipeCopySince = l8Since
 
-// l8Skew is one trigger of a launch's release-A gate: the release the trigger's
+// liftRefusalSince is the first fugaro release whose reader refuses what
+// release A drops and names (XB1, XB3, D3298): a lifted key a repository's
+// default branch writes, and an empty rigor: block it writes, which stops
+// opting the repository in once the project holds its level. A job image built
+// before it runs a runner that resolves the file around both — the key dropped
+// and the block still read as the repository's opt-in — so a run release B
+// refuses at bootstrap goes on with the key silently gone, or with a mode the
+// repository no longer chooses, and `fugaro update` is what moves the image.
+//
+// The launch gate (l8bLaunchSkew, judged by checkL8Image and checkCloneL8Image
+// beside the release-A pair) refuses such a launch, the way MCR's X1 gates its
+// X2: the refusal may land only where no image that would drop the key can
+// still be launched into the file it decides against.
+//
+// It names 0.32.0, the release release B is slotted for: release A is 0.30.0
+// (l8Since), at least one release after the one that carries L1 (D3300), and
+// the release after it that carries this batch — 0.31.0 was cut without XB1 to
+// XB6, so the one release fence R18 holds lands here. It is not tagged yet: the
+// release that tags it holds this number to the tag it cuts, and
+// docs/release.md ("Before you tag") has the checklist verify it.
+const liftRefusalSince = "0.32.0"
+
+// liftRefusalKnows and emptyRigorKnows are this gate's two names in the
+// family's sentence (checkImageSince): what the job image's runner has to know
+// for each of the two triggers. Both refusals are the reader's and carry no
+// alt: the fix is the image, which fugaro update rebuilds, and the file's own
+// sentence is the release-A note the launch has already printed.
+const (
+	liftRefusalKnows = "a repository's fugaro.yaml whose lifted keys are refused rather than dropped and named"
+	emptyRigorKnows  = "a repository's fugaro.yaml whose empty rigor: block is refused rather than taken as the repository's opt-in"
+)
+
+// l8Skew is one trigger of a launch's release gate: the release the trigger's
 // subject needs in the job image, and the two clauses the shared image refusal
 // reads (checkImageSince): what the image has to know, and the behaviour that
 // subject needs of it.
@@ -6005,6 +6037,94 @@ func l8LaunchSkew(ctx context.Context, env *cloudEnv, spec *task.Spec, warn io.W
 		}, true
 	}
 	return l8Skew{}, false
+}
+
+// l8bLaunchSkew is release B's launch gate (XB4; D3298, XB1, XB3): the first of
+// the two triggers a job image older than liftRefusalSince would meet on this
+// launch — a lifted key the repository's default branch writes, and an empty
+// rigor: block it writes — and nothing where it meets neither. It is
+// l8LaunchSkew's shape for the release after it, and it asks the same two
+// clauses (l8Skew): it is judged only on a launch the release-A gate has
+// admitted, so every trigger it judges is one the image is owed only from
+// release B on.
+//
+// The two triggers are release B's refusal exactly (XB1): the default branch's
+// file release B refuses to resolve is one that writes a lifted key or an empty
+// rigor: block, and a runner older than release B resolves both — the key
+// dropped and named, the block standing as the repository's own (its opt-in
+// where it is an empty mapping, a file it simply goes on with where it is a
+// null) — so a run that release B would stop at bootstrap runs, paid for, with
+// the file deciding what it may no longer decide. It carries no trigger of the
+// folder (B16) release B also refuses at the launch (XB2): a runner older than
+// release A already reads a repository's recipe from the project store (PR3),
+// so a release-A image runs a folder-holding repository as release B wants, and
+// no image is owed anything for it — that refusal is the launcher's own.
+//
+// Everything is read from a checkout of the repository, and nothing at all
+// otherwise — the pattern every other config-key gate follows (checkoutRoot,
+// launchFileConfig): the refusal it stands in front of is the default branch's
+// (XB1), so a launch of another ref, or one from outside the repository, is
+// judged on what the task carries alone rather than refused for a read this CLI
+// cannot make. The default branch is not the task's ref here, unlike the
+// release-A gate's copy-name trigger: what an older image does with this file
+// is decided at bootstrap, from the branch the run resolves whatever it checks
+// out.
+//
+// L13's two grade models are not a trigger, for l8LaunchSkew's reason (DK2,
+// R11): a runner older than release A already dropped them, so no image is owed
+// anything for the line, and deadGradeModelsRefusal refuses it whatever the
+// image.
+func l8bLaunchSkew(ctx context.Context, spec *task.Spec) (l8Skew, bool) {
+	repo := pluginwire.Printable(spec.Repo)
+	root := checkoutRoot(ctx, spec.Repo)
+	if root == "" {
+		return l8Skew{}, false
+	}
+	db := defaultBranchParse(ctx, root)
+	if !db.read {
+		return l8Skew{}, false
+	}
+	notes := config.LiftedKeyNotes(db.data)
+	notes = slices.DeleteFunc(notes, func(n config.RetiredKeyNote) bool { return deadGradeModelPath(n.Path) })
+	if len(notes) > 0 {
+		subject := "fugaro.yaml's " + notes[0].Path + " on the default branch of " + repo
+		if len(notes) > 1 {
+			subject += fmt.Sprintf(" (and %d more lifted keys)", len(notes)-1)
+		}
+		return l8Skew{Since: liftRefusalSince, Subject: subject, Knows: liftRefusalKnows}, true
+	}
+	if emptyRigorBlock(db.cfg) {
+		return l8Skew{
+			Since:   liftRefusalSince,
+			Subject: "fugaro.yaml's empty rigor: block on the default branch of " + repo,
+			Knows:   emptyRigorKnows,
+		}, true
+	}
+	return l8Skew{}, false
+}
+
+// emptyRigorBlock reports whether the default branch's file writes a rigor: key
+// that leaves the repository nothing of its own: the empty block (`rigor: {}`),
+// the explicit null (`rigor:`), and a block whose every member is a lifted key
+// (`rigor: {default: hotfix}`, whose level the drop takes and leaves `rigor: {}`
+// standing where the block was) are one file after the drop — the key standing
+// with nothing under it. That is the file release B refuses (XB1, XB3): an empty
+// block stops being the repository's opt-in (rigor.Config.RepoBlock, which
+// Configured reads), and the key's standing presence is what both the refusal
+// and the migration read (RepoRigorSet, setsRigor). An older image goes on: it
+// takes `rigor: {}` and the all-lifted block as the repository's own opt-in,
+// and runs the file of a null, which decodes to no block at all.
+//
+// It is the one trigger here that writes no lifted key, which is why
+// LiftedKeyNotes cannot see it: it is a block and not a key, and the block is
+// read from the configuration a run would carry (RepoRigorSet, RepoRigor, the
+// pair the resolver sets from the file the drop left) rather than from the
+// bytes, so the answer is the one the two readers of the block give.
+func emptyRigorBlock(cfg *config.Config) bool {
+	if cfg == nil || !cfg.RepoRigorSet {
+		return false
+	}
+	return cfg.RepoRigor == nil || (cfg.RepoRigor.Default == "" && len(cfg.RepoRigor.Areas) == 0)
 }
 
 // deadGradeModelPath is one of L13's two dead keys (DK2, R11): a repository's
@@ -6107,7 +6227,7 @@ func defaultBranchRecipes(ctx context.Context, root string) (paths []string, kno
 	return paths, true
 }
 
-// checkL8Image and checkCloneL8Image are the launch's own release-A gate, for a
+// checkL8Image and checkCloneL8Image are the launch's own lift gates, for a
 // workflow whose job image is a derived one and for a checkout: clone workflow
 // respectively: the pair every other per-workflow image gate has (checkImageSince
 // and checkCloneImageSince), judged by l8LaunchSkew, which prints the notes for
@@ -6115,6 +6235,11 @@ func defaultBranchRecipes(ctx context.Context, root string) (paths []string, kno
 // it names the release, the image to move and `fugaro update` as the fix, and it
 // carries no second way out: every trigger is a document the repository or its
 // project holds, and the migration that empties it is that one command's.
+//
+// Both releases are judged from the one call, release A's first: an image that
+// predates release A is refused by that half, naming the older release, and one
+// a release-A trigger meets at or above it (release A's own image included) is
+// the image release B's half is owed for.
 func checkL8Image(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, kind string, warn io.Writer) error {
 	sk, ok := l8LaunchSkew(ctx, env, spec, warn)
 	// L13's dead keys first: they are refused whatever the image (DK2, R11),
@@ -6123,7 +6248,12 @@ func checkL8Image(ctx context.Context, env *cloudEnv, slug string, spec *task.Sp
 	if err := deadGradeModelsRefusal(ctx, spec); err != nil {
 		return err
 	}
-	if !ok {
+	if ok {
+		if err := checkImageSince(ctx, env, slug, spec, kind, sk.Since, sk.Subject, sk.Knows, "", warn); err != nil {
+			return err
+		}
+	}
+	if sk, ok = l8bLaunchSkew(ctx, spec); !ok {
 		return nil
 	}
 	return checkImageSince(ctx, env, slug, spec, kind, sk.Since, sk.Subject, sk.Knows, "", warn)
@@ -6137,7 +6267,12 @@ func checkCloneL8Image(ctx context.Context, env *cloudEnv, spec *task.Spec, warn
 	if err := deadGradeModelsRefusal(ctx, spec); err != nil {
 		return err
 	}
-	if !ok {
+	if ok {
+		if err := checkCloneImageSince(env.lc, spec, sk.Since, sk.Subject, sk.Knows, "", warn); err != nil {
+			return err
+		}
+	}
+	if sk, ok = l8bLaunchSkew(ctx, spec); !ok {
 		return nil
 	}
 	return checkCloneImageSince(env.lc, spec, sk.Since, sk.Subject, sk.Knows, "", warn)

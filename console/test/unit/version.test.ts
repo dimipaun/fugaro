@@ -54,6 +54,7 @@ import {
   NOTICE_REASONS,
   ORCHESTRATOR_MAP_CLI_FLOOR,
   PLAN_STATUS_NO_MERGES_CLI_FLOOR,
+  PLAN_STATUS_WINDOW_CLI_FLOOR,
   RECIPES_CLI_FLOOR,
   REDUCED_VIEWS,
   RUNS_LIST_PAGE_CLI_FLOOR,
@@ -75,6 +76,7 @@ import {
   orchestratorMapSupported,
   parseCliVersion,
   planStatusNoMergesSupported,
+  planStatusWindowSupported,
   RUNS_LIST_OLDER_CLI_FLOOR,
   renderVersionSkew,
   runsListOlderSupported,
@@ -778,6 +780,40 @@ describe('planStatusNoMergesSupported', () => {
     }
     for (const line of ['0.33.0', '0.33.1', '0.34.0', '1.0.0', '0.33.0+build.7']) {
       expect(planStatusNoMergesSupported(line, floor), line).toBe(true)
+    }
+  })
+})
+
+describe('planStatusWindowSupported', () => {
+  it('names no release, because no release carries the plan window', () => {
+    // **GW2b has not landed** (`internal/cli/plan_status.go` registers `--window`
+    // and the three paged words in no tree), so there is no tag for the floor to
+    // name and the constant is `null` -- the state `PLAN_STATUS_NO_MERGES_CLI_FLOOR`
+    // was in before 0.28.0. The renderer's gated canvas and the source's own
+    // refusal both read this one fact, so a release that ships the read sets this
+    // line and this case fails, which is the point: the line that changes is the
+    // line a reviewer reads. It is a named exclusion in
+    // `console/scripts/floors-table.json` while the tree carries no registration
+    // for the audit to compare against.
+    expect(PLAN_STATUS_WINDOW_CLI_FLOOR).toBeNull()
+    const source = readFileSync(join(__dirname, '..', '..', 'src', 'shared', 'version.ts'), 'utf8')
+    expect(source).toContain('export const PLAN_STATUS_WINDOW_CLI_FLOOR: string | null = null')
+  })
+
+  it('answers no for every version while the constant is unset, and is the patch comparison once one names itself', () => {
+    for (const line of ['0.28.0', '0.32.0', '1.0.0', 'dev', '']) {
+      expect(planStatusWindowSupported(line), line).toBe(false)
+    }
+    // The branch a release takes, driven as an argument because the constant is
+    // unset: below the floor is not supported however close, the floor itself and
+    // everything above it are, and a line that cannot be placed at all is not --
+    // `meetsCliFloor`'s shape, which is every other floor's.
+    const floor = '0.34.0'
+    for (const line of ['0.33.9', '0.34.0-rc.1', 'dev', '']) {
+      expect(planStatusWindowSupported(line, floor), line).toBe(false)
+    }
+    for (const line of ['0.34.0', '0.34.1', '0.35.0', '1.0.0', '0.34.0+build.7']) {
+      expect(planStatusWindowSupported(line, floor), line).toBe(true)
     }
   })
 })
