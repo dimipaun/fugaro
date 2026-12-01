@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -708,6 +709,55 @@ func TestMailboxFrontAgentRunIDIsDerivedFromTheAction(t *testing.T) {
 	}
 	if other := mailboxFrontAgentRunID(two.Action); other == first {
 		t.Fatalf("two actions named one run %q", other)
+	}
+}
+
+// TestMailboxFrontAgentLaunchAsksRunsFence is the gate the handoff runs under
+// and not beside: `fugaro mailbox` is exempt from D1541's fence because what it
+// writes is a run's own records, and starting a run is not that — it spends the
+// project's budget and writes into its runs bucket, which is `run`'s clause. So
+// the handoff asks the fence with that clause, before it opens anything, and an
+// unmanaged project is refused here as it is there.
+//
+// Mutation (drop the requireManaged call): the go starts a run on a project that
+// is not managed, and this test fails with the launch's own error rather than the
+// fence's sentence.
+func TestMailboxFrontAgentLaunchAsksRunsFence(t *testing.T) {
+	noAgentSession(t)
+	noRunSession(t)
+	fugaroAtItsOwnName(t)
+
+	// The clause is `run`'s own, read out of the table that spells it rather than
+	// written again here: a second spelling is a sentence that drifts from the one
+	// `fugaro run` prints, and a command the fence does not apply to would have the
+	// question answered without a read at all.
+	fence := mailboxLaunchFence()
+	if got := fence.Annotations[managedRequiresAnnotation]; got != managedFencedCommands["run"] {
+		t.Fatalf("the handoff is fenced as %q, want run's own clause", got)
+	}
+	if !managedFenced(fence) {
+		t.Fatal("the command the handoff asks the fence with is not one the fence applies to")
+	}
+
+	r := newManagedFenceRig(t)
+	answer := frontAgentGoAnswer("# Task: docs refactor\nMove the guide.", "acme/app", string(rigor.Default), "act-1e5b9c4470da8327", mailboxNowMs())
+	handed, _, refusal := mailboxFrontAgentBrief(answer)
+	if refusal != "" {
+		t.Fatalf("the brief was refused: %s", refusal)
+	}
+
+	// The consumer the handoff runs in is the mailbox one: its lc is the project,
+	// and nothing else of it is reached — the fence is asked before the cloud is
+	// opened, which is why a world with no backend and no bucket can answer this.
+	run, err := launchBriefFromMailbox(context.Background(), &mailboxConsumer{lc: r.lc}, handed)
+	if err == nil {
+		t.Fatalf("a go started run %q on a project that is not managed", run)
+	}
+	checkFenceRefusal(t, err, "run")
+	for _, req := range r.requests() {
+		if req.Method != http.MethodGet {
+			t.Errorf("the refused go wrote through a seam the fence never reached: %s %s", req.Method, req.Path)
+		}
 	}
 }
 

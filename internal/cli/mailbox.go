@@ -2772,7 +2772,11 @@ func writtenWord(l mailboxSweepLocal, dryRun bool) string {
 //     run's stored task record through this CLI's own launch path, in-process
 //     and over the operator's own cloud, so the caps, the budget token, the
 //     runner's admission check and the image gates are the ones `fugaro run`
-//     already passes and not a second copy of them. **The go is the
+//     already passes and not a second copy of them. D1541's fence is asked
+//     first, under `run`'s own clause (mailboxLaunchFence) and not this
+//     command's: `mailbox` is exempt because what it writes is a run's own
+//     records, and starting one is `run`'s write, so a project that is not
+//     managed is refused here as it is there. **The go is the
 //     confirmation** (D162 as amended 2026-11-18, D2786; the owner's ruling of
 //     2026-12-01 on the design's question 5), so no second gate is added here —
 //     the read-back the conversation spoke and, for a costly mode, the phone's
@@ -3311,9 +3315,31 @@ func mailboxFrontAgentWithoutText(message string, b mailboxBrief) string {
 // hands over.
 var mailboxLaunchBrief = launchBriefFromMailbox
 
+// mailboxLaunchFence is the command this launch is fenced as: `fugaro run`'s
+// own clause, taken from the table that spells it (managedFencedCommands), and
+// nothing else about the command.
+//
+// The handoff runs inside `fugaro mailbox`, whose own command is exempt from
+// D1541's fence because what it writes is the run's own records (root.go's
+// exemption, D2219) — a reason that holds only where the run it serves was
+// launched by a fenced `fugaro run`. Starting one is not that: it spends the
+// project's budget and writes into its runs bucket, which is `run`'s clause word
+// for word, and the fence's read is skipped at openCloudFor for an exempt
+// command. So the handoff asks it itself, and an unmanaged project is refused
+// here with the sentence `fugaro run` refuses it with.
+func mailboxLaunchFence() *cobra.Command {
+	return &cobra.Command{Annotations: map[string]string{managedRequiresAnnotation: managedFencedCommands["run"]}}
+}
+
 // launchBriefFromMailbox runs the launch in-process, against the operator's own
 // cloud and with run's own defaults, and answers the run it started.
+//
+// The fence comes first and before any client is opened: a launch that may not
+// write to this project starts nothing at all, exactly as `fugaro run` does.
 func launchBriefFromMailbox(ctx context.Context, c *mailboxConsumer, b mailboxBrief) (string, error) {
+	if err := requireManaged(ctx, mailboxLaunchFence(), c.lc); err != nil {
+		return "", err
+	}
 	env, err := c.cloud(ctx)
 	if err != nil {
 		return "", err
@@ -3329,10 +3355,13 @@ func launchBriefFromMailbox(ctx context.Context, c *mailboxConsumer, b mailboxBr
 // **Every gate a launch has is this path's, because it is the same code**: the
 // caps and the budget token (`freshLaunchGates`, `launchRun`), the image and
 // per-field gates, the runner's own admission check, the claim with its
-// create-if-absent record. Nothing here re-checks the mode or asks a second
-// time: the go is the confirmation (D162 as amended, the owner's ruling on
-// question 5), and the mode the read-back named is passed through as the run's
-// own request so that the run takes the level the person confirmed.
+// create-if-absent record. The one gate that is not inside this function is
+// D1541's fence — `run` gets it at its cloud seam — so the handoff's caller asks
+// it first, as `run`'s own command (mailboxLaunchFence, launchBriefFromMailbox).
+// Nothing here re-checks the mode or asks a second time: the go is the
+// confirmation (D162 as amended, the owner's ruling on question 5), and the mode
+// the read-back named is passed through as the run's own request so that the run
+// takes the level the person confirmed.
 //
 // **It prints nothing, and the brief is why.** The brief is a person's own
 // words — it may hold anything they typed — so the launch runs with warn and
