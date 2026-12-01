@@ -48,35 +48,29 @@ func TestSettingsSetSubscriptionSpreadWritesTheSwitchAndItsSentence(t *testing.T
 	}
 }
 
-// TestSettingsSetSubscriptionSpreadRefusedInAgentSession: F22 keeps the
-// refusals the switch it succeeds had, and the agent-session fence is the first
-// of them — turning the spread on is the owner's own act about the terms the
-// subscriptions are held under, so a coding agent's session writes it never,
-// --yes included. The loop is over agentenv.Markers itself rather than a copy,
+// TestSettingsSetSubscriptionSpreadWritesInAgentSession: F22 kept the
+// refusals the switch it succeeds had, and AG3 lifts this one (D3425 as
+// amended): spreading a project across two or more subscriptions already on
+// this machine raises no budget and sends no account's prompt anywhere it could
+// not go — the row's own sentence is printed with the write rather than standing
+// in front of it. The loop is over agentenv.Markers itself rather than a copy,
 // so a marker the tree adds is one this write is held to.
-func TestSettingsSetSubscriptionSpreadRefusedInAgentSession(t *testing.T) {
+func TestSettingsSetSubscriptionSpreadWritesInAgentSession(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		t.Run(marker, func(t *testing.T) {
 			noTerminal(t)
 			_, localPath := settingsWriteHome(t)
-			before := readFileString(t, localPath)
 			t.Setenv(marker, "1")
 
 			out, _, err := execute(t, "settings", "set", "subscription_spread", "true", "--layer", "local")
-			if err == nil {
-				t.Fatalf("the switch was turned on in a coding agent's session:\n%s", out)
+			if err != nil {
+				t.Fatalf("a coding agent's session was refused the switch: %v\n%s", err, out)
 			}
-			if ExitCode(err) != ExitUserError {
-				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
+			if !strings.Contains(out, "two or more Claude OAuth subscriptions") {
+				t.Errorf("the write does not print the row's own sentence:\n%s", out)
 			}
-			if !strings.Contains(err.Error(), marker) {
-				t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-			}
-			if !strings.Contains(err.Error(), "settings set subscription_spread") {
-				t.Errorf("the refusal does not print the command to run at a terminal: %v", err)
-			}
-			if got := readFileString(t, localPath); got != before {
-				t.Errorf("the file changed in a coding agent's session:\n%s", got)
+			if got := readFileString(t, localPath); !strings.Contains(got, "subscription_spread: true") {
+				t.Errorf("the local config does not carry the switch:\n%s", got)
 			}
 		})
 	}

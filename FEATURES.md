@@ -6,7 +6,7 @@ Fugaro runs each task you hand it as its own throwaway job in your cloud project
 
 A ✓ under Community, Team or Enterprise means the feature is included there, and a dash means it is not.
 
-as_of: v0.31.0
+as_of: v0.32.0
 
 | Feature | What it does | Status | Community | Team | Enterprise |
 | --- | --- | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ as_of: v0.31.0
 | Commits credited to the person who asked | A commit the agent makes is authored by the person who launched the run, and carries trailers that tie it back to the run and the model that produced it. | Available | ✓ | ✓ | ✓ |
 | See which work a pull request belongs to | The pull requests Fugaro opens are labelled with the state of the run and the work it came from, so a list of pull requests says at a glance what each one is. | Available | ✓ | ✓ | ✓ |
 | Your credentials stay in your own cloud | Model and forge credentials are held by a service in your own project, and a workflow's own secret is stored once for the project and reaches only the runs allowed to use it. | Available | ✓ | ✓ | ✓ |
-| A run is handed its access, not a stored key | A job is given the access it needs when it starts, through a broker in your own project, rather than a stored key. | Coming soon | ✓ | ✓ | ✓ |
+| A run is handed its access, not a stored key | A job is given the access it needs when it starts, through a broker in your own project, rather than a stored key. | Available | ✓ | ✓ | ✓ |
 | Say what counts as security-sensitive | A project names the paths that count as security-sensitive and the executables a run may use, so a change to a sensitive path is escalated and a run nobody reviewed is reported as such. | Available | ✓ | ✓ | ✓ |
 | Decide who may launch and cancel | A project grants roles — viewer, operator and admin — each with a scope, so a person can read, launch or cancel only within the projects and repositories they were given. | Available | ✓ | ✓ | ✓ |
 | Find out what went wrong | A failed command's log can be read by a local diagnostic agent, and what it finds can be sent to the issue tracker from the command line. An issue already filed can be followed up to see what happened to it. | Available | ✓ | ✓ | ✓ |
@@ -59,7 +59,7 @@ as_of: v0.31.0
 ```json
 {
   "version": 1,
-  "as_of": "v0.31.0",
+  "as_of": "v0.32.0",
   "rows": [
     {
       "id": "run-a-task",
@@ -296,7 +296,7 @@ as_of: v0.31.0
       "id": "runs-handed-their-access",
       "name": "A run is handed its access, not a stored key",
       "explanation": "A job is given the access it needs when it starts, through a broker in your own project, rather than a stored key.",
-      "status": "coming-soon",
+      "status": "available",
       "plans": {
         "community": true,
         "team": true,

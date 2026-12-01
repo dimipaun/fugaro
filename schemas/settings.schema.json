@@ -291,10 +291,11 @@
     },
     "keyDefaults": {
       "type": "object",
-      "description": "Every key of the registry and its built-in default, the DEFAULT column's own source (D841). A generator would be a go generate step a release must remember and a diff nobody reads, so this is written out and pinned to settings.Rows() by TestSettingsSchema in schemas_test.go. An entry of a key this release still reads and no longer honours carries `retired`, the sentence a person reads (settings.Row.RetiredWhy); absent is a live key, and a consumer that draws an edit reads it before offering one.",
+      "description": "Every key of the registry and its built-in default, the DEFAULT column's own source (D841). A generator would be a go generate step a release must remember and a diff nobody reads, so this is written out and pinned to settings.Rows() by TestSettingsSchema in schemas_test.go. An entry of a key this release still reads and no longer honours carries `retired`, the sentence a person reads (settings.Row.RetiredWhy); absent is a live key, and a consumer that draws an edit reads it before offering one. An entry of a lifted key carries one `description` instead of a `retired`: the project layer is its one scope from release B on (D3237), and the sentence names the home the key moved to.",
       "properties": {
         "ab.rate": {
-          "default": "unset = the project layer's ab.rate, or 0: no run is a challenger"
+          "default": "unset = the project layer's ab.rate, or 0: no run is a challenger",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in ab.repos.<owner/name>."
         },
         "agent.adversarial_rounds": {
           "default": "unset = the run's rigor mode decides (rigor.AdversarialDefault)"
@@ -312,35 +313,40 @@
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
         },
         "agent.crafts.coder.model": {
-          "default": "unset = required: the coder implements, so a run needs its model"
+          "default": "unset = required: the coder implements, so a run needs its model",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.coder.model."
         },
         "agent.crafts.merge-judge.access": {
           "default": "unset = the coder's access",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
         },
         "agent.crafts.merge-judge.model": {
-          "default": "unset = the coder's model"
+          "default": "unset = the coder's model",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.merge-judge.model."
         },
         "agent.crafts.review.access": {
           "default": "unset = the coder's access",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
         },
         "agent.crafts.review.model": {
-          "default": "unset = the coder's model"
+          "default": "unset = the coder's model",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.review.model."
         },
         "agent.crafts.security-review.access": {
           "default": "unset = the senior review's access",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
         },
         "agent.crafts.security-review.model": {
-          "default": "unset = the senior review's model"
+          "default": "unset = the senior review's model",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.security-review.model."
         },
         "agent.crafts.senior-review.access": {
           "default": "unset = required: the senior review's calls go out on a credential or a pool",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
         },
         "agent.crafts.senior-review.model": {
-          "default": "unset = required: the senior review is the second opinion a run needs"
+          "default": "unset = required: the senior review is the second opinion a run needs",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.senior-review.model."
         },
         "agent.first_line_review": {
           "$comment": "config.FirstLineAuto",
@@ -359,7 +365,8 @@
           "default": "unset = none"
         },
         "agent.levels.l1.model": {
-          "default": "unset = the coder's model"
+          "default": "unset = the coder's model",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.levels.l1.model."
         },
         "agent.levels.l1.none": {
           "default": "unset = the run's rigor mode and the recipe decide"
@@ -371,7 +378,8 @@
           "default": "unset = none"
         },
         "agent.levels.l2.model": {
-          "default": "unset = agent.models.reviewer"
+          "default": "unset = agent.models.reviewer",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.levels.l2.model."
         },
         "agent.levels.l2.none": {
           "default": "unset = the run's rigor mode and the recipe decide"
@@ -383,7 +391,8 @@
           "default": "unset = none"
         },
         "agent.levels.l3.model": {
-          "default": "unset = agent.models.reviewer"
+          "default": "unset = agent.models.reviewer",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.levels.l3.model."
         },
         "agent.levels.l3.none": {
           "default": "unset = the run's rigor mode and the recipe decide"
@@ -402,23 +411,28 @@
           "default": "unset = the ceiling's"
         },
         "agent.model": {
-          "default": "unset = Fugaro's own model choice"
+          "default": "unset = Fugaro's own model choice",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.model."
         },
         "agent.models.background": {
-          "default": "unset = agent.model"
+          "default": "unset = agent.model",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.models.background."
         },
         "agent.models.coder": {
-          "default": "unset = agent.model"
+          "default": "unset = agent.model",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.models.coder."
         },
         "agent.models.diagnose": {
-          "default": "unset = Fugaro's own diagnose model (config.DefaultDiagnoseModel)"
+          "default": "unset = Fugaro's own diagnose model (config.DefaultDiagnoseModel)",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.models.diagnose."
         },
         "agent.models.reviewer": {
-          "default": "unset = agent.model"
+          "default": "unset = agent.model",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.models.reviewer."
         },
         "agent.models.vision": {
           "default": "unset = none: refused where the coder cannot read an image and the task names one",
-          "description": "Fugaro before 0.23.0 refuses the key, in fugaro.yaml and in a project layer's defaults: both files are decoded strictly, so a job image older than that release fails at bootstrap on a key its runner does not know, and the launch is what refuses it (internal/cli's visionSince). The slot is unusable before that release for a second reason: pricing a model's images needs model_prices' image_tokens, which the same release carries."
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.models.vision. Fugaro before 0.23.0 refuses the key, in fugaro.yaml and in a project layer's defaults: both files are decoded strictly, so a job image older than that release fails at bootstrap on a key its runner does not know, and the launch is what refuses it (internal/cli's visionSince). The slot is unusable before that release for a second reason: pricing a model's images needs model_prices' image_tokens, which the same release carries."
         },
         "agent.oauth_token": {
           "default": "unset = the job's own credential",
@@ -1420,14 +1434,16 @@
           "retired": "a grade's source is the project's own now: the project's routing table and pools say how the grade's model is reached \u2014 `fugaro update` moves this key into the project's config and offers its removal, see docs/model-credentials-routing"
         },
         "model_grades.strong.model": {
-          "default": "unset = none: a rung whose grade the project sets nowhere refuses and asks"
+          "default": "unset = none: a rung whose grade the project sets nowhere refuses and asks",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.model_grades.strong.model."
         },
         "model_grades.strongest.access": {
           "default": "unset = the project's default credential",
           "retired": "a grade's source is the project's own now: the project's routing table and pools say how the grade's model is reached \u2014 `fugaro update` moves this key into the project's config and offers its removal, see docs/model-credentials-routing"
         },
         "model_grades.strongest.model": {
-          "default": "unset = none: a rung whose grade the project sets nowhere refuses and asks"
+          "default": "unset = none: a rung whose grade the project sets nowhere refuses and asks",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.model_grades.strongest.model."
         },
         "model_prices.*.cache_read": {
           "default": "unset = the built-in price"
@@ -1675,10 +1691,12 @@
           "default": "unset = none: no floor is added"
         },
         "rigor.areas": {
-          "default": "unset = no area rules"
+          "default": "unset = no area rules",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.rigor.areas."
         },
         "rigor.default": {
-          "default": "unset = pro (rigor.Default)"
+          "default": "unset = pro (rigor.Default)",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.rigor.repos.<owner/name>."
         },
         "rigor.repos": {
           "default": "unset = none"

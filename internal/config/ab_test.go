@@ -224,9 +224,10 @@ func TestABExchangeRateDefaults(t *testing.T) {
 // Claude models (ClaudePatterns, behind CheckClaudeClaim) and a prefix too
 // broad to name, and neither is a rule a schema can carry without a second
 // copy of it in Go's place. The repository schema is the stricter side
-// instead: its ab: block admits rate alone, so it refuses a key the decoder
-// happens to read as unset — writing the key at all is not something a
-// repository may do.
+// instead: from release B (XB3) it admits no key of the block at all, because
+// B9 (D3237) lifted the rate a repository used to write with it, so it refuses
+// `ab.rate` — the one key the decoder still reads there — while the decoder
+// takes it and the resolution drops it.
 func TestABSchemasMatchDecoder(t *testing.T) {
 	layerSchema := compileABSchema(t, "project-layer.schema.json")
 	repoSchema := compileABSchema(t, "fugaro.schema.json")
@@ -261,7 +262,7 @@ func TestABSchemasMatchDecoder(t *testing.T) {
 		name, body string
 		ok         bool
 	}{
-		{"the opt-out", "ab: { rate: 0 }\n", true},
+		{"an empty block", "ab: {}\n", true},
 		{"no block", "", true},
 		{"a rate above zero", "ab: { rate: 0.05 }\n", false},
 		{"challengers", "ab:\n  challengers: [deepseek/chat-x]\n", false},
@@ -277,6 +278,27 @@ func TestABSchemasMatchDecoder(t *testing.T) {
 			}
 			if got := abSchemaAccepts(t, repoSchema, text); got != tc.ok {
 				t.Errorf("fugaro.schema.json accepted = %v, want %v: the schema and the decoder disagree", got, tc.ok)
+			}
+		})
+	}
+
+	// The repository schema is the stricter side for the one key a repository's
+	// ab: block wrote until release B (B9, D3237; XB3): the decoder this
+	// release ships still reads `ab.rate` — the resolution drops it and names
+	// it (release A, XB1) — and the schema a repository's CI checks refuses the
+	// document, because the rate is the project layer's `ab.repos.<owner/name>`
+	// now, and the block a repository may write carries nothing.
+	for _, tc := range []struct{ name, body string }{
+		{"the opt-out", "ab: { rate: 0 }\n"},
+		{"the opt-out beside no other key", "ab:\n  rate: 0\n"},
+	} {
+		t.Run("repo/schema stricter/"+tc.name, func(t *testing.T) {
+			text := repoHead + tc.body
+			if _, ps := Parse([]byte(text)); len(ps) != 0 {
+				t.Errorf("the decoder refused it, and release A still reads a repository's ab.rate: %v", ps)
+			}
+			if abSchemaAccepts(t, repoSchema, text) {
+				t.Error("fugaro.schema.json accepted a repository's ab.rate, and the key is the project's from release B on (D3237, B9)")
 			}
 		})
 	}
