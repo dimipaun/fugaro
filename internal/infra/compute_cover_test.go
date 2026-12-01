@@ -30,6 +30,16 @@ func computeGrantPlan(spec ComputeSpec, jobsCond map[string]any) *tf.Plan {
 		rc("preload", "google_service_account", map[string]any{"project": spec.Project, "account_id": PreloadAccountID}, nil),
 		rc("reaper", "google_project_iam_custom_role", map[string]any{"project": spec.Project, "role_id": ReaperRoleID}, nil),
 		rc("preload_builder", "google_project_iam_custom_role", map[string]any{"project": spec.Project, "role_id": PreloadRoleID}, nil),
+		// The link's two bindings (BR5, D3102 as amended, R9). Unlike the reaper's
+		// and the preload builder's, their role is a plan-time literal — the
+		// module writes projects/<project>/roles/<id> rather than the role
+		// resource's computed name — and so is the member: the credentials
+		// service's account belongs to the installation, not to this apply.
+		rc("link_job", "google_project_iam_member", map[string]any{"project": spec.Project,
+			"role": "projects/" + spec.Project + "/roles/" + LinkJobRoleID, "member": "serviceAccount:" + CredentialsAccountID + "@" + spec.Project + ".iam.gserviceaccount.com",
+			"condition": []any{jobsCond}}, nil),
+		rc("link_instance", "google_project_iam_member", map[string]any{"project": spec.Project,
+			"role": "projects/" + spec.Project + "/roles/" + LinkInstanceRoleID, "member": "serviceAccount:" + CredentialsAccountID + "@" + spec.Project + ".iam.gserviceaccount.com"}, nil),
 		rc(`run_agent_reporter["k"]`, "google_project_iam_member", map[string]any{"project": spec.Project, "role": "roles/batch.agentReporter", "member": run}, nil),
 		rc(`run_log_writer["k"]`, "google_project_iam_member", map[string]any{"project": spec.Project, "role": "roles/logging.logWriter", "member": run}, nil),
 		rc(`run_registry_reader["k"]`, "google_artifact_registry_repository_iam_member", map[string]any{"project": spec.Project, "location": spec.Region,

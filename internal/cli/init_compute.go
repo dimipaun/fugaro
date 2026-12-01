@@ -720,9 +720,13 @@ func (s *computeStage) prepare(ctx context.Context) error {
 		// gaining the grant) is what the roles' own rank says, and this stage
 		// never applies it on --yes: it prints the plan and asks for the
 		// project's name typed at a real terminal.
-		Launchers:          e.spec.Launchers,
-		Operators:          e.spec.Operators,
-		RunAccounts:        infra.RunAccounts(runAccounts, projectAccounts),
+		Launchers:   e.spec.Launchers,
+		Operators:   e.spec.Operators,
+		RunAccounts: infra.RunAccounts(runAccounts, projectAccounts),
+		// Which of those are the SHARED project job accounts (D3105): the ones
+		// the withdrawal R16 takes Batch back from, while a per-repository
+		// account keeps its own. It is one of the two lists RunAccounts unions.
+		ProjectJobAccounts: projectAccounts,
 		RegistryRepository: registryRepository(e.lc, outs),
 		BaseImage:          pin,
 		BaseProject:        "batch-custom-image",
@@ -732,6 +736,13 @@ func (s *computeStage) prepare(ctx context.Context) error {
 		PreloadRefreshDays: infra.PreloadRefreshDaysDefault,
 		BuilderMachineType: "e2-medium",
 		BuildSubmitterRole: outs.RoleIDs.BuildSubmitter,
+
+		// The account the link's two reads are bound to, which is this
+		// installation's only where it deploys the credentials service: the
+		// installation module creates the account with that block, and a
+		// binding to an account that does not exist is refused by IAM, so an
+		// installation without the block plans the roles and no binding.
+		CredentialsAccountID: credentialsAccountID(e.lc),
 
 		ReaperRefuseProjects: refuse,
 	}
@@ -1126,6 +1137,20 @@ func (s *computeStage) announceBackend() {
 		return
 	}
 	fmt.Fprintf(s.e.r.w, "this installation still runs on %s: select the backend with fugaro backends use %s\n", s.e.lc.Backend(), backend.CloudBatch)
+}
+
+// credentialsAccountID is the credentials service's own account id, or empty
+// where this installation deploys no service. The account is the installation
+// module's and exists only where its credentials_service block is set, while
+// this root is applied on every update of an opted-in installation: the link's
+// two reads are bound to that account alone, and the IAM API refuses a binding
+// whose member does not exist, so an installation without the block plans the
+// two custom roles and neither binding.
+func credentialsAccountID(lc *localcfg.Config) string {
+	if lc == nil || lc.CredentialsService == nil {
+		return ""
+	}
+	return infra.CredentialsAccountID
 }
 
 // registryRepository is the Artifact Registry repository the installation's

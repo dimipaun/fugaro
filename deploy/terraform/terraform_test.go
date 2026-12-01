@@ -2128,7 +2128,15 @@ var (
 	// variable's own validation holds every entry to an address, and
 	// internal/infra/tf's WorkspaceNotCovered refuses an invoke grant whose
 	// member is not one of the roster's own people.
-	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|build|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
+	//
+	// local.credentials_account is the compute module's (BR5, D3102 as amended):
+	// the credentials service's account by value, because that root never sees
+	// the installation module that creates it, and the member of the link's two
+	// reads and of no other grant of that module — which
+	// internal/infra's TestTheComputeModulesCredentialsAccount pins, value and
+	// count together, since a name-based entry is only as narrow as the local
+	// it names.
+	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|build|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
 
 	// workspaceRolePath and workspaceRoleType name the ONE custom role in this
 	// tree no module creates: the workspace root's own (W3 of the workspaces
@@ -2175,7 +2183,16 @@ var (
 	// carries a literal role path and the cover can still read it. All of them
 	// are known at plan time, and the ID must be one the modules create
 	// (tf.FugaroRoles), checked below.
-	projectRoleLiteralRE = regexp.MustCompile(`^"projects/\$\{(?:var\.(?:project|credentials_service\.firebase_project|catalog_check\.firebase_project|coordinator\.firebase_project|orchestrator\.firebase_project)|local\.state_read_firebase_project)\}/roles/([A-Za-z0-9_.]+)"$`)
+	//
+	// The ID itself has two admitted spellings: written out, or taken from a
+	// root's own names object (var.names.<attr>), which is the compute root's
+	// (BR5, D3102 as amended): its two link roles are ids the ROOT is fed — the
+	// engine writes them (internal/infra's ComputeNames) and tf/cover.go pins
+	// the same constants — so the module names the id through var.names exactly
+	// as it takes the job prefix and its account ids, and namesRoleIDs resolves
+	// the attribute to the constant the Go side writes. An attribute that map
+	// does not hold is refused rather than admitted by shape.
+	projectRoleLiteralRE = regexp.MustCompile(`^"projects/\$\{(?:var\.(?:project|credentials_service\.firebase_project|catalog_check\.firebase_project|coordinator\.firebase_project|orchestrator\.firebase_project)|local\.state_read_firebase_project)\}/roles/([A-Za-z0-9_.]+|\$\{var\.names\.([a-z_]+)\})"$`)
 
 	// Roles that reach the budget backend (RTDB, Firestore, Identity
 	// Platform, API keys, the token signer, IAM or project policy), or that
@@ -2321,8 +2338,13 @@ func TestIAMResourcesUseKnownExpressions(t *testing.T) {
 				t.Errorf("%s: %s has no role attribute the scan can read", path, blk.name)
 			case strings.HasPrefix(role, `"`):
 				if m := projectRoleLiteralRE.FindStringSubmatch(role); m != nil {
-					if !slices.Contains(tf.FugaroRoles, m[1]) && !(path == workspaceRolePath && m[1] == tf.WorkspaceDatabaseRoleID) {
-						t.Errorf("%s: %s: role %s names the custom role %s, which the modules do not create (the one role outside them is the workspace root's own, %s in %s)", path, blk.name, role, m[1], tf.WorkspaceDatabaseRoleID, workspaceRolePath)
+					id := roleLiteralID(m)
+					if id == "" {
+						t.Errorf("%s: %s: role %s takes its id from var.names.%s, which this tree does not pin: a names object is a spelling of ids the engine writes, and a root of its own is a decision somebody writes into namesRoleIDs", path, blk.name, role, m[2])
+						break
+					}
+					if !slices.Contains(tf.FugaroRoles, id) && !(path == workspaceRolePath && id == tf.WorkspaceDatabaseRoleID) {
+						t.Errorf("%s: %s: role %s names the custom role %s, which the modules do not create (the one role outside them is the workspace root's own, %s in %s)", path, blk.name, role, id, tf.WorkspaceDatabaseRoleID, workspaceRolePath)
 					}
 					break
 				}
@@ -2923,20 +2945,29 @@ func TestCustomRolesNeverReachTheBackend(t *testing.T) {
 				t.Errorf("%s: %s: permissions is not a literal list of quoted permissions (a variable, local or concat is refused)", path, blk.name)
 				continue
 			}
-			// The compute module's two roles are the one knowing exception to
-			// the compute ban, and each is pinned to its exact permission
-			// list by TestComputeReaperRoleIsExactlyFive and
-			// TestComputePreloadBuilderRoleAreExactlyTheBuild: the reaper ends
-			// Batch jobs and VMs and creates nothing, and the builder boots,
-			// reads, stops, images and deletes one VM. Neither reaches the
+			// The compute module's roles are the one knowing exception to the
+			// compute ban: the reaper and the preload builder (each pinned to
+			// its exact permission list by TestComputeReaperRoleIsExactlyFive
+			// and TestComputePreloadBuilderRoleAreExactlyTheBuild — the reaper
+			// ends Batch jobs and VMs and creates nothing, and the builder
+			// boots, reads, stops, images and deletes one VM), and, since BR5
+			// (D3102 as amended), the link's two: link_job holds batch.jobs.get
+			// alone, the read of the job a launch registered under the Fugaro
+			// job-name condition, and link_instance holds compute.instances.get
+			// alone, the cross-check on the VM the token names (Check 830, O1).
+			// The link's two are one permission each and are pinned by
+			// internal/infra/tf's RolePermissions, which TestRolePinsAreTheModules
+			// holds against these same lists. None of the four reaches the
 			// budget backend, identities or IAM in any other way.
-			if blk.name == "google_project_iam_custom_role.reaper" || blk.name == "google_project_iam_custom_role.preload_builder" {
+			switch blk.name {
+			case "google_project_iam_custom_role.reaper", "google_project_iam_custom_role.preload_builder",
+				"google_project_iam_custom_role.link_job", "google_project_iam_custom_role.link_instance":
 				if !strings.HasPrefix(path, "gcp/modules/compute/") {
 					t.Errorf("%s: %s is not in the compute module", path, blk.name)
 				}
 				for _, p := range quotedPerm.FindAllStringSubmatch(m[1], -1) {
 					if !strings.HasPrefix(p[1], "compute.") && !strings.HasPrefix(p[1], "batch.jobs.") {
-						t.Errorf("%s: %s holds %s, which is neither the reaper's five nor the preload builder's build", path, blk.name, p[1])
+						t.Errorf("%s: %s holds %s, which is neither a compute nor a Batch job permission", path, blk.name, p[1])
 					}
 				}
 				continue
@@ -3616,23 +3647,27 @@ func TestComputeLauncherJobsEditorIsConditioned(t *testing.T) {
 // the PIN names -- and the pin's repository is a variable, never a constant:
 // on 2026-10-15 it was the remote fugaro-ghcr, not fugaro-base (§7.2).
 func TestComputeRunAccountsHoldTheRunRoles(t *testing.T) {
-	want := map[string]string{
-		"google_project_iam_member.run_agent_reporter": "roles/batch.agentReporter",
-		"google_project_iam_member.run_log_writer":     "roles/logging.logWriter",
+	// each is the list the binding is made for. The reporter's is
+	// local.batch_grant_accounts and not var.run_accounts since BR5: its role is
+	// the Batch role R16's withdrawal takes back from the SHARED project job
+	// accounts, and only from them (the local's own line is pinned below).
+	want := map[string]struct{ role, each string }{
+		"google_project_iam_member.run_agent_reporter": {"roles/batch.agentReporter", "local.batch_grant_accounts"},
+		"google_project_iam_member.run_log_writer":     {"roles/logging.logWriter", "var.run_accounts"},
 	}
 	seen := map[string]bool{}
 	walk(t, func(path string, b []byte) {
 		for _, blk := range resourceBlocks(t, path, b, "google_project_iam_member") {
-			role, ok := want[blk.name]
+			w, ok := want[blk.name]
 			if !ok {
 				continue
 			}
 			seen[blk.name] = true
-			if !hasAttr(blk.body, "role", `"`+role+`"`) {
-				t.Errorf("%s: %s must grant %s", path, blk.name, role)
+			if !hasAttr(blk.body, "role", `"`+w.role+`"`) {
+				t.Errorf("%s: %s must grant %s", path, blk.name, w.role)
 			}
-			if !hasAttr(blk.body, "for_each", "var.run_accounts") || !hasAttr(blk.body, "member", "each.value") {
-				t.Errorf("%s: %s must grant the role to each run account", path, blk.name)
+			if !hasAttr(blk.body, "for_each", w.each) || !hasAttr(blk.body, "member", "each.value") {
+				t.Errorf("%s: %s must grant the role to each account of %s", path, blk.name, w.each)
 			}
 		}
 		for _, blk := range resourceBlocks(t, path, b, "google_artifact_registry_repository_iam_member") {
@@ -3651,6 +3686,20 @@ func TestComputeRunAccountsHoldTheRunRoles(t *testing.T) {
 		if !seen[name] {
 			t.Errorf("no %s grant found", name)
 		}
+	}
+
+	// The list itself, and its meaning (R16): every run-class account, or — with
+	// the withdrawal's switch on — the per-repository ones alone. The set is
+	// subtracted from the accounts the root was fed rather than built from the
+	// per-repository ones, so an account travelled into run_accounts without
+	// being marked shares the Batch grants with the rest.
+	b, err := fs.ReadFile(FS, "gcp/modules/compute/iam.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const local = "batch_grant_accounts = var.skip_batch_grants ? setsubtract(var.run_accounts, var.project_job_accounts) : var.run_accounts"
+	if !strings.Contains(stripComments(string(b)), local) {
+		t.Errorf("iam.tf no longer derives the Batch grants' accounts as %s: the withdrawal R16 takes the Batch role back from the shared project job accounts, and only from them", local)
 	}
 }
 
@@ -8579,9 +8628,32 @@ func findGrant(t *testing.T, grants []moduleGrant, name string) moduleGrant {
 	return moduleGrant{}
 }
 
+// namesRoleIDs resolves a project role literal whose id comes from a root's own
+// names object (var.names.<attr>) to the constant the engine writes it from: the
+// compute root's two link roles (BR5), which the module names through var.names
+// exactly as it takes the job prefix and its account ids there. The value is the
+// tf/cover.go constant and not a second string, so the pinned role tables and the
+// plan's literal name one role. An attribute this map does not hold resolves to
+// "" and is refused, so a new id is a line somebody writes here.
+var namesRoleIDs = map[string]string{
+	"link_job_role_id":      tf.BatchLinkJobRole,
+	"link_instance_role_id": tf.BatchLinkInstanceRole,
+}
+
+// roleLiteralID is the role id a projectRoleLiteralRE match names: the literal
+// itself, or the one the root's names object carries — "" for an attribute
+// nobody pins.
+func roleLiteralID(m []string) string {
+	if m[2] != "" {
+		return namesRoleIDs[m[2]]
+	}
+	return m[1]
+}
+
 // customRoleID is the role ID of a grant's role expression when it names a
 // custom role of one of this run's projects ("projects/${var.project}/roles/x",
-// its Firebase-project twin, and the state readers' local), and "" otherwise.
+// its Firebase-project twin, the state readers' local and the compute root's
+// names object), and "" otherwise.
 // The modules spell these LITERALLY (credentials.tf's reason: a role read from
 // the role resource's own name attribute reaches the plan as unknown, and
 // internal/infra/tf's cover cannot then say which role a grant is).
@@ -8590,7 +8662,7 @@ func customRoleID(role string) string {
 	if m == nil {
 		return ""
 	}
-	return m[1]
+	return roleLiteralID(m)
 }
 
 // customRolePermissions returns every custom role the installation module

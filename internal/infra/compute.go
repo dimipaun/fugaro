@@ -73,6 +73,16 @@ const (
 	// from); it holds no instance or image admin role, and no permission to
 	// create a job or a second VM.
 	PreloadRoleID = "fugaroPreloadBuilder"
+	// LinkJobRoleID and LinkInstanceRoleID are the link's two custom roles
+	// (D3102 as amended; BR5): what the credentials service reads to answer
+	// whether the VM that presented an identity token is a VM of the Batch
+	// job a launcher registered. The job's role holds batch.jobs.get under
+	// the launchers' own Fugaro job-name condition, and the instance's holds
+	// compute.instances.get, the cross-check on the token's signed claims
+	// (Check 830's result, U1/O1: a field of an instance's own object is
+	// writable by a launcher and so never anchors the link).
+	LinkJobRoleID      = "fugaroBatchLinkJob"
+	LinkInstanceRoleID = "fugaroBatchLinkInstance"
 	// PreloadImage is the prefix of the preloaded boot image family in the
 	// installation's project. The module appends the hash of the pinned base
 	// version (PreloadedImage), so one pin is one family; the scheduled build
@@ -152,6 +162,8 @@ type ComputeNames struct {
 	PreloadRoleID       string `json:"preload_role_id"`
 	PreloadImage        string `json:"preload_image"`
 	PreloadSchedulerJob string `json:"preload_scheduler_job"`
+	LinkJobRoleID       string `json:"link_job_role_id"`
+	LinkInstanceRoleID  string `json:"link_instance_role_id"`
 }
 
 // ComputeNamesFor is an installation's names object: the constants above, and
@@ -165,6 +177,8 @@ func ComputeNamesFor() ComputeNames {
 		PreloadRoleID:       PreloadRoleID,
 		PreloadImage:        PreloadImage,
 		PreloadSchedulerJob: PreloadSchedulerJob,
+		LinkJobRoleID:       LinkJobRoleID,
+		LinkInstanceRoleID:  LinkInstanceRoleID,
 	}
 }
 
@@ -215,6 +229,41 @@ type ComputeSpec struct {
 	// the default Compute Engine service account: the design forbids it and
 	// the module refuses an empty set.
 	RunAccounts []string `json:"run_accounts"`
+
+	// ProjectJobAccounts are the SHARED project job accounts among
+	// RunAccounts (D3105), as IAM members. They exist so that `fugaro
+	// update` can withdraw Batch from an installation without touching a
+	// per-repository account: with SkipBatchGrants set, these are the
+	// accounts that lose their Batch role and the launchers' actAs on them,
+	// while every per-repository account keeps its own (R16). Empty is the
+	// ordinary state of an installation that deploys no project job. The
+	// module refuses an entry RunAccounts does not carry, and ComputeVars
+	// refuses it here for the same reason.
+	ProjectJobAccounts []string `json:"project_job_accounts"`
+
+	// SkipBatchGrants turns every Batch grant this root makes OFF: the
+	// link's two bindings (the credentials service's reads) and the shared
+	// project job accounts' Batch role and the launchers' actAs on them are
+	// not planned, while the custom roles and everything else the root
+	// provisions stay exactly as they are (R16: a deleted custom role keeps
+	// its id for seven days, so withdrawing one would refuse the next opt-in
+	// inside that week, and a role bound to nobody grants nothing). It is the
+	// input the withdrawal applies this root with, and nothing sets it on the
+	// ordinary path.
+	SkipBatchGrants bool `json:"skip_batch_grants"`
+
+	// CredentialsAccountID is the credentials service's own account id in this
+	// project, or empty where the installation deploys no service: the link's
+	// two reads are bound to that account and to nobody else, and the account
+	// exists only where the installation's credentials_service block is set
+	// (the installation module's own count), while this root is applied on
+	// every update of an opted-in installation. With it empty the two bindings
+	// are not planned — the IAM API refuses a member that does not exist —
+	// and the custom roles stay planned either way, because a role bound to
+	// nobody grants nothing and a deleted one keeps its id for seven days
+	// (R16). The module refuses a value that is not a service account id, and
+	// ComputeVars refuses it here for the same reason.
+	CredentialsAccountID string `json:"credentials_account_id"`
 
 	// RegistryRepository is the Artifact Registry repository the
 	// installation's pin names — the remote fugaro-ghcr on 2026-10-15, not
@@ -267,8 +316,9 @@ type ComputeSpec struct {
 // ComputeVars is the compute root's terraform.tfvars.json. It refuses what
 // the module refuses and for the same reasons, so a spec that could only
 // produce a failing apply fails here instead: a run account set that is empty
-// (no job could report its state), and a network or subnetwork that is not
-// named (Batch refuses noExternalIpAddress without both).
+// (no job could report its state), a project job account that is not one of
+// them, and a network or subnetwork that is not named (Batch refuses
+// noExternalIpAddress without both).
 func ComputeVars(spec ComputeSpec) ([]byte, error) {
 	switch {
 	case spec.Project == "" || spec.Region == "":
@@ -289,10 +339,21 @@ func ComputeVars(spec ComputeSpec) ([]byte, error) {
 		return nil, fmt.Errorf("the compute root's preload refresh window must be 1-59 days, not %d: a Batch custom image's supported lifetime can end 60 days after its starting date, so a longer window would leave the image unsupported before anything replaced it (design compute-backend §1.2)", spec.PreloadRefreshDays)
 	case spec.BuildSubmitterRole == "":
 		return nil, fmt.Errorf("the compute root needs the installation's build-submitter role: the preload build is started with it")
+	case spec.CredentialsAccountID != "" && !computeAccountID.MatchString(spec.CredentialsAccountID):
+		return nil, fmt.Errorf("the compute root's credentials account id %q is not a service account id: it is the account the link's two reads are bound to, so a value that is not one names a member no binding could have (the module's credentials_account_id validation)", spec.CredentialsAccountID)
 	}
 	for _, m := range spec.Operators {
 		if !computeOperator.MatchString(m) {
 			return nil, fmt.Errorf("the compute root's operator %q is not a user:, group: or serviceAccount: member: every operator gets actAs on the preload account, which can act as the run accounts and create instances, so a whole domain or a wildcard is refused (the module's operators validation)", m)
+		}
+	}
+	runAccounts := make(map[string]bool, len(spec.RunAccounts))
+	for _, a := range spec.RunAccounts {
+		runAccounts[a] = true
+	}
+	for _, a := range spec.ProjectJobAccounts {
+		if !runAccounts[a] {
+			return nil, fmt.Errorf("the compute root's project job account %q is not one of its run accounts: the list marks which run accounts are the SHARED project job accounts (D3105), and they are what the withdrawal R16 takes Batch back from, so an entry outside run_accounts names an account this root does not provision (the module's project_job_accounts validation)", a)
 		}
 	}
 	for _, p := range spec.ReaperRefuseProjects {
@@ -305,6 +366,9 @@ func ComputeVars(spec ComputeSpec) ([]byte, error) {
 	// than leaving the value to terraform's null-means-default rule.
 	if spec.ReaperRefuseProjects == nil {
 		spec.ReaperRefuseProjects = []string{}
+	}
+	if spec.ProjectJobAccounts == nil {
+		spec.ProjectJobAccounts = []string{}
 	}
 	return sortedJSON(spec)
 }
@@ -319,6 +383,11 @@ var computeOperator = regexp.MustCompile(`^(user|group|serviceAccount):[^@\s]+@[
 // and the same expression internal/localcfg's regionRE and the installation
 // module's history.scheduler_region use.
 var computeRegion = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
+
+// computeAccountID is a service account id's shape, the module's own
+// credentials_account_id validation (its variables.tf): the account ids the
+// project creates, six to thirty characters.
+var computeAccountID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
 // ComputeServiceAgents are the project's Cloud Build and Cloud Scheduler
 // service agents, in that order, as modules/compute/iam.tf derives them from
