@@ -599,13 +599,13 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 		// gone because the update covers every repository whole, and what it
 		// used to switch is what a plain `fugaro update` does now.
 		if err.Error() == "unknown flag: --"+retiredNoBuildFlag {
-			return userErr("--%s is gone: fugaro update moves every repository to the shared jobs and converges its records, so there is no per-repository build to skip (fugaro update --help)", retiredNoBuildFlag)
+			return userErr("--%s is gone: fugaro update converges every repository's records, and no per-repository build is left to skip (fugaro update --help)", retiredNoBuildFlag)
 		}
 		if err.Error() == "unknown flag: --"+retiredAllowJobDeleteFlag {
-			return userErr("--%s is gone: a job the configuration no longer declares is deleted by the retirement that comes with the update, and no flag lowers a job's protection for it (fugaro update --help)", retiredAllowJobDeleteFlag)
+			return userErr("--%s is gone: the update's own retirement deletes the jobs the configuration dropped, and lowers no protection (fugaro update --help)", retiredAllowJobDeleteFlag)
 		}
 		if err.Error() == "unknown flag: --"+retiredRetireFlag {
-			return userErr("--%s is gone: fugaro update retires the roots a shared-job profile replaced by itself, behind the confirmations it asks at your own terminal (fugaro update --help)", retiredRetireFlag)
+			return userErr("--%s is gone: fugaro update retires the roots a shared-job profile replaced, at your own terminal's confirmations (fugaro update --help)", retiredRetireFlag)
 		}
 		if err.Error() == "unknown flag: --"+retiredManagedFlag {
 			// One sentence for both doors (R3): the flag was fugaro setup's,
