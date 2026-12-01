@@ -3006,6 +3006,11 @@ func (s *mailboxFrontAgentSession) withdraw() {
 func (c *mailboxConsumer) frontAgentTurn(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, entry mailbox.LedgerEntry, pass *mailboxPass) error {
 	session := c.frontAgentSessionFor(ctx, pairing.uid, message.Agent)
 	now := c.now()
+	// The store's clock is re-read from a second-truncated Date on every
+	// response, so it can step back; a turn may never be dated after the call.
+	if n := len(session.turns); n > 0 && session.turns[n-1].At > now {
+		now = session.turns[n-1].At
+	}
 	// The turn is stamped with **this** clock: the deadline the conversation
 	// carries is its first turn's `at` plus the TTL, so the clock that stamps a
 	// turn and the clock a go is judged at have to be the same one.
