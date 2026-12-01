@@ -7,8 +7,8 @@
 // **What this module is.** The real `createHaltFleet`: it reads the count with
 // `budget show --all --json`, opens the confirmation window's halt phase on that
 // count, and -- only if the operator chose Halt -- spawns the one kill argv the
-// allow-list grants. It is the module `halt-stub.ts` stood in for, and I-HALT
-// re-exports it in place of the stub's and deletes the stub.
+// allow-list grants. It is what `halt-entry.ts` re-exports, so the handler
+// `index.ts` builds is this factory whatever stands behind the seam.
 //
 // **The count is read before the question, and it may fail.** The number the
 // dialog states is the length of the read's **top-level `running` array** (F2:

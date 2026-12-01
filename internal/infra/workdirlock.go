@@ -20,9 +20,13 @@ import (
 //     (<state>/fugaro/terraform/<project> — the parent of InstallationWorkdir,
 //     and of FirebaseWorkdir, ManagedWorkdir and RepoWorkdir with them), which
 //     is what LockWorkdirs takes and what a binary a release behind takes too;
-//   - and once inside each named root's own directory (RootLockPath, over
-//     RootLockDir), which is what LockRoots takes so two runs can hold two
-//     different roots at once.
+//   - and once per named root, in that same directory and named for the root
+//     (RootLockPath), which is what LockRoots takes so two runs can hold two
+//     different roots at once. It is beside the root's workdir and not inside
+//     it: locks are taken at the door, once, for every root the run MAY enter
+//     (F37), and a lock file inside the workdir would take the workdir into
+//     being for a root this run then skips — and for a run that refuses the
+//     converge outright, which must change nothing on disk.
 //
 // The project-wide file is one file and not one per workdir because a single
 // run uses several of them and rewrites them all: the installation's, the
@@ -46,11 +50,14 @@ func WorkdirLockPath(getenv func(string) string, project string) (string, error)
 // RootLockPath is the lock file of one named root of project: beside the tree
 // that root's run rebuilds, which is what makes two roots lock apart.
 func RootLockPath(getenv func(string) string, project, root string) (string, error) {
-	dir, err := RootLockDir(getenv, project, root)
+	if !terraformRoots[root] {
+		return "", fmt.Errorf("no Terraform root %q", root)
+	}
+	dir, err := InstallationWorkdir(getenv, project)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, WorkdirLockFile), nil
+	return filepath.Join(filepath.Dir(dir), root+"."+WorkdirLockFile), nil
 }
 
 // WorkdirBusyError is another run's lock: what the holder's own lock file

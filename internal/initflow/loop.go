@@ -55,6 +55,18 @@ type Options struct {
 	// command in the managed set, and this field can only ever hand a stage to
 	// the loop's own apply path, which is the same path LocalUnderAgent takes.
 	ManagedGate func(stage string) bool
+	// StageGate, when set, is asked before each stage's own check, and an
+	// error it returns fails that stage and stops everything after it: it is
+	// the run's own "may I still do this", where a stage's check asks the
+	// cloud what it finds. `fugaro update` installs one that refuses to begin
+	// a stage once the project's update lease is another run's: the command in
+	// hand finishes, nothing new starts and no fingerprint is written (UP1b,
+	// D3478). Nil is every other caller, and a nil one changes nothing.
+	//
+	// It is asked after the stage's line goes up and before its check, so a
+	// run that stops here reports the stage it did not begin rather than one
+	// it failed in the middle of.
+	StageGate func(ctx context.Context, stage string) error
 	// OnPreview, when set, receives the read-only preview's stages before the
 	// first apply of an applying run (the one confirmation's review screen
 	// says what is left to do, and what asks separately, from it).
@@ -793,6 +805,13 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		// and its plan are seconds, and the apply behind them is minutes.
 		l.stepUp(name)
 		l.openStep(name)
+		if l.o.StageGate != nil {
+			if err := l.o.StageGate(ctx, name); err != nil {
+				l.fail(name, err)
+				stops = append(stops, stop{name: name})
+				continue
+			}
+		}
 		if l.cancelled(ctx, name) {
 			return nil
 		}

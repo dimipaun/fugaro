@@ -46,8 +46,9 @@ import (
 // the key set those tokens are signed with.
 type LauncherConfig struct {
 	// Audience is the audience every launcher's ID token must carry: the
-	// process's own URL. GcloudAudience is admitted beside it by the class's
-	// own line (checkCallerAudience), for the person class's reason.
+	// process's own URL. GcloudAudience and ADCAudience are admitted beside it
+	// by the class's own line (checkCallerAudience), for the person class's
+	// reason.
 	Audience string
 	// Accounts are the identities the class admits: the installation's roster
 	// as `update` derives it, one bare `email` claim each, in the spelling the
@@ -214,9 +215,10 @@ func verifyLauncherCaller(ctx context.Context, keys KeySource, accounts map[stri
 		// repeats what a caller presented.
 		return LauncherCaller{}, fmt.Errorf("%w: the caller is not one of this installation's launchers, so it may not be granted a slip", ErrUnverifiedJob)
 	}
-	// The audience is this class's own line, and it admits the two the person
-	// class admits (checkCallerAudience is per class for exactly this reason).
-	if err := checkCallerAudience(claims, audience, GcloudAudience); err != nil {
+	// The audience is this class's own line, and it admits the three the person
+	// class admits (checkCallerAudience is per class for exactly this reason):
+	// this service's URL, gcloud's client id and the ADC client id.
+	if err := checkCallerAudience(claims, audience, GcloudAudience, ADCAudience); err != nil {
 		return LauncherCaller{}, err
 	}
 	if err := checkCallerToken(claims, now); err != nil {
@@ -246,8 +248,9 @@ func verifyLauncherCaller(ctx context.Context, keys KeySource, accounts map[stri
 // the class's own fact rather than a spelling of the launcher's:
 //
 //   - the audience is THIS SERVICE'S OWN URL ALONE. The launcher class admits
-//     gcloud's client id beside it (GcloudAudience) because a launcher's token
-//     is minted by a person's own credentials, which cannot mint for another
+//     the two audiences a person's own credentials mint beside it
+//     (GcloudAudience, ADCAudience) because a launcher's token is minted by a
+//     person's own credentials, which cannot mint for another
 //     audience at all; a service account's token is obtained on purpose, with
 //     the audience asked for, so the audience a person's ambient credentials
 //     produce is refused here whatever list it was matched against — the rule

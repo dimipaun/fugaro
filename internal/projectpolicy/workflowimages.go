@@ -3,6 +3,7 @@ package projectpolicy
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -138,4 +139,37 @@ func CutWorkflowImageKey(key string) (repo, workflow string, ok bool) {
 		return "", "", false
 	}
 	return key[:i], key[i+1:], true
+}
+
+// ProfileJobEntries is every catalog entry a profile job of this project exists
+// for: the catalog's default entry — the one every workflow that names none
+// runs, and the entry every job name carries (F13, config.DefaultCatalogEntry)
+// — and every entry the workflow mapping names (IM7).
+//
+// It is the entry half of the project's profile jobs, one job per (profile the
+// policy defines) × (entry here): the installer deploys that set (J2b) and the
+// runner places a run by matching the name it computes from it (J1), so the two
+// read the entries from one function and cannot come apart — a name one of them
+// computes and the other does not is a run that halts in the job it is in, or a
+// job nobody places.
+//
+// Sorted and deduplicated. The default entry is always in the set, whatever the
+// mapping says: an installation that has migrated no workflow still has the job
+// the default entry's image is deployed on.
+//
+// p may be nil — a project that has published no policy defines no profile, so
+// no job is built from this set at all — and the answer is then the default
+// entry alone.
+func (p *Policy) ProfileJobEntries() []string {
+	out := []string{config.DefaultCatalogEntry}
+	if p == nil {
+		return out
+	}
+	for _, entry := range p.WorkflowImages {
+		if !slices.Contains(out, entry) {
+			out = append(out, entry)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
