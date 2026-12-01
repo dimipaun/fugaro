@@ -173,7 +173,7 @@ func serveTickets(t *testing.T) {
 		recordTicketAsk(i.service, req)
 		return identitywire.TicketResponse{Ticket: ticketValue, ExpiresAt: i.now.Add(time.Hour)}, nil
 	}
-	launchIdentity = func(context.Context, string) (string, error) { return ticketIdentity, nil }
+	launchIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: ticketIdentity}, nil }
 	t.Cleanup(func() { launchAskTicket, launchIdentity = prevAsk, prevIdentity })
 }
 
