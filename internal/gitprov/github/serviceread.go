@@ -118,11 +118,13 @@ type ServiceReadTokens struct {
 	// service verifies a person by. It is called on every mint and never cached
 	// here: a Google ID token lives an hour, and a read is one call.
 	IDToken func(ctx context.Context) (string, error)
-	// AlternateIDToken mints the SAME caller's identity the other way, and it
-	// exists for one answer: a credentials service deployed before the person's
-	// ADC audience existed refuses the token IDToken mints with its identity
-	// refusal, and this client asks the service once more with this token
-	// (mint). Nil means there is no second way to mint one, and a refusal is
+	// AlternateIDToken mints the caller's identity the other way, and it exists
+	// for one answer: a credentials service deployed before the person's ADC
+	// audience existed refuses the token IDToken mints with its identity refusal,
+	// and this client asks the service once more with this token (mint). It is
+	// not guaranteed to be the same account as IDToken's — the ADC and gcloud
+	// logins are separate — only a second identity of the person who ran the
+	// command. Nil means there is no second way to mint one, and a refusal is
 	// then the whole answer.
 	AlternateIDToken func(ctx context.Context) (string, error)
 	// HTTP is the client the call is made with; nil means this package's own
@@ -231,14 +233,16 @@ func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (s
 		return "", time.Time{}, err
 	}
 	// A service deployed before the person's ADC audience existed answers the
-	// token ADC minted with its own identity refusal (403). The same caller's
-	// identity is asked for the other way — AlternateIDToken, which
-	// internal/cli's person mint answers with the gcloud token — and the read is
-	// asked again with it, so an installation one release behind serves the read
-	// instead of stranding the person. Only 403, only once, and only when there
-	// is a second identity to present: a service that means its refusal still
+	// token ADC minted with its own identity refusal (403), and Cloud Run's IAM
+	// front door answers a token whose audience it does not recognise with 401
+	// before the service sees it. Either way the person's identity is asked for
+	// the other way — AlternateIDToken, which internal/cli's person mint answers
+	// with the gcloud token — and the read is asked again with it, so an
+	// installation one release behind serves the read instead of stranding the
+	// person. Only those two statuses, only once, and only when there is a
+	// second identity to present: a service that means its refusal still
 	// refuses, and a second ask that fails leaves the first answer standing.
-	if status == http.StatusForbidden && s.AlternateIDToken != nil {
+	if (status == http.StatusForbidden || status == http.StatusUnauthorized) && s.AlternateIDToken != nil {
 		if again, aerr := s.AlternateIDToken(ctx); aerr == nil && printableValue(again) && again != id {
 			if s2, d2, serr := s.ask(ctx, body, again); serr == nil {
 				status, data = s2, d2
