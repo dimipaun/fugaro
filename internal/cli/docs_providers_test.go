@@ -231,7 +231,7 @@ func TestReadmeOpenRouterSetup(t *testing.T) {
 		"--repo <owner>/<repo>",                    // the other way to scope the key
 		"coder: deepseek/deepseek-v4.1-flash",      // the pin in fugaro.yaml
 		"fugaro validate",
-		"fugaro update --repo",
+		"fugaro update`, once per project",
 		"fugaro doctor",
 		"fugaro budget preview",
 		"budget.per_day_usd", // the repository's own day cap
@@ -334,7 +334,7 @@ func TestReadmeOpenRouterSetup(t *testing.T) {
 		t.Errorf("the README OpenRouter section's \"leave both out\" instruction disagrees with catalogShipped = %v", catalogShipped)
 	}
 	if !strings.Contains(section, "deploys a route that sets either") {
-		t.Error("the README OpenRouter section does not say fugaro update --repo deploys a route that sets require_zdr or price_policy: catalogShipped is true, so the switches are deployable and the section has to say so")
+		t.Error("the README OpenRouter section does not say fugaro update deploys a route that sets require_zdr or price_policy: catalogShipped is true, so the switches are deployable and the section has to say so")
 	}
 	// What a route that sets neither key keeps is the code's default, and the
 	// default is the dearest end since D2644 (PricePolicySet): a reader who

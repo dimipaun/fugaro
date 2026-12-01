@@ -168,7 +168,7 @@ func TestDocsStateTheProjectScopeDefaultWhereASecretIsStored(t *testing.T) {
 		{"../../docs/multi-model.md", []string{
 			"One key for the whole project, and it is the default.",
 			"`--project-wide` is still accepted as a synonym",
-			"a project-scope copy created or deleted after a job's apply changes what that job mounts only on the next `fugaro update --repo`",
+			"a project-scope copy created or deleted after a job's apply changes what that job mounts only on the next `fugaro update`",
 		}},
 		{"../../docs/dogfooding.md", []string{
 			"Both are stored once for the project",
@@ -195,11 +195,11 @@ func TestDocsStateTheProjectScopeDefaultWhereASecretIsStored(t *testing.T) {
 
 // TestDocsSayTheInitPromptHasNoRepoFlagAndBitbucketIsPerRepository: the two
 // sentences the code review of this PR found wrong (item 1), corrected once
-// more in the second review round. `fugaro update --repo`'s secrets stage has no
+// more in the second review round. `fugaro update`'s secrets stage has no
 // --repo of its own to pass (internal/cli/initsecrets.go, the prompt's own
 // "press Ctrl-C here" text is the way out), so a page that tells a reader to
 // pass one at the prompt describes a flag that does not exist; the resume line
-// names the door it resumes, `fugaro update --repo`, because "the run" already
+// names the door it resumes, `fugaro update`, because "the run" already
 // means an artifact run (internal/runner/halt.go's "start the run again"); and
 // `bitbucket-token` is a PerRepositorySecret, which is *not* the same as never
 // project-wide (internal/config/project_secrets.go): D2's sweep skips it, so it
@@ -225,7 +225,7 @@ func TestDocsSayTheInitPromptHasNoRepoFlagAndBitbucketIsPerRepository(t *testing
 		}},
 		{"../../docs/multi-model.md", []string{
 			"the prompt has no `--repo` to pass",
-			"press Ctrl-C at it, run the command it printed (`fugaro secrets set <name> --repo <owner>/<name>`) in your own terminal, and start `fugaro update --repo` again",
+			"press Ctrl-C at it, run the command it printed (`fugaro secrets set <name> --repo <owner>/<name>`) in your own terminal, and start `fugaro update` again",
 			"`bitbucket-token` excepted: a repository access token serves one repository, so it is stored per repository by default; the prompt offers it project-wide only through an explicit `project_secrets` allow-list entry, which is what an operator holding one workspace or project access token for many repositories writes",
 		}},
 	}
@@ -326,13 +326,13 @@ func TestDocsStateTheBitbucketProjectTokenReach(t *testing.T) {
 		"`project_secrets: { bitbucket-token: { allow_data_to: [myworkspace/*] } }`",
 		"Run `fugaro update`, so the project container exists.",
 		"`fugaro secrets set bitbucket-token --project-wide < token-file`",
-		"Run each repository's `fugaro update --repo`. It asks nothing: the name is covered.",
+		"Run `fugaro update`. It asks nothing: every repository the allow-list covers is done in the same run.",
 		// The second operator's machine (D467).
-		"Copy the `project_secrets.bitbucket-token` entry to every operator machine's local config: the shared config never carries it, and without it `fugaro update --repo` asks for a per-repository token.",
+		"Copy the `project_secrets.bitbucket-token` entry to every operator machine's local config: the shared config never carries it, and without it `fugaro update` asks for a per-repository token.",
 		// Rotation (F3).
 		"Store the new token as a new version of the same secret, wait for the running executions to end, and then revoke the old token.",
 		// Migration off a repository's own copy (F4).
-		"wins over the project copy until its versions are disabled **and** `fugaro update --repo` has run with `--allow-delete '<address>'` for each address its refusal names (the job's `google_secret_manager_secret_iam_member.job[\"bitbucket-token\"]`)",
+		"wins over the project copy until its versions are disabled; the next `fugaro update` then drops the job's own accessor (`google_secret_manager_secret_iam_member.job[\"bitbucket-token\"]`), a recreatable delete the guard admits with no flag",
 		// The cross-repository path an operator must not trust (F17).
 		"never put the token's own account ID in `followup.trusted`",
 		// The review risk the owner accepted rather than mitigated (D476).
