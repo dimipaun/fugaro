@@ -1359,7 +1359,13 @@ func TestManagedPluginStageApplyIsTheInstallUnderEveryMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "newPluginStage(e), e.repo)") || !strings.Contains(string(src), "e.r.runStages(ctx, stages, e.options())") {
+	// The options the loop is handed are the engine's own, built by e.options()
+	// with the closing line deferred to the tail steps (D3474): the gate they
+	// carry (ManagedGate) is what decides this stage's Apply, so a call that
+	// built its own options there would be the bug this is here for.
+	if !strings.Contains(string(src), "newPluginStage(e), e.repo)") ||
+		!strings.Contains(string(src), "opts := e.options()") ||
+		!strings.Contains(string(src), "e.r.runStages(ctx, stages, opts)") {
 		t.Error("init_stages.go no longer hands the plugin stage to the loop with e.options(): re-check what gates its Apply")
 	}
 	for _, path := range mustGlob(t, "*.go") {
