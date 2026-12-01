@@ -127,7 +127,9 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 // internal/gitops/credentials.go, internal/gitprov/github/github.go,
 // internal/backend/gcp/build.go (the Cloud Build request's own env, which is
 // where the credential step's mounted variables are declared),
-// internal/cli/gitcred.go (the step that reads them) and deploy/terraform. A
+// internal/cli/gitcred.go (the step that reads them), internal/identitywire's
+// wire.go (the contract that declares the names a launcher and a runner
+// exchange, the identity ticket among them, BR1) and deploy/terraform. A
 // variable renamed in all of them makes a SECURITY.md mention of its old name,
 // and so this test, fail.
 func knownEnvName(t *testing.T, name string) bool {
@@ -138,6 +140,7 @@ func knownEnvName(t *testing.T, name string) bool {
 		"../gitprov/github/github.go",
 		"../backend/gcp/build.go",
 		"gitcred.go",
+		"../identitywire/wire.go",
 	}
 	runnerGo, err := filepath.Glob("../runner/*.go")
 	if err != nil {
@@ -702,17 +705,19 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"turn off its own stop switch or widen the policy it is checked against",
 		"the same identity already holds every model credential a call can be given",
 		"The fence is the service's own behaviour",
-		// The database role's count, scoped (the review finding on B3.5): the
-		// paragraph said it was the account's ONLY project-level grant and
-		// that the installation project holds nothing else of the account's,
-		// which the two project-level Secret Manager bindings of E25 falsify
-		// in the installation project — the prefix-conditioned accessor and
-		// the lister role — in either layout. Pinned as the scoped sentences,
-		// because the flat count is what a reader checks against
+		// The database role's count, scoped (the review finding on B3.5, and
+		// BR5's link beside it): the paragraph said it was the account's ONLY
+		// project-level grant and that the installation project holds nothing
+		// else of the account's, which the two project-level Secret Manager
+		// bindings of E25 — the prefix-conditioned accessor and the lister
+		// role — falsify in the installation project, in either layout, and
+		// which the link's two join wherever Batch is provisioned (D3102 as
+		// amended, BR5, R16). Pinned as the scoped sentences, because the flat
+		// count is what a reader checks against
 		// modules/installation/credentials.tf and finds wrong.
 		"the account's **only grant on the database**",
 		"two of them are project-level in the installation project",
-		"the installation project holds the two Secret Manager bindings and nothing of the database's",
+		"the installation project holds the Secret Manager bindings, the link's two where Batch is on, and nothing of the database's",
 		// The revocation, stated exactly: write-once outcome, and fx as the
 		// only bound until it exists.
 		"the write-once outcome",
@@ -1162,7 +1167,7 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 	}
 }
 
-// TestSecurityMdStatesTheBatchRunsIdentity: BR12 of batch-run-identity, whose
+// TestDocsSecurityMdStatesTheBatchRunsIdentity: BR12 of batch-run-identity, whose
 // subject is the identity a Batch run is issued rather than handed (D3101 as
 // amended by LM19 of launcher-does-not-mint). Three sentences of the document
 // are pinned, because each is one a reader takes a reach from:
@@ -1183,7 +1188,7 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 // reworded form, and the last two pins are the launcher plan's own words for
 // what a launcher may do now (D3121, LM14, LM16), which this document states
 // where a reader meets the launch path.
-func TestSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
+func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 	s := flattenDoc(readDoc(t, "SECURITY.md"))
 	for _, want := range []string{
 		// The launchers' grant, as modules/compute/iam.tf writes it (D3105).
@@ -1198,7 +1203,7 @@ func TestSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 		"**The ticket is not a secret and is not treated as one:**",
 		"Cloud Logging, the instance's own metadata and the `CreateJob` audit record all carry them",
 		"the reaper can read it back with `gcloud batch jobs describe`",
-		"a claim the run makes with its own VM's identity token",
+		"a **claim the run makes with its own VM's identity token**",
 		"that token's **signed** claims — the instance's id, name, project and zone",
 		"`batch.jobs.get`, under the same Fugaro job-name condition the launchers carry, and `compute.instances.get`, the cross-check on the claims (D3102 as amended, Check 830)",
 		"a job re-created under a name whose registered id is another job's",
@@ -1229,7 +1234,7 @@ func TestSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 	}
 }
 
-// TestBackendsMdSaysHowToReachALaunchingInstallation: BR12's `docs/backends.md`
+// TestDocsBackendsMdSaysHowToReachALaunchingInstallation: BR12's `docs/backends.md`
 // half. An operator asks how to get from a provisioned installation to one
 // that launches, and the answer is three steps — provision, select (which is
 // what opts the installation in), update — with the third as the fix a refused
@@ -1237,7 +1242,7 @@ func TestSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 // said a launch was held back by neither the gate nor the widening, which was
 // true of doctor's checks and is not true of the identity a run now has to
 // claim; the ban keeps that sentence from returning unqualified.
-func TestBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
+func TestDocsBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
 	s := flattenDoc(readDoc(t, "docs/backends.md"))
 	for _, want := range []string{
 		"### Reaching a launching installation",
