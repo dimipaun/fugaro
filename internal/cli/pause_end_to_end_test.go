@@ -442,7 +442,7 @@ func (w *pauseWorld) mint(t *testing.T, spec *task.Spec) string {
 	}
 
 	prevIdentity, prevWarn, prevGrant := slipIdentity, launchWarn, slipGrant
-	slipIdentity = func(context.Context, string) (string, error) { return w.launcherToken(), nil }
+	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: w.launcherToken()}, nil }
 	// TestMain answers the grant call for every test that is not about the slip
 	// itself (main_test.go); this one is, and it issues the real call against
 	// the fixture's own service.
@@ -733,7 +733,13 @@ func writeSession(t *testing.T, req agent.Request, id string) {
 		// here leaves the file where the other side of the read looks.
 		home = resolved
 	}
-	dir := agent.SessionDir(home, req.Dir)
+	work := req.Dir
+	if resolved, err := filepath.EvalSymlinks(work); err == nil {
+		// The run names the session directory after its working directory's
+		// real path (session.go sessionDir), so the file goes there too.
+		work = resolved
+	}
+	dir := agent.SessionDir(home, work)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -914,7 +920,7 @@ func (w *pauseWorld) resumeSlip(t *testing.T, spec *task.Spec) string {
 	defer w.onGitHost(t)
 	ctx := context.Background()
 	prevIdentity, prevGrant := slipIdentity, slipGrant
-	slipIdentity = func(context.Context, string) (string, error) { return w.orbToken(), nil }
+	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: w.orbToken()}, nil }
 	// The one member this stands in for is the `resumes` the daemon's launcher
 	// puts on the grant: the CLI's own resume path is a later task's, and the
 	// service refuses an orchestrator's ordinary grant (noGrantForTheOrchestrator),
@@ -1104,6 +1110,12 @@ func (w *pauseWorld) recordPauseFixtures(t *testing.T, slug string, rec *runstor
 	at := func(tm time.Time) time.Time { return tm.Add(shift).UTC().Truncate(time.Second) }
 	out.StartedAt = at(out.StartedAt)
 	out.Reason, out.StartSHA, out.PushedHead = "", "", ""
+	if b := out.Budget; b != nil {
+		// The budget's day is the real clock's, which rolls at UTC midnight.
+		moved := *b
+		moved.Day = pauseFixtureInstant.Unix() / 86400
+		out.Budget = &moved
+	}
 	if tm := out.FinishedAt; tm != nil {
 		f := at(*tm)
 		out.FinishedAt = &f
