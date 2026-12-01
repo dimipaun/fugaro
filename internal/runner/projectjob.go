@@ -542,10 +542,8 @@ func (r *run) batchDeployedJob() (string, error) {
 // follow-up); then nothing.
 func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflow, token string) (jobTriple, bool, error) {
 	if found {
-		for _, c := range profileJobCandidates(p) {
-			if gcp.ProfileJobName(c.Profile, c.Entry) == job {
-				return c, true, nil
-			}
+		if profile, entry, ok := ProfileJobOfPolicy(p, job); ok {
+			return jobTriple{Profile: profile, Entry: entry}, true, nil
 		}
 		for _, c := range projectJobCandidates(p) {
 			if gcp.ProjectJobName(c.Profile, c.Provider, c.Account) == job {
@@ -745,10 +743,9 @@ func ProjectJobOfPolicy(p *projectpolicy.Policy, job string) (profile, provider,
 
 // ProfileJobOfPolicy is the (profile, catalog entry) of the profile job named
 // job that the published policy's project deploys, and whether it deploys one.
-// It is profileJobCandidates — the same set matchJobName places a run from, in
-// the same order — so a reader outside this package cannot disagree with the
-// runner about which profile job a name is, and never parses the name back
-// (R2-5).
+// It is what matchJobName places a run with, over profileJobCandidates, so a
+// reader outside this package cannot disagree with the runner about which
+// profile job a name is, and never parses the name back (R2-5).
 //
 // It is a function of its own and not ProjectJobOfPolicy's answer: the two are
 // separate namespaces (C-JOBNAME — a profile job's name hashes the pair under
