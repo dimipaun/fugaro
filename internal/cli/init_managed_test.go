@@ -21,7 +21,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
-	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
 )
@@ -759,11 +758,9 @@ func TestManagedInitRefusalNamesNoFlag(t *testing.T) {
 
 // Task 3.2's review, finding 2 (the owner's ruling): the refusal TEXT is all
 // Task 3.2 changes. In fugaro's own roots a managed project's init approves
-// and refuses exactly what any other project's does: the owner's delete list
-// approves nothing here (D72/D74 scope it to a managed apply of the
-// agent-authored root), a recreatable removal is applied in both modes with no
-// flag at all (D3431), and a plan with no delete is never refused because of
-// the list.
+// and refuses exactly what any other project's does: an irreplaceable removal
+// is refused whatever the project is (D3431), a recreatable one is applied in
+// both modes with no flag at all, and a plan with no delete is never refused.
 func TestManagedInitApprovesExactlyWhatAnyInitApproves(t *testing.T) {
 	const a = "user:a@example.com"
 	// A grant to one of Fugaro's own accounts is the removal the guard admits
@@ -774,25 +771,10 @@ func TestManagedInitApprovesExactlyWhatAnyInitApproves(t *testing.T) {
 	// any confirmation, and (d) and (e) are the applies that go through.
 	fakeTerminal(t)
 
-	// (c) An address on the owner's list does not permit a fugaro setup
-	// delete, and the entry here is the strongest one there is: it names this
-	// plan's own address and the identity this plan's own before view carries
-	// (identityOf reads it back through the plan, so the two cannot drift).
-	// The before view carries time_created because the gate binds it: a
-	// bucket's identity includes its per-instance attribute
-	// (tf.removalInstanceAttributes), and a view without it identifies
-	// nothing — Identifies is false, and tf.Approves refuses the removal for
-	// its own reason (see the positive control below) — so an entry built from
-	// it would match nothing and this case would pass even with an init that
-	// honoured the owner's list. Every part the identity needs is in that
-	// view, the per-instance one included. A list that matched is the only way
-	// this row says anything — an object whose before view identified nothing,
-	// or a version-1 object a reader takes for no entries at all, would be
-	// refused whatever init did with the list — and what it says is the
-	// SCOPING: fugaro setup's guard is the address half over fugaro's own roots
-	// (tf.Guard over the plan's own removals, D72/D74, D3431), and the
-	// owner's entries are read by a managed apply of the project's
-	// agent-authored root alone.
+	// (c) A managed project refuses fugaro setup's own bucket delete as any
+	// other project does: the guard's address half over fugaro's own roots
+	// (tf.Guard over the plan's own removals, D72/D74, D3431), with the
+	// project's mode making no difference to it.
 	const bucket = "module.installation.google_storage_bucket.runs"
 	r := newInitRig(t)
 	r.managedRuns(t, initProjectName, initProject)
@@ -801,31 +783,11 @@ func TestManagedInitApprovesExactlyWhatAnyInitApproves(t *testing.T) {
 			"before": map[string]any{"id": "fugaro-runs-" + initProject, "name": "fugaro-runs-" + initProject, "project": initProject,
 				"time_created": "2026-01-02T03:04:05.678Z"},
 			"after": nil}}
-	entry := tf.DeleteEntry{Address: bucket, Before: identityOf(t, ch)}
-	// The positive control, in both the halves the gate asks for: the entry
-	// this row records is one that really would clear this removal under the
-	// entries rule, so init's refusal of the same plan is a refusal to consult
-	// the owner's list and not an entry that could never have matched. Without
-	// it the row passes for the wrong reason — the fixture above once left
-	// time_created out, Identifies was false, and tf.GuardEntries refuses an
-	// unidentified removal with a sentence of its own, so no guard change
-	// could have made this row fail.
-	if !identifies(t, ch) {
-		t.Fatalf("the fixture's before view identifies nothing (%q): an entry built from it approves nothing, so this case could not tell an init that honours the owner's list from one that does not", entry.Before)
-	}
-	var plan tf.Plan
-	if err := json.Unmarshal([]byte(planJSON(t, ch)), &plan); err != nil {
-		t.Fatal(err)
-	}
-	if err := tf.GuardEntries(&plan, []tf.DeleteEntry{entry}, ""); err != nil {
-		t.Fatalf("the entry this row records does not clear the removal it is about under the entries rule (%v): the row then says nothing about which list init consults, because a guard that read the owner's entries would refuse it too", err)
-	}
-	r.allowDeleteList(t, initProject, entry)
 	r.setPlan(t, ch)
 	_, _, err := executeStdin(t, "", "setup")
 	managedRefusal(t, err, bucket, true)
 	if len(r.ran(t, "apply")) != 0 {
-		t.Fatal("the owner's delete list approved a delete in fugaro's own root")
+		t.Fatal("a delete in fugaro's own root was applied")
 	}
 
 	// (d) A removal the guard judges recreatable is applied in any project:
@@ -844,19 +806,14 @@ func TestManagedInitApprovesExactlyWhatAnyInitApproves(t *testing.T) {
 		}
 	}
 
-	// (e) A plan with no delete is never refused because of the list: not with
-	// an unreadable one, and not with one naming nothing in the plan, now that
-	// no command line flag takes part in the guard at all (D3431). The creation
-	// fact is read once for it, and not by
+	// (e) A plan with no delete goes through, with no flag taking part in the
+	// guard at all (D3431). The creation fact is read once for it, and not by
 	// the guard: the installation's managed_deployer_scoped is written from it
 	// (installRoot, which is what gives an installation that uses managed
 	// projects the deployer's fence), so the read is the plan's own and not the
 	// refusal's — the guard reads the fact only once a plan is refused.
 	r = newInitRig(t)
 	r.managedRuns(t, initProjectName, initProject)
-	if err := r.gcs.Bucket(t, initRunsBucket).Bucket.WriteAll(context.Background(), managed.AllowDeleteObject, []byte("not a list"), nil); err != nil {
-		t.Fatal(err)
-	}
 	reads := stubManagedFact(t, false, nil)
 	out, _, err := executeStdin(t, "", "setup")
 	if err != nil || len(r.ran(t, "apply")) != 1 {
@@ -1309,35 +1266,6 @@ func TestPrintVarsKeepsTheManagedDeployerScope(t *testing.T) {
 	}
 }
 
-// identityOf is the identity a plan's own before view carries for one change,
-// read back through the plan the fake would report: it is tf.RemovedIdentity's
-// answer and not a fixture's guess, so an entry built with it matches exactly
-// what the gate compares.
-func identityOf(t *testing.T, ch planChange) string {
-	t.Helper()
-	return removedIdentityOf(t, ch).String()
-}
-
-// identifies is whether that identity is one the gate can approve at all
-// (tf.RemovalIdentity.Identifies): a before view that lacks its type's
-// per-instance attribute identifies nothing, and no entry approves it.
-func identifies(t *testing.T, ch planChange) bool {
-	t.Helper()
-	return removedIdentityOf(t, ch).Identifies()
-}
-
-func removedIdentityOf(t *testing.T, ch planChange) tf.RemovalIdentity {
-	t.Helper()
-	var p tf.Plan
-	if err := json.Unmarshal([]byte(planJSON(t, ch)), &p); err != nil {
-		t.Fatal(err)
-	}
-	if len(p.ResourceChanges) != 1 {
-		t.Fatalf("the change is %d resource changes, want 1", len(p.ResourceChanges))
-	}
-	return tf.RemovedIdentity(p.ResourceChanges[0])
-}
-
 // Task 3.2's review, finding 5: a managed refusal made only of what no
 // approval clears — an object moved here from another address, an action the
 // guard does not know, a change with no actions — ends at what it refused.
@@ -1594,26 +1522,6 @@ func TestManagedInitRefusalBoundsUntrustedText(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-// allowDeleteList writes the owner's own object for a managed project: the
-// entries the owner approved, in the shape fugaro allow-delete writes
-// (fugaro/allow-delete.json at the root of the project's runs bucket, format
-// version 2 — an address and the identity of the object approved there, which
-// is the only shape a reader accepts: a version-1 object is read as no entries
-// at all). It is written here and not through WriteDeleteList because this rig
-// has no operator credential to write with, and what these tests are about is
-// what a run READS, not what the owner's command writes
-// (internal/infra/managed's own tests hold the writer).
-func (r *initRig) allowDeleteList(t *testing.T, gcp string, entries ...tf.DeleteEntry) {
-	t.Helper()
-	body, err := json.Marshal(managed.DeleteList{Version: managed.AllowDeleteVersion, GCPProject: gcp, Entries: entries})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.gcs.Bucket(t, initRunsBucket).Bucket.WriteAll(context.Background(), managed.AllowDeleteObject, body, nil); err != nil {
-		t.Fatal(err)
 	}
 }
 
