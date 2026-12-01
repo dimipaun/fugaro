@@ -1686,7 +1686,7 @@ func ProjectModelContainers(lc *localcfg.Config) map[string]string {
 			// by projectSecretEnv (which deliberately answers for the reserved
 			// names and a provider's key alone).
 			if _, isAccount := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); isAccount {
-				env, ok = config.ReservedSecrets[config.ClaudeOAuthToken], true
+				env, ok = config.ModelSecretEnvs[0], true
 			}
 		}
 		if ok && config.IsSharedJobServedModelEnv(env) {
