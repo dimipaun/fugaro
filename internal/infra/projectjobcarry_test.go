@@ -518,3 +518,58 @@ func slotsOfProfile(t *testing.T, jobs map[string]ProjectJob, name string) []str
 	}
 	return out
 }
+
+// TestProfileJobsAreCarriedOnlyByName: the two profile-keyed carries answer for
+// the shared project jobs and never for a job of the job model (J2b). What a
+// profile job is composed from — the local config's profiles and the project
+// layer's catalog entries — is not a fact a later release can lose the way one
+// GitHub App ID can, so a (profile, entry) pair the configuration stops
+// declaring is one `fugaro update` RETIRES (infra.ProjectJobRetirements walks
+// that axis too) rather than one a carry keeps: a carry that put it back would
+// resurrect the very job the retirement deleted.
+//
+// The exception is the instance a run is on, and it is named rather than
+// filtered: CarriedProjectJobNames is handed the names the retirement kept —
+// of either family — and answers for them, which is what lets the plan produce
+// no address of a job this update must not take apart.
+func TestProfileJobsAreCarriedOnlyByName(t *testing.T) {
+	deployed := []byte(`{
+	  "project_jobs": {"shared": {"profile": "standard", "provider": "github", "account": "team-a", "job": "shared"}},
+	  "profile_jobs": {"prof-job": {"profile": "standard", "entry": "base", "job": "prof-job"}}
+	}`)
+	fresh := []byte(`{}`)
+
+	got, err := CarriedProjectJobs(fresh, deployed, []string{"standard"})
+	if err != nil {
+		t.Fatalf("the profile carry failed: %v", err)
+	}
+	if _, ok := projectJobsOf(t, got)["shared"]; !ok {
+		t.Errorf("the profile carry took no shared job of the profile it was asked for: %s", got)
+	}
+	if _, ok := profileJobsOf(t, got)["prof-job"]; ok {
+		t.Errorf("the profile carry put a profile job back: %s. A pair the configuration stops declaring is retired, not kept", got)
+	}
+
+	got, carried, err := CarriedProjectJobNames(fresh, deployed, []string{"prof-job", "shared"})
+	if err != nil {
+		t.Fatalf("the keep-carry failed: %v", err)
+	}
+	if !slices.Equal(carried, []string{"prof-job", "shared"}) {
+		t.Errorf("the keep-carry answered for %v; want every name the record holds, of either family", carried)
+	}
+	if _, ok := profileJobsOf(t, got)["prof-job"]; !ok {
+		t.Errorf("the keep-carry left the kept profile job out: %s", got)
+	}
+}
+
+// profileJobsOf is the document's own profile_jobs set (J2b), the way
+// projectJobsOf reads the shared one.
+func profileJobsOf(t *testing.T, vars []byte) map[string]any {
+	t.Helper()
+	doc, err := varsDoc(vars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs, _ := doc[ProfileJobsKey].(map[string]any)
+	return jobs
+}

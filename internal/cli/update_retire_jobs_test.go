@@ -14,6 +14,8 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -43,13 +45,16 @@ profiles:
     claude_accounts: [team-b]
 `
 
-// projectJobState is one modules/project instance the state holds: the job's
-// Cloud Run name — the module's own for_each key — and the labels the module
-// writes on the job (deploy/terraform/gcp/modules/project/job.tf:15-20), which
-// is the set the API delete is checked against.
+// projectJobState is one instance the state holds: the job's Cloud Run name —
+// the module's own for_each key — and the labels the module writes on the job
+// (deploy/terraform/gcp/modules/project/job.tf:15-20), which is the set the API
+// delete is checked against. Profile marks an instance of the job model's own
+// module (J2b), which deploys the job alone: no service account and no grant,
+// and its own module address.
 type projectJobState struct {
-	Name   string
-	Labels map[string]string
+	Name    string
+	Labels  map[string]string
+	Profile bool
 }
 
 // projectJobStateLabels is that set for a triple. Every test here writes it the
@@ -62,11 +67,21 @@ func projectJobStateLabels(profile, provider, account string) map[string]string 
 	}
 }
 
-// projectJobStateDoc is the installation root's state with one modules/project
-// instance per entry: the job (with the deletion_protection the module
-// hard-codes, and its labels), the service account it runs as, and one grant.
-// Nothing states which triple an instance is for — the for_each key IS the
-// job's Cloud Run name, which is what the retirement reads it from.
+// profileJobStateLabels is the same for a profile job: the mark, the profile
+// and the catalog entry (deploy/terraform/gcp/modules/profilejob/job.tf), and
+// no triple — a profile job has no provider and no account.
+func profileJobStateLabels(profile, entry string) map[string]string {
+	return map[string]string{
+		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: profile, gcp.LabelEntry: entry,
+	}
+}
+
+// projectJobStateDoc is the installation root's state with one module instance
+// per entry: the job (with the deletion_protection the module hard-codes, and
+// its labels), the service account it runs as, and one grant — or, for a
+// profile job, the job alone. Nothing states which pair or triple an instance
+// is for — the for_each key IS the job's Cloud Run name, which is what the
+// retirement reads it from.
 func projectJobStateDoc(t *testing.T, jobs ...projectJobState) string {
 	t.Helper()
 	var mods []map[string]any
@@ -77,15 +92,20 @@ func projectJobStateDoc(t *testing.T, jobs ...projectJobState) string {
 			job["labels"] = j.Labels
 		}
 		mod := `module.project["` + name + `"]`
-		var res []map[string]any
-		for _, r := range []struct {
+		owned := []struct {
 			typ, nm string
 			vals    map[string]any
 		}{
 			{"google_cloud_run_v2_job", "this", job},
 			{"google_service_account", "job", map[string]any{"account_id": name}},
 			{"google_project_iam_member", "vertex", map[string]any{"role": "roles/aiplatform.user"}},
-		} {
+		}
+		if j.Profile {
+			mod = `module.profile_job["` + name + `"]`
+			owned = owned[:1]
+		}
+		var res []map[string]any
+		for _, r := range owned {
 			res = append(res, map[string]any{
 				"address": mod + "." + r.typ + "." + r.nm, "mode": "managed",
 				"type": r.typ, "name": r.nm, "values": r.vals,
@@ -154,8 +174,8 @@ func retireJobsRig(t *testing.T) (r *convergeRig, gone, kept string) {
 	// once, and a fixture whose second answer had them gone would say nothing
 	// about the removal either way.
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
-		projectJobState{gone, projectJobStateLabels("standard", "github", "team-a")},
-		projectJobState{kept, projectJobStateLabels("standard", "github", "team-b")})}
+		projectJobState{Name: gone, Labels: projectJobStateLabels("standard", "github", "team-a")},
+		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")})}
 	for name, account := range map[string]string{gone: "team-a", kept: "team-b"} {
 		r.run.AddProjectJob(name, "standard", "github", account, "2", "8Gi")
 		r.run.SetJob(name, projectJobStateLabels("standard", "github", account), "image")
@@ -387,7 +407,7 @@ func TestUpdateLeavesAProjectJobItsConfigStillDeclares(t *testing.T) {
 
 	live := gcp.ProjectJobName("standard", "github", "team-a")
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
-		projectJobState{live, projectJobStateLabels("standard", "github", "team-a")})}
+		projectJobState{Name: live, Labels: projectJobStateLabels("standard", "github", "team-a")})}
 	r.run.AddProjectJob(live, "standard", "github", "team-a", "2", "8Gi")
 	r.run.SetJob(live, projectJobStateLabels("standard", "github", "team-a"), "image")
 	r.save(t)
@@ -433,5 +453,110 @@ func TestUpdateDoesNotRetireAProjectJobInASession(t *testing.T) {
 		if len(c) > 1 && c[0] == "state" && c[1] == "rm" {
 			t.Errorf("terraform was handed %v under a refused run", c)
 		}
+	}
+}
+
+// TestUpdateRetiresAProfileJobTheConfigStoppedDeclaring: the other family the
+// same step retires (J2b). A profile job is one instance of modules/profilejob
+// per (profile, catalog entry), its module hard-codes the same
+// deletion_protection a project job's does, and the pair a configuration stops
+// declaring — here a profile gone from the local config — is the same plan: the
+// instance's addresses out of Terraform's state, the job through the Cloud Run
+// API, in one update, with no refusal and no half-applied destroy.
+//
+// The project jobs are all declared here, so the profile job is the only
+// retirement and the run's own report of it is the whole of what it says.
+func TestUpdateRetiresAProfileJobTheConfigStoppedDeclaring(t *testing.T) {
+	r, _, kept := retireJobsRig(t)
+	declaring(t, r, "team-a", "team-b")
+	gone := gcp.ProfileJobName("legacy", "base")
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
+		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")},
+		projectJobState{Name: gone, Profile: true, Labels: profileJobStateLabels("legacy", "base")})}
+	r.run.AddJob(gone, "2", "8Gi")
+	r.run.SetJob(gone, profileJobStateLabels("legacy", "base"), "image")
+	r.save(t)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if deletes := r.run.JobDeletes(); !slices.Contains(deletes, gone) {
+		t.Errorf("deleted jobs = %v; want %s, the job of the pair the config no longer declares", deletes, gone)
+	}
+	if !r.run.HasJob(kept) {
+		t.Errorf("the %s job is gone: the configuration still declares its triple", kept)
+	}
+	// A profile job owns nothing beside the job: the one address that leaves
+	// the state is the job's own.
+	wantGone := `module.profile_job["` + gone + `"].google_cloud_run_v2_job.this`
+	if removed := stateRemovals(t, r); !slices.Equal(removed, []string{wantGone}) {
+		t.Errorf("terraform state rm was handed %v; want %s alone", removed, wantGone)
+	}
+	if !strings.Contains(out, "removed 1 retired profile job from Terraform's state; nothing was destroyed") {
+		t.Errorf("the run did not report the state removal:\n%s", out)
+	}
+	if !strings.Contains(out, "retired profile jobs: 1 deleted, 0 left for a later update") {
+		t.Errorf("the run did not report the retirement:\n%s", out)
+	}
+}
+
+// TestUpdateKeepsAProfileJobARunIsInFlightOn: the rule both families rest on,
+// asked of the job model's own (J2b): deleting a job cancels the executions on
+// it, so a profile job with a run on it is left exactly as it is — its state
+// row stays and its job goes back into the document this run plans, whole, out
+// of the machine's own record — and the next update retires it once the
+// execution has finished.
+func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
+	r, _, kept := retireJobsRig(t)
+	declaring(t, r, "team-a", "team-b")
+	gone := gcp.ProfileJobName("legacy", "base")
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
+		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")},
+		projectJobState{Name: gone, Profile: true, Labels: profileJobStateLabels("legacy", "base")})}
+	r.run.AddJob(gone, "2", "8Gi")
+	r.run.SetJob(gone, profileJobStateLabels("legacy", "base"), "image")
+	// The release behind left the record this machine carries: the job in the
+	// document of the installation's own tfvars, which is what the carry puts
+	// back (infra.Workdir.PrevVars).
+	writePrevVars(t, r, map[string]any{infra.ProfileJobsKey: map[string]any{
+		gone: map[string]any{"profile": "legacy", "entry": "base", "job": gone},
+	}})
+	r.save(t)
+	r.run.Start(gone)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if d := r.run.JobDeletes(); len(d) != 0 {
+		t.Errorf("deleted jobs = %v; want none: a run in flight is on %s", d, gone)
+	}
+	if !r.run.HasJob(gone) {
+		t.Errorf("the %s job is gone; want a job a run is on left exactly as it is", gone)
+	}
+	if !strings.Contains(out, "a run in flight is on it, so it is not destroyed; a later update retires it") {
+		t.Errorf("the run did not say why the job stayed:\n%s", out)
+	}
+	if !strings.Contains(out, "retired profile jobs: 0 deleted, 1 left for a later update") {
+		t.Errorf("the run did not report the job it left:\n%s", out)
+	}
+	if removed := stateRemovals(t, r); len(removed) != 0 {
+		t.Errorf("terraform state rm was handed %v; want nothing: the row of an instance a run is on stays", removed)
+	}
+}
+
+// writePrevVars plants the installation root's terraform.tfvars.json as the
+// workdir held it before this run (infra.Workdir.PrevVars): the record a carry
+// answers out of, for a test that has to stand in for the release behind rather
+// than run it.
+func writePrevVars(t *testing.T, r *convergeRig, doc map[string]any) {
+	t.Helper()
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(r.initRig.root(), infra.VarsFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1696,20 +1696,22 @@ func ProjectModelContainers(lc *localcfg.Config) map[string]string {
 	return out
 }
 
-// projectJobAddress is the address of a project job's Cloud Run job in the
-// installation root (roots/installation/main.tf calls modules/project as
-// "project", one instance per job name, and as "project_review" for the
-// review-only variants of CSR7). The variant is the same module over the same
-// axis, so its job is the same resource under the second instance's address and
-// is refused the same way.
-var projectJobAddress = regexp.MustCompile(`^module\.project(?:_review)?\["[^"]+"\]\.google_cloud_run_v2_job\.this$`)
+// projectJobAddress is the address of a job of the installation root whose
+// module protects it from deletion: a project job's Cloud Run job
+// (roots/installation/main.tf calls modules/project as "project", one instance
+// per job name, and as "project_review" for the review-only variants of CSR7 —
+// the same module over the same axis, so its job is the same resource under
+// the second instance's address and is refused the same way), and a job of the
+// job model (module.profile_job, one instance per (profile, catalog entry),
+// J2b), whose module hard-codes the same protection.
+var projectJobAddress = regexp.MustCompile(`^module\.(?:project(?:_review)?|profile_job)\["[^"]+"\]\.google_cloud_run_v2_job\.this$`)
 
-// RefuseProjectJobDeletes refuses a plan that deletes or replaces a project
-// job, whatever --allow-delete names, and a review-only variant with it: the
-// variant is the same module instance under the same axis, it is protected
-// from deletion the same way, and a plan that removes the coding job of a
-// triple removes its variant too (the variant is derived from the coding set,
-// so the profile that disappears takes both).
+// RefuseProjectJobDeletes refuses a plan that deletes or replaces a job of one
+// of those modules, whatever --allow-delete names, and a review-only variant
+// with it: the variant is the same module instance under the same axis, it is
+// protected from deletion the same way, and a plan that removes the coding job
+// of a triple removes its variant too (the variant is derived from the coding
+// set, so the profile that disappears takes both).
 //
 // It is the backstop of the retirement and not the rule it used to be: the
 // module protects its job from deletion and, unlike the workflow module
@@ -1735,6 +1737,6 @@ func RefuseProjectJobDeletes(p *tf.Plan) error {
 	if len(refused) == 0 {
 		return nil
 	}
-	return userErr("the plan would delete or replace %d project job(s) this run did not retire. Nothing was applied; run `fugaro update`, which retires a job no profile, provider and account names any more:\n  %s",
+	return userErr("the plan would delete or replace %d job(s) this run did not retire. Nothing was applied; run `fugaro update`, which retires a job the configuration no longer declares — a profile, provider and account for a shared job, a profile and catalog entry for a profile job:\n  %s",
 		len(refused), strings.Join(refused, "\n  "))
 }
