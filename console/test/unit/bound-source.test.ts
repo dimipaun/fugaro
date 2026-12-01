@@ -41,6 +41,7 @@ import {
   NO_ORCHESTRATOR_MAP_BUILD,
   NO_PLAN_CHECKOUT,
   NO_PLAN_NO_MERGES,
+  NO_PLAN_WINDOW,
   SourceRefusal,
   orchestratorMapFloorRefusal,
 } from '../../src/source/source'
@@ -71,7 +72,11 @@ const SECOND: BoundInstallation = {
  * unset every other case in this file reads the real constant, which is `null`,
  * and so nothing here behaves differently.
  */
-const floor = vi.hoisted(() => ({ value: null as string | null, merges: null as string | null }))
+const floor = vi.hoisted(() => ({
+  value: null as string | null,
+  merges: null as string | null,
+  window: null as string | null,
+}))
 
 vi.mock('../../src/shared/version', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/shared/version')>()
@@ -92,6 +97,13 @@ vi.mock('../../src/shared/version', async (importOriginal) => {
     // could not be driven at all.
     planStatusNoMergesSupported: (version: string, at: string | null = floor.merges) =>
       real.planStatusNoMergesSupported(version, at),
+    // RW's floor, mocked on the two above's terms: `PLAN_STATUS_WINDOW_CLI_FLOOR`
+    // is `null` on this tree (GW2b registers the four words), so a window payload
+    // is refused for every installation and neither the refusal's own sentence
+    // nor the branch a release takes -- the words reaching the child, and each
+    // page as its own entry in the cadence -- could be driven at all.
+    planStatusWindowSupported: (version: string, at: string | null = floor.window) =>
+      real.planStatusWindowSupported(version, at),
   }
 })
 
@@ -109,9 +121,17 @@ const MAP_VERSION = '1.4.2'
 const MERGES_FLOOR = '0.33.0'
 const MERGES_VERSION = '0.33.1'
 
+/** WINDOW_FLOOR is the release that first carries the plan window's four words
+ * (RW's floor, GW2b) and WINDOW_VERSION the installation's own line: one patch
+ * above it, so the words are admitted. Spelled rather than imported, on the two
+ * above's terms. */
+const WINDOW_FLOOR = '0.34.0'
+const WINDOW_VERSION = '0.34.1'
+
 afterEach(() => {
   floor.value = null
   floor.merges = null
+  floor.window = null
 })
 
 /** MAP is the map document the teaching case is answered with: two active
@@ -664,6 +684,130 @@ describe('the plan read’s `noMerges` argument', () => {
     // the plain read above rather than a third document.
     expect((await source.planStatus({ all: true, noMerges: false })).document).toEqual({ read: 2 })
     expect(spawned).toHaveLength(2)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The plan window's four words and their floor (RW of the console-fixes plan,
+// D3533 and D3534; C-WINDOW's contract).
+// ---------------------------------------------------------------------------
+
+describe('the plan read’s window words', () => {
+  /** aWindowSource is `aPlanSource` one describe over, spelled again because
+   * this block's bindings are its own: the installation the console is on and
+   * the calls the child was asked for. */
+  function aWindowSource(spawned: unknown[]): CliSource {
+    let reads = 0
+    return {
+      version: async () => ({ text: FIRST.id, receivedAt: '2026-10-15T12:00:00Z' }),
+      close: async () => undefined,
+      planStatus: async (args: unknown): Promise<Snapshot> => {
+        reads += 1
+        spawned.push(args)
+        return {
+          document: { read: reads },
+          receivedAt: '2026-10-15T12:00:00Z',
+          sequence: reads,
+          day: null,
+          rolled: false,
+          notices: [],
+        }
+      },
+    } as unknown as CliSource
+  }
+
+  it('refuses any of the four words below the floor, before a child exists', async () => {
+    // **The floor is asked before `resolve`**, on `noMerges`'s terms exactly: no
+    // released CLI registers `--window`, so an installation handed one answers
+    // `unknown flag: --window` and fails the whole read -- a failure the operator
+    // can do nothing about. The four are asked as one fact, because the release
+    // that carries one carries all of them and a payload carries an expand's
+    // `--node` only beside its `--expand`.
+    const built: unknown[] = []
+    const spawned: unknown[] = []
+    const installation: BoundInstallation = { ...FIRST, checkout: '/home/operator/src/acme', version: '0.33.0' }
+    const source = createBoundSource({
+      installation: () => installation,
+      create: async () => {
+        built.push('child')
+        return aWindowSource(spawned)
+      },
+    })
+
+    const windowPayloads: readonly Record<string, string | boolean>[] = [
+      { window: true },
+      { expand: 'console-fixes-late-nov' },
+      { expand: 'console-fixes-late-nov', node: 'GW2a' },
+      { expand: 'console-fixes-late-nov', page: 'page3' },
+    ]
+    for (const args of windowPayloads) {
+      const error = await refusalOf(source.planStatus(args))
+      expect(error, JSON.stringify(args)).toBeInstanceOf(SourceRefusal)
+      expect((error as SourceRefusal).message).toBe(NO_PLAN_WINDOW)
+    }
+    expect(built, 'a refusal spawned a child after all').toEqual([])
+
+    // **The refusal is the words' and not the read's**: the same binding answers
+    // the plain read and `--no-merges`, which is the whole point of the floor --
+    // an older CLI gets the drawing it has always had rather than a Graph tab
+    // with no canvas.
+    expect((await source.planStatus({ all: true })).document).toEqual({ read: 1 })
+    // `window: false` is the absence of the word: it is the plain read's own
+    // argv, so it is served from the plain read's entry and spawns nothing new.
+    expect((await source.planStatus({ window: false })).document).toEqual({ read: 2 })
+    expect((await source.planStatus({})).document).toEqual({ read: 2 })
+    expect(spawned).toEqual([{ all: true }, { window: false }])
+  })
+
+  it('an expand page is not served the window’s entry', async () => {
+    // **The cadence is keyed by the argv the arguments become** (the acceptance
+    // this case is named for): the window's document is every plan's first paint
+    // and an expand is one plan's page of closed or cut work, so serving either
+    // from the other's entry would draw a page's nodes as the canvas -- or answer
+    // a page with a document that has no `next_page` at all -- for up to a
+    // minute. The two plans a paged read can name are two documents besides, and
+    // a cut point's page is its own again.
+    floor.window = WINDOW_FLOOR
+    const spawned: unknown[] = []
+    const installation: BoundInstallation = {
+      ...FIRST,
+      checkout: '/home/operator/src/acme',
+      version: WINDOW_VERSION,
+    }
+    const source = createBoundSource({
+      installation: () => installation,
+      create: async () => aWindowSource(spawned),
+    })
+
+    // The first paint, served from its own entry on a repeat.
+    expect((await source.planStatus({ window: true })).document).toEqual({ read: 1 })
+    expect((await source.planStatus({ window: true })).document).toEqual({ read: 1 })
+    expect(spawned).toHaveLength(1)
+    // The expand: one plan's page, a child of its own -- never the entry above.
+    expect((await source.planStatus({ expand: 'console-fixes-late-nov' })).document).toEqual({ read: 2 })
+    expect((await source.planStatus({ expand: 'console-fixes-late-nov' })).document).toEqual({ read: 2 })
+    expect(spawned).toHaveLength(2)
+    // Another plan is another document, and a cut point is a third.
+    expect((await source.planStatus({ expand: 'secrets-brokering/image-secrets' })).document).toEqual({ read: 3 })
+    expect(
+      (await source.planStatus({ expand: 'console-fixes-late-nov', node: 'GW2a' })).document,
+    ).toEqual({ read: 4 })
+    expect(
+      (await source.planStatus({ expand: 'console-fixes-late-nov', node: 'GW2a', page: 'page3' })).document,
+    ).toEqual({ read: 5 })
+    expect(spawned).toHaveLength(5)
+    expect(spawned).toEqual([
+      { window: true },
+      { expand: 'console-fixes-late-nov' },
+      { expand: 'secrets-brokering/image-secrets' },
+      { expand: 'console-fixes-late-nov', node: 'GW2a' },
+      { expand: 'console-fixes-late-nov', node: 'GW2a', page: 'page3' },
+    ])
+    // `window: false` is the absence of the word, so it is the plain read's own
+    // argv -- served from that entry rather than from the window's.
+    expect((await source.planStatus({ window: false })).document).toEqual({ read: 6 })
+    expect((await source.planStatus({})).document).toEqual({ read: 6 })
+    expect(spawned).toHaveLength(6)
   })
 })
 

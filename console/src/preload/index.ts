@@ -124,9 +124,20 @@ export const BRIDGE_VERSION = 1
  * row is here for the same reason L5b's is: the read is `fugaro plan status
  * --json`, and a method that took the operation as an argument is the shape rule
  * 5 forbids. That checkout is the *argument no renderer supplies* -- the row
- * declares one optional flag, `all`, and the directory the child runs in is the
- * installation's, which is why `src/main/ipc.ts`'s comment on the operation says
- * so at length.
+ * declares `all` and `noMerges` and the plan window's own shape beside them, and
+ * the directory the child runs in is the installation's, which is why
+ * `src/main/ipc.ts`'s comment on the operation says so at length.
+ *
+ * **The window's shape is a flag or one plan's page** (RW, D3534; C-WINDOW's
+ * contract): `planStatus({ window: true })` asks for the first paint, and
+ * `planStatus({ expand: 'console-fixes-late-nov', node: 'GW2a', page: 'page3' })`
+ * for a page of one plan, where `node` and `page` are optional and are carried
+ * only by an expand. Each of the three words is held to the pattern its type is
+ * written from (`PLAN_WINDOW_PLAN_RE`, `PLAN_WINDOW_NODE_RE`,
+ * `PLAN_WINDOW_PAGE_RE`, `src/shared/planwindow.ts`) and the pairing is checked
+ * in main, so a word outside the grammar, or a `node` or `page` without its
+ * expand, is refused before any child is spawned; a request naming none of the
+ * four window words is the plain read this method has always asked for.
  *
  * **Two of the first fifteen rows are not spawns.** Task 3.3 added
  * `startup.compatibility` / `getCompatibility`: the handshake's answer, which the

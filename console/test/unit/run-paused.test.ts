@@ -31,9 +31,12 @@
 //      rule imported from today's `schema.ts` would answer for today's reader
 //      and prove nothing about the release (O8, F54).
 //
-// The Live half runs over `test/fixtures/paused-run.json`, the invented
-// `watch --json` feed whose `finished[]` carries the four shapes this drawing
-// turns on; the Run half runs over inline `diagnose RUN --json` documents, for
+// The Live half runs over `test/fixtures/paused-run.json`, the `watch --json`
+// feed recorded from I2's end-to-end run (`internal/cli/pause_end_to_end_test.go`,
+// `-update-pause-fixtures`), whose `finished[]` carries the four shapes this
+// drawing turns on: the row of the run that really paused, and the three shapes
+// no single hermetic run produces at once; the Run half runs over inline
+// `diagnose RUN --json` documents, for
 // the same reason `run.test.ts` does: the screen's row is the record's own, and
 // a case that wants an absent field has to be able to write the record without
 // it. `fixture.test.ts` says what each row of the feed is for.
@@ -202,11 +205,11 @@ describe('the Live screen: the runs that suspended themselves', () => {
     const tree = liveScreen()
     // The feed carries four finished rows -- three paused and one whose status
     // this build has never been taught -- so three rows and no fourth.
-    expect(texts(tree, 'live-paused-run-id')).toEqual(['9a3c', '4e77', '1f22'])
+    expect(texts(tree, 'live-paused-run-id')).toEqual(['9a11', '4e77', '1f22'])
     expect(texts(tree, 'live-paused-run-title')).toEqual([
-      'the console shows a paused run',
-      'rotate the pool a project\'s second stage was served from',
-      'carry the cascade\'s third source into the switch log',
+      'Add the thing',
+      'an older pause of the same chain',
+      'a pause whose node the reader could not reach',
     ])
     // The state word is the CLI's own upper-cased one and the same word on every
     // row: a run cannot be suspended two ways.
@@ -222,8 +225,8 @@ describe('the Live screen: the runs that suspended themselves', () => {
       LIVE_PAUSED_RESUME_WORD,
     ])
     expect(texts(tree, 'live-paused-resume-at')).toEqual([
-      '2026-11-24T11:30:00Z',
-      '2026-11-24T13:05:00Z',
+      '2026-11-30T13:00:00Z',
+      '2026-11-30T13:00:00Z',
       UNAVAILABLE_MARK,
     ])
   })
@@ -239,14 +242,14 @@ describe('the Live screen: the runs that suspended themselves', () => {
     if (resumed === undefined) throw new Error('no first row')
     expect(texts(resumed, 'live-paused-by-word')).toEqual([LIVE_PAUSED_RESUMED_BY_WORD])
     const byId = one(resumed, 'live-paused-by-id')
-    expect(byId.textContent).toBe('77b1')
-    expect(byId.getAttribute('data-run-id')).toBe('20261124-113000-77b1')
+    expect(byId.textContent).toBe('9a22')
+    expect(byId.getAttribute('data-run-id')).toBe('20261130-130000-9a22')
     // And the row itself opens the paused run, as every other row of the feed
     // does: one door per run, drawn beside the one to the run that brought it
     // back.
     const door = one(resumed, 'live-paused-run-id')
-    expect(door.textContent).toBe('9a3c')
-    expect(door.getAttribute('data-run-id')).toBe('20261124-101500-9a3c')
+    expect(door.textContent).toBe('9a11')
+    expect(door.getAttribute('data-run-id')).toBe('20261130-120000-9a11')
 
     // The second row's pause is still standing, and the third's listing could
     // not read the pause at all: both draw the console's mark, with the reason
@@ -408,7 +411,7 @@ describe('the last released console’s parser', () => {
     // as a string is the release reading it rather than ignoring it.
     let thrown: unknown = null
     try {
-      releasedFinishedStatus({ run: '20261124-101500-9a3c' }, 'finished', 0)
+      releasedFinishedStatus({ run: '20261130-120000-9a11' }, 'finished', 0)
     } catch (error) {
       thrown = error
     }
@@ -424,12 +427,12 @@ describe('the last released console’s parser', () => {
     // question is about, and this build's decoder for the whole feed. A build
     // whose decoder refused what the release accepted would be an older console
     // broken by a newer CLI, which is the thing O8 asks about.
-    const decoded = decodeSnapshot(fixtureDocument(), '2026-11-24T12:30:00Z')
+    const decoded = decodeSnapshot(fixtureDocument(), '2026-11-30T12:30:00Z')
     expect(decoded.ok, 'this build reads the paused feed').toBe(true)
     if (!decoded.ok) return
     const statuses = decoded.value.finished.map((row) => row.status)
     expect(statuses).toEqual([PAUSED_STATUS, PAUSED_STATUS, PAUSED_STATUS, 'quarantined'])
-    expect(decoded.value.finished[0]?.resumeAt).toBe('2026-11-24T11:30:00Z')
-    expect(decoded.value.finished[0]?.resumedBy).toBe('20261124-113000-77b1')
+    expect(decoded.value.finished[0]?.resumeAt).toBe('2026-11-30T13:00:00Z')
+    expect(decoded.value.finished[0]?.resumedBy).toBe('20261130-130000-9a22')
   })
 })

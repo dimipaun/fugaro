@@ -1789,6 +1789,78 @@ describe('the never-reachable table', () => {
     })
   }
 
+  it('reaches exactly one kill, and it is the fleet halt', () => {
+    // **The turned-around half of the loop above, for `budget kill`** (the
+    // console-fixes plan's RH, D3530). The command row is a total ban with one
+    // name-keyed exception, and this is the other side of it: the surface drives
+    // the command through one operation and one argv, and both are named here
+    // rather than read back from the exception. A table that grew a second kill
+    // row, or a row that grew a scope word, fails the literals below.
+    const drivers = operationsDriving('budget kill')
+    expect(drivers.map((operation) => operation.name)).toEqual(['fleet.halt'])
+    expect(drivers.map(argvOf)).toEqual(['budget kill --all'])
+    // No argument at all: what reaches the child is the row's own words, the
+    // contract's reason and the installation's project, so nothing a renderer
+    // sends can name a scope or a reason.
+    expect(drivers[0]?.args).toEqual([])
+
+    // The exception is one name of this table's own, which is what keeps it a
+    // grant for a row rather than a permission for a word.
+    const row = NEVER_REACHABLE.find((entry) => entry.shape === 'command' && entry.value === 'budget kill')
+    expect(row?.except).toEqual(['fleet.halt'])
+    // ...and it is read for that name alone: a caller that names none, or a
+    // second operation on the same command, still meets the ban.
+    expect(isNeverReachable({ command: 'budget kill', flags: [] })?.value).toBe('budget kill')
+    expect(isNeverReachable({ name: 'runs.cancel', command: 'budget kill', flags: [] })?.value).toBe('budget kill')
+    expect(isNeverReachable({ name: 'fleet.halt', command: 'budget kill --all', flags: [] })).toBeNull()
+  })
+
+  it('refuses `budget kill --repo` and `--workspace`, and the halt’s exception does not widen', () => {
+    // **RH's second case.** The exception above grants a row of this table and
+    // not a word of the command: the two other scopes stay refused for every
+    // caller, and the halt is a caller of them like any other -- a kill that
+    // named a repository would be a kill the operator asked for somewhere else
+    // than the button says.
+    for (const scope of ['--repo', '--workspace']) {
+      expect(isNeverReachable({ command: 'budget kill', flags: [scope] })?.value, scope).toBe(scope)
+      // The halt's own name does not get the word through, in either shape a
+      // later edit could take: the word added to the argv the row drives...
+      expect(
+        isNeverReachable({ name: 'fleet.halt', command: 'budget kill --all', flags: [scope] })?.value,
+        scope,
+      ).toBe(scope)
+      // ...or the command path narrowed to a scope, which is the argv a button
+      // labelled with one repository would build.
+      expect(isNeverReachable({ name: 'fleet.halt', command: `budget kill ${scope}`, flags: [] })?.value, scope).toBe(
+        scope,
+      )
+    }
+    // The same fact read from the surface's side: the halt's argv names neither
+    // word, and the row declares no argument that could spell one.
+    for (const operation of operationsDriving('budget kill')) {
+      expect(argvOf(operation) ?? '', operation.name).not.toContain('--repo')
+      expect(argvOf(operation) ?? '', operation.name).not.toContain('--workspace')
+      expect(operation.args.map((argument) => argument.key), operation.name).toEqual([])
+    }
+  })
+
+  it('refuses `budget resume`, which no exception and no operation reaches', () => {
+    // **RH's third case, and the one the plan asked to leave untouched.**
+    // Clearing the kill switch is not the console's to do, so the row is a plain
+    // command row with no exception at all -- and the surface drives no argv of
+    // it: `--all` beside it changes nothing, and neither the halt's name nor the
+    // halt's own command path unrefuses it.
+    const row = NEVER_REACHABLE.find((entry) => entry.shape === 'command' && entry.value === 'budget resume')
+    expect(row).toBeDefined()
+    expect(row?.except).toBeUndefined()
+    expect(isNeverReachable({ command: 'budget resume', flags: [] })?.value).toBe('budget resume')
+    expect(isNeverReachable({ command: 'budget resume', flags: ['--all'] })?.value).toBe('budget resume')
+    expect(isNeverReachable({ name: 'fleet.halt', command: 'budget resume --all', flags: [] })?.value).toBe(
+      'budget resume',
+    )
+    expect(operationsDriving('budget resume')).toEqual([])
+  })
+
   it('refuses a table with budget kill in it, before a window exists', () => {
     const mutated: readonly ConsoleOperation[] = [
       ...CONSOLE_OPERATIONS,
@@ -2521,10 +2593,22 @@ describe('the argument schemas', () => {
         // whose `key` is its only argument: `settings.edit`'s own `key` is
         // masked in this loop by the missing `op`, which is why nothing here
         // noticed the kind before.
+        //
+        // The plan window's three are skipped for `installationName`'s reason
+        // read from the other side (RW, D3534): a plan and a node are **names out
+        // of a repository's artifacts** -- `run` is a plan id and a task id, and
+        // a plan that vanished whole because one of its ids spelled a command
+        // word would hide a graph to protect a control -- so the fence is the
+        // pattern (`src/shared/planwindow.ts`) and, for the plan, the set of
+        // plans the read discovered. The case beneath the loop pins what the
+        // three do admit and what they never do.
         if (
           spec.kind === 'installationName' ||
           spec.kind === 'licenceKey' ||
-          spec.kind === 'settingKey'
+          spec.kind === 'settingKey' ||
+          spec.kind === 'planWindowPlan' ||
+          spec.kind === 'planWindowNode' ||
+          spec.kind === 'planWindowPage'
         ) {
           continue
         }
@@ -2533,6 +2617,26 @@ describe('the argument schemas', () => {
           expect(decision.ok, `${operation.name}.${spec.key} accepted ${word}`).toBe(false)
         }
       }
+    }
+    // The four words the loop above skips, and this is the whole of what they
+    // admit: a bare lower-case word is a plan id, a task id and a token alike --
+    // `run` among them -- and every spelling that could be read as a flag, a
+    // path or two words is refused by the pattern. The plan word is the one that
+    // matters: `../../etc` and `/etc` are not plan ids, so a renderer cannot
+    // hand a child a directory to resolve, and the read never joins the word into
+    // a path (GW2b).
+    for (const key of ['expand', 'node', 'page'] as const) {
+      expect(validateArguments('plan.status', { expand: 'run', [key]: 'run' }).ok, key).toBe(true)
+    }
+    for (const [key, bad] of [
+      ['expand', '-x'],
+      ['expand', 'ls -la'],
+      ['node', 'budget kill'],
+      ['node', '--repo'],
+      ['page', 'ls -la'],
+      ['page', '-x'],
+    ] as const) {
+      expect(validateArguments('plan.status', { expand: 'a', [key]: bad }).ok, `${key}=${bad}`).toBe(false)
     }
   })
 
@@ -2798,11 +2902,19 @@ describe('the argument schemas', () => {
     }
     // And the whole of what this operation declares, so a key that *is* admitted
     // and that could carry a directory fails here by name rather than needing a
-    // reader to notice it above. **The two are `all` and `noMerges`** (the second
-    // added by IR4 of the console-fixes plan, D3217 as amended): the screen's own
-    // control and the first paint's flag, both booleans the argv builder turns
-    // into words of its own.
-    expect(operationFor('plan.status').args.map((spec) => spec.key)).toEqual(['all', 'noMerges'])
+    // reader to notice it above. **The six are `all` and `noMerges` and the plan
+    // window's own four** (the second added by IR4 of the console-fixes plan,
+    // D3217 as amended; the four by RW, D3534): the screen's own controls and the
+    // words of C-WINDOW's grammar, whose three values are held to their patterns
+    // below rather than to anything about paths.
+    expect(operationFor('plan.status').args.map((spec) => spec.key)).toEqual([
+      'all',
+      'noMerges',
+      'window',
+      'expand',
+      'node',
+      'page',
+    ])
     // The near-miss that matters more than the six above: the declared keys, with
     // a path in them. Each is a boolean the argv builder turns into its own flag,
     // and a string here must not become a word.
@@ -2815,6 +2927,39 @@ describe('the argument schemas', () => {
     // (`SPAWN_FLAGS`, held in `spawn.test.ts`), so a payload that put a flag name
     // in either key is refused here rather than stringified into an argv.
     expect(validateArguments('plan.status', { all: '--dir', noMerges: '--dir' }).ok).toBe(false)
+    // **The window's four, and the same claim about paths.** `window` is a
+    // boolean, and `expand`, `node` and `page` are words of C-WINDOW's grammar
+    // (`src/shared/planwindow.ts`), so `../../etc` in any of them is refused by
+    // the pattern -- there is no path in this payload to be joined into one, and
+    // the plan word is resolved among the plans the read discovered (GW2b), never
+    // as a path. A page token is the one word here whose alphabet carries `=`.
+    expect(validateArguments('plan.status', { window: true }).ok).toBe(true)
+    expect(validateArguments('plan.status', { window: '/etc' }).ok).toBe(false)
+    expect(validateArguments('plan.status', { expand: 'secrets-brokering/image-secrets' }).ok).toBe(true)
+    expect(validateArguments('plan.status', { expand: 'a', node: 'GW2a', page: 'page3=Ab_9' }).ok).toBe(true)
+    for (const key of ['expand', 'node', 'page'] as const) {
+      for (const bad of ['../etc', 'a/../b', '/etc', '-a', 'a b']) {
+        expect(
+          validateArguments('plan.status', { expand: 'a', [key]: bad }).ok,
+          `${key}=${bad}`,
+        ).toBe(false)
+      }
+    }
+    // And the pairing is this schema's: a `node` or a `page` travels only beside
+    // its expand, and a payload naming both a window and an expand is refused --
+    // they are alternatives, which is what makes the two §5.1 rows two argvs.
+    expect(validateArguments('plan.status', { node: 'GW2a' }).ok).toBe(false)
+    expect(validateArguments('plan.status', { page: 'page3' }).ok).toBe(false)
+    expect(validateArguments('plan.status', { window: true, node: 'GW2a' }).ok).toBe(false)
+    expect(validateArguments('plan.status', { window: true, expand: 'a' }).ok).toBe(false)
+    // **And `window: false` is the toggle off, not a word of its own**: the row
+    // declares the key as a boolean like `all` and `noMerges` (`spawn.ts`), so a
+    // payload that sets it false is the plain read -- and one that sets it false
+    // beside an expand is the expand, which is the reading `argvFor` gives the
+    // same payload.
+    expect(validateArguments('plan.status', { window: false }).ok).toBe(true)
+    expect(validateArguments('plan.status', { window: false, expand: 'a' }).ok).toBe(true)
+    expect(validateArguments('plan.status', { window: false, node: 'GW2a' }).ok).toBe(false)
     // ...and the control, so the refusals above read as this operation's schema
     // rather than as a surface that refuses every path: `installation.checkout`
     // takes one, and its payload is the one place a renderer may spell it.
@@ -5302,6 +5447,28 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
         new Set(REDUCED_VIEW_OPERATIONS[view]).size,
       )
     }
+  })
+
+  it('is the one kill the reduced view keeps, and a reduced console refuses it without spawning', async () => {
+    // **RH's fourth case.** `kill` was an empty view id until this task: the
+    // kill-switch *controls* ride in `live.watch` (C10) and the surface had no
+    // operation that sets the switch at all. The halt is that operation, so the
+    // view is the halt's and nothing else's -- and the two sides are the same
+    // operation, read here from the mapping and from the allow-list.
+    expect(REDUCED_VIEW_OPERATIONS.kill).toEqual(['fleet.halt'])
+    expect(operationsDriving('budget kill').map((operation) => operation.name)).toEqual([
+      ...REDUCED_VIEW_OPERATIONS.kill,
+    ])
+    // A reduced console refuses it at the gate rather than at the dialog: the
+    // refusal is the console's own sentence, and the source was never reached --
+    // so no count is read, no confirmation window is opened and no kill is
+    // spawned.
+    const { bridge, reached } = reducedConsole(REDUCED_HANDSHAKE)
+    const reply = await asCallable(
+      (bridge as unknown as Record<string, unknown>)[methodFor('fleet.halt')],
+    )(WELL_FORMED['fleet.halt'])
+    expect(reply).toEqual({ ok: false, reason: REDUCED_REFUSAL })
+    expect(reached).toEqual([])
   })
 
   it('refuses a withheld read without reaching the source, and answers its own sentence', async () => {

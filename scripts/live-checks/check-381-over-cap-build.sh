@@ -362,6 +362,10 @@ def repo_of(url):
     ssh://git@github.com/owner/name, and the same on bitbucket."""
     u = url.strip()
     u = re.sub(r"\.git$", "", u)
+    if "://" not in u:
+        m = re.match(r"^[^/@:]+@[^/:]+:(.+)$", u)
+        if m:
+            u = m.group(1)
     u = re.sub(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", "", u)
     head, _, rest = u.partition("/")
     u = rest if "@" in head else u
