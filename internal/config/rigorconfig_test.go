@@ -118,10 +118,13 @@ func TestProjectRigorIsTheLayersHalfAlone(t *testing.T) {
 }
 
 // TestRigorConfigSaysWhetherTheRepositoryOptedIn: backlog filing is opt-in
-// (the owner's ruling of 2026-10-24), and the opt-in is a rigor: block in the
-// repository's own file — even one that sets nothing — or a rigor default in
-// the project layer. A file with neither is unconfigured, and resolves the
-// built-in default without filing.
+// (the owner's ruling of 2026-10-24), and from release B (XB3) the opt-in is
+// the one form a repository's file may still write — the scalar shorthand
+// `rigor: <level>` — or a rigor default in the project layer. An empty block
+// names no level and is no opt-in (RG2 moved every block that set nothing into
+// the project layer as a defaults.rigor.repos entry), and the block's
+// `default` is lifted, so the resolution drops it and names it. A file with
+// neither is unconfigured, and resolves the built-in default without filing.
 func TestRigorConfigSaysWhetherTheRepositoryOptedIn(t *testing.T) {
 	layer := mustLayer(t, testLayer)
 	for _, tc := range []struct {
@@ -130,8 +133,9 @@ func TestRigorConfigSaysWhetherTheRepositoryOptedIn(t *testing.T) {
 		want bool
 	}{
 		{"no block", minimalRepo, false},
-		{"an empty block", minimalRepo + "rigor: {}\n", true},
-		{"a default", minimalRepo + "rigor: { default: pro }\n", true},
+		{"an empty block", minimalRepo + "rigor: {}\n", false},
+		{"a default", minimalRepo + "rigor: { default: pro }\n", false},
+		{"the shorthand", minimalRepo + "rigor: pro\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _, ps := Resolve([]byte(tc.file), layer)
