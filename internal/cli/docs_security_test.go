@@ -44,7 +44,22 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 		// (policy.Mode.Removed, ModeOffRefusal), so the document has to say
 		// there is none to write.
 		"there is no `off` to write instead",
-		"Vertex has no dollar cap, in any mode.",
+		// The summary's own statement of the same limit (D3174): the item
+		// cannot be dropped, because the default auth is still `vertex` and
+		// such a repository has no cap unless a chain serves it. Narrowed
+		// rather than removed, so the summary does not overstate the default.
+		"a dollar cap for an `auth: vertex` repository no chain serves (the default auth)",
+		// Vertex is capped where a chain names it (D3174), and still uncapped
+		// on the job's own identity where the table does not serve that
+		// repository — the sentence this pin carried before said "no dollar
+		// cap, in any mode", which the served path falsified.
+		"Vertex is capped as far as a key is where a chain names it, and an unmigrated `auth: vertex` repository still is not",
+		"its calls go to Vertex AI on the job's own service account through the metadata server, where nothing can price them",
+		// The same limit where a later section states it (D3174): the
+		// gateway fetches the job's own token on the Vertex path the table
+		// does not serve, and the served path beside it is the one the
+		// paragraph above names.
+		"on an `auth: vertex` run the table does not serve — where there is no dollar cap and `enforce` is refused outright",
 		"roles/storage.objectAdmin",
 		"it can read the token from the runner's `/proc`",
 		"The one run without a gateway — an `oauth` run the credentials service does not serve — has no routing check at all",
@@ -90,7 +105,13 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 			t.Errorf("SECURITY.md never says %q", want)
 		}
 	}
-	for _, banned := range []string{"fully isolated", "secure by design", "cannot leak", "guarantees"} {
+	for _, banned := range []string{"fully isolated", "secure by design", "cannot leak", "guarantees",
+		// The unqualified Vertex claim DOC1 retires (D3174): a chain that
+		// names Vertex is capped, so the bare phrase is false wherever it
+		// stands and each place that still has no cap says which case it
+		// means. Banned rather than pinned alone, because the pins above
+		// cannot see a second copy of the sentence in another section.
+		"no dollar cap in any mode"} {
 		if strings.Contains(strings.ToLower(s), banned) {
 			t.Errorf("SECURITY.md says %q: state the model and its limits, not a claim", banned)
 		}
@@ -185,6 +206,19 @@ func TestSecurityMdBoundsTheSlipTheftWindow(t *testing.T) {
 	for _, want := range []string{
 		"a launcher can steal an unclaimed slip only before the run claims it",
 		"A launcher can steal an unclaimed slip, and only that",
+		// R7/R8's pool rule beside it (D2976, D3191): a personal pool is the
+		// launcher's own, and the one case that is not its own launcher's is
+		// the resume — both are grants the slip carries, so the section that
+		// describes the slip is where they are read.
+		"A personal pool serves only its owner's runs",
+		"the pool is the one the paused run's launch named, resolved from the service's own record of that run's grant",
+		// R23's accepted limits (D1943, F51, F61): the database-by-IAM reach
+		// is not a slip's alone — a designation and a paused node are the
+		// same write — and every launcher reads the nodes without any of them
+		// being an authorization input.
+		"A database admin can forge a slip, a designation or a paused node",
+		"the members of `admins` and `budget_admins`",
+		"Every launcher can read those nodes, and they are never an authorization input to anyone but the service and the orchestrator (R26, F61)",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("SECURITY.md no longer says %q: `only` bounds the slip theft window to before the run's start-up claim (D1941), and a sentence without it reads as a theft with no window at all", want)
@@ -543,6 +577,12 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"a budget mode of `observe` or `enforce`, because the gateway that reaches the service exists only there",
 		"`anthropic-api-key` for `api-key` and every account's `claude-oauth-token[-<account>]` for `oauth`",
 		"a `vertex` repository is the one `agent.auth` it never admits",
+		// The served path beside it (D3174, R2): a chain that names Vertex is
+		// the service's call on the installation's own identity, and the
+		// gateway is keyless and tableless — so "nothing the service serves"
+		// would be the old, wider refusal the switch no longer stands for.
+		"a chain that names Vertex is served all the same (D3174)",
+		"**The gateway holds no key and no table of its own**",
 		// And what the switch does for the two auths it now admits: the mount
 		// went with B2.7's flip (D2072), which is the fact the bullet below
 		// states in full, alongside the provider keys the drop leaves alone
@@ -717,6 +757,10 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		// modules/installation/credentials.tf and finds wrong.
 		"the account's **only grant on the database**",
 		"two of them are project-level in the installation project",
+		// CS11's Vertex role is a third project-level role in the installation
+		// project (D3174): "only" non-Secret-Manager one is what a reader
+		// checking modules/installation/credentials.tf finds wrong.
+		"`fugaroCredentialsVertex`, which carries `aiplatform.endpoints.predict` alone and is planned in the installation project wherever a chain of the published table names Vertex",
 		"the installation project holds the Secret Manager bindings, the link's two where Batch is on, and nothing of the database's",
 		// The revocation, stated exactly: write-once outcome, and fx as the
 		// only bound until it exists.
@@ -832,11 +876,16 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		// are those sentences.
 		"the service is wired as of 0.10.1",
 		// The auths the switch admits, named rather than "every `agent.auth`":
-		// `vertex` — the default — is the one it never admits, and the launcher
-		// puts no address on such a repository's job at all (the switch,
-		// infra.CredentialsServiceServes; internal/cli's credentialsServiceLaunchEnv),
-		// so "every `agent.auth` reaches it" told a `vertex` repository's owner
-		// that a credential the service never sees was brokered.
+		// `vertex` — the default — is the one it never admits, and the service
+		// serves no model call of such a repository (the switch,
+		// infra.CredentialsServiceServes), so "every `agent.auth` reaches it"
+		// told a `vertex` repository's owner that a credential the service
+		// never sees was brokered. It IS handed the address (D3326,
+		// credentialsServiceLaunchEnv's vertex arm), which the bullet says and
+		// this comment does not deny: the fetch of the workflow's own secrets
+		// and the keyless git provider read it, and its Vertex calls do not.
+		// A chain that names Vertex is served all the same (D3174), which is
+		// the sentence the same bullet carries beside this one.
 		"every `agent.auth` the switch admits — `cascade`, `api-key` and `oauth` — reaches it",
 		"`vertex` is the one it does not admit at all",
 		"its calls go to Vertex AI on the job's own service account",
