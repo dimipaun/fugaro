@@ -2098,10 +2098,13 @@ func TestInitRepoJSONCarriesRetirements(t *testing.T) {
 	}
 }
 
-// The secret-safety assertion (Review Focus 2): across a whole retirement,
-// nothing ever deletes or destroys a secret or a secret version, and no
-// terraform invocation is a destroy. The state removal is what keeps the
-// container's value: it leaves Secret Manager untouched.
+// The secret-safety assertion (Review Focus 2, in the one place R7 does not
+// reach): across a whole retirement, nothing deletes or destroys a secret or a
+// secret version, and no terraform invocation is a destroy. The state removal
+// is what keeps the container's value: it leaves Secret Manager untouched. The
+// container this rig retires is not one the release class covers — its value is
+// not in a bundle and its repository is not served — and the class that IS
+// deleted is update_delete_keys_test.go's.
 func TestInitRepoRetireNeverTouchesSecretManager(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
 	// The container the state holds is live in Secret Manager with a value:
