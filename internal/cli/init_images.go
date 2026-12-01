@@ -199,26 +199,28 @@ type imagesStage struct {
 func newImagesStage(e *initEngine) *imagesStage { return &imagesStage{e: e} }
 
 // RunsBefore is UP3's one conditional edge (D3475): the image builds read the
-// installation's own outputs — the runs bucket, the registry host — and on a
-// run that already holds them they come from that record rather than from the
-// plan of a root that would have to make them, so there is nothing in the
-// installation stage (or the Firebase root behind it) for the builds to wait
-// for, and `fugaro update` submits them while the root is still being looked
-// at. A run that does not hold them — the first install, a machine whose
-// config was never written — waits for both, as every other stage does.
+// installation's own outputs, and on a machine that already records them —
+// the address of the budget database, the whole of what "this installation
+// exists and it is ours" means here (F6, budgetDatabaseKnown) — there is
+// nothing in the installation stage, or in the Firebase root behind it, for
+// the builds to wait for, so `fugaro update` submits them while the root is
+// still being looked at. A run that does not record them — the first install,
+// a machine whose config was never written — waits for both, as every other
+// stage does.
 //
-// What the run holds is the local config it read, which is where a converged
-// run wrote those outputs (NU2's cached record, F29). It is a reading of what
-// this run already has and never a plan: the stages it runs before are the
-// ones that would make the plan.
+// The history leg is why the Firebase stage is in the same answer: on such a
+// machine the run mirrors no history image at all (items, F29), so the root it
+// would otherwise wait for is one nothing in this stage reads.
+//
+// It is a reading of what this run already has and never a plan: the stages it
+// runs before are the ones that would make the plan.
 func (s *imagesStage) RunsBefore(_ context.Context, needed string) bool {
 	switch needed {
 	case initflow.Installation, initflow.Firebase:
 	default:
 		return false
 	}
-	lc := s.e.lc
-	return lc != nil && lc.RunsBucket != "" && lc.RegistryHost != ""
+	return s.e.lc != nil && s.e.budgetDatabaseKnown()
 }
 
 func (s *imagesStage) Name() string                 { return initflow.Images }
@@ -1075,8 +1077,22 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	}
 	// The engine's own view of the local config follows the file it just
 	// wrote, so a rerun of this stage in the same process sees the pin and
-	// says No changes rather than resolving and confirming it again.
-	s.e.lc = &next
+	// says No changes rather than resolving and confirming it again. Only the
+	// members this stage wrote are taken from the file's copy, and never the
+	// whole of it: the file is a moment behind the run, and the members the
+	// run holds in memory and has not written yet — the profiles
+	// createDefaultProfiles composed before the loop, the catalog entry the
+	// same step wrote — are the run's, not this stage's to drop. Which of
+	// them are here is why this stage may run before the installation root
+	// plans at all (RunsBefore, D3475): it must leave what that stage reads
+	// exactly as it found it.
+	engine := *s.e.lc
+	engine.BaseImages = next.BaseImages
+	engine.ImageSource = next.ImageSource
+	if next.ImageCatalog != nil {
+		engine.ImageCatalog = next.ImageCatalog
+	}
+	s.e.lc = &engine
 	if !r.o.planOnly {
 		r.publishSharedConfig(ctx, &next)
 	}
