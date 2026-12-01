@@ -414,8 +414,8 @@ func e2ePersonalLaunch(t *testing.T, st *e2ePersonalStand, person, sub, run stri
 	(&personGcloudStub{configOut: personalAccountJSON, tokenOut: fakeLauncherToken}).use(t)
 	prevIdentity, prevGrant, prevWarn := personGrantIdentity, personGrant, launchWarn
 	t.Cleanup(func() { personGrantIdentity, personGrant, launchWarn = prevIdentity, prevGrant, prevWarn })
-	personGrantIdentity = func(_ context.Context, serviceURL string) (string, error) {
-		return st.google.jobs.sign(t, map[string]any{
+	personGrantIdentity = func(_ context.Context, serviceURL, _ string) (personMint, error) {
+		return personMint{Token: st.google.jobs.sign(t, map[string]any{
 			"iss":            "https://accounts.google.com",
 			"aud":            serviceURL,
 			"email":          person,
@@ -424,7 +424,7 @@ func e2ePersonalLaunch(t *testing.T, st *e2ePersonalStand, person, sub, run stri
 			"iat":            st.now.Unix(),
 			"nbf":            st.now.Unix(),
 			"exp":            st.now.Add(time.Hour).Unix(),
-		}), nil
+		})}, nil
 	}
 	// The real grant call, against the workspace's own listener: the address the
 	// record carries is the listener's, which is what the launch reads.

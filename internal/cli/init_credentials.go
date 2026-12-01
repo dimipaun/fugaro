@@ -746,7 +746,9 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 // usable to a repository is the roles/run.invoker grant its own root's apply
 // makes (modules/workflow/sa.tf's google_cloud_run_v2_service_iam_member.
 // credentials; the installation root grants run.invoker to operators, the
-// coordinator and the verifier and to no job account). Recording readiness for
+// coordinator and the verifier, and to the one profile-job account every
+// profile job runs as — never to a per-account job account). Recording
+// readiness for
 // a repository whose root this run does not apply is therefore a record of
 // something that did not happen: its launch would be handed the service's
 // address while its job accounts hold no grant, and a `cascade` run has no

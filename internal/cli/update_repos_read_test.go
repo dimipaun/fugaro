@@ -339,8 +339,8 @@ func TestEnrolledReposNameTheFix(t *testing.T) {
 		})
 		lc.CredentialsService = &localcfg.CredentialsService{URL: mint.url}
 		prev := serviceReadIdentity
-		serviceReadIdentity = func(context.Context, string, string) (string, error) {
-			return "", errors.New("the gcloud command that mints one is not on PATH")
+		serviceReadIdentity = func(context.Context, string, string) (personMint, error) {
+			return personMint{}, errors.New("the gcloud command that mints one is not on PATH")
 		}
 		t.Cleanup(func() { serviceReadIdentity = prev })
 		stubEnrolledRead(t, nil, enrolledProvider)

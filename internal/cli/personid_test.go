@@ -1,13 +1,25 @@
 package cli
 
-// The launcher's own Google ID token (A3, D902, personid.go): the argv the mint
-// is run with, and the refusals a machine that cannot mint one gets. Every test
-// here replaces the two gcloud seams, so no test runs a real gcloud and none
-// mints a real credential.
+// A person's own Google ID token (A3, D902, personid.go): the document the mint
+// reads, the exchange it makes, the argv the gcloud fallback is run with, and
+// the refusals a machine that can mint one neither way gets.
+//
+// Every test here replaces the seams the mint is run through — the ADC document
+// (personADCDocument), the token endpoint (personADCTokenURL, pointed at a
+// server of the test's own) and gcloud's own two process seams — so no test
+// reads the machine it runs on and none mints a real credential. The machine's
+// own ADC cannot be read by accident: TestMain points
+// GOOGLE_APPLICATION_CREDENTIALS at a path that does not exist (main_test.go).
 
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -47,9 +59,58 @@ func (s *personGcloudStub) use(t *testing.T) *personGcloudStub {
 	return s
 }
 
-// TestPersonIdentityArgsIsTheAccountsOwnMint is the argv rule the mint's
-// correctness rests on: gcloud refuses --audiences outright for a user account,
-// so a person's own login takes the plain mint — the token whose audience is
+// personGcloudLoggedIn is gcloud's own listing for a person's own login, which
+// is what every mint below that means to reach gcloud is run against.
+const personGcloudLoggedIn = `{"core":{"account":"operator@example.invalid"}}`
+
+// The ADC document fixtures, and the tokens they stand for. Every value is
+// obviously a fixture: a client secret, a refresh token and an ID token are all
+// credentials, and a literal shaped like a real one is a defect whether or not
+// it is one (CLAUDE.md, "No secret-shaped literals").
+const (
+	adcClientIDFixture     = "a-fixture-client-id-not-a-credential"
+	adcClientSecretFixture = "a-fixture-client-secret-not-a-credential"
+	adcRefreshFixture      = "a-fixture-refresh-token-not-a-credential"
+	adcTokenFixture        = "a-fixture-adc-id-token-not-a-credential"
+	gcloudTokenFixture     = "a-fixture-gcloud-id-token-not-a-credential"
+
+	adcAuthorizedUserDoc  = `{"type":"authorized_user","client_id":"` + adcClientIDFixture + `","client_secret":"` + adcClientSecretFixture + `","refresh_token":"` + adcRefreshFixture + `"}`
+	adcServiceAccountDoc  = `{"type":"service_account","client_email":"run@proj.iam.gserviceaccount.com"}`
+	adcExternalAccountDoc = `{"type":"external_account","audience":"//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/x"}`
+)
+
+// personADCDocumentStub replaces the ADC document the mint reads. An empty doc
+// is a machine with no ADC at all.
+func personADCDocumentStub(t *testing.T, doc string) {
+	t.Helper()
+	old := personADCDocument
+	personADCDocument = func() []byte { return []byte(doc) }
+	t.Cleanup(func() { personADCDocument = old })
+}
+
+// personADCExchangeStub points the exchange at a server of the test's own and
+// records the form of every request it receives (never its answer: the answer
+// carries the token the fixture's document is exchanged for, and nothing here
+// reads a real credential). answer is written by the test.
+func personADCExchangeStub(t *testing.T, answer func(w http.ResponseWriter)) *[]url.Values {
+	t.Helper()
+	forms := &[]url.Values{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		form, _ := url.ParseQuery(string(raw))
+		*forms = append(*forms, form)
+		answer(w)
+	}))
+	t.Cleanup(srv.Close)
+	old := personADCTokenURL
+	personADCTokenURL = srv.URL
+	t.Cleanup(func() { personADCTokenURL = old })
+	return forms
+}
+
+// TestPersonIdentityArgsIsTheAccountsOwnMint is the argv rule the gcloud
+// fallback rests on: gcloud refuses --audiences outright for a user account, so
+// a person's own login takes the plain mint — the token whose audience is
 // gcloud's own client id, the second audience the credentials service's person
 // class admits — while a service account takes the audience-scoped one, and an
 // impersonated identity takes --include-email as well, because the email claim
@@ -82,35 +143,108 @@ func TestPersonIdentityArgsIsTheAccountsOwnMint(t *testing.T) {
 	}
 }
 
-// TestPersonIDTokenMintsTheTrimmedAnswer: gcloud's answer is a token and a
-// newline, and what the service is presented with is the token.
-func TestPersonIDTokenMintsTheTrimmedAnswer(t *testing.T) {
-	s := (&personGcloudStub{
-		configOut: `{"core":{"account":"operator@example.invalid"}}`,
-		tokenOut:  "a-token-fixture\n",
-	}).use(t)
+// TestPersonIdentityMintsFromTheADCLogin is the whole of this task: a person's
+// own Application Default Credentials mint the ID token every command presents,
+// gcloud is not run at all, and what is sent is the document's OWN client id,
+// client secret and refresh token — never a value written into this source.
+func TestPersonIdentityMintsFromTheADCLogin(t *testing.T) {
+	const url = "https://fugaro-credentials-abc-uc.a.run.app"
+	personADCDocumentStub(t, adcAuthorizedUserDoc)
+	forms := personADCExchangeStub(t, func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id_token":"` + adcTokenFixture + `","access_token":"a-fixture-access-token"}`))
+	})
+	// gcloud is stubbed and must NOT be reached: a machine whose ADC answers
+	// needs no gcloud login at all, which is the point of the change.
+	gcloud := (&personGcloudStub{configOut: personGcloudLoggedIn, tokenOut: gcloudTokenFixture}).use(t)
 
-	tok, err := personIDToken(context.Background(), "https://fugaro-credentials-abc-uc.a.run.app")
+	m, err := personIdentity(context.Background(), url, "a launch asks for an identity")
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
-	if tok != "a-token-fixture" {
-		t.Errorf("the mint answered %q, want the trimmed token", tok)
+	if m.Token != adcTokenFixture {
+		t.Errorf("the mint answered %q, want the ADC login's own id_token", m.Token)
 	}
-	if len(s.args) != 2 || s.args[1][1] != "print-identity-token" {
-		t.Fatalf("the mint ran %q, want gcloud's own listing and then the mint", s.args)
+	if len(gcloud.args) != 0 {
+		t.Errorf("the mint ran gcloud %q, and a machine with an ADC login needs no gcloud", gcloud.args)
+	}
+	if m.Gcloud == nil {
+		t.Fatalf("the mint carries no gcloud token, and a service one release behind refuses the ADC one")
+	}
+	if len(*forms) != 1 {
+		t.Fatalf("the exchange was made %d times, want once", len(*forms))
+	}
+	form := (*forms)[0]
+	for _, want := range []struct{ key, value string }{
+		{"grant_type", "refresh_token"},
+		{"client_id", adcClientIDFixture},
+		{"client_secret", adcClientSecretFixture},
+		{"refresh_token", adcRefreshFixture},
+	} {
+		if got := form.Get(want.key); got != want.value {
+			t.Errorf("the exchange sent %s=%q, want the ADC document's own value", want.key, got)
+		}
 	}
 }
 
-// TestPersonIDTokenRefusesWithoutAUsableCredential: every state in which this
-// machine cannot present an identity is a refusal naming the fix, and none of
-// them carries a value: the token is a credential and gcloud's own words are
-// another writer's.
-//
-// Mutation (run, restore): return the raw output where the checks refuse — a
-// token that is not one header value reaches the service's Authorization
-// header, which is the request a header-splitting value would corrupt.
-func TestPersonIDTokenRefusesWithoutAUsableCredential(t *testing.T) {
+// TestPersonIdentityFallsBackToGcloudWhenTheADCCannotAnswer: every machine this
+// exchange cannot serve — no ADC, an unreadable document, a service account's,
+// an impersonated account's or an external account's, and an endpoint that
+// refuses the exchange — takes the gcloud mint unchanged, which is what nothing
+// that worked before this release stops working means.
+func TestPersonIdentityFallsBackToGcloudWhenTheADCCannotAnswer(t *testing.T) {
+	const url = "https://fugaro-credentials-abc-uc.a.run.app"
+	for _, tc := range []struct {
+		name   string
+		doc    string
+		answer func(w http.ResponseWriter)
+	}{
+		{"no ADC at all", "", nil},
+		{"a document that is not JSON", "not a document", nil},
+		{"a service account's ADC", adcServiceAccountDoc, nil},
+		{"an external account's ADC", adcExternalAccountDoc, nil},
+		{"an authorized user's document with no secret", `{"type":"authorized_user","client_id":"a-fixture-client-id"}`, nil},
+		{"an exchange the endpoint refuses", adcAuthorizedUserDoc, func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+		}},
+		{"an answer with no id_token", adcAuthorizedUserDoc, func(w http.ResponseWriter) {
+			_, _ = w.Write([]byte(`{"access_token":"a-fixture-access-token"}`))
+		}},
+		{"an answer that is not JSON", adcAuthorizedUserDoc, func(w http.ResponseWriter) {
+			_, _ = w.Write([]byte(`not an answer`))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			personADCDocumentStub(t, tc.doc)
+			forms := personADCExchangeStub(t, tc.answer)
+			gcloud := (&personGcloudStub{configOut: personGcloudLoggedIn, tokenOut: gcloudTokenFixture}).use(t)
+
+			m, err := personIdentity(context.Background(), url, "a launch asks for an identity")
+			if err != nil {
+				t.Fatalf("mint: %v", err)
+			}
+			if m.Token != gcloudTokenFixture {
+				t.Errorf("the mint answered %q, want the gcloud minted token", m.Token)
+			}
+			if m.Gcloud != nil {
+				t.Errorf("a gcloud minted token carries a gcloud fallback, and it IS the gcloud mint")
+			}
+			if len(gcloud.args) != 2 {
+				t.Fatalf("the mint ran %q, want gcloud's own listing and then the mint", gcloud.args)
+			}
+			if len(*forms) > 1 {
+				t.Errorf("the exchange was made %d times, want at most once", len(*forms))
+			}
+		})
+	}
+}
+
+// TestPersonIdentityRefusesWithTheADCLoginWhenNoCredentialCanMint: a machine
+// with neither an ADC nor a gcloud login is refused, and the refusal names the
+// one command that answers it — `gcloud auth application-default login`, which
+// is what the mint reads first and needs no gcloud login beside it.
+func TestPersonIdentityRefusesWithTheADCLoginWhenNoCredentialCanMint(t *testing.T) {
 	const url = "https://fugaro-credentials-abc-uc.a.run.app"
 	for _, tc := range []struct {
 		name string
@@ -120,22 +254,266 @@ func TestPersonIDTokenRefusesWithoutAUsableCredential(t *testing.T) {
 		{"no gcloud on PATH", &personGcloudStub{lookPathErr: errors.New("not found")}, "is not on PATH"},
 		{"no account configured", &personGcloudStub{configOut: `{}`}, "has no Google account"},
 		{"the listing cannot be read", &personGcloudStub{configOut: `not json`}, "has no Google account"},
-		{"the mint fails", &personGcloudStub{configOut: `{"core":{"account":"operator@example.invalid"}}`, tokenErr: errors.New("gcloud said no")}, "could not be minted"},
-		{"an empty answer", &personGcloudStub{configOut: `{"core":{"account":"operator@example.invalid"}}`, tokenOut: "  \n"}, "no usable identity token"},
-		{"an answer with a newline inside", &personGcloudStub{configOut: `{"core":{"account":"operator@example.invalid"}}`, tokenOut: "one\ntwo\n"}, "no usable identity token"},
+		{"the mint fails", &personGcloudStub{configOut: personGcloudLoggedIn, tokenErr: errors.New("gcloud said no")}, "could not be minted"},
+		{"an empty answer", &personGcloudStub{configOut: personGcloudLoggedIn, tokenOut: "  \n"}, "no usable identity token"},
+		{"an answer with a newline inside", &personGcloudStub{configOut: personGcloudLoggedIn, tokenOut: "one\ntwo\n"}, "no usable identity token"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			personADCDocumentStub(t, "")
 			tc.stub.use(t)
-			tok, err := personIDToken(context.Background(), url)
+
+			m, err := personIdentity(context.Background(), url, "a launch asks for an identity")
 			if ExitCode(err) != ExitUserError {
-				t.Fatalf("mint = %q, %v, want a user error", tok, err)
+				t.Fatalf("mint = %q, %v, want a user error", m.Token, err)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("the refusal does not say %q: %v", tc.want, err)
 			}
-			if tok != "" {
-				t.Errorf("the refused mint answered %q, want no token at all", tok)
+			if !strings.Contains(err.Error(), "application-default login") {
+				t.Errorf("the refusal does not name the fix, the ADC login: %v", err)
+			}
+			if m.Token != "" {
+				t.Errorf("the refused mint answered %q, want no token at all", m.Token)
 			}
 		})
+	}
+}
+
+// TestPersonIdentityPutsNoValueOfTheDocumentInARefusal: the ADC document is the
+// person's own credential — a refresh token and a client secret — and nothing
+// the exchange or the gcloud fallback answers with may carry one into a
+// sentence (CLAUDE.md's credentials-service rule).
+func TestPersonIdentityPutsNoValueOfTheDocumentInARefusal(t *testing.T) {
+	const url = "https://fugaro-credentials-abc-uc.a.run.app"
+	personADCDocumentStub(t, adcAuthorizedUserDoc)
+	personADCExchangeStub(t, func(w http.ResponseWriter) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"` + adcRefreshFixture + `"}`))
+	})
+	(&personGcloudStub{lookPathErr: errors.New("not found")}).use(t)
+
+	m, err := personIdentity(context.Background(), url, "a launch asks for an identity")
+	if err == nil {
+		t.Fatalf("the mint answered %q, and both ways of minting one are closed", m.Token)
+	}
+	for _, secret := range []string{adcRefreshFixture, adcClientSecretFixture, adcClientIDFixture, adcTokenFixture} {
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("the refusal carries a value out of the person's ADC document: %v", err)
+		}
+	}
+}
+
+// TestPersonADCDocumentReadsTheOneTheLibrariesWould is the lookup order the
+// Google libraries themselves make: GOOGLE_APPLICATION_CREDENTIALS first, then
+// gcloud's own directory (CLOUDSDK_CONFIG, else ~/.config/gcloud) and the file
+// `gcloud auth application-default login` writes there.
+func TestPersonADCDocumentReadsTheOneTheLibrariesWould(t *testing.T) {
+	write := func(dir, name, doc string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatalf("building the fixture's ADC directory: %v", err)
+		}
+		if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+			t.Fatalf("writing the fixture's ADC document: %v", err)
+		}
+		return path
+	}
+	// The real reader, not a stub: this test IS the lookup.
+	reader := personADCDocumentFromDisk
+
+	t.Run("GOOGLE_APPLICATION_CREDENTIALS", func(t *testing.T) {
+		dir := t.TempDir()
+		path := write(dir, "credentials.json", adcAuthorizedUserDoc)
+		// CLOUDSDK_CONFIG names a file that would answer first if it were read.
+		other := t.TempDir()
+		write(other, personADCFileName, adcServiceAccountDoc)
+		t.Setenv(personADCPathEnv, path)
+		t.Setenv(personADCConfigEnv, other)
+		if got := string(reader()); got != adcAuthorizedUserDoc {
+			t.Errorf("the reader answered %q, want the document GOOGLE_APPLICATION_CREDENTIALS names", got)
+		}
+	})
+
+	t.Run("CLOUDSDK_CONFIG", func(t *testing.T) {
+		dir := t.TempDir()
+		write(dir, personADCFileName, adcAuthorizedUserDoc)
+		t.Setenv(personADCPathEnv, "")
+		t.Setenv(personADCConfigEnv, dir)
+		if got := string(reader()); got != adcAuthorizedUserDoc {
+			t.Errorf("the reader answered %q, want the document gcloud's own directory holds", got)
+		}
+	})
+
+	t.Run("the default gcloud directory", func(t *testing.T) {
+		home := t.TempDir()
+		write(filepath.Join(home, ".config", "gcloud"), personADCFileName, adcAuthorizedUserDoc)
+		t.Setenv(personADCPathEnv, "")
+		t.Setenv(personADCConfigEnv, "")
+		t.Setenv("HOME", home)
+		if got := string(reader()); got != adcAuthorizedUserDoc {
+			t.Errorf("the reader answered %q, want the document ~/.config/gcloud holds", got)
+		}
+	})
+
+	t.Run("no ADC anywhere", func(t *testing.T) {
+		t.Setenv(personADCPathEnv, "")
+		t.Setenv(personADCConfigEnv, "")
+		t.Setenv("HOME", t.TempDir())
+		if got := reader(); len(got) != 0 {
+			t.Errorf("the reader answered %q, want no document at all", got)
+		}
+	})
+}
+
+// TestPersonMintDoRetriesOnceWithTheGcloudToken is the version skew: a service
+// deployed before this release refuses the token the ADC login minted, and the
+// person's call is made once more with the gcloud minted one rather than left
+// stranded. Only that answer is retried.
+func TestPersonMintDoRetriesOnceWithTheGcloudToken(t *testing.T) {
+	call := func(t *testing.T, srv *httptest.Server, tokens *[]string) func(context.Context, string) (*http.Response, error) {
+		t.Helper()
+		return func(ctx context.Context, token string) (*http.Response, error) {
+			*tokens = append(*tokens, token)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v1/slip", nil)
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Authorization", "Bearer "+token)
+			return srv.Client().Do(req)
+		}
+	}
+	serve := func(statuses ...int) (*httptest.Server, *[]string) {
+		seen := &[]string{}
+		n := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*seen = append(*seen, r.Header.Get("Authorization"))
+			status := statuses[len(statuses)-1]
+			if n < len(statuses) {
+				status = statuses[n]
+			}
+			n++
+			w.WriteHeader(status)
+		}))
+		return srv, seen
+	}
+
+	t.Run("the service refuses the ADC token", func(t *testing.T) {
+		srv, seen := serve(http.StatusForbidden, http.StatusOK)
+		defer srv.Close()
+		tokens := &[]string{}
+		m := personMint{Token: adcTokenFixture, Gcloud: func(context.Context) (string, error) { return gcloudTokenFixture, nil }}
+
+		resp, err := personMintDo(context.Background(), m, call(t, srv, tokens))
+		if err != nil {
+			t.Fatalf("the call: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("the call answered %d, want the second attempt's answer", resp.StatusCode)
+		}
+		if len(*tokens) != 2 {
+			t.Fatalf("the call was presented %q, want the ADC token and then the gcloud one", *tokens)
+		}
+		if (*tokens)[0] != adcTokenFixture || (*tokens)[1] != gcloudTokenFixture {
+			t.Errorf("the call was presented %q, want the ADC token and then the gcloud one", *tokens)
+		}
+		if len(*seen) != 2 || (*seen)[1] != "Bearer "+gcloudTokenFixture {
+			t.Errorf("the service was sent %q, want the gcloud token's bearer second", *seen)
+		}
+	})
+
+	t.Run("a gcloud minted token carries no second attempt", func(t *testing.T) {
+		srv, _ := serve(http.StatusForbidden)
+		defer srv.Close()
+		tokens := &[]string{}
+		if _, err := personMintDo(context.Background(), personMint{Token: gcloudTokenFixture}, call(t, srv, tokens)); err != nil {
+			t.Fatalf("the call: %v", err)
+		}
+		if len(*tokens) != 1 {
+			t.Errorf("the call was made %d times, want once: there is no second token to present", len(*tokens))
+		}
+	})
+
+	t.Run("another refusal is not retried", func(t *testing.T) {
+		srv, _ := serve(http.StatusServiceUnavailable)
+		defer srv.Close()
+		tokens := &[]string{}
+		m := personMint{Token: adcTokenFixture, Gcloud: func(context.Context) (string, error) { return gcloudTokenFixture, nil }}
+		if _, err := personMintDo(context.Background(), m, call(t, srv, tokens)); err != nil {
+			t.Fatalf("the call: %v", err)
+		}
+		if len(*tokens) != 1 {
+			t.Errorf("the call was made %d times, want once: only the service's identity refusal is answered with a second token", len(*tokens))
+		}
+	})
+
+	t.Run("a fallback that cannot mint leaves the service's own answer", func(t *testing.T) {
+		srv, _ := serve(http.StatusForbidden)
+		defer srv.Close()
+		tokens := &[]string{}
+		m := personMint{Token: adcTokenFixture, Gcloud: func(context.Context) (string, error) {
+			return "", errors.New("no gcloud login")
+		}}
+		resp, err := personMintDo(context.Background(), m, call(t, srv, tokens))
+		if err != nil {
+			t.Fatalf("the call: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("the call answered %d, want the service's own refusal", resp.StatusCode)
+		}
+		if len(*tokens) != 1 {
+			t.Errorf("the call was made %d times, want once", len(*tokens))
+		}
+	})
+}
+
+// TestPersonMintTokensAnswerTheTwoIdentitiesOfOneMint is the read mint's half of
+// the skew: the credentials service's read client presents `present` and, when
+// the service refuses it, presents `alternate` — the gcloud-minted token of the
+// same mint, minted once and only for that, while `present` keeps answering the
+// ADC token so a service that admits it is never handed the other one.
+func TestPersonMintTokensAnswerTheTwoIdentitiesOfOneMint(t *testing.T) {
+	asked := 0
+	present, alternate := personMintTokens(func(context.Context) (personMint, error) {
+		asked++
+		return personMint{Token: adcTokenFixture, Gcloud: func(context.Context) (string, error) {
+			return gcloudTokenFixture, nil
+		}}, nil
+	})
+	for i := 0; i < 3; i++ {
+		got, err := present(context.Background())
+		if err != nil {
+			t.Fatalf("present, ask %d: %v", i+1, err)
+		}
+		if got != adcTokenFixture {
+			t.Errorf("present answered %q, want the ADC token every time", got)
+		}
+	}
+	got, err := alternate(context.Background())
+	if err != nil {
+		t.Fatalf("alternate: %v", err)
+	}
+	if got != gcloudTokenFixture {
+		t.Errorf("alternate answered %q, want the gcloud token", got)
+	}
+	if asked != 1 {
+		t.Errorf("the mint was made %d times, want once: a read presents two tokens of one mint, not two mints", asked)
+	}
+}
+
+// TestPersonMintTokensAlternateRefusesAMintWithOneWay: a machine whose token
+// comes from gcloud alone has no other one to present, and the read mint keeps
+// the service's own answer rather than asking twice with the same token.
+func TestPersonMintTokensAlternateRefusesAMintWithOneWay(t *testing.T) {
+	present, alternate := personMintTokens(func(context.Context) (personMint, error) {
+		return personMint{Token: gcloudTokenFixture}, nil
+	})
+	if got, err := present(context.Background()); err != nil || got != gcloudTokenFixture {
+		t.Fatalf("present = %q, %v", got, err)
+	}
+	if _, err := alternate(context.Background()); err == nil {
+		t.Error("alternate minted a token for a mint that has one way")
 	}
 }

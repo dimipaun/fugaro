@@ -412,6 +412,7 @@ func TestMergeMintRefusesPersonReadCaller(t *testing.T) {
 	}{
 		{"a person of this installation", s.personToken(testPersonAccount)},
 		{"a person's ambient gcloud token", s.personToken(testPersonAccount, func(c map[string]any) { c["aud"] = GcloudAudience })},
+		{"a person's ADC token", s.personToken(testPersonAccount, func(c map[string]any) { c["aud"] = ADCAudience })},
 		{"the orchestrator's own address for gcloud's audience", s.orchestratorToken(func(c map[string]any) { c["aud"] = GcloudAudience })},
 		{"the coordinator's account", s.personToken(testCoordinatorAccount)},
 		{"a stranger", s.personToken(testOtherPerson)},

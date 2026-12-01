@@ -1886,7 +1886,7 @@ func TestTheFirebaseProjectDefaultNamesTheIdAndNotTheStage(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v:\n%s", err, out)
 			}
-			if l := stepLineOf(reportLines(out), initflow.Firebase); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Firebase)+" no budget database was created") {
+			if l := stepLineOf(reportLines(out), initflow.Firebase); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Firebase)+" no budget database was created") {
 				t.Errorf("with %s the Firebase stage is %q, want the no-flag arm's one line: the default names which project a backend would use, it does not ask for one\n%s", name, l, out)
 			}
 			for _, c := range r.calls(t) {
@@ -2159,8 +2159,10 @@ func TestUpdateLeavesCurrentRulesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Rules)) {
-		t.Errorf("the rules stage is %q, want a tick:\n%s", l, out)
+	// The rules the run found are already its own generation, so the stage
+	// ends unchanged rather than ticked (D3474) and deploys nothing.
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Rules)) {
+		t.Errorf("the rules stage is %q, want the unchanged mark:\n%s", l, out)
 	}
 	if db.RulePuts() != 0 {
 		t.Error("the run rewrote rules that are already this generation")
@@ -3022,8 +3024,10 @@ func TestUpdateTwiceLeavesTheRulesAndMarkerAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Rules)) {
-		t.Errorf("the rules stage is %q on the second update, want a tick:\n%s", l, out)
+	// The second run deploys nothing, so its rules stage ends unchanged rather
+	// than ticked (D3474) — and it still says so in a line of its own.
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Rules)) {
+		t.Errorf("the rules stage is %q on the second update, want the unchanged mark:\n%s", l, out)
 	}
 	if db.RulePuts() != puts {
 		t.Errorf("the second update deployed the rules again: %d deploy(s), was %d", db.RulePuts(), puts)

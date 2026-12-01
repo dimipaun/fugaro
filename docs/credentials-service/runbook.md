@@ -237,7 +237,7 @@ The value comes in on **stdin only** and is never an argument, and the command i
 
 **Who the consumer is minted to, one caller class per command (B1, B2, B5).** The read mint admits exactly two classes, and which one a call arrives as is decided by the verified email of the Google ID token it presents (`internal/credsvc/auth.go`'s `VerifyReadCaller` and `readCallerClass`; the people are the installation's operators, the `PersonAccounts` that file's `Authenticator` is built from):
 
-- the **person class** — a person, for `coordinator show` on a Bitbucket repository and for that person's **own local** `coordinator status --repo <owner/name>`. A user account's own `gcloud auth print-identity-token` is enough: that class admits the token's gcloud audience beside the service's own URL;
+- the **person class** — a person, for `coordinator show` on a Bitbucket repository and for that person's **own local** `coordinator status --repo <owner/name>`. The person's own Application Default Credentials are enough — `fugaro` mints the token from them, and `fugaro update` deploys the service that admits the audience that token carries: that class admits the ADC audience and gcloud's own audience beside the service's own URL;
 - the **coordinator class** — **the coordinator account alone**, for the sweep the coordinator job runs. Every other account is refused by name, including the coordinator's planned resident service, and that class admits the service's URL as the token's audience and nothing else.
 
 **Nothing a person runs goes through the coordinator class, and nothing the coordinator runs goes through the person class.** The consumer itself is the same entry for both, and a class admits only while the bundle holds one.

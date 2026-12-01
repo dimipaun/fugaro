@@ -18,12 +18,16 @@
 //      new argv, and the reason is one argument and not shell text;
 //   3. **the outcome kinds** -- the closed four, so a later task cannot widen the
 //      set by spelling a fifth;
-//   4. **the stub** -- `createHaltFleet` has the contract's signature, and the
-//      stub answers `cancelled` without spawning a child or opening a window.
+//   4. **the entry seam** -- `main/halt-entry.ts`, the one import I-HALT changed,
+//      re-exports the real factory (`main/halt.ts`) and not the stub that stood
+//      there while the halt was being granted: `createHaltFleet` has the
+//      contract's signature whichever module answers it, and the two modules are
+//      one factory rather than two.
 
 import { describe, expect, it } from 'vitest'
 
-import { createHaltFleet } from '../../src/main/halt-stub'
+import { createHaltFleet } from '../../src/main/halt-entry'
+import { createHaltFleet as REAL_FACTORY } from '../../src/main/halt'
 import {
   FLEET_HALT_METHOD,
   FLEET_HALT_OPERATION,
@@ -32,40 +36,14 @@ import {
   HALT_OUTCOME_KINDS,
   HALT_REASON,
 } from '../../src/shared/halt'
-import type { HaltDeps, HaltFleet, HaltQuestion, HaltRun } from '../../src/shared/halt'
+import type { HaltDeps, HaltFleet } from '../../src/shared/halt'
 
-/** FACTORY pins the stub's signature at the type level: it must be a
- * `HaltDeps`-taking factory answering a `HaltFleet`, which is what the handler
- * map and the real factory (HM2) are held to. A stub that took no argument, or
- * answered a bare `HaltOutcome` instead of a promise of one, fails here. */
+/** FACTORY pins the entry seam's signature at the type level: what
+ * `main/index.ts` imports must be a `HaltDeps`-taking factory answering a
+ * `HaltFleet`, which is what the handler map and the real factory are held to.
+ * A seam that took no argument, or answered a bare `HaltOutcome` instead of a
+ * promise of one, fails here. */
 const FACTORY: (deps: HaltDeps) => HaltFleet = createHaltFleet
-
-/** Observed is what one stub run left behind: the argv it spawned and the
- * questions it opened a window for. Both stay empty for the stub. */
-interface Observed {
-  readonly spawned: string[][]
-  readonly asked: HaltQuestion[]
-  readonly deps: HaltDeps
-}
-
-/** observed builds the three seams over spies that record what they were
- * handed, so a stub that spawns or asks is visible here. */
-function observed(): Observed {
-  const spawned: string[][] = []
-  const asked: HaltQuestion[] = []
-  const deps: HaltDeps = {
-    project: 'fugaro',
-    spawn: async (argv: readonly string[]): Promise<HaltRun> => {
-      spawned.push([...argv])
-      return { code: 0, stdout: '', stderr: '' }
-    },
-    openConfirm: async (question: HaltQuestion): Promise<boolean> => {
-      asked.push(question)
-      return true
-    },
-  }
-  return { spawned, asked, deps }
-}
 
 describe('the halt contract', () => {
   it('names one operation and one member', () => {
@@ -84,14 +62,11 @@ describe('the halt contract', () => {
     expect(HALT_KILL_ARGV[HALT_KILL_ARGV.length - 1]).toBe('halted from the console')
   })
 
-  it('the stub spawns nothing', () => {
-    const seen = observed()
-    const halt = FACTORY(seen.deps)
-
-    return halt().then((outcome) => {
-      expect(outcome).toEqual({ kind: 'cancelled', count: null, error: null })
-      expect(seen.spawned).toEqual([])
-      expect(seen.asked).toEqual([])
-    })
+  it('the entry seam re-exports the real factory', () => {
+    // Identity and not shape: the wiring in `main/index.ts` needs the *real*
+    // factory behind the seam, and a stub that happened to answer the same
+    // signature would pass a shape check while spawning nothing (I-HALT).
+    expect(FACTORY).toBe(REAL_FACTORY)
+    expect(createHaltFleet).toBe(REAL_FACTORY)
   })
 })

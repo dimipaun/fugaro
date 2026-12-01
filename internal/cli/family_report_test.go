@@ -31,7 +31,7 @@ func familyStep(t *testing.T, account string) string {
 	if len(lines) == 0 {
 		t.Fatalf("the run printed nothing")
 	}
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Done in ") || !strings.HasSuffix(last, "step") && !strings.HasSuffix(last, "steps") {
+	if last := lines[len(lines)-1]; !isClosingLine(last) {
 		t.Errorf("the closing line is %q, want the reporter's summary:\n%s", last, account)
 	}
 	steps := make([]string, 0, 1)
@@ -422,7 +422,7 @@ func TestAccountsAddDefaultIsShort(t *testing.T) {
 	if strings.Contains(errOut, ": result") || strings.Contains(out, ": result") {
 		t.Errorf("the run still prints the result banner the step lines replace:\nstderr:\n%s\nstdout:\n%s", errOut, out)
 	}
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Done in ") || !strings.HasSuffix(last, "steps") {
+	if last := lines[len(lines)-1]; !isClosingLine(last) {
 		t.Errorf("the run's account does not close on the reporter's summary: %q\nstderr:\n%s", last, errOut)
 	}
 	// The happenings the run still owes the person are not steps and are not

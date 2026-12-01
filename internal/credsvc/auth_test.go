@@ -2594,11 +2594,12 @@ func TestLauncherSubIsTheTokenSub(t *testing.T) {
 		t.Errorf("the launcher sub = %q, want the token's own sub claim %q", got.Sub, "9876543210")
 	}
 
-	// The class's audience is gcloud's own client id and this service's URL,
-	// and no third one: the token a person's machine mints carries either.
+	// The class's audience is this service's URL and the two a person's own
+	// machine mints for, and no fourth one.
 	for name, aud := range map[string]string{
 		"the service's own audience": testAudience,
 		"gcloud's own audience":      GcloudAudience,
+		"the ADC audience":           ADCAudience,
 	} {
 		tok := f.launcherToken(func(c map[string]any) { c["aud"] = aud })
 		if _, err := f.verifyLauncher(tok); err != nil {

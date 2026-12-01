@@ -35,12 +35,17 @@ import (
 // because a test that read them out of the package would pass with any of them
 // wrong.
 const (
-	markDone    = "✔"
-	markFailed  = "✖"
-	markLeft    = "!"
-	markSkipped = "–"
-	markWaiting = "↳"
+	markDone      = "✔"
+	markFailed    = "✖"
+	markLeft      = "!"
+	markSkipped   = "–"
+	markWaiting   = "↳"
+	markUnchanged = "="
 )
+
+// stepMarks is every mark a step line opens with: the five ends a step can
+// reach (report.Step), the unchanged one among them (D3474).
+var stepMarks = []string{markDone, markFailed, markLeft, markSkipped, markUnchanged}
 
 // convergeNoise is what the fake Terraform prints on stdout and stderr: the
 // progress output a converge used to show in full, and the reason a run keeps
@@ -94,7 +99,7 @@ func waitsFor(got, target string) bool {
 // of another family — a step of `accounts add`, an image refresh's build —
 // carries the one word it was given.
 func stepName(line string) string {
-	for _, m := range []string{markDone, markFailed, markLeft, markSkipped} {
+	for _, m := range stepMarks {
 		rest, ok := strings.CutPrefix(line, m+" ")
 		if !ok {
 			continue
@@ -139,7 +144,7 @@ func namesStage(rest, w string) bool {
 // which carries its ID — a caller that reads both together gets either.
 func stepLineOf(account []string, name string) string {
 	for _, l := range account {
-		for _, m := range []string{markDone, markFailed, markLeft, markSkipped} {
+		for _, m := range stepMarks {
 			rest, ok := strings.CutPrefix(l, m+" ")
 			if !ok {
 				continue
@@ -277,7 +282,7 @@ func TestUpdateDefaultOutputIsShort(t *testing.T) {
 	if n := len(stepNames(out)); n < 6 {
 		t.Fatalf("the run printed %d steps, want update's own list:\n%s", n, out)
 	}
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Done in ") || !strings.HasSuffix(last, " steps") {
+	if last := lines[len(lines)-1]; !isClosingLine(last) {
 		t.Errorf("the closing line is %q, want the reporter's summary", last)
 	}
 	seen := map[string]bool{}
@@ -696,7 +701,10 @@ func TestUpdateJSONUnchanged(t *testing.T) {
 	if len(res.Stages) == 0 || res.state("installation") == "" {
 		t.Errorf("the document does not carry the run's stages: %+v", res.Stages)
 	}
-	if !strings.Contains(errOut, markDone+" "+initflow.DisplayName(initflow.Installation)) {
+	// The account is on stderr whatever the step's own end: this run is the
+	// second over the same installation, so the stage that wrote nothing the
+	// first time round is drawn unchanged (D3474).
+	if l := stepLineOf(reportLines(errOut), initflow.Installation); !strings.Contains(l, initflow.DisplayName(initflow.Installation)) {
 		t.Errorf("the account is not on stderr under --json:\n%s", errOut)
 	}
 	if log := newestLog(t, "update"); !strings.Contains(log, convergeNoise) {

@@ -242,22 +242,23 @@ func TestUpdateSummaryIdempotent(t *testing.T) {
 	}
 }
 
-// TestUpdateSummaryQuietWhenNothing: an installation with nothing to write hears
-// nothing. The step says one line when it created a summary and is silent
-// otherwise — a line about zero summaries on every update of every installation
-// is noise the update's own account does not need — and the two cases here are
-// the shapes of nothing: a repository with no runs at all, and one whose runs
-// have no record for a summary to stand in for (a run in flight, and one that
-// never launched). The first test in this file pins that a step which DID write
-// something says so, so the silence below is never the silence of a step that
-// did not run.
+// TestUpdateSummaryQuietWhenNothing: an installation with nothing to write is
+// told nothing happened. The step says what it wrote when it created a summary
+// and nothing at all otherwise — a line about zero summaries on every update of
+// every installation is noise the update's own account does not need — and the
+// two cases here are the shapes of nothing: a repository with no runs at all,
+// and one whose runs have no record for a summary to stand in for (a run in
+// flight, and one that never launched). The first test in this file pins that a
+// step which DID write something says so, so the unchanged line below is never
+// the silence of a step that did not run: the step is on the screen either way,
+// with the unchanged mark and nothing under it (D3474).
 func TestUpdateSummaryQuietWhenNothing(t *testing.T) {
 	t.Run("no runs at all", func(t *testing.T) {
 		r := prIndexRig(t)
 		b := prIndexBucket(t, r)
 		out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-		if strings.Contains(out, "run summaries") {
-			t.Errorf("the update says something about the run summaries over a repository with no runs:\n%s", out)
+		if l := tailStepLineOf(reportLines(out), tailStepSummary); !strings.HasPrefix(l, markUnchanged+" ") {
+			t.Errorf("the backfill step is %q over a repository with no runs, want its unchanged line and no detail:\n%s", l, out)
 		}
 		if keys := summaryKeys(t, b, "runs/"+appSlug+"/"); len(keys) != 0 {
 			t.Errorf("the update wrote %v with no run to summarize", keys)
@@ -279,8 +280,8 @@ func TestUpdateSummaryQuietWhenNothing(t *testing.T) {
 
 		out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-		if strings.Contains(out, "run summaries") {
-			t.Errorf("the update says something about the run summaries with nothing to write:\n%s", out)
+		if l := tailStepLineOf(reportLines(out), tailStepSummary); !strings.HasPrefix(l, markUnchanged+" ") {
+			t.Errorf("the backfill step is %q with nothing to write, want its unchanged line and no detail:\n%s", l, out)
 		}
 		if keys := summaryKeys(t, b, "runs/"+appSlug+"/"); len(keys) != 0 {
 			t.Errorf("the update wrote %v over runs whose records are not there to project", keys)

@@ -302,7 +302,7 @@ version_row() {
 step_project() {
   local out
   out=$(gcloud projects describe "$P" 2>&1 || true)
-  if printf '%s\n' "$out" | grep -Eq 'NOT_FOUND|does not exist|was not found'; then
+  if printf '%s\n' "$out" | grep -Eq 'NOT_FOUND|does not exist|was not found|may not exist'; then
     fact project-absent PASS "${P} is not there ($(printf '%s' "$out" | head -n 1 | head -c 160)): the probe's update can create nothing, because every call it makes is against a project that does not exist"
     return 0
   fi

@@ -3576,11 +3576,11 @@ func (s *serviceReadFixture) use(t *testing.T, f *cloudFixture) {
 	f.appendConfig(t, "credentials_service: { url: "+s.srv.URL+" }\n")
 	addRepoAppIDToFixture(t, f)
 	oldIdentity, oldURL, oldClient := personIDToken, githubAPIURL, githubAPIClient
-	personIDToken = func(ctx context.Context, url string) (string, error) {
+	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.serviceURL = url
-		return identityTokenFixture, nil
+		return personMint{Token: identityTokenFixture}, nil
 	}
 	githubAPIURL, githubAPIClient = s.srv.URL, s.srv.Client()
 	t.Cleanup(func() { personIDToken, githubAPIURL, githubAPIClient = oldIdentity, oldURL, oldClient })
@@ -3876,9 +3876,9 @@ func TestLaunchWithoutCheckoutWithoutARecordedAppIDNamesTheRead(t *testing.T) {
 	// recorded, so there is nothing to ask the service with.
 	f.appendConfig(t, "credentials_service: { url: "+s.srv.URL+" }\n")
 	old := personIDToken
-	personIDToken = func(ctx context.Context, url string) (string, error) {
+	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		t.Errorf("the identity was minted for %s although this launch records no App ID to read with", url)
-		return identityTokenFixture, nil
+		return personMint{Token: identityTokenFixture}, nil
 	}
 	t.Cleanup(func() { personIDToken = old })
 	isolateCache(t)
@@ -3968,9 +3968,9 @@ func TestLaunchWithoutCheckoutFoldsTheRepositoryKeyTheConfigRecords(t *testing.T
 func TestProjectJobAgentAuthRefusesAnAgentSessionBeforeTheForgeRead(t *testing.T) {
 	s := newServiceReadFixture(t)
 	oldIdentity, oldURL, oldClient := personIDToken, githubAPIURL, githubAPIClient
-	personIDToken = func(ctx context.Context, url string) (string, error) {
+	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		t.Errorf("an identity token was minted for %s in a coding agent's session", url)
-		return identityTokenFixture, nil
+		return personMint{Token: identityTokenFixture}, nil
 	}
 	githubAPIURL, githubAPIClient = s.srv.URL, s.srv.Client()
 	t.Cleanup(func() { personIDToken, githubAPIURL, githubAPIClient = oldIdentity, oldURL, oldClient })
@@ -4063,9 +4063,9 @@ func TestLaunchWithoutCheckoutWithoutACredentialsServiceNamesTheCheckout(t *test
 	// missing is the installation's own opt-in, which is the block the
 	// credentials stage writes.
 	old := personIDToken
-	personIDToken = func(ctx context.Context, url string) (string, error) {
+	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		t.Errorf("the identity was minted for %s although this installation has no credentials service", url)
-		return identityTokenFixture, nil
+		return personMint{Token: identityTokenFixture}, nil
 	}
 	t.Cleanup(func() { personIDToken = old })
 	addRepoAppIDToFixture(t, f.cloudFixture)
@@ -4164,7 +4164,7 @@ func TestLaunchWithoutCheckoutPresentsTheOperatorsOwnIdentity(t *testing.T) {
 func TestReadRepoConfigAtRefIsMemoizedPerRepoAndRef(t *testing.T) {
 	s := newServiceReadFixture(t)
 	oldIdentity, oldURL, oldClient := personIDToken, githubAPIURL, githubAPIClient
-	personIDToken = func(context.Context, string) (string, error) { return identityTokenFixture, nil }
+	personIDToken = func(context.Context, string) (personMint, error) { return personMint{Token: identityTokenFixture}, nil }
 	githubAPIURL, githubAPIClient = s.srv.URL, s.srv.Client()
 	t.Cleanup(func() { personIDToken, githubAPIURL, githubAPIClient = oldIdentity, oldURL, oldClient })
 
@@ -4202,7 +4202,7 @@ func TestReadRepoConfigAtRefIsMemoizedPerRepoAndRef(t *testing.T) {
 func TestServiceReadDoesNotTouchTheWorkingTree(t *testing.T) {
 	s := newServiceReadFixture(t)
 	oldIdentity, oldURL, oldClient := personIDToken, githubAPIURL, githubAPIClient
-	personIDToken = func(context.Context, string) (string, error) { return identityTokenFixture, nil }
+	personIDToken = func(context.Context, string) (personMint, error) { return personMint{Token: identityTokenFixture}, nil }
 	githubAPIURL, githubAPIClient = s.srv.URL, s.srv.Client()
 	t.Cleanup(func() { personIDToken, githubAPIURL, githubAPIClient = oldIdentity, oldURL, oldClient })
 
