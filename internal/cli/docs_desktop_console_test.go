@@ -403,6 +403,16 @@ func TestDocsDesktopConsoleContractNamesTheOtherShapesFields(t *testing.T) {
 		reflect.TypeOf(plan.StateStream{}),
 		reflect.TypeOf(planStatusDoc{}),
 		reflect.TypeOf(planStatusTotals{}),
+		// §6.36, the same command's second document (C-WINDOW, D3533/D3534/
+		// D3545): the window and one expanded page, and the four shapes under
+		// it. The Go side is the only statement of its field names, so the
+		// document's tables are held to these structs rather than to the
+		// schema's prose.
+		reflect.TypeOf(plan.WindowDoc{}),
+		reflect.TypeOf(plan.WindowPlan{}),
+		reflect.TypeOf(plan.WindowNode{}),
+		reflect.TypeOf(plan.WindowEdge{}),
+		reflect.TypeOf(plan.WindowMore{}),
 		// §6.17, the jobs-free totals read (CLI 0.16.0).
 		reflect.TypeOf(summaryDoc{}),
 		reflect.TypeOf(summaryRepo{}),
@@ -904,6 +914,14 @@ func TestDocsDesktopConsoleContractNamesNoInventedField(t *testing.T) {
 		// field table that names a key no shape carries is a field invented
 		// rather than read.
 		reflect.TypeOf(whoamiDoc{}),
+		// §6.36's window document (C-WINDOW, D3533/D3534/D3545), the same five
+		// shapes as the test above: `plan status`'s second document, which the
+		// Graph tab reads under a CLI floor. It is here for this test's own
+		// reason — a field table that names a key no shape carries is a field
+		// invented rather than read.
+		reflect.TypeOf(plan.WindowDoc{}), reflect.TypeOf(plan.WindowPlan{}),
+		reflect.TypeOf(plan.WindowNode{}),
+		reflect.TypeOf(plan.WindowEdge{}), reflect.TypeOf(plan.WindowMore{}),
 		// §6.13's coordinator shapes moved to ee/coordinator with the command,
 		// as in the test above.
 	}
