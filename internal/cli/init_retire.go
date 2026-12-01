@@ -15,6 +15,7 @@ import (
 
 	"google.golang.org/api/googleapi"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -114,7 +115,7 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 	}
 	r.retireNotes = notes
 	if len(notes) > 0 {
-		r.printRetireNotes(notes)
+		r.printRetireNotes(spec, notes)
 	}
 	rets := infra.RetireSet(orphans, infra.Retirements(r.retireState, spec))
 	// The union's rows carry what the cloud answered; the state fills the
@@ -145,9 +146,9 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 // printRetireNotes is the one informational line a kept container gets
 // (design §3.1a's convergence rule): it is not a retirement, so it must not
 // re-open the gate or re-suggest --retire on every later run, but the user
-// is told the container is still there -- by logical name and, when the
-// label list gave it, by Secret Manager ID, so a rerun after a failed delete
-// still says which container holds the value.
+// is told the container is still there -- by logical name on the screen, and
+// with the Secret Manager ID the label list gave it in the run's log, so a
+// rerun after a failed delete still says which container holds the value.
 //
 // The line says what a note IS, never what the state holds: a note is a live,
 // correctly-labelled container no job of the configuration mounts any more,
@@ -155,19 +156,57 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 // unions it back into the plan's for_each (N4), so the same run that prints
 // this line is the one that adopts it. What is promised here is therefore the
 // value, which is the one thing no step of any run touches.
-func (r *initRun) printRetireNotes(notes []infra.Retirement) {
-	var names []string
-	for _, n := range notes {
+//
+// A model credential the credentials service serves this repository is not
+// news and not the person's: no job of such a repository mounts it BY DESIGN
+// (dropModelMounts), so its container standing unmounted is the expected state
+// of a switched repository and not something to read off the screen (the
+// owner's report of 2026-11-30). Such a note keeps its whole text and its
+// Secret Manager ID, and goes where a fact the run found and can do nothing
+// about goes -- the log and the result's warnings, never the terminal
+// (detailOnly) -- so a reader chasing a container still finds it by name.
+//
+// Which names those are is config.IsServiceHeldModelSecret's answer for this
+// repository, asked with the arm the spec was planned with and the names its
+// drop took (ServedModelSecrets): a provider key the `all` arm serves is one
+// of them, and no check on its own name could say so.
+//
+// What the screen gets, for the names that are left, is one short line: the
+// fact and where the value is, and the same line with the container's Secret
+// Manager ID goes to the log beside it, so the ID survives a rerun without
+// lengthening what a person reads (CLAUDE.md). It is a list of names the run
+// says ONCE rather than a step.
+func (r *initRun) printRetireNotes(spec infra.RepoSpec, notes []infra.Retirement) {
+	var screen, screenLogged, served []string
+	servedNames := spec.ServedModelSecrets()
+	sorted := slices.Clone(notes)
+	slices.SortFunc(sorted, func(a, b infra.Retirement) int { return strings.Compare(a.Logical, b.Logical) })
+	for _, n := range sorted {
+		name := n.Logical
 		if n.SecretID != "" {
-			names = append(names, n.Logical+" ("+n.SecretID+")")
-			continue
+			name += " (" + n.SecretID + ")"
 		}
-		names = append(names, n.Logical)
+		switch {
+		case config.IsServiceHeldModelSecret(spec.ModelSecretsServed, n.Logical, servedNames):
+			served = append(served, name)
+		default:
+			screen = append(screen, n.Logical)
+			screenLogged = append(screenLogged, name)
+		}
 	}
-	slices.Sort(names)
-	fmt.Fprintf(r.stageDetail(), "note: %s %s no longer mounted by any job fugaro.yaml deploys; %s\n",
-		strings.Join(names, ", "), plural(len(names), "is", "are"),
-		"what is in Secret Manager stays there, and this is not a retirement: nothing is removed from Terraform's state and nothing is deleted")
+	if len(served) > 0 {
+		r.detailOnly(fmt.Sprintf("note: %s %s no longer mounted by any job fugaro.yaml deploys; what is in Secret Manager stays there, and this is not a retirement: nothing is removed from Terraform's state and nothing is deleted",
+			strings.Join(served, ", "), plural(len(served), "is", "are")))
+	}
+	if len(screen) > 0 {
+		// The names alone on the screen, with each container's Secret Manager ID
+		// in the run's log: progress is the log and nothing else, so the ID a
+		// rerun needs to find the container costs the screen no length.
+		fmt.Fprintf(r.stageDetail(), "note: %s %s no longer mounted by any job; the value stays in Secret Manager\n",
+			strings.Join(screen, ", "), plural(len(screen), "is", "are"))
+		fmt.Fprintf(r.progress(), "note: %s %s no longer mounted by any job; the value stays in Secret Manager\n",
+			strings.Join(screenLogged, ", "), plural(len(screenLogged), "is", "are"))
+	}
 }
 
 // retireGoingAway splits the set by what actually happens to each address

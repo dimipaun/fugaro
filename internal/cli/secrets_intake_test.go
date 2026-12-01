@@ -389,7 +389,9 @@ func TestTheIntakeCallIsTheRoutesOwnCall(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	prevIdentity := secretsIntakeIdentity
-	secretsIntakeIdentity = func(context.Context, string, string) (string, error) { return fakeLauncherToken, nil }
+	secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
+		return personMint{Token: fakeLauncherToken}, nil
+	}
 	t.Cleanup(func() { secretsIntakeIdentity = prevIdentity })
 
 	value := []byte(intakeTestValue)
@@ -460,7 +462,9 @@ func TestTheIntakeCallRefusesAnAnswerItDoesNotReadWhole(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	prevIdentity := secretsIntakeIdentity
-	secretsIntakeIdentity = func(context.Context, string, string) (string, error) { return fakeLauncherToken, nil }
+	secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
+		return personMint{Token: fakeLauncherToken}, nil
+	}
 	t.Cleanup(func() { secretsIntakeIdentity = prevIdentity })
 	call := secretsIntakeCall{
 		Path: intake.CreatePath,
@@ -519,7 +523,9 @@ func TestTheIntakeCallReadsABoundedAnswer(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	prevIdentity := secretsIntakeIdentity
-	secretsIntakeIdentity = func(context.Context, string, string) (string, error) { return fakeLauncherToken, nil }
+	secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
+		return personMint{Token: fakeLauncherToken}, nil
+	}
 	t.Cleanup(func() { secretsIntakeIdentity = prevIdentity })
 	call := secretsIntakeCall{
 		Path: intake.CreatePath,
@@ -608,9 +614,9 @@ func TestTheIntakeCallSendsABoundedRequest(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 			prevIdentity := secretsIntakeIdentity
-			secretsIntakeIdentity = func(context.Context, string, string) (string, error) {
+			secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
 				mints++
-				return fakeLauncherToken, nil
+				return personMint{Token: fakeLauncherToken}, nil
 			}
 			t.Cleanup(func() { secretsIntakeIdentity = prevIdentity })
 
@@ -682,7 +688,9 @@ func TestTheIntakeCallDoesNotFollowARedirect(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 		prevIdentity := secretsIntakeIdentity
-		secretsIntakeIdentity = func(context.Context, string, string) (string, error) { return fakeLauncherToken, nil }
+		secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
+			return personMint{Token: fakeLauncherToken}, nil
+		}
 		t.Cleanup(func() { secretsIntakeIdentity = prevIdentity })
 
 		var answer intake.SecretAnswer
@@ -1019,7 +1027,9 @@ func TestTheIntakesRefusalNamesTheRoster(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	prevIdentity := secretsIntakeIdentity
-	secretsIntakeIdentity = func(context.Context, string, string) (string, error) { return fakeLauncherToken, nil }
+	secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
+		return personMint{Token: fakeLauncherToken}, nil
+	}
 	t.Cleanup(func() { secretsIntakeIdentity = prevIdentity })
 	call := func() error {
 		return secretsIntakeOver(context.Background(), srv.URL, secretsIntakeCall{

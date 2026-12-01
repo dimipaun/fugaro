@@ -135,6 +135,52 @@ module "project_review" {
   depends_on = [module.installation]
 }
 
+# The one service account every profile job runs as (design
+# docs/job-model/spec.md item 5; plan task J2a). A profile job serves every
+# repository admitted to its profile, so its identity cannot be per repository
+# or per account: what a call is admitted FOR comes wholly from the run's claim
+# set, and the account proves only that a Fugaro job called (F25). It is
+# identitywire.ProfileJobAccountID, the address the credentials service admits
+# a claim by (RS1), and the Terraform suite's TestSharedAccountHasNoGrants holds
+# this literal to that spelling.
+#
+# Its whole reach is the one binding below: no secret grant and no bucket grant,
+# because a run claims its identity before it reads anything and then opens the
+# bucket on a token of its own (contract-run-scope.md, "The storage answer").
+# The account is inert until J4's switch moves launches onto the profile jobs.
+resource "google_service_account" "profile_job" {
+  project      = var.project
+  account_id   = "fugaro-profile-job"
+  display_name = "Fugaro profile job"
+}
+
+# A profile job reaches the credentials service the way every other job does,
+# because a call to it is served with run.invoker whatever the caller is: the
+# per-account jobs' own grant is modules/project's, and this is the same
+# binding for the one account that has no module of its own yet. Nothing else
+# is offered the account, and nothing wider: the service decides what a call is
+# admitted for from the claims, and the invoker bit is the whole of what gets
+# the call to it.
+#
+# The member is written out rather than read off the account resource, for
+# orchestrator_runner's reason below: a computed member reaches the plan
+# unknown, and internal/infra/tf's cover then cannot name the principal's kind,
+# which is what keeps this account out of every toAccounts row.
+resource "google_cloud_run_v2_service_iam_member" "profile_job_invoker" {
+  count = var.credentials_service == null ? 0 : 1
+
+  project  = var.project
+  location = var.region
+  name     = var.credentials_service.service
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:fugaro-profile-job@${var.project}.iam.gserviceaccount.com"
+
+  # The member is a string, so the account it names is ordered here by hand:
+  # nothing else in the block references it, and a grant applied before its own
+  # account fails with notFound.
+  depends_on = [module.installation, google_service_account.profile_job]
+}
+
 # The resident orchestrator's launch grant (mobile plan task P5.1b; the
 # design's section 4.3, the run.jobs.run and run.jobs.runWithOverrides row).
 # It is the only row of that table this root can carry and the installation

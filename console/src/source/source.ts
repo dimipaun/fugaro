@@ -901,6 +901,26 @@ export const NO_PLAN_NO_MERGES =
   'reading the plan without merge state needs a newer fugaro CLI: this installation’s version has no `plan status --no-merges` flag'
 
 /**
+ * NO_PLAN_WINDOW is what `plan.status` answers for a payload naming any of the
+ * plan window's four words (`window`, `expand`, `node`, `page`) on an
+ * installation whose CLI predates the release that carries the read
+ * (`PLAN_STATUS_WINDOW_CLI_FLOOR`, `src/shared/version.ts`). Refused before
+ * `resolve` -- no binary is probed and no child is spawned -- on
+ * `NO_PLAN_NO_MERGES`'s terms, so an older CLI never meets `--window` as
+ * `unknown flag`, which fails the whole read for a reason the operator can do
+ * nothing about.
+ *
+ * **One sentence for the four words**, because they are one feature: a payload
+ * carries an expand's `--node` only with its `--expand`, and the release that
+ * carries one carries all four. The renderer's side asks the same floor before
+ * it draws the gated canvas, so a console whose CLI is below the floor makes the
+ * plain read and names the CLI it needs rather than asking for a child that
+ * cannot answer.
+ */
+export const NO_PLAN_WINDOW =
+  'the plan window needs a newer fugaro CLI: this installation’s version has no `plan status --window` flag'
+
+/**
  * handlersFor answers the whole IPC surface from one source. It is a function
  * rather than a class because the surface is a table: one handler per operation,
  * each a one-line call.

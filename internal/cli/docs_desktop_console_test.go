@@ -1716,6 +1716,21 @@ func TestDocsDesktopConsoleDesignAllowListIsExactArgv(t *testing.T) {
 		// The graph screen's per-task state (console v2 plan GV2.1, the
 		// `plan.status` operation): read-only, no path in the argv.
 		"plan status --json",
+		// The same command's window and its pages (the console-fixes plan's RW,
+		// D3533 and D3534, C-WINDOW's contract): the first paint, over the open
+		// tasks of every plan with each chain cut three hops down, and the paged
+		// read of one plan's done page or of the nodes one cut point hides. They
+		// are **two more rows** for the one command, the way `logs RUN --json` and
+		// `logs RUN --url` are two: `--window` and `--expand` are alternatives and
+		// cannot be combined, and a row of this table states an exact argv. The
+		// four words are held behind `PLAN_STATUS_WINDOW_CLI_FLOOR`
+		// (`src/shared/version.ts`; GW2b registers them), which is what
+		// TestDocsDesktopConsoleSpawnWordsAreFlagsTheCLIRegisters reads the gate
+		// table for -- and each row's parenthesis carries the words its operation
+		// admits beside them, the plain read's own `--all` and `--no-merges`
+		// among them.
+		"plan status --window --json",
+		"plan status --expand <plan> --json",
 		// The dependency graph as one versioned document (the graph plan's
 		// CG9a, the `graph.read` operation): read-only, no path in the argv,
 		// and no checkout either -- its scope is the project's stored view.
@@ -2606,12 +2621,19 @@ var consoleMovedFlagWords = map[string]string{
 }
 
 // consoleGateFloorConstants names the console constant each gate in
-// `SETTINGS_EDIT_PHASE_WORD_GATES` holds its word behind: the fact the gate is
+// `SPAWN_WORD_GATES` holds its word behind: the fact the gate is
 // named by, and the `NO_APPLY_CLI_FLOOR`-shaped constant in
 // console/src/shared/version.ts that is the release the word waits for. A gate
 // whose fact is not here fails rather than passing unread, because a held word
 // with no floor is a word the console would emit to a CLI that refuses it.
-var consoleGateFloorConstants = map[string]string{"noApply": "NO_APPLY_CLI_FLOOR"}
+//
+// The plan window's fact is the second: `planWindow` is one release fact for
+// the four words GW2b registers (`PLAN_STATUS_WINDOW_CLI_FLOOR`), and the
+// constant is unset while no command in this tree registers any of them.
+var consoleGateFloorConstants = map[string]string{
+	"noApply":    "NO_APPLY_CLI_FLOOR",
+	"planWindow": "PLAN_STATUS_WINDOW_CLI_FLOOR",
+}
 
 // consoleWordConstRE is a console module's `export const NAME = '--word'`: the
 // one spelling a word several lists share is written as
@@ -2692,11 +2714,11 @@ func consoleFloorUnset(version, fact string) bool {
 	return floorConstantIsNull(version, consoleGateFloorConstants[fact])
 }
 
-// consoleGateFacts reads `SETTINGS_EDIT_PHASE_WORD_GATES`: the word a phase word
+// consoleGateFacts reads `SPAWN_WORD_GATES`: the word a phase word
 // is held by, and the fact the plan must answer for it before it goes out.
 func consoleGateFacts(t *testing.T, src string) map[string]string {
 	t.Helper()
-	block := consoleConstBlock(t, src, "SETTINGS_EDIT_PHASE_WORD_GATES")
+	block := consoleConstBlock(t, src, "SPAWN_WORD_GATES")
 	spelled := map[string]string{}
 	for _, m := range consoleWordConstRE.FindAllStringSubmatch(src, -1) {
 		spelled[m[1]] = m[2]
@@ -2705,12 +2727,12 @@ func consoleGateFacts(t *testing.T, src string) map[string]string {
 	for _, m := range regexp.MustCompile(`\[([A-Z][A-Z0-9_]*)\]: '([a-zA-Z]+)'`).FindAllStringSubmatch(block, -1) {
 		word, ok := spelled[m[1]]
 		if !ok {
-			t.Fatalf("%s's SETTINGS_EDIT_PHASE_WORD_GATES holds %s, and no `export const %s = '--…'` above it says which word that is", consoleSpawnPath, m[1], m[1])
+			t.Fatalf("%s's SPAWN_WORD_GATES holds %s, and no `export const %s = '--…'` above it says which word that is", consoleSpawnPath, m[1], m[1])
 		}
 		out[word] = m[2]
 	}
 	if len(out) == 0 {
-		t.Fatalf("%s's SETTINGS_EDIT_PHASE_WORD_GATES carries no gate this test could read, and the check below reads the table to know which words the console holds off the wire: an empty read would call every held word unregistered and refuse the module", consoleSpawnPath)
+		t.Fatalf("%s's SPAWN_WORD_GATES carries no gate this test could read, and the check below reads the table to know which words the console holds off the wire: an empty read would call every held word unregistered and refuse the module", consoleSpawnPath)
 	}
 	return out
 }
@@ -2763,7 +2785,7 @@ func cliFlagNames() map[string]bool {
 //     a word of a moved command; anything else is the AP8 shape and fails here.
 //  2. **A phase word is answered or held, never neither.** The write's words are
 //     `SETTINGS_EDIT_PHASE_WORDS`, and each one must be either registered by the
-//     CLI or gated in `SETTINGS_EDIT_PHASE_WORD_GATES` -- the table that turns
+//     CLI or gated in `SPAWN_WORD_GATES` -- the table that turns
 //     "which phase is this" into "does this child's CLI answer for this word".
 //     The other direction fails too: a gate on a word the CLI now registers is a
 //     word the console holds back for no reason.
@@ -2823,7 +2845,7 @@ func TestDocsDesktopConsoleSpawnWordsAreFlagsTheCLIRegisters(t *testing.T) {
 		if _, held := gates[word]; held {
 			continue
 		}
-		t.Errorf("%s may emit %s and no command reachable from NewRootCmd() registers it: a child would answer `unknown flag: %s` and the whole spawn would fail, so either the CLI half lands in the same train or the word is held behind a floor (SETTINGS_EDIT_PHASE_WORD_GATES, and a constant in console/src/shared/version.ts naming the release that carries it)", consoleSpawnPath, word, strings.TrimPrefix(word, "--"))
+		t.Errorf("%s may emit %s and no command reachable from NewRootCmd() registers it: a child would answer `unknown flag: %s` and the whole spawn would fail, so either the CLI half lands in the same train or the word is held behind a floor (SPAWN_WORD_GATES, and a constant in console/src/shared/version.ts naming the release that carries it)", consoleSpawnPath, word, strings.TrimPrefix(word, "--"))
 	}
 
 	// Claim 2: a phase word is answered by the CLI or held, never neither.
@@ -2831,9 +2853,9 @@ func TestDocsDesktopConsoleSpawnWordsAreFlagsTheCLIRegisters(t *testing.T) {
 		_, held := gates[word]
 		switch {
 		case has(word) && held && consoleFloorUnset(version, gates[word]):
-			t.Errorf("%s's SETTINGS_EDIT_PHASE_WORDS carries %s, which a command in this tree registers, and SETTINGS_EDIT_PHASE_WORD_GATES still holds it with the floor unset: the settings write would go out without a word the CLI now answers for, which is the console choosing the CLI's older behaviour on its own -- set the floor to the release that carries the word", consoleSpawnPath, word)
+			t.Errorf("%s's SETTINGS_EDIT_PHASE_WORDS carries %s, which a command in this tree registers, and SPAWN_WORD_GATES still holds it with the floor unset: the settings write would go out without a word the CLI now answers for, which is the console choosing the CLI's older behaviour on its own -- set the floor to the release that carries the word", consoleSpawnPath, word)
 		case !has(word) && !held:
-			t.Errorf("%s's SETTINGS_EDIT_PHASE_WORDS carries %s and no command in this tree registers it, with no gate in SETTINGS_EDIT_PHASE_WORD_GATES: the phase table is what a settings write emits, so this is a write spawned into `unknown flag: %s` -- hold the word behind a floor the way the table's other words are held", consoleSpawnPath, word, strings.TrimPrefix(word, "--"))
+			t.Errorf("%s's SETTINGS_EDIT_PHASE_WORDS carries %s and no command in this tree registers it, with no gate in SPAWN_WORD_GATES: the phase table is what a settings write emits, so this is a write spawned into `unknown flag: %s` -- hold the word behind a floor the way the table's other words are held", consoleSpawnPath, word, strings.TrimPrefix(word, "--"))
 		}
 	}
 
