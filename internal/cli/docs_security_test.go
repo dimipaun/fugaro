@@ -1169,7 +1169,7 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 
 // TestDocsSecurityMdStatesTheBatchRunsIdentity: BR12 of batch-run-identity, whose
 // subject is the identity a Batch run is issued rather than handed (D3101 as
-// amended by LM19 of launcher-does-not-mint). Three sentences of the document
+// amended by LM19 of launcher-does-not-mint). Four sentences of the document
 // are pinned, because each is one a reader takes a reach from:
 //
 //   - the launchers' grant, which the document stated as
@@ -1182,7 +1182,12 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 //   - the credentials service's project-level roles, which the document
 //     counted as the database role and the two Secret Manager bindings, and
 //     which the link's two join wherever Batch is provisioned (D3102 as
-//     amended, BR5) — one permission each, never unconditioned.
+//     amended, BR5) — one permission each, never unconditioned;
+//   - the state of the tree, because a document that described the opt-in and
+//     the claim as present tense would promise an operator a fix they cannot
+//     apply: nothing writes the block's fact yet and the service's link to a
+//     claiming VM is not built, so every Batch launch is refused (BR3, BR18,
+//     BR20).
 //
 // The bans are the halves that keep the two old claims from coming back in a
 // reworded form, and the last two pins are the launcher plan's own words for
@@ -1211,6 +1216,14 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 		// Who cannot obtain one: the installation that never opted the backend in.
 		"**And the identity is issued only where the installation opted the backend in:**",
 		"refused where the published `batch:` block's opt-in fact is absent or withdrawn",
+		// And the state of the tree the document is read on: the fact has no
+		// writer and the link is unbuilt, so no launch passes and no claim is
+		// served (BR3, BR18, BR20 — the plan's own work, still to land). A
+		// document that described them as present would promise an operator an
+		// opt-in they cannot make.
+		"**and nothing writes that fact yet, so every Batch launch is refused**",
+		"**None of it is served yet:** the service's link from a claiming VM to the job a record names is not built, so a claim on a record that names a job is answered *not served* rather than admitted on the account check alone (D3114)",
+		"no Batch launch passes and the Cloud Run path is the only one that launches",
 		// The service's project-level roles, as the compute root writes them.
 		"**Two more join them wherever the installation has Batch provisioned, and each is one permission of its own (D3102 as amended, BR5):**",
 		"`fugaroBatchLinkJob`, carrying `batch.jobs.get` alone, bound under the same Fugaro job-name condition the launchers' Batch Job Editor carries and never unconditioned",
@@ -1237,25 +1250,35 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 // TestDocsBackendsMdSaysHowToReachALaunchingInstallation: BR12's `docs/backends.md`
 // half. An operator asks how to get from a provisioned installation to one
 // that launches, and the answer is three steps — provision, select (which is
-// what opts the installation in), update — with the third as the fix a refused
-// launch names until it has run (D3110, D3112, R2, R14, R17). The document
-// said a launch was held back by neither the gate nor the widening, which was
-// true of doctor's checks and is not true of the identity a run now has to
-// claim; the ban keeps that sentence from returning unqualified.
+// what opts the installation in), update — followed by the state of the tree
+// they are read on: two of the three have not landed, so the published block
+// carries no opt-in fact, `fugaro update` skips the compute stage and every
+// Batch launch is refused (D3110, D3112, R2, R14, R17; BR3, BR18, BR20). The
+// document said a launch was held back by neither the gate nor the widening,
+// which was true of doctor's checks and is not true of the identity a run has
+// to claim; the ban keeps that sentence from returning unqualified.
 func TestDocsBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
 	s := flattenDoc(readDoc(t, "docs/backends.md"))
 	for _, want := range []string{
 		"### Reaching a launching installation",
 		"**`fugaro setup --provision-batch`**",
 		"**`fugaro backends use cloud-batch`**",
-		"writes the block's **opt-in fact** and publishes it, so the whole installation is opted in and not one machine",
-		"can select the backend on their own machine and cannot opt the installation in",
+		"that is to write the block's **opt-in fact** and publish it, so the whole installation is opted in at once",
+		"selects the backend on their own machine and cannot opt the installation in",
 		"**`fugaro update`**",
 		"and deploys the credentials service with the fact",
-		"**Until the third step has run, every Batch launch of the installation is refused, with `fugaro update` as the fix**",
+		// The state of the tree, not the shape of the design: the selection
+		// publishes nothing and the link is unbuilt, so the third step is not
+		// enough yet and no launch passes. An operator reading this is deciding
+		// whether to select the backend, and the answer has to be the real one.
+		"**Two of the three are not here yet, and until they are no Batch launch passes.**",
+		"the selection is local to the machine that makes it and publishes nothing",
+		"no command withdraws a fact once one is written",
+		"**The claim is not served either:** the service's link from a claiming VM to the job a record names is deliberately absent until its reader is built",
+		"which is the state in which `fugaro update` skips the compute stage with one line saying so and `fugaro run` refuses a Batch launch",
 		"asks the credentials service for a one-time ticket naming the job it is about to create",
 		"the run claims its identity from the VM of that job and from no other",
-		"only the operator's opt-out command withdraws it",
+		"only the operator's own command withdraws it",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("docs/backends.md no longer says %q: reaching a launching Batch installation is three steps with `fugaro update` as the fix a refused launch names (D3110, D3112, R2, R14, R17), and this is where an operator is told so", want)
