@@ -7,7 +7,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // update_mounts_gate.go is D3012's stop (docs/keys-through-service), the
@@ -76,16 +75,16 @@ func (r *initRun) refuseTheMountsDrop(ctx context.Context, lc *localcfg.Config, 
 	}
 	// The run's one reading of the bundle, the same one the switch's record was
 	// written from: a second one here could answer from another document.
-	ready, record, why := r.credentialsBundleServes(ctx, credentialsServiceProbe(lc, outs), pol, repo, auth, accounts, provider)
+	ready, record, _ := r.credentialsBundleServes(ctx, credentialsServiceProbe(lc, outs), pol, repo, auth, accounts, provider)
 	if record && ready {
 		return nil
 	}
+	// Both sentences stay inside the bound CLAUDE.md gives a message
+	// (TestMessagesAreLaconic); the long account of the state is the log's.
+	state := "the service does not serve it"
 	if !record {
-		why = "this run could not read the credentials service's bundle, so nothing answers whether it serves the repository"
+		state = "this run could not read the bundle"
 	}
-	if why == "" {
-		why = "the credentials service's bundle does not serve the repository"
-	}
-	return userErr("this update would take the model mounts %s off %s's jobs and %s, so the repository would have no mount left to fall back on: nothing has been applied. A project owner of %s must run %s once — that run copies the installation's model keys into the credentials service's bundle — and this command is the one to run after it",
-		strings.Join(dropped, ", "), spec.Name, why, safetext.Field(lc.GCPProject), selfCommand()+" update")
+	return userErr("this update drops %s's model mounts %s while %s: nothing applied; a project owner must run %s once first",
+		spec.Name, strings.Join(dropped, ", "), state, selfCommand()+" update")
 }

@@ -25,7 +25,7 @@ import (
 // on the record alone, stops a `vertex` repository — whose spec drops nothing —
 // and one that lets the plan through takes the mounts away on an answer no
 // reading gave.
-const mountsDropRefusal = "would take the model mounts"
+const mountsDropRefusal = "drops acme/sandbox's model mounts claude-oauth-token"
 
 // notReadyRig is the state a stopped update starts from: an applied
 // installation whose repository root is switched on and whose bundle is
