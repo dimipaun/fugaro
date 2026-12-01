@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,11 +29,10 @@ import (
 // (DON1), so the block's presence stopped being an opt-in the moment that
 // shipped: the same run's apply reaches the repository roots, and a root whose
 // `installation.credentials_service` is set is one whose job account is granted
-// roles/run.invoker on the service; the model-secret accessor the module drops
-// for such a root keys on the answer `model_secrets_served` carries — `all` for
-// a cascade job, `anthropic` for a switched `api-key` or `oauth` one since the
-// flip (the two Claude mounts and no provider key), and `none` for a repository
-// the switch holds off (modules/workflow/sa.tf, D2072, G17). The service's
+// roles/run.invoker on the service; the model mounts such a root loses are
+// Go's own answer for it (infra's dropModelMounts, over the switch Repo reads),
+// and since KS14 the module declares neither a model variable nor an accessor
+// on one (D2072, G17, R10). The service's
 // bundle is empty on a fresh installation — `fugaro creds set` is its only
 // writer — so a switch gated on
 // the block alone would hand every repository's runs an address the service can
@@ -280,12 +280,14 @@ func repoCredentialsServiceFact(t *testing.T, slug string) (map[string]any, bool
 	return svc, true
 }
 
-// repoModelSecretsFact is the repository root's model_secrets_served input as
-// the tfvars this run wrote under the repository's own workdir carry it: the
-// one fact modules/workflow/sa.tf keys the model mount and accessor drop on,
-// and therefore the fact that says which release's answer an applied root
-// holds (infra.ModelSecretsServed, D2072).
-func repoModelSecretsFact(t *testing.T, slug string) string {
+// repoModelMountsFact are the model variables the repository root this run
+// applied still mounts, over every workflow of the root: Go takes them off the
+// spec before the tfvars are written (infra's dropModelMounts, Readiness), so
+// the list is empty exactly for a repository the credentials service serves
+// whole — and it is therefore the fact that says which release's answer an
+// applied root holds (D2072, R10). Since KS14 there is no input beside them:
+// the module declares no model variable and plans no accessor on one.
+func repoModelMountsFact(t *testing.T, slug string) []string {
 	t.Helper()
 	wd, err := infra.RepoWorkdir(os.Getenv, initProject, slug)
 	if err != nil {
@@ -297,13 +299,24 @@ func repoModelSecretsFact(t *testing.T, slug string) string {
 	}
 	var doc struct {
 		Repo struct {
-			ModelSecretsServed string `json:"model_secrets_served"`
+			Workflows map[string]struct {
+				SecretEnv map[string]string `json:"secret_env"`
+			} `json:"workflows"`
 		} `json:"repo"`
 	}
 	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatal(err)
 	}
-	return doc.Repo.ModelSecretsServed
+	var out []string
+	for _, ws := range doc.Repo.Workflows {
+		for env := range ws.SecretEnv {
+			if config.IsModelSecretEnv(env) {
+				out = append(out, env)
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // TestUpdateConvergesARootAppliedBeforeTheFlip is the HARD RULE's own test for
@@ -314,9 +327,9 @@ func repoModelSecretsFact(t *testing.T, slug string) string {
 // left to change.
 //
 // That is what the flip IS: no migration, no operator step beyond the one
-// command, because the root's own answer is rebuilt from Go at every plan
-// (infra.ModelSecretsServed, in.Repo's model_secrets_served) and the mounts go
-// in the apply that follows. A repository that is not switched keeps every
+// command, because the root's own mounts are rebuilt from Go at every plan
+// (infra's dropModelMounts, over the switch Repo reads) and they go in the
+// apply that follows. A repository that is not switched keeps every
 // mount whatever release applies it, which is the other half and is pinned in
 // internal/infra's spec tests.
 func TestUpdateConvergesARootAppliedBeforeTheFlip(t *testing.T) {
@@ -350,8 +363,8 @@ func TestUpdateConvergesARootAppliedBeforeTheFlip(t *testing.T) {
 	if _, present := repoCredentialsServiceFact(t, slug); !present {
 		t.Fatalf("the repository root's tfvars carry no installation.credentials_service: an api-key repository on a project whose mode is enforce, whose bundle holds the Anthropic key, is switched — the plan has to grant its job roles/run.invoker and drop the mounts, and the switch is what the model_secrets_served answer below is read on (D2071, D2072)")
 	}
-	if got := repoModelSecretsFact(t, slug); got != config.ModelSecretServedAll {
-		t.Fatalf("the repository root's tfvars plan model_secrets_served = %q, want %q: the installation is switched, the bundle holds the Anthropic key and the project publishes an allow-list, so the flip answers `all` for this api-key repository — from KS13 a served repository keeps no model mount at all, the stage account's own included (R10) — and that is the mount drop, which the installation reaches with this one command or it does not converge at all (D2072, G17)", got, config.ModelSecretServedAll)
+	if got := repoModelMountsFact(t, slug); len(got) != 0 {
+		t.Fatalf("the repository root's tfvars still mount the model credentials %v: the installation is switched, the bundle holds the Anthropic key and the project publishes an allow-list, so this api-key repository keeps no model mount at all, the stage account's own included (R10) — and that is the mount drop, which the installation reaches with this one command or it does not converge at all (D2072, G17)", got)
 	}
 	// And the converged installation is the fixed point: a second run of the
 	// same command writes the same document.

@@ -3401,7 +3401,10 @@ func TestLaunchAfterUpdateFindsTheRecord(t *testing.T) {
 // TestUpdateConvergesTheMountsFromThePreviousRelease is KS13's convergence case
 // (CLAUDE.md's HARD RULE, read on the mount): an installation whose repository
 // root the PREVIOUS release applied finds its mounts gone after ONE
-// `fugaro update`, with no second command and no operator step.
+// `fugaro update`, with no second command and no operator step. KS14 is what
+// the same run faces beside it: the tfvars that release left carry the retired
+// `model_secrets_served` input, which this one's module no longer declares, and
+// the update has to rewrite them from Go's own answer all the same.
 //
 // Release A's answer for a switched `api-key` repository was `anthropic`
 // (D2072's bridge): the service served its runs the Anthropic key and nothing
@@ -3409,16 +3412,16 @@ func TestLaunchAfterUpdateFindsTheRecord(t *testing.T) {
 // reverses, because R10's switch widened to every provider entry the
 // repository's config names (D2975). The state below is exactly that: a root
 // whose tfvars still say `anthropic`, and a repository the project serves in
-// full. `fugaro update` rebuilds the answer from Go at every plan, so the one
-// command moves the root to `all` — no model mount of any kind, the stage
-// account's included — and the second run finds nothing left to change.
+// full. `fugaro update` rebuilds the mounts from Go at every plan, so the one
+// command leaves the root with no model mount of any kind, the stage account's
+// included, and the second run finds nothing left to change.
 //
 // The second row is R13's direction over the same update: a bundle that holds
 // no entry for a provider this repository's config names is not ready, so the
-// root converges to `none` — the job keeps every mount it has — and the run
-// says why in one line. Without it a widening that dropped the provider key on
-// a bundle the service cannot serve that entry from would be the failure mode
-// this release exists to avoid (R10, F32).
+// job keeps every mount it has, and the run says why in one line. Without it a
+// widening that dropped the provider key on a bundle the service cannot serve
+// that entry from would be the failure mode this release exists to avoid
+// (R10, F32).
 func TestUpdateConvergesTheMountsFromThePreviousRelease(t *testing.T) {
 	slug, err := task.Slug("bitbucket", "acme/sandbox")
 	if err != nil {
@@ -3427,7 +3430,7 @@ func TestUpdateConvergesTheMountsFromThePreviousRelease(t *testing.T) {
 	// row drives one `fugaro update --repo` of an installation the previous
 	// release left, over the bundle a row states, and answers the answer its
 	// root carries afterwards and what the run printed.
-	row := func(t *testing.T, bundle string) (string, string) {
+	row := func(t *testing.T, bundle string) ([]string, string) {
 		t.Helper()
 		r := credentialsRig(t)
 		r.repoReady(t)
@@ -3448,8 +3451,10 @@ func TestUpdateConvergesTheMountsFromThePreviousRelease(t *testing.T) {
 		r.db.Set(projectpolicy.PathShared(), currentPolicyNodeServing())
 		// The previous release's own answer, in the tfvars its apply left
 		// under this workdir: the bridge's `anthropic`, on which the job mounts
-		// the provider key its routed calls no longer need.
-		seedRepoRootVars(t, slug, `{"repo":{"model_secrets_served":"`+config.ModelSecretServedAnthropic+`"}}`)
+		// the provider key its routed calls no longer need. KS14's module
+		// declares no such input any more, so this file is also the stale
+		// document the update has to replace rather than read.
+		seedRepoRootVars(t, slug, `{"repo":{"model_secrets_served":"anthropic"}}`)
 		// A service at the release that reads provider entries, and a
 		// database carrying the installation's mark: without the first the
 		// fact is held off by its release gate, without the second the update
@@ -3461,22 +3466,22 @@ func TestUpdateConvergesTheMountsFromThePreviousRelease(t *testing.T) {
 		if err != nil {
 			t.Fatalf("an ordinary update of an installation the previous release left failed: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
 		}
-		return repoModelSecretsFact(t, slug), out + errOut
+		return repoModelMountsFact(t, slug), out + errOut
 	}
 
 	t.Run("a repository the project serves in full loses every mount", func(t *testing.T) {
 		got, out := row(t, providerServedBundle(t, providerEntry(t, providerServedProvider)))
-		if got != config.ModelSecretServedAll {
-			t.Fatalf("the root the update applied plans model_secrets_served = %q, want %q: the bundle holds every provider entry this repository's config names, the deployed service reads them and the project publishes an allow-list, so the service serves every model key its calls need — the provider's included (R10) — and the job that mounted it has to give it up in this one command\nstdout:\n%s", got, config.ModelSecretServedAll, out)
+		if len(got) != 0 {
+			t.Fatalf("the root the update applied still mounts the model credentials %v: the bundle holds every provider entry this repository's config names, the deployed service reads them and the project publishes an allow-list, so the service serves every model key its calls need — the provider's included (R10) — and the job that mounted it has to give it up in this one command\nstdout:\n%s", got, out)
 		}
 		if strings.Contains(out, "keeps its model mounts") {
-			t.Errorf("the update told the operator this repository keeps its model mounts while it applied a root planning %q:\n%s", got, out)
+			t.Errorf("the update told the operator this repository keeps its model mounts while it applied a root that mounts none:\n%s", out)
 		}
 	})
 	t.Run("a repository the bundle cannot serve for keeps them", func(t *testing.T) {
 		got, out := row(t, providerServedBundle(t))
-		if got != config.ModelSecretServedNone {
-			t.Fatalf("the root the update applied plans model_secrets_served = %q, want %q: the bundle holds no entry for %s, so the service answers a routed call for that provider with the loader's refusal and the job's own key is the only thing the gateway could fall back on (R10, R12)\nstdout:\n%s", got, config.ModelSecretServedNone, providerServedProvider, out)
+		if len(got) == 0 {
+			t.Fatalf("the root the update applied mounts no model credential at all: the bundle holds no entry for %s, so the service answers a routed call for that provider with the loader's refusal and the job's own key is the only thing the gateway could fall back on (R10, R12)\nstdout:\n%s", providerServedProvider, out)
 		}
 		if !strings.Contains(out, "keeps its model mounts") || !strings.Contains(out, providerServedProvider) {
 			t.Errorf("the run kept this repository's mounts and did not say why in one line: R13 is the reason the release is invisible otherwise, and a repository quietly left behind is the one nobody fixes\nstdout:\n%s", out)

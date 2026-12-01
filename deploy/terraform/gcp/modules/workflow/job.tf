@@ -56,7 +56,8 @@ resource "google_cloud_run_v2_job" "this" {
         # never its projects/… path, which would plan an update. job_mounts,
         # not var.workflow.secret_env: a mount the account has no accessor on
         # is a job Cloud Run refuses to create, so C2.3 takes the App key's
-        # mount away with its accessor (sa.tf, and C1.20 for the model ones).
+        # mount away with its accessor (sa.tf); the model mounts are Go's own
+        # drop since KS14.
         dynamic "env" {
           for_each = local.job_mounts
           content {

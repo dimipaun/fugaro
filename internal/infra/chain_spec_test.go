@@ -173,13 +173,13 @@ func mountKindsOf(mounts []string) (claude, provider, other []string) {
 // provider's key); a repository the table's sources are not admitted to is
 // served the same as the bridge — nothing about the job is planned from a chain
 // that does not reach it; and the control, the same repository with no table at
-// all, is the release-1 bridge, which since KS13 answers `all` for an auth in
-// the list too (R10): the two arms agree on the mounts, and the table is what
+// all, is the release-1 bridge, which since KS13 serves an auth in the list too
+// (R10): the two arms agree on the mounts, and the table is what
 // puts a repository on the service for the chains its file does not name.
 func TestSpecFromTheTable(t *testing.T) {
 	served := repoRootServed(t, chainAPIKeyAgent, chainTableLC, config.BudgetObserve)
-	if got := served.ModelSecretsServed; got != config.ModelSecretServedAll {
-		t.Errorf("the table serves this repository and the spec plans model_secrets_served = %q, want %q: a served source is the service's, so none of the job's model credentials is the run's to mount", got, config.ModelSecretServedAll)
+	if !served.CredentialsServiceServed() {
+		t.Error("the table serves this repository and the spec does not say so: a served source is the service's, so none of the job's model credentials is the run's to mount")
 	}
 	if served.Installation.CredentialsService == nil {
 		t.Error("the spec does not tell the job about the service although a chain of the table has a source this repository is admitted to: the run then reaches no credential its chain names")
@@ -196,8 +196,8 @@ func TestSpecFromTheTable(t *testing.T) {
 	// per-repository admission D3182 is about.
 	off := repoRootServed(t, chainAPIKeyAgent, chainElsewhereLC, config.BudgetObserve)
 	bridge := repoRootServed(t, chainAPIKeyAgent, repoRootAPIKeyLC, config.BudgetObserve)
-	if got, want := off.ModelSecretsServed, bridge.ModelSecretsServed; got != want {
-		t.Errorf("a table that admits this repository nowhere plans model_secrets_served = %q, and the same repository with no table at all plans %q: the bridge is what is left for a repository the table does not place", got, want)
+	if off.CredentialsServiceServed() != bridge.CredentialsServiceServed() {
+		t.Errorf("a table that admits this repository nowhere is served %t, and the same repository with no table at all %t: the bridge is what is left for a repository the table does not place", off.CredentialsServiceServed(), bridge.CredentialsServiceServed())
 	}
 	if got, want := modelMountsOf(off.Workflows["web"]), modelMountsOf(bridge.Workflows["web"]); !slices.Equal(got, want) {
 		t.Errorf("a table that admits this repository nowhere leaves it mounting %v, and the same repository with no table mounts %v: nothing about the job is planned from a chain that does not reach it", got, want)
@@ -209,8 +209,8 @@ func TestSpecFromTheTable(t *testing.T) {
 	// the provider's key for the route that forwards it until R10 widened
 	// `ready` to R12's fact in full, so a repository the table does not place
 	// is `all` now, exactly like the one it does.
-	if got := bridge.ModelSecretsServed; got != config.ModelSecretServedAll {
-		t.Errorf("a repository with no table plans model_secrets_served = %q, want %q: agent.auth is still the answer there (O7), and since KS13 an auth in the list answers `all`, because the service holds every entry R12 requires (R5, R10)", got, config.ModelSecretServedAll)
+	if !bridge.CredentialsServiceServed() {
+		t.Error("a repository with no table is not served: agent.auth is still the answer there (O7), and since KS13 an auth in the list is served whole, because the service holds every entry R12 requires (R5, R10)")
 	}
 	claude, provider, other := mountKindsOf(modelMountsOf(bridge.Workflows["web"]))
 	if len(claude) > 0 || len(provider) > 0 || len(other) > 0 {
@@ -233,8 +233,8 @@ func TestSpecFromTheTable(t *testing.T) {
 	if vertexBridge.Installation.CredentialsService == nil {
 		t.Error("a vertex repository with no table is told about no service, want the installation's own block: the vertex arm of the address reads that block and no table at all (D3326, IS9), so the release-1 bridge and a table that names Vertex plan the same address for it")
 	}
-	if got := vertexBridge.ModelSecretsServed; got != config.ModelSecretServedNone {
-		t.Errorf("a vertex repository with no table plans model_secrets_served = %q, want %q: the address moves its git path and the workflow secrets it fetches, and no model credential of its own — its calls go out on the job's own account (D3174, F17)", got, config.ModelSecretServedNone)
+	if vertexBridge.CredentialsServiceServed() {
+		t.Error("a vertex repository with no table is served: the address moves its git path and the workflow secrets it fetches, and no model credential of its own — its calls go out on the job's own account (D3174, F17)")
 	}
 
 	// And the gate the table does not escape: a table is no service. On an
@@ -245,8 +245,8 @@ func TestSpecFromTheTable(t *testing.T) {
 	// CredentialsService stays nil is a run that reaches no model credential and
 	// has no way to ask for one, which is the state the gate exists to prevent.
 	unserved := repoRootWithoutService(t, chainAPIKeyAgent, chainTableLC, config.BudgetObserve)
-	if got := unserved.ModelSecretsServed; got != config.ModelSecretServedNone {
-		t.Errorf("a table-served repository on an installation with no credentials service plans model_secrets_served = %q, want %q: nothing serves it, so its own mounts must stay", got, config.ModelSecretServedNone)
+	if unserved.CredentialsServiceServed() {
+		t.Error("a table-served repository on an installation with no credentials service is served: nothing serves it, so its own mounts must stay")
 	}
 	if unserved.Installation.CredentialsService != nil {
 		t.Error("the spec tells a job about a credentials service the installation does not have")

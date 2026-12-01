@@ -307,8 +307,9 @@ func servedKeyRig(t *testing.T, served bool) *initRig {
 // entries (providerEntriesSince), a bundle holding this repository's entry for
 // the provider its config names, and a project publishing an allow-list -- the
 // three conditions R12 reads and KS13's widening needs. The repository root's
-// applied tfvars are the previous release's `anthropic`, which is the state a
-// switched repository converges from.
+// applied tfvars are the previous release's `anthropic` — an input KS14's
+// module no longer declares — which is the state a switched repository
+// converges from.
 func servedProviderKeyRig(t *testing.T) *imagesRig {
 	t.Helper()
 	slug, err := task.Slug("bitbucket", "acme/sandbox")
@@ -323,7 +324,7 @@ func servedProviderKeyRig(t *testing.T) *imagesRig {
 	putSwitchBundle(t, r.initRig, []byte(providerServedBundle(t, providerEntry(t, providerServedProvider))))
 	r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	r.db.Set(projectpolicy.PathShared(), currentPolicyNodeServing())
-	seedRepoRootVars(t, slug, `{"repo":{"model_secrets_served":"`+config.ModelSecretServedAnthropic+`"}}`)
+	seedRepoRootVars(t, slug, `{"repo":{"model_secrets_served":"anthropic"}}`)
 	seedInstallationTfvars(t, &initEngine{lc: &localcfg.Config{GCPProject: initProject}}, credentialsImageAt(providerEntriesSince))
 	r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
 	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML(providerServedDoc, config.AuthAPIKey, "aurora", "")))
