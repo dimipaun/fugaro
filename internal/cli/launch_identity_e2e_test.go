@@ -211,8 +211,8 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 	// The launcher's own Google ID token, minted for this service's URL: no test
 	// may run gcloud, and the class the route verifies is the address the token
 	// carries.
-	launchIdentity = func(context.Context, string) (string, error) {
-		return key.sign(t, map[string]any{
+	launchIdentity = func(context.Context, string) (personMint, error) {
+		return personMint{Token: key.sign(t, map[string]any{
 			"iss":            "https://accounts.google.com",
 			"aud":            svc.url(),
 			"sub":            issuerSub,
@@ -220,7 +220,7 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 			"email_verified": true,
 			"iat":            time.Now().Add(-time.Minute).Unix(),
 			"exp":            time.Now().Add(30 * time.Minute).Unix(),
-		}), nil
+		})}, nil
 	}
 
 	// The run is today's, and that is a real requirement of this fixture rather

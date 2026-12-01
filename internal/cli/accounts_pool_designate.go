@@ -130,7 +130,7 @@ var accountsPoolDesignateDo = func(ctx context.Context, serviceURL string, req c
 // serviceURL. It is personIdentity, the mint every caller of the installation's
 // services presents, so there is one answer to "who is calling" on this side of
 // the wire and the service verifies exactly that token (credsvc.VerifyLauncher).
-var accountsPoolDesignateIdentity = func(ctx context.Context, serviceURL, what string) (string, error) {
+var accountsPoolDesignateIdentity = func(ctx context.Context, serviceURL, what string) (personMint, error) {
 	return personIdentity(ctx, serviceURL, what)
 }
 
@@ -153,14 +153,16 @@ func accountsPoolDesignateOver(ctx context.Context, serviceURL string, req creds
 	if err != nil {
 		return routing.Designation{}, errors.New("the designation call's request could not be built")
 	}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.PoolDesignatePath, bytes.NewReader(body))
-	if err != nil {
-		return routing.Designation{}, errors.New("the designation call's request could not be built")
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Accept", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+identity)
-	resp, err := designateClient().Do(hreq)
+	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.PoolDesignatePath, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("the designation call's request could not be built")
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		return designateClient().Do(hreq)
+	})
 	if err != nil {
 		return routing.Designation{}, errors.New("the installation's credentials service could not be reached")
 	}

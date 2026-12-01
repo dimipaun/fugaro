@@ -248,7 +248,7 @@ describe('the window document', () => {
       ['plans[0].nodes[1].id: not-a-string', (document) => (nodesOf(planOf(document))[1]!['id'] = '')],
       ['plans[0].nodes[1].id: wrong-shape', (document) => (nodesOf(planOf(document))[1]!['id'] = 'C-WINDOW')],
       ['plans[0].more[0].count: not-a-number', (document) => (moreOf(planOf(document))[0]!['count'] = 0)],
-      ['plans[0].more[0].after: unknown-value', (document) => (moreOf(planOf(document))[0]!['after'] = 'GW9')],
+      ['plans[0].more[0].after: not-a-string', (document) => (moreOf(planOf(document))[0]!['after'] = '')],
       ['plans[0].edges[0].to: unknown-value', (document) => (edgesOf(planOf(document))[0]!['to'] = 'GW9')],
     ]
     for (const [expected, mutate] of cases) {
@@ -265,6 +265,13 @@ describe('the window document', () => {
     const numbers = structuredClone(PAGE) as Record<string, unknown>
     planOf(numbers)['next_page'] = 2
     expect(refusal(numbers)).toBe('plans[0].next_page: not-a-string')
+  })
+
+  it('reads the token the CLI writes at the top of an expand answer', () => {
+    const document = structuredClone(PAGE) as Record<string, unknown>
+    delete planOf(document)['next_page']
+    document['next_page'] = '50'
+    expect(documentPlan(admitted(document)).nextPage).toBe('50')
   })
 })
 

@@ -462,7 +462,7 @@ func (w *chainWorld) newChainRun(prov, repo, account string) *chainLaunchRun {
 	spec := &task.Spec{Version: 1, RunID: run, Repo: repo, Ref: "main", BaseBranch: "main", Workflow: "web", Task: "x",
 		ProjectLayer: &task.ProjectLayer{YAML: layer, SHA256: config.LayerSum([]byte(layer))}}
 	prevIdentity, prevWarn, prevGrant := slipIdentity, launchWarn, slipGrant
-	slipIdentity = func(context.Context, string) (string, error) { return w.launcherToken(), nil }
+	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: w.launcherToken()}, nil }
 	// The grant is the real call over the fixture's own service, which TestMain
 	// answers for every other test (main_test.go): this one is about the slip.
 	slipGrant = slipGrantOverService
