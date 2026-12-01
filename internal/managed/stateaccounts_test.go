@@ -38,7 +38,7 @@ func TestAccountsOfStateNamesEveryShape(t *testing.T) {
 	data := stateDoc(4,
 		stateRes("", "google_storage_bucket", "runs", `{"id":"fugaro-runs-`+gcpProject+`","name":"fugaro-runs-`+gcpProject+`"}`),
 		stateRes("", "google_secret_manager_secret", "token", `{"id":"projects/`+gcpProject+`/secrets/fugaro-token","secret_id":"fugaro-token"}`),
-		stateRes("", "google_storage_bucket_object", "marker", `{"id":"fugaro-runs-`+gcpProject+`/fugaro/allow-delete.json","bucket":"fugaro-runs-`+gcpProject+`","name":"fugaro/allow-delete.json"}`),
+		stateRes("", "google_storage_bucket_object", "marker", `{"id":"fugaro-runs-`+gcpProject+`/fugaro/managed.json","bucket":"fugaro-runs-`+gcpProject+`","name":"fugaro/managed.json"}`),
 	)
 	got, err := AccountsOfState(data)
 	if err != nil {
@@ -47,7 +47,7 @@ func TestAccountsOfStateNamesEveryShape(t *testing.T) {
 	want := []StateResource{
 		{Type: "storage.googleapis.com/Bucket", Name: "fugaro-runs-" + gcpProject},
 		{Type: "secretmanager.googleapis.com/Secret", Name: "projects/" + gcpProject + "/secrets/fugaro-token"},
-		{Type: "storage.googleapis.com/Object", Name: "projects/_/buckets/fugaro-runs-" + gcpProject + "/objects/fugaro/allow-delete.json"},
+		{Type: "storage.googleapis.com/Object", Name: "projects/_/buckets/fugaro-runs-" + gcpProject + "/objects/fugaro/managed.json"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("AccountsOfState answered %+v, want %+v", got, want)
@@ -267,7 +267,7 @@ func TestAccountsOfStateAccountsForWhatTheReadLists(t *testing.T) {
 	data := stateDoc(4,
 		stateRes("", "google_storage_bucket", "runs", `{"id":"fugaro-runs-`+gcpProject+`"}`),
 		stateRes("", "google_secret_manager_secret", "token", `{"id":"projects/`+gcpProject+`/secrets/fugaro-token"}`),
-		stateRes("", "google_storage_bucket_object", "marker", `{"id":"fugaro-runs-`+gcpProject+`/fugaro/allow-delete.json","bucket":"fugaro-runs-`+gcpProject+`","name":"fugaro/allow-delete.json"}`),
+		stateRes("", "google_storage_bucket_object", "marker", `{"id":"fugaro-runs-`+gcpProject+`/fugaro/managed.json","bucket":"fugaro-runs-`+gcpProject+`","name":"fugaro/managed.json"}`),
 	)
 	accounted, err := AccountsOfState(data)
 	if err != nil {
@@ -277,7 +277,7 @@ func TestAccountsOfStateAccountsForWhatTheReadLists(t *testing.T) {
 	a := &fakeAssets{assets: []Asset{
 		listed("//storage.googleapis.com/fugaro-runs-"+gcpProject, "storage.googleapis.com/Bucket"),
 		listed("//secretmanager.googleapis.com/projects/"+gcpProject+"/secrets/fugaro-token", "secretmanager.googleapis.com/Secret"),
-		listed("//storage.googleapis.com/projects/_/buckets/fugaro-runs-"+gcpProject+"/objects/fugaro/allow-delete.json", "storage.googleapis.com/Object"),
+		listed("//storage.googleapis.com/projects/_/buckets/fugaro-runs-"+gcpProject+"/objects/fugaro/managed.json", "storage.googleapis.com/Object"),
 		listed(foreign, "compute.googleapis.com/Instance"),
 	}}
 	d := inventory(a, accounted...).Check(context.Background())

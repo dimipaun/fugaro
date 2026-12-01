@@ -3,14 +3,13 @@
 // 1.0), and the steps that follow it.
 //
 // The gate is deterministic, and it is the whole of the decision. tf.Guard
-// refuses a plan that would delete or replace anything the owner's own list
-// does not name; the managed instantiation of tf.Cover refuses a plan outside
+// refuses a plan whose removal is one an apply cannot put back (D3427, D3430);
+// the managed instantiation of tf.Cover refuses a plan outside
 // the resource types, the grants, the roles and the attributes a managed
 // project admits (design D61) — and, for a delete or a replace, it refuses the
 // resource the change removes or creates unless that resource is one the
-// allowlist admits, so an address on the owner's list never admits a resource
-// nothing judged (D72/D74 — design rows, not a task number: the plan carries
-// no task of its own for this rule). D1545 makes the managed gate audit-only
+// managed cover admits, so no address alone admits a resource nothing judged
+// (D72/D74 as DG1a leaves them). D1545 makes the managed gate audit-only
 // for content: a refusal about WHAT a plan contains is recorded and warned
 // rather than stopped (Verdict.Warnings), while the integrity refusals — the
 // plan's own shape (D1549) and a removal of a data-bearing or unclassified
@@ -75,23 +74,6 @@ type Spec struct {
 	// refuses every plan: a managed plan is admitted by the managed cover, or
 	// by nothing.
 	Cover Cover
-	// AllowDelete is the owner's delete list: for each address they approved,
-	// the identity of the object that was at it when they approved it (tf.
-	// DeleteEntry, plan Task 6.3). It comes from the owner-written list at the
-	// root of the project's runs bucket, read fail-closed by the caller
-	// (infra/managed.AllowDelete), and never from the applying command's own
-	// arguments: in a managed project an address the applying session passed is
-	// refused rather than honoured, whatever the owner's list says (D72/D74,
-	// and infra/managed.GuardAllowList is where that is enforced). An empty
-	// list allows no delete and no replace at all, and so does an entry whose
-	// identity is not the one the plan removes.
-	//
-	// Gate hands the same list to both halves of the gate (tf.GuardEntries and
-	// the cover, which is told it through tf.Deletable), so the two cannot be
-	// given different ones, and it is one half of the decision rather than the
-	// whole of it: the resource is judged whatever its address is on this list
-	// (D72/D74).
-	AllowDelete []tf.DeleteEntry
 	// Removal is what a removal this plan makes is judged with beside the plan:
 	// the roster of recorded member removals and the jobs an execution is
 	// running on (tf.RemovalFacts, D3454/D3450). It is the whole of what D3427's
@@ -100,10 +82,10 @@ type Spec struct {
 	// tf.Deletable's WithRemovalFacts — because two readings of one rule are two
 	// rules (tf's TestCoverAndGuardAgree).
 	//
-	// It is not AllowDelete's replacement: since DG1a nothing an entry admits
-	// stands between a recreatable removal and the apply, and no entry admits an
-	// irreplaceable one, so what the facts change is only which removals D3430's
-	// class refuses.
+	// No fact among them approves a removal: since DG1a nothing stands between a
+	// recreatable removal and the apply, and nothing admits an irreplaceable one
+	// either (D3427), so what the facts change is only which removals D3430's
+	// class refuses and which D3450's rule defers.
 	//
 	// A caller that produces neither fact passes the zero value, which is the
 	// fail-closed direction: no grant to a person is admitted and no removal is
@@ -121,8 +103,7 @@ type Spec struct {
 	// The caller's matcher is a reading of this plan and not an approval of an
 	// address: it compares both sides of the change — the condition and its
 	// title, the role, the member and the bucket — before naming it, so the
-	// list holds changes this program itself wrote (the owner's entries above
-	// are the other shape, and are bound to the object they approved). Each
+	// list holds changes this program itself wrote. Each
 	// one's create half is judged beside it, as the create it is
 	// (Spec.notCovered), and its removal half is the caller's reading.
 	Upgrade []string
@@ -174,66 +155,6 @@ type Verdict struct {
 	// question a person is asked before the apply (Request.Ask). It never
 	// affects OK.
 	Changes Changes
-	// Listable is the addresses a new entry in the owner's delete list would
-	// admit, and it is EMPTY, always: no entry of any list admits a removal
-	// since DG1a — a recreatable one needs no entry, an irreplaceable one no
-	// entry can clear (D3427) — so the gate assigns it nothing and every reader
-	// of it (Request.advice) is silent about the list by construction. The field
-	// retires with the list itself (DG1b/DG1c); until then it is the shape a
-	// caller reads, and the empty value is the one it must read.
-	Listable []string
-}
-
-// RefusedOnlyForRemovals is whether every refusal in this verdict is about one
-// of the addresses in admits — the removals a caller's own delete approval
-// would clear there (tf.Listable) — and was made by the rule that refuses
-// removals, so the plan's refusals are the removals themselves and nothing
-// else.
-//
-// It is what a caller asks before telling its reader that their own
-// --allow-delete admits what the gate refused (internal/cli's gateDeleteLeft):
-// that flag shapes the installation, so the gate stands down for the run that
-// passes it and nothing judges the plan again. Offering it for a plan a refusal
-// outside admits stands in would therefore be offering a command that applies
-// the very change that rule refused, with no rule left to read it — the flag a
-// person runs is the delete rule's own way past the delete rule, and not a way
-// past any other.
-//
-// The address alone is not the whole of the question, and the gates are asked
-// beside it. BOTH halves of the delete rule refuse a removal and they refuse it
-// as one fact — the guard because the owner's list does not hold it, the cover
-// because "actions delete" is outside what a run announces — so a caller that
-// asked for the guard's lines alone would never offer the command for a plan
-// whose only refusal is a removal: every one of them carries the cover's line
-// beside it, and the flag clears both, since the run that passes it asks
-// neither. What the flag does NOT clear is the cost list's line, and a replace
-// is where the two meet: one address carrying a delete and a create, refused by
-// the delete rule for the removal and by the cost list for what the create half
-// states (tf.ManagedCosts bills a change that creates). That address is on
-// admits, so an address-only test would offer the owner the command for a plan
-// whose create half the flag applies unjudged — the very failure this exists to
-// prevent. The cost list's line is therefore not one of these, however the
-// address matches.
-//
-// A refusal with no address is not one of them either: a gate that refused the
-// plan rather than a change of it refused something no list entry is about.
-//
-// It says nothing about whether the flag clears the removals it did refuse: an
-// address is on admits when tf.Listable put it there, and a caller that fills
-// admits from anything else has to ask what the flag reaches itself.
-func (v Verdict) RefusedOnlyForRemovals(admits []string) bool {
-	if len(v.Refusals) == 0 {
-		return false
-	}
-	for _, r := range v.Refusals {
-		if r.Address == "" || !slices.Contains(admits, r.Address) {
-			return false
-		}
-		if r.Gate != guardGate && r.Gate != coverGate {
-			return false
-		}
-	}
-	return true
 }
 
 // Changes counts a plan's managed resource changes by kind: a replace is one
@@ -274,18 +195,16 @@ var costFindings = tf.ManagedCosts
 
 // guardManaged is tf.GuardManaged: the managed apply's delete rule as DG1a
 // leaves it, which is rule 1 alone (tf.removalRefusal, D3427) — a recreatable
-// removal passes with no delete-list entry, an irreplaceable one is refused in
-// one sentence naming no flag, and a recreatable one a run is executing on is
-// left to a later update (D3450). It refuses or it admits, and it warns about
-// nothing: D1545's warned half of this gate was the delete list's own removals,
-// and rule 1 has no such answer about one. A variable only so a test can make
-// it refuse in words the real guard never writes.
+// removal passes, an irreplaceable one is refused in one sentence naming no
+// flag, and a recreatable one a run is executing on is left to a later update
+// (D3450). It refuses or it admits, and it warns about nothing: a removal is
+// judged by D3430's class alone (D3427), so this rule has no answer to warn
+// about. A variable only so a test can make it refuse in words the real guard
+// never writes.
 //
 // Spec.Upgrade's addresses are read beside the facts, and only there: those are
 // replaces the caller matched out of this plan rather than an approval of
-// anything at an address (Spec.Upgrade). The owner's delete list is no longer
-// an input of this half of the gate at all; it stays in Spec until the list
-// itself retires (DG1b/DG1c).
+// anything at an address (Spec.Upgrade).
 var guardManaged = func(p *tf.Plan, facts tf.RemovalFacts, upgrade []string) (refused, warned []string) {
 	return tf.GuardManaged(p, facts, upgrade)
 }
@@ -360,11 +279,6 @@ func Gate(ctx context.Context, planPath string, spec Spec) (Verdict, error) {
 	if len(refused) > 0 {
 		v.Refusals = append(v.Refusals, refusals(guardGate, refused)...)
 	}
-	// Listable is empty since DG1a, and it is assigned nowhere: rule 1 admits a
-	// recreatable removal without any entry, so there is no address a new entry
-	// would clear, and a refusal that pointed its reader at the owner's list
-	// would be an instruction to no effect (D3427). The field, tf.ListableEntries
-	// and the advice built from them retire with the list itself (DG1b/DG1c).
 	v.Warnings = append(v.Warnings, refusals(guardGate, warned)...)
 	// The cover's own two halves (D1545): the integrity refusals are the
 	// plan's, and the content ones are recorded and warned.
@@ -431,13 +345,6 @@ func (s Spec) notCovered(p *tf.Plan) []string {
 // halves of the gate cannot be given different ones — a removal refused by one
 // of them and admitted by the other is exactly the plan this rule exists to
 // refuse, and tf's TestCoverAndGuardAgree is what holds the two to one answer.
-// The owner's delete list goes beside them (WithDeleteEntries) and no rule of
-// the managed cover reads it any more (DG1a).
-//
-// A cover that cannot be told the facts judges no removal by its class, so
-// nothing but the guard stands between a recreatable removal and an unread
-// resource: unjudgedDeletes refuses that case rather than letting the address
-// alone admit it.
 func (s Spec) notCoveredSplit(p *tf.Plan) (integrity, content []string) {
 	if s.Cover == nil {
 		return []string{"no cover: a managed plan is admitted by the managed cover of " + s.what() + ", or by nothing"}, nil
@@ -449,26 +356,25 @@ func (s Spec) notCoveredSplit(p *tf.Plan) (integrity, content []string) {
 	// own reading (Spec.Upgrade). A plan with no upgrade is asked as it is.
 	judged := tf.WithoutRemovals(p, s.Upgrade)
 	if d, ok := s.Cover.(tf.Deletable); ok {
-		// The split is asked of the value WithDeleteEntries returned and not of
-		// s.Cover: the cover that judged the delete list is the value that must
-		// tell the two kinds apart, or a cover that dropped the list on the way
-		// back could warn about a removal nothing was told about. A cover that
-		// is NOT Deletable is asked the same question, and by the same helper:
-		// the cover the run's own review hands the gate is one of those
-		// (internal/cli's stepCover, which implements NotCovered alone), and
-		// refusing to ask it would have made every content refusal of
+		// The split is asked of the value WithRemovalFacts returned and not of
+		// s.Cover: the cover that judged the removal is the value that must tell
+		// the two kinds of answer apart, or a cover that dropped the facts on
+		// the way back could warn about a removal nothing was told about. A
+		// cover that is NOT Deletable is asked the same question, and by the
+		// same helper: the cover the run's own review hands the gate is one of
+		// those (internal/cli's stepCover, which implements NotCovered alone),
+		// and refusing to ask it would have made every content refusal of
 		// `fugaro update` an integrity one — the whole task, inert.
-		return splitCover(d.WithDeleteEntries(s.AllowDelete).WithRemovalFacts(s.Removal), judged, s.Imports)
+		return splitCover(d.WithRemovalFacts(s.Removal), judged, s.Imports)
 	}
-	integrity, content = splitCover(s.Cover, judged, s.Imports)
-	return append(integrity, s.unjudgedDeletes(p)...), content
+	return splitCover(s.Cover, judged, s.Imports)
 }
 
 // splitCover asks a cover for its two halves (D1545), falling back to its whole
 // answer as integrity for a cover that cannot tell them apart — the fail-closed
 // direction is to refuse something that might have been content. It is a
 // function and not a method so the same question is asked of the value
-// WithDeleteEntries returned and of the cover itself: the managed cover answers
+// WithRemovalFacts returned and of the cover itself: the managed cover answers
 // through tf.ManagedCover.NotCoveredSplit, the review's own through
 // tf.Cover.NotCoveredSplit, and a cover that knows neither keeps its whole
 // answer as integrity exactly as it did before the split existed.
@@ -479,35 +385,6 @@ func splitCover(c Cover, p *tf.Plan, imports []tf.ImportKey) (integrity, content
 		return split.NotCoveredSplit(p, imports)
 	}
 	return c.NotCovered(p, imports), nil
-}
-
-// unjudgedDeletes lists every delete or replace of an address the owner's list
-// names, for the cover that cannot be told the list and so cannot judge the
-// resource: the address is the one thing that is not a judgement of it, and a
-// cover that admits every delete would otherwise have a listed one admitted
-// with nothing reading the resource at all. Fail closed, and named: a delete
-// the owner approved still needs the resource it removes to be one a managed
-// plan may carry.
-//
-// An entry is tested by its address alone here, and not by Approves: the cover
-// that cannot be told the list is judging the resource, and an entry bound to
-// another object is already refused by the guard (tf.GuardEntries) whatever
-// this cover says — reading the address is the more fail-closed of the two,
-// and it is the same set of addresses as before Task 6.3.
-func (s Spec) unjudgedDeletes(p *tf.Plan) []string {
-	if p == nil {
-		return nil
-	}
-	named := func(address string) bool {
-		return slices.ContainsFunc(s.AllowDelete, func(e tf.DeleteEntry) bool { return e.Address == address })
-	}
-	var out []string
-	for _, rc := range p.ResourceChanges {
-		if slices.Contains(rc.Change.Actions, "delete") && named(rc.Address) {
-			out = append(out, safetext.Field(rc.Address)+" (a delete or a replace of an address on the owner's delete list, and the cover this gate was handed cannot be told the list, so the resource is not judged: the address alone never admits one)")
-		}
-	}
-	return out
 }
 
 // what names the project in the refusals and errors Gate writes itself. Both
@@ -601,9 +478,9 @@ const refusalWhyMax = tf.RemovalIdentityPrintMax + safetext.FieldListMax*safetex
 //
 // The question it asks is tf.RemovalRuleWhy's: is this why a removal rule's
 // own sentence? Whole and not cut for one, because it PRINTS the identity of
-// the object the plan removes for the person who can approve it: the owner
-// copies it into fugaro allow-delete, and the entry they record has to be byte
-// for byte what the refusal showed (tf.DeleteEntry). safetext.Field would cut
+// the object the plan removes for the person who has to act on it (tf.DeleteEntry
+// holds that identity, and a removal leaves only through the command that owns
+// it). safetext.Field would cut
 // the sentence at its own FieldMax, and the sentence a removal is refused in is
 // longer than that before the identity is reached — the entries rule names
 // every entry at the address first (tf.Approves) — so the cut falls in the
@@ -613,8 +490,8 @@ const refusalWhyMax = tf.RemovalIdentityPrintMax + safetext.FieldListMax*safetex
 // cannot close).
 //
 // Asked of the sentence and not of the gate that wrote it, which is the review
-// finding that split the two apart: both gates that judge a change against the
-// owner's delete list write lines that are not one of those sentences — the
+// finding that split the two apart: both gates that judge a removal write lines
+// that are not one of those sentences — the
 // cover's action_reason line and its provider, mode and "no actions" reasons,
 // the image and provider strings of tf.managedConfiguration — and those carry
 // the plan's own text and name an identity nowhere, so handing them the wider
