@@ -1204,19 +1204,16 @@ describe('the entry point puts the surface on ipcMain, and only when it may', ()
     expect(indexSource).toContain('installation: activeBinding')
     expect(indexSource).not.toContain('child_process')
     expect(indexSource).not.toContain('spawn(')
-    // The **three** resolutions in the file, every one by name. V2.5.1a part 2a
-    // added the second on purpose: a launch resolves the CLI **the record names**
+    // The two resolutions in the file, and both by name. V2.5.1a part 2a added
+    // the second one on purpose: a launch resolves the CLI **the record names**
     // (`resolveLaunchBinary`, `src/main/installations.ts`) -- inside that
     // record's distribution, or at its own `binaryPath` -- instead of walking
     // the host's locations, which is the substitution the record exists to
-    // prevent. The console-fixes plan's I-HALT added the third, and it is the
-    // one site here that resolves for a **write** rather than for a read or a
-    // launch: `haltRun` builds the halt's argv itself (`src/shared/halt.ts`) and
-    // resolves the same way the source does, so the fleet is halted with the
-    // binary the rest of the console drives. Naming all three keeps the guard
-    // this assertion was: a fourth site, or an operation that resolved a binary
-    // for itself, is still a second answer to "which fugaro is this console
-    // driving".
+    // prevent. Naming both keeps the guard this assertion was: a third site, or
+    // an operation that resolved a binary for itself, is still a second answer
+    // to "which fugaro is this console driving".
+    // The fleet halt (I-HALT) resolves the same record's binary a third time,
+    // for its fixed argv rows only, in `haltRun`.
     expect([...(indexSource.match(/resolve\w*Binary\(/g) ?? [])].sort()).toEqual([
       'resolveBinary(',
       'resolveHandshakeBinary(',

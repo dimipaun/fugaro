@@ -290,7 +290,7 @@ func TestUpdateRefusesTheProxiedDropWithoutTheToken(t *testing.T) {
 	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
 	t.Chdir(dir)
 	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	text := out + errOut + ErrorText(err)
 	if err == nil {
 		t.Fatalf("the run applied a root that takes this repository's Bitbucket token away while the bundle holds no credential to fetch instead\nstdout:\n%s\nstderr:\n%s", out, errOut)
@@ -334,7 +334,7 @@ func TestUpdateRefusesTheDropWhenTheBundleWasNotRead(t *testing.T) {
 	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
 	t.Chdir(dir)
 	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	text := out + errOut
 	if err == nil {
 		t.Fatalf("the run applied a root that takes this repository's Bitbucket token away on the word of a read that did not happen\nstdout:\n%s\nstderr:\n%s", out, errOut)
@@ -387,7 +387,7 @@ func TestUpdateAppliesTheProxiedDropWithTheToken(t *testing.T) {
 	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
 	t.Chdir(dir)
 	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if err != nil {
 		t.Fatalf("the run refused a drop the bundle can serve: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
 	}
@@ -435,7 +435,7 @@ func TestUpdateConvergesTheFlipOnAProjectThatIsNotManaged(t *testing.T) {
 	t.Chdir(dir)
 	fakeTerminal(t)
 	before := logNames(t, "update")
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if err != nil {
 		t.Fatalf("one plain fugaro update --repo did not converge the flip on a project that is not managed, so the one command is not the whole upgrade for it: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
 	}
@@ -504,7 +504,7 @@ func TestUpdateAppliesWhereNothingIsDropped(t *testing.T) {
 			dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
 			t.Chdir(dir)
 			fakeTerminal(t)
-			out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+			out, errOut, err := executeStdin(t, "", "update", "--repo")
 			if err != nil {
 				t.Fatalf("the run refused an apply that takes no token away: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
 			}

@@ -76,8 +76,8 @@ const accountsPoolExtra = accountsPoolCredentials + accountsPoolCrafts + account
 
 // accountsPoolHome is the pool fixture: project aurora in a config home of its
 // own, its config the fixture above plus the caller's own YAML, selected, and
-// no coding-agent marker set — the session these tests run in is not the one
-// TestPoolWritesRefuseInAgentSession is about.
+// no coding-agent marker set — the session these tests run in is the plain one,
+// and TestPoolWritesLandInAgentSession is the one that sets a marker.
 func accountsPoolHome(t *testing.T, extra string) string {
 	t.Helper()
 	for _, k := range agentMarkers {
@@ -442,46 +442,44 @@ func TestPoolRmRefusesAPoolThatIsNotDefined(t *testing.T) {
 	}
 }
 
-// TestPoolWritesRefuseInAgentSession is the pinned rule of this module's plan
-// (F22, D1636): a pool decides where a project's calls may be spent and whose
-// key they may carry, so a coding agent's session writes neither the pool nor
-// its removal, --yes included — the diff is printed, the command to run at a
-// terminal is named, and the file is left alone. The loop is over
-// agentenv.Markers itself rather than a copy, so a marker the tree adds is one
-// these writes are held to.
-func TestPoolWritesRefuseInAgentSession(t *testing.T) {
+// TestPoolWritesLandInAgentSession is D3425's row for `accounts pool` (AG3): a
+// pool names the accounts a run may walk, every one of them already declared
+// with its own allow_data_to bounding where its key may be sent, so a coding
+// agent's session writes the declaration and the removal like any other
+// local-config write — the fence D1636 put in front of them (F22) is gone, and
+// the diff the write makes is printed for the session as it is for a person.
+// The loop is over agentenv.Markers itself rather than a copy, so a marker the
+// tree adds is one these writes are held to.
+func TestPoolWritesLandInAgentSession(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		for _, tc := range []struct {
-			name    string
-			args    []string
-			command string
+			name string
+			args []string
+			// want is the line the write must leave in the file, and gone the
+			// one the removal must take away.
+			want string
+			gone string
 		}{
-			{"add", []string{"accounts", "pool", "add", "fresh", "oauth-one"}, "fugaro accounts pool add fresh oauth-one"},
-			{"rm", []string{"accounts", "pool", "rm", "routes"}, "fugaro accounts pool rm routes"},
+			{"add", []string{"accounts", "pool", "add", "fresh", "oauth-one"}, "name: fresh", ""},
+			{"rm", []string{"accounts", "pool", "rm", "routes"}, "", "name: routes"},
 		} {
 			t.Run(marker+"/"+tc.name, func(t *testing.T) {
 				path := accountsPoolHome(t, "")
-				before := readFileString(t, path)
 				t.Setenv(marker, "1")
 
 				out, _, err := execute(t, tc.args...)
-				if err == nil {
-					t.Fatalf("the write landed in a coding agent's session:\n%s", out)
-				}
-				if ExitCode(err) != ExitUserError {
-					t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-				}
-				if !strings.Contains(err.Error(), marker) {
-					t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-				}
-				if !strings.Contains(err.Error(), tc.command) {
-					t.Errorf("the refusal does not print the command to run at a terminal (%q): %v", tc.command, err)
+				if err != nil {
+					t.Fatalf("a coding agent's session was refused a pool write: %v\n%s", err, out)
 				}
 				if !strings.Contains(out, path) || !(strings.Contains(out, "  + ") || strings.Contains(out, "  - ")) {
-					t.Errorf("the refusal does not print the diff of what it refused:\n%s", out)
+					t.Errorf("the write did not print its own diff:\n%s", out)
 				}
-				if got := readFileString(t, path); got != before {
-					t.Errorf("the file changed in a coding agent's session:\n%s", got)
+				got := readFileString(t, path)
+				if tc.want != "" && !strings.Contains(got, tc.want) {
+					t.Errorf("the declaration did not land:\n%s", got)
+				}
+				if tc.gone != "" && strings.Contains(got, tc.gone) {
+					t.Errorf("the removal did not land:\n%s", got)
 				}
 			})
 		}

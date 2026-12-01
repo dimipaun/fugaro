@@ -352,11 +352,13 @@ func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun,
 		// A stage that ended NeedsYou (or Blocked behind one that did) is not a
 		// converged installation: the stages behind it never ran, so the node
 		// the run is admitted by does not carry this account, and the loop
-		// records the reason in Left rather than in Failed. The one-line user
-		// error is the same one fugaro update ends on (init_inputs.go), because
-		// the last line of this command says there is nothing left to run and
-		// that is only true when the run it names is ready.
-		return nil, userErr("%v", res.Left[0].Text)
+		// records the reason in Left rather than in Failed. The left is carried
+		// whole and not flattened to its text — the step, its command and the
+		// stage are the caller's to name, and a caller that printed the text
+		// alone would leave the person without the command that finishes the
+		// run (accountsSessionConvergeLeft), which is the same error fugaro
+		// update ends on (init_inputs.go).
+		return nil, &initflow.NeedsYouError{Left: res.Left[0]}
 	}
 	out := make(map[string]initflow.StageResult, len(res.Stages))
 	for _, st := range res.Stages {

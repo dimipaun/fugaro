@@ -120,7 +120,7 @@ func TestUpdateConvergesTheModelFlipOnAProjectThatIsNotManaged(t *testing.T) {
 			addr := modelAccessorAddr(tc.credential)
 			r := modelFlipRig(t, tc.auth, tc.credential, config.BudgetEnforce, true, addr)
 			before := logNames(t, "update")
-			out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+			out, errOut, err := executeStdin(t, "", "update", "--repo")
 			if err != nil {
 				t.Fatalf("one plain fugaro update --repo did not converge B2.7's flip for %s, so the one command is not the whole upgrade for it: %v\nstdout:\n%s\nstderr:\n%s", name, err, out, errOut)
 			}
@@ -169,7 +169,7 @@ func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 	t.Run("an accessor this spec still produces is refused", func(t *testing.T) {
 		other := modelAccessorAddr(config.BitbucketSecret)
 		r := modelFlipRig(t, config.AuthAPIKey, config.AnthropicSecret, config.BudgetEnforce, true, other)
-		out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+		out, errOut, err := executeStdin(t, "", "update", "--repo")
 		text := out + errOut + ErrorText(err)
 		if err == nil {
 			t.Fatalf("the run applied a plan that deletes %s, an accessor this tree's spec still mounts and no flip takes away: the allowance would be a licence for any accessor delete rather than the flip's own\nstdout:\n%s\nstderr:\n%s", other, out, errOut)
@@ -184,7 +184,7 @@ func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 	t.Run("the repository the installation serves nothing is refused", func(t *testing.T) {
 		addr := modelAccessorAddr(config.AnthropicSecret)
 		r := modelFlipRig(t, config.AuthAPIKey, config.AnthropicSecret, config.BudgetObserve, false, addr)
-		out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+		out, errOut, err := executeStdin(t, "", "update", "--repo")
 		text := out + errOut + ErrorText(err)
 		if err == nil {
 			t.Fatalf("the run applied a plan that deletes %s for a repository the installation serves nothing: no drop takes that accessor away there — Readiness plans the repository unserved and the job keeps every mount — so the delete is the operator's own and the guard must weigh it as it always has\nstdout:\n%s\nstderr:\n%s", addr, out, errOut)

@@ -183,6 +183,202 @@ func TestBackendsUseCloudRunNeedsNothing(t *testing.T) {
 	}
 }
 
+// asOperator makes the rig's caller an operator of its installation: selecting
+// the backend is the installation OPTING IN when an operator makes the
+// selection (R2, D3110), and both halves of that are the config's -- the
+// identity the command reads for who is asking (localcfg.Me, the user: key) and
+// the operator list it is placed on (terraform.launchers, which the config
+// parses into lc.Terraform.Operators). The member written is the launcher the
+// fakes' IAM grant is built from (batchLauncher), so the world's lists and its
+// policy agree about who operates.
+func asOperator(t *testing.T, r *doctorRig) {
+	t.Helper()
+	const caller = "user: someone@example.com\n"
+	if !strings.Contains(r.cfg, caller) {
+		t.Fatalf("the rig's config no longer carries the caller this helper rewrites:\n%s", r.cfg)
+	}
+	member := strings.TrimPrefix(batchLauncher, "user:")
+	r.cfg = strings.Replace(r.cfg, caller, "user: "+member+"\n", 1)
+}
+
+// TestBackendsUseSelectsWhenOnlyTheLinkGrantIsMissing: R14's whole point. The
+// one thing missing is the credentials service account's read on the
+// installation's Batch jobs -- a grant the compute root `fugaro update` applies,
+// which the selection is what starts (F32) -- so the selection is NOT refused
+// for it, and the config really selects the backend afterwards. (BR7's check
+// carries the mark the gate reads; TestDoctorNamesTheUpdateWhereTheLinkGrantIs
+// Missing is where the mark is asserted.)
+func TestBackendsUseSelectsWhenOnlyTheLinkGrantIsMissing(t *testing.T) {
+	r, f := newDoctorRig(t), newBatchFakes(t)
+	batchProvisioned(t, r, f)
+	// The role exists and nothing is bound to it: the root has not been fed the
+	// credentials service account yet.
+	r.crm.SetPolicy("proj-1234", batchProvisionedPolicyWithoutLink()...)
+	r.withBatch(t, f, batchLists)
+	out, err := useBackend(t, r, backend.CloudBatch)
+	if err != nil {
+		t.Fatalf("an installation whose only failing check is the one the update fixes refused the selection: %v\n%s", err, out)
+	}
+	if got := selectedBackend(t, r); got != backend.CloudBatch {
+		t.Fatalf("the config selects %q, want %q:\n%s", got, backend.CloudBatch, readFileString(t, r.cfgPath))
+	}
+}
+
+// TestBackendsUseSelectsOnASharedJobsInstallationBeforeTheApply: the state F32
+// found, and the plan's red step. On an installation whose repositories run on
+// the project's shared jobs, the run accounts' two roles and their `actAs` are
+// the root's own work and pass only after the apply the selection is meant to
+// trigger -- so a gate that waited for them would refuse the only command that
+// can start that apply. What is NOT the root's work is here: the launchers'
+// conditioned grant is an operator's (doctorBatchLauncherIAM fails in this
+// world and is deliberately unmarked), so what is left failing is the accounts'
+// grants and the link alone.
+func TestBackendsUseSelectsOnASharedJobsInstallationBeforeTheApply(t *testing.T) {
+	r, f := newDoctorRig(t), newBatchFakes(t)
+	batchProvisionedWithout(t, r, f, batchStepPolicy, batchStepActAs, batchStepLink)
+	r.crm.SetPolicy("proj-1234", batchListerPolicy(batchLauncher))
+	r.withBatch(t, f, batchLists)
+	out, err := useBackend(t, r, backend.CloudBatch)
+	if err != nil {
+		t.Fatalf("an installation with no apply behind it yet refused the selection: %v\n%s", err, out)
+	}
+	if got := selectedBackend(t, r); got != backend.CloudBatch {
+		t.Fatalf("the config selects %q, want %q:\n%s", got, backend.CloudBatch, readFileString(t, r.cfgPath))
+	}
+}
+
+// TestAnOperatorsSelectionPublishesTheOptIn: an operator's selection IS the
+// installation opting in (R2, D3110). The block is the one `fugaro setup
+// --provision-batch` writes on a machine that never chose Batch -- the fact
+// absent, which is a state of its own -- and the selection writes `in` into it
+// and publishes it, so every machine of the installation reads the fact off the
+// runs bucket (R3, R15). The gate reads the same write: the fact is part of the
+// config this command leaves behind, so the fact's own check passes for the
+// selection that writes it.
+func TestAnOperatorsSelectionPublishesTheOptIn(t *testing.T) {
+	r, f := newDoctorRig(t), newBatchFakes(t)
+	dir := sharedRuns(t)
+	asOperator(t, r)
+	batchProvisioned(t, r, f)
+	r.withBatchBlock(t, f, batchBlockWithoutOptIn, batchLists+"bucket_url: file://"+dir+"\n")
+	out, err := useBackend(t, r, backend.CloudBatch)
+	if err != nil {
+		t.Fatalf("an operator's selection was refused: %v\n%s", err, out)
+	}
+	if got := selectedBackend(t, r); got != backend.CloudBatch {
+		t.Fatalf("the config selects %q, want %q:\n%s", got, backend.CloudBatch, readFileString(t, r.cfgPath))
+	}
+	if got := localOptIn(t, r.cfgPath); got != localcfg.BatchOptInOn {
+		t.Errorf("the operator's selection left this machine's own block with the fact %q, want %q:\n%s", got, localcfg.BatchOptInOn, readFileString(t, r.cfgPath))
+	}
+	if got := publishedOptIn(t, dir); got != localcfg.BatchOptInOn {
+		t.Errorf("the published block carries the opt-in fact %q, want %q: an operator's selection is what opts the whole installation in (R2)", got, localcfg.BatchOptInOn)
+	}
+}
+
+// TestANonOperatorsSelectionDoesNotOptIn: only an operator can opt an
+// installation in, and a person who is not one can still select the backend on
+// their own machine (R2). Nothing about the installation moves: the fact is not
+// written into their file, nothing is published, and the line they read says
+// whose step the opt-in is. Their launches are refused until an operator has
+// opted in and updated, which is the state the command leaves and describes.
+func TestANonOperatorsSelectionDoesNotOptIn(t *testing.T) {
+	r, f := newDoctorRig(t), newBatchFakes(t)
+	dir := sharedRuns(t)
+	batchProvisioned(t, r, f)
+	// The rig's own caller (someone@example.com) is on no operator list: the
+	// launcher list the fakes grant is batchLauncher's.
+	r.withBatchBlock(t, f, batchBlockWithoutOptIn, batchLists+"bucket_url: file://"+dir+"\n")
+	out, err := useBackend(t, r, backend.CloudBatch)
+	if err != nil {
+		t.Fatalf("a person who is not an operator could not select the backend locally: %v\n%s", err, out)
+	}
+	if got := selectedBackend(t, r); got != backend.CloudBatch {
+		t.Fatalf("the config selects %q, want %q:\n%s", got, backend.CloudBatch, readFileString(t, r.cfgPath))
+	}
+	if got := localOptIn(t, r.cfgPath); got != "" {
+		t.Errorf("a selection by a person who is not an operator wrote the opt-in fact into their own block: %q", got)
+	}
+	if _, err := os.Stat(sharedObjectPath(dir)); err == nil {
+		t.Errorf("a selection by a person who is not an operator published the shared config:\n%s", readFileString(t, sharedObjectPath(dir)))
+	}
+	if !strings.Contains(out, "an operator must opt the installation in") {
+		t.Errorf("the line does not say whose step the opt-in is:\n%s", out)
+	}
+}
+
+// TestBackendsUseNamesTheUpdateAsTheNextStep: the selection that leaves work
+// behind says what the work is. An operator has opted the installation in and
+// the root the update applies is what has not run (R14's checks are the ones
+// failing), so the command ends with one line naming `fugaro update` as the
+// next step and the refusal a launch meets until it has run (R2). One line and
+// no more: this is what a person reads after the diff, and a paragraph there is
+// the wall the refusal's `shown = 3` exists to avoid.
+func TestBackendsUseNamesTheUpdateAsTheNextStep(t *testing.T) {
+	r, f := newDoctorRig(t), newBatchFakes(t)
+	asOperator(t, r)
+	batchProvisioned(t, r, f)
+	r.crm.SetPolicy("proj-1234", batchProvisionedPolicyWithoutLink()...)
+	r.withBatch(t, f, batchLists)
+	out, err := useBackend(t, r, backend.CloudBatch)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if n := strings.Count(out, "fugaro update"); n != 1 {
+		t.Errorf("the selection names fugaro update %d times, want exactly one line:\n%s", n, out)
+	}
+	for _, want := range []string{
+		"fugaro update is the next step",
+		"every launch is refused until it has run",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the next-step line does not say %q:\n%s", want, out)
+		}
+	}
+}
+
+// TestNoSelectionFailureMentionsAKey: the block's key fact left the block with
+// the carrier it belonged to (R21, BR23), and the refusal about a local key
+// fact that differed from the published one went with it (R13, dropped): no
+// failure of this command is about a key. Every world the gate can refuse in is
+// walked -- each Batch step missing on its own, and the block itself absent --
+// because the refusal carries doctor's own sentences, so a check whose text
+// named a key would be a sentence an operator reads. Nothing here names the
+// budget token's seal: that check is the always-a-budget plan's and fires only
+// on an installation that names a budget database, which none of these worlds
+// does (docs/compute-backend/implementation-plan.md, Task 14).
+func TestNoSelectionFailureMentionsAKey(t *testing.T) {
+	worlds := []string{""}
+	for _, s := range batchSteps() {
+		worlds = append(worlds, s.name)
+	}
+	for _, missing := range worlds {
+		name := "without " + missing
+		if missing == "" {
+			name = "with no batch block at all"
+		}
+		t.Run(name, func(t *testing.T) {
+			r, f := newDoctorRig(t), newBatchFakes(t)
+			if missing != "" {
+				batchProvisionedWithout(t, r, f, missing)
+				r.withBatch(t, f, batchLists)
+			}
+			out, _, err := execute(t, "backends", "use", backend.CloudBatch, "--config", r.cfgPath)
+			msg := out
+			if err != nil {
+				msg = err.Error()
+			}
+			// The phrases, not the bare word: a temp path carries this test's
+			// own name, and a check on "key" alone would fail on it.
+			for _, names := range []string{"key fact", "key_fact", "seal_key", "seal key", "kms key", "key version", "the key"} {
+				if strings.Contains(strings.ToLower(msg), names) {
+					t.Errorf("the selection failure names %q, and the block carries no key fact to differ over (BR23, R13): %s", names, msg)
+				}
+			}
+		})
+	}
+}
+
 // TestBackendsUseRefusesANameThatIsNotABackend: the argument is held to the two
 // names the seam defines, so a typo is refused here rather than written into the
 // config for the next launch to refuse.

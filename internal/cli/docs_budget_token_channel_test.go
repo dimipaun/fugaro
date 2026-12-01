@@ -410,8 +410,7 @@ func TestDocsBudgetTokenChannelCitationsExist(t *testing.T) {
 		"deploy/terraform/gcp/modules/workflow/job.tf",
 		"deploy/terraform/gcp/modules/workflow/sa.tf",
 		// The channel itself: the object, the mint, the claims, the exchange.
-		// object.go is not here: LM18 removed it with seal.go and the launcher's
-		// half of the channel, and the document's status paragraph says so.
+		"internal/budget/token/object.go",
 		"internal/budget/token/mint.go",
 		"internal/budget/token/token.go",
 		"internal/budget/token/exchange.go",

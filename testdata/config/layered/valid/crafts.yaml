@@ -4,7 +4,7 @@ gcp_project: proj-1234
 git: { base_branch: develop }
 agent:
   crafts:
-    coder: { model: deepseek-v4-1, access: openrouter-main }
-    review: { model: claude-sonnet-5-5 }
+    coder: { access: openrouter-main }
+    review: { access: anthropic-key }
 workflows:
   server: { commands: { build: make, test: make test } }
