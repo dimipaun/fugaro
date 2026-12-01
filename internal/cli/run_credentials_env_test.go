@@ -24,9 +24,8 @@ const launchCredsURL = "https://fugaro-credentials-abcde-uc.a.run.app"
 // fixture's config: the half of the switch that only an apply can answer
 // (infra.CredentialsServiceServes) — this repository's root was applied with
 // the service on — where the block and the live agent.auth are read where the
-// launch is. A fixture whose entry carries it already (newCloudFixture) is left
-// alone: the config is read strictly, and the key twice is a document no
-// program can read.
+// launch is. The fixture's repos block names acme/app with no record, which is
+// what a machine that never ran the update holds.
 func markRepoCredentialsServiceReady(t *testing.T, f *cloudFixture) {
 	t.Helper()
 	path := os.Getenv("FUGARO_CONFIG")
@@ -37,9 +36,6 @@ func markRepoCredentialsServiceReady(t *testing.T, f *cloudFixture) {
 	const repo = "  acme/app: { provider: github, base_branch: main, workflows: [web]"
 	if !strings.Contains(string(data), repo) {
 		t.Fatalf("the fixture's local config no longer holds %q:\n%s", repo, data)
-	}
-	if strings.Contains(string(data), repo+", credentials_service_ready:") {
-		return
 	}
 	ready := strings.Replace(string(data), repo, repo+", credentials_service_ready: true", 1)
 	if err := os.WriteFile(path, []byte(ready), 0o600); err != nil {

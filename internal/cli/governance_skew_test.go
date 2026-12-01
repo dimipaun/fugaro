@@ -248,22 +248,17 @@ func TestGovernanceSinceIsTheReleaseGovernanceShipsIn(t *testing.T) {
 
 // TestRunRefusesGovernanceOnAnOlderBaseImage is governanceSince's launch gate:
 // the judge is the workflow's build record, as it is for every other
-// per-workflow image gate (checkImageSince). One release below the constant is
-// refused on the governance: block, which is this gate's own boundary.
-//
-// The pass side of the boundary is the identity floor now, not
-// governanceSince's successor: every launch asks the installation's service
-// for its ticket (LM18), so no image below identitySince launches at all, and
-// the only image that can carry a governance: block into a run is one that
-// clears both releases. identitySince is the later of the two.
+// per-workflow image gate (checkImageSince), and the boundary is the constant's
+// own: one release below is refused, the constant and one above pass.
 func TestRunRefusesGovernanceOnAnOlderBaseImage(t *testing.T) {
-	below := shiftRelease(t, governanceSince, -1)
+	below, above := shiftRelease(t, governanceSince, -1), shiftRelease(t, governanceSince, 1)
 	for _, c := range []struct {
 		rel     string
 		refused bool
 	}{
 		{below, true},
-		{identitySince, false},
+		{governanceSince, false},
+		{above, false},
 	} {
 		t.Run(c.rel, func(t *testing.T) {
 			f := newCloudFixture(t)
@@ -417,7 +412,7 @@ func TestRunRefusesGovernanceOnACloneWorkflowsOlderBaseImage(t *testing.T) {
 func TestGovernanceOnACoreImageWarns(t *testing.T) {
 	f := newCloudFixture(t)
 	configSkewCheckout(t, f, configSkewPins(configSkewHead)+"governance: { review_ratio: 3 }\n"+configSkewWorkflow)
-	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releasePolicy, EditionCore)
+	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseTier, EditionCore)
 	_, errOut, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
 	if err != nil {
 		t.Fatalf("a core job image must be warned about, never refused: %v", err)
@@ -447,7 +442,7 @@ func TestTaggedImageFromAnUntaggedLauncherDoesNotWarn(t *testing.T) {
 	}
 	f := newCloudFixture(t)
 	configSkewCheckout(t, f, configSkewHead+"governance: { review_ratio: 3 }\n"+configSkewWorkflow)
-	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releasePolicy, EditionEE)
+	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseTier, EditionEE)
 	_, errOut, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
 	if err != nil {
 		t.Fatalf("a launch onto a tagged image must not be refused: %v", err)
@@ -492,7 +487,7 @@ func TestGovernanceOnAnOldImageStillRefuses(t *testing.T) {
 func TestTierOnACoreImageWarns(t *testing.T) {
 	f := newCloudFixture(t)
 	configSkewCheckout(t, f, configSkewHead+configSkewWorkflow)
-	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releasePolicy, EditionCore)
+	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseTier, EditionCore)
 	_, errOut, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "--tier", "small", "A task")
 	if err != nil {
 		t.Fatalf("a core job image must be warned about, never refused: %v", err)
@@ -508,7 +503,7 @@ func TestTierOnACoreImageWarns(t *testing.T) {
 
 	f2 := newCloudFixture(t)
 	configSkewCheckout(t, f2, configSkewHead+configSkewWorkflow)
-	writeEditionBuildRecord(t, f2, mustSlug("github", "acme/other"), "svc", releasePolicy, EditionCore)
+	writeEditionBuildRecord(t, f2, mustSlug("github", "acme/other"), "svc", releaseTier, EditionCore)
 	_, quiet, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
 	if err != nil {
 		t.Fatal(err)
@@ -559,10 +554,10 @@ func TestTierOnACoreImageWarns(t *testing.T) {
 func TestCloneWorkflowOnACoreRecordDoesNotWarn(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
-	f.appendConfig(t, "base_images: {base: "+releasePolicy+"}\n")
+	f.appendConfig(t, "base_images: {base: "+releaseTier+"}\n")
 	configSkewCheckout(t, f, configSkewPins(configSkewHead)+"governance: { review_ratio: 3 }\n"+
 		"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releasePolicy, EditionCore)
+	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseTier, EditionCore)
 	_, errOut, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
 	if err != nil {
 		t.Fatalf("a clone workflow writing governance: is judged by its base image, and that image is current: %v", err)
@@ -599,7 +594,7 @@ func TestCurrentReleaseImageWithNoEditionDoesNotWarn(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	configSkewCheckout(t, f, configSkewPins(configSkewHead)+"governance: { review_ratio: 3 }\n"+configSkewWorkflow)
-	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releasePolicy, "")
+	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseTier, "")
 
 	_, errOut, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
 	if err != nil {
@@ -839,14 +834,11 @@ func validateEditionDoc(t *testing.T, path string) validateOutput {
 }
 
 // TestRunDoesNotGateAFileThatWritesNoGovernance: the gate is the key's, so a
-// repository that writes none is never held to governanceSince. The image is a
-// current release for the launch's own sake (identitySince), which is the floor
-// every launch clears now (LM18) and tells this gate's half of the refusal
-// apart from it: nothing here is refused.
+// repository that writes none is never held to governanceSince.
 func TestRunDoesNotGateAFileThatWritesNoGovernance(t *testing.T) {
 	f := newCloudFixture(t)
 	configSkewCheckout(t, f, configSkewHead+configSkewWorkflow)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releasePolicy)
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, governanceSince, -1))
 	if _, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task"); err != nil {
 		t.Fatalf("a file that writes no governance: block must not be gated: %v", err)
 	}
@@ -943,10 +935,7 @@ func TestRunJudgesTheRefsGovernanceFileNotTheWorkingTree(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(withBlock), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		// A current image, so the launch clears the identity floor every launch
-		// now has (LM18): the point here is the ref's file, and an image below
-		// that floor would be refused for a reason this subtest is not about.
-		writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releasePolicy)
+		writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", older)
 		if _, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task"); err != nil {
 			t.Fatalf("the ref writes no governance: block, so the launch must not be gated: %v", err)
 		}

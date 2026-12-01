@@ -119,19 +119,21 @@ func TestRigorSetRepoWritesRigorRepos(t *testing.T) {
 		t.Errorf("the two entries do not both stand: %v\n%s", got.Repos, readFileString(t, path))
 	}
 
-	// The sensitive direction, for the entry as for the layer's default: a
-	// session may not lower one repository's level, and the owner's own terminal
-	// writes it and says what it lowers.
-	path = rigorReposFile(t, "defaults:\n  rigor:\n    repos:\n      owner/repo-a: critical\n")
-	before := readFileString(t, path)
+	// The sensitive direction, for the entry as for the layer's default: one
+	// repository's level lowered, which a coding agent's session makes like the
+	// default's (D3425 as amended, AG3) and the owner's own terminal writes
+	// saying what it lowers.
+	const held = "defaults:\n  rigor:\n    repos:\n      owner/repo-a: critical\n"
+	path = rigorReposFile(t, held)
 	agentSession(t)
-	_, _, err = execute(t, "rigor", "set", "poc", "--repo", "owner/repo-a")
-	if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-		t.Fatalf("a coding agent's session lowered a repository's level: %v", err)
+	if out, _, err := execute(t, "rigor", "set", "poc", "--repo", "owner/repo-a"); err != nil {
+		t.Fatalf("a coding agent's session was refused a lowering AG3 hands it: %v\n%s", err, out)
 	}
-	if readFileString(t, path) != before {
-		t.Error("the refused write changed the layer file")
+	if got := rigorLayerRigor(t, path).Repos["owner/repo-a"]; got != rigor.POC {
+		t.Errorf("the entry reads %q, want %q:\n%s", got, rigor.POC, readFileString(t, path))
 	}
+	path = rigorReposFile(t, held)
+	before := readFileString(t, path)
 	noAgentSession(t)
 	out, _, err = execute(t, "rigor", "set", "poc", "--repo", "owner/repo-a")
 	if err != nil {
@@ -223,9 +225,9 @@ func TestRigorSetRepoWritesRigorRepos(t *testing.T) {
 // of it (D3294). So the fence reads the write against the level that repository
 // resolves to today — never against the project's own default, which may sit
 // below it — and a mode between the two is a lowering of that repository's paths
-// that a coding agent's session may not make (D832, D1180). The two globs are
-// the two shapes the resolution sees: one that matches its own literal text, and
-// one that does not.
+// which the write prints and makes, in a coding agent's session too (D832,
+// D1180, D3425 as amended). The two globs are the two shapes the resolution
+// sees: one that matches its own literal text, and one that does not.
 func TestRigorSetMemberFormFence(t *testing.T) {
 	settingsWriteHome(t)
 	noTerminal(t)
@@ -236,15 +238,15 @@ func TestRigorSetMemberFormFence(t *testing.T) {
 	const held = "defaults:\n  rigor:\n    default: poc\n    repos:\n      owner/repo-a: critical\n"
 	for _, area := range []string{"docs/**", "docs/{a,b}/**"} {
 		path := rigorReposFile(t, held)
-		before := readFileString(t, path)
 		agentSession(t)
 		out, _, err := execute(t, "rigor", "set", "startup", "--area", area, "--name", "docs", "--repo", "owner/repo-a")
-		if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-			t.Fatalf("--area %s: a coding agent's session lowered a repository's paths: %v\n%s", area, err, out)
+		if err != nil {
+			t.Fatalf("--area %s: a coding agent's session was refused a lowering AG3 hands it: %v\n%s", area, err, out)
 		}
-		if readFileString(t, path) != before {
-			t.Fatalf("--area %s: the refused write changed the layer file", area)
+		if rule := rigorLayerRule(t, path, "docs"); rule.Level != rigor.Startup {
+			t.Errorf("--area %s: the rule reads level %q, want %q:\n%s", area, rule.Level, rigor.Startup, readFileString(t, path))
 		}
+		path = rigorReposFile(t, held)
 		noAgentSession(t)
 		out, _, err = execute(t, "rigor", "set", "startup", "--area", area, "--name", "docs", "--repo", "owner/repo-a")
 		if err != nil {
@@ -294,9 +296,9 @@ func TestRigorSetMemberFormFence(t *testing.T) {
 // member names. Each world below is built so that a run of that repository
 // resolves through exactly the rank the write replaces — and so that the
 // resolution over the glob as a PATH reads no change at all, a wide area
-// matching no literal glob. A coding agent's session may make neither lowering,
-// and the owner's own terminal makes it and says which level it lowers (D832,
-// D1180).
+// matching no literal glob. Both worlds lower, and the write prints the level it
+// lowers from at the owner's own terminal and in a coding agent's session alike
+// (D832, D1180, D3425 as amended).
 func TestRigorSetRepoFormFenceReadsTheRanksItReplaces(t *testing.T) {
 	settingsWriteHome(t)
 	noTerminal(t)
@@ -345,15 +347,13 @@ func TestRigorSetRepoFormFenceReadsTheRanksItReplaces(t *testing.T) {
 		},
 	} {
 		path := rigorReposFile(t, tc.block)
-		before := readFileString(t, path)
 		agentSession(t)
 		out, _, err := execute(t, tc.args...)
-		if err == nil || !strings.Contains(err.Error(), "coding agent's session") {
-			t.Fatalf("%s: a coding agent's session lowered a repository's paths: %v\n%s", tc.what, err, out)
+		if err != nil {
+			t.Fatalf("%s: a coding agent's session was refused a lowering AG3 hands it: %v\n%s", tc.what, err, out)
 		}
-		if readFileString(t, path) != before {
-			t.Fatalf("%s: the refused write changed the layer file", tc.what)
-		}
+		tc.check(t, path)
+		path = rigorReposFile(t, tc.block)
 		noAgentSession(t)
 		out, _, err = execute(t, tc.args...)
 		if err != nil {
