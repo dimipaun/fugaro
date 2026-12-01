@@ -2510,3 +2510,59 @@ func TestUnchangedHasItsOwnMark(t *testing.T) {
 		t.Errorf("the three ends of a step are not three marks: done=%q unchanged=%q skipped=%q", m.done, m.unchanged, m.skipped)
 	}
 }
+
+// TestStageGateStopsAtTheStageBoundary: StageGate is the run's own "may I
+// still do this", asked before each stage's check. A refusal fails that stage
+// there — its check, its plan and its apply never run, and neither does
+// anything after it — and the refusal is the stage's own error, word for word,
+// so the run ends in the line the caller wrote rather than in a generic one
+// (UP1b, D3478). A nil gate is every other caller and is what every test above
+// this one runs with.
+func TestStageGateStopsAtTheStageBoundary(t *testing.T) {
+	var log []string
+	stages := fakes(&log, Preflight, Installation, Firebase, Images)
+	refusal := errors.New("another fugaro update on builder-9 (pid 5150) took over the update lease of project p; this run stopped there")
+	o := yesOpts()
+	var asked []string
+	o.StageGate = func(_ context.Context, stage string) error {
+		asked = append(asked, stage)
+		if stage == Firebase {
+			return refusal
+		}
+		return nil
+	}
+	res, err := Run(context.Background(), stages, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{Preflight, Installation, Firebase}; !slices.Equal(asked, want) {
+		t.Errorf("the gate was asked about %v, want %v: once per stage the run reached", asked, want)
+	}
+	// Nothing of the refused stage ran, and nothing after it: the preview pass
+	// above checked every stage (it changes nothing and reaches no gate), and
+	// from the moment the converge starts — its `check preflight`, the second
+	// one — the refused stage's check, plan, apply and verify are all absent.
+	converge := 0
+	for i, l := range log {
+		if l == "check "+Preflight {
+			converge = i
+		}
+	}
+	for _, l := range log[converge:] {
+		if strings.HasSuffix(l, " "+Firebase) || strings.HasSuffix(l, " "+Images) {
+			t.Errorf("the run went on past the refusal: %s", l)
+		}
+	}
+	if res.Failed == nil || res.Failed.Stage != Firebase || res.Failed.Error != refusal.Error() {
+		t.Errorf("the run failed with %+v, want %s's own refusal", res.Failed, Firebase)
+	}
+	if !errors.Is(res.Cause, refusal) {
+		t.Errorf("the cause is %v, want the gate's refusal", res.Cause)
+	}
+	if got := states(res); got[Firebase] != Failed || got[Images] != Blocked {
+		t.Errorf("the stages after the refusal are %v, want %s failed and %s blocked", got, Firebase, Images)
+	}
+	if res.ExitCode() != 2 {
+		t.Errorf("exit %d, want 2", res.ExitCode())
+	}
+}

@@ -260,6 +260,13 @@ func (e *initEngine) options() initflow.Options {
 		// it only in a coding agent's session, so a person's run never reads a
 		// mark on account of this line.
 		ManagedGate: e.managedStage,
+		// A run that holds the project's update lease asks before every stage
+		// whether it still does (UP1b, D3478): the Terraform commands of the
+		// stages are guarded too (init.Terraform's tf.Guard), and this is the
+		// boundary between them — a stage whose first act is not a Terraform
+		// command, or a root that does no Terraform at all, would otherwise go
+		// on inside a project the run no longer holds.
+		StageGate: func(ctx context.Context, _ string) error { return r.leaseHeld(ctx) },
 	}
 	// The event feed (setup_events.go): a run told to write one hands the loop
 	// the three moments a consumer renders — a stage reached, a stage settled,
@@ -636,6 +643,17 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// leaves its step owed — and it never touches a catalog build, which
 	// `update` does not run (D1577).
 	e.clearAnsweredSteps(res)
+	// The two writes below are the project's, and a run whose update lease is
+	// another machine's has none to make (UP1b, D3478): the stages' gate is
+	// behind it, and the last stage's own Terraform command may be the one it
+	// lost the lease under, so the check is asked once more here and the run
+	// carries on without them. Nothing is lost by skipping them — the migration
+	// record is one the next update writes (update_lift.go, D3305) and the
+	// routing table is one it migrates (update_routing_migrate.go).
+	if lost := e.r.leaseHeld(ctx); lost != nil {
+		fmt.Fprintln(e.r.notes(), lost)
+		return e.outcome(ctx, res, err)
+	}
 	// The migration records this run may write, and they are written HERE
 	// rather than by the stage that planned them: a record claims that a
 	// repository's migration has landed, and the layer half of it lands in the
