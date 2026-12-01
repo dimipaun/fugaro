@@ -376,8 +376,23 @@ export interface HaltView extends HaltQuestion {
 }
 
 /**
+ * LicenceEntryView is the licence editor's question (the console-fixes-late-nov
+ * plan, ED2a; D3549): the project whose key the window pastes. It carries the
+ * installation's own name and **nothing else**, because the window draws no
+ * value the main process could state about a key it is asking for: the key is
+ * what the operator brings, the verifier's verdict is what comes back, and the
+ * current key is never drawn (F14, `licence-store.ts`'s one door).
+ */
+export interface LicenceEntryView {
+  readonly kind: 'licence-entry'
+  /** the active installation, so an installation that moves under the window
+   * closes it as a cancel (`cancelFor`, `licenceedit.ts`). */
+  readonly project: string
+}
+
+/**
  * ConfirmSubject is what one confirmation window is opened for, and there are
- * exactly seven: a launch (`ConfirmView`, rule 11's window), a settings edit's
+ * exactly eight: a launch (`ConfirmView`, rule 11's window), a settings edit's
  * confirmation (`SettingsConfirmView`, rule 12's), a settings edit's **entry
  * form** (`SettingsEntryView`, SU1's first phase of D2902's one modal, which is
  * the same window before any dry run exists), a **first setup** (`SetupView`,
@@ -388,17 +403,21 @@ export interface HaltView extends HaltQuestion {
  * over -- the entry the add would write, the steps it owes, the document's digest
  * and the exact argv the confirmed write spawns) and the **fleet halt**
  * (`HaltView`, HM2: how many runs in flight the halt would stop, and the project
- * it lands in). The union is a discriminant
+ * it lands in) and the **licence editor** (`LicenceEntryView`, ED2a: the one
+ * field a key is pasted into, and the project that key is kept for). The union is a discriminant
  * rather than a guess, so neither the window nor the document it serves can
  * mistake one for the other -- which is the property that matters, because the
- * seven questions have different gates: a launch's yes spawns a run, a widening's
+ * eight questions have different gates: a launch's yes spawns a run, a widening's
  * yes needs the tick as well (`CONFIRM_TICK_NEEDED`, which the settings edit and
  * the models write are the two of), the entry form's answer is a value the main
  * process then runs a dry run over, a setup's yes is the go for a run whose
  * answers the main process already holds -- it spawns nothing by itself, and it
  * is never a consent the CLI accepts (`wizardrun.ts`) -- and the halt's yes is
  * the kill switch set for the whole project, which is why its window is the one
- * that counts before it asks (`src/main/halt.ts`).
+ * that counts before it asks (`src/main/halt.ts`). The licence editor's answer is
+ * a value too, and it is the only one that reaches a **store**: the text pasted
+ * into its field is verified and kept by `licence-store.ts` in this process, which
+ * is what keeps the key off the renderer's IPC (`src/main/confirm.ts`).
  */
 export type ConfirmSubject =
   | ConfirmView
@@ -408,6 +427,7 @@ export type ConfirmSubject =
   | ModelsAddView
   | ImageAddView
   | HaltView
+  | LicenceEntryView
 
 /**
  * LaunchConfirmer is the seam the confirmation window fills: `confirm.ts`'s

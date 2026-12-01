@@ -269,13 +269,20 @@ export const BRIDGE_VERSION = 1
  * (F18, D1481).
  *
  * **The subscriptions plan's S2.7 added the thirty-fifth and thirty-sixth**
- * (`licence.read` / `readLicence` and `licence.save` / `saveLicence`, the
- * licence section's key entry) and left the other thirty-four exactly where they
- * were. They are the first two rows here whose operation **spawns nothing** and
- * keeps a credential: the console's own store is the keeper
- * (`src/main/licence-store.ts`), and the CLI is handed the key in its
- * **environment** and never in an argv (S2.1's hand-off, rule 8), so these two
- * have no argv for a row to describe at all.
+ * (the licence section's key read and key entry, `licence.read` / `readLicence`
+ * and the `licence.save` / `saveLicence` ED2a has since retired) and left the
+ * other thirty-four exactly where they were. They are the first two rows here
+ * whose operation **spawns nothing** and keeps a credential: the console's own
+ * store is the keeper (`src/main/licence-store.ts`), and the CLI is handed the
+ * key in its **environment** and never in an argv (S2.1's hand-off, rule 8), so
+ * these two have no argv for a row to describe at all.
+ *
+ * **ED2a renamed the thirty-sixth** (D3549): the row is `licence.editor.open` /
+ * `openLicenceEditor` now, and it takes **no argument at all**. The key is
+ * pasted into the confirmation window's own field and reaches the store from
+ * that window's top frame -- never as an IPC argument, which is the whole reason
+ * the old row is gone: an argument is a document a renderer can carry, and this
+ * surface keeps no lane for one.
  *
  * **The graph plan's CG9b added the thirty-seventh** (`graph.watch` /
  * `graphWatch`, the same screen's live feed -- `fugaro graph --watch --json`)
@@ -283,16 +290,17 @@ export const BRIDGE_VERSION = 1
  * through 0.122.0 as they shipped: it lands in the release that carries CG9b. It
  * sits directly under `graph.read`, whose argv it is with one word added, and it
  * is the third row here whose method has an argument that **reaches no word of
- * any argv** (the settings write's layer and the two licence rows' keys are the
- * others, and the reason is theirs: what a renderer may vary is bounded by this
+ * any argv** (the settings write's layer and the roadmap move's confirmation are
+ * the others, and the reason is theirs: what a renderer may vary is bounded by this
  * table, and a value that can name no word cannot widen a command line). Its
  * `visible` argument is what the Graph tab says when it goes away (H6): `false`
  * stops the child, and there is no value of it that starts one.
  *
  * **The subscriptions plan's S4.2 added the thirty-eighth** (`seats.read` /
  * `readSeats`, the Project tab's advisory seat estimate) and left the other
- * thirty-seven exactly where they were. It sits directly under `licence.save`,
- * the section it is drawn beside, and it **takes no argument at all**: the
+ * thirty-seven exactly where they were. It sits directly under the licence
+ * section's own rows, which it is drawn beside, and it **takes no argument at
+ * all**: the
  * command has no positional word and no flag a screen sets, so the row here
  * declares none. It is a read of core data and nothing else -- `fugaro seats
  * --json` reads this machine's own launcher and operator lists and the
@@ -457,8 +465,8 @@ export const EXPOSED_OPERATIONS = Object.freeze([
   // string for the unassign), and `confirmed` is the boolean that decides
   // whether the main process spawns at all -- **the fourth argument on this
   // surface that reaches no word of any argv** (`graph.watch`'s `visible` is the
-  // third, and the settings write's layer and the licence section's key are the
-  // others). A call without it is the move's **preview**: the exact command line
+  // third, and the settings write's layer is the other one). A call without it is
+  // the move's **preview**: the exact command line
   // and the before/after, and no child. A confirmation is spawned only when its
   // plan builds the line that preview answered (`ROADMAP_MOVE_MOVED`,
   // `src/source/source.ts`). The words of the command line are the console's:
@@ -513,22 +521,22 @@ export const EXPOSED_OPERATIONS = Object.freeze([
   // `src/main/confirm.ts`), so no renderer reaches a `fugaro run` child through
   // this row by itself.
   ['run.launch', 'launchRun'],
-  // The licence section's two operations (subscriptions plan S2.7): the key the
-  // active installation has, as the verifier sees it, and the key the operator
-  // pasted. **They are the two rows here whose child is not a child at all** --
-  // `command: null` in `src/main/ipc.ts`'s table, because the console keeps the
-  // key in its own store -- and that is the shape of their whole claim: no argv
-  // exists for a key to be in, which is S2.1's hand-off read from this side.
-  // `saveLicence` takes one argument, the pasted key, whose kind is the only one
-  // on this surface that is a credential; `readLicence` takes none, because the
-  // installation it answers for is the main process's own fact
-  // (`installation.current`'s rule). Neither answer carries the key text: what
-  // comes back is the claims and the state, or the sentence that refuses a bad
-  // key -- so a renderer draws a tier and an expiry and never a key. The screen
-  // is the one that is never gated (`docs/lapse-read-only/spec.md`): a lapse
-  // is exactly when the operator has to reach the box that takes a renewal.
+  // The licence section's two operations (subscriptions plan S2.7, ED2a): the
+  // key the active installation has, as the verifier sees it, and the dialog one
+  // is pasted into. **They are the two rows here whose child is not a child at
+  // all** -- `command: null` in `src/main/ipc.ts`'s table, because the console
+  // keeps the key in its own store -- and that is the shape of their whole claim:
+  // no argv exists for a key to be in, which is S2.1's hand-off read from this
+  // side. Neither takes an argument, and neither answer carries the key text:
+  // what comes back is the claims and the state, or the sentence that refuses a
+  // bad key -- so a renderer draws a tier and an expiry and never a key. The key
+  // travels inside the confirmation window the third row opens
+  // (`licence.editor.open`, D3549), from that window's own top frame to the
+  // store, which is what keeps it off this surface entirely. The screen is the
+  // one that is never gated (`docs/lapse-read-only/spec.md`): a lapse is exactly
+  // when the operator has to reach the field that takes a renewal.
   ['licence.read', 'readLicence'],
-  ['licence.save', 'saveLicence'],
+  ['licence.editor.open', 'openLicenceEditor'],
   // The seats section's read (subscriptions plan S4.2, D439): `fugaro seats
   // --json`, the advisory estimate of who launches jobs on this installation
   // and the identities the estimate cannot count. One row, like every other,
