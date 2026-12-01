@@ -198,6 +198,29 @@ type imagesStage struct {
 
 func newImagesStage(e *initEngine) *imagesStage { return &imagesStage{e: e} }
 
+// RunsBefore is UP3's one conditional edge (D3475): the image builds read the
+// installation's own outputs — the runs bucket, the registry host — and on a
+// run that already holds them they come from that record rather than from the
+// plan of a root that would have to make them, so there is nothing in the
+// installation stage (or the Firebase root behind it) for the builds to wait
+// for, and `fugaro update` submits them while the root is still being looked
+// at. A run that does not hold them — the first install, a machine whose
+// config was never written — waits for both, as every other stage does.
+//
+// What the run holds is the local config it read, which is where a converged
+// run wrote those outputs (NU2's cached record, F29). It is a reading of what
+// this run already has and never a plan: the stages it runs before are the
+// ones that would make the plan.
+func (s *imagesStage) RunsBefore(_ context.Context, needed string) bool {
+	switch needed {
+	case initflow.Installation, initflow.Firebase:
+	default:
+		return false
+	}
+	lc := s.e.lc
+	return lc != nil && lc.RunsBucket != "" && lc.RegistryHost != ""
+}
+
 func (s *imagesStage) Name() string                 { return initflow.Images }
 func (s *imagesStage) SelfConfirming()              {}
 func (s *imagesStage) Verify(context.Context) error { return nil }
