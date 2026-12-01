@@ -1474,6 +1474,18 @@ func (e *initEngine) writeCarriedCredentials(ctx context.Context, doc []byte) ([
 		} else {
 			next = named
 		}
+		// And the Batch opt-in switch (R17, D3112, BR22), from the same config
+		// fact the launcher's own gate reads: an installation that opted in
+		// gains the input on this update, and one that withdrew it has the
+		// input taken off — which is the only way the service of an
+		// installation that opted out stops admitting an ask that names a job,
+		// since no run rewrites this member but this one and the deploy.
+		// Refreshed from `next`, for the reason the identity names are.
+		if switched, err := infra.RefreshCredentialsServiceBatchSwitch(next, e.lc); err != nil {
+			fmt.Fprintf(e.r.w, "the credentials service's Batch switch was not refreshed: %v\n", err)
+		} else {
+			next = switched
+		}
 	}
 	// And the intake, which the same apply deploys and which no earlier release
 	// wrote: an installation whose tfvars carry the service's block and no

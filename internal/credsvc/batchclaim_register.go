@@ -62,6 +62,15 @@ import (
 // admits them.
 const BatchEnabledEnv = "FUGARO_BATCH_ON"
 
+// BatchOnValue is the one value BatchEnabledEnv is on for, and it is declared
+// here so the two sides that spell it cannot drift: the module renders
+// `batch_on ? "1" : nothing` (credentials.tf) and this process reads it
+// (internal/cli's credentials_serve.go). Nothing else is on — "true", "yes"
+// and a stray space are all off — because the value is rendered by a program
+// rather than typed by a person, and a service that guessed at a spelling would
+// be one whose fail-closed direction depends on how it guessed.
+const BatchOnValue = "1"
+
 // batchNotOptedIn is the reason both routes refuse an ask with where that input
 // is off (BR22, R17, D3112): one sentence, because the ticket route refuses an
 // ask that names a job and this route refuses the registration that follows it,

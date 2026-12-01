@@ -655,7 +655,7 @@ func (i *launchIssuer) ask(ctx context.Context, req identitywire.TicketRequest) 
 		return out, fmt.Errorf("%w: the service answered %d, which is the answer of a service whose release does not serve this route", errLaunchTicketReleaseBehind, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return out, launchTicketRefusal(req.Slug, req.Run, resp.StatusCode, data)
+		return out, launchTicketRefusal(req, resp.StatusCode, data)
 	}
 	if len(data) > maxTicketAnswerBytes {
 		return out, i.unanswered(remote(fmt.Errorf("%w: the service's answer is larger than a ticket's, so nothing was started", errLaunchTicketAnswer)))
@@ -682,7 +682,16 @@ func (i *launchIssuer) unanswered(err error) error { return &ticketUnanswered{er
 // The four codes branch exactly as C1's own note says this CLI may: not_served
 // is one of R7's three bridge answers and is answered as absence; every other
 // code is a refusal with the fix, and none of them may be read as a bridge.
-func launchTicketRefusal(slug, run string, status int, body []byte) error {
+//
+// It is handed the whole ask and not its two names, because identity_refused is
+// ONE code for causes a person acts on differently and one of them is the
+// installation's own state: an ask that names a job met the service's Batch
+// opt-in (BR22, R17), and a launch that named none never did. That is the one
+// thing this CLI knows about the refusal that the code does not carry, and the
+// sentence for it is the only place the opt-in cause can reach a person — the
+// service's own text is another writer's and is never printed.
+func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte) error {
+	slug, run := req.Slug, req.Run
 	e, err := credsvc.ReadWireError(status, body)
 	if err != nil {
 		// A refusal whose body is not one of the contract's: damage to the
@@ -720,6 +729,18 @@ func launchTicketRefusal(slug, run string, status int, body []byte) error {
 		// job's account, a ticket already claimed, or a runtime beyond the
 		// installation's maximum (LM1, LM2, LM24). A run id is one identity, so
 		// the fix is a run id that is nobody's yet.
+		//
+		// An ask that NAMES a job has one cause more, and it is the
+		// installation's own rather than the run's (BR22, R17, D3112): the
+		// service refuses an ask that names a job where its deploy input says
+		// the installation has not opted in to Batch, and the fix for that is
+		// the operator's — the fact, and the update that renders it into the
+		// service — so it is named FIRST, before the run's own causes, because
+		// a person sent to launch another run id by an installation that has
+		// not opted in would launch again and be refused again.
+		if req.Job != "" {
+			return fmt.Errorf("%w: %s — run %s cannot be given an identity on Batch: this installation's credentials service was deployed without the Batch opt-in, so it refuses every ask that names a job. An operator opts the installation in ('%s backends use cloud-batch') and runs '%s update', which deploys the service with the input on; an installation that IS opted in refuses this ask only for the run's own record (another launcher's, another job, a claimed ticket, a runtime beyond the installation's maximum), and a new run id is the fix there", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand(), selfCommand())
+		}
 		return fmt.Errorf("%w: %s — run %s cannot be given an identity: its record already names one this ask cannot take (another launcher's record for the same run, an account that is not this run's job's account, a ticket already claimed, or a runtime beyond the installation's maximum). Launch a new run — a new run id is a new identity, and a follow-up to this run is what continues its work — and '%s doctor' prints the record if the refusal stays", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand())
 	default:
 		return fmt.Errorf("%w: %s, which this release knows no ticket refusal by: run '%s update', which converges a CLI and the service its installation runs — they are two halves of one release — and the service's own log has the refusal it wrote", errLaunchTicketRefused, code, selfCommand())
