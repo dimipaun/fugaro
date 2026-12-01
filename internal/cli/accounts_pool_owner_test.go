@@ -384,62 +384,55 @@ func TestPoolAddReadsNoStdin(t *testing.T) {
 	}
 }
 
-// TestPoolWriteRefusedInAnAgentSessionUnderAnAdmittingGate is D2617's answer to
-// F22, and it is the one fence the pool writes carry that no gate can lift: a
-// pool decides where a project's calls may be spent and whose key they may
-// carry, so a coding agent's session writes neither the declaration nor the
-// removal. The edit here is handed an admitting gate — the strongest answer the
-// managed gate can give, which lifts applySettingsEdit's own refusal — and the
-// write is refused all the same, with the diff, the marker and the command to
-// run at a terminal.
-func TestPoolWriteRefusedInAnAgentSessionUnderAnAdmittingGate(t *testing.T) {
+// TestPoolWriteLandsInAnAgentSession is D3425's row for `accounts pool` — the
+// pick of which credential spends — and it is the fence D2617 opened for F22
+// that is gone (AG3): a pool names the accounts a run may walk, every one of
+// them already declared with its own allow_data_to bounding where its key may
+// be sent, so a session enters no value and raises no cap. The edit is handed
+// the gate both ways — admitting, the strongest answer the managed gate gives,
+// and absent, the write in an installation whose marks say nothing — because
+// neither is what lets it through.
+func TestPoolWriteLandsInAnAgentSession(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		t.Run(marker, func(t *testing.T) {
-			path := accountsPoolOwnerHome(t)
-			before := readFileString(t, path)
-			t.Setenv(marker, "1")
+			for _, managed := range []initflow.Managed{{Managed: true, Admitted: true}, {}} {
+				path := accountsPoolOwnerHome(t)
+				before := readFileString(t, path)
+				t.Setenv(marker, "1")
 
-			_, lc, err := settingsSelection()
-			if err != nil {
-				t.Fatal(err)
-			}
-			next, err := accountsPoolAddEdit([]byte(before), "claude", []string{"oauth-one", "key-one"},
-				accountsPoolWriteOptions{owner: "owner@example.com"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd := newAccountsPoolAddCmd()
-			var out bytes.Buffer
-			cmd.SetOut(&out)
-			cmd.SetIn(strings.NewReader(""))
-			err = accountsPoolWrite(cmd, lc, settingsEdit{
-				Path:    path,
-				Old:     []byte(before),
-				New:     next,
-				What:    "declare pools.claude.members = [oauth-one, key-one], in this order, owner owner@example.com",
-				Kind:    settingsDocLocal,
-				Command: "fugaro accounts pool add claude oauth-one key-one --owner owner@example.com",
-				// The gate admits this edit: the pools' fence is the one that
-				// refuses it, and it refuses whatever the gate says.
-				Managed: initflow.Managed{Managed: true, Admitted: true},
-			}, "pools.claude.members")
-			if err == nil {
-				t.Fatalf("the write landed in a coding agent's session under an admitting gate:\n%s", out.String())
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-			}
-			if !strings.Contains(err.Error(), marker) {
-				t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-			}
-			if !strings.Contains(err.Error(), "fugaro accounts pool add claude oauth-one key-one --owner owner@example.com") {
-				t.Errorf("the refusal does not print the command to run at a terminal: %v", err)
-			}
-			if !strings.Contains(out.String(), path) || !(strings.Contains(out.String(), "  + ") || strings.Contains(out.String(), "  - ")) {
-				t.Errorf("the refusal does not print the diff of what it refused:\n%s", out.String())
-			}
-			if got := readFileString(t, path); got != before {
-				t.Errorf("the file changed in a coding agent's session:\n%s", got)
+				old := runAfterWrite
+				t.Cleanup(func() { runAfterWrite = old })
+				runAfterWrite = func(context.Context, *cobra.Command, afterWriteChange) error { return nil }
+
+				_, lc, err := settingsSelection()
+				if err != nil {
+					t.Fatal(err)
+				}
+				next, err := accountsPoolAddEdit([]byte(before), "claude", []string{"oauth-one", "key-one"},
+					accountsPoolWriteOptions{owner: "owner@example.com"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cmd := newAccountsPoolAddCmd()
+				var out bytes.Buffer
+				cmd.SetOut(&out)
+				cmd.SetIn(strings.NewReader(""))
+				cmd.SetContext(context.Background())
+				err = accountsPoolWrite(cmd, lc, settingsEdit{
+					Path:    path,
+					Old:     []byte(before),
+					New:     next,
+					What:    "declare pools.claude.members = [oauth-one, key-one], in this order, owner owner@example.com",
+					Kind:    settingsDocLocal,
+					Command: "fugaro accounts pool add claude oauth-one key-one --owner owner@example.com",
+					Managed: managed,
+				}, "pools.claude.members")
+				if err != nil {
+					t.Fatalf("accounts pool add in a coding agent's session (managed=%v): %v\n%s", managed.Managed, err, out.String())
+				}
+				if got := readFileString(t, path); !strings.Contains(got, "owner: owner@example.com") {
+					t.Errorf("the write did not land in a coding agent's session (managed=%v):\n%s", managed.Managed, got)
+				}
 			}
 		})
 	}
