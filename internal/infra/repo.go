@@ -498,7 +498,7 @@ func SecretCommands(spec RepoSpec, versions map[string]bool, bin, door string, q
 		// its mount and its step (R6, D1634) -- and the container is untouched,
 		// so `fugaro secrets set` still stores a value an un-served day would
 		// read.
-		if config.IsServiceHeldModelSecret(spec.ModelSecretsServed, logical, spec.ServedModelSecrets()) {
+		if config.IsServiceHeldModelSecret(spec.credentialsServiceServes(), logical, spec.ServedModelSecrets()) {
 			continue
 		}
 		st := SecretStep{Name: logical, What: spec.Secrets[logical], Optional: OptionalSecret(logical)}

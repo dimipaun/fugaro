@@ -846,12 +846,12 @@ func RetireAllowDelete(p *tf.Plan, rets []Retirement) []string {
 //     holds instead, found by mountsServiceHeldSecret — the Go statement of
 //     modules/workflow/sa.tf's own rule, read off the spec BEFORE Readiness so
 //     the mounts the drop removes are still in it;
-//   - the model credentials (RepoSpec.ModelSecretsServed == anthropic, B2.7,
-//     S2; D2072): the accessors the model drop took, read off the record it
+//   - the model credentials (the switch, B2.7, S2; D2072, KS13/KS14): the
+//     accessors the model drop took, read off the record it
 //     leaves (dropModelMounts keeps the name in SecretIDs with no mount;
 //     modelMountDropped below is that difference less the fetched class's own
-//     half) — the paid key of an `api-key` repository and the OAuth token of an
-//     `oauth` one, the default account's or the one this variant is for;
+//     half) — the keys of every repository the credentials service serves,
+//     the default account's token or the one this variant is for;
 //   - the fetched class (config.VaultFetchesClass(workflow), B3.8, S3): the
 //     accessors the vault drop recorded in WorkflowSpec.VaultSecretNames, the
 //     same answer modules/workflow/sa.tf's job_secret_names clause reads;
@@ -942,17 +942,16 @@ func (spec RepoSpec) admitsAccessorDelete(addr string) bool {
 // fetch, or one this job still mounts, is admitted by none of the three, so a
 // delete of it is the operator's own change (D2071, D2072, G17).
 //
-// The model drop's gate is every arm but `none`, because an arm that drops
-// mounts is the model flip's whether it drops the two Claude names or every
-// model credential (KS13 widened the second behind an auth in the list): the
+// The model drop's gate is the switch, which is the one arm left (KS14 removed
+// the other two with the tfvars value that carried them): the
 // filter below is what says whether THIS job mounted the name, and a root the
 // switch holds off plans no drop at all.
 func (spec RepoSpec) dropsJobAccessor(ws WorkflowSpec, key string) bool {
 	if spec.DropsBitbucketToken() &&
-		mountsServiceHeldSecret(ws, key, spec.BitbucketProxied, spec.ModelSecretsServed) {
+		mountsServiceHeldSecret(ws, key, spec.BitbucketProxied) {
 		return true
 	}
-	if spec.ModelSecretsServed != config.ModelSecretServedNone && modelMountDropped(ws, key) {
+	if spec.credentialsServiceServes() && modelMountDropped(ws, key) {
 		return true
 	}
 	return config.VaultFetchesClass(config.VaultSecretClassWorkflow) &&

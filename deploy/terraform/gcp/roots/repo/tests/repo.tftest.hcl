@@ -1606,20 +1606,23 @@ run "resolved_secret_job_grant" {
   }
 }
 
-# The credentials service ON (C1.18, Q6). Two things move for the job, and
+# The credentials service ON (C1.18, Q6, KS14). Two things move for the job, and
 # nothing else:
 #
-#   * the job account loses roles/secretmanager.secretAccessor on the model
-#     credentials it mounts — claude-oauth-token here, and every
-#     FUGARO_PROVIDER_KEY_* — and keeps it on the rest of its own secret_env;
 #   * the job account gains roles/run.invoker on the installation's service,
 #     and on nothing else. That grant is what the service's own ID-token check
 #     (Q6) is layered on: IAM says which accounts may call it at all, the
-#     service says which of them are served.
+#     service says which of them are served;
+#   * and NOTHING of the job's is withheld: the module has no model variable
+#     and no rule about a model secret since KS14, so it plans the accessor and
+#     the mount of every name the tfvars carry. The model mounts are gone from
+#     the tfvars Go writes for a served repository before this module sees them
+#     (internal/infra's dropModelMounts), which is also how the accessor those
+#     containers held is deleted — the plan of a root that loses the mount
+#     loses the grant beside it.
 #
-# The run deliberately leaves the *mount* alone: C1.18 drops the accessor and
-# C1.20 drops the mount, so the opt-in must not be turned on between the two —
-# the last assertion pins that this task did not reach into the mount.
+# The last assertion pins that the mounts the tfvars name are all still
+# mounted: this module decides no mount by a secret's shape.
 run "credentials_service_on_job" {
   command = plan
 
@@ -1652,10 +1655,11 @@ run "credentials_service_on_job" {
 
   assert {
     condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      bitbucket-token = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
-      sandbox-probe   = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
+      claude-oauth-token = "fugaro-acme-sandbox-claude-oauth-token-d68d08fb66f32201"
+      bitbucket-token    = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
+      sandbox-probe      = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
     })
-    error_message = "with the credentials service on, the job account must hold no accessor on a model credential (claude-oauth-token here), and must keep the rest of its own secret_env"
+    error_message = "with the credentials service on this module withholds no accessor: it plans one for every secret the tfvars mount, the model credential included, because since KS14 the model mounts are Go's own answer and this module has no rule about them (the run above is the same fact for the two other model shapes)"
   }
   assert {
     condition = alltrue([for m in google_secret_manager_secret_iam_member.job :
@@ -1679,20 +1683,19 @@ run "credentials_service_on_job" {
   assert {
     condition = length([for e in google_cloud_run_v2_job.this[0].template[0].template[0].containers[0].env : e
     if length(e.value_source) > 0]) == 3
-    error_message = "C1.18 drops the accessor and not the mount: the model credential is still mounted here, and C1.20 is the task that removes it (the opt-in must not be turned on between the two)"
+    error_message = "every mount the tfvars name is still mounted: this module decides no mount by a secret's shape, and Go is what takes a served repository's model mounts off the spec it plans from (KS14, C1.20)"
   }
 }
 
-# The same opt-in with the OTHER model credentials mounted: the Anthropic API
-# key and a provider key (independent security review of the implementation,
-# m1). The run above mounts only the OAuth token, so the drop's second clause —
-# the FUGARO_PROVIDER_KEY_* prefix — was exercised by nothing: deleting it from
-# the local then named is_model_secret_env (is_service_held since C2.3) left
-# every Go test and every terraform test green, and a provider key would have
-# kept the job's accessor on an installation that opted in precisely to take it
-# away. Here the workflow mounts both, and the assertion is that neither
-# survives while the workflow's own secret does.
-run "credentials_service_on_provider_keys" {
+# KS14: the module declares no model variable and no accessor on one. The model
+# mounts are gone from the tfvars Go writes for a repository the service serves
+# (internal/infra's dropModelMounts, which is where the drop is decided), and
+# this run is the other half of that fact: a tfvars that still NAMES a model
+# mount — a hand-written one, a root applied by an older plan — gets the account
+# accessor and the container mount, because nothing in this module withholds
+# either by the secret's shape any more, and a mount its account cannot resolve
+# is a job Cloud Run refuses to create (C2.3, F1).
+run "credentials_service_on_keeps_every_mount_the_repo_names" {
   command = plan
 
   module {
@@ -1732,79 +1735,13 @@ run "credentials_service_on_provider_keys" {
 
   assert {
     condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      bitbucket-token = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
-      sandbox-probe   = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
-    })
-    error_message = "the ANTHROPIC_API_KEY mount and the FUGARO_PROVIDER_KEY_* mount are both model credentials, so with the service on the job account holds no accessor on either — only the workflow's own non-model secrets survive"
-  }
-  assert {
-    condition = alltrue([for k, m in google_secret_manager_secret_iam_member.job :
-      m.secret_id != "fugaro-acme-sandbox-anthropic-api-key-3c1f0a9e6b7d2458" &&
-    m.secret_id != "fugaro-acme-sandbox-openai-api-key-7d4b2e8c5a1f9036"])
-    error_message = "neither the api key's container nor the provider key's is in the job's accessor set, whatever key the map is indexed by: the drop is per mount and never per name"
-  }
-  assert {
-    condition     = length(google_cloud_run_v2_service_iam_member.credentials) == 1
-    error_message = "the job account still gains its one invoker grant on the service in this shape too"
-  }
-}
-
-# The same workflow with the service on and model_secrets_served `none`, which
-# is what B2.3 writes for an `api-key` or `oauth` repository whose credential
-# the bundle does not hold yet: every mount stays and every accessor with it
-# (D2072, G17). The input is Go's answer for the repository
-# (infra.ModelSecretsServed), so the two halves cannot disagree; this run is
-# where the module's own half of it is planned, and it is what a tfvars that
-# omits the key does NOT mean — the variable's default is `all`, which is the
-# run above.
-run "model_secrets_served_none_keeps_the_model_accessors" {
-  command = plan
-
-  module {
-    source = "../../modules/workflow"
-  }
-
-  variables {
-    project        = var.bitbucket.project
-    fugaro_project = var.bitbucket.fugaro_project
-    region         = var.bitbucket.region
-    name           = "web"
-    repo_label     = var.bitbucket.repo.label
-    workflow = merge(var.bitbucket.repo.workflows.web, {
-      secret_env = merge(var.bitbucket.repo.workflows.web.secret_env, {
-        ANTHROPIC_API_KEY          = "anthropic-api-key"
-        FUGARO_PROVIDER_KEY_OPENAI = "openai-api-key"
-      })
-    })
-    secrets = merge(var.bitbucket.repo.secrets, {
-      anthropic-api-key = "fugaro-acme-sandbox-anthropic-api-key-3c1f0a9e6b7d2458"
-      openai-api-key    = "fugaro-acme-sandbox-openai-api-key-7d4b2e8c5a1f9036"
-    })
-    runs_bucket          = var.bitbucket.installation.runs_bucket
-    job_runner_role      = var.bitbucket.installation.role_ids.job_runner
-    credentials_service  = { name = "fugaro-credentials", region = "us-east5" }
-    model_secrets_served = "none"
-  }
-
-  override_resource {
-    target          = google_service_account.job
-    override_during = plan
-    values = {
-      name   = "projects/proj-1234/serviceAccounts/fugaro-acme-sandbox-w-7815dfaf@proj-1234.iam.gserviceaccount.com"
-      email  = "fugaro-acme-sandbox-w-7815dfaf@proj-1234.iam.gserviceaccount.com"
-      member = "serviceAccount:fugaro-acme-sandbox-w-7815dfaf@proj-1234.iam.gserviceaccount.com"
-    }
-  }
-
-  assert {
-    condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
       bitbucket-token    = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
       sandbox-probe      = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
       claude-oauth-token = "fugaro-acme-sandbox-claude-oauth-token-d68d08fb66f32201"
       anthropic-api-key  = "fugaro-acme-sandbox-anthropic-api-key-3c1f0a9e6b7d2458"
       openai-api-key     = "fugaro-acme-sandbox-openai-api-key-7d4b2e8c5a1f9036"
     })
-    error_message = "with model_secrets_served `none` the job account keeps the accessor on every model credential it mounts: the service serves this repository nothing, so a credential taken away here is a run with no key to spend (D2072, G17)"
+    error_message = "the module keeps the account accessor on every secret the tfvars mount, the model credentials included: since KS14 it has no model variable and no rule of its own about a model secret, and Go's spec is what takes those mounts away (R10)"
   }
   assert {
     condition = tomap({ for e in google_cloud_run_v2_job.this[0].template[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret
@@ -1815,67 +1752,11 @@ run "model_secrets_served_none_keeps_the_model_accessors" {
       ANTHROPIC_API_KEY          = "fugaro-acme-sandbox-anthropic-api-key-3c1f0a9e6b7d2458"
       FUGARO_PROVIDER_KEY_OPENAI = "fugaro-acme-sandbox-openai-api-key-7d4b2e8c5a1f9036"
     })
-    error_message = "and every mount stays with it: a mount the account cannot resolve is a job Cloud Run refuses to create (C2.3), and the address that would replace the credential is the one this repository was not switched to use"
+    error_message = "and every mount the tfvars name stays with it, one accessor per mount: a mount the account cannot resolve is a job Cloud Run refuses to create (C2.3), so the two go together"
   }
   assert {
     condition     = length(google_cloud_run_v2_service_iam_member.credentials) == 1
-    error_message = "the job account still gains its one invoker grant on the service: the switch is on, and B2.3 hands out the URL with the mounts kept"
-  }
-}
-
-# The `anthropic` arm, which B2.7's flip turns on for the auths in
-# config.ServiceServedAuths: the service serves this repository the Anthropic
-# key or the account's token, and NO provider key — a provider's key is
-# forwarded by the route that spends it rather than handed back (R6, D1634), so
-# a FUGARO_PROVIDER_KEY_ mount and the accessor on it stay with the job. The
-# named model credentials are ABSENT from this workflow's secret_env because
-# Go's own drop has already taken their mounts out of the tfvars
-# (internal/infra's dropModelMounts, which is the half that decides what a
-# container declares), and what is planned here is the accessor half.
-run "model_secrets_served_anthropic_keeps_the_provider_key" {
-  command = plan
-
-  module {
-    source = "../../modules/workflow"
-  }
-
-  variables {
-    project        = var.bitbucket.project
-    fugaro_project = var.bitbucket.fugaro_project
-    region         = var.bitbucket.region
-    name           = "web"
-    repo_label     = var.bitbucket.repo.label
-    workflow = merge(var.bitbucket.repo.workflows.web, {
-      secret_env = merge(var.bitbucket.repo.workflows.web.secret_env, {
-        FUGARO_PROVIDER_KEY_OPENAI = "openai-api-key"
-      })
-    })
-    secrets = merge(var.bitbucket.repo.secrets, {
-      openai-api-key = "fugaro-acme-sandbox-openai-api-key-7d4b2e8c5a1f9036"
-    })
-    runs_bucket          = var.bitbucket.installation.runs_bucket
-    job_runner_role      = var.bitbucket.installation.role_ids.job_runner
-    credentials_service  = { name = "fugaro-credentials", region = "us-east5" }
-    model_secrets_served = "anthropic"
-  }
-
-  override_resource {
-    target          = google_service_account.job
-    override_during = plan
-    values = {
-      name   = "projects/proj-1234/serviceAccounts/fugaro-acme-sandbox-w-7815dfaf@proj-1234.iam.gserviceaccount.com"
-      email  = "fugaro-acme-sandbox-w-7815dfaf@proj-1234.iam.gserviceaccount.com"
-      member = "serviceAccount:fugaro-acme-sandbox-w-7815dfaf@proj-1234.iam.gserviceaccount.com"
-    }
-  }
-
-  assert {
-    condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      bitbucket-token = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
-      sandbox-probe   = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
-      openai-api-key  = "fugaro-acme-sandbox-openai-api-key-7d4b2e8c5a1f9036"
-    })
-    error_message = "under the `anthropic` arm the provider key keeps its accessor and its mount: the service hands back no provider credential, so a job that lost this one could not reach its provider at all (R6, D1634)"
+    error_message = "the job account still gains its one invoker grant on the service: the address and the drop are the switch's, and this module withholds neither by the secret's shape"
   }
 }
 
@@ -2062,10 +1943,11 @@ run "credentials_service_reads_the_jobs_containers" {
   }
   assert {
     condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      bitbucket-token = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
-      sandbox-probe   = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
+      claude-oauth-token = "fugaro-acme-sandbox-claude-oauth-token-d68d08fb66f32201"
+      bitbucket-token    = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
+      sandbox-probe      = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
     })
-    error_message = "the job's own grant is untouched: with the service on it is exactly what C1.18 leaves — the model credential's accessor gone, the rest kept — and the service's grants sit beside it on the same containers"
+    error_message = "the job's own grant is untouched: one accessor per secret the tfvars mount, the model credential's included (KS14) — the module declares no model clause, so the drop is Go's own and a tfvars that mounts the key keeps its accessor — and the service's grants sit beside it on the same containers"
   }
 }
 
@@ -2561,9 +2443,10 @@ run "proxied_bitbucket_gives_up_its_token" {
 
   assert {
     condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      sandbox-probe = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
+      claude-oauth-token = "fugaro-acme-sandbox-claude-oauth-token-d68d08fb66f32201"
+      sandbox-probe      = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
     })
-    error_message = "with the flip list carrying bitbucket-token, a proxied repository's job account holds no accessor on the Bitbucket token: the service holds that credential for this repository, and a mount the account cannot resolve is a job Cloud Run refuses to create (B1.13 part two, F1)"
+    error_message = "with the flip list carrying bitbucket-token, a proxied repository's job account holds no accessor on the Bitbucket token: the service holds that credential for this repository, and a mount the account cannot resolve is a job Cloud Run refuses to create (B1.13 part two, F1). The model credential's accessor stays, as its mount does below, because the module no longer declares one (KS14)"
   }
   assert {
     condition = tomap({ for e in google_cloud_run_v2_job.this[0].template[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret
@@ -2622,10 +2505,11 @@ run "non_proxied_bitbucket_keeps_its_token" {
 
   assert {
     condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      bitbucket-token = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
-      sandbox-probe   = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
+      claude-oauth-token = "fugaro-acme-sandbox-claude-oauth-token-d68d08fb66f32201"
+      bitbucket-token    = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
+      sandbox-probe      = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
     })
-    error_message = "a repository the node does not admit as proxied keeps its job's accessor on the Bitbucket token, whatever the flip list says and whether or not the installation opted in (G9)"
+    error_message = "a repository the node does not admit as proxied keeps its job's accessor on the Bitbucket token, whatever the flip list says and whether or not the installation opted in (G9); the model credential's accessor is the tfvars' own, the module declaring none (KS14)"
   }
   assert {
     condition = tomap({ for e in google_cloud_run_v2_job.this[0].template[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret
@@ -2690,9 +2574,10 @@ run "vault_fetched_workflow_secret_gives_up_the_mount" {
 
   assert {
     condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      bitbucket-token = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
+      claude-oauth-token = "fugaro-acme-sandbox-claude-oauth-token-d68d08fb66f32201"
+      bitbucket-token    = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
     })
-    error_message = "a fetched workflow secret is one the job's account holds no accessor on: the runner reads its value from the credentials service (B3.4), so a grant left here is an accessor on a container the job no longer mounts"
+    error_message = "a fetched workflow secret is one the job's account holds no accessor on: the runner reads its value from the credentials service (B3.4), so a grant left here is an accessor on a container the job no longer mounts; the model credential's accessor is the tfvars' own (KS14)"
   }
   assert {
     condition = tomap({ for e in google_cloud_run_v2_job.this[0].template[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret

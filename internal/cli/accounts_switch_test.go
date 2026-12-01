@@ -766,7 +766,7 @@ func TestAccountsSwitchAdmitsAJobItCanRetire(t *testing.T) {
 	done := r.run.Start(job)
 	r.run.SetState(done, backend.StateSucceeded)
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
-		projectJobState{job, projectJobStateLabels("standard", "github", "team-a")})}
+		projectJobState{Name: job, Labels: projectJobStateLabels("standard", "github", "team-a")})}
 	r.save(t)
 
 	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b", "--yes")

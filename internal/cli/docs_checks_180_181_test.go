@@ -235,7 +235,7 @@ func TestDocsCheck180StatesWhatOnlyATokenSettles(t *testing.T) {
 		"the rotation's row reads **UNVERIFIED**",
 		// U5 and D467: the second machine, and the command that shows what it
 		// would do without the entry.
-		"`fugaro update --repo <path> --plan-only`",
+		"`fugaro update --plan-only` **without** copying the `project_secrets` entry",
 		// The second machine's credentials, BY PATH: the step runs the CLI in a
 		// scratch home, so an ADC the check did not name would be looked for
 		// there and found nowhere -- and the step's row has to say which flag

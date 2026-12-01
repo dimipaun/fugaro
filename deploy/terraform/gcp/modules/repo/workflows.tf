@@ -32,7 +32,7 @@ module "workflow" {
   # The installation's credentials service, when this repository is handed its
   # address with it (D146, D147; infra.CredentialsServiceAddress): the workflow
   # module grants each job's account roles/run.invoker on it, and — with the
-  # fact below — drops that job's model-secret accessors. Null on an
+  # fact below — withholds the accessors the service holds. Null on an
   # installation that has not opted in and on a repository the switch holds off
   # that is no `vertex` one, and then nothing changes.
   credentials_service = var.installation.credentials_service
@@ -41,15 +41,6 @@ module "workflow" {
   # the workflow module's drop reads (D3326, F17): false for a `vertex`
   # repository, handed the address with nothing of its job's taken away.
   credentials_service_serves = var.installation.credentials_service_serves
-
-  # Which model credentials each job of THIS repository gives its accessor up
-  # for (D2072, G17), from the repository's own answer: the workflow module
-  # reads it for the model half of the drop, and it is a separate value from
-  # the service above because the two come apart — a root applied before
-  # B2.7's flip carries `none` for an `api-key` or `oauth` repository and keeps
-  # the mount and the accessor of a job the launcher already hands the service's
-  # address, and `all` is what a tfvars written before the input existed means.
-  model_secrets_served = var.repo.model_secrets_served
 
   # The per-repository fact (D500, D502), passed to every workflow of this
   # repository: each of a proxied repository's jobs gives the credential up,
