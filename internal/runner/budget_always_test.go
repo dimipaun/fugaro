@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -100,8 +99,8 @@ func TestEveryRunOpensItsSession(t *testing.T) {
 			if len(b.db.Credentials()) == 0 {
 				t.Fatal("the run never talked to its job's database: it reported a session it did not have")
 			}
-			if !b.tokenObjectKept() {
-				t.Fatal("the run removed the token object: its grant on tokens/ is read-only")
+			if n := b.claimCount(); n != 1 {
+				t.Fatalf("the credentials service answered %d claims, want the one this run's identity is taken with", n)
 			}
 		})
 	}
@@ -113,45 +112,23 @@ func TestEveryRunOpensItsSession(t *testing.T) {
 // opens. The run stops at its start — before admission, before any git
 // credential and before the clone — and the refusal names the one fix, which is
 // the update that re-applies this repository's job.
+//
+// The evidence is the ticket and nothing else: a launcher of this release asks
+// the installation's credentials service for one only when it can see a shared
+// budget or a published policy (LM6, LM18).
 func TestARunWithNoDatabaseIsRefusedWithTheFix(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		mint func(t *testing.T, g *gw)
-	}{
-		{
-			// The launcher's marker: the seal key it wrote into the
-			// execution's environment, which only a launcher that minted a
-			// token writes.
-			"the launcher's marker", func(_ *testing.T, g *gw) {
-				g.deps.Backend = runner.Backend{TokenMarked: true}
-			},
-		},
-		{
-			// The token object itself, in the runs bucket, for a job whose
-			// environment carries no marker either.
-			"the token object in the runs bucket", func(t *testing.T, g *gw) {
-				gcs, b := noListBucket(t)
-				gcs.Put("runs", token.ObjectKey(repoSlug, runID), []byte("sealed"))
-				g.deps.Bucket = b
-				g.deps.Backend = runner.Backend{}
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			g := newGW(t, gwConfig(t, ""), "", "")
-			tc.mint(t, g)
-			rec, err := g.run(t, implement("feature"))
-			if err == nil {
-				t.Fatalf("a run with no database in its job must stop: rec = %+v", rec)
-			}
-			for _, want := range []string{runner.RTDBURLEnv, "fugaro update", "launch the run again"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal does not name %q: %v", want, err)
-				}
-			}
-			if len(g.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeNone {
-				t.Fatalf("a stage ran or an outcome was written: calls = %d, rec = %+v", len(g.agent.calls), rec)
-			}
-		})
+	g := newGW(t, gwConfig(t, ""), "", "")
+	g.deps.Backend = runner.Backend{Ticket: bkTicket}
+	rec, err := g.run(t, implement("feature"))
+	if err == nil {
+		t.Fatalf("a run with no database in its job must stop: rec = %+v", rec)
+	}
+	for _, want := range []string{runner.RTDBURLEnv, "fugaro update", "launch the run again"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+	if len(g.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeNone {
+		t.Fatalf("a stage ran or an outcome was written: calls = %d, rec = %+v", len(g.agent.calls), rec)
 	}
 }

@@ -506,8 +506,7 @@ func TestOrchestratorLeavesAPlanUntouchedWhenItIsOff(t *testing.T) {
 	// off has no service to bind anything on; it is the same shape every grant of
 	// that service in iam.tf and build_identity.tf has. The token-minter row is
 	// on people_minter as well (LM12 of docs/launcher-does-not-mint), the switch
-	// the Firebase root gates the people's row with, which the plan that moves
-	// the grant to the credentials service turns off — see
+	// the plan that moves the grant to the credentials service turns off — see
 	// TestOrchestratorMinterIsBehindTheSwitch below. Each local holding its pair
 	// still turns the file off whole when the orchestrator is off, so the no-op
 	// this test is about is unchanged.
@@ -541,10 +540,10 @@ func TestOrchestratorLeavesAPlanUntouchedWhenItIsOff(t *testing.T) {
 // a minter: the resident orchestrator's fugaroTokenMinter grant on the runs'
 // signer. That row is what the launcher-does-not-mint plan moves to the
 // credentials service — after the move the service mints a run's identity and
-// nobody else does — so it is planned behind people_minter, the switch the
-// FIREBASE root gates the people's row with (LM11), under that one name in both
-// roots so that the update which makes the move applies both roots with it off
-// and both rows leave in the one plan (LM14, R8).
+// nobody else does — so it is planned behind people_minter (LM11, LM12): the
+// one name that switch had in both roots, and the one root that still declares
+// it since LM18 took the people's row and the switch that gated it out of the
+// Firebase module and its root.
 //
 // What it fails on: the row counted on var.orchestrator alone (the state this
 // task's red step starts from — the grant would survive the move and every
@@ -570,7 +569,7 @@ func TestOrchestratorMinterIsBehindTheSwitch(t *testing.T) {
 	// minter role is named once in this file. The comments are already stripped,
 	// so these count the file's own expressions.
 	if n := strings.Count(src, "var.people_minter"); n != 1 {
-		t.Errorf("%s names var.people_minter %d times, want exactly 1: the switch gates the orchestrator's one minter row in this module and nothing else — the people's row it shares the name with is the FIREBASE root's (LM11), and a second row here would be a grant neither LM11 nor LM12 lists", orchestratorTF, n)
+		t.Errorf("%s names var.people_minter %d times, want exactly 1: the switch gates the orchestrator's one minter row in this module and nothing else, and a second row here would be a grant neither LM11 nor LM12 lists", orchestratorTF, n)
 	}
 	if n := strings.Count(src, "fugaroTokenMinter"); n != 1 {
 		t.Errorf("%s names the fugaroTokenMinter role %d times, want exactly 1: the credentials service's account is the only principal a second minter row is meant for and it is not this module's (LM12), so a second row here is a grant the plan does not have", orchestratorTF, n)
@@ -579,7 +578,7 @@ func TestOrchestratorMinterIsBehindTheSwitch(t *testing.T) {
 	vars := tfSource(t, "variables.tf")
 	block := tfVariable(t, vars, "people_minter")
 	if !regexp.MustCompile(`(?m)^\s*type\s*=\s*bool\s*$`).MatchString(block) {
-		t.Errorf("variables.tf: var.people_minter is not a bool, and the Firebase root reads the same switch under this name:\n%s", block)
+		t.Errorf("variables.tf: var.people_minter is not a bool, so the count expression above cannot read it as one of the switch's two states:\n%s", block)
 	}
 	if !regexp.MustCompile(`(?m)^\s*default\s*=\s*true\s*$`).MatchString(block) {
 		t.Errorf("variables.tf: var.people_minter does not default to true: ON by default is the whole of what makes the update carrying this change a plan with nothing new in it, and OFF would take the row away from every installation whose grant has not moved (LM12, R8):\n%s", block)

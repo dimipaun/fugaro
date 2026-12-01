@@ -72,10 +72,10 @@ var (
 	// errPairIssuerAbsent means this installation has no issuer to ask: no
 	// service is configured, or the service answered that it mints nothing
 	// (identitywire.RefusalNotServed), or it is a release behind and answered
-	// an unknown path (slipRouteAbsent). Those three are R7's whole bridge and
-	// they are told apart from every refusal by errors.Is — a CLI that read a
-	// refusal as this one would sign locally with a credential the installation
-	// no longer grants.
+	// an unknown path (slipRouteAbsent). R7 bridged all three to a mint with the
+	// operator's own credential; LM18 removed that signing, so each one is now
+	// the refusal of the pairing (pairIssuerAbsentRefusal) and nothing is
+	// minted.
 	errPairIssuerAbsent = errors.New("this installation's credentials service mints no pairing tokens")
 	// errPairIssuerRefused means the service answered a refusal: this caller is
 	// not one it admits, or the ask itself was refused. The operator's fix is
@@ -99,19 +99,25 @@ var pairIdentity = func(ctx context.Context, serviceURL string) (personMint, err
 
 // pairIssuer is where this command's two tokens come from, and it is one value
 // for the whole pairing: the two asks are made minutes apart (the phone's key
-// and the typed code are between them) and the bridge's own signer is read once
-// for both.
+// and the typed code are between them).
 type pairIssuer struct {
 	lc      *localcfg.Config
 	now     time.Time
 	timeout time.Duration
 	// service is the installation's credentials service, and "" where the
-	// config carries no block: R7's first bridge answer. The URL is the block
-	// `fugaro update` writes, which the loader has already held to the one
-	// shape an identity token may be sent to.
+	// config carries no block: R7's first answer, which LM18 made a refusal.
+	// The URL is the block `fugaro update` writes, which the loader has already
+	// held to the one shape an identity token may be sent to.
 	service string
-	// signer is the operator's own signer, read when the bridge first fires.
-	signer token.Signer
+}
+
+// pairIssuerAbsentRefusal is R7's three answers as the refusal they now are:
+// what this installation is missing, and the one command that converges it.
+// There is no second token source behind them any more — LM18 removed the local
+// signing — so a pairing on an installation whose service does not answer it
+// mints nothing, and why is the clause naming which of the three it was.
+func pairIssuerAbsentRefusal(why string) error {
+	return userErr("%w: %s, and this fugaro signs no pairing token itself: a pairing's two tokens are minted by the installation's own credentials service, so run '%s update', which deploys it and converges the CLI, the service and the policy together", errPairIssuerAbsent, why, selfCommand())
 }
 
 func newPairIssuer(lc *localcfg.Config, now time.Time, timeout time.Duration) *pairIssuer {
@@ -143,10 +149,7 @@ type pairMinted struct {
 // service to ask is used, which is the same value the local mint's token has.
 func (p *pairIssuer) Pairing(ctx context.Context) (pairMinted, error) {
 	var ans identitywire.PairingResponse
-	switch err := p.ask(ctx, identitywire.PairingPath, identitywire.PairingRequest{}, &ans); {
-	case errors.Is(err, errPairIssuerAbsent):
-		return p.signPairing(ctx)
-	case err != nil:
+	if err := p.ask(ctx, identitywire.PairingPath, identitywire.PairingRequest{}, &ans); err != nil {
 		return pairMinted{}, err
 	}
 	if !pairUIDUsable(ans.Pairing, token.PairingPrefix, pairUIDBytes) {
@@ -169,10 +172,7 @@ func (p *pairIssuer) Pairing(ctx context.Context) (pairMinted, error) {
 // clock — is what revokes a pairing (D166).
 func (p *pairIssuer) Device(ctx context.Context) (token.DeviceToken, error) {
 	var ans identitywire.DeviceResponse
-	switch err := p.ask(ctx, identitywire.DevicePath, identitywire.DeviceRequest{}, &ans); {
-	case errors.Is(err, errPairIssuerAbsent):
-		return p.signDevice(ctx)
-	case err != nil:
+	if err := p.ask(ctx, identitywire.DevicePath, identitywire.DeviceRequest{}, &ans); err != nil {
 		return token.DeviceToken{}, err
 	}
 	if !pairUIDUsable(ans.Device, pairDeviceUIDPrefix, pairDeviceUIDBytes) {
@@ -184,50 +184,11 @@ func (p *pairIssuer) Device(ctx context.Context) (token.DeviceToken, error) {
 	return token.DeviceToken{UID: ans.Device, Token: ans.Token}, nil
 }
 
-// signPairing is R7's bridge for the first token: the mint this command made
-// before the service had an identity half, with the operator's own credential.
-func (p *pairIssuer) signPairing(ctx context.Context) (pairMinted, error) {
-	signer, err := p.signerFor(ctx)
-	if err != nil {
-		return pairMinted{}, err
-	}
-	tok, uid, err := token.MintPairing(ctx, signer, p.timeout, p.now)
-	if err != nil {
-		return pairMinted{}, err
-	}
-	return pairMinted{Token: tok, UID: uid, ExpiresAt: p.now.Add(token.PairingLifetime(p.timeout))}, nil
-}
-
-// signDevice is the bridge's second token, minted the same way and for the same
-// reason.
-func (p *pairIssuer) signDevice(ctx context.Context) (token.DeviceToken, error) {
-	signer, err := p.signerFor(ctx)
-	if err != nil {
-		return token.DeviceToken{}, err
-	}
-	return token.MintDevice(ctx, signer, p.now)
-}
-
-// signerFor reads the operator's own signer, once: a bridged pairing mints
-// twice with it, and a credential this command could not read is one refusal
-// rather than two.
-func (p *pairIssuer) signerFor(ctx context.Context) (token.Signer, error) {
-	if p.signer != nil {
-		return p.signer, nil
-	}
-	signer, err := (&cloudEnv{lc: p.lc}).tokenSigner(ctx)
-	if err != nil {
-		return nil, err
-	}
-	p.signer = signer
-	return signer, nil
-}
-
-// ask makes one call of the identity contract, and answers errPairIssuerAbsent
-// where there is nothing to ask.
+// ask makes one call of the identity contract, and answers the refusal where
+// there is nothing to ask.
 func (p *pairIssuer) ask(ctx context.Context, path string, req, out any) error {
 	if p.service == "" {
-		return errPairIssuerAbsent
+		return pairIssuerAbsentRefusal("this installation's local config carries no credentials service block")
 	}
 	return pairAskOverService(ctx, p.service, path, req, out)
 }
@@ -287,7 +248,7 @@ func pairAskOverService(ctx context.Context, serviceURL, path string, req, out a
 	// the code the operator acts on lives, and nothing reads an unbounded body
 	// to find it.
 	if slipRouteAbsent(resp.StatusCode) {
-		return fmt.Errorf("%w: the service answered %d, which is the answer of a service whose release does not serve this route", errPairIssuerAbsent, resp.StatusCode)
+		return pairIssuerAbsentRefusal(fmt.Sprintf("the service answered %d, which is the answer of a service whose release does not serve this route", resp.StatusCode))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return pairServiceRefusal(resp.StatusCode, data)
@@ -319,10 +280,9 @@ func pairServiceRefusal(status int, body []byte) error {
 	switch e.Error {
 	case identitywire.RefusalNotServed:
 		// The service's own answer for a revision whose identity half is not
-		// configured (I1): it holds no issuer, which is R7's first bridge, and
-		// the sentence below is never printed — the command signs locally
-		// instead, as it did before this route existed.
-		return fmt.Errorf("%w: the service answered %s", errPairIssuerAbsent, code)
+		// configured (I1): it holds no issuer, which was R7's first bridge and
+		// is a refusal now that LM18 has removed the local signing.
+		return pairIssuerAbsentRefusal("the service answered " + code + ", which is a revision that holds no issuer")
 	case identitywire.RefusalCallerNotAdmitted:
 		return fmt.Errorf("%w: %s — a pairing is asked for by this installation's own people, whom the roster the service verifies against names, and this machine's credential is not one of them; '%s update' is what renders that roster into the service, and '%s doctor' prints the service's own answer if the refusal stays", errPairIssuerRefused, code, selfCommand(), selfCommand())
 	case identitywire.RefusalIdentityRefused:
@@ -332,39 +292,21 @@ func pairServiceRefusal(status int, body []byte) error {
 	}
 }
 
-// pairIssuerCode names the case a token source's failure is, in the wire code a
-// console switches on (§4.6). A service that refused is not a database that
-// cannot be reached, and neither is an answer that could not be used, so each
-// gets its own name; what the local mint fails with keeps the codes it had —
-// the missing role first (pairRefusedMinter, whose refusal sentence is the one
-// that carries the fix), and everything else the cloud's, which is §4.6's
-// unreachable row.
+// pairIssuerCode names the case an ask's failure is, in the wire code a console
+// switches on (§4.6). An installation that will not mint a pairing — its
+// service refused the caller, holds no issuer, is a release behind, or is not
+// configured at all — is one case with one fix ('<self> update'), and it is the
+// code that carries it; an answer that came back and cannot be used is the
+// other. Everything else is the cloud's, which is §4.6's unreachable row.
 func pairIssuerCode(err error) string {
 	switch {
-	case errors.Is(err, token.ErrNotMinter):
-		return pairRefusedMinter
-	case errors.Is(err, errPairIssuerRefused):
+	case errors.Is(err, errPairIssuerRefused), errors.Is(err, errPairIssuerAbsent):
 		return pairRefusedIssuer
-	case errors.Is(err, errPairIssuerAbsent), errors.Is(err, errPairIssuerAnswer):
-		// errPairIssuerAbsent is bridged where it is raised, so reaching here
-		// means nothing at all was minted: the answer row is what an operator
-		// reads for that, and it is not the database's.
+	case errors.Is(err, errPairIssuerAnswer):
 		return pairRefusedIssuerAnswer
 	default:
 		return pairRefusalCode(err, pairRefusedUnreachable)
 	}
-}
-
-// pairMinterRefusal is the bridge's own failure, told as the fix it has. The
-// local mint signs with the operator's own credential, which needs the signer
-// account's fugaroTokenMinter role — and an installation whose credentials
-// service mints these two tokens has no such role to hold any more (LM14 takes
-// the people's row away once the issuer answers its probe), so what an operator
-// meets here is a release skew and not a missing grant. IAM's own words are
-// kept, because they are what the role's absence looks like, and the sentence
-// that names what to run is this one.
-func pairMinterRefusal(lc *localcfg.Config, err error) error {
-	return fmt.Errorf("%s; pairing mints the one-shot pairing token with your own credential, which needs the fugaroTokenMinter role on the signer account %s (the installation's launchers and operators hold it) — and an installation whose credentials service mints these two tokens has no such role to hold: run '%s update', which is what reaches the release whose service mints them, or ask an owner of this installation for the role where it really has no service to ask", oneLine(err.Error()), lc.Budget.TokenSigner, selfCommand())
 }
 
 // pairCustomTokenUsable reports whether tok is one of the Firebase custom

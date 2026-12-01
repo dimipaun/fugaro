@@ -575,6 +575,11 @@ func TestUntaggedBuildStillLaunches(t *testing.T) {
 	extendState(t)
 	f := newLaunchBudget(t, "observe")
 	env := memEnv(t, f.cloudFixture)
+	// The job image of the run: a launch asks the service for its run's ticket
+	// and signs nothing itself (LM18), so the identity gate judges every launch
+	// on the image it would start, and the record goes in the bucket this
+	// environment reads it from.
+	writeBuildRecordInto(t, env, appSlug, "web", releaseIdentity)
 	spec := raceSpec(t, env)
 	spec.RequestedBy = "owner@example.com"
 
@@ -596,6 +601,25 @@ func raceSpecAt(t *testing.T, env *cloudEnv, runID string) *task.Spec {
 		t.Fatal(err)
 	}
 	return spec
+}
+
+// acmeAppCheckoutAtMain makes the working directory a checkout of acme/app whose
+// fugaro.yaml at main names no credential. A launch of a repository the
+// credentials service serves asks the service for the run's slip, and it names
+// the credentials the run will ask for by reading the file at the ref the run
+// will clone (slipCredentialNames): a fixture with no checkout of its own gets
+// a warning that the run starts without a slip, which is a second line no test
+// about the launch's own reports means to read.
+func acmeAppCheckoutAtMain(t *testing.T) {
+	t.Helper()
+	testutil.IsolateGit(t)
+	dir := t.TempDir()
+	testutil.Git(t, dir, "init", "-q", "-b", "main")
+	testutil.Git(t, dir, "remote", "add", "origin", "https://github.com/acme/app.git")
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\nagent: { auth: api-key }\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"})
+	testutil.Git(t, dir, "add", "fugaro.yaml")
+	testutil.Git(t, dir, "commit", "-q", "-m", "the repository's own file")
+	t.Chdir(dir)
 }
 
 // installDeclarer installs d as the build's launch declarer for one test, and
@@ -620,6 +644,7 @@ func installDeclarer(t *testing.T, d LaunchDeclarer) *strings.Builder {
 func TestALaunchHandsTheDeclarerItsOwnRun(t *testing.T) {
 	f := newCloudFixture(t)
 	env := memEnv(t, f)
+	writeBuildRecordInto(t, env, appSlug, "web", releaseIdentity)
 	spec := raceSpecAt(t, env, "20260927-100001-wxyz")
 	var declared []string
 	installDeclarer(t, func(_ context.Context, c *Cloud, slug string, got *task.Spec) error {
@@ -648,6 +673,8 @@ func TestALaunchHandsTheDeclarerItsOwnRun(t *testing.T) {
 func TestAFailedReportDoesNotFailTheLaunch(t *testing.T) {
 	f := newCloudFixture(t)
 	env := memEnv(t, f)
+	acmeAppCheckoutAtMain(t)
+	writeBuildRecordInto(t, env, appSlug, "web", releaseIdentity)
 	warned := installDeclarer(t, func(context.Context, *Cloud, string, *task.Spec) error {
 		return errors.New("the database is unreachable")
 	})
@@ -670,6 +697,8 @@ func TestAFailedReportDoesNotFailTheLaunch(t *testing.T) {
 func TestARefusedReportIsQuiet(t *testing.T) {
 	f := newCloudFixture(t)
 	env := memEnv(t, f)
+	acmeAppCheckoutAtMain(t)
+	writeBuildRecordInto(t, env, appSlug, "web", releaseIdentity)
 	warned := installDeclarer(t, func(context.Context, *Cloud, string, *task.Spec) error {
 		return fmt.Errorf("writing the intent: %w", rtdb.ErrPermission)
 	})
@@ -691,6 +720,8 @@ func TestARefusedReportIsQuiet(t *testing.T) {
 func TestAFailedReportWarnsOnOneSafeLine(t *testing.T) {
 	f := newCloudFixture(t)
 	env := memEnv(t, f)
+	acmeAppCheckoutAtMain(t)
+	writeBuildRecordInto(t, env, appSlug, "web", releaseIdentity)
 	warned := installDeclarer(t, func(context.Context, *Cloud, string, *task.Spec) error {
 		return errors.New("the database answered \x1b]52;c;cGF3bmVk\x07 503")
 	})

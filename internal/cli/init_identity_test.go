@@ -208,21 +208,19 @@ func workdirVars(t *testing.T, root string) []byte {
 	return vars
 }
 
-// writePeopleMinterOff writes one root's own document with the switch off, the
-// state the move leaves in it: the installation's own document (the one the
-// update door reads first) and the Firebase root's beside it. A root whose
-// document is not there yet gets the switch alone, which is all the door reads
-// out of it.
-func writePeopleMinterOff(t *testing.T, root string) {
+// writePeopleMinterOff writes the installation root's own document with the
+// switch off, the state the move leaves in it, and the whole of what the update
+// door reads: the people's rows left the Firebase module with LM18, so that
+// root's document names no switch and no answer about it is a move.
+//
+// A document that is not there yet gets the switch alone, which is all the door
+// reads out of it.
+func writePeopleMinterOff(t *testing.T) {
 	t.Helper()
+	root := "installation"
 	dir, err := infra.InstallationWorkdir(os.Getenv, initProject)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if root == "firebase" {
-		if dir, err = infra.FirebaseWorkdir(os.Getenv, initProject); err != nil {
-			t.Fatal(err)
-		}
 	}
 	next, err := infra.SetPeopleMinterOff(mustVars(t, dir, root))
 	if err != nil {
@@ -250,7 +248,10 @@ func mustVars(t *testing.T, dir, root string) []byte {
 
 // grantMoved reports whether a root's own document says the
 // launcher-does-not-mint switch is off: the state the run leaves when the rows
-// go, and the one every later run of that root carries forward.
+// go, and the one every later run of that root carries forward. Only the
+// installation root carries the key since LM18: the Firebase module declares
+// neither the people's rows nor the switch that gated them, so that root's
+// document never names it (carriesMinterSwitch).
 func grantMoved(t *testing.T, root string) bool {
 	t.Helper()
 	off, err := infra.PeopleMinterOff(workdirVars(t, root))
@@ -258,6 +259,15 @@ func grantMoved(t *testing.T, root string) bool {
 		t.Fatalf("the %s root's tfvars are not readable: %v", root, err)
 	}
 	return off
+}
+
+// carriesMinterSwitch reports whether a root's own tfvars document names the
+// launcher-does-not-mint switch at all. LM18 removed it from the Firebase root
+// and from its module, so a run of that root must leave a document without it:
+// Terraform warns about a value for an undeclared variable on every plan.
+func carriesMinterSwitch(t *testing.T, root string) bool {
+	t.Helper()
+	return strings.Contains(string(workdirVars(t, root)), "people_minter")
 }
 
 // TestUpdateMovesTheGrantOnlyAfterTheIssuerAnswers is LM14's red step, and the
@@ -270,14 +280,15 @@ func grantMoved(t *testing.T, root string) bool {
 // answer reads the installation's tfvars as they stand at that moment, and the
 // service's image in them is THIS release's — the credentials stage's move ran
 // first, so the row of a service that would sign with the release behind's
-// binary never goes (R8). The two roots' documents carry the switch off
-// afterwards, which is the removal itself: the people's rows live in the
-// Firebase root and the orchestrator's in the installation root, and one switch
-// turns both off.
+// binary never goes (R8). The installation root's document carries the switch
+// off afterwards, which is the resident orchestrator's row going with it; the
+// people's rows need no switch and no probe since LM18 — the Firebase module
+// declares them nowhere, so that root's own plan removes them, and its document
+// names no switch at all.
 //
 // Red step: with the switch never written, the run's own plan still carries the
-// people's row and the run stops at the guard, which is asked to admit a delete
-// nothing licensed.
+// orchestrator's row and the run stops at the guard, which is asked to admit a
+// delete nothing licensed.
 func TestUpdateMovesTheGrantOnlyAfterTheIssuerAnswers(t *testing.T) {
 	r := newGrantRig(t)
 	var imageAtProbe any
@@ -297,10 +308,11 @@ func TestUpdateMovesTheGrantOnlyAfterTheIssuerAnswers(t *testing.T) {
 	if !strings.Contains(out, "the runs' identity grant moved to the credentials service") {
 		t.Errorf("the run never says the grant moved:\n%s", out)
 	}
-	for _, root := range []string{"installation", "firebase"} {
-		if !grantMoved(t, root) {
-			t.Errorf("the %s root's tfvars still keep the switch on after the update, so the people's minter row is in the final plan", root)
-		}
+	if !grantMoved(t, "installation") {
+		t.Error("the installation root's tfvars still keep the switch on after the update, so the resident orchestrator's minter row is in the final plan")
+	}
+	if carriesMinterSwitch(t, "firebase") {
+		t.Error("the Firebase root's tfvars name the launcher-does-not-mint switch, which LM18 took out of that root and its module")
 	}
 }
 
@@ -345,10 +357,11 @@ func TestUpdateKeepsTheGrantAndSaysWhy(t *testing.T) {
 			if !strings.Contains(out, "the runs' identity grant stays where it is: "+tc.want) {
 				t.Errorf("the run does not say the grant stays and why (%q):\n%s", tc.want, out)
 			}
-			for _, root := range []string{"installation", "firebase"} {
-				if grantMoved(t, root) {
-					t.Errorf("the %s root's tfvars say the switch is off, and the visit to check it answered nothing", root)
-				}
+			if grantMoved(t, "installation") {
+				t.Error("the installation root's tfvars say the switch is off, and the visit to check it answered nothing")
+			}
+			if carriesMinterSwitch(t, "firebase") {
+				t.Error("the Firebase root's tfvars name the launcher-does-not-mint switch, which LM18 took out of that root and its module")
 			}
 			// The service is on this release's image afterwards all the same:
 			// the move being withheld is not the stage's work being withheld.
@@ -386,10 +399,11 @@ func TestUpdateKeepsTheGrantWhenTheIssuerCannotSign(t *testing.T) {
 			if !strings.Contains(out, "the runs' identity grant stays where it is: "+tc.want) {
 				t.Errorf("the run does not say the grant stays and why (%q):\n%s", tc.want, out)
 			}
-			for _, root := range []string{"installation", "firebase"} {
-				if grantMoved(t, root) {
-					t.Errorf("the %s root's tfvars say the switch is off over a service that does not sign as this installation's runs", root)
-				}
+			if grantMoved(t, "installation") {
+				t.Error("the installation root's tfvars say the switch is off over a service that does not sign as this installation's runs")
+			}
+			if carriesMinterSwitch(t, "firebase") {
+				t.Error("the Firebase root's tfvars name the launcher-does-not-mint switch, which LM18 took out of that root and its module")
 			}
 			if tc.names != "" && !strings.Contains(out, tc.names) {
 				t.Errorf("the line does not name the account the service signed as (%q): %s", tc.names, out)
@@ -506,15 +520,16 @@ func TestUpdateSaysItsLinesAtTheDoor(t *testing.T) {
 		t.Errorf("the door asks the person something about the runs' identity, and the move is the update's own work:\n%s", block)
 	}
 
-	// Once the rows have gone the door says nothing: the lines are about a
-	// change, and a document that carries the switch off in both roots is one
-	// the move has already made. The gate is read rather than run, because the
-	// run that makes the move is the one above.
+	// Once the row has gone the door says nothing: the lines are about a
+	// change, and a document that carries the switch off is one the move has
+	// already made. The gate is read rather than run, because the run that
+	// makes the move is the one above — and the installation root's document is
+	// the whole of what it reads, the people's rows having left the Firebase
+	// module with LM18.
 	r2 := newGrantRig(t)
-	writePeopleMinterOff(t, "installation")
-	writePeopleMinterOff(t, "firebase")
+	writePeopleMinterOff(t)
 	if e := rigEngine(t, r2.initRig, &initOptions{}); e.minterMoveAtTheDoor() {
-		t.Errorf("the door has a move to announce for an installation whose two roots both carry the switch off")
+		t.Errorf("the door has a move to announce for an installation whose document already carries the switch off")
 	}
 
 	// And nothing of it into a document: stdout is a record under --json, and a
@@ -593,10 +608,11 @@ func TestUpdateFromThePreviousReleaseConverges(t *testing.T) {
 	if *asked != credentialsServiceURL {
 		t.Errorf("the update never asked the installation's own credentials service (%q), so a converged installation is one whose grant has not moved", *asked)
 	}
-	for _, root := range []string{"installation", "firebase"} {
-		if !grantMoved(t, root) {
-			t.Errorf("the %s root's tfvars still keep the switch on after the one command the upgrade is", root)
-		}
+	if !grantMoved(t, "installation") {
+		t.Error("the installation root's tfvars still keep the switch on after the one command the upgrade is")
+	}
+	if carriesMinterSwitch(t, "firebase") {
+		t.Error("the Firebase root's tfvars name the launcher-does-not-mint switch, which LM18 took out of that root and its module")
 	}
 	if !strings.Contains(out, "the runs' identity grant moved to the credentials service") {
 		t.Errorf("the run never says the grant moved:\n%s", out)
@@ -658,10 +674,11 @@ func TestUpdateMovesTheGrantOnAManagedProject(t *testing.T) {
 	if n := markReads(r.initRig); n == 0 {
 		t.Fatalf("the update of a managed project never read the creation fact, so nothing of this run was gated:\n%s", out)
 	}
-	for _, root := range []string{"installation", "firebase"} {
-		if !grantMoved(t, root) {
-			t.Errorf("a managed project's update left the %s root's switch on, and the people's rows are the same removal there (F25)", root)
-		}
+	if !grantMoved(t, "installation") {
+		t.Error("a managed project's update left the installation root's switch on, so the resident orchestrator's row is still there (F25)")
+	}
+	if carriesMinterSwitch(t, "firebase") {
+		t.Error("a managed project's update left the launcher-does-not-mint switch in the Firebase root, which LM18 took out of that root and its module")
 	}
 	if !strings.Contains(out, "the runs' identity grant moved to the credentials service") {
 		t.Errorf("a managed project's update never says the grant moved:\n%s", out)

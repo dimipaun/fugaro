@@ -28,9 +28,11 @@ const accountToken = "oauth-token-abcdef"
 
 // accountNode is the published policy node that names the stage account: the
 // rung the ruling admits, and the only rung that may opt an api-key run into
-// the mix (docs/mixed-credentials/spec.md §11).
+// the mix (docs/mixed-credentials/spec.md §11). The fixture's own repository is
+// admitted, as any node a run of it reads must admit: a published node that is
+// silent about allow_repos admits no repository at all (projectpolicy.AdmitRepo).
 func accountNode(account string) string {
-	return fmt.Sprintf(`{"version":%d,"claude_account_stages":{"review":%q}}`, projectpolicy.Version, account)
+	return fmt.Sprintf(`{"version":%d,"allow_repos":["github/acme/*"],"claude_account_stages":{"review":%q}}`, projectpolicy.Version, account)
 }
 
 // accountReview is a review stage the account served: it ends the loop with

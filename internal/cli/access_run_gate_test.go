@@ -112,8 +112,8 @@ func accessRunNoProvider(t *testing.T, f *launchBudgetFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const with, without = "acme/app: { provider: github, base_branch: main, workflows: [web] }",
-		"acme/app: { base_branch: main, workflows: [web] }"
+	const with, without = "acme/app: { provider: github, base_branch: main, workflows: [web], credentials_service_ready: true }",
+		"acme/app: { base_branch: main, workflows: [web], credentials_service_ready: true }"
 	updated := strings.Replace(string(data), with, without, 1)
 	if updated == string(data) {
 		t.Fatal("the fixture's config lists the run's repository with a provider")
@@ -135,7 +135,7 @@ func accessRunUnlistedRepo(t *testing.T, f *launchBudgetFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const line = "  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
+	const line = "  acme/app: { provider: github, base_branch: main, workflows: [web], credentials_service_ready: true }\n"
 	updated := strings.Replace(string(data), line, "", 1)
 	if updated == string(data) {
 		t.Fatal("the fixture's config does not list the run's repository")

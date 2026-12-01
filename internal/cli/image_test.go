@@ -312,6 +312,10 @@ func TestCloudBuildSpecUsesPassedGitSecretID(t *testing.T) {
 func cloudBuildCheckoutWithProjectSecret(t *testing.T, granted bool) (*cloudFixture, *gcpfake.Build, string, string) {
 	t.Helper()
 	fb, f := cloudBuildCheckout(t, false)
+	// The B1 cases are about the Git credential a build reads from the project's
+	// secret, which is the repository whose root was applied with the service
+	// OFF: a served repository's build clones keyless and names no secret.
+	f.noCredentialsService(t)
 	f.appendConfig(t, "project_secrets:\n  bitbucket-token:\n    allow_data_to: [acme/app]\n")
 	slug := mustSlug("bitbucket", "acme/app")
 	repoID, projectID := gcp.SecretID(slug, "bitbucket-token"), gcp.ProjectSecretID("aurora", "bitbucket-token")

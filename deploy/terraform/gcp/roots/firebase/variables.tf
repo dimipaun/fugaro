@@ -82,22 +82,14 @@ variable "coordinator_account" {
   default = ""
 }
 
-# The issuer's own account and the switch on the people's row
-# (launcher-does-not-mint plan task LM11): `fugaro update` writes the
-# credentials service's account here once the installation root has created it,
-# and leaves the switch on until the plan that moves the grant (LM14). The
-# module's variables.tf states what each one does; the defaults are what an
-# installation that has not been updated carries, and they plan exactly what
-# this root planned before this change.
+# The issuer's own account (launcher-does-not-mint plan task LM11): `fugaro
+# update` writes the credentials service's account here once the installation
+# root has created it; the people's row the switch beside it used to gate is
+# gone (LM18). The module's variables.tf states what this one does; the default
+# is what an installation that has not been updated carries.
 variable "issuer_account" {
   type    = string
   default = ""
-}
-
-variable "people_minter" {
-  type     = bool
-  default  = true
-  nullable = false
 }
 
 # The public mobile service's runtime account (mobile plan task P5; D2782 as

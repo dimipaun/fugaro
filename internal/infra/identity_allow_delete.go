@@ -149,14 +149,19 @@ func PeopleMinter(p *tf.Plan) bool {
 // Firebase root and the resident orchestrator's in the installation root — and
 // nothing else.
 //
-// peopleMinter is the switch itself (PeopleMinter(p)), and it is the whole of
-// what makes this list the switch-off plan's own: with the switch ON the rows
-// are still planned, and a delete of one of them is a member dropped from the
-// roster or an orchestrator turned off, which the guard and the managed gate
-// must go on judging as they did before this list existed. Naming them here
-// because they appear in the plan would be a standing approval of an address,
-// which nothing grants any more: the gate judges a removal by what it deletes
-// (D3427).
+// peopleMinter is the installation root's switch (PeopleMinter(p)), and it is
+// the whole of what makes the installation's half of this list the switch-off
+// plan's own: with the switch ON the orchestrator's row is still planned, and a
+// delete of it is a member dropped from the roster or an orchestrator turned
+// off, which the guard and the managed gate must go on judging as they did
+// before this list existed. Naming it here because it appears in the plan would
+// be a standing approval of an address, which nothing grants any more: the gate
+// judges a removal by what it deletes (D3427).
+//
+// The Firebase root's caller reads it as off and not out of the plan (LM18):
+// that module declares neither the people's rows nor the switch that gated
+// them, so every delete of one of them in that root's plan is this binary's own
+// removal and there is nothing left to read.
 //
 // It exists because those deletes are this program's own decision and must not
 // cost the operator a second command (CLAUDE.md's HARD RULE about

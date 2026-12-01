@@ -2699,23 +2699,13 @@ var runAccountGrants = setOf(
 	// member is a member of one of these three sets.
 	`google_cloud_run_v2_job_iam_member | var.job_runner_role | name=google_cloud_run_v2_job.this[0].name | each.value | for_each=var.workflow.deploy_job ? toset(var.launchers) : toset([]) | perms=?`,
 	`google_logging_log_view_iam_member | "roles/logging.viewAccessor" | name=google_logging_log_view.runs[0].name | each.value | for_each=var.log_isolation ? toset(concat(var.launchers, var.operators, var.viewers)) : toset([]) | perms=`,
-	// ... and the Firebase module's minter row, switch-gated since
-	// launcher-does-not-mint plan task LM11 (D3121). var.people_minter is ON
-	// by default, so this is the row the module has always planned and an
-	// installation taking the change plans nothing new; the plan that turns
-	// the switch off — the one that removes the row, once the credentials
-	// service has proved it signs as this signer — is LM14's (R8), and the
-	// key carries the set it iterates (local.people, the launchers and the
-	// operators) so a member slipped into the switch's on branch is a
-	// different key.
-	//
-	// The members are people and the role is iam.serviceAccounts.signJwt on
-	// the runs' signer, which is the documented limit roles.md §4 states
-	// rather than a gap this scan could close: an operator or a launcher has
-	// always been able to mint an identity in this project, the viewer list
-	// is deliberately not among them, and taking it off every launcher is
-	// what the plan's issuer row (further up this list) and LM14 are for.
-	`google_service_account_iam_member | google_project_iam_custom_role.token_minter.name | service_account_id=google_service_account.signer.name | each.value | for_each=var.people_minter ? local.people : toset([]) [local.people=toset(concat(var.launchers, var.operators))] | perms=iam.serviceAccounts.signJwt`,
+	// The people's minter row stood here — every launcher's and every
+	// operator's iam.serviceAccounts.signJwt on the runs' signer, which was
+	// the documented limit roles.md §4 states rather than a gap this scan
+	// could close. LM18 of launcher-does-not-mint took the row and its switch
+	// out of the Firebase module (D3121), and this scan's own rule drops an
+	// entry no module grants any more, so nothing here names it: the signer's
+	// one remaining grant is the credentials service's own row, further up.
 
 	// The viewer list's own grants (RS4 of docs/roles-scopes): the viewer is
 	// a member list of its own, and peopleVars deliberately does not carry

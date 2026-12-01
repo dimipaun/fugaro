@@ -81,12 +81,12 @@ func publishBaseBranch(t *testing.T, db *gcpfake.RTDB, branch string) {
 // layer for every one of them.
 func addOtherRepo(t *testing.T, f *cloudFixture) {
 	t.Helper()
-	f.appendConfig(t, "  acme/other: { provider: github, workflows: [web] }\n")
+	f.appendConfig(t, "  acme/other: { provider: github, workflows: [web], credentials_service_ready: true }\n")
 	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "web"), "2", "4Gi")
-	// Its job image is built from a base that reads the project's base branch,
-	// which is the state every other gate here is judged against too (the
-	// seal's, when the launch mints a budget token).
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "web", "ghcr.io/dimipaun/fugaro-base:"+baseBranchSince)
+	// A launch asks the service for its run's ticket and signs nothing itself
+	// (LM18), so its job image is also judged by the identity gate: the record
+	// below is the oldest base whose runner knows the claim.
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "web", releaseIdentity)
 }
 
 // TestLaunchBaseBranchReadsThePublishedPolicy is layer 3's other half: a
@@ -441,18 +441,15 @@ func TestBaseBranchOnAFollowUp(t *testing.T) {
 	// The field is carried only for a job image whose runner reads it
 	// (baseBranchSince, 0.12.1): an older one has baseBranchSkew drop the
 	// field before the task is written, and the follow-up would be gated on
-	// the title it inherits before that. One image past both is what this
-	// test is about — the base the run it continues recorded.
-	writeBuildRecord(t, f, appSlug, "web", release0160)
+	// the title it inherits before that. The image is a current release, which
+	// is the floor every launch now clears — identitySince is later than both
+	// baseBranchSince and titlesSince, so the one image that can carry the
+	// field into a run is one at or above it.
+	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
 	root := firstRunSpec(rootID)
 	root.Ref, root.BaseBranch = "master", "master"
 	seedSpec(t, f, root, false)
-	// The image is one whose runner reads both the title the follow-up inherits
-	// from its chain (titlesSince) and the base branch this test is about
-	// (baseBranchSince): on an older one the launch is refused, or the base is
-	// dropped as a field the image would ignore, and neither is a base branch
-	// that was not carried.
-	writeBuildRecord(t, f, appSlug, "web", release0160)
+	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
 	rec := prRecord(rootID, "", 7, 1)
 	rec.StartedAt = time.Now().Add(-72 * time.Hour)
 	writeRecord(t, f, rootID, rec)

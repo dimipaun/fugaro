@@ -26,7 +26,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
@@ -2734,13 +2733,6 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	// image is not known to read it (authorSkew), and only then is the
 	// identity resolved from this machine's local config.
 	if err := authorGates(ctx, env, slug, spec, kind, mode, warn); err != nil {
-		return config.Inputs{}, err
-	}
-	// The seal's gate (D19): a launch that mints hands its execution the
-	// seal key in the marker, which only a runner at sealSince or later
-	// parses without echoing and reads the token for. Judged here, before
-	// the claim, the mint or the object, like the gates above.
-	if err := env.sealGate(ctx, slug, spec, kind, clone, warn); err != nil {
 		return config.Inputs{}, err
 	}
 	// The proxy's gate (G14): a run of a repository whose Bitbucket
@@ -6640,34 +6632,29 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// The run's identity, asked of the installation's credentials service
 	// before this launch takes its claim and before it writes anything of the
 	// run (launch_identity.go): the ticket is what the execution carries to the
-	// run, and where the service issues one the launcher signs nothing and
-	// writes no object at all. R7's three answers — no service configured, a
-	// service whose revision holds no issuer, a service of a release behind —
-	// are the launch's own bridge, and the seal below is what they fall back
-	// to.
+	// run, and the launcher signs nothing and writes no object at all. R7's
+	// three answers — no service configured, a service whose revision holds no
+	// issuer, a service of a release behind — were the bridge LM18 removed, and
+	// each one is a refusal of the launch now.
 	account, err := env.runAccount(ctx, slug, spec, codingJob, job, reviewJob, variant)
 	if err != nil {
 		return res, err
 	}
-	identityAsk, err := env.launchTicketFor(ctx, slug, spec, account, variant, job, reviewJob, now)
+	ticket, err := env.launchTicketFor(ctx, slug, spec, account, variant, job, reviewJob, now)
 	if err != nil {
 		return res, err
 	}
-	if identityAsk.ticket != nil {
-		// LM8's gate, and only for a launch that really holds a ticket: the
-		// image this run starts must be one whose runner knows the claim, since
-		// a run that carries a ticket holds no sealed object and stops at
-		// bootstrap on an older runner with no identity at all (identityGate).
-		// It is judged on the same reads as every other *Since gate — the
-		// workflow's kind and checkout mode — and never on a bridged launch,
-		// which signs locally as before and whose marker an older runner opens.
-		_, kind, clone, _, _, err := launchWorkflowShape(ctx, env, spec)
-		if err != nil {
-			return res, err
-		}
-		if err := env.identityGate(ctx, slug, spec, kind, clone, launchWarn); err != nil {
-			return res, err
-		}
+	// LM8's gate: the image this run starts must be one whose runner knows the
+	// claim, since a run that carries a ticket and holds no sealed object stops
+	// at bootstrap on an older runner with no identity at all (identityGate). It
+	// is judged on the same reads as every other *Since gate — the workflow's
+	// kind and checkout mode.
+	_, kind, clone, _, _, err := launchWorkflowShape(ctx, env, spec)
+	if err != nil {
+		return res, err
+	}
+	if err := env.identityGate(ctx, slug, spec, kind, clone, launchWarn); err != nil {
+		return res, err
 	}
 	hook(launchHooks.beforeClaim)
 	holder := claimHolder()
@@ -6767,42 +6754,6 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if err := declareLaunch(hctx, env, slug, spec); err != nil && !errors.Is(err, rtdb.ErrPermission) {
 		fmt.Fprintf(launchWarn, "warning: the launch was not reported to the coordinator: %s\n", oneLine(err.Error()))
 	}
-	// The run's identity, continued: where the service issued a ticket the
-	// launch mints nothing and seals nothing — the ticket IS the run's identity,
-	// and a launcher that sealed one anyway would hand the run two identities
-	// and write an object the release after this one deletes (R7, LM18). The
-	// local mint below is R7's bridge and nothing else.
-	//
-	// It is what this launch did before the service had an identity half: the
-	// run's budget identity, minted and sealed under a key drawn for this
-	// launch and left in the bucket before the execution can start, by the one
-	// CLI that holds the claim. A failure here means nothing started, so the
-	// claim goes back. sealKey is the only copy of the key: it goes into this
-	// execution's marker and nowhere else (D15). job, when the launch resolved a
-	// shared project job, is the job the identity window is measured from
-	// (project_job.go).
-	var sealKey []byte
-	minted := false
-	if identityAsk.ticket == nil {
-		sealKey, err = env.mintBudgetToken(hctx, slug, spec, job)
-		minted = sealKey != nil
-		if err != nil {
-			if identityAsk.fromService() && errors.Is(err, token.ErrNotMinter) {
-				// The bridge, and the one refusal a person acts on: this
-				// installation's service issues run tickets, so the
-				// fugaroTokenMinter role a local mint needs is the row
-				// `fugaro update` takes away once the issuer answers its probe
-				// (LM14). What an operator meets here is a release skew and not
-				// a missing grant, and it is said so rather than left as IAM's
-				// own error (pairMinterRefusal's rule for the same bridge).
-				err = launchMinterRefusal(env.lc, err)
-			}
-			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			releaseClaim(rctx, env, s, holder)
-			rcancel()
-			return res, err
-		}
-	}
 	lctx, cancel := context.WithTimeout(hctx, launchTimeout)
 	lspec := backend.LaunchSpec{Repo: backend.RepoRef{Repo: spec.Repo, Slug: slug}, Workflow: variant, RunID: spec.RunID, Timeout: launchTimeoutOf(spec), Docker: docker}
 	if job != nil {
@@ -6818,19 +6769,6 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		if lspec.Timeout == 0 {
 			lspec.Timeout = job.RunTimeout
 		}
-	}
-	if minted {
-		// This execution carries a budget token, so the runner must never read
-		// the token's absence as "this project has published no policy": with
-		// the marker set, a missing token stops the run whatever the job's own
-		// mode (internal/runner's BudgetTokenEnv, plan R2-8(a)). It is an
-		// execution override — minting is a fact about this launch, not about
-		// the job's deploy-time environment — and its value is the launch's
-		// seal key, the one thing that opens the object (D15): handed to this
-		// execution and no other. A backend that cannot carry a secret where
-		// only the execution and the override's own audience read it refuses
-		// the launch rather than carry it (backend.LaunchSpec.SecretEnv).
-		lspec.SecretEnv = []string{sealMarker(sealKey)}
 	}
 	// The credentials service, when its switch is on for this repository: a
 	// repository's own job and, since B5.2, the shared project job a switched
@@ -6915,33 +6853,27 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// running is the installation's own fact.
 		lspec.Env = append(slices.Clone(lspec.Env), runner.EnvReviewJob+"=1")
 	}
-	if t := identityAsk.ticket; t != nil {
-		// The run's identity, on the execution and nowhere else: the value is a
-		// one-time secret the run claims with (identitywire.TicketEnv), it is
-		// handed to ONE execution, and it is PLAIN environment and never
-		// SecretEnv — the backend that matters refuses SecretEnv outright
-		// (internal/backend/batch's sealedVars), and Cloud Run merges the two
-		// lists into the same overrides anyway. It is the slip's own rule for
-		// the same kind of value (envSlip), and the runner registers it with its
-		// redactor at bootstrap (internal/runner's BackendFromEnv).
-		lspec.Env = append(lspec.Env, identitywire.TicketEnv+"="+t.value)
-	}
+	// The run's identity, on the execution and nowhere else: the value is a
+	// one-time secret the run claims with (identitywire.TicketEnv), it is
+	// handed to ONE execution, and it is PLAIN environment and never SecretEnv —
+	// the backend that matters refuses SecretEnv outright (internal/backend/
+	// batch's sealedVars), and Cloud Run merges the two lists into the same
+	// overrides anyway. It is the slip's own rule for the same kind of value
+	// (envSlip), and the runner registers it with its redactor at bootstrap
+	// (internal/runner's BackendFromEnv).
+	lspec.Env = append(lspec.Env, identitywire.TicketEnv+"="+ticket.value)
 	ref, err := env.be.Launch(lctx, lspec)
 	cancel()
-	// A backend error may quote the request it was given, and both of this
-	// launch's secrets are in that request — the seal key of a bridged launch
-	// and the ticket of a served one — so they are taken out of the error before
-	// anything formats it.
-	err = ticketRedact(sealRedact(err, sealKey), identityAsk.ticket)
+	// A backend error may quote the request it was given, and this launch's
+	// secret is in that request, so it is taken out of the error before anything
+	// formats it.
+	err = ticketRedact(err, ticket)
 	if err != nil {
 		if errors.Is(err, backend.ErrRejected) {
 			// Definitive: the platform refused, so nothing started. Drop our
 			// claim so a corrected retry can go at once.
 			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			releaseClaim(rctx, env, s, holder)
-			if minted {
-				env.dropBudgetToken(rctx, slug, spec.RunID) // nothing started, so nothing will take it
-			}
 			rcancel()
 			// A GCP API error is a remote failure (exit 2); %w keeps
 			// ErrRejected and ErrNotFound visible to errors.Is.
@@ -6980,9 +6912,6 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if rerr := registerBatchJob(ctx, env, slug, variant, spec); rerr != nil {
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		releaseClaim(rctx, env, s, holder)
-		if minted {
-			env.dropBudgetToken(rctx, slug, spec.RunID) // nothing will start, so nothing will take it
-		}
 		rcancel()
 		return res, rerr
 	}
