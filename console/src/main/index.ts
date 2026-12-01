@@ -1494,13 +1494,15 @@ async function main(): Promise<void> {
   // (ED2a, D3549). It is built inside `main` for the runners' reason -- the
   // window exists nowhere else -- and it is built **here** rather than in the
   // surface's table for the key's own reason: `save` closes over `licenceStore`
-  // and over the active installation read at the moment of the paste, so the
-  // text the window sends is verified and kept by this process and never passed
-  // through a handler argument. The active project is read per paste rather than
-  // captured, exactly as `activeLicenceProject` reads it for the read: a key
-  // pasted after an installation change lands in the installation the operator
-  // is looking at, and a window left open across that change is closed by the
-  // `cancelFor` calls below instead.
+  // and over the installation the window was opened for, so the text the window
+  // sends is verified and kept by this process and never passed through a
+  // handler argument. That project is read **once**, when the window opens
+  // (`licenceedit.ts`), and the save is bound to it: a key pasted into a window
+  // that outlived an installation change lands in the installation the window
+  // was opened for, never in whichever one is active by then. The `cancelFor`
+  // calls below close such a window by the **removed** project on a removal and
+  // by the **newly chosen** one on a choose -- the sibling runners' own shape,
+  // and not a close of the installation the operator is leaving.
   licenceEditorRunner = createLicenceEditor({
     project: () => activeLicenceProject(),
     save: (project, key) => licenceStore.save(project, key, new Date()),
