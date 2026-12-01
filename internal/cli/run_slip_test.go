@@ -32,6 +32,11 @@ const fakeSlipID = "fake-slip-0f1e2d3c-not-a-credential"
 // Google ID token, which no test may mint.
 const fakeLauncherToken = "fake-identity-token-not-a-real-credential"
 
+// fakeGcloudToken is the same person's token minted the other way, which is what
+// a mint answers when the service refuses the ADC one (personMint.Gcloud). It is
+// not a credential either.
+const fakeGcloudToken = "fake-gcloud-identity-token-not-a-real-credential"
+
 // slipLaunchRig is one launch of a switched-on installation: the service's
 // block with its URL, the repository's own record (the half of the switch only
 // an apply answers), a checkout of the cascade and the task object the run's
@@ -257,7 +262,7 @@ func TestTheGrantCallAsksTheGrantRoute(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	prev := slipIdentity
-	slipIdentity = func(context.Context, string) (string, error) { return fakeLauncherToken, nil }
+	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: fakeLauncherToken}, nil }
 	t.Cleanup(func() { slipIdentity = prev })
 
 	req := credsvc.SlipGrantRequest{Slug: appSlug, Run: "20261110-100000-abcd",
@@ -287,6 +292,47 @@ func TestTheGrantCallAsksTheGrantRoute(t *testing.T) {
 	status = http.StatusForbidden
 	if _, err := slipGrantOverService(context.Background(), srv.URL, req); err == nil || errors.Is(err, errSlipRouteAbsent) {
 		t.Errorf("a service that refuses the launcher answered %v, want a refusal that is not the version skew", err)
+	}
+}
+
+// TestTheGrantCallRetriesOnceWithTheGcloudToken is the version skew, at the call
+// the launcher makes: a service deployed before the person's ADC audience
+// existed answers the ADC-minted token with its own identity refusal, and the
+// grant is asked again with the same person's gcloud token (personMintDo) rather
+// than leaving the person to log in again.
+func TestTheGrantCallRetriesOnceWithTheGcloudToken(t *testing.T) {
+	var presented []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		presented = append(presented, tok)
+		if tok != fakeGcloudToken {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"unverified_job_identity","message":"refused"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: 3600})
+	}))
+	t.Cleanup(srv.Close)
+	prev := slipIdentity
+	slipIdentity = func(context.Context, string) (personMint, error) {
+		return personMint{Token: fakeLauncherToken, Gcloud: func(context.Context) (string, error) {
+			return fakeGcloudToken, nil
+		}}, nil
+	}
+	t.Cleanup(func() { slipIdentity = prev })
+
+	req := credsvc.SlipGrantRequest{Slug: appSlug, Run: "20261110-100000-abcd",
+		Account: "fugaro-web-abcde@proj.iam.gserviceaccount.com", Credentials: []string{config.CredentialVertex}, MaxRuntimeSeconds: 3600}
+	got, err := slipGrantOverService(context.Background(), srv.URL, req)
+	if err != nil {
+		t.Fatalf("the grant call failed against a service that admits the gcloud token: %v", err)
+	}
+	if got.Slip != fakeSlipID {
+		t.Errorf("the grant call read %+v, want the answer the service gave (%s)", got, fakeSlipID)
+	}
+	if want := []string{fakeLauncherToken, fakeGcloudToken}; !slices.Equal(presented, want) {
+		t.Errorf("the service was asked with %q, want exactly the person's two tokens %q", presented, want)
 	}
 }
 
@@ -358,7 +404,7 @@ func TestTheGrantCallDoesNotFollowARedirect(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 		prev := slipIdentity
-		slipIdentity = func(context.Context, string) (string, error) { return fakeLauncherToken, nil }
+		slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: fakeLauncherToken}, nil }
 		t.Cleanup(func() { slipIdentity = prev })
 
 		req := credsvc.SlipGrantRequest{Slug: appSlug, Run: "20261110-100000-abcd",
@@ -393,7 +439,7 @@ func TestTheGrantCallReadsABoundedAnswer(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	prev := slipIdentity
-	slipIdentity = func(context.Context, string) (string, error) { return fakeLauncherToken, nil }
+	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: fakeLauncherToken}, nil }
 	t.Cleanup(func() { slipIdentity = prev })
 
 	req := credsvc.SlipGrantRequest{Slug: appSlug, Run: "20261110-100000-abcd",

@@ -246,6 +246,99 @@ func TestServiceReadTokensRepoIsAFreshCacheForOneRepository(t *testing.T) {
 	}
 }
 
+// TestServiceReadTokensAsksAgainWithTheSecondIdentity: a credentials service
+// deployed before the person's ADC audience existed answers the ADC-minted token
+// with its identity refusal (403), and the read is asked again with the
+// alternate identity -- the same person's gcloud token -- so an installation one
+// release behind serves the read instead of stranding the person. A service that
+// means its refusal still refuses, after that one ask, and a client with no
+// second identity asks once and keeps the refusal.
+func TestServiceReadTokensAsksAgainWithTheSecondIdentity(t *testing.T) {
+	cases := []struct {
+		name   string
+		admits string // the identity the service admits; "" means it admits none
+		want   string
+	}{
+		{name: "the service one release behind", admits: "the-gcloud-token", want: "the-read-token"},
+		{name: "a service that means its refusal", admits: "", want: ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var asked []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				id := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				asked = append(asked, id)
+				if id != c.admits {
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte(`{"error":"caller_not_admitted","message":"refused"}`))
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"token":      "the-read-token",
+					"expires_at": time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339Nano),
+					"repository": testReadRepo,
+				})
+			}))
+			defer srv.Close()
+			// The two identities are the same person's token minted two ways, as
+			// internal/cli's person mint answers them.
+			s := &ServiceReadTokens{
+				URL:              srv.URL,
+				Repository:       testReadRepo,
+				AppID:            testReadAppID,
+				IDToken:          func(context.Context) (string, error) { return "the-adc-token", nil },
+				AlternateIDToken: func(context.Context) (string, error) { return "the-gcloud-token", nil },
+				HTTP:             srv.Client(),
+			}
+			tok, _, err := s.Token(context.Background(), time.Minute)
+			if c.want == "" {
+				if err == nil {
+					t.Fatal("a service that refused both identities returned no error")
+				}
+				if !strings.Contains(err.Error(), "caller_not_admitted") {
+					t.Errorf("the refusal does not name the service's error code: %v", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("Token: %v", err)
+				}
+				if tok != c.want {
+					t.Errorf("Token = %q, want %q", tok, c.want)
+				}
+			}
+			if want := []string{"the-adc-token", "the-gcloud-token"}; len(asked) != 2 || asked[0] != want[0] || asked[1] != want[1] {
+				t.Errorf("the service was asked with %q, want exactly the two identities %q", asked, want)
+			}
+		})
+	}
+}
+
+// TestServiceReadTokensKeepsTheRefusalWithNoSecondIdentity: a client that can
+// mint the caller's token one way has nothing else to present, so the service
+// is asked once and its own refusal is the answer.
+func TestServiceReadTokensKeepsTheRefusalWithNoSecondIdentity(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"caller_not_admitted","message":"refused"}`))
+	}))
+	defer srv.Close()
+	s := &ServiceReadTokens{
+		URL:        srv.URL,
+		Repository: testReadRepo,
+		AppID:      testReadAppID,
+		IDToken:    func(context.Context) (string, error) { return "the-only-token", nil },
+		HTTP:       srv.Client(),
+	}
+	if _, _, err := s.Token(context.Background(), time.Minute); err == nil || !strings.Contains(err.Error(), "caller_not_admitted") {
+		t.Fatalf("Token = %v, want the service's own refusal", err)
+	}
+	if want := []string{"the-only-token"}; len(asked) != 1 || asked[0] != want[0] {
+		t.Errorf("the service was asked with %q, want exactly %q", asked, want)
+	}
+}
+
 // TestServiceReadTokensRedacted: the service's answer is another writer's bytes,
 // and a refusal of it must carry none of them. The endpoint here is the case
 // that makes that concrete -- it prints the token back in the message beside the

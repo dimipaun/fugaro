@@ -893,12 +893,10 @@ div.live-repo-meters {
   gap: var(--space-2xs) var(--space-md);
 }
 
-/* Halt project and Reap are drawn and refused (`writes.ts`): a real button that
- * stays in the tab order, so a reader meets it and hears why it does nothing.
- * The cursor says the same thing to a pointer that `aria-disabled` says to a
- * reader, and neither is the whole of the mark -- the button's own description
- * carries the sentence. */
-button.live-halt,
+/* Reap is drawn and refused (`writes.ts`): a real button that stays in the tab
+ * order, so a reader meets it and hears why it does nothing. The cursor says the
+ * same thing to a pointer that `aria-disabled` says to a reader, and neither is
+ * the whole of the mark -- the button's own description carries the sentence. */
 button.live-reap {
   padding: var(--space-3xs) var(--space-xs);
   background: var(--surface-2);
@@ -1189,7 +1187,7 @@ h1.run-id {
  * says it does nothing. The look is dimmed and the pointer refuses it -- the
  * drawn half of the same sentence the button's own description carries -- and
  * neither the dimming nor the cursor is a selector on the attribute, the way
- * `live-halt` and `console-halt` are styled it. */
+ * `live-reap` is styled it. */
 button.run-retry {
   min-height: var(--hit-min);
   padding: 0 var(--space-md);
