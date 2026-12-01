@@ -358,7 +358,7 @@ func openRepoProvider(open func([]string, func(string)) (string, gitprov.Opener,
 	// from the repository's spec: it is the number the mint's JWT is signed as
 	// and not a secret, and the one the provider was constructed with.
 	appID := envLookup(provEnv, providers.EnvGitHubAppID)
-	identity := func(ctx context.Context) (string, error) { return serviceReadIdentity(ctx, serviceURL, what) }
+	identity, alternate := personMintTokens(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, serviceURL, what) })
 	return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {
 		p, secrets, err := o(ctx, kind, repo)
 		if err != nil {
@@ -371,7 +371,7 @@ func openRepoProvider(open func([]string, func(string)) (string, gitprov.Opener,
 			// reads the project's own token as it always has.
 			return p, secrets, nil
 		}
-		setter.UseServiceTokens((&github.ServiceReadTokens{URL: serviceURL, IDToken: identity}).Repo(repo, appID))
+		setter.UseServiceTokens((&github.ServiceReadTokens{URL: serviceURL, IDToken: identity, AlternateIDToken: alternate}).Repo(repo, appID))
 		return p, secrets, nil
 	}, nil
 }

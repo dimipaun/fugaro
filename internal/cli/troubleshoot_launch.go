@@ -247,7 +247,7 @@ func troubleshootLaunchRun(ctx context.Context, env *cloudEnv, slug string, spec
 		return "", err
 	}
 	s := runstore.Open(env.bucket.Bucket, slug, spec.RunID)
-	if err := createTask(ctx, s, spec); err != nil {
+	if err := createTask(ctx, env, s, spec, io.Discard); err != nil {
 		return "", err
 	}
 	res, err := launchRun(ctx, env, slug, spec, time.Now())

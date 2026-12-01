@@ -414,7 +414,13 @@ func withoutRepoCredentials(raw []byte) (held map[string]bool, stripped []byte) 
 // own `fugaro update` records, and a run's gateway then sends a routed provider
 // call through the service instead of using the key its job mounts (KS5).
 //
-// The three conditions, and each of them is somebody else's answer:
+// It answers the failing condition with the fact, in one line for a person: the
+// reason is what R13's line prints for a repository whose mounts therefore stay
+// (recordCredentialsServiceReady), and a caller that only needs the fact reads
+// the first answer. Every condition is one of somebody else's answers, and the
+// first one that fails is the one that stopped this repository.
+//
+// The three conditions:
 //
 //   - the credentials. "The provider credentials the repository's config
 //     names" is runner.ProvidersFor's own set — the providers a run of this
@@ -428,7 +434,11 @@ func withoutRepoCredentials(raw []byte) (held map[string]bool, stripped []byte) 
 //     loader reads, byte for byte.
 //   - the deployed service's release (providerEntriesSince): the entry kind is
 //     one only a service at or after that release loads, and one older answers
-//     every call of the installation with the loader's unknown-key refusal.
+//     every call of the installation with the loader's unknown-key refusal. It
+//     is asked only where there IS an entry of the family to read — the empty
+//     case below comes first — because a repository naming no provider
+//     credential of its own gives up a credential of the plain kind, which
+//     every release of the service has read since it existed.
 //     A release that cannot be read — no workdir on this machine, no tfvars,
 //     no image (installationServiceRelease's "not known") — is not "at or
 //     after" it, and the fact stays false: the direction this fails in is the
@@ -438,32 +448,49 @@ func withoutRepoCredentials(raw []byte) (held map[string]bool, stripped []byte) 
 //     (credsvc's requestNoAllowListRefusal, fail closed), so a project that
 //     publishes no list is served no routed call at all and the fact would
 //     send the run to a refusal. An unread policy (pol nil) is the same answer
-//     for the same reason.
+//     for the same reason, and the two are told apart in the line: a machine
+//     whose config names no database has read no node, while one that has a
+//     database and a nil node had a read fail.
 //
 // A repository whose config names no provider is not a hole: the set is empty,
 // every credential of it is held by construction, and the fact then says the
 // service serves this repository's provider keys while there is no provider
 // call to send — which changes nothing a run does and is the honest reading of
 // "every provider credential the repository's config names".
-func credentialsProviderEntries(lc *localcfg.Config, pol *projectpolicy.Policy, held map[string]bool, repo, provider string) bool {
-	if pol == nil || len(pol.Budget.AllowedModels) == 0 {
-		return false
+func credentialsProviderEntries(lc *localcfg.Config, pol *projectpolicy.Policy, held map[string]bool, repo, provider string) (bool, string) {
+	if pol == nil {
+		if lc.Budget == nil || lc.Budget.RTDBURL == "" {
+			return false, "this installation has no budget database, so the project's allowed models could not be read"
+		}
+		return false, "the project's policy could not be read"
 	}
-	rel, _, ok := installationServiceRelease(lc)
-	if !ok || imagePredates(rel, providerEntriesSince) {
-		return false
+	if len(pol.Budget.AllowedModels) == 0 {
+		return false, "the project publishes no allowed models, and a routed call under none is refused"
+	}
+	// The universal's empty case holds, and it is asked BEFORE the deployed
+	// service's release: a repository whose config names no provider credential
+	// has no entry of the family to read, so the release that reads the family
+	// is not a condition of its run — and the service's own reading of the
+	// credential this repository's job is giving up is the plain one every
+	// release since the service existed has.
+	names := runner.ProvidersFor(lc.Providers, repo)
+	if len(names) == 0 {
+		return true, ""
+	}
+	if rel, _, ok := installationServiceRelease(lc); !ok || imagePredates(rel, providerEntriesSince) {
+		return false, fmt.Sprintf("the credentials service this installation's record names is not one at or after %s, the release that reads this repository's provider entries", providerEntriesSince)
 	}
 	slug, err := task.Slug(provider, repo)
 	if err != nil {
-		return false
+		return false, fmt.Sprintf("this repository has no digest the bundle's entries could be keyed by (%s)", oneLineCLI(err.Error()))
 	}
-	for name := range runner.ProvidersFor(lc.Providers, repo) {
+	for name := range names {
 		key, err := credsvc.RepoCredentialKey(slug, name)
 		if err != nil || !held[key] {
-			return false
+			return false, fmt.Sprintf("the bundle holds no entry for provider %s", name)
 		}
 	}
-	return true
+	return true, ""
 }
 
 // credentialsStageAccount is R12's second fact for this repository: the mixed
@@ -557,37 +584,74 @@ func (r *initRun) credentialsBundleReady(ctx context.Context, lc *localcfg.Confi
 // exist for and its record names, so a launch on any of them is a run this
 // switch has to be able to serve. An auth the switch does not serve answers
 // false, and so does `vertex`: no release hands those a model credential.
-func (r *initRun) credentialsBundleServes(ctx context.Context, lc *localcfg.Config, auth string, accounts []string, provider string) (ready, record bool) {
+//
+// From KS13 the reading is R12's fact in FULL (R10): the credential the auth
+// calls for AND every provider entry the repository's config names, read
+// through credentialsProviderEntries, whose conditions are the bundle's
+// entries, the deployed service's release, and the allow-list the project
+// publishes. That is what makes `ready` the whole of what dropping a job's
+// model mounts requires — the release that takes a provider key's mount away
+// takes it only where the service already holds an entry for it, so no run is
+// left with neither (R5). Where the fact is false the mounts stay, and the
+// third answer says which condition it was: the caller prints it as R13's one
+// line, so the person reads the cause of the mounts that stayed rather than a
+// repository quietly left behind.
+//
+// pol is the published node this run read (the repository door's own read,
+// init.go), which is R12's third condition: nil is a machine that read none,
+// and the line tells the two reasons apart (credentialsProviderEntries).
+func (r *initRun) credentialsBundleServes(ctx context.Context, lc *localcfg.Config, pol *projectpolicy.Policy, repo, auth string, accounts []string, provider string) (ready, record bool, why string) {
 	names, record := r.readCredentialsBundle(ctx, lc)
 	if !record {
-		return false, false
+		return false, false, ""
 	}
-	switch auth {
-	case config.AuthCascade:
-		ready = len(names) > 0
-	case config.AuthAPIKey:
-		ready = names[config.AnthropicSecret]
-	case config.AuthOAuth:
-		// Every account and not any one of them: the record this run writes
-		// names them all, so the service would accept a run on the ones the
-		// bundle cannot serve — and hand it nothing where it holds its own
-		// mounted token (D143). An empty set answers no, which is the one
-		// answer a repository whose jobs name no account deserves.
-		ready = len(accounts) > 0
-		for _, account := range accounts {
-			if resolved, _ := lc.ResolveAccount(account); resolved != "" {
-				account = resolved
+	// The line is about a repository the switch WOULD serve: a `vertex` one
+	// keeps every mount by its auth, as it always has, and a line for it on
+	// every update would be noise about a release that changed nothing for it.
+	served := auth == config.AuthCascade || slices.Contains(config.ServiceServedAuths, auth)
+	if served {
+		switch auth {
+		case config.AuthCascade:
+			if len(names) == 0 {
+				why = "the bundle holds no model credential at all"
 			}
-			if !names[account] {
-				ready = false
-				break
+		case config.AuthAPIKey:
+			if !names[config.AnthropicSecret] {
+				why = fmt.Sprintf("the bundle holds no %s entry", config.AnthropicSecret)
+			}
+		case config.AuthOAuth:
+			// Every account and not any one of them: the record this run writes
+			// names them all, so the service would accept a run on the ones the
+			// bundle cannot serve — and hand it nothing where it holds its own
+			// mounted token (D143). An empty set answers no, which is the one
+			// answer a repository whose jobs name no account deserves.
+			if len(accounts) == 0 {
+				why = "no Claude account of this repository's allow-list is one its runs could be served under"
+			}
+			for _, account := range accounts {
+				resolved := account
+				if r2, _ := lc.ResolveAccount(account); r2 != "" {
+					resolved = r2
+				}
+				if !names[resolved] {
+					why = fmt.Sprintf("the bundle holds no token for account %s", account)
+					break
+				}
 			}
 		}
 	}
-	if ready && provider == gitprov.KindGitHub {
-		ready = r.credsAppKey
+	if why == "" && served && provider == gitprov.KindGitHub && !r.credsAppKey {
+		why = "the bundle holds no GitHub App key, and a GitHub run mints its installation token there"
 	}
-	return ready, true
+	if why == "" && served {
+		if ok, providerWhy := credentialsProviderEntries(lc, pol, r.credsRepoCredentials, repo, provider); !ok {
+			why = providerWhy
+		}
+	}
+	if why != "" {
+		return false, true, why
+	}
+	return served, true, ""
 }
 
 // makeOnboardingRepoEntry makes the entry of the repository this run is about
@@ -682,7 +746,9 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 // usable to a repository is the roles/run.invoker grant its own root's apply
 // makes (modules/workflow/sa.tf's google_cloud_run_v2_service_iam_member.
 // credentials; the installation root grants run.invoker to operators, the
-// coordinator and the verifier and to no job account). Recording readiness for
+// coordinator and the verifier, and to the one profile-job account every
+// profile job runs as — never to a per-account job account). Recording
+// readiness for
 // a repository whose root this run does not apply is therefore a record of
 // something that did not happen: its launch would be handed the service's
 // address while its job accounts hold no grant, and a `cascade` run has no
@@ -798,7 +864,7 @@ func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcf
 		entry = localcfg.Repo{Provider: provider}
 	}
 	installed := outs.CredentialsService != nil
-	ready, record := false, true
+	ready, record, why := false, true, ""
 	if installed {
 		// The bundle is read only where the installation HAS the service: the
 		// container is the installation's, so a read on an installation
@@ -812,7 +878,14 @@ func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcf
 		// no App key serves a GitHub repository nothing it can push with, and
 		// one that holds only an account's token serves an `api-key`
 		// repository nothing it was told to stop mounting.
-		ready, record = r.credentialsBundleServes(ctx, credentialsServiceProbe(lc, outs), auth, accounts, provider)
+		//
+		// pol travels with it because R12's fact is read in full here (KS13):
+		// every provider entry the repository's config names, the deployed
+		// service's release, and the allow-list the project publishes, which is
+		// the node this run already read for the budget mode (init.go passes
+		// in.Policy, the same one the spec below is built from). The third
+		// answer is R13's line, printed just below.
+		ready, record, why = r.credentialsBundleServes(ctx, credentialsServiceProbe(lc, outs), pol, repo, auth, accounts, provider)
 	}
 	if !record {
 		// Nowhere the bundle was not read — a coding agent's session, a run's
@@ -829,6 +902,23 @@ func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcf
 	// it is the record of.
 	serves := infra.CredentialsServiceServes(installed, ready, auth)
 	entry.CredentialsServiceReady = localcfg.RecordSwitch(serves)
+	// R13, in one line: this repository keeps every model mount it has, and the
+	// person is told which condition kept them. Every one of these reasons is a
+	// fact about a machine the owner has to change something on — fill the
+	// bundle, apply the installation, publish a list — and a repository quietly
+	// left behind is the one nobody fixes: the release that widened `ready` is
+	// invisible otherwise, every mount still working.
+	//
+	// The line is printed where the switch WOULD have served this repository —
+	// installed, an auth the service serves, and a reason — which is the state
+	// R13 is about and the only one where it is news. A repository of an
+	// installation that has no service at all keeps its mounts as it always
+	// has, and a line per repository on every such machine would be a wall of
+	// text about the product's normal state; a `vertex` repository has no model
+	// mount to speak of (CredentialsServiceServes).
+	if why != "" {
+		r.warn(fmt.Sprintf("repo %s keeps its model mounts: %s", repo, why))
+	}
 	// R12's two facts, recorded beside the switch and read from the same
 	// reading (KS19, F31, F44): the repository's provider keys are served, and
 	// its stage account is served. Each is written as the reading's answer and
@@ -845,7 +935,8 @@ func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcf
 	// removed — and the next `fugaro update` has to be able to take the fact
 	// away again, or a run would keep sending calls to a service that refuses
 	// them while its job still mounts the key that works.
-	entry.ProviderKeysServed = localcfg.RecordSwitch(serves && credentialsProviderEntries(lc, pol, r.credsRepoCredentials, repo, provider))
+	providerEntries, _ := credentialsProviderEntries(lc, pol, r.credsRepoCredentials, repo, provider)
+	entry.ProviderKeysServed = localcfg.RecordSwitch(serves && providerEntries)
 	entry.StageAccountServed = localcfg.RecordSwitch(serves && credentialsStageAccount(lc, cfg, repo))
 	if lc.Repos == nil {
 		lc.Repos = map[string]localcfg.Repo{}

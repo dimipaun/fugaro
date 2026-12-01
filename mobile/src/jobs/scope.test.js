@@ -115,11 +115,11 @@ const RULES = [
     why: 'tension (b1): the user claim does not read it, and a run title lives there',
   },
   {
-    name: 'the run’s outcome entry is read in the running-jobs view, and nowhere else',
+    name: 'the run’s outcome entry is composed and judged in the two running-jobs files, and nowhere else',
     pattern: /\boutcomes\b/,
-    allow: ['src/jobs/running.js'],
+    allow: ['src/jobs/running.js', 'src/jobs/runs.js'],
     control: "const entry = outcomes[day][slug][run];",
-    why: 'D2797: a run with no entry there is a running job, so J1\'s one node is read -- in `running.js`, the file the allow-list names',
+    why: 'D2797: a run with no entry there is a running job, so J1\'s one node is read -- composed by `runs.js` (I2) and judged by `running.js`, the two files the allow-list names',
   },
   {
     name: 'no repository row and no repository name',
@@ -164,6 +164,8 @@ test('the scan walks the module, and not an empty list', () => {
     // The running-jobs view (J2), which is the allowed `outcomes` reader above:
     // a walk that missed it would pass that rule for the wrong reason.
     'src/jobs/running.js',
+    // ... and the read it is handed (I2), the other allowed file.
+    'src/jobs/runs.js',
   ]) {
     assert.ok(files.includes(expected), `${expected} is in the walk`);
   }
@@ -376,7 +378,7 @@ test('the door carries the module\'s surface, and no dead name', async () => {
   const names = Object.keys(await import('./index.js')).sort();
   // A surface that did not load would pass the assertion below for the wrong
   // reason, so the door's size is checked before its contents.
-  assert.ok(names.length >= 22, `expected the door's surface, found ${names.length} names`);
+  assert.ok(names.length >= 24, `expected the door's surface, found ${names.length} names`);
   assert.deepEqual(names, [
     'HEARTBEAT_STATES',
     'JOB_FAMILIES',
@@ -393,9 +395,13 @@ test('the door carries the module\'s surface, and no dead name', async () => {
     // judgement itself -- what the screen draws beside the project's row, and
     // what `JobList.running()` hands it readings through.
     'RUNNING_CODES',
+    // ... and the read that judgement is handed (I2): the client over the
+    // paired projects' sessions, and the refusals building it can answer with.
+    'RUNS_CODES',
     'RUN_STATES',
     'SERIES',
     'createJobList',
+    'createRunsRead',
     'heartbeatRow',
     'jobList',
     'killState',

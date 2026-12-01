@@ -1,5 +1,5 @@
-// The mobile session port and its stub's tests (mobile identity and pairing
-// plan, Task C2).
+// The mobile session port's tests (mobile identity and pairing plan, Task C2;
+// its stub deleted by I2).
 //
 // Written BEFORE the modules they import, on purpose: that is this task's red
 // step, and it is the plan's own words -- "the shape test fails with no port".
@@ -27,21 +27,19 @@
 //     code, and a refusal names the member, never the value;
 //   * the entry point imports nothing, so React Native's bundler (which
 //     resolves no `node:` builtin) can load it;
-//   * the stub returns a FIXED fake session that conforms to the port, signs
-//     nothing, never touches a key, and is driven by `stubSignOut` -- the one
-//     thing a surface test needs and a page of fakes otherwise has to invent;
-//   * after `signedOut` the session refuses its accessors, which is the shape
-//     M3's red step ("a refresh with a rotated-out token must fail and sign the
-//     project out first") leaves behind;
+//   * the fixed fake C2 shipped beside the port is GONE: I2 deletes
+//     `shared/mobile-session/stub.js`, because the surfaces mount M3's own
+//     session, and `mobile/src/session/fake.js` -- `createProjectSession` over
+//     a variable store and a deterministic key -- is what a surface test mounts
+//     now. Nothing in this package stands in for a session any more;
 //   * `docs/mobile-identity-pairing/session-port.md` says all of it: every
 //     member, role, policy value and code is checked against the document, so
 //     the prose cannot drift from the module.
 //
-// No value here is a secret, and no literal is secret-shaped. The stub's
-// "signature" is a fixed 64-byte vector that signs nothing.
+// No value here is a secret, and no literal is secret-shaped.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -53,19 +51,9 @@ import {
   SessionPortError,
   assertSessionPort,
 } from './port.js';
-import {
-  STUB_ACCESS_TOKEN,
-  STUB_COMPACTION_THRESHOLD,
-  STUB_COSTLY_MODES,
-  STUB_CRASH_REPORTS,
-  STUB_ENDPOINT,
-  STUB_PROJECT_ID,
-  stubSession,
-  stubSignOut,
-} from './stub.js';
 
-/** A session built here rather than by the stub, so the port's own shape is
- * pinned without the stub in the picture. */
+/** A session built here rather than by the app, so the port's own shape is
+ * pinned without an implementation in the picture. */
 function conforming(overrides = {}) {
   return {
     project_id: 'prj-opaque-7',
@@ -140,8 +128,12 @@ test('a conforming session passes, and is returned as it was given', () => {
   assert.equal(assertSessionPort(session), session, 'the port validates, it does not copy or wrap');
 });
 
-test('the stub conforms to the port', () => {
-  assert.doesNotThrow(() => assertSessionPort(stubSession()));
+test('the fixed fake C2 shipped beside the port is deleted', () => {
+  // I2's acceptance in one line: the surfaces mount M3's session, so the fake
+  // that answered the port's shape and nothing else goes with it. A file put
+  // back here would be a second session every surface could be tested against,
+  // and the tests below would go on passing against a shape M3 does not have.
+  assert.equal(existsSync(new URL('./stub.js', import.meta.url)), false, 'stub.js is back');
 });
 
 test('a value that is not a plain object is refused', () => {
@@ -318,121 +310,6 @@ test('the port imports nothing, so the phone can load it', () => {
   assert.equal(/^\s*import\b/m.test(source), false, 'no import statement in port.js');
 });
 
-test('the stub reaches the port and nothing else', () => {
-  const source = readFileSync(new URL('./stub.js', import.meta.url), 'utf8');
-  const specifiers = [...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((match) => match[1]);
-  assert.deepEqual(specifiers, ['./port.js'], 'the stub conforms to the port, and imports nothing else');
-  assert.equal(/\bnode:/.test(source), false, 'no node builtin in stub.js');
-});
-
-test("the stub's session is the fixed fake session the surfaces mount on", () => {
-  const session = stubSession();
-  assert.equal(session.project_id, STUB_PROJECT_ID);
-  assert.equal(session.endpoint, STUB_ENDPOINT);
-  assert.equal(session.role, SESSION_ROLES.OPERATOR);
-  assert.deepEqual([...session.policy.costly_modes], [...STUB_COSTLY_MODES]);
-  assert.equal(session.policy.biometric_on_costly, false);
-  assert.equal(session.policy.compaction_threshold, STUB_COMPACTION_THRESHOLD);
-  assert.equal(session.policy.crash_reports, STUB_CRASH_REPORTS);
-  assert.equal(typeof session.idToken, 'function');
-  assert.equal(typeof session.signMessage, 'function');
-  assert.equal(typeof session.on, 'function');
-});
-
-test('the stub can be asked for another role, and a policy field at a time', () => {
-  const viewer = stubSession({ role: SESSION_ROLES.VIEWER, policy: { costly_modes: [] } });
-  assert.equal(viewer.role, SESSION_ROLES.VIEWER);
-  assert.deepEqual([...viewer.policy.costly_modes], []);
-  assert.equal(viewer.policy.biometric_on_costly, false, 'the fields the override did not name stay');
-  assert.equal(viewer.policy.compaction_threshold, STUB_COMPACTION_THRESHOLD);
-  assert.equal(viewer.policy.crash_reports, STUB_CRASH_REPORTS, 'the fields the override did not name stay');
-
-  const quiet = stubSession({ policy: { compaction_threshold: null, crash_reports: false } });
-  assert.equal(quiet.policy.compaction_threshold, null);
-  assert.equal(quiet.policy.crash_reports, false, 'a test can ask for a project that turned the reports off');
-  assert.deepEqual([...quiet.policy.costly_modes], [...STUB_COSTLY_MODES]);
-
-  assert.ok(Object.isFrozen(viewer), 'a test cannot make a surface pass by mutating the session');
-});
-
-test("the stub's idToken resolves to the same fixed token every call", async () => {
-  const session = stubSession();
-  const first = session.idToken();
-  assert.equal(typeof first.then, 'function', 'idToken refreshes, so it is awaited');
-  assert.equal(await first, STUB_ACCESS_TOKEN);
-  assert.equal(await session.idToken(), STUB_ACCESS_TOKEN);
-});
-
-test("the stub's signMessage returns a fixed 64-byte signature that signs nothing", async () => {
-  const session = stubSession();
-  const signature = await session.signMessage(new Uint8Array([1, 2, 3]));
-  assert.ok(signature instanceof Uint8Array);
-  assert.equal(signature.length, 64, "Ed25519's signature length, which is the device key's");
-  assert.deepEqual([...signature], [...(await session.signMessage(new Uint8Array([9])))]);
-
-  const first = await session.signMessage(new Uint8Array([1]));
-  first[0] ^= 0xff;
-  const second = await session.signMessage(new Uint8Array([1]));
-  assert.notEqual(second[0], first[0], 'a caller cannot corrupt the next signature');
-});
-
-test('the stub refuses bytes that are not a Uint8Array', async () => {
-  const session = stubSession();
-  for (const bytes of ['a message', [1, 2, 3], null, new ArrayBuffer(4)]) {
-    await assert.rejects(session.signMessage(bytes), { code: PORT_CODES.BAD_TYPE });
-  }
-});
-
-test('the stub fires the signedOut listener once, and the unsubscriber stops it', () => {
-  const session = stubSession();
-  let fired = 0;
-  const off = session.on(SESSION_EVENTS.SIGNED_OUT, () => {
-    fired += 1;
-  });
-  assert.equal(typeof off, 'function', 'on returns its own unsubscriber');
-  assert.equal(fired, 0);
-
-  stubSignOut(session);
-  assert.equal(fired, 1);
-  stubSignOut(session);
-  assert.equal(fired, 1, 'the event is once: a signed-out session stays signed out');
-
-  const second = stubSession();
-  const unsubscribe = second.on(SESSION_EVENTS.SIGNED_OUT, () => {
-    fired += 1;
-  });
-  unsubscribe();
-  stubSignOut(second);
-  assert.equal(fired, 1, 'an unsubscribed listener is not called');
-});
-
-test('the stub refuses an event it does not carry, and a listener that is not one', () => {
-  const session = stubSession();
-  assert.throws(() => session.on('tokenRefreshed', () => {}), { code: PORT_CODES.UNKNOWN_EVENT });
-  assert.throws(() => session.on(SESSION_EVENTS.SIGNED_OUT, 'not-a-listener'), {
-    code: PORT_CODES.BAD_LISTENER,
-  });
-});
-
-test('a signed-out session refuses its accessors rather than returning a stale credential', async () => {
-  const session = stubSession();
-  stubSignOut(session);
-  await assert.rejects(session.idToken(), { code: PORT_CODES.SIGNED_OUT });
-  await assert.rejects(session.signMessage(new Uint8Array(1)), { code: PORT_CODES.SIGNED_OUT });
-});
-
-test('the stub refuses to sign out a session it did not make', () => {
-  assert.throws(() => stubSignOut(conforming()), TypeError);
-});
-
-test('an override that breaks the shape is refused when the stub is built', () => {
-  assert.throws(() => stubSession({ project_id: '' }), { code: PORT_CODES.BAD_PROJECT_ID });
-  assert.throws(() => stubSession({ role: 'owner' }), { code: PORT_CODES.UNKNOWN_ROLE });
-  assert.throws(() => stubSession({ refresh_token: 'a-device-bound-refresh-token' }), {
-    code: PORT_CODES.UNKNOWN_MEMBER,
-  });
-});
-
 test('session-port.md documents every member, role, policy value and code', () => {
   const doc = readFileSync(
     new URL('../../docs/mobile-identity-pairing/session-port.md', import.meta.url),
@@ -451,5 +328,7 @@ test('session-port.md documents every member, role, policy value and code', () =
     assert.ok(doc.includes(`\`${code}\``), `session-port.md does not document the code ${name} (${code})`);
   }
   assert.ok(doc.includes(SESSION_EVENTS.SIGNED_OUT), 'session-port.md does not name the signedOut event');
-  assert.ok(doc.includes('stubSession'), 'session-port.md does not name the stub');
+  // The page described the deleted stub in its own section; I2 takes that with
+  // the file, and a page still naming it would send a reader looking for it.
+  assert.equal(doc.includes('stubSession'), false, 'session-port.md still describes the deleted stub');
 });

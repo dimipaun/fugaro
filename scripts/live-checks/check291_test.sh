@@ -222,18 +222,16 @@ image)
   esac
   ;;
 update)
-  if [ "${2:-}" = "--repo" ]; then
-    # What the checkout's fugaro.yaml says now is what the converge deploys: the
-    # job carries the stamp exactly while a workflow names the entry.
-    if grep -qE "^ +image_name: $entry\$" "$co/fugaro.yaml"; then
-      echo stamp >"$state/job-state"
-    else
-      echo none >"$state/job-state"
-    fi
-    # The converge redeploys the job from the deployment's own environment, so a
-    # name set on it by hand is gone afterwards.
-    : >"$state/held"
+  # What the checkout's fugaro.yaml says now is what the converge deploys: the
+  # job carries the stamp exactly while a workflow names the entry.
+  if grep -qE "^ +image_name: $entry\$" "$co/fugaro.yaml"; then
+    echo stamp >"$state/job-state"
+  else
+    echo none >"$state/job-state"
   fi
+  # The converge redeploys the job from the deployment's own environment, so a
+  # name set on it by hand is gone afterwards.
+  : >"$state/held"
   echo "updated"
   ;;
 run)

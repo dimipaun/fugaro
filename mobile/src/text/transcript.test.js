@@ -22,16 +22,16 @@
 //     already said stays -- the conversation happened -- while a later line is
 //     refused rather than appended to a session that is over.
 //
-// The session fixtures are C2's own stub (`shared/mobile-session/stub.js`),
-// which is what the plan's surfaces mount on until I2 deletes it; the mailbox
-// and speaker doubles are small local ones, because nothing here is about the
-// client's rules -- `src/mailbox/`'s own tests are where those live.
+// The session fixtures are M3's real session over fakes (`src/session/fake.js`,
+// I2), so the sign-out below is the one the app runs; the mailbox and speaker
+// doubles are small local ones, because nothing here is about the client's
+// rules -- `src/mailbox/`'s own tests are where those live.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { PORT_CODES, SESSION_EVENTS } from '../../../shared/mobile-session/port.js';
-import { STUB_PROJECT_ID, stubSession, stubSignOut } from '../../../shared/mobile-session/stub.js';
+import { FAKE_PROJECT_ID, endSession, pairedSession } from '../session/fake.js';
 import {
   TRANSCRIPT_CODES,
   TRANSCRIPT_SOURCE,
@@ -233,14 +233,14 @@ test('one subscriber that throws does not stop the line reaching the others', ()
 // The conversation belongs to a session.
 // ---------------------------------------------------------------------------
 
-test('the transcript carries the project id and ends when the session signs out', () => {
-  const session = stubSession();
+test('the transcript carries the project id and ends when the session signs out', async () => {
+  const session = pairedSession();
   const h = makeStore({ session });
-  assert.equal(h.transcript.project_id, STUB_PROJECT_ID, 'the project, and never a token');
+  assert.equal(h.transcript.project_id, FAKE_PROJECT_ID, 'the project, and never a token');
   assert.equal(h.transcript.ended(), false);
   assert.equal(h.transcript.append(said('run the tests')).ok, true);
 
-  stubSignOut(session);
+  await endSession(session);
 
   assert.equal(h.transcript.ended(), true);
   assert.deepEqual({ ...h.transcript.append(said('and the linter')) }, {
@@ -262,7 +262,7 @@ test('a transcript with no session records lines and never ends', () => {
   assert.equal(h.transcript.append(said('run the tests')).ok, true);
 });
 
-test('a session that is not a port is refused where the app is wired, not at the first line', () => {
+test('a session that is not a port is refused where the app is wired, not at the first line', async () => {
   // The port's own vocabulary, not a second one: what is refused is refused
   // with the code `assertSessionPort` answers with, so a caller that handles a
   // bad session handles it in one place.
@@ -274,13 +274,13 @@ test('a session that is not a port is refused where the app is wired, not at the
     () => createTranscript({ session: { project_id: 'p' }, now: () => T0, newId: () => 'l-1' }),
     (error) => error.code === PORT_CODES.MISSING_MEMBER,
   );
-  // The stub subscribes through the port's own event name, so a transcript that
-  // listened for some other spelling would never hear the sign-out.
-  const session = stubSession();
+  // A session subscribes through the port's own event name, so a transcript
+  // that listened for some other spelling would never hear the sign-out.
+  const session = pairedSession();
   const stream = [];
   session.on(SESSION_EVENTS.SIGNED_OUT, () => stream.push('heard'));
-  stubSignOut(session);
-  assert.deepEqual(stream, ['heard'], 'the event name the stub fires is the one the port names');
+  await endSession(session);
+  assert.deepEqual(stream, ['heard'], 'the event name the session fires is the one the port names');
 });
 
 // ---------------------------------------------------------------------------

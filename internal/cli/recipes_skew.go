@@ -163,6 +163,44 @@ const proxySince = "0.22.0"
 // names the wrong release.
 const serviceAuthSince = "0.25.0"
 
+// providerServedSince is the first fugaro release whose runner takes a
+// PROJECT'S PROVIDER key from the installation's credentials service (KS5,
+// R12, release A): such a run's job mounts no provider credential at all
+// (KS13's drop, R10), and the call is made at the service's provider route on
+// the fact the job carries (config.ProviderKeysServedEnv,
+// internal/runner/providers.go). A runner older than this release reads the
+// mounted provider key it has always read, and on a job that no longer mounts
+// one it has nothing to make the call with.
+//
+// The launch gate (providerServedGate, launch_budget.go) refuses such a launch,
+// judged the way every other *Since gate is (checkImageSince, or
+// checkCloneImageSince for a checkout: clone workflow). It carries no shipped
+// flag, on serviceAuthSince's reasoning: refusing every image that predates it
+// is exactly the direction the gate wants, since a mountless run on an older
+// runner cannot make the call at all.
+//
+// It names 0.30.0 "Zebra", release A's own number, the release that carries the
+// RUNNER half — the fact's reader and the gateway's provider route — and the
+// one a launch may not be below (D3124, D3128: the work ships in one release,
+// and release B, 0.31.0, is the release this gate is written in). Release A's
+// own notes say the flip is a release of its own, and 0.30.0 is the last one an
+// installation's images may be built from: docs/release.md's Before-you-tag
+// list verifies it against the release actually cut, as it does for the other
+// *Since constants. The direction to fear is a value below release A, which
+// admits a launch, paid for, that halts at its first provider call.
+const providerServedSince = "0.30.0"
+
+// providerServedSubject and providerServedKnows are this gate's two names in
+// the family's sentence (checkImageSince): what is refused (a launch whose run
+// holds no provider key of its own) and what its job image's runner has to know
+// (the credentials service as the source of one). The refusal carries no alt:
+// the fact's route is the whole of what a provider call travels on, so there is
+// no other way for an older image to be given a key.
+const (
+	providerServedSubject = "a run of a repository whose provider keys are brokered (its job mounts no provider credential; the credentials service serves each key)"
+	providerServedKnows   = "the credentials service as the source of its provider keys (the entries its job no longer mounts)"
+)
+
 // identitySince is the first fugaro release whose runner claims its run's
 // identity from the installation's credentials service (LM7; D3122): such a
 // run's execution carries a one-time ticket in the contract's own variable

@@ -476,13 +476,14 @@ const authVertex = "vertex"
 // repository's runs reached the service while its job went on MOUNTING the
 // credential — config.ServiceServedAuths was empty then — so an older
 // launcher or an older job image, which reads the mount and knows nothing of
-// the service, still worked (G17, D2072). The flip (B2.7) filled the list,
-// which is what makes this answer `anthropic` for those two: only the two
-// named model credentials go, and a provider's key stays with the job. The
-// two answers stay apart because they decide different things — the switch is
-// the address and the accessor, this is the mount — and because the cascade,
-// which has no in-job credential to read at all, takes every mount away with
-// the URL.
+// the service, still worked (G17, D2072). Release A's bridge filled the list
+// and dropped the two Claude mounts alone, and release B (KS13) carries an
+// auth in that list all the way to `all`: the service serves every model key
+// the repository's calls need, the provider's included, so no mount goes
+// where the gateway would still fall back to it (R5, R10). The two answers
+// stay apart because they decide different things — the switch is the address
+// and the accessor, this is the mount — and because the cascade, which has no
+// in-job credential to read at all, takes every mount away with the URL.
 //
 // `serves` is CredentialsServiceServes' answer for this repository, and the
 // three cases are:
@@ -491,15 +492,17 @@ const authVertex = "vertex"
 //     every mount stays and the module drops no accessor.
 //   - `all`: a repository whose every call the service makes with a credential
 //     of its own — the cascade's job since the first release, whose runner
-//     reads every model credential from the service, and since CS11 a
-//     repository the project's routing table serves, whose run's gateway holds
-//     no key at all and whose chain names the source per call (R2). That is
-//     also the answer this branch shipped before the input existed, and the
-//     module's own default for a root applied with an older tfvars.
-//   - `anthropic`: an auth in config.ServiceServedAuths — the service hands
-//     back the Claude OAuth token and the Anthropic key, and only those two:
-//     a provider's key is forwarded, not attached, by the route that spends it
-//     (R6, D1634), so its mount is the run's own and stays.
+//     reads every model credential from the service; since CS11 a repository
+//     the project's routing table serves, whose run's gateway holds no key at
+//     all and whose chain names the source per call (R2); and since KS13 an
+//     auth in config.ServiceServedAuths, whose run reads every model key from
+//     the service too. That is also the answer this branch shipped before the
+//     input existed, and the module's own default for a root applied with an
+//     older tfvars.
+//   - `anthropic`: the value release A's bridge planned, which no repository
+//     root is planned with any more. It stays because a root applied with an
+//     older tfvars still carries it and modules/workflow/sa.tf still reads it
+//     (KS14 removes the variable, not this answer).
 //
 // `serves` gates the table, and the order matters: `serves` is the switch's
 // answer, which CredentialsServiceServesChains holds to installed-and-ready
@@ -513,7 +516,7 @@ const authVertex = "vertex"
 // So a repository the table serves AND the switch reaches is `all` however its
 // file names its auth — including a `vertex` one, which no arm below answers for
 // and which has no credential to mount either way — and a repository the table
-// does not serve is the bridge's, `none` or `anthropic` by the list above.
+// does not serve is the bridge's, `all` or `none` by the list above.
 // `plan` is ChainPlanFor's answer for this repository.
 func ModelSecretsServed(plan ChainPlan, serves bool, auth string) string {
 	if !serves {
@@ -526,7 +529,7 @@ func ModelSecretsServed(plan ChainPlan, serves bool, auth string) string {
 		return config.ModelSecretServedAll
 	}
 	if slices.Contains(config.ServiceServedAuths, auth) {
-		return config.ModelSecretServedAnthropic
+		return config.ModelSecretServedAll
 	}
 	return config.ModelSecretServedNone
 }
@@ -681,6 +684,21 @@ type WorkflowSpec struct {
 	Labels              map[string]string `json:"-"` // on the job
 	// SecretIDs are the secret IDs of the logical secrets the job mounts.
 	SecretIDs map[string]string `json:"-"`
+	// ServedModelSecretNames are the logical names of the model credentials
+	// this job's mounts gave up because the credentials service serves them to
+	// its repository (dropModelMounts, sorted): the provider keys the `all` arm
+	// takes beside the two Claude names, each recorded as the drop takes it.
+	//
+	// They are here because the readers that ask about such a credential have
+	// only its name: a provider key's logical name is the owner's own and says
+	// nothing about being a model credential, so the variable the job mounted
+	// it as — which the drop read and the mount no longer carries — is the only
+	// evidence there is (config.IsServiceHeldModelSecret, RepoSpec.ServedModelSecrets).
+	//
+	// json:"-": the module drops a model mount's accessor from
+	// model_secrets_served and the job's own mount list, so no Terraform input
+	// carries this and no root plans differently for it.
+	ServedModelSecretNames []string `json:"-"`
 	// GitSecret is the logical name of the provider credential.
 	GitSecret string `json:"-"`
 	// BuildSecrets are the logical secrets the workflow's image build
@@ -2120,8 +2138,12 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 	//
 	// Whether the FACTS are true is what a released `fugaro update` decided
 	// (R12's three conditions and, for the second, the release the service must
-	// be at), and release A's `ready` is deliberately not widened by them
-	// (F30): the mounts this spec drops below are the switch's answer alone.
+	// be at). Release A kept its `ready` as it was and added them beside it
+	// (F30), and release B is where `ready` widens to mean R12's first fact in
+	// full (R10, KS13): the owner's `fugaro update` writes the switch on for a
+	// repository whose bundle holds every provider entry, so the mounts this
+	// spec drops below are the switch's answer alone and no mount goes where
+	// the gateway would still fall back to it.
 	if c.credentialsServiceOn {
 		if c.providerKeysServed {
 			ws.Env[config.ProviderKeysServedEnv] = config.ServedValue
@@ -2640,6 +2662,28 @@ func (rs RepoSpec) MountSecretID(logical string) string {
 		return id
 	}
 	return rs.Secrets[logical]
+}
+
+// ServedModelSecrets are the logical names of the model credentials the
+// credentials service serves to this repository: the union, sorted, of every
+// job's ServedModelSecretNames — the mounts the arm this spec was built with
+// took away (dropModelMounts).
+//
+// It answers for a repository rather than for one job because that is the
+// question its readers ask: a container no job mounts any more and a "still
+// missing" row are both the repository's, and one job that gave a name up has
+// already made the name one the service holds for it.
+//
+// Read through config.IsServiceHeldModelSecret beside the arm
+// (RepoSpec.ModelSecretsServed), which is where the rule and the reason each
+// name is in the list live.
+func (rs RepoSpec) ServedModelSecrets() []string {
+	var out []string
+	for _, ws := range rs.Workflows {
+		out = append(out, ws.ServedModelSecretNames...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // UsesVertex reports whether this repository's runs reach Vertex AI at all,

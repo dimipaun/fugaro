@@ -404,7 +404,7 @@ func TestInitRepoRetireRefusesWithoutTheFlag(t *testing.T) {
 // applies, and the job is left to them rather than refused.
 func TestInitRepoRetireGateReadsTheStateNotTheAddressList(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: false})
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build", "--allow-delete", retireSvcAddr)
+	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -441,7 +441,7 @@ func TestInitRepoRetireGateReadsTheStateNotTheAddressList(t *testing.T) {
 func TestInitRepoUnreadableStateWarnsAndCarriesOn(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, stateUnreadable: true})
 	before := logNames(t, "setup")
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build", "--allow-delete", retireSvcAddr)
+	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -887,7 +887,7 @@ func TestInitRepoPlanOnlyRemovesNothing(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
 	// --allow-delete names the service account: --plan-only runs the
 	// ordinary guard, which refuses any delete the user did not name.
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build", "--plan-only", "--allow-delete", retireSvcAddr)
+	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build", "--plan-only")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -1256,10 +1256,11 @@ func TestRetirementNeedsTheVariantToHaveLeftTheConfig(t *testing.T) {
 	}
 }
 
-// A plan's own deletes are the retirement's allow-list, and --allow-delete
-// can only narrow it: an address the user did not name is dropped, and one
-// they named that the plan does not delete is never added.
-func TestRetireAllowDeleteNarrowsToTheFlag(t *testing.T) {
+// The retirement's own set is the plan's deletes of the retired addresses, plus
+// the re-pointed grants the step leaves behind (RepointedGrantAllowDelete), and
+// no session flag takes part in it: --allow-delete is gone (D3431), and what a
+// caller narrows the plan by is this set and nothing else.
+func TestRetireAllowDeleteIsTheRetirementsOwnDeletes(t *testing.T) {
 	const a, b, c = "module.repo.a", "module.repo.b", "module.repo.c"
 	plan := &tf.Plan{ResourceChanges: []tf.ResourceChange{
 		{Address: a, Change: tf.Change{Actions: []string{"delete"}}},
@@ -1267,21 +1268,24 @@ func TestRetireAllowDeleteNarrowsToTheFlag(t *testing.T) {
 		{Address: c, Change: tf.Change{Actions: []string{"delete"}}},
 	}}
 	rets := []infra.Retirement{{Address: a}, {Address: b}}
-	for name, tc := range map[string]struct {
-		flag []string
-		want []string
-	}{
-		"no flag":       {nil, []string{a}},
-		"the same one":  {[]string{a}, []string{a}},
-		"a wider one":   {[]string{a, c}, []string{a}},
-		"another one":   {[]string{c}, nil},
-		"an update":     {[]string{b}, nil},
-		"nothing named": {[]string{}, []string{a}},
-	} {
-		got := retireAllowDelete(plan, rets, tc.flag)
-		if len(got) != len(tc.want) || (len(got) == 1 && got[0] != tc.want[0]) {
-			t.Errorf("%s: retireAllowDelete = %v, want %v", name, got, tc.want)
-		}
+	// The plan deletes two addresses and the set carries one row: a delete of an
+	// address the retirement does not carry is never named, and an update of one
+	// it does is not a delete and needs no permission.
+	if got := retireAllowDelete(plan, rets); !slices.Equal(got, []string{a}) {
+		t.Errorf("retireAllowDelete = %q, want [%s]", got, a)
+	}
+	// A delete of the retirement's own address the plan does not carry anywhere
+	// else is named too, whatever the plan's order.
+	both := &tf.Plan{ResourceChanges: []tf.ResourceChange{
+		{Address: a, Change: tf.Change{Actions: []string{"delete"}}},
+		{Address: c, Change: tf.Change{Actions: []string{"delete"}}},
+	}}
+	if got := retireAllowDelete(both, append(rets, infra.Retirement{Address: c})); len(got) != 2 {
+		t.Errorf("retireAllowDelete = %q, want both of the retirement's own deletes", got)
+	}
+	// And a plan the retirement carries nothing of names nothing at all.
+	if got := retireAllowDelete(plan, nil); len(got) != 0 {
+		t.Errorf("retireAllowDelete = %q with no retirements", got)
 	}
 }
 
@@ -2223,7 +2227,7 @@ func TestInitRepoRetireConvergesOnAnAdoptedContainer(t *testing.T) {
 		// --allow-delete names the one address this fixture's plan deletes (the
 		// retired service account); the container is nobody's to delete, which
 		// is what the assertions below are about.
-		out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build", "--allow-delete", retireSvcAddr)
+		out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
 		if err != nil {
 			t.Fatalf("run %d: exit %d, err %v\n%s%s", i, ExitCode(err), err, out, errOut)
 		}
@@ -2259,7 +2263,7 @@ func TestInitRepoRetireSaysWhenThereIsNothingToRetire(t *testing.T) {
 	// live and labelled in Secret Manager, so Readiness adopts it back into
 	// the spec and nothing at all is left to retire.
 	r := newRetireRig(t, retireOpts{protection: false, stateEmpty: true, noOrphanJob: true, keptAsNote: true})
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--retire", "--no-build", "--allow-delete", retireSvcAddr)
+	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--retire", "--no-build")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2301,7 +2305,7 @@ func TestInitRepoRetireRefusesAFailedLabelCall(t *testing.T) {
 			tc.fail(r)
 			// No typed confirmation is fed in: a refusal that reached the
 			// first prompt would fail on EOF instead of on the message.
-			out, errOut, err := executeStdin(t, "", "setup", "--repo", "--retire", "--no-build", "--allow-delete", retireSvcAddr)
+			out, errOut, err := executeStdin(t, "", "setup", "--repo", "--retire", "--no-build")
 			if ExitCode(err) != ExitRemoteError {
 				t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 			}
@@ -2340,7 +2344,7 @@ func TestInitRepoRetireRefusesAFailedLabelCall(t *testing.T) {
 func TestInitRepoRefusedSecretsListDegradesInsteadOfAborting(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: false})
 	r.sm.FailListWith = 403
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build", "--allow-delete", retireSvcAddr)
+	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
 	if err != nil {
 		t.Fatalf("a refused secrets.list stopped the run: exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2402,7 +2406,7 @@ func TestInitRepoRetireSecondConfirmationIsPastTense(t *testing.T) {
 // deletion_protection = true" about an attribute the state does not carry.
 func TestInitRepoRetireRefusalNeedsAValueTheStateCarried(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: false, jobNoProtection: true})
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build", "--allow-delete", retireSvcAddr)
+	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2778,12 +2782,12 @@ func TestAnUpdateThatStoppedAfterTheReadKeepsTheRecordsRows(t *testing.T) {
 			// A run with no terminal cannot confirm the apply at all (T7: a
 			// person at one is the whole answer, with nothing typed), so it
 			// stops there.
-			args:  []string{"update", "--repo", "--no-build", "--allow-delete", retireSvcAddr},
+			args:  []string{"update", "--repo", "--no-build"},
 			noTTY: true,
 		},
 		{
 			name: "the apply failed",
-			args: []string{"update", "--repo", "--no-build", "--allow-delete", retireSvcAddr},
+			args: []string{"update", "--repo", "--no-build"},
 			stop: func(r *retireRig) {
 				r.script["apply"] = map[string]any{"exit": 1, "stderr": "Error: quota exceeded"}
 			},
@@ -2884,7 +2888,7 @@ func TestUpdateRecordNamesWhatTheRetireDoorTookAway(t *testing.T) {
 // what a reader has to be able to tell apart is the rows' Protected member.
 func TestUpdateRecordNamesWhatTheOrdinaryPlanRetired(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: false})
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build", "--allow-delete", retireSvcAddr)
+	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2927,7 +2931,7 @@ func TestTheUpdateRecordIsTheUpdatesAndNotTheOnboardings(t *testing.T) {
 	noUpdateRecorded(t, "fugaro setup --repo --retire")
 
 	planned := newRetireRig(t, retireOpts{protection: true})
-	out, errOut, err = executeStdin(t, "", "update", "--repo", "--no-build", "--plan-only", "--allow-delete", retireSvcAddr)
+	out, errOut, err = executeStdin(t, "", "update", "--repo", "--no-build", "--plan-only")
 	if err != nil {
 		t.Fatalf("update --plan-only: exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}

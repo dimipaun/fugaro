@@ -2603,6 +2603,35 @@ export const CONSOLE_OPERATIONS = [
       },
     ],
   },
+  {
+    // The fleet halt (the console-fixes plan's RH, D3530, contract
+    // `docs/console-fixes-late-nov/contract-halt.md`): the header's More menu
+    // halts every run of the installation's project, which until now was a button
+    // that did nothing (reconciliation F1). It is `budget kill` reached from the
+    // main process, behind the console's own confirmation window -- the window
+    // asks no typed text (D3531), and main decides both the project and the
+    // reason (`HaltDeps`).
+    //
+    // **It is the only kill in reach**, and that is what its never-table row's
+    // one exception is for: the `budget kill` command row stays a total ban for
+    // every operation but this one, and the `--repo` and `--workspace` argv rows
+    // beside it keep the other two scopes out of reach, so the only kill the
+    // surface admits is `--all`. `budget resume` is untouched: clearing the
+    // switch is not the console's to do.
+    //
+    // **The argument shape is the point: there is no payload.** The project is
+    // main's own read of the active installation (design section 3.4 rule 3), the
+    // reason is a word of the argv rather than anything a renderer sent, and the
+    // count the dialog states comes from a read the surface already grants
+    // (`budget.show`'s own argv with `--all`). So a renderer cannot name a scope,
+    // a repository or a reason -- and no `args` entry is here to get wrong.
+    name: 'fleet.halt',
+    method: 'haltFleet',
+    command: 'budget kill --all',
+    flags: [],
+    summary: 'halt every run of the installation’s project: the kill switch, behind the console’s own confirmation window',
+    args: [],
+  },
 ] as const satisfies readonly ConsoleOperation[]
 
 /** OperationName is the closed union of the surface's operation names. */
@@ -2729,9 +2758,44 @@ export interface NeverReachable {
  * the allow-list is by exact argv and not by command name.
  */
 export const NEVER_REACHABLE: readonly NeverReachable[] = Object.freeze([
+  // **The two `budget kill` argv rows stand above their command row, and the
+  // order is load-bearing rather than cosmetic.** This table is matched top to
+  // bottom and the first match is the answer, so a word row for one command has
+  // to be read before the command row that would otherwise swallow it: the
+  // `budget kill` row below matches every argv of that command, so a
+  // `--workspace` row written under it would never be the answer to
+  // `isNeverReachable({command: 'budget kill', flags: ['--workspace']})` -- the
+  // command row would be, and the word row would be a permission nothing reads
+  // (each row's own test asserts it is that row). They refuse the kill's other
+  // two scopes for every operation but the halt, which cannot carry either: the
+  // `budget kill` row's one exception is a row whose argv is `--all` and whose
+  // declared arguments are none.
+  {
+    shape: 'argv',
+    command: 'budget kill',
+    value: '--repo',
+    why: 'halts one repository: the fleet halt is the whole project (--all), and a repository scope a renderer could name is a kill the operator asked for somewhere else than the button says',
+    where: 'internal/cli/budget.go:1754',
+  },
+  {
+    shape: 'argv',
+    command: 'budget kill',
+    value: '--workspace',
+    why: 'halts one workspace, in the workspace’s own database and for every member’s runs that reach it: a scope no screen of this console names and no decision grants the halt',
+    where: 'internal/cli/budget.go:1755',
+  },
   {
     shape: 'command',
     value: 'budget kill',
+    // **The one exception on this row, and it is the fleet halt** (the
+    // console-fixes plan's RH, D3530): `fleet.halt` is `budget kill --all`
+    // reached from the main process behind the console's own confirmation
+    // window, and it is the only kill in reach -- `budget resume` below is
+    // untouched, and the two argv rows above keep the other scopes out. The
+    // exception is a name and not a word, so it cannot widen into a permission
+    // for `budget kill --repo`: the row it names is a row of this surface, whose
+    // command path and flags are fixed by the table above it.
+    except: ['fleet.halt'],
     why: 'a write: it turns a kill switch on, which halts running work and spends nothing further',
     where: 'internal/cli/budget.go:1115 (newBudgetKillCmd(true))',
   },
@@ -5314,14 +5378,20 @@ export const NO_ACTIVE_INSTALLATION = 'no installation has been chosen'
  *     list is the main process's half of rule 4, a different list; the read
  *     reaches no screen in a reduced console either way, and the two halves stay
  *     two rather than one standing in for the other;
- *   - **`kill` is empty, and that is the answer rather than a gap.** There is no
- *     kill-switch operation in the surface: the controls live in the live feed's
- *     own fields (design C10, and `src/shared/version.ts`'s `HIDDEN_VIEW_WORDS`
- *     says so on the screen), so withholding `kill` withholds nothing *here*.
- *     `live.watch` is deliberately not in any of the three lists: a reduced
- *     console still draws its live view, with the kill-switch fields the feed
- *     carries. `test/unit/ipc.test.ts` asserts both by name, so a later task that
- *     adds a kill operation has to come here and say so;
+ *   - **`kill` names the fleet halt, and it is the list's whole member.** The
+ *     kill-switch *controls* live in the live feed's own fields (design C10, and
+ *     `src/shared/version.ts`'s `HIDDEN_VIEW_WORDS` says so on the screen), so
+ *     until the console-fixes plan's RH the list was empty and said so -- a later
+ *     task that adds a kill operation, the list's own test said, "has to come
+ *     here and say so". RH is that task: `fleet.halt` turns a kill switch on, and
+ *     a reduced console withholds the kill view, so the operation is withheld
+ *     with it. The gate is here rather than in the handler, because it is the
+ *     surface's: a reduced console refuses the operation before the confirmation
+ *     window opens, so no dialog is ever shown for a halt this console may not
+ *     make (`.claude/rules/console.md`). `live.watch` is deliberately not in any
+ *     of the three lists: a reduced console still draws its live view, with the
+ *     kill-switch fields the feed carries. `test/unit/ipc.test.ts` asserts each
+ *     by name;
  *   - **every operation not named here is reachable in reduced mode**, which is
  *     the direction that keeps this a list of three views and not a second,
  *     quieter refusal: a reduced console is a console, and what it withholds is
@@ -5331,7 +5401,7 @@ export const REDUCED_VIEW_OPERATIONS: Readonly<Record<ReducedView, readonly Oper
   Object.freeze({
     spend: Object.freeze(['spend.report', 'spend.stream', 'runs.stats', 'runs.summary'] as const),
     caps: Object.freeze(['budget.show', 'budget.stream', 'settings.read', 'policy.show'] as const),
-    kill: Object.freeze([] as const),
+    kill: Object.freeze(['fleet.halt'] as const),
   })
 
 /**

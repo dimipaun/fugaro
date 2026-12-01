@@ -476,32 +476,6 @@ func TestInitRefusesDeletePlan(t *testing.T) {
 	if len(r.ran(t, "apply")) != 0 {
 		t.Fatal("a plan the guard refused was applied")
 	}
-	// A budget exists only through its flags: the refusal says to pass them
-	// again. That line is a hint, and a managed project's refusal carries none
-	// (the owner's own sentence stands in for them), so it is read off the
-	// preview of a project nothing flags — the run TN1's stop does not take.
-	p := newInitRig(t)
-	p.unmarkedInstallation(t)
-	p.stateBucket()
-	p.setPlan(t, change("module.installation.google_billing_budget.this[0]", "delete"))
-	if _, _, err := executeStdin(t, "", "setup", "--plan-only"); ExitCode(err) != ExitUserError ||
-		!strings.Contains(err.Error(), "--budget, --budget-currency and --billing-account") {
-		t.Fatalf("budget delete: exit %d, err %v", ExitCode(err), err)
-	}
-	// Naming the address lets it through. It is a rig of its own, like the
-	// preview above: the world of a rig is the one built last — FUGARO_CONFIG
-	// and PATH both name it — so an arm that means to run the first rig's plan
-	// builds its own.
-	q := newInitRig(t)
-	q.stateBucket()
-	fakeTerminal(t)
-	q.setPlan(t, change("module.installation.google_storage_bucket.runs", "delete", "create"))
-	if _, _, err := executeStdin(t, "", "setup", "--allow-delete", "module.installation.google_storage_bucket.runs"); err != nil {
-		t.Fatal(err)
-	}
-	if len(q.ran(t, "apply")) != 1 {
-		t.Fatal("the allowed delete was not applied")
-	}
 }
 
 // The state bucket is created only where a person at the terminal is there to
@@ -1065,11 +1039,11 @@ func TestInitForgetUndoesExclusionThenStateRm(t *testing.T) {
 		t.Errorf("want two confirmations:\n%s", out)
 	}
 
-	// Any other delete is refused, and nothing is applied or removed.
+	// Any other irreplaceable delete is refused, and nothing is applied or removed.
 	r = forgetRig(t)
-	r.setPlan(t, append(forgetPlan(), change("module.installation.google_service_account.scheduler", "delete"))...)
+	r.setPlan(t, append(forgetPlan(), change("module.installation.google_storage_bucket.runs", "delete"))...)
 	_, _, err = executeStdin(t, "", "update", "--forget")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "google_service_account.scheduler") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "google_storage_bucket.runs") {
 		t.Fatalf("exit %d, err %v", ExitCode(err), err)
 	}
 	if len(r.ran(t, "apply"))+len(r.ran(t, "state rm")) != 0 {
@@ -2349,7 +2323,7 @@ func TestInitRefusesAProjectJobDeleteWhateverAllowDeleteNames(t *testing.T) {
 	job := mod + ".google_cloud_run_v2_job.this"
 	grant := mod + `.google_cloud_run_v2_job_iam_member.launcher["user:launcher@example.com"]`
 	r.setPlan(t, change(grant, "delete"), change(job, "delete", "create"))
-	_, _, err := executeStdin(t, "", "setup", "--allow-delete", job, "--allow-delete", grant)
+	_, _, err := executeStdin(t, "", "setup")
 	if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "this run did not retire") {
 		t.Fatalf("exit %d, err %v; want the project-job refusal", ExitCode(err), err)
 	}

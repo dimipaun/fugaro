@@ -59,6 +59,8 @@ import type { SpawnTarget } from './spawn'
 import { createSpawnLog } from './spawnlog'
 import type { SpawnLogWriter } from './spawnlog'
 import { parseInstallationsDocument } from './installlist'
+import { createHaltFleet } from './halt-entry'
+import type { HaltConfirmer, HaltFleet, HaltSpawner } from '../shared/halt'
 import { createLaunchRunner, DECLINING_CONFIRMER } from './launch'
 import type { FrozenLaunch, LaunchConfirmer, LaunchRequest, TargetLookup } from './launch'
 import type { CrashReportingHandle } from './crash-electron'
@@ -939,6 +941,37 @@ let settingsEditorRunner: SettingsEditorRunner = DECLINING_SETTINGS_EDITOR_FLOW
  */
 let confirmWindow: LaunchConfirmer = DECLINING_CONFIRMER
 
+/** DECLINING_HALT_SPAWN is the halt's spawner before one exists: it refuses
+ * rather than answering, so a halt that somehow reached it is a `refused`
+ * outcome and no child is made. */
+const DECLINING_HALT_SPAWN: HaltSpawner = () =>
+  Promise.reject(new Error('the fleet halt is not built in this console yet'))
+
+/** DECLINING_HALT_CONFIRMER is the halt's window before one exists, and its
+ * answer is `false` -- Cancel, and every other way of not choosing, which is the
+ * same answer the operator's own Cancel gives. */
+const DECLINING_HALT_CONFIRMER: HaltConfirmer = () => Promise.resolve(false)
+
+/**
+ * haltFleet is the surface's `fleet.halt` handler (the console-fixes plan's RH,
+ * D3530), read **at message time** for `launchRunner`'s reason: the factory is
+ * `halt-entry.ts`'s, and what it is built over is the confirmation window's halt
+ * phase and the source's spawner, both of which `main` builds after this
+ * constant.
+ *
+ * **RH is the allow-list and nothing else**: the factory behind the re-export is
+ * still the stub, which answers `cancelled` and reads none of its deps -- so no
+ * console on this tree can spawn a kill yet, and the deps here are the declining
+ * pair above with no project. I-HALT replaces the re-export with HM2's real
+ * factory and passes the window's halt phase, the source's spawner and the
+ * active installation's project.
+ */
+let haltFleet: HaltFleet = createHaltFleet({
+  spawn: DECLINING_HALT_SPAWN,
+  openConfirm: DECLINING_HALT_CONFIRMER,
+  project: '',
+})
+
 /**
  * newOperations is the console improvements' thirteen rows (I-OPS): the nine of
  * the contract, and the models and image writes' four.
@@ -1046,6 +1079,19 @@ const gated: ConsoleHandlers = {
   // to open (`docs/lapse-read-only/spec.md`).
   'licence.read': () => licenceRead(),
   'licence.save': (args) => licenceSave(args),
+  // **The fleet halt** (the console-fixes plan's RH, D3530): the More menu's one
+  // action, and the surface's only kill. It is joined here for the launch's
+  // reason -- it is not a read of a source, so `handlersFor` leaves it out
+  // (`CliBackedHandlers` in `src/source/source.ts` says so from the other side),
+  // and what it needs is the confirmation window, built in `main` after this
+  // constant.
+  //
+  // **The renderer sends nothing.** The operation takes no argument, so what a
+  // halt lands in is main's own read of the active installation and the sentence
+  // it records is the contract's own word: a renderer cannot name a project, a
+  // repository or a reason. It is read at message time, so before `main` the
+  // factory is the stub and no kill is in reach.
+  'fleet.halt': () => haltFleet(),
   // **The console-improvements operations, on their real handlers** (I-OPS).
   // They are spread from one table rather than named one by one, and the table
   // is `handlers.ts`'s: the nine the contract names, the models and image

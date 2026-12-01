@@ -53,10 +53,14 @@ func TestIdentityAllowDeleteNamesOnlyTheMinterRows(t *testing.T) {
 	if got := IdentityAllowDelete(plan, true); got != nil {
 		t.Fatalf("the list named %q with the switch on", got)
 	}
-	if err := tf.Guard(plan, nil); err == nil {
+	// The class refuses those deletes with no list at all: every row names a
+	// person, and a grant to a person is membership, which `update` never
+	// deletes on its own (D3430). The switch's own set is what the caller takes
+	// out of the plan before the class rule reads it (D3431).
+	if err := tf.Guard(plan, tf.RemovalFacts{}); err == nil {
 		t.Fatal("the guard admitted the switch's deletes with no list")
 	}
-	if err := tf.Guard(plan, got); err != nil {
+	if err := tf.Guard(tf.WithoutRemovals(plan, got), tf.RemovalFacts{}); err != nil {
 		t.Fatalf("the guard refused the update's own deletes: %v", err)
 	}
 
@@ -168,7 +172,7 @@ func TestGuardStillRefusesAnotherDelete(t *testing.T) {
 	if !slices.Equal(allow, []string{orchestratorMinterRow}) {
 		t.Fatalf("the list is %q, want only the orchestrator's row", allow)
 	}
-	err := tf.Guard(plan, allow)
+	err := tf.Guard(tf.WithoutRemovals(plan, allow), tf.RemovalFacts{})
 	if err == nil {
 		t.Fatal("the guard admitted a delete the update does not make")
 	}

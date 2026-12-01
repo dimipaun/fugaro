@@ -209,6 +209,13 @@ const REQUEST: LayoutRequest = Object.freeze({ layoutOptions: LAYOUT_OPTIONS })
  * node key. So every list writes its own length first (plans in the stream, and
  * nodes and edges in a plan), and the run is a serialization rather than a
  * concatenation.
+ *
+ * **A window's expansion state is in the hash, and by construction** (GW3). A
+ * window is one column per plan (`model.ts`'s `buildWindowModel`), and a page
+ * that lands adds its node ids -- and the ids of the edges drawn into them -- to
+ * that one plan's run of parts. So the expanded plan's hash changes, every other
+ * plan's is what it was, and the cache answers the other columns without asking
+ * the engine: what an expansion costs is one plan's layout and never the picture's.
  */
 export function structureHash(column: GraphColumn): string {
   const parts: string[] = [

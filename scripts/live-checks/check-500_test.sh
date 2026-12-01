@@ -304,7 +304,7 @@ test_dry_run() {
   expect_contains "$err" "the stale image: block" "dry run: the plan names the warning"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "image build" "dry run: no build is run"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "run --repo" "dry run: no run is launched"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" "update --repo" "dry run: no update is run"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "fugaro update" "dry run: no update is run"
   expect_absent "$(cat "$dir/logs/gcloud.calls")" "storage cat" "dry run: the bucket is not read"
   assert_scratch_removed "$dir" "dry run"
 }
@@ -346,7 +346,7 @@ test_happy_path() {
   expect_contains "$calls" "image build data (in $dir/sandbox)" "happy path: an inline entry is built from the sandbox too"
   expect_contains "$calls" "run --repo $dir/sandbox --json" "happy path: the run is launched from the sandbox checkout"
   expect_contains "$calls" "runs ls --repo acme/sandbox --json --limit 1" "happy path: the run is followed by its own slug"
-  expect_contains "$calls" "update --repo $dir/stale --plan-only (in $dir/stale)" "happy path: the stale checkout is planned in its own directory"
+  expect_contains "$calls" "fugaro update --plan-only (in $dir/stale)" "happy path: the stale checkout is planned in its own directory"
   expect_contains "$(cat "$dir/logs/gcloud.calls")" "gs://fugaro-runs-${project}/runs/${slug}/${run_id}/result.json" "happy path: the record is read at the run's own key"
   expect_absent "$(cat "$dir/logs/gcloud.calls")" "runs/acme/sandbox/" "happy path: the key is the one-segment slug, not the owner/name the launch names"
   expect_absent "$calls" "--yes" "happy path: nothing is confirmed for the owner"
@@ -610,7 +610,7 @@ test_a_stale_repo_that_is_not_a_checkout_is_not_measured() {
   expect_status "$status" 2 "a stale checkout that is not one"
   expect_contains "$out" "FACT stale-warning: FAIL" "a stale checkout that is not one: the row"
   expect_contains "$out" "carries no fugaro.yaml" "a stale checkout that is not one: what it found"
-  expect_absent "$(cat "$dir/logs/fugaro.calls")" "update --repo" "a stale checkout that is not one: no update is run"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "fugaro update" "a stale checkout that is not one: no update is run"
 }
 
 test_kept_scratch_is_reported() {

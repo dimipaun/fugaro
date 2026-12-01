@@ -1459,7 +1459,6 @@ flag	setup	bool		--retire
 flag	setup	bool	-h	--help
 flag	setup	value		--admin
 flag	setup	value		--alert-email
-flag	setup	value		--allow-delete
 flag	setup	value		--answers-file
 flag	setup	value		--base
 flag	setup	value		--base-image
@@ -1533,7 +1532,6 @@ flag	update	bool		--retire
 flag	update	bool	-h	--help
 flag	update	value		--admin
 flag	update	value		--alert-email
-flag	update	value		--allow-delete
 flag	update	value		--answers-file
 flag	update	value		--base
 flag	update	value		--base-image

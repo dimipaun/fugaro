@@ -2183,7 +2183,7 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 		return false, err
 	}
 	if !gated {
-		if err := r.guard(ctx, e.c, plan, r.o.allowDelete); err != nil {
+		if err := r.guard(ctx, e.c, plan, nil); err != nil {
 			return false, err
 		}
 	}

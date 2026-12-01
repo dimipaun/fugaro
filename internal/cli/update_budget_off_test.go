@@ -295,7 +295,7 @@ func modelMoveRig(t *testing.T, mode, doc string) (*initEngine, budgetStopFacts)
 	adoptBudgetFake(db)
 	db.Set(projectpolicy.PathRulesMarker(), projectpolicy.PolicyRulesVersion)
 	node := currentNode()
-	node["budget"] = map[string]any{"mode": mode, "per_run_usd": 5}
+	node["budget"] = map[string]any{"mode": mode, "per_run_usd": 5, "allowed_models": []string{"claude-sonnet-5-5"}}
 	db.Set(projectpolicy.PathShared(), node)
 	if doc != "" {
 		putSwitchBundle(t, r, []byte(doc))

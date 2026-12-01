@@ -121,21 +121,26 @@ func TestRepointedGrantAllowDeleteAdmitsOnlyTheRepoint(t *testing.T) {
 			if got := RepointedGrantAllowDelete(plan); !slices.Equal(got, want) {
 				t.Fatalf("RepointedGrantAllowDelete = %v, want %v", got, want)
 			}
-			// The real guard, over the list this rule computed: what the
-			// caller admits, it must also apply — and what it does not, stays
-			// refused. One assertion each way, so the case cannot pass by
-			// naming nothing and refusing everything.
-			err := tf.Guard(plan, RepointedGrantAllowDelete(plan))
+			// The real guard, over the plan the caller narrows by the list this
+			// rule computed (D3431: the class decides, and `own` is what the
+			// caller takes out of the plan before the class rule reads it).
+			// What the rule admits, the guard admits; a removal the rule withholds
+			// is refused exactly when its class is irreplaceable, and every
+			// withheld one here names a principal that is nobody's job account —
+			// except the replace of a service account's own address, whose class
+			// is the type's.
+			judged := tf.WithoutRemovals(plan, RepointedGrantAllowDelete(plan))
+			err := tf.Guard(judged, tf.RemovalFacts{})
 			if tc.want && err != nil {
 				t.Errorf("the real guard refuses a plan this rule admits: %v", err)
 			}
-			if !tc.want && err == nil {
+			if !tc.want && err == nil && tf.RemovalClass(tc.rc, nil) == tf.ClassIrreplaceable {
 				t.Errorf("the real guard applies a removal this rule did not admit")
 			}
 			if !tc.want {
 				return
 			}
-			if err := tf.Guard(plan, RetireAllowDelete(plan, nil)); err == nil {
+			if err := tf.Guard(tf.WithoutRemovals(plan, RetireAllowDelete(plan, nil)), tf.RemovalFacts{}); err == nil {
 				t.Errorf("the retirement's list admits a re-pointed grant, so this rule is not what closed the hole")
 			}
 		})

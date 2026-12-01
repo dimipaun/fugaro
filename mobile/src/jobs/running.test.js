@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { stubSession } from '../../../shared/mobile-session/stub.js';
+import { FAKE_PROJECT_ID, pairedSession } from '../session/fake.js';
 import { measured, unavailable } from '../feed/index.js';
 import { JobList } from './list.js';
 import { RUNNING_CODES, RUN_STATES, runningJobs } from './running.js';
@@ -288,8 +288,8 @@ test('a refusal names a field and never a value', () => {
 });
 
 test('the view is wired on the session port, and reads every paired project once', async () => {
-  const first = stubSession();
-  const second = stubSession({ project_id: 'stub-project-two' });
+  const first = pairedSession();
+  const second = pairedSession({ projectId: 'other-project' });
   const asked = [];
   const reader = wired({
     sessions: [first, second],
@@ -302,7 +302,7 @@ test('the view is wired on the session port, and reads every paired project once
   assert.equal(answer.ok, true);
   assert.equal(answer.read, true);
   assert.deepEqual(asked, [first, second]);
-  assert.deepEqual(answer.rows.map((row) => row.project).sort(), ['stub-project', 'stub-project-two']);
+  assert.deepEqual(answer.rows.map((row) => row.project).sort(), [FAKE_PROJECT_ID, 'other-project']);
 });
 
 test('with no reader there is nothing to read, and the answer says so', async () => {
@@ -319,22 +319,22 @@ test('with no reader there is nothing to read, and the answer says so', async ()
 
 test('a project the phone cannot read is unreachable, and the others still draw', async () => {
   const reader = wired({
-    sessions: [stubSession(), stubSession({ project_id: 'stub-project-two' })],
+    sessions: [pairedSession(), pairedSession({ projectId: 'other-project' })],
     readRuns: async (session) => {
-      if (session.project_id === 'stub-project') throw new Error('the read failed');
+      if (session.project_id === FAKE_PROJECT_ID) throw new Error('the read failed');
       return { project: session.project_id, reachable: true, runs: [run()] };
     },
   });
   const answer = await reader.running();
   assert.equal(answer.ok, true);
   const unreachable = answer.rows.find((row) => row.state === 'unreachable');
-  assert.equal(unreachable.project, 'stub-project');
+  assert.equal(unreachable.project, FAKE_PROJECT_ID);
   assert.equal(answer.rows.filter((row) => row.state === 'running').length, 1);
 });
 
 test('a read refused in the app’s own shape is an unreachable project too', async () => {
   const reader = wired({
-    sessions: [stubSession()],
+    sessions: [pairedSession()],
     readRuns: async () => ({ ok: false, code: 'offline', field: 'runs' }),
   });
   const answer = await reader.running();
@@ -368,7 +368,7 @@ test('the wiring refuses a reader that is not one, and sessions with no reader',
   assert.throws(() => wired({ readRuns: 'a reader' }), TypeError);
   assert.throws(() => wired({ sessions: 'the sessions', readRuns: async () => project() }), TypeError);
   assert.throws(
-    () => wired({ sessions: [stubSession()] }),
+    () => wired({ sessions: [pairedSession()] }),
     TypeError,
     'sessions were handed in with nothing to read them with',
   );

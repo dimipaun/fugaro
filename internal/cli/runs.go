@@ -429,8 +429,10 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 	if err != nil {
 		return userErr("%v", err)
 	}
-	if o.watch && o.interval <= 0 {
-		return userErr("--interval must be positive")
+	// 0 and below are below the floor too: a redraw period runs ls --watch
+	// shares with fugaro watch, which names the same floor (D3541).
+	if o.watch && o.interval < watchIntervalFloor {
+		return userErr("--interval %s: use at least %s", o.interval, watchIntervalFloor)
 	}
 	if o.limit < 0 {
 		return userErr("--limit %d: use a count, or 0 for every row of the listing", o.limit)

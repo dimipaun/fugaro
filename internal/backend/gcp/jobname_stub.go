@@ -16,7 +16,7 @@ import "fmt"
 // compute the same bytes, and this file is those bytes until names.go holds
 // them.
 //
-// The same shape as internal/credsvc/provider_wire_stub.go and for the same
+// The same shape as internal/credsvc/runscope_stub.go and for the same
 // reason: a side written against a contract runs its own tests against a real
 // signature rather than against one invented beside it. The difference is that
 // the name IS the behaviour here — a derivation, not a decision read from a

@@ -369,8 +369,7 @@ func fbManagedAll() []string {
 // An installation whose state manages the four drops a launcher: the
 // signer's policy still grants the minter role to them. Discovery does not
 // re-vet the managed signer, so the plan runs as before adoption existed:
-// it deletes the grant, the guard stops it with the --allow-delete hint,
-// and --allow-delete applies it.
+// it deletes the grant, and the guard refuses it as irreplaceable.
 func TestInitFirebaseManagedLauncherDropped(t *testing.T) {
 	r := newFBRig(t)
 	r.adoptExisting()
@@ -383,22 +382,13 @@ func TestInitFirebaseManagedLauncherDropped(t *testing.T) {
 	r.save(t)
 	out, err := r.runAdoptIn(t, "us-east5\n")
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), addr) || !strings.Contains(err.Error(), initManagedDeleteAdvice) {
-		t.Fatalf("exit %d, err %v\n%s; want the guard's refusal with the --allow-delete hint", ExitCode(err), err, out)
+		t.Fatalf("exit %d, err %v\n%s; want the guard's refusal", ExitCode(err), err, out)
 	}
 	if strings.Contains(err.Error(), "not this installation's launchers") || strings.Contains(out, "was adopted") {
 		t.Errorf("the managed signer was re-vetted:\n%v\n%s", err, out)
 	}
 	if !slices.Contains(r.fbRootCalls(t), "plan") || len(r.applies(t)) != 0 {
 		t.Errorf("calls %v, applies %v; want a plan and no apply", r.fbRootCalls(t), r.applies(t))
-	}
-	if out, err := r.runAdoptIn(t, "us-east5\n", "--allow-delete", addr); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if got := r.applies(t); !slices.Equal(got, []string{"firebase"}) {
-		t.Errorf("applies = %v", got)
-	}
-	if got := strings.TrimSpace(string(r.fbImportsFile(t))); got != "{}" {
-		t.Errorf("imports.tf.json = %q, want {}", got)
 	}
 }
 

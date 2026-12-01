@@ -17,6 +17,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
@@ -2127,7 +2128,7 @@ var (
 	// variable's own validation holds every entry to an address, and
 	// internal/infra/tf's WorkspaceNotCovered refuses an invoke grant whose
 	// member is not one of the roster's own people.
-	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|build|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
+	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|build|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
 
 	// workspaceRolePath and workspaceRoleType name the ONE custom role in this
 	// tree no module creates: the workspace root's own (W3 of the workspaces
@@ -5935,7 +5936,7 @@ func TestVoiceProviderKeyOptOutIsTwoSteps(t *testing.T) {
 	// carries no address of its own — SECURITY.md carries them).
 	for _, tc := range []struct{ path, wanted, what string }{
 		{"../../SECURITY.md", step, "the opt-out's first step"},
-		{"gcp/modules/installation/voice.tf", "forget the container first, then an ordinary update with this switch written as null", "the opt-out's two steps and their order"},
+		{"gcp/modules/installation/voice.tf", "forget the container and the public invoker binding first, then an ordinary update with this switch written as null", "the opt-out's two steps and their order"},
 	} {
 		b, err := os.ReadFile(tc.path)
 		if err != nil {
@@ -5979,58 +5980,67 @@ func TestVoiceProviderKeyOptOutIsTwoSteps(t *testing.T) {
 	// credentials fixture plus its voice_service block and nothing else
 	// (internal/infra/testdata) — so the addresses the voice-on plan carries and
 	// the voice-off plan does not are exactly the removals the null plans, and
-	// the guard refuses each of them until it is named (tf.Guard, the function
-	// internal/cli's own guard step calls). The document's own list is read the
-	// same way, off its command lines: step 2's six, plus the one address the
-	// paragraph after it adds for the installation whose front door is already
-	// off — every --allow-delete address SECURITY.md carries, and no other. Two
-	// directions, and both matter: a removal the list leaves out stops the
-	// update, and an address the plan does not remove is one a reader is being
-	// told to approve for nothing. Writing the addresses out instead is how this
-	// test first came to document one short — P5.3.5's google engine added a
-	// google_project_service gated on the same local.voice_on (apis.tf), and a
-	// hand-written five could not notice.
+	// the guard judges each of them by what it deletes (tf.Guard, the function
+	// internal/cli's own guard step calls). Writing the addresses out instead is
+	// how this test first came to document one short — P5.3.5's google engine
+	// added a google_project_service gated on the same local.voice_on (apis.tf),
+	// and a hand-written five could not notice.
+	//
+	// TWO objects of that removal are the ones `update` never takes away, and the
+	// first step is what covers both. The container carries prevent_destroy, so
+	// the null with it in state is a plan that fails whole (Terraform's own
+	// "Instance cannot be destroyed") rather than a guard refusal. The public
+	// invoker binding is a grant to `allUsers`, and a grant to a public principal
+	// is membership: D3430 calls it irreplaceable, no flag admits one (D3431), and
+	// forgetting it in state is what leaves it to Terraform — which drops it with
+	// the service it is bound to, in the apply that follows. Every other removal
+	// is one the same update makes again, so the second step names nothing at all.
 	const container = "module.installation.google_secret_manager_secret.voice_provider_keys[0]"
+	const publicBinding = `module.installation.google_cloud_run_v2_service_iam_member.voice_public[0]`
 	removals := voiceRemovals(t)
-	if !removals[container] {
+	if removals[container] == "" {
 		t.Fatalf("the voice-on golden carries no %s, so the two goldens this test reads are not the pair that differs by the hop: %v", container, removals)
 	}
-	// The container is the one address the list must NOT name: the first step
-	// forgets it before the plan, so the plan carries no change there and naming
-	// it would tell a reader it is deleted rather than left behind with its keys.
+	if removals[publicBinding] == "" {
+		t.Fatalf("the voice-on golden carries no %s: the hop's public invoker binding is the one removal of its opt-out that `update` never deletes, and the first step forgets it for that reason: %v", publicBinding, removals)
+	}
 	delete(removals, container)
+	delete(removals, publicBinding)
 	sec, err := os.ReadFile("../../SECURITY.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	named := documentedAllowDeletes(string(sec))
-	for a := range removals {
-		if !named[a] {
-			t.Errorf("SECURITY.md does not name %q in --allow-delete, and the null removes it: the guard refuses an unnamed delete, so the update stops and the hop stays up", a)
-		}
+	// --allow-delete is gone (D3431): a removal is judged by what it deletes, so
+	// the document owes its reader no address of it.
+	if named := documentedAllowDeletes(string(sec)); len(named) != 0 {
+		t.Errorf("SECURITY.md tells its reader to pass --allow-delete (%v), and the flag is gone", slices.Sorted(maps.Keys(named)))
 	}
-	for a := range named {
-		if !removals[a] {
-			t.Errorf("SECURITY.md names %q in --allow-delete, and turning the hop off removes nothing there: an address the plan carries no change at is an approval a reader is asked for nothing", a)
-		}
-	}
-	// And the guard itself, over that exact plan and that exact list: it must
-	// admit the documented removal, and must refuse it as soon as one of the
-	// documented addresses is dropped — the experiment that found this gap.
-	list := slices.Sorted(maps.Keys(named))
+	// And the guard itself, over the plan the null leaves once the first step has
+	// forgotten those two: one delete per remaining address, carrying the type
+	// the golden plan carries and the member the module binds, which is what the
+	// class rule reads. It must admit the whole of it with no list and no flag —
+	// a plain `fugaro update` is the second step.
 	plan := &tf.Plan{ResourceChanges: make([]tf.ResourceChange, 0, len(removals))}
-	for a := range removals {
-		plan.ResourceChanges = append(plan.ResourceChanges, tf.ResourceChange{Address: a, Mode: "managed", Change: tf.Change{Actions: []string{"delete"}}})
+	for a, typ := range removals {
+		plan.ResourceChanges = append(plan.ResourceChanges, tf.ResourceChange{Address: a, Mode: "managed",
+			Type: typ, Change: tf.Change{Actions: []string{"delete"}, Before: voiceRemovalBefore(typ)}})
 	}
 	slices.SortFunc(plan.ResourceChanges, func(a, b tf.ResourceChange) int { return strings.Compare(a.Address, b.Address) })
-	if err := tf.Guard(plan, list); err != nil {
-		t.Errorf("the guard refuses the removal SECURITY.md documents: %v", err)
+	if len(plan.ResourceChanges) < 2 {
+		t.Fatalf("the hop's opt-out leaves %d removals (%v), too few to be the plan the second step applies", len(plan.ResourceChanges), plan.ResourceChanges)
 	}
-	if len(list) < 2 {
-		t.Fatalf("SECURITY.md's second step names %d addresses (%v), too few to be the plan's removal set", len(list), list)
+	if err := tf.Guard(plan, tf.RemovalFacts{}); err != nil {
+		t.Errorf("the guard refuses a removal the hop's null plans, and the second step names nothing: %v", err)
 	}
-	if err := tf.Guard(plan, list[1:]); err == nil {
-		t.Errorf("the guard admits the removal with %q left out: the addresses SECURITY.md names are the plan's own removal set, so each of them is there because leaving it out refuses the update", list[0])
+	// The one address the plan does NOT carry, which is why the first step forgets
+	// it: the same change left in is refused whatever the first step did, so a
+	// reader who skipped it meets a refusal rather than a silent loss of the
+	// binding.
+	one := &tf.Plan{ResourceChanges: []tf.ResourceChange{{Address: publicBinding, Mode: "managed",
+		Type:   "google_cloud_run_v2_service_iam_member",
+		Change: tf.Change{Actions: []string{"delete"}, Before: map[string]any{"member": "allUsers"}}}}}
+	if err := tf.Guard(one, tf.RemovalFacts{}); err == nil {
+		t.Errorf("the guard admits the delete of %s, an invoker grant to allUsers: a grant to a public principal is membership (D3430), so the first step is what keeps it out of the plan", publicBinding)
 	}
 
 	// The container's prevent_destroy is what makes the first step necessary
@@ -6061,12 +6071,13 @@ func TestVoiceProviderKeyOptOutIsTwoSteps(t *testing.T) {
 // testdata/golden/installation-voice.plan.json (the hop on) that
 // installation-credentials.plan.json (the same installation with the hop off —
 // the voice fixture is that fixture plus its voice_service block,
-// internal/infra/testdata) does not carry. Every one of them is a resource the
-// hop's switch creates, so writing the switch as null is a plan that deletes
-// each of them, which is what SECURITY.md's second step has to name.
-func voiceRemovals(t *testing.T) map[string]bool {
+// internal/infra/testdata) does not carry, each with the type the plan gives it,
+// which is what the class rule reads. Every one of them is a resource the hop's
+// switch creates, so writing the switch as null is a plan that deletes each of
+// them.
+func voiceRemovals(t *testing.T) map[string]string {
 	t.Helper()
-	addresses := func(name string) map[string]bool {
+	addresses := func(name string) map[string]string {
 		b, err := os.ReadFile(filepath.Join("..", "..", "internal", "infra", "tf", "testdata", "golden", name))
 		if err != nil {
 			t.Fatal(err)
@@ -6075,9 +6086,9 @@ func voiceRemovals(t *testing.T) map[string]bool {
 		if err := json.Unmarshal(b, &p); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		out := make(map[string]bool, len(p.ResourceChanges))
+		out := make(map[string]string, len(p.ResourceChanges))
 		for _, rc := range p.ResourceChanges {
-			out[rc.Address] = true
+			out[rc.Address] = rc.Type
 		}
 		return out
 	}
@@ -6088,17 +6099,30 @@ func voiceRemovals(t *testing.T) map[string]bool {
 	// then be missing a removal rather than the plan's own set. The next reader
 	// meets that as a failing derivation rather than as a list one short.
 	for a := range off {
-		if !on[a] {
+		if _, ok := on[a]; !ok {
 			t.Fatalf("the hop-off plan carries %q and the hop-on one does not, so these two plans are not a pair that differs by the hop's own resources: voiceRemovals' answer would be missing it", a)
 		}
 	}
-	removals := map[string]bool{}
-	for a := range on {
-		if !off[a] {
-			removals[a] = true
+	removals := map[string]string{}
+	for a, typ := range on {
+		if _, ok := off[a]; !ok {
+			removals[a] = typ
 		}
 	}
 	return removals
+}
+
+// voiceRemovalBefore is the view a removal of one of the hop's own resources
+// carries, which is one half of what the class rule reads. The two grants bind
+// the hop's account (voice.tf, state_read.tf), a service account Fugaro's own
+// modules made and D3430's rule calls recreatable; the others are judged by
+// their type alone and carry no view this test needs.
+func voiceRemovalBefore(typ string) map[string]any {
+	switch typ {
+	case "google_project_iam_member", "google_secret_manager_secret_iam_member":
+		return map[string]any{"member": "serviceAccount:fugaro-voice@fugaro-dev.iam.gserviceaccount.com"}
+	}
+	return nil
 }
 
 // allowDeleteRE reads an address off a command line in a document: the token

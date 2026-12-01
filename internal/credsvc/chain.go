@@ -164,6 +164,15 @@ type chainSource struct {
 	// members in the pool's owned order for the two pool kinds. An empty list
 	// is a source with nothing usable, which the walk skips (D3180).
 	members []creds.Credential
+	// vertex is the table's own source where this source's kind is Vertex, and
+	// nil for every other kind. Vertex is served on the SERVICE's identity and
+	// out of no credential of the bundle (CS4's serveVertex), so a chain cannot
+	// carry it as a credential: the walk hands this source itself to that
+	// function, and the one member above — the built-in credential's name, which
+	// is the name serveVertex writes the source's own facts under — exists so
+	// that the chain's order, its marks and its "already sent" bookkeeping work
+	// over a Vertex source exactly as they work over any other.
+	vertex *routing.Source
 	// pool is set exactly for the two pool kinds, and it is what C2's picker
 	// needs: the reference whose rule and threshold travel with it, so the
 	// picker reads the pool's configuration no second time.
@@ -271,6 +280,12 @@ type chainWalk struct {
 	// served is the source that answered, written by next and read by the
 	// answer (answer, chainAnswer).
 	served *chainServed
+	// vertex is the Vertex source the attempt next answered goes to, and nil for
+	// every other source: it is what tells the loop to hand the source itself to
+	// serveVertex instead of resolving a credential for it (cascade.go forward),
+	// and it is written and cleared by next, so it is the answer about the
+	// attempt the loop is holding and never about an earlier one.
+	vertex *routing.Source
 }
 
 // next answers the credential this call's next attempt goes to, and it is the
@@ -289,6 +304,7 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 		haveEarliest bool
 		probe        bool
 	)
+	w.vertex = nil
 	for i := range w.plan.sources {
 		src := &w.plan.sources[i]
 		c, wait, err := w.offer(ctx, src, sent)
@@ -320,7 +336,17 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 			}
 			continue
 		}
-		if src.spelling != "" && w.cl != nil {
+		// The rewrite is the rule for a source whose call IS this body with
+		// another model written in it (CS3), and it is not a Vertex source's:
+		// Vertex's call is another wire entirely with the model in the URL path
+		// (serveVertex), and it is handed the body as the agent wrote it,
+		// because the model it translates is read out of that body and is the
+		// CANONICAL id. Writing Vertex's own spelling there instead would hand
+		// serveVertex a spelling no run may call — the map answers how a
+		// canonical id is written on a source and answers nothing for a
+		// spelling itself — and the call would be refused as a model nobody
+		// measured.
+		if src.spelling != "" && src.vertex == nil && w.cl != nil {
 			body, err := rewriteModel(w.asked, src.spelling)
 			if err != nil {
 				// A body this service cannot read one model out of — the walk
@@ -331,6 +357,7 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 			}
 			w.cl.body = body
 		}
+		w.vertex = src.vertex
 		w.served = &chainServed{source: src.name, fallback: !src.first, model: src.model}
 		return c, 0, nil
 	}
@@ -424,6 +451,15 @@ func (w *chainWalk) offer(ctx context.Context, src *chainSource, sent map[string
 func chainMembers(plan *chainPlan) []creds.Credential {
 	var out []creds.Credential
 	for _, src := range plan.sources {
+		// A Vertex source is left out: this list is the credentials a probe may
+		// be made on, a probe is a call through the credential it asks about,
+		// and Vertex is served on the service's own identity and out of no
+		// credential at all (CS4). The member above is the walk's own
+		// bookkeeping, and probing it would ask the bundle for an entry that is
+		// not there.
+		if src.vertex != nil {
+			continue
+		}
 		out = append(out, src.members...)
 	}
 	return out
@@ -711,14 +747,26 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 		out.members = []creds.Credential{c}
 
 	case routing.KindVertex:
-		// Vertex is reached through the installation's service account and the
-		// run's own GCP project, and neither the translation nor the serving
-		// path exists in this release: CS4 lands it, and until then a Vertex
-		// source serves nothing. It is skipped here rather than recorded, for
-		// the reason this file's header states — there is no credential of the
-		// service's bundle to name in a tried entry, and a name invented to fill
-		// one would be a fact nobody checked.
-		return out, nil, nil
+		// Vertex is the project's own, reached through the installation's
+		// service account and its GCP project (CS4): there is no credential of
+		// the bundle to read it out of, so the source itself is what the walk
+		// carries, and the loop hands it to serveVertex rather than resolving an
+		// entry for it (cascade.go forward). The member below is therefore the
+		// walk's own bookkeeping — the order, the marks, the "already sent" set
+		// — under the built-in credential's name (config.CredentialVertex),
+		// which is the name serveVertex writes those facts under, and it is
+		// named in a skip as a key's is: a repository this source is not
+		// admitted to is one of the four reasons the run's halt message states
+		// (D3182).
+		//
+		// A model the map does not spell for Vertex never reaches here (the top
+		// of this function, D3175), which is the same rule serveVertex applies
+		// again to the call it is handed.
+		if !sourceAdmits(src, canonical) {
+			return out, []Tried{{Name: config.CredentialVertex, Tier: wireTier(creds.TierB), Reason: ReasonNotAdmitted}}, nil
+		}
+		out.vertex = &src
+		out.members = []creds.Credential{{Name: config.CredentialVertex, Tier: creds.TierB}}
 
 	default:
 		// A sixth kind is RT2's decoder to refuse and RT3's checks to catch, so

@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -17,7 +16,6 @@ import (
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/safetext"
-	"github.com/dimipaun/fugaro/internal/shellword"
 )
 
 // update_managed.go is `fugaro update` under the managed gate (M1, D1016):
@@ -306,7 +304,9 @@ func (e *initEngine) managedStage(name string) bool {
 // shapesTheInstallation reports whether this run's own arguments shape the
 // installation instead of converging it as it is: the flags that only mean
 // something for the installation (initOptions.installationFlags), the state
-// bucket, and the owner's delete list.
+// bucket, the region and the GitHub App ID. The owner's delete list is not one
+// of them any more, because no argument writes it (D3431): the list stays the
+// owner's own object in the project, and D1011's rule below it is unchanged.
 //
 // Such a run is refused the gate and keeps today's coding-agent refusal, whole
 // and unmoved, and the reason is the same one §3.2 gives for the flags
@@ -321,15 +321,15 @@ func (e *initEngine) managedStage(name string) bool {
 // --expect-digest, --alert-email, the image and bucket and region flags and
 // the rest change what the installation IS, which is no converge of a
 // document. The state bucket is the same answer (the installation is the
-// state it names), and the delete list is the one §3.2 and D1011 give it: the
-// owner's own, never an argument of a command in the set.
+// state it names), and the region and the App ID are the repository work's own
+// inputs.
 //
 // It is asked beside the door, before any mark is read, so a session that
 // shaped the installation pays for nothing and learns nothing: M6's read is
 // not made, no verdict exists, and no record is written — the same property
 // --plan-only has, and for the same reason.
 func (r *initRun) shapesTheInstallation() bool {
-	return len(r.o.installationFlags()) > 0 || r.o.stateBucket != "" || len(r.o.allowDelete) > 0 ||
+	return len(r.o.installationFlags()) > 0 || r.o.stateBucket != "" ||
 		r.o.cloud.region != "" || r.o.githubAppID != ""
 }
 
@@ -566,7 +566,7 @@ func (r *initRun) gateNamesAnIAMCall(bucket string) string {
 // the same to a person): a gated step of this run that read it would approve
 // removals of Fugaro's own resources the owner never meant to approve there.
 // The list is never an argument of a command in the set (D1011, reconciliation
-// F6), so the session's own --allow-delete is refused rather than honoured —
+// F6), so an address from a command line is refused rather than honoured —
 // and it is refused by the emptiness here rather than by a sentence, because
 // nothing this gate admits may read as "pass an address and it will pass". And
 // the gate can only narrow: an empty list refuses every delete and every
@@ -681,7 +681,7 @@ func (r *initRun) gateStep(ctx context.Context, t *tf.TF, imports []tf.ImportKey
 	}
 	m, err := g.g.admit(ctx, conv)
 	if err != nil {
-		return true, r.gateRefused(err, doc, verdict, cover, imports)
+		return true, r.gateRefused(err, verdict)
 	}
 	if len(warnings) > 0 {
 		// The tripwire's own line, and it is printed whether or not the
@@ -1150,30 +1150,21 @@ func projectJobRefusal(doc []byte) string {
 // judged by, and the cover and the imports the gate asked them with.
 //
 // It is one function rather than a struct literal at the call site because the
-// shape of the refusal is a decision about this command's own document, and it
-// takes all five: the plan and the verdict are what say whether the owner's
-// flag admits a removal here (gateDeleteLeft — which rule refused, and whether
-// the flag clears what they refused), the cover and its imports are what say
-// whether the same flag would apply something no rule read (a replace's create
-// half), and the error is what says whether the gate judged anything at all
-// (gateRefusalOf). The two stages whose document is not a plan can only ever be
-// the last, so they ask gateRefusalOf themselves.
+// shape of the refusal is a decision about this command's own document: what
+// the gate refused leaves the person reading it the rules' own reasons
+// (refusedReasons) when the gate reached a verdict, and says the read failed
+// rather than blaming a cover that read nothing when it did not (gateRefusalOf).
 //
-// The plan's answer is asked only of a plan the gate REFUSED (gateRefusalOf's
-// plan answer, i.e. managed.ErrNotConverged): a step the gate reached no verdict
-// on — the plan could not be printed, the creation fact could not be read again
-// immediately before the write — is a failure of the run, and a run's failure
-// is not the owner's removal however many deletes the document it never judged
-// turns out to carry. A mark read that failed takes the same document down a
-// different road than a rule that refused it, and the two roads' answers must
-// not be handed one another's command.
-func (r *initRun) gateRefused(err error, doc []byte, verdict managedmode.Verdict, cover managedmode.Cover, imports []tf.ImportKey) *initflow.GatedError {
+// No refusal leaves a command any more. A removal the owner's flag admitted was
+// theirs to approve (D1012's delete-left), and DG2 took the flag away: a
+// removal is judged by what it deletes (D3430), a recreatable one needs no
+// approval and an irreplaceable one is refused whatever a person approves, so
+// there is no command left to offer and GateRefusedDelete is produced nowhere.
+// The value stays until the delete list's own library leaves (DG1b, DG1c).
+func (r *initRun) gateRefused(err error, verdict managedmode.Verdict) *initflow.GatedError {
 	refusal := gateRefusalOf(err)
 	if refusal != initflow.GateRefusedPlan {
 		return &initflow.GatedError{Reason: err.Error(), Err: err, Refusal: refusal}
-	}
-	if owner, ok := r.gateDeleteLeft(err.Error(), doc, verdict, cover, imports); ok {
-		return &initflow.GatedError{Reason: err.Error(), Err: err, Refusal: initflow.GateRefusedDelete, Owner: owner}
 	}
 	return &initflow.GatedError{Reason: err.Error(), Err: err, Refusal: refusal, Reasons: refusedReasons(verdict)}
 }
@@ -1192,143 +1183,11 @@ func (r *initRun) gateRefused(err error, doc []byte, verdict managedmode.Verdict
 // because only this side of the seam can match on managed's own sentinel, and
 // a guess would put a wrong sentence — "a person files an issue", or "the plan
 // is fine, the run failed" — in front of the owner.
-//
-// The one plan refusal it does not cover is gateDeleteLeft's (D1012's delete
-// rule): a removal the owner's own flag admits is theirs to approve, so the
-// refusal leaves them that command rather than an issue, and it is asked of
-// the plan's bytes rather than of the sentence — no error value says which
-// resource a plan removes.
 func gateRefusalOf(err error) initflow.GateRefusal {
 	if errors.Is(err, managedmode.ErrNotConverged) {
 		return initflow.GateRefusedPlan
 	}
 	return initflow.GateRefusedUnread
-}
-
-// gateDeleteLeft is the left-for-you of a refusal the owner's own --allow-delete
-// admits: the step is theirs and not a session's (spec §4.3's "For the owner"),
-// the command already exists, and a person who is told to file an issue about
-// a removal they can approve is being sent to work that does not close the loop
-// the refusal opened.
-//
-// Four questions come before it, and all of them are about the command being
-// one that can help rather than about the sentence: the verdict says whether
-// the delete rule is the only thing that refused the plan
-// (RefusedOnlyForRemovals — the flag turns the whole gate off, not one rule of
-// it), the plan's own bytes say whether the step the flag produces will apply
-// it (the guard it will run, and the project-job rule that runs beside it), and
-// the cover the gate itself asked says whether what the plan does BESIDES those
-// removals is judged at all (tf.WithoutRemovals, which is the create half of
-// every replace among them). Each of them, answered the other way, is a command
-// the owner would run and watch refuse — or worse, one that applies a change no
-// rule ever read.
-//
-// What it asks the plan, and not the gate's sentence: tf.Listable is exactly
-// the set --allow-delete admits — a removal (a delete, or a replace, whose
-// actions carry one) of an action the guard knows, at an address the plan does
-// not reach from another one — so a plan whose removals are all outside that
-// set (an object the plan moves, an action the guard does not know) is NOT this
-// shape: no flag admits them, and naming a command that cannot help is the same
-// mistake as offering the stage's prompt. The plan is read from the bytes the gate
-// itself judged, which are already in hand (D1022's document), so the addresses
-// in the command and the identity printed beside them are the ones that plan
-// carries.
-//
-// A replace is the one shape the addresses cannot tell from a removal, and the
-// cover is where the difference shows. --allow-delete admits a delete AND a
-// replace (tf.Listable), while the cover refuses a change carrying a delete as
-// ONE fact — "<address> (actions delete, create)" — and reads nothing inside it
-// (tf.Cover.NotCovered's first branch). So the create half of a replace at an
-// address on that list is a change no rule of the gate ever judged, and the run
-// that passes the flag applies it with the gate stood down. The owner's
-// approval is the removal, so the create half is asked here, as the create it
-// is, of the cover the gate itself asked (tf.WithoutRemovals): a replace whose
-// create half grants a role to somebody the review did not list, or to
-// allUsers, leaves no command, while one whose create half the cover admits
-// keeps the command a removal leaves.
-//
-// The identity is the promise §4.3 makes to the owner — "where the refusal is a
-// delete the owner did not approve, it prints the identity the plan's before
-// view carries" — and tf.RemoveIdentityText is where it comes from: the object
-// the plan takes away, or the reason the plan does not identify one. The
-// address is quoted with shellword, because it is the plan's text and it is
-// going onto a command line; --allow-delete takes the address alone (fugaro's
-// own roots are not the owner's delete list, D72/D74), so the identity is what
-// the owner reads to know which object they are approving.
-//
-// The address alone is also why a removal the plan identifies nothing for stays
-// in this shape rather than being filtered out of it: the guard the owner's own
-// flag reaches compares the address and nothing else, so it clears the removal
-// whether or not the before view names the object — and the reason
-// RemoveIdentityText gives is then the whole of what the owner has to go on,
-// which is why it is printed rather than dropped. What no flag reaches is what
-// tf.Listable already leaves out (the paragraph above), and nothing else.
-func (r *initRun) gateDeleteLeft(reason string, doc []byte, verdict managedmode.Verdict, cover managedmode.Cover, imports []tf.ImportKey) (initflow.Left, bool) {
-	var plan tf.Plan
-	if err := json.Unmarshal(doc, &plan); err != nil {
-		// A document this binary cannot read is not one whose removals can be
-		// named: the refusal keeps the shape the error gave it.
-		return initflow.Left{}, false
-	}
-	// What the flag would clear here: the removals --allow-delete admits, which
-	// is the set the questions below are both asked about.
-	admits := tf.Listable(&plan, nil)
-	if len(admits) == 0 {
-		return initflow.Left{}, false
-	}
-	// And only a plan the delete rule is the whole of: the flag this shape hands
-	// the owner shapes the installation, so the gate stands down for the run
-	// that passes it and nothing reads the plan again. A plan the cover or the
-	// cost list refused something else in — an outsider's grant, a GPU — is
-	// nobody's in the same way it was before this shape existed, and offering
-	// the flag for it would be offering a command that applies exactly what
-	// those rules refused. A removal's own refusal is not that, from either gate
-	// (RefusedOnlyForRemovals's doc says why the question is asked of the
-	// addresses).
-	if !verdict.RefusedOnlyForRemovals(admits) {
-		return initflow.Left{}, false
-	}
-	// And only where the flag clears the whole plan: what the run that passes
-	// it will ask is the step's own guard (initRun.guard), so the command
-	// offered has to be one that guard admits. Anything it still refuses — a
-	// removal the flag does not reach (tf.Guard's own rules), a project job the
-	// retirement rule holds whatever the list says (infra.RefuseProjectJobDeletes)
-	// — is a run the owner would make and watch refuse, which is the same
-	// mistake as an issue about work that does close the loop.
-	if err := infra.RefuseProjectJobDeletes(&plan); err != nil {
-		return initflow.Left{}, false
-	}
-	if err := tf.Guard(&plan, admits); err != nil {
-		return initflow.Left{}, false
-	}
-	// And only where what the flag applies BESIDE those removals is judged: the
-	// removals themselves are the owner's approval and nothing reads them
-	// again, but a replace carries a create beside its removal, and the gate's
-	// own cover never looked inside the change it refused for the delete
-	// (tf.Cover.NotCovered). The create half is asked of that same cover here,
-	// so a plan whose create half it refuses — a grant to somebody the review
-	// did not list, an allUsers one — leaves the owner no command rather than
-	// one that applies it with the gate stood down and no rule left to read it.
-	if why := cover.NotCovered(tf.WithoutRemovals(&plan, admits), imports); len(why) > 0 {
-		return initflow.Left{}, false
-	}
-	identities := make(map[string]string, len(admits))
-	for _, rc := range plan.ResourceChanges {
-		if slices.Contains(admits, rc.Address) {
-			identities[rc.Address] = tf.RemoveIdentityText(rc)
-		}
-	}
-	words, args := make([]string, 0, len(admits)), make([]string, 0, len(admits))
-	for _, addr := range admits {
-		words = append(words, addr+" — "+identities[addr])
-		args = append(args, "--allow-delete", shellword.Quote(addr))
-	}
-	return initflow.Left{
-		Kind: initflow.LeftCommand,
-		Text: "the managed gate refused this step and nothing was written: " + reason +
-			". The removal this plan carries is your own decision and not a session's, and no typed confirmation reaches past a refusal (D1012): the command below is the one you run yourself, at your own terminal, where the flag admits every removal named here and the step keeps its own confirmation. The plan removes " + strings.Join(words, ", "),
-		Commands: []string{selfCommand() + " " + r.o.doorName() + " " + strings.Join(args, " ")},
-	}, true
 }
 
 // admittedRules is what the record says admitted the plan: the rules Gate ran,

@@ -173,6 +173,9 @@ describe('the stub’s command keys', () => {
       // apply's own key is the bare command word.
       'setup --plan-only',
       'setup',
+      // The fleet halt (RH, D3530): the surface's one kill, `budget kill --all`.
+      // `--reason` and its sentence are the row's own, never words of the key.
+      'budget kill',
     ])
     // The console's one spawn table, which since the owner's design ruling of
     // 2026-10-25 includes the installation rail's own read (`config list

@@ -1442,7 +1442,7 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 		}
 	}
 	if o.retry == "" {
-		if err := createTask(ctx, s, spec); err != nil {
+		if err := createTask(ctx, env, s, spec, warn); err != nil {
 			return launchResult{}, err
 		}
 		if !reused {
@@ -1823,7 +1823,7 @@ func launchChallenger(ctx context.Context, env *cloudEnv, slug string, champion 
 		return ""
 	}
 	s := runstore.Open(env.bucket.Bucket, slug, arm.RunID)
-	if err := createTask(ctx, s, arm); err != nil {
+	if err := createTask(ctx, env, s, arm, warn); err != nil {
 		pairWarn(warn, "the challenger's task was not stored: "+oneLineCLI(err.Error()))
 		return ""
 	}
@@ -2759,6 +2759,15 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	// record and the same local config as the gate above, and like it not at
 	// all for a launch the service does not serve.
 	if err := env.serviceAuthGate(ctx, slug, spec, kind, clone, warn); err != nil {
+		return config.Inputs{}, err
+	}
+	// The provider keys' gate (KS13, R12, release A): the drop takes every
+	// model mount off a ready repository's job, the provider's included, so a
+	// run whose job carries R12's fact has to be launched on an image whose
+	// runner knows the fact and the service's provider route behind it. Judged
+	// beside the model credential's gate and likewise not at all for a launch
+	// the fact is not on for.
+	if err := env.providerServedGate(ctx, slug, spec, kind, clone, warn); err != nil {
 		return config.Inputs{}, err
 	}
 	// The table's own gate (R22): a run of a repository whose project publishes
@@ -5826,7 +5835,7 @@ func adoptStoredProjectLayer(ctx context.Context, s *runstore.Store, spec *task.
 }
 
 // createTask stores task.json once. A repeated run ID must repeat its task.
-func createTask(ctx context.Context, s *runstore.Store, spec *task.Spec) error {
+func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *task.Spec, warn io.Writer) error {
 	// The one place every launch stores its task: a run with no title is listed
 	// by "-" in watch, ls and the console, which the repository's hard rule
 	// forbids, so it is refused here whatever path built the spec.
@@ -5843,6 +5852,13 @@ func createTask(ctx context.Context, s *runstore.Store, spec *task.Spec) error {
 	// nothing (D3449), which is what every task written before this field
 	// carries too.
 	spec.CLIVersion = releaseVersion()
+	// The runner floor (D3467, VI5), asked here for the reason the stamp is
+	// written here: this is the one place every launch path stores a task, so
+	// it is the one place a task whose runner cannot upgrade itself is caught
+	// whatever built the spec.
+	if err := refuseBelowRunnerFloor(ctx, env, s.Slug(), spec, warn); err != nil {
+		return err
+	}
 	err := s.CreateTask(ctx, spec)
 	if err == nil {
 		return nil
@@ -6794,6 +6810,14 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// (backend/gcp's Launch): on a job every repository shares it is the
 		// only thing that says which run an execution is.
 		lspec.Job = job.Name
+		// The run's own clock, where the job's template leaves it unbounded:
+		// the job a switched installation deployed for (profile, entry)
+		// carries Cloud Run's maximum, so this override is the run's only
+		// limit (F7). A total the launch already resolved (launchTimeoutOf)
+		// wins.
+		if lspec.Timeout == 0 {
+			lspec.Timeout = job.RunTimeout
+		}
 	}
 	if minted {
 		// This execution carries a budget token, so the runner must never read
@@ -7340,14 +7364,14 @@ var slipGrant = slipGrantOverService
 // slipIdentity mints the launcher's own Google ID token for serviceURL, which
 // is the identity the service's launcher class verifies (DS1.2, D1938).
 //
-// It is the PLAIN mint the read path presents (serviceReadIdentity), for the
-// audience rather than for the token: a plain mint's audience is gcloud's own
-// client id (credsvc.GcloudAudience), which the launcher class admits and which
-// is the only one a person's account can mint — gcloud refuses --audiences for
-// a user account. That a gcloud-audience token replaying a member's own access
-// also gets a slip at this route is accepted and documented rather than
-// refused (D1939, D1944).
-var slipIdentity = func(ctx context.Context, serviceURL string) (string, error) {
+// It mints the person's own token (personIdentity), and it presents the gcloud
+// one instead when the service refuses it (personMint): the launcher class
+// admits an ADC-minted token from this release (credsvc.ADCAudience) and a
+// gcloud one from before it, and a launch meets whichever deployment the
+// installation has. That a gcloud-audience token replaying a member's own access
+// also gets a slip at this route is accepted and documented rather than refused
+// (D1939, D1944).
+var slipIdentity = func(ctx context.Context, serviceURL string) (personMint, error) {
 	return personIdentity(ctx, serviceURL, "a run's slip is asked for")
 }
 
@@ -7372,15 +7396,17 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 	if err != nil {
 		return credsvc.SlipGrantResponse{}, errors.New("the grant call's request could not be built")
 	}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.SlipPath, bytes.NewReader(body))
-	if err != nil {
-		return credsvc.SlipGrantResponse{}, errors.New("the grant call's request could not be built")
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Accept", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+identity)
-	hreq.Header.Set(credsvc.HeaderPersonIdentity, identity)
-	resp, err := slipClient().Do(hreq)
+	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.SlipPath, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("the grant call's request could not be built")
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		return slipClient().Do(hreq)
+	})
 	if err != nil {
 		return credsvc.SlipGrantResponse{}, errors.New("the installation's credentials service could not be reached")
 	}

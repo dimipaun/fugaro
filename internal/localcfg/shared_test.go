@@ -107,18 +107,6 @@ batch:
   socket_gid: 412
   task_timeout: 6h
   opt_in: in
-  seal_key:
-    version: projects/my-project/locations/us-central1/keyRings/fugaro-batch/cryptoKeys/seal-key/cryptoKeyVersions/1
-    public_key: |
-      -----BEGIN PUBLIC KEY-----
-      MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4HUq0vDPYGjr7BfAyKNA
-      XRXxE0+5elG1+QraI8s+0Bx2uUGppkdd8dP3+ECdhfHtVbV8DNo/2iORKRk7DUcB
-      uCny+sSxOpypEzLxx72Sc8I2Uw1KOVUJ2V35hPgXYrmQuJsGPjJNsNGNvWLS+F0l
-      qLRdw3kuDPmwMU7RgSdGscp3DBonCv+S6Brge+p0nEPWk8NJajRgdrgqsHxdz64O
-      Kdnr98DZILIXM+FZd82Bu+O6e0WkaD71IghXJ423z33tHW7H8A/db2MGylzNisqR
-      QkuUGQEbInUQXAka5n/89eHKLVAI7DqOIs/cdx/zPlf8VjaB6g2MSCpCu80iXSD6
-      mQIDAQAB
-      -----END PUBLIC KEY-----
 max_parallel: 7
 endpoints: { run: "http://127.0.0.1:1/", no_auth: true }
 update_check: false
@@ -561,43 +549,30 @@ func TestEveryOtherBatchFieldMergesAsBefore(t *testing.T) {
 	}
 }
 
-// TestAKeyFactIsNotPublished: no publish carries a key fact (R15 as re-cut by
-// LM19, R21), because the fact is retired and only the launch's own identity
-// names a run from here on. Until BR23 removes the field, a machine that still
-// holds one can publish — the block is READ and not refused, R10's rule for a
-// block that still carries `batch.secrets` — and what the publish does with it
-// is what an update does with that key: the fact leaves the block in place,
-// with every other field of the block standing, and the machine's own file keeps
-// it until an update rewrites that file.
-//
-// Mutation (verified, run and restored): delete `out.SealKey = nil` from
-// mergeBatchBlock — this fails with a published seal_key.
+// TestAKeyFactIsNotPublished: no publish carries a key fact (R21, BR23),
+// because the fact is retired and only the launch's own identity names a run
+// from here on. A machine that still holds one publishes without it — the block
+// is READ and not refused, R10's rule for a block that still carries
+// `batch.secrets`, and the retired key is dropped before the block is decoded
+// (foldRetiredBatchFacts) — with every other field of the block standing.
 func TestAKeyFactIsNotPublished(t *testing.T) {
-	keyed := sharedBase(t, sharedBatchBlockOptIn(BatchOptInOn))
-	keyed.Batch.SealKey = fullLocalConfig(t).Batch.SealKey
-	if keyed.Batch.SealKey == nil {
-		t.Fatal("the fixture carries no key fact to drop")
+	keyed := sharedBase(t, sharedBatchBlockOptIn(BatchOptInOn)+keyFact())
+	if keyed.Batch == nil {
+		t.Fatal("the fixture's block did not load")
 	}
 	got := MergeShared(keyed.Shared(), keyed)
-	if got.Batch == nil || got.Batch.SealKey != nil {
-		t.Fatalf("a publish from a keyed block published the key fact: %+v", got.Batch)
+	if got.Batch == nil {
+		t.Fatal("the block was dropped with the retired fact")
 	}
 	if got.Batch.SocketGID != 412 || got.Batch.MachineType != "e2-standard-4" || !got.Batch.OptedIn() {
-		t.Errorf("dropping the key fact took the rest of the block with it: %+v", got.Batch)
+		t.Errorf("the retired fact took the rest of the block with it: %+v", got.Batch)
 	}
 	out, err := got.Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(out), "seal_key") {
-		t.Errorf("the published file carries a key fact:\n%s", out)
-	}
-	// The machine's own copy is the one thing a publish leaves alone: the file
-	// still parses with the fact on it (the fixture's block does, which is what
-	// `fullLocalConfig` reads), and what rewrites it is `fugaro update`, not a
-	// publish (R10).
-	if s := keyed.Shared(); s.Batch == nil || s.Batch.SealKey == nil {
-		t.Error("Shared() dropped the key fact from the machine's own copy, which only an update may do")
+		t.Errorf("the published file carries a retired key fact:\n%s", out)
 	}
 }
 

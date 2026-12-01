@@ -286,7 +286,9 @@ func setPersonSeams(t *testing.T, api *githubAPI, client *http.Client) *github.O
 func setPersonIdentity(t *testing.T) {
 	t.Helper()
 	prev := coordinatorPersonIdentity
-	coordinatorPersonIdentity = func(context.Context, string) (string, error) { return personIdentity, nil }
+	coordinatorPersonIdentity = func(context.Context, string) (fcli.PersonMint, error) {
+		return fcli.PersonMint{Token: personIdentity}, nil
+	}
 	t.Cleanup(func() { coordinatorPersonIdentity = prev })
 }
 

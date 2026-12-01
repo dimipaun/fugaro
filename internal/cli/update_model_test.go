@@ -6,6 +6,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -23,20 +24,21 @@ func modelAccessorAddr(name string) string {
 	return `module.repo.module.workflow["` + modelWorkflow + `"].google_secret_manager_secret_iam_member.job["` + name + `"]`
 }
 
-// publishServedNode writes the policy node of a project whose budget mode is
-// enforce, which is one of the two modes the switch's fourth condition admits
-// for an `api-key` or `oauth` repository (D2071: the gateway that reaches the
-// service exists in `observe` and `enforce` alone). The node admits
-// acme/sandbox and does NOT proxy it, so the delete in play is the model
-// credential's and nothing about the Bitbucket token is in this file (the two
-// flips are separate, G22). mode overrides the published mode, which every row
-// below takes as `enforce`: the vocabulary has one other live mode and both
-// serve the bundle, so a mode is no longer a way to hold a repository off the
-// switch (D3009, F26) and the negative controls below reach that state through
-// the probe instead (modelFlipRig's served).
+// publishServedNode writes the policy node of a project that serves this
+// repository: a budget that publishes an allow-list, which is R12's third
+// condition and — from KS13 — one of the switch's own (credentialsBundleServes,
+// F32: the service refuses a routed call under no list, so a project
+// publishing none is served nothing at all). The node admits acme/sandbox and
+// does NOT proxy it, so the delete in play is the model credential's and
+// nothing about the Bitbucket token is in this file (the two flips are
+// separate, G22). mode overrides the published mode, which every row below
+// takes as `enforce`: the vocabulary has one other live mode and both serve the
+// bundle, so a mode is no longer a way to hold a repository off the switch
+// (D3009, F26) and the negative controls below reach that state through the
+// probe instead (modelFlipRig's served).
 func publishServedNode(t *testing.T, db *gcpfake.RTDB, mode string, repos ...string) {
 	t.Helper()
-	node := map[string]any{"version": projectpolicy.Version, "allow_repos": []string{"bitbucket/acme/sandbox"}, "budget": map[string]any{"mode": mode}}
+	node := map[string]any{"version": projectpolicy.Version, "allow_repos": []string{"bitbucket/acme/sandbox"}, "budget": map[string]any{"mode": mode, "allowed_models": []string{"claude-sonnet-5-5"}}}
 	if len(repos) > 0 {
 		node["bitbucket_token"] = map[string]any{"allow_repos": repos, "proxy": false}
 	}
@@ -62,7 +64,7 @@ func modelFlipRig(t *testing.T, auth, credential, mode string, served bool, addr
 	t.Helper()
 	r, db := proxiedRepoRig(t)
 	// The rows below are about the path an installation that is NOT managed
-	// takes: the guard's own refusal is the one that names --allow-delete, and in
+	// takes: the guard's own refusal is the one that names no address to pass, and in
 	// a managed project the gate answers first with its own sentence and no flag
 	// (D1012).
 	r.unmarkedInstallation(t)
@@ -160,8 +162,8 @@ func TestUpdateConvergesTheModelFlipOnAProjectThatIsNotManaged(t *testing.T) {
 //     one, and it is the one this row reads since a mode cannot express it any
 //     more: `off` is gone (D3009), and the two live modes both serve a
 //     switched repository whose bundle is ready (F26), so no published mode
-//     holds a repository off the flip. The delete there is the operator's own
-//     change, which `--allow-delete` is still the way past.
+//     holds a repository off the flip. The delete there is the operator's own,
+//     and the guard refuses it as irreplaceable.
 func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 	t.Run("an accessor this spec still produces is refused", func(t *testing.T) {
 		other := modelAccessorAddr(config.BitbucketSecret)
@@ -174,8 +176,8 @@ func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 		if n := len(r.ran(t, "apply")); n != 0 {
 			t.Errorf("the run applied the repository's root %d time(s) after refusing: %q", n, r.calls(t))
 		}
-		if !strings.Contains(text, other) || !strings.Contains(text, "--allow-delete") {
-			t.Errorf("the refusal does not name %s and the flag that admits it, so a reader cannot tell what stopped the run:\n%s", other, text)
+		if !strings.Contains(text, other) || !strings.Contains(text, tf.IrreplaceableAdvice) {
+			t.Errorf("the refusal does not name %s and why update refuses it, so a reader cannot tell what stopped the run:\n%s", other, text)
 		}
 	})
 	t.Run("the repository the installation serves nothing is refused", func(t *testing.T) {
@@ -189,8 +191,8 @@ func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 		if n := len(r.ran(t, "apply")); n != 0 {
 			t.Errorf("the run applied the repository's root %d time(s) after refusing: %q", n, r.calls(t))
 		}
-		if !strings.Contains(text, addr) || !strings.Contains(text, "--allow-delete") {
-			t.Errorf("the refusal does not name %s and the flag that admits it, so a reader cannot tell what stopped the run:\n%s", addr, text)
+		if !strings.Contains(text, addr) || !strings.Contains(text, tf.IrreplaceableAdvice) {
+			t.Errorf("the refusal does not name %s and why update refuses it, so a reader cannot tell what stopped the run:\n%s", addr, text)
 		}
 	})
 }

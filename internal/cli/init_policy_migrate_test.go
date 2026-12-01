@@ -1955,6 +1955,22 @@ func currentPolicyNode() map[string]any {
 	}
 }
 
+// currentPolicyNodeServing is currentPolicyNode as a project the credentials
+// service really serves: a node whose budget publishes an allow-list, which is
+// R12's third condition and, from KS13, a condition of the switch itself
+// (credentialsBundleServes). The service pins every accepted call to that list
+// and refuses under none (F32), so a project publishing none is served no
+// routed call at all and every repository under it keeps its mounts — a world
+// the flips' own tests would read no flip in.
+func currentPolicyNodeServing() map[string]any {
+	node := currentPolicyNode()
+	node["budget"] = map[string]any{
+		"mode": "enforce", "per_run_usd": 5,
+		"allowed_models": []string{"claude-sonnet-5-5"},
+	}
+	return node
+}
+
 // TestUpdateCurrentNodeWithUnderivableBitbucketDoesNotFail: a node already at
 // this version is not migrated, so nothing is derived for it either, and the
 // config's own refusal (an allow_data_to entry the policy's reader rejects,

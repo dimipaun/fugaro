@@ -27,10 +27,24 @@ import (
 // four, the number D3444 and D3446 set.
 const catalogRebuildAtOnce = 4
 
-// A catalog image is stale in one way (D3446 as amended by D3468): its build
-// record carries another base-image epoch (imagecheck.BaseEpoch), or none at
-// all. The image was built from base-image files that have changed since, so a
-// run that boots it may meet a runner the launcher refuses. That rebuild is
+// A catalog image is stale in one of two ways. Its build record carries another
+// base-image epoch (imagecheck.BaseEpoch), or none at all (D3446 as amended by
+// D3468): the image was built from base-image files that have changed since, so
+// a run that boots it may meet a runner the launcher refuses. Or the shared
+// image registry no longer holds the image the record names — the registry was
+// recreated, and its images are gone with it (D3456): the entry's image is
+// missing, whatever its record says about the base, so the entry is rebuilt
+// here too. That is the one other case beside the epoch in which this stage
+// waits, and it is the reason the rule is not offline: a record alone cannot
+// say whether its image is still there.
+//
+// A recreated registry is not rebuilt while a run in flight uses one of its
+// images (D3456 as re-asked): the rebuild is left to a later update in one
+// line, the way a job's removal is (D3450). The catalog image IS the image a
+// catalog project's jobs run (D1900), so a run in flight of a repository with
+// an entry there is a run using that registry's image.
+//
+// The rebuild is
 // eager — this stage submits it here, in process, by the machinery
 // `fugaro image build <entry>` runs (runImageBuildCatalogOrDerived), and waits
 // for it. A record stating no epoch is release A's own case: every entry an
@@ -92,9 +106,13 @@ const catalogRebuildAtOnce = 4
 // rebuild IS the command, its first stage the resolve and the validation, so
 // what the line says is what the person would have watched happen.
 //
-// The rule is offline and record-only: it reads the epoch the entry's own
-// record carries. An entry with no record has never been built — a build that
-// has not happened is not a stale image.
+// The epoch half of the rule is offline and record-only: it reads the epoch the
+// entry's own record carries. An entry with no record has never been built — a
+// build that has not happened is not a stale image — and the registry half asks
+// nothing about such an entry either: a record that names no image is no
+// question the registry can answer. The registry read is made for the entries
+// whose record is current and, like every read of this stage, a read that did
+// not answer is never a rebuild: the entry is left alone.
 
 // catalogStaleEntry is one catalog entry whose recorded build ran under an
 // older base-image epoch — or states none — with the repository that build
@@ -102,6 +120,12 @@ const catalogRebuildAtOnce = 4
 type catalogStaleEntry struct {
 	entry config.Entry
 	repo  infra.CatalogCheckRepoSpec
+	// recreated is set when the shared image registry no longer holds the
+	// image the entry's record names (D3456): the entry is stale because the
+	// registry was recreated, and not because of the base its record carries.
+	// It is what the registry's own recreation is deferred by, and never a
+	// stale epoch: that one is rebuilt while any run is in flight.
+	recreated bool
 }
 
 // catalogStaleSet is what the images stage reads of the installation's
@@ -123,6 +147,12 @@ type catalogStaleSet struct {
 	// than claiming either (the layer stage's rule for a bucket it cannot
 	// read). It never fails the update.
 	unread string
+	// notJudged are the entries whose record states no base at all, or one
+	// that names no release: nothing places the runner such an image holds, so
+	// the entry is neither stale on the floor's account nor refused at launch,
+	// and the stage names what it could not judge rather than claiming either
+	// (baseReleaseUnknown, D3467). It never fails the update.
+	notJudged []string
 }
 
 // any reports whether any entry is known to be stale.
@@ -175,10 +205,18 @@ func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
 				set.unread = oneLine(err.Error())
 				continue
 			}
-			if !catalogRecordStale(rec) {
+			if rec == nil {
 				continue
 			}
-			set.entries = append(set.entries, catalogStaleEntry{entry: e, repo: rs})
+			if baseReleaseUnknown(rec.BaseRef) != "" {
+				set.notJudged = append(set.notJudged, pluginwire.Printable(name))
+			}
+			switch {
+			case catalogRecordStale(rec):
+				set.entries = append(set.entries, catalogStaleEntry{entry: e, repo: rs})
+			case catalogImageGone(ctx, rec):
+				set.entries = append(set.entries, catalogStaleEntry{entry: e, repo: rs, recreated: true})
+			}
 		}
 	}
 	return set
@@ -205,17 +243,56 @@ func (s *imagesStage) buildable(ctx context.Context, se catalogStaleEntry) bool 
 // none at all — a record written before the field existed, which is stale too
 // (D3445) and is the one eager rebuild such an installation takes. A record
 // that is missing entirely is not stale: a build that has not happened is not a
-// stale image. What the record says it was built FROM names no release any
-// more — a release is not what makes an image stale.
+// stale image.
 //
-// The epoch is the whole of the rule, and the two things left out are left out
-// on purpose. Age is the nightly catalog check's trigger (D3468): an entry
-// whose only stale input is the date it was built is rebuilt there, and this
-// stage neither submits one nor waits on one. The runner floor joins the epoch
-// here when it exists (D3467, VI5): a launch onto an entry below it is refused
-// until `update` rebuilds it.
+// Two things are left out on purpose. Age is the nightly catalog check's
+// trigger (D3468): an entry whose only stale input is the date it was built is
+// rebuilt there, and this stage neither submits one nor waits on one. And a
+// base that names no release is not stale either: nothing places the runner
+// that image holds, so this stage neither rebuilds it nor refuses a launch onto
+// it — it says so (baseReleaseUnknown), the way every unreadable version is
+// carried past.
 func catalogRecordStale(rec *imagecheck.CatalogRecordState) bool {
-	return rec != nil && rec.Epoch != imagecheck.BaseEpoch
+	return rec != nil && (rec.Epoch != imagecheck.BaseEpoch || belowRunnerFloor(rec.BaseRef))
+}
+
+// catalogRegistryReader is the one read this stage makes of the cloud: whether
+// the shared image registry still holds a manifest, which *imagecheck.Registry
+// answers with a HEAD of the manifest (the read doctor makes of a lock entry's
+// digest). It is an interface so a hermetic test can answer it without a
+// registry.
+type catalogRegistryReader interface {
+	HasManifest(ctx context.Context, ref string) (bool, error)
+}
+
+// catalogRegistry is where that read is made: the installation's Artifact
+// Registry, with the operator's own ADC. Production leaves it as it is; tests
+// point it at a fake.
+var catalogRegistry = func() catalogRegistryReader { return &imagecheck.Registry{} }
+
+// catalogImageGone reports whether the shared image registry no longer holds
+// the image an entry's build record names: the registry was recreated and the
+// entry's image went with it (D3456). It is the second stale input, and it is
+// asked only of a record that is current by epoch — an entry already stale
+// needs no second reason — and only when the read can be made at all.
+//
+// The three answers that are NOT "gone" are deliberate. A record naming no
+// image, or no digest, is no question a registry can answer (a build that has
+// not happened, and the digest-pinned read HasManifest needs). An image that is
+// not the shared registry's — a derived image of another registry, which the
+// host's own name tells apart — is not this read's. And a read that did not
+// answer is not the fact that a manifest is gone (HasManifest's own rule): the
+// entry is left alone rather than rebuilt on a guess, which is the direction
+// this stage takes for every record it cannot read.
+func catalogImageGone(ctx context.Context, rec *imagecheck.CatalogRecordState) bool {
+	if rec == nil || rec.Image == "" || !gcp.IsDigest(rec.ImageDigest) {
+		return false
+	}
+	if !strings.Contains(rec.Image, "-docker.pkg.dev/") {
+		return false
+	}
+	ok, err := catalogRegistry().HasManifest(ctx, rec.Image+"@"+rec.ImageDigest)
+	return err == nil && !ok
 }
 
 // catalogRebuild is the submission of one catalog entry's rebuild, a var
@@ -254,13 +331,62 @@ func (s *imagesStage) catalogPlanDetail(ctx context.Context, set catalogStaleSet
 		parts = append(parts, fmt.Sprintf("rebuilds %d catalog image(s) FROM this release's base image with Cloud Build and waits for it (%s)", len(mine), strings.Join(catalogEntryNames(mine), ", ")))
 	}
 	if len(others) > 0 {
-		parts = append(parts, fmt.Sprintf("%d catalog image(s) are behind this release's base image and are built from another checkout: this run names each one and the command that rebuilds it", len(others)))
+		// "stale" and not "behind this release's base image": an entry whose
+		// registry no longer holds its image is stale with its base where it
+		// was (D3456), and this line is about what this run will do with the
+		// entries it cannot build.
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) are stale and are built from another checkout: this run names each one and the command that rebuilds it", len(others)))
+	}
+	if names := catalogRecreatedNames(mine); len(names) > 0 {
+		parts = append(parts, fmt.Sprintf("the shared image registry no longer holds %s, so this run rebuilds them whatever their base", strings.Join(names, ", ")))
+	}
+	if len(set.notJudged) > 0 {
+		parts = append(parts, catalogNotJudged(set.notJudged))
 	}
 	if set.unread != "" {
 		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
 	}
 	return strings.Join(parts, "; ")
 }
+
+// catalogRecreatedNames is the entries of the set whose image the shared
+// registry no longer holds (D3456), as a plan line names them: the ones a plan
+// has to say the base has nothing to do with.
+func catalogRecreatedNames(entries []catalogStaleEntry) []string {
+	var out []string
+	for _, se := range entries {
+		if se.recreated {
+			out = append(out, pluginwire.Printable(se.entry.Name))
+		}
+	}
+	return out
+}
+
+// catalogNotJudged is the fact the stage's plan line and its outcome both
+// carry: entries whose record does not place the runner their image holds, so
+// the floor is not judged for them (baseReleaseUnknown, D3467). It is one
+// sentence in two places, so the two can never disagree about what the stage
+// left unjudged.
+func catalogNotJudged(names []string) string {
+	return fmt.Sprintf("%d catalog image(s) are on a base whose release cannot be read (%s), so whether their runner can upgrade itself is not checked", len(names), strings.Join(names, ", "))
+}
+
+// reportNotJudged names the entries the floor was not judged for, one line
+// each, the way reportCatalogBuilds names the ones this run rebuilt or left:
+// the stage's own line is a reason the screen cuts at its first clause
+// (report.Short), so a fact carried only there is a fact nobody reading a run
+// sees.
+func reportNotJudged(w io.Writer, names []string) {
+	for _, name := range names {
+		fmt.Fprintf(w, "  %s: built FROM a base whose release cannot be read, so whether its runner can upgrade itself is not checked\n", name)
+	}
+}
+
+// uncertain reports whether the stage has a fact about a catalog it could not
+// judge: a record nobody read, or an entry on a base whose release cannot be
+// read. Both are reported and neither is work — a stage with one of them has
+// nothing to rebuild — so they are counted apart from any().
+func (s catalogStaleSet) uncertain() bool { return s.unread != "" || len(s.notJudged) > 0 }
 
 // catalogEntryNames is entries' names as a plan or a line names them.
 func catalogEntryNames(entries []catalogStaleEntry) []string {
@@ -609,6 +735,81 @@ func catalogBuildPhrase(id string) string {
 	return " (Cloud Build " + oneLine(id) + ")"
 }
 
+// catalogRunsInFlight is the repositories with a run in flight, read through the
+// registry the update door's own count reads (inFlightRegistry), each entry
+// stating the repository its run is for. It is how this stage asks D3456's
+// question: a catalog image is the image a catalog project's jobs run (D1900),
+// so a run of a repository with an entry in the shared registry is a run using
+// that registry's image.
+//
+// A read that failed is silence and defers nothing, which is the direction this
+// stage takes for every fact it cannot read: a registry rebuilt over a run this
+// read could not see is the run's own execution, and the run holds the image it
+// booted either way.
+func (e *initEngine) catalogRunsInFlight(ctx context.Context) map[string]bool {
+	if e.lc == nil {
+		return nil
+	}
+	_, db, err := budgetDBFor(ctx, e.lc)
+	if err != nil {
+		return nil
+	}
+	agents, err := inFlightRegistry(ctx, db, e.lc)
+	if err != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, runs := range agents {
+		for _, a := range runs {
+			if a.Repo != "" {
+				out[a.Repo] = true
+			}
+		}
+	}
+	return out
+}
+
+// registryRecreation holds back the entries whose registry was recreated while a
+// run in flight uses one of its images (D3456 as re-asked): the recreation is
+// left to a later update — the D3450 shape — and it is the whole registry that
+// waits, because the registry is the thing recreated and one run using one of
+// its images is a reason not to take it away.
+//
+// It returns the entries to rebuild now and whether the recreation was
+// deferred. Entries stale by epoch are never held back: their rebuild is VS3b's
+// and reaches the next execution, never a run's own.
+func (s *imagesStage) registryRecreation(ctx context.Context, eager []catalogStaleEntry) ([]catalogStaleEntry, bool) {
+	using := map[string]bool{}
+	recreated := false
+	for _, se := range eager {
+		if !se.recreated {
+			continue
+		}
+		recreated = true
+		using[se.repo.Repo] = true
+	}
+	if !recreated {
+		return eager, false
+	}
+	deferred := false
+	for repo := range s.e.catalogRunsInFlight(ctx) {
+		if using[repo] {
+			deferred = true
+			break
+		}
+	}
+	if !deferred {
+		return eager, false
+	}
+	out := make([]catalogStaleEntry, 0, len(eager))
+	for _, se := range eager {
+		if !se.recreated {
+			out = append(out, se)
+		}
+	}
+	return out, true
+}
+
 // catalogOutcome is the images stage's catalog half, run once the base these
 // builds start FROM is recorded: it rebuilds the stale entries of the
 // repositories this run reads, prints one line per entry it cannot, and adds
@@ -632,7 +833,7 @@ func catalogBuildPhrase(id string) string {
 // session the gate refuses builds nothing here either: it is left the command,
 // which is the same step a stale entry of another checkout is left.
 func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, out initflow.Outcome) (initflow.Outcome, error) {
-	if !set.any() && set.unread == "" {
+	if !set.any() && !set.uncertain() {
 		return out, nil
 	}
 	w, errw := s.e.r.w, s.e.r.cmd.ErrOrStderr()
@@ -650,6 +851,11 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		eager = append(eager, se)
 	}
 	var built, byOther []string
+	eager, recreationDeferred := s.registryRecreation(ctx, eager)
+	if recreationDeferred {
+		fmt.Fprintf(w, "  the shared image registry is not rebuilt: a run in flight uses its images, and a later update rebuilds it once that run has finished\n")
+		parts = append(parts, "the shared image registry is not rebuilt while a run in flight uses its images; a later update rebuilds it")
+	}
 	for i, res := range s.rebuildCatalog(ctx, eager) {
 		if res.err != nil {
 			// The nested run's own account is what says why, in as much detail
@@ -664,6 +870,10 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		built = append(built, pluginwire.Printable(eager[i].entry.Name))
 	}
 	parts = append(parts, reportCatalogBuilds(w, built, byOther, missed)...)
+	if len(set.notJudged) > 0 {
+		reportNotJudged(w, set.notJudged)
+		parts = append(parts, catalogNotJudged(set.notJudged))
+	}
 	if set.unread != "" {
 		parts = append(parts, "the catalog images' build records could not be read ("+set.unread+"), so this run cannot say whether they are on this release's base")
 	}

@@ -543,7 +543,7 @@ func (s *imagesStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{}, err
 	}
 	set := s.staleCatalog(ctx)
-	if set.unread != "" {
+	if set.uncertain() {
 		// A bucket this run could not read is a skip with the reason, never a
 		// failed update and never a clean "No changes" (the layer stage's
 		// rule): the stage may not say the catalog images are current when it
@@ -783,7 +783,7 @@ func (s *imagesStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan
 		if set.any() {
 			return initflow.Plan{Detail: s.catalogPlanDetail(ctx, set)}, err
 		}
-		if set.unread != "" {
+		if set.uncertain() {
 			return initflow.Plan{NothingToDo: true, Detail: "No changes: " + s.catalogPlanDetail(ctx, set)}, err
 		}
 		return initflow.Plan{NothingToDo: true}, err
@@ -796,7 +796,7 @@ func (s *imagesStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan
 	n, bytes := pending(pl)
 	base := pins(pl)
 	if n == 0 && len(base) == 0 && !set.any() {
-		if set.unread != "" {
+		if set.uncertain() {
 			return initflow.Plan{NothingToDo: true, Detail: "No changes: " + s.catalogPlanDetail(ctx, set)}, nil
 		}
 		return initflow.Plan{NothingToDo: true, Detail: "No changes"}, nil

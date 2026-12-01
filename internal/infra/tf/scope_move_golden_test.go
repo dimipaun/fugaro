@@ -69,20 +69,11 @@ func TestScopeMoveReplacesIAMMembersNeverDeletesSecrets(t *testing.T) {
 		t.Errorf("updated jobs %q, want exactly %q", gotUpdated, expectUpdated)
 	}
 
-	// The same plan through the real Guard: the replacements are refused by
-	// default (they delete a binding), naming each address, and --allow-delete
-	// with exactly them clears it. This proves the plan and the guard agree,
-	// rather than re-asserting the guard's own behavior.
-	err := Guard(p, nil)
-	if err == nil {
-		t.Fatal("Guard accepted a plan whose scope move deletes IAM bindings")
-	}
-	for _, addr := range expectReplaced {
-		if !strings.Contains(err.Error(), addr) {
-			t.Errorf("Guard's refusal does not name %s: %v", addr, err)
-		}
-	}
-	if err := Guard(p, expectReplaced); err != nil {
-		t.Errorf("Guard refused the plan with its replacements named: %v", err)
+	// The same plan through the real Guard: a scope move's replacements are
+	// bindings Fugaro made, which DG0's table calls recreatable (D3430), so the
+	// guard admits them with no list and no flag (D3431). This proves the plan
+	// and the guard agree, rather than re-asserting the guard's own behavior.
+	if err := Guard(p, RemovalFacts{}); err != nil {
+		t.Errorf("Guard refused a recreatable scope move: %v", err)
 	}
 }

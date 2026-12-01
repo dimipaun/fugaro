@@ -73,6 +73,11 @@ const projectJobPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
 // (the budget token's window) must answer with.
 const projectJobTimeout = 6 * time.Hour
 
+// projectJobWorkflowTotal is the fixture workflow's own timeouts.total
+// (projectJobRepoYAML): the clock a launch of a switched installation bounds
+// its execution by (F7), where the profile's class used to be the bound.
+const projectJobWorkflowTotal = 5 * time.Minute
+
 // projectJobCascadePolicy is projectJobPolicy with the project's cascade
 // switch turned on and the allow-list a cascade run needs: O2's spelling of the
 // switch (routing.claude.via, which only the operator can set) and the models
@@ -410,6 +415,159 @@ func TestLaunchMintsTheSelectedJobsTimeout(t *testing.T) {
 	// default ten minutes is well below it.
 	if got := time.UnixMilli(ms); got.Before(start.Add(projectJobTimeout)) {
 		t.Errorf("the token expires at %s, before the profile's own %s", got, projectJobTimeout)
+	}
+}
+
+// projectJobMappedEntry is the catalog entry the project's mapping gives the
+// fixture's own workflow (projectJobMappedPolicy): the entry half of the name
+// of the job a switched installation deployed for it.
+const projectJobMappedEntry = "app-web"
+
+// projectJobMappedPolicy is projectJobPolicy with the project's
+// workflow-to-image mapping published, as IM7's migration leaves it: the
+// catalog entry the workflow `web` of github/acme/app runs. The key is written
+// escaped — what RTDB holds for a key carrying a "/" (projectpolicy's
+// WorkflowImages) — so the node is the shape a real installation publishes.
+const projectJobMappedPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
+	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}},` +
+	`"workflow_images":{"github%2Facme%2Fapp%2Fweb":"` + projectJobMappedEntry + `"}}`
+
+// newMappedProjectJobFixture is the installation a project that has migrated is
+// in: the shared-job fixture with the project's workflow-to-image mapping
+// published (IM7). No profile job is registered: a test that wants the launch
+// to land on one registers it (mappedProjectJob), and a test that wants the
+// refusal of a pair no `fugaro update` deployed a job for registers none.
+func newMappedProjectJobFixture(t *testing.T) *projectJobFixture {
+	t.Helper()
+	f := newProjectJobFixture(t)
+	publishPolicy(t, f.launchBudgetFixture, projectJobMappedPolicy)
+	return f
+}
+
+// mappedProjectJob is the job the switch deploys for the fixture's mapped
+// workflow — gcp.ProfileJobName of the profile and the entry — registered with
+// the fake, so a launch that targets it starts an execution.
+func mappedProjectJob(t *testing.T, f *projectJobFixture) string {
+	t.Helper()
+	job := gcp.ProfileJobName("standard", projectJobMappedEntry)
+	f.run.AddJob(job, "2", "4Gi")
+	return job
+}
+
+// TestLaunchTargetsProfileEntry is J3's first acceptance (F7, F13): on an
+// installation whose project maps a workflow to a catalog entry, a launch
+// targets ProfileJobName(profile, entry) — the profile resolved by the
+// workflow's `profile:`, or by the provider's default where it names none —
+// and a workflow the mapping does not name keeps the per-account job it runs
+// today, down to its request. A pair no job was deployed for is refused with
+// the fix, which is the state an installation whose update skipped the switch
+// is in for every pair.
+//
+// Mutation (run, restore): build the name with gcp.ProjectJobName instead —
+// the launch runs on the per-account job, which the test's own registry does
+// not hold, and the first case fails on the job the fake was asked for.
+func TestLaunchTargetsProfileEntry(t *testing.T) {
+	t.Run("a mapped workflow runs the job of its entry and default profile", func(t *testing.T) {
+		f := newMappedProjectJobFixture(t)
+		projectJobCheckout(t)
+		job := mappedProjectJob(t, f)
+		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261130-090000-aaaa", "Add a feature"); err != nil {
+			t.Fatalf("a launch of a mapped workflow: %v", err)
+		}
+		calls := f.run.RunRequests()
+		if len(calls) != 1 {
+			t.Fatalf("the launch made %d jobs.run calls (%+v), want one", len(calls), calls)
+		}
+		// The workflow names no profile, so the profile is the one the
+		// project's default serves its provider with (D2310, R8), and the
+		// entry is the mapping's. A launch that computed either from anywhere
+		// else would name a job nobody deployed.
+		if got, want := calls[0].Job, gcp.ProfileJobName("standard", projectJobMappedEntry); got != want {
+			t.Errorf("the launch ran on job %q, want %q: the job of the profile and the catalog entry the project maps this workflow to", got, want)
+		}
+		if calls[0].Job != job {
+			t.Errorf("the launch ran on %q, and the fixture registered %q", calls[0].Job, job)
+		}
+	})
+
+	t.Run("a workflow the project does not map keeps the per-account job", func(t *testing.T) {
+		f := newProjectJobFixture(t)
+		projectJobCheckout(t)
+		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261130-090001-bbbb", "Add a feature"); err != nil {
+			t.Fatalf("a launch of an unmapped workflow: %v", err)
+		}
+		calls := f.run.RunRequests()
+		if len(calls) != 1 {
+			t.Fatalf("the launch made %d jobs.run calls (%+v), want one", len(calls), calls)
+		}
+		if calls[0].Job != f.job {
+			t.Errorf("the launch ran on job %q, want the per-account job %q: only a workflow the project maps runs on a profile job", calls[0].Job, f.job)
+		}
+		if calls[0].Timeout != "" {
+			t.Errorf("the launch sent the timeout override %q on the per-account job, whose own template is the bound: a workflow the project does not map keeps the request it had", calls[0].Timeout)
+		}
+	})
+
+	t.Run("a pair no job was deployed for is refused with the fix", func(t *testing.T) {
+		f := newMappedProjectJobFixture(t)
+		projectJobCheckout(t)
+		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261130-090002-cccc", "Add a feature")
+		if err == nil {
+			t.Fatal("a launch onto a (profile, entry) pair no job was deployed for was accepted")
+		}
+		job := gcp.ProfileJobName("standard", projectJobMappedEntry)
+		if !strings.Contains(err.Error(), job) || !strings.Contains(err.Error(), "fugaro update") {
+			t.Errorf("the refusal of the missing job %s = %v, want it to name the job and the command that deploys it (fugaro update)", job, err)
+		}
+		if n := len(f.run.Executions()); n != 0 {
+			t.Errorf("%d executions after the refused launch, want none", n)
+		}
+	})
+}
+
+// TestTimeoutFromWorkflow is J3's second acceptance, and F7's change: the job a
+// switched installation deployed for (profile, entry) carries Cloud Run's
+// maximum timeout, so the launcher itself is what bounds the execution — with
+// the workflow's own timeouts.total plus the slack the backend adds — and the
+// budget token's window is that same clock. The profile's timeout_class, which
+// bounded the run of a job deployed with it, is no part of either (F24: the
+// timeout is the run's, with no per-profile ceiling).
+//
+// Mutation (run, restore): bound the run with the profile's class again — set
+// the override from the launch's Timeout, as this launcher read before the
+// change — and the token's window, asserted below, is the class's six hours
+// rather than the workflow's own clock.
+func TestTimeoutFromWorkflow(t *testing.T) {
+	f := newMappedProjectJobFixture(t)
+	projectJobCheckout(t)
+	mappedProjectJob(t, f)
+	const run = "20261130-090003-dddd"
+	start := time.Now()
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", run, "Add a feature"); err != nil {
+		t.Fatalf("launch: %v", err)
+	}
+	calls := f.run.RunRequests()
+	if len(calls) != 1 {
+		t.Fatalf("the launch made %d jobs.run calls (%+v), want one", len(calls), calls)
+	}
+	// The workflow's five minutes plus the backend's two, and not the job's
+	// own template: that template is Cloud Run's maximum, which no run is
+	// meant to spend.
+	want := projectJobWorkflowTotal + backend.TaskTimeoutSlack
+	if got, wantStr := calls[0].Timeout, fmt.Sprintf("%ds", int(want/time.Second)); got != wantStr {
+		t.Errorf("the execution's timeout override = %q, want %q: the workflow's timeouts.total plus the slack the backend adds", got, wantStr)
+	}
+	// The identity the launch mints lives as long as the execution it is for
+	// (launchIdentityWindow): the workflow's clock, and never the profile's
+	// six hours, which a run of this workflow cannot reach.
+	tok := launchedToken(t, f.cloudFixture, run)
+	fx, _ := claimsOf(t, f.launchBudgetFixture, tok)["fx"].(json.Number)
+	ms, err := fx.Int64()
+	if err != nil {
+		t.Fatalf("the token's fx = %v", fx)
+	}
+	if got := time.UnixMilli(ms); !got.Before(start.Add(projectJobTimeout)) {
+		t.Errorf("the token expires at %s, which reaches the profile's own %s: the window is the workflow's clock (%s) plus the mint's allowances", got, projectJobTimeout, want)
 	}
 }
 
@@ -3418,11 +3576,11 @@ func (s *serviceReadFixture) use(t *testing.T, f *cloudFixture) {
 	f.appendConfig(t, "credentials_service: { url: "+s.srv.URL+" }\n")
 	addRepoAppIDToFixture(t, f)
 	oldIdentity, oldURL, oldClient := personIDToken, githubAPIURL, githubAPIClient
-	personIDToken = func(ctx context.Context, url string) (string, error) {
+	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.serviceURL = url
-		return identityTokenFixture, nil
+		return personMint{Token: identityTokenFixture}, nil
 	}
 	githubAPIURL, githubAPIClient = s.srv.URL, s.srv.Client()
 	t.Cleanup(func() { personIDToken, githubAPIURL, githubAPIClient = oldIdentity, oldURL, oldClient })
@@ -3718,9 +3876,9 @@ func TestLaunchWithoutCheckoutWithoutARecordedAppIDNamesTheRead(t *testing.T) {
 	// recorded, so there is nothing to ask the service with.
 	f.appendConfig(t, "credentials_service: { url: "+s.srv.URL+" }\n")
 	old := personIDToken
-	personIDToken = func(ctx context.Context, url string) (string, error) {
+	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		t.Errorf("the identity was minted for %s although this launch records no App ID to read with", url)
-		return identityTokenFixture, nil
+		return personMint{Token: identityTokenFixture}, nil
 	}
 	t.Cleanup(func() { personIDToken = old })
 	isolateCache(t)
@@ -3810,9 +3968,9 @@ func TestLaunchWithoutCheckoutFoldsTheRepositoryKeyTheConfigRecords(t *testing.T
 func TestProjectJobAgentAuthRefusesAnAgentSessionBeforeTheForgeRead(t *testing.T) {
 	s := newServiceReadFixture(t)
 	oldIdentity, oldURL, oldClient := personIDToken, githubAPIURL, githubAPIClient
-	personIDToken = func(ctx context.Context, url string) (string, error) {
+	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		t.Errorf("an identity token was minted for %s in a coding agent's session", url)
-		return identityTokenFixture, nil
+		return personMint{Token: identityTokenFixture}, nil
 	}
 	githubAPIURL, githubAPIClient = s.srv.URL, s.srv.Client()
 	t.Cleanup(func() { personIDToken, githubAPIURL, githubAPIClient = oldIdentity, oldURL, oldClient })
@@ -3905,9 +4063,9 @@ func TestLaunchWithoutCheckoutWithoutACredentialsServiceNamesTheCheckout(t *test
 	// missing is the installation's own opt-in, which is the block the
 	// credentials stage writes.
 	old := personIDToken
-	personIDToken = func(ctx context.Context, url string) (string, error) {
+	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		t.Errorf("the identity was minted for %s although this installation has no credentials service", url)
-		return identityTokenFixture, nil
+		return personMint{Token: identityTokenFixture}, nil
 	}
 	t.Cleanup(func() { personIDToken = old })
 	addRepoAppIDToFixture(t, f.cloudFixture)
@@ -4006,7 +4164,7 @@ func TestLaunchWithoutCheckoutPresentsTheOperatorsOwnIdentity(t *testing.T) {
 func TestReadRepoConfigAtRefIsMemoizedPerRepoAndRef(t *testing.T) {
 	s := newServiceReadFixture(t)
 	oldIdentity, oldURL, oldClient := personIDToken, githubAPIURL, githubAPIClient
-	personIDToken = func(context.Context, string) (string, error) { return identityTokenFixture, nil }
+	personIDToken = func(context.Context, string) (personMint, error) { return personMint{Token: identityTokenFixture}, nil }
 	githubAPIURL, githubAPIClient = s.srv.URL, s.srv.Client()
 	t.Cleanup(func() { personIDToken, githubAPIURL, githubAPIClient = oldIdentity, oldURL, oldClient })
 
@@ -4044,7 +4202,7 @@ func TestReadRepoConfigAtRefIsMemoizedPerRepoAndRef(t *testing.T) {
 func TestServiceReadDoesNotTouchTheWorkingTree(t *testing.T) {
 	s := newServiceReadFixture(t)
 	oldIdentity, oldURL, oldClient := personIDToken, githubAPIURL, githubAPIClient
-	personIDToken = func(context.Context, string) (string, error) { return identityTokenFixture, nil }
+	personIDToken = func(context.Context, string) (personMint, error) { return personMint{Token: identityTokenFixture}, nil }
 	githubAPIURL, githubAPIClient = s.srv.URL, s.srv.Client()
 	t.Cleanup(func() { personIDToken, githubAPIURL, githubAPIClient = oldIdentity, oldURL, oldClient })
 

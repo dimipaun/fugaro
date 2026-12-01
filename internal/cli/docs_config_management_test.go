@@ -334,6 +334,11 @@ const (
 // and no prefix of it reaches the three, so the rows without a generic writer
 // move by the three.
 //
+// BR23 of docs/batch-run-identity/ moves it back, by two rows and by none: the
+// key fact retires with the release it belonged to (R21), so its two rows leave
+// the registry and the block keeps the opt-in fact alone — the rows without a
+// generic writer move back by the two.
+//
 // KS19 of docs/keys-through-service/ is the last mover after it, by two rows and by
 // none: the record `fugaro update` writes on a repository's entry gains R12's
 // two facts beside the switch it already carries
@@ -399,7 +404,7 @@ const (
 // migration writes, and no name in the allowlist and no prefix of it reaches
 // it.
 const (
-	cfmRegistryRows   = 548
+	cfmRegistryRows   = 546
 	cfmAllowlistNamed = 125
 )
 

@@ -25,7 +25,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
@@ -336,8 +335,12 @@ type run struct {
 	// stage's environment, its pins and its managed settings all read it, and
 	// they have to read one answer.
 	mixedStages map[string]string
-	secrets     []string
-	budget      Budget
+	// unfencedOnce carries the one warning a run whose agent stage cannot be
+	// isolated prints (fence.go, warnAgentUnfenced): the stage runs every
+	// round, and the reason is a fact of the run.
+	unfencedOnce sync.Once
+	secrets      []string
+	budget       Budget
 	// stampHooks and runnerHooks are the two hook directories bootstrap wrote
 	// for this run's commits (writeStampHooks): the agent's stages commit
 	// under stampHooks, chained to the repository's own hooks, and the
@@ -386,7 +389,11 @@ type run struct {
 	routedClaude *config.RoutingClaude
 	// job is the identity this run adopted from the Cloud Run job it is in,
 	// computed and matched in admissionCheck (projectjob.go, plan task 3.3):
-	// the (profile, provider, account) the job's own name was computed from.
+	// the (profile, provider, account) a per-account job's own name was computed
+	// from, or the (profile, catalog entry) of a profile job (J1) — a job whose
+	// name holds no provider, no account and no review twin, and whose readers
+	// therefore ask for those through the functions that know which kind it is
+	// (runKind, checkJobClass, reviewClassRun).
 	// A zero value means the run is in a per-repository job — or is not on
 	// Cloud Run at all — and r.job.Profile == "" is how every reader tells
 	// them apart (projectJob). It is written once, before any git credential
@@ -863,14 +870,15 @@ const prAttempts = 3
 
 // storageTokenPath is where a run asks the credentials service for the storage
 // token its own bucket access is cut down to (C-RS, RS3): POST
-// /v1/run/storage-token, answered against the run's verified identity and
+// credsvc.StorageTokenPath, answered against the run's verified identity and
 // nothing else.
 //
-// It is spelled here rather than read from internal/credsvc because the
-// service half of the route does not exist yet: RS3 declares
-// credsvc.StorageTokenPath beside the route it mounts, and this constant goes
-// with that rebase — one spelling, in the package the service owns.
-const storageTokenPath = "/v1/run/storage-token"
+// It is the SERVICE's own constant and not a spelling of this file's (I-RS):
+// the route is mounted at one path and a run that asked at another would find
+// every ask answered 404 — a run that then opened its bucket with the job's own
+// credentials, which is the state D3601 removes. One spelling, in the package
+// the service owns.
+const storageTokenPath = credsvc.StorageTokenPath
 
 // storageTokenTimeout bounds one ask for the run's storage token: the service
 // mints a downscoped token against Google's STS, which is the same round trip
@@ -2436,13 +2444,20 @@ func (r *run) startProxiedGit(ctx context.Context) error {
 // refusal as retryable").
 func (r *run) sharedJobNeedsTheProxy(ctx context.Context) error {
 	job, project := r.projectJob()
-	if !project || job.Provider != gitprov.KindBitbucket {
+	if !project {
 		// A per-repository job holds its own mounted token, so a repository
-		// the block does not admit is exactly the run B1.7 left unproxied; a
-		// project job of another provider is not this rule's at all.
+		// the block does not admit is exactly the run B1.7 left unproxied.
 		return nil
 	}
-	canonical, err := projectpolicy.Canonical(job.Provider, r.spec.Repo)
+	// A project job's kind is the run's own on a profile job (runKind): the
+	// profile job's name carries no forge, and this rule is about the
+	// repository the run is for. A project job of another provider is not this
+	// rule's at all.
+	kind, ok := r.runKind()
+	if !ok || kind != gitprov.KindBitbucket {
+		return nil
+	}
+	canonical, err := projectpolicy.Canonical(kind, r.spec.Repo)
 	if err != nil {
 		// admissionCheck canonicalises the repository before it reaches the
 		// project branch, so this is unreachable; refusing rather than
@@ -2453,7 +2468,7 @@ func (r *run) sharedJobNeedsTheProxy(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	what := fmt.Sprintf("this run is in the shared Bitbucket job %s, which mounts no Bitbucket token: its git, REST, submodule and LFS traffic reaches bitbucket.org only through the installation's credentials service, and that service does not serve %s", gcp.ProjectJobName(job.Profile, job.Provider, job.Account), canonical)
+	what := fmt.Sprintf("this run is in the shared Bitbucket job %s, which mounts no Bitbucket token: its git, REST, submodule and LFS traffic reaches bitbucket.org only through the installation's credentials service, and that service does not serve %s", job.name(), canonical)
 	var why string
 	switch {
 	case !found || p == nil || p.BitbucketToken == nil:
@@ -3057,10 +3072,7 @@ func (r *run) cloneKind() (string, bool) {
 }
 
 func (r *run) checkoutKind() (string, bool) {
-	if job, project := r.projectJob(); project {
-		return job.Provider, true
-	}
-	return providerForSlug(r.d.Store.Slug(), r.spec.Repo)
+	return r.runKind()
 }
 
 // BakedRepoRoot is the directory a shared image keeps the repositories it baked
@@ -3589,11 +3601,20 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// provider is opened now if anything but fugaro.yaml names it.
 	switch job, project := r.projectJob(); {
 	case project:
-		// On a project job the provider is the one the job's own name pins,
-		// which admissionCheck matched (projectjob.go). FUGARO_GIT_PROVIDER is
-		// not consulted here even as a default: a run that got this far has
-		// already refused if the variable disagreed (admissionCheck).
-		if err := r.openProvider(ctx, job.Provider, "the project job "+gcp.ProjectJobName(job.Profile, job.Provider, job.Account)); err != nil {
+		// On a project job the provider is the one admissionCheck resolved and
+		// matched (runKind, projectjob.go): the job's own name's on a
+		// per-account job and the run's identity's on a profile one, whose name
+		// carries no forge. FUGARO_GIT_PROVIDER is not consulted here even as a
+		// default: a run that got this far has already refused if the variable
+		// disagreed (admissionCheck).
+		kind, ok := r.runKind()
+		if !ok {
+			// Unreachable: admissionCheck refused a run whose slug and
+			// repository name no one repository under any kind, and it runs
+			// before the provider is opened.
+			return fmt.Errorf("this run is in the project job %s, and the slug it was launched with is not the slug of the repository its task names under any provider kind: the run stops before opening a provider", job.name())
+		}
+		if err := r.openProvider(ctx, kind, "the project job "+job.name()); err != nil {
 			return err
 		}
 	case r.d.ProviderKind != "":
@@ -4200,6 +4221,13 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// integration-0.9.6) that is not the ref this follow-up read its
 		// configuration from. It is fetched below, with every other base the
 		// run diffs against, once the review heads are resolved.
+	}
+	// Before anything the repository's own content can reach: a run whose
+	// kernel will not give it a fence ends here, named, rather than running
+	// every process that executes repository-controlled code unfenced
+	// (fence.go, probeFence).
+	if err := r.probeFence(ctx); err != nil {
+		return err
 	}
 	// A job that runs without a derived image installs the repository's
 	// mise tools itself (provision.go, design generic-tool.md §2, G4): the
@@ -6643,6 +6671,15 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		stopCheckpoints()
 		r.setStageCkptStop(nil)
 	}()
+	// Fenced here rather than where the request was built: every stage of
+	// every kind reaches the agent through this call, and what runs under
+	// the fence is the session whose tools execute repository code
+	// (fence.go, agentFence).
+	if f := r.agentFence(name); f != nil {
+		req.Fence = f
+	} else {
+		r.warnAgentUnfenced(name)
+	}
 	res, err := r.d.Agent.Run(stageCtx, req)
 	// What ended the stage is what was already true when the agent returned:
 	// the stage's own deadline is the one that fired, and not the run's own

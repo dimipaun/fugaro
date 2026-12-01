@@ -78,12 +78,22 @@ type launchProjectJob struct {
 	// account is derivable from this pair for it.
 	Provider string
 	Account  string
-	// Timeout is the job's own task timeout: the profile's timeout_class plus
-	// the slack every job's template carries (internal/infra's ProjectJobs).
-	// It bounds this run's execution, and it is the budget token's window: a
-	// launch on a long job gets a token that outlives it, and the same launch
-	// on a short one does not.
+	// Timeout is the job's own task timeout: on the job a switched installation
+	// deployed for (profile, entry) it is the workflow's own timeouts.total
+	// plus the slack every job's template carries, and on the per-account job
+	// of a workflow the project's mapping does not name it is the profile's
+	// timeout_class plus that slack, which is what the job was deployed with
+	// (internal/infra's ProjectJobs). It bounds this run's execution, and it is
+	// the budget token's window: a launch on a long job gets a token that
+	// outlives it, and the same launch on a short one does not.
 	Timeout time.Duration
+	// RunTimeout is the per-execution timeout this launch sends with the
+	// request, and it is the workflow's own timeouts.total: the job a switched
+	// installation deployed for (profile, entry) carries Cloud Run's maximum,
+	// so that override is the run's only limit (F7). It is zero on a job whose
+	// deployed template is the bound, where an override would replace the job's
+	// own answer for nothing.
+	RunTimeout time.Duration
 }
 
 // sharedJobProvider is whether a shared project job serves this git provider
@@ -288,7 +298,11 @@ func (e *cloudEnv) continuedJob(ctx context.Context, slug string, spec *task.Spe
 // (a name the platform's list does not hold, or the previous account's job where
 // this launch names another): the token's window would be the platform's
 // default rather than the job's own class, and the account axis the launch
-// derives would be pinned to the run being continued. A policy that is not
+// derives would be pinned to the run being continued. A profile job's name is
+// one of those, and deliberately so: what names it is the project's mapping of
+// a workflow to a catalog entry, which is the document's answer rather than
+// this record's, so a run continued onto one is decided from the document as a
+// first run is. A policy that is not
 // published, or cannot be read, leaves every name uncomputed, so a continuation
 // on such an installation decides from the document as main does — the shared
 // path is entered on a computed name, never on a guess (spec.md §8, §12).
@@ -495,11 +509,40 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		return nil, err
 	}
 	choice := sharedjob.JobChoice{Repo: canonical, Workflow: spec.Workflow, Profile: profile}
+	// The catalog entry this launch's workflow runs, where the project's own
+	// mapping names one (IM7, F29). The mapping is what says the installation
+	// switched for THIS workflow: `fugaro update` records a workflow's entry
+	// where it migrated the workflow's image into the catalog, and a workflow
+	// it left alone is one whose job, and whose image, are what they were
+	// before. The key is WorkflowImageKey's, the one spelling the migration
+	// records a mapping under (projectpolicy), so a reader and a writer cannot
+	// disagree about which workflow a mapping belongs to; its only failure is
+	// the repository name launchCanonical just refused, so no refusal is owed
+	// here.
+	key, _ := projectpolicy.WorkflowImageKey(provider, spec.Repo, spec.Workflow)
+	if entry, switched := p.WorkflowImages[key]; switched {
+		// The job a switched installation deployed for this pair (J2b, F13),
+		// on Cloud Run's maximum timeout — so the run's own clock is its bound
+		// and the profile's class is no ceiling any run has to fit into
+		// (F7, F24). A workflow's total is never zero: a document that writes
+		// none is given the default three hours by config's own defaults, so
+		// no launch can bound an execution by the slack alone.
+		total := w.Timeouts.Total.Duration
+		return &launchProjectJob{
+			Name:       gcp.ProfileJobName(choice.Profile, entry),
+			Profile:    choice.Profile,
+			Provider:   pr.Provider,
+			Account:    account,
+			Timeout:    total + backend.TaskTimeoutSlack,
+			RunTimeout: total,
+		}, nil
+	}
 	// The name is computed from the choice, which is the profile the launch
 	// decided on: the provider and the account are its own two axes, so a name
 	// built from any other profile would be the name of a job nobody deployed
 	// (contract.md: the runner matches CLOUD_RUN_JOB against this same
-	// computation).
+	// computation). A workflow the mapping does not name keeps that job, and
+	// this launch's request for it is what it was before the mapping existed.
 	return &launchProjectJob{
 		Name:     gcp.ProjectJobName(choice.Profile, pr.Provider, account),
 		Profile:  choice.Profile,
@@ -855,14 +898,18 @@ func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) (
 	if err := refuseKeyReadInAgent(os.Getenv, launchReadCommand, launchServiceReadWhat); err != nil {
 		return nil, err
 	}
-	// The identity is minted for the service's own URL, which is the audience
-	// its person class admits (a user account's plain token is the other), and
-	// it is minted per call and cached nowhere: a Google ID token lives an
-	// hour, and this read is one call.
+	// The identity is the person's own mint (personIDToken, personid.go), and
+	// the token the read route admits is the one its person class verifies: the
+	// ADC-minted token this release presents, or, for an installation whose
+	// service is a release behind, the gcloud one — the read mint asks for that
+	// one when the service answers its identity refusal (personMintTokens,
+	// internal/gitprov/github's ServiceReadTokens.mint).
+	present, alternate := personMintTokens(func(ctx context.Context) (personMint, error) { return personIDToken(ctx, url) })
 	ts := (&github.ServiceReadTokens{
-		URL:     url,
-		IDToken: func(ctx context.Context) (string, error) { return personIDToken(ctx, url) },
-		HTTP:    githubAPIClient,
+		URL:              url,
+		IDToken:          present,
+		AlternateIDToken: alternate,
+		HTTP:             githubAPIClient,
 	}).Repo(repo, appID)
 	// The API root and the client are the package's own seams (githubAPIURL,
 	// githubAPIClient): nothing here reads a host or a proxy out of the

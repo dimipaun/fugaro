@@ -45,7 +45,7 @@ import (
 // What it does NOT do: touch the installation's own root (a workdir and a
 // state of its own, see infra.ComputeWorkdir), handle a secret, or delete
 // anything it did not create — the plan passes tf.Guard like every other
-// apply, and --allow-delete names any address on purpose.
+// apply, where what the change deletes is what decides (D3430).
 //
 // Its plan is never covered by the run's one confirmation, but its GRANTS are
 // held to the compute module's rules all the same: Plan and Apply run
@@ -212,7 +212,13 @@ func (s *computeStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan,
 		return s.e.planned(s.changes), nil
 	}
 	s.e.r.planBlock(plan)
-	if err := s.e.r.guard(ctx, s.e.c, plan, s.e.r.o.allowDelete); err != nil {
+	if err := s.e.r.guard(ctx, s.e.c, plan, nil); err != nil {
+		if line, deferred := s.e.r.guardDeferred(err); deferred {
+			// D3450: a job this plan removes has a run executing on it, so the
+			// root's apply is left for a later update and this step changes
+			// nothing.
+			return initflow.Plan{NothingToDo: true, Detail: line}, nil
+		}
 		return initflow.Plan{}, err
 	}
 	if err := s.grants(plan); err != nil {
@@ -261,7 +267,10 @@ func (s *computeStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outc
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
 	r.planBlock(plan)
-	if err := r.guard(ctx, e.c, plan, r.o.allowDelete); err != nil {
+	if err := r.guard(ctx, e.c, plan, nil); err != nil {
+		if line, deferred := r.guardDeferred(err); deferred {
+			return initflow.Outcome{Detail: line}, nil
+		}
 		return initflow.Outcome{}, err
 	}
 	if err := s.grants(plan); err != nil {
@@ -284,6 +293,12 @@ func (s *computeStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outc
 		return initflow.Outcome{}, r.notConfirmed("nothing was applied")
 	}
 	if err := s.apply(ctx, plan); err != nil {
+		if line, deferred := r.guardDeferred(err); deferred {
+			// D3450 on the retry's own plan: the confirmed apply failed, the
+			// retry's plan removes a job a run is executing on, and nothing
+			// more is applied here.
+			return initflow.Outcome{Detail: line}, nil
+		}
 		return initflow.Outcome{}, err
 	}
 	s.applied = true
@@ -373,7 +388,10 @@ func (s *computeStage) updateApply(ctx context.Context) (initflow.Outcome, error
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
 	r.planBlock(plan)
-	if err := r.guard(ctx, s.e.c, plan, r.o.allowDelete); err != nil {
+	if err := r.guard(ctx, s.e.c, plan, nil); err != nil {
+		if line, deferred := r.guardDeferred(err); deferred {
+			return initflow.Outcome{Detail: line}, nil
+		}
 		return initflow.Outcome{}, err
 	}
 	if err := s.grants(plan); err != nil {
@@ -385,6 +403,12 @@ func (s *computeStage) updateApply(ctx context.Context) (initflow.Outcome, error
 		fmt.Fprintf(r.w, "%s in flight: this step changes nothing it holds\n", runsPhrase(n))
 	}
 	if err := s.apply(ctx, plan); err != nil {
+		if line, deferred := r.guardDeferred(err); deferred {
+			// D3450 on the retry's own plan: the confirmed apply failed, the
+			// retry's plan removes a job a run is executing on, and nothing
+			// more is applied here.
+			return initflow.Outcome{Detail: line}, nil
+		}
 		return initflow.Outcome{}, err
 	}
 	s.applied = true
@@ -526,7 +550,7 @@ func (s *computeStage) apply(ctx context.Context, confirmed *tf.Plan) error {
 			if err != nil {
 				return nil, remote(err)
 			}
-			if err := r.guard(ctx, s.e.c, next, r.o.allowDelete); err != nil {
+			if err := r.guard(ctx, s.e.c, next, nil); err != nil {
 				return next, err
 			}
 			if err := s.grants(next); err != nil {

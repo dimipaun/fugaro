@@ -363,6 +363,12 @@ func entryIndex(table Table, e Entry) int {
 // (R2's reach, the predicate craft.ByReach and a pool's members share), then
 // R3's gate on a Claude model reached through a provider route — a source of
 // kind provider, and the same route reached through a member of a pool.
+//
+// The map is asked once, at the top, because the first two rungs are one
+// question for the kind that translates: what Vertex may carry at all is
+// exactly what the map spells for it (D3193, GV4's lift), and a model that is
+// not Claude's and has no spelling is refused with Vertex's own reason rather
+// than the map's.
 func sourceProblem(in Checks, i, j int, s Source, asked string) (Problem, bool) {
 	at := fmt.Sprintf("model_routing[%d].chain[%d]", i, j)
 	// Which model this source would be sent: the one it names (a written
@@ -372,15 +378,26 @@ func sourceProblem(in Checks, i, j int, s Source, asked string) (Problem, bool) 
 	if served == "" {
 		served = asked
 	}
-	if s.Kind == KindVertex && !config.IsClaudeModel(served) {
+	// D3193's rule: Vertex serves the project's own GCP project, so it may be
+	// sent the models this build carries there — Claude's, and the vendors'
+	// whose row the map holds. What decides both is the map's Vertex column
+	// (vertexIDFor, internal/pricing/canonical.go), and the price is the same
+	// row's: vertex_gemini.go keeps a Gemini model's spelling and Vertex's price
+	// for it together, and TestAnUnpricedGeminiModelIsRefused holds every row it
+	// lists to a price of its own — so a model with a spelling has a price, and
+	// there is no second table to ask. A model with neither is refused: the ID
+	// the call asked with is the ID Vertex's Anthropic publisher takes, and
+	// sending one to the Google publisher is a call to a model nobody checked
+	// Vertex for (D3175).
+	spelling, ok := pricing.SpellingFor(string(s.Kind), served)
+	if s.Kind == KindVertex && !config.IsClaudeModel(served) && !ok {
 		return Problem{
 			Path:    at,
 			Entry:   i,
 			Code:    CodeVertexModel,
-			Message: fmt.Sprintf("this source is Vertex and the model is %q, which is not one of Anthropic's: Vertex serves the project's own GCP project, whose models this build sends Claude to, and a model that is not Claude's needs a translation and a price of its own before Vertex may carry it. Point the entry at the source that serves this model (a provider key or a pool), or run a model Vertex serves (D3193)", served),
+			Message: fmt.Sprintf("this source is Vertex and the model is %q, which this build does not carry there: Vertex serves the project's own GCP project, whose Anthropic publisher takes Claude and whose Google publisher takes the Gemini models the checked-in map spells and the price table charges, so a model outside those needs a translation and a price of its own before Vertex may carry it (D3175, D3193). Point the entry at the source that serves this model (a provider key or a pool), or run a model Vertex carries", served),
 		}, true
 	}
-	spelling, ok := pricing.SpellingFor(string(s.Kind), served)
 	if !ok {
 		return Problem{
 			Path:    at,
@@ -424,7 +441,18 @@ func sourceProblem(in Checks, i, j int, s Source, asked string) (Problem, bool) 
 				}, true
 			}
 		}
-	case KindAnthropic, KindVertex:
+	case KindVertex:
+		// Nothing further to ask. Which models Vertex may be sent at all is the
+		// lift above (D3193), and it is reach's own question for this source
+		// twice over: the predicate below knows Claude's IDs alone, so a model
+		// of a vendor's — the Gemini rows GV3 added, which the map spells for
+		// Vertex — would be refused by it for being a model the project's own
+		// GCP project does not reach, and it is asked of the map instead
+		// (vertexIDFor answers "this source may be sent this model" for both
+		// halves of its column). A Claude model written as a route's own ID is
+		// refused above rather than here: the map spells Vertex's own ID for a
+		// Claude model, and a route's ID is not one of them (D3175).
+	case KindAnthropic:
 		if !config.PoolMemberServesModel(config.PoolMember{Type: credentialType(s.Kind)}, served, in.Providers) {
 			return Problem{
 				Path:    at,

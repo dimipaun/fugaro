@@ -95,7 +95,7 @@ func newPairService(t *testing.T, answers map[string]pairAnswer) *pairService {
 
 	prevTransport, prevIdentity, prevSelf := http.DefaultTransport, pairIdentity, selfCommand
 	http.DefaultTransport = s.Client().Transport
-	pairIdentity = func(context.Context, string) (string, error) { return pairIssuerIdentity, nil }
+	pairIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: pairIssuerIdentity}, nil }
 	selfCommand = func() string { return "fugaro" }
 	t.Cleanup(func() {
 		http.DefaultTransport, pairIdentity, selfCommand = prevTransport, prevIdentity, prevSelf
@@ -388,7 +388,7 @@ func TestPairRefusalNamesTheFix(t *testing.T) {
 				edits = append(edits, func(cfg *string, _ *pairFixture) {
 					*cfg += "credentials_service: { url: " + url + " }\n"
 				})
-				pairIdentity = func(context.Context, string) (string, error) { return pairIssuerIdentity, nil }
+				pairIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: pairIssuerIdentity}, nil }
 			case tc.answers != nil:
 				edits = append(edits, newPairService(t, tc.answers).edit)
 			}
@@ -510,7 +510,7 @@ func TestPairIdentityCallReadsTheContractsAnswer(t *testing.T) {
 			defer srv.Close()
 
 			prevIdentity := pairIdentity
-			pairIdentity = func(context.Context, string) (string, error) { return pairIssuerIdentity, nil }
+			pairIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: pairIssuerIdentity}, nil }
 			t.Cleanup(func() { pairIdentity = prevIdentity })
 
 			var ans identitywire.PairingResponse

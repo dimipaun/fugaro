@@ -47,15 +47,19 @@ import {
   ENTRY_OK_LABEL,
   ENTRY_RESET_LABEL,
   ENTRY_RUNNING,
+  HALT_COUNT_UNKNOWN,
+  HALT_LABEL,
   NONE,
   SAVE_LABEL,
   TASK_HEADING,
   TICK_ID,
   TITLE_ENTRY,
+  TITLE_HALT,
   TITLE_LAUNCH,
   TITLE_SETTINGS,
   drawn,
   drawField,
+  haltQuestion,
   mountConfirm,
   taskSizeText,
 } from '../../src/renderer/confirm'
@@ -64,6 +68,7 @@ import type {
   ConfirmElement,
   ConfirmEvent,
   ConfirmFields,
+  HaltFields,
   SettingsEntryFields,
   SettingsFields,
 } from '../../src/renderer/confirm'
@@ -270,6 +275,12 @@ function aSettingsView(overrides: Partial<SettingsFields> = {}): SettingsFields 
     confirmNeedsTick: false,
     ...overrides,
   }
+}
+
+/** aHaltView is the halt window's subject (HM2, D3532): the project the halt
+ * lands in and the count main read, shaped like `HaltView` in the main process. */
+function aHaltView(overrides: Partial<HaltFields> = {}): HaltFields {
+  return { kind: 'halt', project: 'sandbox', count: 3, ...overrides }
 }
 
 /** fakeBridge is the confirmation window's whole surface, recording what it was
@@ -1285,5 +1296,57 @@ describe('the entry form the same document draws', () => {
       'the dry run answered, but this window was not shown its result: nothing has been written',
     )
     expect(fieldValue(unexpected.document, 'Name')).toBe('Budget cap')
+  })
+})
+
+describe('the halt question the same document draws', () => {
+  it('states the count and the project, offers Halt and Cancel, and asks for no typed text', async () => {
+    // HM2's dialog (D3532): the question is the window's own line, the project
+    // is a value main read and this document sanitizes, and the two controls are
+    // Halt and Cancel with Cancel focused.
+    const { document, answers, element } = await mount({ fields: { ok: true, data: aHaltView() } })
+    expect(element('confirm-title').textContent).toBe(TITLE_HALT)
+    const status = element('confirm-status')
+    expect(status.textContent).toBe('Halt 3 running runs in sandbox?')
+    const actions = element('confirm-actions')
+    expect(actions.children.map((child) => child.textContent)).toEqual([HALT_LABEL, CANCEL_LABEL])
+    expect(actions.button(CANCEL_LABEL).focused).toBe(true)
+    // The kill is the pointer-only button the launch's is: a keyboard-synthesized
+    // click on it answers nothing, and a pointer click is the answer.
+    expect(actions.button(HALT_LABEL).tabIndex).toBe(-1)
+    await actions.button(HALT_LABEL).fire('click', 0)
+    expect(answers).toEqual([])
+    await actions.button(HALT_LABEL).fire('click', 1)
+    expect(answers).toEqual([{ answer: 'yes' }])
+
+    // No typed text (D3531): the dialog builds no control at all, and draws no
+    // row -- the question names the project and the count.
+    expect(document.created.filter((tag) => tag === 'input' || tag === 'textarea' || tag === 'select')).toEqual([])
+    expect(element('confirm-fields').children).toEqual([])
+  })
+
+  it('says the count is unknown where main could not read it, and still offers Halt', async () => {
+    const { answers, element } = await mount({ fields: { ok: true, data: aHaltView({ count: null }) } })
+    expect(element('confirm-status').textContent).toBe(`Halt the running runs in sandbox? ${HALT_COUNT_UNKNOWN}`)
+    const actions = element('confirm-actions')
+    expect(actions.children.map((child) => child.textContent)).toEqual([HALT_LABEL, CANCEL_LABEL])
+    await actions.button(HALT_LABEL).fire('click', 1)
+    expect(answers).toEqual([{ answer: 'yes' }])
+    expect(actions.button(CANCEL_LABEL).focused).toBe(true)
+  })
+
+  it('draws the project through its own class, never as markup and never raw', async () => {
+    // The project is a value a document wrote, so it goes through the class the
+    // Settings section draws a project with: a markup-shaped one is drawn as the
+    // console's own sentence about the class rather than as itself.
+    const hostile = await mount({
+      fields: { ok: true, data: aHaltView({ project: '<b>sandbox</b>' }) },
+    })
+    expect(hostile.element('confirm-status').textContent).toBe(`Halt 3 running runs in ${CONFIRM_UNDRAWABLE}?`)
+    expect(hostile.document.created.filter((tag) => tag === 'b' || tag === 'img')).toEqual([])
+    // And the row of a valid project is the value itself, with the class's own
+    // reading of it rather than a second spelling of the sentence.
+    expect(haltQuestion(aHaltView())).toBe(`Halt 3 running runs in ${drawn('sandbox', 'project', 'halt')}?`)
+    expect(haltQuestion(aHaltView({ count: 1 }))).toBe('Halt 1 running runs in sandbox?')
   })
 })

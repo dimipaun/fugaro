@@ -56,7 +56,7 @@
 #   * **the run in flight finishing (U3, D-three-thousand-and-...)**: the run
 #     launched above is terminal and succeeded after the update, and its
 #     `started_at` is before the repository's jobs were last updated — the moment
-#     `fugaro update --repo` re-applied that repository, which is what says the
+#     `fugaro update` re-applied that repository, which is what says the
 #     update ran across it rather than after it;
 #   * **an operator's update doing none of it (U3)**: read from the transcript of
 #     an operator's `fugaro update` that you hand the check
@@ -700,7 +700,7 @@ step_state_before() {
   mounted=$(field "$SCRATCH/jobs-before.txt" mounted)
   mounts=$(field "$SCRATCH/jobs-before.txt" mounts)
   if [ "${jobs:-0}" = 0 ]; then
-    unmeasured state-before "no job of ${REPO} is in 'gcloud run jobs list' for ${PROJECT} (matched by its own FUGARO_REMOTE and by the fugaro_repo label this installation writes): without its jobs there is no mount to read, and no state for the update's own effects to be a difference from. Run this check from the sandbox repository's checkout after 'fugaro update --repo' has run there at least once"
+    unmeasured state-before "no job of ${REPO} is in 'gcloud run jobs list' for ${PROJECT} (matched by its own FUGARO_REMOTE and by the fugaro_repo label this installation writes): without its jobs there is no mount to read, and no state for the update's own effects to be a difference from. Run this check from the sandbox repository's checkout after 'fugaro update' has run there at least once"
     # Premise failed: nothing below it can be read, and the run and the
     # update would be money spent on a state this check cannot read. Stop here.
     PREMISES=no

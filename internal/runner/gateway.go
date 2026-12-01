@@ -279,6 +279,9 @@ const (
 	// maxTokenBytes): a token longer than it, or one that is not a single
 	// clean value, is refused here rather than sent to be refused there.
 	maxIDTokenBytes = 8 << 10
+	// gatewaySocketName is the gateway's unix socket under the run's state
+	// directory: the path a fenced agent connects to (startGateway).
+	gatewaySocketName = "gateway.sock"
 )
 
 // metadataClient is the client the metadata request is made with: a bound on
@@ -326,8 +329,9 @@ func (r *run) modelAuth() string {
 // reviewClassRun reports whether this run's model path is the credentials
 // service's review class: the run is of that class (r.runClass — the task's
 // mode: review, or the review class a diagnosis's launch writes) and the job it
-// was admitted to is the review-only variant (jobTriple.Class, set where the
-// candidate was matched).
+// was admitted to is one a review may be served from (jobTriple.reviewClassJob:
+// the per-account review-only variant, whose Class was matched, or any profile
+// job, where a review is a run and not a job — spec item 7).
 //
 // Both halves are facts of the run and of the job the platform put it in, and
 // neither is read from the container's environment. r.reviewJob() reads
@@ -346,12 +350,14 @@ func (r *run) modelAuth() string {
 // run whose mode is review but which was not placed in the variant keeps its
 // own configuration's auth — for the review job, oauth with a token its
 // container does not mount, which is a refusal and never a call on a credential
-// nobody chose.
+// nobody chose. A profile job is not that case: it carries no token either, and
+// the review class is what serves its model calls, so its review run takes the
+// class's path from its own markers alone.
 // A run with no task at all is not one: r.runClass reads the task's own
 // markers, and a caller that has no task is asking about a run that never
 // started.
 func (r *run) reviewClassRun() bool {
-	return r.spec != nil && r.runClass() == classReview && r.job.Class == classReview
+	return r.spec != nil && r.runClass() == classReview && r.job.reviewClassJob()
 }
 
 // gatewayOn reports whether the agent's calls go through the gateway. It is
@@ -389,7 +395,17 @@ func (r *run) gatewayOn() bool {
 // a private service, so a developer whose environment happens to carry the
 // variable is not sent through one.
 func (r *run) serviceSwitched() bool {
-	return !r.d.Local && ServiceSwitchedAuth(r.modelAuth()) && envLookup(r.d.Env, credentialsServiceURLEnv) != ""
+	return r.switchedAuth(r.modelAuth())
+}
+
+// switchedAuth is serviceSwitched with the auth given rather than read from the
+// run's configuration: the same two halves — an auth the service serves
+// (ServiceSwitchedAuth) and the service's URL in this job's environment — for
+// the one caller that has the auth before the configuration is resolved
+// (servedModelPath, projectjob.go's door on a served job, which is handed
+// cfg.Agent.Auth for exactly that reason).
+func (r *run) switchedAuth(auth string) bool {
+	return !r.d.Local && ServiceSwitchedAuth(auth) && envLookup(r.d.Env, credentialsServiceURLEnv) != ""
 }
 
 // serviceModelPath reports whether this run's model calls reach the
@@ -404,7 +420,7 @@ func (r *run) serviceSwitched() bool {
 // fact decides a run's routed calls are the service's only where the service is
 // reached at all (providerKeysThroughService).
 func (r *run) serviceModelPath() bool {
-	return !r.d.Local && (r.serviceSwitched() || r.modelAuth() == config.AuthCascade)
+	return r.serviceSwitched() || (!r.d.Local && r.modelAuth() == config.AuthCascade)
 }
 
 // vertexServedByTheService reports whether this run's Vertex calls are the
@@ -514,6 +530,14 @@ func (r *run) gatewayStageLimit() gateway.StageLimit {
 func (r *run) startGateway(ctx context.Context) error {
 	s := r.spend
 	o := gateway.Options{Prices: s.Prices, Cap: s.Cap, Log: r.d.Log, EndStageWait: r.d.GatewayStageWait}
+	// A fenced agent cannot reach the loopback listener, so a run that
+	// fences its processes is also listened on over a socket under the run's
+	// own state directory — the way in RS0 measured (A3.gateway-socket,
+	// D3601). A run that is not isolated keeps the loopback path alone
+	// (fence.go, childFence).
+	if r.isolated() {
+		o.Socket = filepath.Join(r.d.StateDir, gatewaySocketName)
+	}
 	// The run's own governance, resolved a stage before this: the stage
 	// budgets, the review ratio and the fan-out stop the gateway enforces per
 	// stage (T7.2). It is nil in a build that carries no limits.
@@ -580,7 +604,7 @@ func (r *run) startGateway(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	r.gw = gw
-	r.gwAgent = &agent.Gateway{BaseURL: gw.URL(), Token: gw.Token()}
+	r.gwAgent = &agent.Gateway{BaseURL: gw.URL(), Token: gw.Token(), Socket: gw.Socket()}
 	r.modelBy = map[string]pricing.Micros{}
 	r.routeBy = map[string]pricing.Micros{}
 	r.stageExtra = r.endGatewayStage

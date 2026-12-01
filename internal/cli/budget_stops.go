@@ -258,14 +258,21 @@ func (e *initEngine) credentialsServiceInstalled() bool {
 
 // bundleServes is the bundle's own answer for this repository: whether the
 // credentials service holds what one of its runs would ask it for — the model
-// credential its auth calls for, and the GitHub App key its git provider needs
-// to mint with (credentialsBundleServes).
+// credential its auth calls for, the GitHub App key its git provider needs to
+// mint with, and every provider entry its config names (credentialsBundleServes,
+// which KS13 widened to R12's fact in full).
 //
 // It is the readiness half of the switch, read from the bundle and never from
 // the local config's record: the record is the switch's whole past answer with
 // the mode of the day folded into it (init_credentials.go's RecordSwitch), so
 // every repository the switch held off carries a false record however ready its
 // bundle is.
+//
+// The node travels with the reading because R12's third condition is the
+// allow-list the project publishes, read through the run's own memo
+// (nodePolicy) so this line and the apply that follows it read one node: a
+// listing that judged the fact on a second read could name a move the apply
+// does not make.
 func (e *initEngine) bundleServes(ctx context.Context, auth, repo string, data []byte) bool {
 	provider, _ := config.ProviderOf(data)
 	if provider == "" {
@@ -281,7 +288,7 @@ func (e *initEngine) bundleServes(ctx context.Context, auth, repo string, data [
 		// from the bundle's own entries and names no account.
 		accounts = config.ClaudeAccountTokenNames(e.lc.Credentials, config.AllowedClaudeAccounts(e.lc.ClaudeAccounts, repo))
 	}
-	ready, _ := e.r.credentialsBundleServes(ctx, e.lc, auth, accounts, provider)
+	ready, _, _ := e.r.credentialsBundleServes(ctx, e.lc, nodePolicy(ctx, e.r.policyMemo(), e.lc), repo, auth, accounts, provider)
 	return ready
 }
 

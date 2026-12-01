@@ -527,28 +527,80 @@ rect.console-gauge-fill {
   fill: var(--live-fill);
 }
 
-/* Halt fleet is drawn as designed and does nothing: `aria-disabled`, no
- * listener (`src/renderer/writes.ts`). The not-allowed cursor is the drawn half
- * of the title's sentence. */
-button.console-halt {
+/* The More menu closes the row: a button and the menu it discloses (HM1,
+ * D3544). The halt it holds is rare, so it is not a control the header carries
+ * on its own. */
+div.console-more {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+button.console-more-button {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--danger-border);
+  padding: 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+button.console-more-button svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+button.console-more-button[aria-expanded='true'] {
+  border-color: var(--live-border);
+  background: var(--surface-alt);
+}
+
+div.console-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  min-width: 200px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+}
+
+/* Halt fleet is the menu's one item, and the danger tone is the whole of what
+ * says so: a halt is the console's only kill, and it is destructive. An item the
+ * role cannot use is drawn `disabledWrite`, and its title and its label are the
+ * mark -- never a selector on the attribute (`writes.ts`, §3.5). */
+button.console-more-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
   color: var(--danger-text);
   font-size: var(--text-sm);
   font-weight: 600;
-  cursor: not-allowed;
+  text-align: left;
 }
 
-button.console-halt svg {
-  fill: none;
-  stroke: var(--danger-text);
-  stroke-width: 1.8;
-  stroke-linecap: round;
+button.console-more-item:hover {
+  background: var(--surface-alt);
+}
+
+/* The outcome line the halt answers with: one sentence, beside the menu, in the
+ * header's own type. */
+span.console-more-outcome {
+  color: var(--text-2);
+  font-size: var(--text-sm);
 }
 
 /* ---- The page ------------------------------------------------------------- */
@@ -1160,7 +1212,8 @@ p.installation-binary {
   button.console-rail-row,
   div.console-rail-add,
   section.console-installation,
-  button.console-halt {
+  button.console-more-button,
+  div.console-more-menu {
     border-color: CanvasText;
   }
 
