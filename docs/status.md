@@ -109,13 +109,13 @@ Merged since the last read (pull requests on `main` after `777fd5ad4`): batch-ru
 | ground-rules | 40/51 | all 51 approved 2026-11-27 (docs/ground-rules), launching by plan edges; AG3 (#4555), DG4 and UO4a (#4578) are live; the other 8 (UO4b, UO6, CV3, CO2c, CF2a to CF2c, UO7b) wait on edges |
 | job-model | 20/40 | I-JOBNAME is live (#4567); J2c is stalled on #4566 (tests failing on the final commit); R-RS-claims and R-JOBNAME-default are conditional; the other 16 wait on edges (J5a and J6a on J4); owner-run Checks 980 and 981 (their scripts merged, #4517; the RS0 spike passed 2026-11-29); the switch waits on launcher-does-not-mint LM18, secrets-brokering's switch and model-credentials-routing release 2; it also carries repo-image-removal's R2 to R9 and model-credentials-routing's X6, X7 and X9; docs/job-model |
 | mobile-identity-pairing | about 35/45 | the rest of the app half (M2, J1, X3), P8, Z2 and Z3 (unblocked by Z0's result), I1, D1 and UP1 not started or waiting on edges (the count is about: the plan's task ids matched 26 of 41 by title on 2026-11-26 and the earlier 30 of 45 was not re-read, and M1 M3 and I2 merged since); owner-run M0 and Checks 730 to 737 (scripts on main) |
+| stalled-pr-follow-up | 0/6 | the plan merged with #4565 and all six tasks SF1 to SF6 were approved 2026-12-01 (docs/stalled-pr-follow-up); D3620 to D3627 answered; launching by plan edges (SF1 and SF3 first, then SF2, SF4, SF5, SF6); the daemon's state on the owner's installation is unverified (F64) |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| stalled-pr-follow-up | plan only: the spec, its reconciliation and its plan are in #4565 (ready, no independent review yet); nothing approved, nothing merged; D3625 to D3627 open |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
