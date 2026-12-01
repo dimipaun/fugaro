@@ -153,8 +153,11 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
 	// The ask itself, so that a test launches without reaching the service the
 	// config names (launchAskTicket's own rule) and can read what the launch
-	// asked for (ticketAsks).
+	// asked for (ticketAsks). The record goes with it: every fixture's config
+	// names the same address, so a fixture that did not clear it would show the
+	// test that made it the asks of every launch of every test before it.
 	serveTickets(t)
+	forgetTicketAsks(f.service)
 	return f
 }
 
@@ -182,10 +185,23 @@ func serveTickets(t *testing.T) {
 // asks of one installation are never read out of another's — a test that stands
 // its own server there reads that server's own record instead
 // (launchService.asked).
+//
+// A fixture clears its own address's record (newCloudFixture), because the
+// address is one constant shared by every fixture of this package: without the
+// clear, a test that reads the asks of its launches reads those of every launch
+// this test binary made before it.
 var (
 	ticketAskMu sync.Mutex
 	ticketAsks  = map[string][]identitywire.TicketRequest{}
 )
+
+// forgetTicketAsks drops what was recorded for one address, so a fixture is
+// read for its own launches and no earlier test's.
+func forgetTicketAsks(service string) {
+	ticketAskMu.Lock()
+	defer ticketAskMu.Unlock()
+	delete(ticketAsks, service)
+}
 
 func recordTicketAsk(service string, req identitywire.TicketRequest) {
 	ticketAskMu.Lock()
