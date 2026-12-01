@@ -1106,21 +1106,36 @@ func TestApplyStatusJSONMatchesSchema(t *testing.T) {
 // run that printed nothing would leave a script's stdout empty and the exit
 // code the only thing to read, which is the one shape no other failure arm of
 // this command has.
+//
+// The arm used to be a coding agent's session: the build carried a session
+// fence of its own, and it does not any more (AG5c, D3425) — a session is
+// admitted to an apply as anyone else is. What stops this build is the world it
+// runs in: the Dockerfile of an entry this installation builds is read out of a
+// checkout, and this world is no repository's checkout.
 func TestApplyJSONAnswersItsDocumentWhenTheCatalogBuildFails(t *testing.T) {
 	r, _ := applyWorld(t)
 	// A catalog this installation builds: a config that names none answers that
 	// nothing is owed before the build is reached, which is the other arm.
 	r.appendConfig(t, catalogBuildYAML)
+	// The build opens the cloud before it reads an entry (AG5c, D3425), and the
+	// config the rig writes names the real gs://fugaro-runs-proj-1234: the check
+	// that installation's name is put to is answered from its cache, as a check
+	// made a moment ago is (setBucketURL, image_test.go) — the same seed the
+	// aimed-at arm below makes for vega's installation.
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.SaveNameCheck(os.Getenv, lc.Name, localcfg.NameCheck{GCPProject: lc.GCPProject, RunsBucket: lc.BucketURL(), CheckedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	owed(t, apply.CatalogBuild, apply.Change{Kind: apply.Resource, Key: apply.ResourceImage})
-	// The one build refusal this test can reach without Cloud Build: the step is
-	// billable and a coding agent's session may not spend it (D1571).
-	t.Setenv("CLAUDECODE", "1")
 
 	out, errOut, err := executeStdin(t, "", "apply", "--json")
 	if err == nil {
-		t.Fatalf("a coding agent's session built a billable catalog image:\n%s", out+errOut)
+		t.Fatalf("a catalog whose entries are read out of a checkout was built in a world that is none:\n%s", out+errOut)
 	}
-	if got := out + errOut + ErrorText(err); !strings.Contains(got, initflow.AgentRefusal("CLAUDECODE")) {
+	if got := out + errOut + ErrorText(err); !strings.Contains(got, "not inside a git checkout") {
 		t.Fatalf("the run did not reach the catalog build's own refusal:\n%s", got)
 	}
 	doc := applyDocOf(t, out)
