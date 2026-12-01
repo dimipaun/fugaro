@@ -974,6 +974,42 @@ describe('the add control’s one window (ED3)', () => {
     expect(calls).toHaveLength(1)
     expect(confirmer.settled).toHaveLength(1)
   })
+
+  it('is one window at a time: a second add while the first is still on its entry form is refused', async () => {
+    const { writer, confirmer, calls } = aWriter()
+    const { pending } = await openTheForm(writer)
+    expect(confirmer.asked).toHaveLength(1)
+
+    // The form is open and its own dry run has not run yet, so `held` is still
+    // empty -- which is why the door's guard is the plan's own fact and not the
+    // record's: a door that guarded on `held` alone would open a second window
+    // under one `modelsAddConfirmID`, spawn a second child, and one flow's
+    // `finally` would close the other flow's window.
+    expect(await ask(writer, 'models.add.open', {})).toStrictEqual({
+      ok: false,
+      reason: MODELS_ADD_PLAN_PENDING_REFUSAL,
+    })
+    // The other door into the same write is refused for the same reason: the two
+    // are one write at a time between them.
+    expect(await ask(writer, 'models.add.plan', aValues())).toStrictEqual({
+      ok: false,
+      reason: MODELS_ADD_PLAN_PENDING_REFUSAL,
+    })
+    expect(confirmer.asked).toHaveLength(1)
+    expect(calls).toHaveLength(0)
+
+    // The first flow still ends, and the window is free again once it has.
+    ;(confirmer.asked[0] as { decide: (answer: SettingsEditorAnswer) => void }).decide({ kind: 'declined' })
+    await flush()
+    expect(await pending).toStrictEqual({ ok: true, data: { ok: false, sentence: MODELS_ADD_CANCELLED } })
+    expect(confirmer.closed).toContain(modelsAddConfirmID(PROJECT))
+
+    const { pending: second } = await openTheForm(writer)
+    expect(confirmer.asked).toHaveLength(2)
+    ;(confirmer.asked[1] as { decide: (answer: SettingsEditorAnswer) => void }).decide({ kind: 'declined' })
+    await flush()
+    expect(await second).toStrictEqual({ ok: true, data: { ok: false, sentence: MODELS_ADD_CANCELLED } })
+  })
 })
 
 // ---------------------------------------------------------------------------

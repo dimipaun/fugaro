@@ -354,6 +354,13 @@ export function createModelsAdd(deps: ModelsAddDeps): ModelsAddWriter {
   const deadlineMs = deps.deadlineMs ?? MODELS_ADD_DEADLINE_MS
 
   let held: HeldModelsAdd | null = null
+  /** planning is true from the moment a plan is accepted until its dry run has
+   * answered and its window is open (or the plan refused). It is the guard's own
+   * fact and not `held`'s: `held` is written only after the child answers, so two
+   * plans that overlap inside `await runChild` -- or two entry forms, whose dry
+   * runs are still to come -- would both read an empty `held` and both spawn, and
+   * the second's window would replace the first's argv. */
+  let planning = false
 
   /** runChild runs one child under the deadline and answers its whole result:
    * its status beside both streams. The status is not decoration -- a write
@@ -529,18 +536,25 @@ export function createModelsAdd(deps: ModelsAddDeps): ModelsAddWriter {
     'models.add.plan': async (args: ValidatedArguments): Promise<ModelsAddOutcome> => {
       refuseBelowFloor()
       const values = readModelsAddValues({ ...args })
-      // One write at a time: a plan that is still waiting for its window's
-      // answer may not be replaced, because the argv the window showed is the
-      // argv the operator agreed to.
-      if (held !== null && held.outcome === null) throw new SourceRefusal(MODELS_ADD_PLAN_PENDING_REFUSAL)
-      const writer = await planWriter(values)
-      held = writer
-      // The window is shown only for a plan that ran. Its identity is the
-      // installation the write lands in (`modelsAddConfirmID`).
-      deps.confirmer.open(writer.view, (yes: boolean) => {
-        decide(writer, yes)
-      })
-      return { ok: true, sentence: 'the plan is waiting for your answer in its window' }
+      // One write at a time: a plan that is still spawning its dry run, or one
+      // still waiting for its window's answer, may not be replaced, because the
+      // argv the window showed is the argv the operator agreed to.
+      if (planning || (held !== null && held.outcome === null)) {
+        throw new SourceRefusal(MODELS_ADD_PLAN_PENDING_REFUSAL)
+      }
+      planning = true
+      try {
+        const writer = await planWriter(values)
+        held = writer
+        // The window is shown only for a plan that ran. Its identity is the
+        // installation the write lands in (`modelsAddConfirmID`).
+        deps.confirmer.open(writer.view, (yes: boolean) => {
+          decide(writer, yes)
+        })
+        return { ok: true, sentence: 'the plan is waiting for your answer in its window' }
+      } finally {
+        planning = false
+      }
     },
 
     /**
@@ -557,8 +571,12 @@ export function createModelsAdd(deps: ModelsAddDeps): ModelsAddWriter {
       refuseBelowFloor()
       if (Object.keys(args).length !== 0) throw new SourceRefusal(MODELS_ADD_PLAN_UNKNOWN_ARGUMENT)
       // One write at a time, for the plan's own reason: the argv one window
-      // showed may not be replaced by another's.
-      if (held !== null && held.outcome === null) throw new SourceRefusal(MODELS_ADD_PLAN_PENDING_REFUSAL)
+      // showed may not be replaced by another's -- and an entry form still
+      // waiting for its answer is a plan whose argv is not built yet, so
+      // `planning` covers it where `held` cannot.
+      if (planning || (held !== null && held.outcome === null)) {
+        throw new SourceRefusal(MODELS_ADD_PLAN_PENDING_REFUSAL)
+      }
       const id = modelsAddConfirmID(deps.project)
       const answers = answerQueue()
       const entry: ManageAddEntryView = Object.freeze({
@@ -576,6 +594,7 @@ export function createModelsAdd(deps: ModelsAddDeps): ModelsAddWriter {
         // declines rather than waiting for an answer nothing will give.
         return refused(MODELS_ADD_CANCELLED)
       }
+      planning = true
       let writer: HeldModelsAdd | null = null
       try {
         const first = await answers.next()
@@ -614,6 +633,7 @@ export function createModelsAdd(deps: ModelsAddDeps): ModelsAddWriter {
         // every way out gives the record up and closes it.
         if (held === writer) held = null
         deps.confirmer.close(id)
+        planning = false
       }
     },
 

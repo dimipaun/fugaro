@@ -77,10 +77,17 @@ import {
   createConfirmWindow,
 } from '../../src/main/confirm'
 import type { ConfirmWindowSeams } from '../../src/main/confirm'
-import { modelsAddConfirmID, modelsAddView } from '../../src/main/modelsview'
+import { MODELS_ADD_TICK_LABEL, modelsAddConfirmID, modelsAddView } from '../../src/main/modelsview'
 import type { ModelsAddView } from '../../src/main/modelsview'
-import { imageAddConfirmID, imageAddView } from '../../src/main/imagesview'
+import { IMAGE_ADD_COMMAND, imageAddConfirmID, imageAddView } from '../../src/main/imagesview'
 import type { ImageAddView } from '../../src/main/imagesview'
+import {
+  IMAGE_ADD_ENTRY_TITLE,
+  IMAGE_ADD_FIELDS,
+  MODELS_ADD_ENTRY_TITLE,
+  MODELS_ADD_FIELDS,
+} from '../../src/shared/manageadd'
+import type { ManageAddEntryView } from '../../src/shared/manageadd'
 import { SENDER_REFUSAL } from '../../src/main/ipc'
 import type { ConsoleEventLike, IpcMainLike, ValidatedArguments } from '../../src/main/ipc'
 import { SETTINGS_EDIT_OPERATION, argvFor } from '../../src/main/spawn'
@@ -100,7 +107,7 @@ import {
   createSettingsEditor,
   settingsConfirmID,
 } from '../../src/main/settingsedit'
-import type { SettingsEditDeps } from '../../src/main/settingsedit'
+import type { SettingsEditDeps, SettingsEditorAnswer } from '../../src/main/settingsedit'
 import type { SettingsEntryView } from '../../src/main/settingsview'
 import { setupConfirmID, setupView } from '../../src/main/setupview'
 import type { SetupView } from '../../src/main/setupview'
@@ -2620,6 +2627,208 @@ describe('the entry form behind the same window', () => {
 
     ;(windows[0] as FakeWindow).fire('closed')
     expect(await first).toStrictEqual({ ok: false, sentence: SETTINGS_EDIT_CANCELLED })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The Manage writes behind the same window (ED3, D3536).
+//
+// The two writes ride the two-phase seam the settings editor added, and the part
+// that is theirs is the **subject pair**: a form of one write is settled only by
+// the diff of the same write, in the same installation, under the same window
+// id -- and only once its own answer has arrived. The whole of it is driven
+// through the real window here, because the seam's own body is what the flows'
+// tests treat as a fixture (`askAdd`/`settleAdd` are test doubles everywhere
+// else), and the guard is the only thing between a models diff and an image
+// form's window.
+// ---------------------------------------------------------------------------
+
+/** modelsEntrySubject and imageEntrySubject are the two writes' entry forms as
+ * `main/modelsadd.ts` and `main/imageadd.ts` build them: the write's heading, the
+ * installation, and the fields the window draws. */
+function modelsEntrySubject(): ManageAddEntryView {
+  return {
+    kind: 'models-add-entry',
+    project: PROJECT,
+    title: MODELS_ADD_ENTRY_TITLE,
+    fields: MODELS_ADD_FIELDS,
+  }
+}
+
+function imageEntrySubject(): ManageAddEntryView {
+  return {
+    kind: 'image-add-entry',
+    project: PROJECT,
+    title: IMAGE_ADD_ENTRY_TITLE,
+    fields: IMAGE_ADD_FIELDS,
+  }
+}
+
+/** modelsAddDiff and imageAddDiff are the two writes' settled subjects, with a
+ * test's own values: `settleAdd` reads the kind and the project and nothing else,
+ * so a case about the guard needs no document behind them. */
+function modelsAddDiff(overrides: Partial<ModelsAddView> = {}): ModelsAddView {
+  return {
+    kind: 'models-add',
+    model: 'deepseek/deepseek-v3',
+    route: 'openrouter',
+    path: 'fugaro.yaml',
+    layer: 'project',
+    changed: true,
+    claimEntry: 'deepseek/deepseek-v3',
+    claimedBy: '',
+    allowEntry: '',
+    allowPresent: false,
+    priceKey: '',
+    priceIn: 0.27,
+    priceOut: 1.1,
+    priceSource: 'catalog',
+    steps: [],
+    project: PROJECT,
+    digest: 'a'.repeat(64),
+    argv: [BINARY, 'models', 'add', '--json'],
+    widening: true,
+    defaultButton: 'cancel',
+    tick: MODELS_ADD_TICK_LABEL,
+    confirmNeedsTick: true,
+    ...overrides,
+  }
+}
+
+function imageAddDiff(overrides: Partial<ImageAddView> = {}): ImageAddView {
+  return {
+    kind: 'image-add',
+    command: IMAGE_ADD_COMMAND,
+    project: PROJECT,
+    name: 'runner',
+    tags: [],
+    description: '',
+    entryDefault: false,
+    source: 'owner/repo:images/runner/Dockerfile',
+    steps: [],
+    digest: 'a'.repeat(64),
+    argv: [BINARY, 'image', 'add', '--json'],
+    defaultButton: 'confirm',
+    confirmNeedsTick: false,
+    ...overrides,
+  }
+}
+
+/** manageEntryShownOf and manageDiffShownOf are `subjectOf` for the Manage
+ * writes' two phases, asserting the tag on the way: a case that read the form
+ * after the submit would be a case about the wrong question. */
+async function manageEntryShownOf(
+  ipcMain: ReturnType<typeof fakeIpcMain>,
+  window: FakeWindow,
+): Promise<ManageAddEntryView> {
+  const subject = await subjectOf(ipcMain, window)
+  expect(['models-add-entry', 'image-add-entry']).toContain(subject.kind)
+  return subject as ManageAddEntryView
+}
+
+async function manageDiffShownOf(
+  ipcMain: ReturnType<typeof fakeIpcMain>,
+  window: FakeWindow,
+): Promise<ModelsAddView | ImageAddView> {
+  const subject = await subjectOf(ipcMain, window)
+  expect(['models-add', 'image-add']).toContain(subject.kind)
+  return subject as ModelsAddView | ImageAddView
+}
+
+describe('the Manage writes behind the same window', () => {
+  it('opens on the write’s form, holds its fields for the flow and shows the write’s diff in the same window', async () => {
+    const clock = aClock()
+    const { confirmer, ipcMain, windows } = confirmOver({ now: clock.now })
+    const answers: SettingsEditorAnswer[] = []
+    confirmer.askAdd(modelsEntrySubject(), (answer) => answers.push(answer))
+    await untilSettled()
+
+    expect(windows).toHaveLength(1)
+    const window = windows[0] as FakeWindow
+    const form = await manageEntryShownOf(ipcMain, window)
+    expect(form).toStrictEqual(modelsEntrySubject())
+
+    // The form takes one answer and no other: a yes would arm the write's argv
+    // and a one-value submit is the settings editor's shape, so both are refused
+    // on this subject (`phaseTakes`'s entry-kind line).
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'yes', ticked: true }),
+    ).toStrictEqual({ ok: false, reason: CONFIRM_PHASE_REFUSAL })
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'submit', value: '30' }),
+    ).toStrictEqual({ ok: false, reason: CONFIRM_PHASE_REFUSAL })
+    expect(answers).toStrictEqual([])
+
+    // The form's OK runs the dry run, so rule 11's delay covers it exactly as it
+    // covers a yes: the values are refused until the window has been on screen.
+    const values = { id: 'deepseek/deepseek-v3', route: 'openrouter', priceIn: '', priceOut: '' }
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'submit-fields', values }),
+    ).toStrictEqual({ ok: false, reason: CONFIRM_NOT_YET })
+    expect(answers).toStrictEqual([])
+
+    ready(window, clock)
+    const submitted = ask(ipcMain, confirmChannel('answer'), fromWindow(window), {
+      answer: 'submit-fields',
+      values,
+    })
+    await untilSettled()
+    // What the flow is handed is the decoded values and which write they are
+    // for, and the document is left waiting on the reply its own flow will make.
+    expect(answers).toStrictEqual([{ kind: 'submitted-fields', values }])
+
+    // The dry run's diff goes into **that** window, and the reply the document
+    // was waiting on is what tells it to read it.
+    expect(confirmer.settleAdd(modelsAddConfirmID(PROJECT), modelsAddDiff())).toBe(true)
+    expect(await submitted).toStrictEqual({ ok: true, data: { settled: true } })
+    expect(windows).toHaveLength(1)
+    const shown = await manageDiffShownOf(ipcMain, window)
+    expect(shown.kind).toBe('models-add')
+
+    // The second question's own delay, and then the yes the write is armed by:
+    // the tick is the models write's own and a yes without it is refused.
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'yes', ticked: true }),
+    ).toStrictEqual({ ok: false, reason: CONFIRM_NOT_YET })
+    ready(window, clock)
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'yes', ticked: true }),
+    ).toStrictEqual({ ok: true, data: { answered: true } })
+    expect(answers).toStrictEqual([{ kind: 'submitted-fields', values }, { kind: 'confirmed' }])
+  })
+
+  it('refuses a diff that is not this form’s write, this window’s id or this installation’s', async () => {
+    // The mutation check. `settleAdd`'s guard is three conditions, and a diff
+    // that meets all three is the only one the window takes: neuter the
+    // state/kind guard or the project's and the mismatched cases below are
+    // accepted, which the form-still-standing assertions fail on.
+    const clock = aClock()
+    const { confirmer, ipcMain, windows } = confirmOver({ now: clock.now })
+    confirmer.askAdd(imageEntrySubject(), () => undefined)
+    await untilSettled()
+    const window = windows[0] as FakeWindow
+    ready(window, clock)
+
+    // A form whose OK has not arrived is still the form: nothing to settle, and
+    // the window keeps drawing it.
+    expect(confirmer.settleAdd(imageAddConfirmID(PROJECT), imageAddDiff())).toBe(false)
+    expect((await manageEntryShownOf(ipcMain, window)).kind).toBe('image-add-entry')
+
+    const values = { name: 'runner', dockerfile: 'owner/repo:images/runner/Dockerfile', tags: '', description: '' }
+    void ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'submit-fields', values })
+    await untilSettled()
+
+    // A models diff can never settle an image form -- the two are one window
+    // with two subjects, and the pair is what tells them apart.
+    expect(confirmer.settleAdd(imageAddConfirmID(PROJECT), modelsAddDiff())).toBe(false)
+    // Nor can the diff of another installation, or one under another window's id.
+    expect(confirmer.settleAdd(imageAddConfirmID(PROJECT), imageAddDiff({ project: OTHER_PROJECT }))).toBe(false)
+    expect(confirmer.settleAdd(modelsAddConfirmID(PROJECT), imageAddDiff())).toBe(false)
+    expect((await manageEntryShownOf(ipcMain, window)).kind).toBe('image-add-entry')
+
+    // The matching one is taken, and this same window is the diff's now.
+    expect(confirmer.settleAdd(imageAddConfirmID(PROJECT), imageAddDiff())).toBe(true)
+    expect((await manageDiffShownOf(ipcMain, window)).kind).toBe('image-add')
   })
 })
 
