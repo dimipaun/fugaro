@@ -206,6 +206,7 @@
         "deploy/terraform/gcp/modules/installation/variables.tf",
         "deploy/terraform/gcp/modules/installation/versions.tf",
         "deploy/terraform/gcp/modules/installation/voice.tf",
+        "deploy/terraform/gcp/modules/profilejob/*.tf",
         "deploy/terraform/gcp/modules/profilejob/job.tf",
         "deploy/terraform/gcp/modules/profilejob/variables.tf",
         "deploy/terraform/gcp/modules/profilejob/versions.tf",
