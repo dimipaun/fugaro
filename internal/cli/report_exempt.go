@@ -52,7 +52,6 @@ var reporterCommands = map[string]string{
 	"accounts clear":     "accounts-clear",
 	"accounts rm":        "accounts-rm",
 	"accounts switch":    "accounts-switch",
-	"allow-delete":       "allow-delete",
 	// The one command that runs what a management command saved for later
 	// (docs/composite-commands, D1560): it runs a subset of the converge's
 	// stages through the loop, so its account of the steps is the reporter's

@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -149,6 +151,97 @@ func providerServedRun(t *testing.T, r *initRig, pol *projectpolicy.Policy, mode
 		t.Fatalf("the door left no entry for %s: %v", providerServedRepo, e.lc.Repos)
 	}
 	return e, entry
+}
+
+// providerServedWebYAML is the checkout document the mount half of these tests
+// plans a spec from: providerServedRun's own document with the one workflow the
+// rig's local config lists (newInitRig's repos entry), so the repository root
+// read below is the one the repository stage's own run would plan.
+const providerServedWebYAML = "version: 1\nproject: aurora\ngit: { provider: bitbucket }\nagent: { auth: api-key }\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"
+
+// providerServedEngine is the run the door's own call is made in, over the
+// rig's local config, with the checkout's document parsed. A test that has to
+// prepare the installation first — TestNoDatabaseKeepsItsMounts empties
+// budget.rtdb_url, which is the whole of what "no database" means to the read
+// (policyReadWith) — does it on e.lc between this call and providerServedDoor.
+func providerServedEngine(t *testing.T, r *initRig) (*initEngine, *config.Config) {
+	t.Helper()
+	// The base image the repository root's daily check job needs before it will
+	// plan at all, in the installation's own base registry (the rig's config
+	// names none: nothing else here builds a root).
+	r.appendConfig(t, "base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n")
+	e := rigEngine(t, r, &initOptions{yes: true})
+	cfg, problems := config.Parse([]byte(providerServedWebYAML))
+	if cfg == nil {
+		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
+	}
+	return e, cfg
+}
+
+// providerServedDoor is the repository stage's own three lines — repoPolicyRead,
+// repoPolicyInput, recordCredentialsServiceReady (init.go) — over the node the
+// caller read, and it answers the entry the run left on the local config.
+func providerServedDoor(t *testing.T, e *initEngine, cfg *config.Config, pol *projectpolicy.Policy, mode string) localcfg.Repo {
+	t.Helper()
+	e.r.recordCredentialsServiceReady(t.Context(), e.lc, switchOutputs(), cfg, pol, providerServedRepo,
+		cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, e.lc, providerServedRepo), mode)
+	entry, ok := e.lc.Repos[providerServedRepo]
+	if !ok {
+		t.Fatalf("the door left no entry for %s: %v", providerServedRepo, e.lc.Repos)
+	}
+	return entry
+}
+
+// providerServedMounts is the model credentials the repository root plans for
+// this repository's one job, from the record the same run left on the local
+// config: the tie between the door's answer and what a job is given, which is
+// what R10 is about. infra.Repo reads the record out of in.LC and the node out
+// of in.Policy, and both are the ones this run read.
+func providerServedMounts(t *testing.T, lc *localcfg.Config, cfg *config.Config, pol *projectpolicy.Policy) []string {
+	t.Helper()
+	spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: providerServedRepo, Cfg: cfg, Policy: pol,
+		RepoURL: "https://bitbucket.org/acme/sandbox.git", Installation: switchOutputs()})
+	if err != nil {
+		t.Fatalf("the repository root does not plan: %v", err)
+	}
+	ws, ok := spec.Workflows["web"]
+	if !ok {
+		t.Fatalf("the root plans no web job: %d workflows", len(spec.Workflows))
+	}
+	var out []string
+	for env, logical := range ws.SecretEnv {
+		if config.IsModelSecretEnv(env) {
+			out = append(out, env+"="+logical)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// providerServedProviderKey is the mount this repository's one provider key
+// takes in the job, built through the rule that names it rather than spelled
+// (config.ProviderKeyEnv), so a test cannot pass on a variable the job and the
+// gateway would disagree about.
+func providerServedProviderKey() string {
+	return config.ProviderKeyEnv("openrouter-api-key") + "=openrouter-api-key"
+}
+
+// publishNode writes the project's policy node with the budget block given and
+// the rules marker that makes it visible to a reader (projectpolicy.Read): the
+// node a project published, as the repository door's own read finds it. The
+// allow-list is R12's third condition, so a node without one would answer this
+// test's question for the wrong reason.
+func publishNode(t *testing.T, r *imagesRig, mode string) {
+	t.Helper()
+	r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	r.db.Set(projectpolicy.PathShared(), map[string]any{
+		"version": projectpolicy.Version,
+		"budget": map[string]any{
+			"mode":           mode,
+			"per_run_usd":    9,
+			"allowed_models": []string{"claude-sonnet-5-5"},
+		},
+	})
 }
 
 // theLoaderReadsProviderEntries puts this tree in the state the release that
@@ -540,5 +633,206 @@ func TestProviderEntriesSinceIsTheLoaderThisTreeBuilds(t *testing.T) {
 	_, _, _, known := credsvc.CredentialKey(key)
 	if known != providerEntriesLoaderShipped {
 		t.Errorf("credsvc.CredentialKey answers %v for %s, a key of C1's family, and providerEntriesLoaderShipped — what readCredentialsBundle gates the whole reading on, and what providerEntriesSince's claim that a service reads the family rests on — is %v: a tree whose loader has no arm for the family can build no service that reads a document holding one, and a switch or a fact recorded as if it could names a service that refuses every call of the installation", known, key, providerEntriesLoaderShipped)
+	}
+}
+
+// TestABundleMissingAProviderEntryIsNotReady is KS13's condition at the writer,
+// and the writer half of the row the plan verifies by
+// TestAMountGoesOnlyWhenTheBundleIsReady at the spec: a bundle that holds no
+// entry for a provider the repository's config names leaves the repository not
+// ready, so it keeps every mount it has, and the run says which provider the
+// bundle is missing in one line (R12, R13).
+//
+// The contrast is the same run over a bundle that holds the entry: ready, and
+// the root plans no model mount at all. The two bundles differ in that one
+// entry, and the two answers come apart with it — which is R10's whole point,
+// since the service answers a routed call for a provider it holds no entry for
+// with the loader's refusal, and the job's own key is the only thing the
+// gateway could fall back on (F26, F32).
+//
+// The mutation (run, restored): make credentialsProviderEntries answer true —
+// the missing entry no longer holds the repository off, the record says ready,
+// and both the reason line and the mounts below fail.
+func TestABundleMissingAProviderEntryIsNotReady(t *testing.T) {
+	entry := providerEntry(t, providerServedProvider)
+	theLoaderReadsProviderEntries(t)
+
+	missing := providerServedRig(t, "", providerServedProviders, providerServedBundle(t))
+	e, cfg := providerServedEngine(t, missing.initRig)
+	notReady := providerServedDoor(t, e, cfg, providerServedPolicy(), config.BudgetObserve)
+	if notReady.CredentialsServiceReady == nil {
+		t.Fatalf("the door left no switch on %+v: this test is about a record that says the repository is not served, and an absent one would say the same thing for a reason of its own", notReady)
+	}
+	if notReady.CredentialsServiceOn() {
+		t.Errorf("the record says the service serves a repository whose bundle holds no entry for %s: the service answers a routed call for that provider with the loader's refusal, so `ready` is R12's fact in full and this repository keeps the key its job mounts (KS13, R10, F32)", providerServedProvider)
+	}
+	if w := strings.Join(e.r.res.Warnings, "\n"); !strings.Contains(w, providerServedProvider) {
+		t.Errorf("the run says nothing about the provider whose entry the bundle is missing, and the repository keeps its model mounts (R13):\n%s", w)
+	}
+	kept := providerServedMounts(t, e.lc, cfg, providerServedPolicy())
+	if len(kept) == 0 {
+		t.Fatalf("the not-ready repository's root plans no model mount at all: nothing below would be about a kept mount")
+	}
+	if !slices.Contains(kept, providerServedProviderKey()) {
+		t.Errorf("the not-ready repository's web job mounts %v, and the key of the provider whose entry the bundle is missing is not among them: that key is the one the gateway falls back on for the call the service would refuse (R10, F26)", kept)
+	}
+
+	// And the same run over the bundle that holds the entry: the record says
+	// served, and the root takes every model mount away.
+	held := providerServedRig(t, "", providerServedProviders, providerServedBundle(t, entry))
+	e2, cfg2 := providerServedEngine(t, held.initRig)
+	ready := providerServedDoor(t, e2, cfg2, providerServedPolicy(), config.BudgetObserve)
+	if !ready.CredentialsServiceOn() {
+		t.Fatalf("the record says the service does not serve a repository whose bundle holds every provider entry its config names (%+v): the contrast arm would say nothing about the bundle's entry", ready)
+	}
+	if got := providerServedMounts(t, e2.lc, cfg2, providerServedPolicy()); len(got) != 0 {
+		t.Errorf("the served repository's web job mounts %v, want none: the service holds an entry for every credential its calls need, the provider's key included (KS13, R5, R10)", got)
+	}
+}
+
+// TestNoDatabaseKeepsItsMounts is R13's other half at the writer, and it is the
+// state no test pinned before KS13's follow-up: an installation that names no
+// budget database keeps every model mount, because the door has no node to read
+// the project's allow-list out of, and a routed call under no list is refused
+// (credsvc's requestNoAllowListRefusal, fail closed). It is the read that says
+// so — the config's own answer, before any call — and the run repeats it in one
+// line (policyReadWith, repoPolicyInput, credentialsProviderEntries).
+//
+// The contrast is the same rig with its database: the node is read, the list is
+// there, and the repository is served. The installation is the whole of the
+// difference between the two arms.
+//
+// The mutation (run, restored): let credentialsProviderEntries answer true for
+// the nil policy — the record says ready, the mounts go, and every clause below
+// fails.
+func TestNoDatabaseKeepsItsMounts(t *testing.T) {
+	entry := providerEntry(t, providerServedProvider)
+	theLoaderReadsProviderEntries(t)
+
+	r := providerServedRig(t, "", providerServedProviders, providerServedBundle(t, entry))
+	e, cfg := providerServedEngine(t, r.initRig)
+	// The installation as `fugaro setup` without a budget backend leaves it: a
+	// config that names no database address (policyReadWith's own first case,
+	// which answers "no node read" without a call).
+	e.lc.Budget.RTDBURL = ""
+	p, found, err := repoPolicyRead(t.Context(), e.lc)
+	if err != nil || found || p != nil {
+		t.Fatalf("the fixture read a node out of an installation with no database (%+v, found=%v, err=%v): the arms below would be about a project that published one", p, found, err)
+	}
+	pol := repoPolicyInput(e.lc, p, found, err)
+	if pol != nil {
+		t.Fatalf("repoPolicyInput answers %+v for a read that found no node: a nil policy is how internal/infra is told nothing is proxied, and an empty one would read this installation as a project that publishes nothing", pol)
+	}
+
+	notReady := providerServedDoor(t, e, cfg, pol, policyBudgetMode(pol))
+	if notReady.CredentialsServiceReady == nil || notReady.CredentialsServiceOn() {
+		t.Errorf("the record says the service serves this repository (%+v) while the installation names no database: the door read no allow-list, and the service refuses a routed call under none (R13, F32)", notReady)
+	}
+	if w := strings.Join(e.r.res.Warnings, "\n"); !strings.Contains(w, "no budget database") {
+		t.Errorf("the run does not say why this repository keeps its mounts:\n%s\nA person reading its output cannot tell an installation with no database from one whose bundle is short an entry (R13)", w)
+	}
+	kept := providerServedMounts(t, e.lc, cfg, pol)
+	if !slices.Contains(kept, providerServedProviderKey()) {
+		t.Errorf("the repository's web job mounts %v, and the provider's key is not among them: an installation with no database serves no routed call, so the job keeps the key the gateway falls back on (R13, R10)", kept)
+	}
+
+	// And the same installation once it names the database: the node is read,
+	// the list is there, and every model mount goes.
+	with := providerServedRig(t, "", providerServedProviders, providerServedBundle(t, entry))
+	publishNode(t, with, config.BudgetObserve)
+	e2, cfg2 := providerServedEngine(t, with.initRig)
+	p2, found2, err2 := repoPolicyRead(t.Context(), e2.lc)
+	if err2 != nil || !found2 || p2 == nil {
+		t.Fatalf("the fixture's own database answered no node (%+v, found=%v, err=%v): the contrast arm would say nothing", p2, found2, err2)
+	}
+	pol2 := repoPolicyInput(e2.lc, p2, found2, err2)
+	if !providerServedDoor(t, e2, cfg2, pol2, policyBudgetMode(pol2)).CredentialsServiceOn() {
+		t.Fatalf("the same installation with its database is not ready for a bundle holding every entry: the contrast arm would say nothing")
+	}
+	if got := providerServedMounts(t, e2.lc, cfg2, pol2); len(got) != 0 {
+		t.Errorf("the served repository's web job mounts %v, want none: the node the database answered publishes the allow-list R12's third condition reads (KS13, R5)", got)
+	}
+}
+
+// providerServedOffWord is the word R13's budget-off row was written for, and
+// the word this tree reads as "not a budget mode any more" (policy.Mode.Removed,
+// D3009). It is spelled once, here, and every arm below asks the vocabulary
+// about it rather than comparing to a literal.
+const providerServedOffWord = "off"
+
+// TestABudgetOffRepositoryKeepsItsMounts is R13's budget-off row, and the mode
+// it was written for is gone: the name is the plan's, as
+// TestModeOffRepoGetsNoAddress's is, and what the row's "keeps their mounts"
+// names today is the states the tests beside this one pin — an installation
+// with no database (TestNoDatabaseKeepsItsMounts), a bundle short a provider
+// entry (TestABundleMissingAProviderEntryIsNotReady), and a repository no
+// apply has recorded on the switch (internal/infra's
+// TestAMountGoesOnlyWhenTheBundleIsReady). The mode is none of them: AB15
+// removed it from CredentialsServiceServes, and nothing else reads it.
+//
+// What THIS test pins is what the word does instead, which is the half of the
+// row a reader of R13 would get wrong. A project whose published node still
+// says it — the node a release before this one published, on a project no
+// republish has moved — is CARRIED FORWARD by the repository door's own read
+// (projectpolicy.DecodeCarriedForwardShapeFree -> Migrate -> migrateRemovedMode,
+// R4, AB8a): the node is read as the mode the migration writes, nothing is
+// written back (the read carries in memory; the policy stage of the same
+// `fugaro update` is the writer), and the repository is served exactly as one
+// whose node says `observe`. So the word keeps no mount — the retention the row
+// promised is gone with the mode, and the node it was promised for is the one
+// the migration rewrites in place.
+//
+// The mutation (run, restored): the repository door's own read asks
+// projectpolicy.Read instead of ReadCarriedForwardShapeFree — the node saying
+// the word is refused rather than carried, and the read below answers no
+// policy where the whole point is that it answers one.
+func TestABudgetOffRepositoryKeepsItsMounts(t *testing.T) {
+	if !policy.Mode(providerServedOffWord).Removed() {
+		t.Fatalf("%s is a budget mode this release knows: this test's whole subject is the word the vocabulary dropped (D3009)", providerServedOffWord)
+	}
+	entry := providerEntry(t, providerServedProvider)
+	theLoaderReadsProviderEntries(t)
+
+	off := providerServedRig(t, "", providerServedProviders, providerServedBundle(t, entry))
+	publishNode(t, off, providerServedOffWord)
+	e, cfg := providerServedEngine(t, off.initRig)
+	p, found, err := repoPolicyRead(t.Context(), e.lc)
+	if err != nil || !found || p == nil {
+		t.Fatalf("the repository door's own read answered no policy for a node saying %s (%+v, found=%v, err=%v): the carry is what makes such a node readable, and every clause below would be about a refusal instead", providerServedOffWord, p, found, err)
+	}
+	if p.Budget.Mode != config.BudgetObserve {
+		t.Errorf("the node saying %s is read back with mode %q, want %q: the reader carries the word forward to the mode the migration writes (migrateRemovedMode, R4, D3010), and a read that handed the word on would be a mode reaching a reader that has no accounting path under it", providerServedOffWord, p.Budget.Mode, config.BudgetObserve)
+	}
+	if raw, ok := off.db.Value(projectpolicy.PathShared()).(map[string]any); ok {
+		if b, ok := raw["budget"].(map[string]any); ok && b["mode"] != providerServedOffWord {
+			t.Errorf("the node the project published reads back as %v: the carry is in memory and the read writes nothing — the node is the CLI's to migrate, and `fugaro update`'s policy stage is the one writer of it (F22)", b["mode"])
+		}
+	}
+	pol := repoPolicyInput(e.lc, p, found, err)
+	if !providerServedDoor(t, e, cfg, pol, policyBudgetMode(pol)).CredentialsServiceOn() {
+		t.Fatalf("the repository is not ready for a node saying %s that publishes the allow-list: the word holds nothing off the switch any more (AB15, D3009)", providerServedOffWord)
+	}
+	got := providerServedMounts(t, e.lc, cfg, pol)
+	if len(got) != 0 {
+		t.Errorf("the repository of a project whose node says %s mounts %v, want none: the word is not a mode, the node is read as the one the migration writes, and the service serves this repository whole (KS13, R5, R10)", providerServedOffWord, got)
+	}
+
+	// And the same installation with the node the migration writes: the same
+	// record, the same mounts. The word is the whole of the difference between
+	// the two nodes, so it is the whole of what a run could read off it.
+	on := providerServedRig(t, "", providerServedProviders, providerServedBundle(t, entry))
+	publishNode(t, on, config.BudgetObserve)
+	e2, cfg2 := providerServedEngine(t, on.initRig)
+	p2, found2, err2 := repoPolicyRead(t.Context(), e2.lc)
+	if err2 != nil || !found2 || p2 == nil {
+		t.Fatalf("the fixture's node with the word the migration writes answered no policy (%+v, found=%v, err=%v): the contrast arm would say nothing", p2, found2, err2)
+	}
+	pol2 := repoPolicyInput(e2.lc, p2, found2, err2)
+	served := providerServedDoor(t, e2, cfg2, pol2, policyBudgetMode(pol2))
+	if !served.CredentialsServiceOn() {
+		t.Fatalf("the same repository is not ready for a node that says %q and publishes the list: the contrast arm would say nothing", config.BudgetObserve)
+	}
+	if got2 := providerServedMounts(t, e2.lc, cfg2, pol2); !slices.Equal(got2, got) {
+		t.Errorf("the two nodes plan %v and %v: a node saying %s and the node the migration writes are the same document to every reader of the installation, so they may not come apart on what a job mounts", providerServedOffWord, got, got2)
 	}
 }

@@ -136,9 +136,8 @@ type ResumeOutcome struct {
 }
 
 // ResumePauses is the seam the tick resumes through, and the whole of what PR4
-// adds to it. Its body is assigned by this file and stands only while nothing
-// else has made one (the guard in resume_stub.go), so the stub that stands
-// until the body exists is replaced by it without either file naming the other.
+// adds to it. Its body is assigned by this file: the stub that stood until it
+// existed was deleted by I2.
 //
 // caps and paused are the guard every path that starts a run asks before it
 // starts anything (Caps.KillSwitch's own note): the kill switch — both switches
@@ -259,10 +258,8 @@ func duePauses(paused []PausedRun, now time.Time) ([]duePause, []error) {
 }
 
 // The assignment stands only while nothing else has made one, exactly as the
-// suspend's does: resume_stub.go is presented after this file (resume.go sorts
-// before resume_stub.go), so an unguarded init there would run last and put the
-// body that resumes nothing back over this one. I2 deletes the stub once this
-// is the only answer there is.
+// suspend's does: nothing else assigns this seam, the stub that did until this
+// body existed having been deleted by I2.
 func init() {
 	if ResumePauses == nil {
 		ResumePauses = resumeDue

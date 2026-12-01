@@ -42,8 +42,10 @@
 #     line shaped like a provider key (`sk-ant-…`, `sk-or-v1-…`) — by a child
 #     that prints file names only and is given no value to look for;
 #   * **`fugaro accounts ls --json` naming the serving path**: each credential's
-#     type and the half that serves it (the credentials service for an
-#     Anthropic-key credential, a run's own gateway for an OpenRouter one);
+#     type and the half that serves it (the credentials service for both an
+#     Anthropic-key credential and an OpenRouter one, since a model provider's
+#     key is the service's too — the pool listing's own SERVED BY column answers
+#     the other question, which half walks a pool's order);
 #   * **one sandbox run served by it**: the check declares its own pool, points
 #     the craft the acceptance serves at that pool, publishes the node (the
 #     access half a run reads is the published one), launches one run, and reads
@@ -1259,7 +1261,7 @@ step_serving_path() {
   a_path=$(table_field "$SCRATCH/creds-after.txt" cred "$ANTHROPIC" 4)
   o_type=$(table_field "$SCRATCH/creds-after.txt" cred "$OPENROUTER" 3)
   o_path=$(table_field "$SCRATCH/creds-after.txt" cred "$OPENROUTER" 4)
-  local want_a=credsvc want_o=runner
+  local want_a=credsvc want_o=credsvc
   local problem=""
   if [ "$ANTHROPIC_DECLARED" = yes ]; then
     [ -n "$a_type" ] || problem="${problem:+$problem, }${ANTHROPIC}(not declared)"
@@ -1271,10 +1273,10 @@ step_serving_path() {
     [ "$o_path" = "$want_o" ] || problem="${problem:+$problem, }${OPENROUTER}(serving_path ${o_path:-none}, want ${want_o})"
   fi
   if [ -n "$problem" ]; then
-    fact serving-path FAIL "fugaro accounts ls --json in ${SANDBOX} reads ${ANTHROPIC} as type ${a_type:-none}/serving_path ${a_path:-none} and ${OPENROUTER} as type ${o_type:-none}/serving_path ${o_path:-none}, and the acceptance's clause is that the listing names each credential's serving path: an Anthropic-key credential is served by the credentials service (${want_a}) and an OpenRouter one by a run's own gateway (${want_o}). What is wrong here: ${problem}"
+    fact serving-path FAIL "fugaro accounts ls --json in ${SANDBOX} reads ${ANTHROPIC} as type ${a_type:-none}/serving_path ${a_path:-none} and ${OPENROUTER} as type ${o_type:-none}/serving_path ${o_path:-none}, and the acceptance's clause is that the listing names each credential's serving path: an Anthropic-key credential is served by the credentials service (${want_a}) and so is an OpenRouter one (${want_o}): the service holds a model provider's key and answers with it at the route the run names. What is wrong here: ${problem}"
     return 0
   fi
-  fact serving-path PASS "fugaro accounts ls --json names both credentials of ${INSTALLATION} with the half that serves them — ${ANTHROPIC} is type ${a_type} served by ${a_path} (the credentials service, which reads the key out of the bundle), ${OPENROUTER} is type ${o_type} served by ${o_path} (a run's own gateway) — which is the acceptance's clause and the thing that decides where a run's calls are spent"
+  fact serving-path PASS "fugaro accounts ls --json names both credentials of ${INSTALLATION} with the half that serves them — ${ANTHROPIC} is type ${a_type} served by ${a_path} (the credentials service, which reads the key out of the bundle), ${OPENROUTER} is type ${o_type} served by ${o_path} (the credentials service too: a model provider's key is its own secret there) — which is the acceptance's clause and the thing that decides where a run's calls are spent"
 }
 
 # step_wiring: the check's own pool, and the craft's access pointed at it. This

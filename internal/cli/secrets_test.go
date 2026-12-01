@@ -61,7 +61,7 @@ func TestSecretsSetFromPipe(t *testing.T) {
 	// the version it wrote, and the closing line under it (CL7a). The container
 	// is on the line because the person who stored the value is the one who has
 	// to be able to find it in Secret Manager; the value is on neither stream.
-	want := markDone + " Storing claude-oauth-token version 1 in " + claudeSecret + "\nDone in <the run's own>, 1 step\n"
+	want := markDone + " Storing claude-oauth-token version 1 in " + claudeSecret + "\nDone in <the run's own>, 1 step (1 changed, 0 unchanged)\n"
 	if got := withoutRunOwn(out); got != want || strings.Contains(out+errOut, tokenValue) {
 		t.Fatalf("stdout %q, stderr %q", out, errOut)
 	}
@@ -348,9 +348,6 @@ func TestSecretsAndCloudCommandsRefuseHTTP2Debug(t *testing.T) {
 			{"logs", "some-run"},
 			{"diagnose", "some-run"},
 			{"cancel", "some-run"},
-			// The owner's own command, and the one whose credential is the
-			// widest: it writes the delete list at the runs bucket's root.
-			{"allow-delete", "google_cloud_run_v2_job.web"},
 		} {
 			_, errOut, err := executeStdin(t, tokenValue, args...)
 			if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "http2debug") || strings.Contains(err.Error()+errOut, tokenValue) {

@@ -331,17 +331,19 @@ FUGARO_EOF
 # The credentials listing: the names, the types and the half that serves each —
 # never a value. `serving_path` is the config's own spelling of that half
 # (config.CredentialServingPath): "credsvc" or "runner", as `fugaro accounts ls
-# --json` prints it, and the pool listing below reads the same half as prose.
+# --json` prints it — the credentials service for an OpenRouter key too, whose
+# value it holds since KS11. The pool listing below answers the other question
+# (which half WALKS the list, config.PoolWalkPath) and prints it as prose.
 write_creds() { # json-dir MODE
   case "$2" in
   missing-member)
     cat >"$1/creds-missing-member.json" <<JSON
-{"repo":"acme/sandbox","accounts":["default"],"complete":true,"credentials":[{"name":"$first_member","type":"openrouter","serving_path":"runner"}]}
+{"repo":"acme/sandbox","accounts":["default"],"complete":true,"credentials":[{"name":"$first_member","type":"openrouter","serving_path":"credsvc"}]}
 JSON
     ;;
   esac
   cat >"$1/creds.json" <<JSON
-{"repo":"acme/sandbox","accounts":["default"],"complete":true,"credentials":[{"name":"$first_member","type":"openrouter","serving_path":"runner"},{"name":"$second_member","type":"openrouter","serving_path":"runner"},{"name":"claude-oauth-work","type":"anthropic","serving_path":"credsvc"}]}
+{"repo":"acme/sandbox","accounts":["default"],"complete":true,"credentials":[{"name":"$first_member","type":"openrouter","serving_path":"credsvc"},{"name":"$second_member","type":"openrouter","serving_path":"credsvc"},{"name":"claude-oauth-work","type":"anthropic","serving_path":"credsvc"}]}
 JSON
 }
 

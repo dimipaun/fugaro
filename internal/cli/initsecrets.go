@@ -40,10 +40,13 @@ import (
 //   - nothing is prompted when a coding agent's environment is present
 //     (agentMarkers), or when stdin, stdout or stderr is not a terminal (a
 //     redirected stderr would send the prompt to a file and make the user
-//     type blind). This is a mitigation, not a barrier: an agent that already
-//     holds a secret's bytes, or drives a pty, can get around any gate here.
-//     The real controls are that the skills never touch a value (their
-//     forbidden-instruction lint) and that the user types it.
+//     type blind). A coding agent's session is answered with one line naming
+//     the missing names and the commands that store them, and a skip: nobody is
+//     at that session's terminal to type a value, and the update goes on past
+//     the stage (agentSkipLine, D3425). This is a mitigation, not a barrier: an
+//     agent that already holds a secret's bytes, or drives a pty, can get
+//     around any gate here. The real controls are that the skills never touch a
+//     value (their forbidden-instruction lint) and that the user types it.
 //   - the secrets asked for are the ones the repository's jobs mount
 //     (infra.SecretMounts, the function that mounts them), read from the
 //     checkout's fugaro.yaml: the git credential, the Claude credential the
@@ -227,6 +230,10 @@ type secretsStage struct {
 	// same line three times.
 	lines         []initflow.RepoLine
 	linesReported bool
+	// agentLine is the line the list door answered a coding agent's session
+	// with (D3425), which Note hands the loop: the lines above are what the
+	// stage's detail is composed from, so the skip is said beside them.
+	agentLine string
 	// saidValues is the once-per-run guard of the flag's own line, which the
 	// stage prints where it asks for a value (sayValues): Check, Plan and Apply
 	// all reach the decision, and a reader must not read the line three times.
@@ -910,6 +917,30 @@ func describeNeeds(names []string) string {
 	return "no value stored for " + strings.Join(names, ", ")
 }
 
+// agentSkipLine is the one line both doors answer a coding agent's session with
+// (D3425): what is missing, and the commands that store it. The commands are
+// the ones the stage's own Left carries for a person, in the same order,
+// because a value is nobody else's to type and the run may not stop for a step
+// the session cannot take — a session that skips says what to run, at the
+// owner's own terminal, and the update goes on. (That terminal is also the only
+// one `fugaro secrets set` takes a value at: it refuses a session itself.)
+//
+// needs is empty on the list door, whose own lines already say one repository at
+// a time what is missing: the line there is the commands alone, which name the
+// secrets they store.
+//
+// One line, and as short as the names and commands it has to name allow: the
+// fixed part is what a person reads for one name — under CLAUDE.md's bound — and
+// a run whose jobs mount several names them all rather than dropping the ones
+// that would not fit.
+func agentSkipLine(needs, cmds []string) string {
+	line := "in your own terminal, run: " + strings.Join(cmds, ", ")
+	if len(needs) > 0 {
+		line = strings.Join(needs, "; ") + "; " + line
+	}
+	return line
+}
+
 // providerKeyNotTakenNotice is what the stage says about the names resolve
 // dropped because they are a configured model provider's own key
 // (config.ProviderBySecret). A provider key has been the credentials service's
@@ -980,14 +1011,13 @@ func (s *secretsStage) Check(ctx context.Context) (initflow.Status, error) {
 	}
 	detail := describeNeeds(s.missing) + note
 	if !s.canPrompt() {
-		if m := agentMarker(os.Getenv, s.e.r.stdinTerminal()); m != "" {
-			detail += "; a coding agent's session is present (" + m + " is set), so " + initflow.NeedsTerminal("typing the values") + "; run " + selfCommand() + " secrets set in your own terminal window"
-			if h := initflow.IDEHint(m); h != "" {
-				detail += " (" + h + ")"
-			}
-		} else {
-			detail += "; " + initflow.NeedsTerminal("typing the values")
+		if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
+			// A coding agent's session takes no value (D3347), and it is not a
+			// needs-you either: the line says what is missing and the command
+			// that stores each, and the run goes on (D3425).
+			return initflow.Status{State: initflow.Skipped, Detail: agentSkipLine([]string{describeNeeds(s.missing)}, s.leftCommands(s.tg, s.missing, nil))}, nil
 		}
+		detail += "; " + initflow.NeedsTerminal("typing the values")
 		lf := s.Left()
 		return initflow.Status{State: initflow.NeedsYou, Detail: detail, Left: &lf}, nil
 	}
@@ -1061,6 +1091,21 @@ func (s *secretsStage) checkList(ctx context.Context) (initflow.Status, error) {
 		// printed here, where the ask it speaks about really happens.
 		s.sayValues()
 		return initflow.Status{State: initflow.Todo, Detail: strings.Join(needs, "; ") + "; asks for each at a hidden prompt"}, nil
+	case len(needs) > 0 && agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "":
+		// As the checkout door's Check: a coding agent's session takes no value,
+		// so the stage says what is missing and the command that stores each and
+		// the update goes on (D3425). The commands are the ones Left carries for
+		// a person, in the same order -- and the line is also what Note answers
+		// with, because the lines above are what the loop composes this stage's
+		// detail from and the skip would otherwise say nothing. What is missing
+		// is those lines' own sentence, one repository at a time, so this one
+		// carries the commands alone.
+		cmds := s.leftList().Commands
+		s.agentLine = strings.Join(needs, "; ")
+		if len(cmds) > 0 {
+			s.agentLine = agentSkipLine(nil, cmds)
+		}
+		return initflow.Status{State: initflow.Skipped, Detail: s.agentLine}, nil
 	case len(needs) > 0:
 		lf := s.Left()
 		return initflow.Status{State: initflow.NeedsYou, Detail: strings.Join(needs, "; "), Left: &lf}, nil
@@ -1120,6 +1165,14 @@ func (s *secretsStage) reportList(lines []initflow.RepoLine) {
 // RepoLines is what the stage reported about each repository, which the loop
 // carries into the stage's result and its event (R12, U13).
 func (s *secretsStage) RepoLines() []initflow.RepoLine { return slices.Clone(s.lines) }
+
+// Note is the stage's own line where it has one, which on this door is the line
+// it answered a coding agent's session with (D3425). The list door reports one
+// line per repository, so the loop composes the stage's detail from those and
+// the skip's line would be dropped on the way to the account and the record --
+// the names and the commands that store them, which is all the run leaves a
+// person here (initflow.StageNote).
+func (s *secretsStage) Note() string { return s.agentLine }
 
 func (s *secretsStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
 	st, err := s.Check(ctx)

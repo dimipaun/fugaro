@@ -170,8 +170,15 @@ func dropModelMounts(ws *WorkflowSpec, served string) {
 		if !config.IsServiceHeldModelEnv(env, served, ws.StageAccount) {
 			continue
 		}
+		// The name is kept before the mount goes: a provider key's logical
+		// name is the owner's own and says nothing about being a model
+		// credential, so the variable this drop is reading it as is the only
+		// evidence a reader with a container and no job has
+		// (ServedModelSecretNames, config.IsServiceHeldModelSecret).
+		ws.ServedModelSecretNames = append(ws.ServedModelSecretNames, ws.SecretEnv[env])
 		delete(ws.SecretEnv, env)
 	}
+	slices.Sort(ws.ServedModelSecretNames)
 	if ws.Env != nil {
 		ws.Env[runner.SecretEnvsVar] = redactionEnvs(ws.SecretEnv)
 	}

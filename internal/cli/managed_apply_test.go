@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"golang.org/x/oauth2"
-	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	storage "google.golang.org/api/storage/v1"
 
@@ -281,11 +281,8 @@ func TestManagedApplyRefusesWhenNoBudgetReadOpensTheGate(t *testing.T) {
 			// And nothing was written anywhere: the refusal's cloud calls are
 			// reads, from the fakes' own logs.
 			noWriteAcrossFakes(t, r)
-			// Nor did it reach the steps behind the gate: the owner's delete
-			// list was never read and nobody was asked who is running.
-			if readAllowList(r) {
-				t.Error("the delete list was read past a closed gate")
-			}
+			// Nor did it reach the steps behind the gate: nobody was asked who
+			// is running.
 			if callerAsked {
 				t.Error("the caller's identity was asked past a closed gate")
 			}
@@ -333,26 +330,12 @@ func TestManagedApplyRefusesUnmanaged(t *testing.T) {
 		t.Errorf("an unmanaged project was answered with the fence's sentence, so an owner whose marker records an invalid figure reads the wrong cure:\n%s", said)
 	}
 	// And nothing of the project was touched: the fakes' logs are reads only,
-	// terraform was never launched, and the owner's delete list was never read
-	// — the steps behind the gate are behind it.
+	// and terraform was never launched — the steps behind the gate are behind
+	// it.
 	noWriteAcrossFakes(t, r)
 	if _, err := os.Stat(r.log); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("terraform was launched on the way to the refusal (%s: %v)", r.log, err)
 	}
-	if readAllowList(r) {
-		t.Error("the delete list was read past a closed gate")
-	}
-}
-
-// readAllowList reports whether the GCS fake was asked for the owner's
-// delete list.
-func readAllowList(r *initRig) bool {
-	for _, req := range r.gcs.Requests() {
-		if strings.Contains(req.Path, "allow-delete.json") || strings.Contains(req.Path, "allow-delete") {
-			return true
-		}
-	}
-	return false
 }
 
 // managedOpenGateRig is the rig a managed apply that gets PAST the gate runs
@@ -424,7 +407,7 @@ func managedOpenGateRig(t *testing.T) (*initRig, string, func() []string) {
 
 // TestManagedApplyRunsPastAnOpenGate (M5): with a valid version-2 marker the
 // command goes on past the gate, over the fakes, to the steps the gate guards:
-// the owner's delete list is read, the deployer account is assumed through the
+// the deployer account is assumed through the
 // impersonation API, and terraform is launched (the fake's init). The run need
 // not finish — what is pinned is that an open gate is not a dead end, which the
 // refusal table above (none of these reached) cannot show on its own.
@@ -433,9 +416,6 @@ func TestManagedApplyRunsPastAnOpenGate(t *testing.T) {
 
 	_, _, _ = execute(t, "managed", "apply", root)
 
-	if !readAllowList(r) {
-		t.Error("an open gate did not go on to read the owner's delete list")
-	}
 	calls := mints()
 	if !slices.ContainsFunc(calls, func(p string) bool { return strings.HasSuffix(p, ":generateAccessToken") }) {
 		t.Errorf("an open gate did not go on to assume the deployer (impersonation calls: %v)", calls)
@@ -623,9 +603,6 @@ func TestManagedApplyWarnsWhenTheMarkerRecordsNoBudget(t *testing.T) {
 	}
 	// And a warning is not a refusal: the run goes on past the gate to the
 	// steps it guards, which is what "the apply proceeds" promises.
-	if !readAllowList(r) {
-		t.Error("a warned gate did not go on to read the owner's delete list")
-	}
 	calls := mints()
 	if !slices.ContainsFunc(calls, func(p string) bool { return strings.HasSuffix(p, ":generateAccessToken") }) {
 		t.Errorf("a warned gate did not go on to assume the deployer (impersonation calls: %v)", calls)
@@ -776,7 +753,7 @@ func TestManagedApplyRegistersNoWayToNameAnAddress(t *testing.T) {
 	if !strings.HasPrefix(apply.Use, "apply ROOT") {
 		t.Errorf("apply's Use is %q: the root is its one argument", apply.Use)
 	}
-	for _, name := range []string{"allow-delete", "yes", "non-interactive", "json", "plan-only"} {
+	for _, name := range []string{"yes", "non-interactive", "json", "plan-only"} {
 		if apply.Flags().Lookup(name) != nil {
 			t.Errorf("apply registers --%s: a managed apply takes no address and no way past a prompt of its own", name)
 		}
@@ -786,10 +763,12 @@ func TestManagedApplyRegistersNoWayToNameAnAddress(t *testing.T) {
 	declared := map[string]bool{}
 	apply.Flags().VisitAll(func(f *pflag.Flag) { declared[f.Name] = true })
 	want := map[string]bool{}
-	newAllowDeleteCmd().Flags().VisitAll(func(f *pflag.Flag) { want[f.Name] = true })
+	var cloud cobra.Command
+	addCloudFlags(&cloud, &cloudOptions{})
+	cloud.Flags().VisitAll(func(f *pflag.Flag) { want[f.Name] = true })
 	for name := range declared {
 		if !want[name] {
-			t.Errorf("apply declares --%s, which fugaro allow-delete's cloud flags do not: a flag this command added needs to say what it does in a managed project", name)
+			t.Errorf("apply declares --%s, which the cloud flags do not: a flag this command added needs to say what it does in a managed project", name)
 		}
 	}
 	// --project is among them: the command acts on a project.
@@ -1621,28 +1600,6 @@ func sorted(in []string) []string { return slices.Sorted(slices.Values(in)) }
 
 // slicesEqual is a and b with the same entries in the same order.
 func slicesEqual(a, b []string) bool { return slices.Equal(a, b) }
-
-// M4: the delete list's read errors are interpolated through safetext.Field,
-// for both the refused-list and the access-denied branch: a C1 CSI, a bidi
-// override, a newline and a 10,000-character string in the error each come out
-// neutralised and cut.
-func TestManagedListErrSanitisesTheReadError(t *testing.T) {
-	lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject}
-	for _, payload := range []string{"csi\u009b31m", "bidi‮evil", "line\nforged", strings.Repeat("z", 10000)} {
-		for name, err := range map[string]error{
-			"refused":       fmt.Errorf("%w: %s", managed.ErrRefused, payload),
-			"access denied": &googleapi.Error{Code: http.StatusForbidden, Message: payload},
-		} {
-			got := managedListErr(lc, initRunsBucket, err).Error()
-			if strings.ContainsAny(got, "\u009b‮\n") {
-				t.Errorf("%s: the refusal carries a raw control, bidi or newline: %q", name, got)
-			}
-			if len([]rune(got)) > 1000 {
-				t.Errorf("%s: the refusal is %d runes: the error was not cut", name, len([]rune(got)))
-			}
-		}
-	}
-}
 
 // Round 3, L2: a failed project-number read is reported through
 // safetext.Field: the API's own text (a body) cannot reach the terminal raw.

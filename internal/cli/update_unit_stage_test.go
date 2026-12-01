@@ -172,9 +172,10 @@ func TestUpdateWithoutTerminalWritesNoUnit(t *testing.T) {
 }
 
 // TestUpdateInAgentSessionWritesNoUnit: a coding agent's session writes no unit
-// either, and the skip is the marker's own sentence — the one an agent reads and
-// passes on to the person, whose next terminal `fugaro update` installs it
-// (D2700, and T8's rule for the re-render read the same way).
+// either, and since D3425 the skip is the line every run nobody is at leaves on
+// this door: a unit is written only in a run a person is at, and the person's
+// next terminal `fugaro update` is what installs it (D2700, and T8's rule for
+// the re-render read the same way).
 func TestUpdateInAgentSessionWritesNoUnit(t *testing.T) {
 	unitHome(t)
 	f := fakeUnitService(t)
@@ -188,8 +189,8 @@ func TestUpdateInAgentSessionWritesNoUnit(t *testing.T) {
 	if got := stateOf(res, initflow.Unit); got != initflow.Skipped {
 		t.Fatalf("the step is %s in an agent's session, want skipped:\n%+v", got, res.Stages)
 	}
-	if d := res.Stages[0].Detail; !strings.Contains(d, "CLAUDECODE") {
-		t.Errorf("the skip does not carry the marker's own sentence: %q", d)
+	if d := res.Stages[0].Detail; !strings.Contains(d, "nobody at it") || !strings.Contains(d, "update at your own terminal installs it") {
+		t.Errorf("the skip is not the line a run nobody is at leaves on this door: %q", d)
 	}
 	if askedSomething(out) {
 		t.Errorf("an agent's run asked a question:\n%s", out)
@@ -486,16 +487,19 @@ func TestUpdateUnitStepAsksNothingAndIsLeftForThePerson(t *testing.T) {
 		t.Errorf("--yes reached the service manager: %v", f.reloads)
 	}
 
-	// And an agent's session: the same file, the marker's own sentence, and no
-	// write.
+	// And an agent's session: the same file, and no write. The stage reads no
+	// marker of its own any more (D3425), and a re-render is the step it leaves
+	// to the loop in every run --yes does not cover — so in a session it is the
+	// loop's own gate that answers it (initflow/loop.go agentStage, the half
+	// AG2a lifts), and what this reads is the same step, refused one layer up.
 	e, _ = updateUnitEngine(t, &initOptions{})
 	t.Setenv("CLAUDECODE", "1")
 	res, _ = runUnitStage(t, e, newUpdateUnitStage(e))
-	if got := stateOf(res, initflow.Unit); got != initflow.Skipped {
-		t.Fatalf("the step is %s in an agent's session, want skipped:\n%+v", got, res.Stages)
+	if got := stateOf(res, initflow.Unit); got != initflow.NeedsYou {
+		t.Fatalf("the step is %s in an agent's session, want needs-you:\n%+v", got, res.Stages)
 	}
-	if d := res.Stages[0].Detail; !strings.Contains(d, "CLAUDECODE") {
-		t.Errorf("the skip does not carry the marker's own sentence: %q", d)
+	if d := res.Stages[0].Detail; !strings.Contains(d, "not through a coding agent") {
+		t.Errorf("the step left for the session is not the loop's own refusal: %q", d)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != previousTemplate {
 		t.Errorf("an agent's session wrote the unit (err %v):\n%s", err, data)

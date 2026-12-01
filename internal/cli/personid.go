@@ -212,22 +212,22 @@ func personIdentity(ctx context.Context, url, what string) (personMint, error) {
 // gcloud's own words are another writer's.
 func personGcloudIdentity(ctx context.Context, url, what string) (string, error) {
 	if _, err := reviewGcloudLookPath(reviewGcloudBin); err != nil {
-		return "", userErr("%s with a token the installation's credentials service mints for you, and the %s command that mints one is not on PATH: install the Google Cloud CLI (https://cloud.google.com/sdk/docs/install) and run `%s auth application-default login`", what, reviewGcloudBin, reviewGcloudBin)
+		return "", userErr("%s with a Google ID token, and %s is not on PATH: install the Google Cloud CLI, then run `%s auth application-default login`", what, reviewGcloudBin, reviewGcloudBin)
 	}
 	cfg, err := personGcloudAccount(ctx)
 	if err == nil && !cfg.loggedIn() {
 		err = errors.New("gcloud names no active account")
 	}
 	if err != nil {
-		return "", userErr("%s with a token the installation's credentials service mints for you, and this machine has no Google account for %s to mint one with and no Application Default Credentials: run `%s auth application-default login` and try again", what, reviewGcloudBin, reviewGcloudBin)
+		return "", userErr("%s with a Google ID token, and this machine has no Google account: run `%s auth application-default login`", what, reviewGcloudBin)
 	}
 	out, err := reviewGcloudRun(ctx, personIdentityArgs(url, cfg)...)
 	if err != nil {
-		return "", userErr("%s with a token the installation's credentials service mints for you, and your own Google ID token could not be minted: run `%s auth application-default login` and try again", what, reviewGcloudBin)
+		return "", userErr("%s with a Google ID token, and it could not be minted: run `%s auth application-default login`", what, reviewGcloudBin)
 	}
 	tok := strings.TrimSpace(string(out))
 	if tok == "" || len(tok) > reviewIdentityMaxBytes || !reviewPrintableToken(tok) {
-		return "", userErr("%s with a token the installation's credentials service mints for you, and `%s auth print-identity-token` answered with no usable identity token: run `%s auth application-default login` and try again", what, reviewGcloudBin, reviewGcloudBin)
+		return "", userErr("%s with a Google ID token, and %s gave no usable identity token: run `%s auth application-default login`", what, reviewGcloudBin, reviewGcloudBin)
 	}
 	return tok, nil
 }

@@ -33,7 +33,7 @@ import (
 
 // fugaro restore (docs/managed-projects/spec.md, D66) rebuilds a managed
 // project from zero: the project that was lost is gone — the state, the
-// bucket, the marker, the delete list and the data with it — and what comes
+// bucket, the marker and the data with it — and what comes
 // back is a NEW GCP project, a from-zero apply of the repository's
 // agent-authored root, and a list of what is not coming back.
 //
@@ -103,8 +103,8 @@ func newRestoreCmd() *cobra.Command {
 		Short: "Rebuild a managed project from zero, into a new GCP project ID, and print what is not restored",
 		Long: `Rebuild a managed project from zero into a NEW GCP project ID.
 
-A managed project is one fugaro created, with a marker and an owner-written
-delete list. When it is lost — deleted, or closed — its ID stays reserved for
+A managed project is one fugaro created, with a marker. When it is lost —
+deleted, or closed — its ID stays reserved for
 about thirty days, so this is a restore into a new project:
 
   - NEW_PROJECT_ID is the GCP project the installation is rebuilt in. It is
@@ -116,7 +116,7 @@ about thirty days, so this is a restore into a new project:
   - ROOT is the repository's agent-authored Terraform root, in the checkout
     whose fugaro.yaml names the project. It is applied from zero through the
     SAME path fugaro managed apply runs — the managed allowlist, the
-    deterministic gate over the saved plan, the owner's delete list, and the
+    deterministic gate over the saved plan, and the
     deployer account of D75 — into the dedicated state bucket the new project
     was created with. No prior state is read: the state lived in the project
     that was lost.
@@ -147,11 +147,8 @@ command is refused in a coding agent's session.
 It ends by printing what was NOT restored, as a list: the runs that were in
 flight and their counters, the spend history and the kill-switch state, the
 Firestore and RTDB application data, the Firestore database's location (which
-is permanent and can never be changed), every secret value, the plan files
-that were never stored, and the owner-written delete list — fugaro/allow-delete.json
-is not carried across and nothing here re-creates it, so until the owner writes
-it again with fugaro allow-delete every delete and replace in the new project
-is refused (D74). The project layer and the project's recipes are not held by
+is permanent and can never be changed), every secret value, and the plan files
+that were never stored. The project layer and the project's recipes are not held by
 the repository and are not re-published: the command names them and the one
 command that publishes each. The deployer account is the one thing that is
 re-created rather than lost, and the output says so.`,
@@ -841,7 +838,7 @@ func restoreOldReadable(ctx context.Context, c *infra.Clients, gcpProject string
 // become the installation's on disk (planConfig).
 func restoreConfig(lc, onDisk *localcfg.Config, newID string) (*localcfg.Config, []string, error) {
 	if got, want := lc.RunsBucketName(), "fugaro-runs-"+lc.GCPProject; got != "" && got != want {
-		return nil, nil, userErr("the project config names runs_bucket %s, and an installation whose runs bucket is not the default %s for %s cannot be moved by a restore: the marker, the delete list and the shared config are all read from the default name, so point the config at %s or move runs_bucket yourself", got, want, lc.GCPProject, want)
+		return nil, nil, userErr("the project config names runs_bucket %s, and an installation whose runs bucket is not the default %s for %s cannot be moved by a restore: the marker and the shared config are both read from the default name, so point the config at %s or move runs_bucket yourself", got, want, lc.GCPProject, want)
 	}
 	if s := lc.Terraform.StateBucket; s != "" && s != "fugaro-tfstate-"+lc.GCPProject {
 		return nil, nil, userErr("the project config names terraform.state_bucket %s, which is a bucket of its own rather than %s's default: a restore cannot know where that bucket's successor should be. Remove terraform.state_bucket from the config (fugaro setup derives fugaro-tfstate-%s) or move it yourself", s, lc.GCPProject, newID)
@@ -1370,7 +1367,6 @@ func restoreNotRestored(old *localcfg.Config, newID string) []string {
 		"the Firestore database's location: the new project's database is created where that installation's own region puts it, and a location can never be changed afterwards (a database that is already there is adopted where it is when it is empty or carries Fugaro's mark)",
 		"every secret value: the secrets are in the old project's Secret Manager and are never carried across. Set them again in the new project with fugaro secrets set, and treat the old values as disclosed if the old project was not deleted for you alone",
 		fmt.Sprintf("the plan files that were never stored: nothing reads a plan out of %s's state, and nothing here reads prior state either — the root is applied from zero", old.GCPProject),
-		fmt.Sprintf("%s: the owner's delete list is NOT carried across, and nothing this restore runs re-creates it. Write it again with fugaro allow-delete, and until you do, every delete and every replacement in %s is refused (D74)", managed.AllowDeleteObject, newID),
 		fmt.Sprintf("the project layer, gs://%s/%s: the repository does not hold it and this restore does not re-publish it — there is no path for that yet (the Gap's finding 32). Publish it again yourself, from a copy, with fugaro config publish", bucket, config.LayerKey),
 		fmt.Sprintf("the project's recipes, gs://%s/%s<name>.yaml: the repository does not hold them and this restore does not re-publish them either. Publish each one again with fugaro recipes publish", bucket, recipe.ObjectPrefix),
 		fmt.Sprintf("and the one thing that is RE-CREATED rather than lost: %s, with the deployer's custom roles and their bindings on gs://%s (the fmgd- fenced ones only where the installation opts in, which nothing does in this release). The creating path builds it with the rest of the installation (D75), so a managed apply works in %s without a step of its own", managedmode.DeployerAccount(newID), managedmode.ManagedStateBucketName(newID), newID),

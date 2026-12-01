@@ -44,10 +44,12 @@ const poolWithoutLauncherTableYAML = `model_routing:
 // empty model set.
 //
 // agent.model is a lifted key (R1, D3237), and the arms therefore move the
-// fixture's base image to l8Since, the release that stops reading it: a
-// repository's own model on an older image is L8's own refusal, which is not
-// the refusal these tests read. The model is the project layer's (S1, D3237),
-// so poolFixture publishes it there and keeps the key in the file.
+// fixture's base image to liftRefusalSince, past both releases that judge it:
+// l8Since stops reading the key, and release B refuses a repository that still
+// writes it (XB1, XB4), so either release's own image gate would answer with
+// L8's refusal rather than the one these tests read. The model is the project
+// layer's (S1, D3237), so poolFixture publishes it there and keeps the key in
+// the file.
 const poolModelRepoYAML = `version: 1
 project: aurora
 git:
@@ -75,7 +77,7 @@ func poolFixture(t *testing.T, table string) *projectJobFixture {
 	t.Helper()
 	f := newCascadeProjectJobFixture(t, poolModelRepoYAML)
 	projectJobCheckoutYAML(t, publishFilePins(t, f.cloudFixture, poolModelRepoYAML))
-	f.rewriteConfig(t, "fugaro-base/fugaro-base:"+nodeRelease, "fugaro-base/fugaro-base:"+l8Since)
+	f.rewriteConfig(t, "fugaro-base/fugaro-base:"+nodeRelease, "fugaro-base/fugaro-base:"+liftRefusalSince)
 	f.appendConfig(t, table)
 	f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceFixtureURL+"\n")
 	markRepoCredentialsServiceReady(t, f.cloudFixture)
@@ -102,9 +104,10 @@ func TestTokenFlagIsRejectedWithTheFix(t *testing.T) {
 	t.Run("a repository the table serves", func(t *testing.T) {
 		f := newProjectJobFixtureMode(t, "enforce")
 		// The fixture's base image is the release the policy node needs, which
-		// is older than the one a repository's own agent.model needs (L8): the
-		// refusal this arm reads is the flag's, so the image moves first.
-		f.rewriteConfig(t, "fugaro-base/fugaro-base:"+nodeRelease, "fugaro-base/fugaro-base:"+l8Since)
+		// is older than the one a repository's own agent.model needs (L8,
+		// liftRefusalSince): the refusal this arm reads is the flag's, so the
+		// image moves first.
+		f.rewriteConfig(t, "fugaro-base/fugaro-base:"+nodeRelease, "fugaro-base/fugaro-base:"+liftRefusalSince)
 		f.appendConfig(t, poolEveryModelTableYAML)
 		projectJobCheckoutYAML(t, chainLaunchYAML)
 		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261126-090000-c512",

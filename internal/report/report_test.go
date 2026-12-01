@@ -203,7 +203,7 @@ func TestSummaryUsesTheInjectedClock(t *testing.T) {
 	if o.State != Done {
 		t.Errorf("Summary state is %v, want Done", o.State)
 	}
-	if want := "Done in 4.2s, 2 steps\n"; !strings.HasSuffix(out.String(), want) {
+	if want := "Done in 4.2s, 2 steps (2 changed, 0 unchanged)\n"; !strings.HasSuffix(out.String(), want) {
 		t.Errorf("the closing line is missing: want it to end with %q, got:\n%q", want, out.String())
 	}
 }
@@ -711,7 +711,39 @@ func TestAStoppedRunSaysHowToResumeIt(t *testing.T) {
 	r.Step("preflight").Done("ready")
 	r.RerunFrom("fugaro setup", "project")
 	r.Summary()
-	if got := done.String(); !strings.HasSuffix(got, "Done in 0.0s, 1 step\n") {
+	if got := done.String(); !strings.HasSuffix(got, "Done in 0.0s, 1 step (1 changed, 0 unchanged)\n") {
 		t.Errorf("a run that finished lost its own closing line:\n%q", got)
+	}
+}
+
+// TestSummaryCountsUnchanged: the closing line says what the run did with the
+// steps it counted (D3474) — how many changed something and how many did not —
+// so a repeat update is read off one line rather than by scrolling back
+// through the step lines above it. The two counts always add up to the steps.
+func TestSummaryCountsUnchanged(t *testing.T) {
+	var out bytes.Buffer
+	r := New(Options{Out: &out, Getenv: noEnv, NoColor: true})
+	r.Step("Applying infrastructure changes").Done("applied: 1 to add")
+	r.Step("Updating images").Unchanged("")
+	r.Step("Publishing the policy").Skipped("unchanged: nothing it plans with has moved")
+	o := r.Summary()
+	if o.Steps != 3 || o.Changed != 1 || o.Unchanged != 2 {
+		t.Fatalf("Summary is %d steps, %d changed, %d unchanged, want 3, 1, 2", o.Steps, o.Changed, o.Unchanged)
+	}
+	if want := "Done in 0.0s, 3 steps (1 changed, 2 unchanged)\n"; !strings.HasSuffix(out.String(), want) {
+		t.Errorf("the closing line does not count what changed: want it to end with %q, got:\n%q", want, out.String())
+	}
+	// A step that failed or was left for the user changed nothing, and the run
+	// that failed prints no split at all: the count beside "Failed" is already
+	// the least of what that line has to say.
+	var stopped bytes.Buffer
+	f := New(Options{Out: &stopped, Getenv: noEnv, NoColor: true})
+	f.Step("Applying infrastructure changes").Failed(errors.New("boom"), nil)
+	fo := f.Summary()
+	if fo.Changed != 0 || fo.Unchanged != 1 {
+		t.Errorf("a failed step counted %d changed, %d unchanged, want 0 and 1", fo.Changed, fo.Unchanged)
+	}
+	if strings.Contains(stopped.String(), "changed") {
+		t.Errorf("a failed run's closing line carries the split:\n%q", stopped.String())
 	}
 }

@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 // execute runs the fugaro command tree with args and captures its output.
@@ -36,6 +39,48 @@ func TestVersion(t *testing.T) {
 func TestNoGCPCommand(t *testing.T) {
 	if _, _, err := execute(t, "gcp", "--help"); err == nil || !strings.Contains(err.Error(), "unknown command") {
 		t.Fatalf("fugaro gcp: err = %v, want unknown command", err)
+	}
+}
+
+// TestNoAllowDeleteCommand: DG1b retires `fugaro allow-delete` (D3427). The
+// owner's delete list went with it, so a removal is judged by what it deletes
+// (tf.Guard's class rule) and no command approves one by address.
+func TestNoAllowDeleteCommand(t *testing.T) {
+	for _, c := range NewRootCmd().Commands() {
+		if c.Name() == "allow-delete" {
+			t.Fatalf("fugaro allow-delete is registered, and the command retired with the delete list (D3427)")
+		}
+	}
+	if _, _, err := execute(t, "allow-delete"); err == nil || !strings.Contains(err.Error(), "unknown command") {
+		t.Fatalf("fugaro allow-delete: err = %v, want unknown command", err)
+	}
+}
+
+// terminal patches the terminal test budget's way: the command asks for a
+// typed confirmation only when stdin is one.
+func terminal(t *testing.T, is bool) {
+	t.Helper()
+	old := stdinIsTerminal
+	stdinIsTerminal = func(io.Reader) bool { return is }
+	t.Cleanup(func() { stdinIsTerminal = old })
+}
+
+// assertNamesNoFlagItLacks holds a refusal to the command's own flag set: every
+// --flag it names is one the command defines. It is about a command with no
+// --yes, which is the shape a typed confirmation has.
+func assertNamesNoFlagItLacks(t *testing.T, cmd *cobra.Command, err error) {
+	t.Helper()
+	if cmd.Flags().Lookup("yes") != nil {
+		t.Fatalf("this assertion is about a command that defines no --yes, and %s does", cmd.Name())
+	}
+	for _, f := range strings.Fields(err.Error()) {
+		name := docFlagToken(f)
+		if name == "" {
+			continue
+		}
+		if cmd.Flags().Lookup(name) == nil && cmd.PersistentFlags().Lookup(name) == nil {
+			t.Errorf("the refusal names --%s, which this command does not define: %v", name, err)
+		}
 	}
 }
 

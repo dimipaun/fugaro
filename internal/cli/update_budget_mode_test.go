@@ -225,8 +225,14 @@ func TestUpdateIsANoOpAfterTheRaise(t *testing.T) {
 	if got := db.Value(budget.PathMode); got != budget.ModeEnforce {
 		t.Errorf("%s = %v, want %s", budget.PathMode, got, budget.ModeEnforce)
 	}
-	if said := out + errOut; strings.Contains(said, budget.PathMode) || strings.Contains(said, "budget mode") {
+	// The mode's own nodes and nothing else: the step that raises the mode is
+	// on the screen either way, and a run that found the mode it set says so
+	// with the unchanged mark (D3474).
+	if said := out + errOut; strings.Contains(said, budget.PathMode) {
 		t.Errorf("the run acted on a mode the update itself set:\n%s", said)
+	}
+	if l := tailStepLineOf(reportLines(out), tailStepBudgetMode); !strings.HasPrefix(l, markUnchanged+" ") {
+		t.Errorf("the budget step is %q after the raise, want its unchanged line:\n%s", l, out)
 	}
 }
 
