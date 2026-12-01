@@ -103,25 +103,29 @@ locals {
   # The GitHub App's key is deliberately not a class here: its drop is
   # config.ServiceHeldSecretNames' own flip (#907, C2.3), and a shared job that
   # gave the key up before the runner stopped reading it would fail every
-  # GitHub run it starts (G22). A provider's key is not dropped either, though
-  # the class is filled whole: its drop waits for the service to serve one, and
-  # that is the keys-through-service plan's KS16 (see model_secret_env_names
-  # below).
+  # GitHub run it starts (G22). A provider's key is dropped with the rest of the
+  # model class, from the release whose service serves one (KS16; see the two
+  # env locals below).
   shared_job_served_secret_classes = ["model"]
 
   # The service the account may invoke: the served profile's, or the one a
   # grant every shared job holds with every mount kept.
   credentials_grant = var.job.credentials_service != null ? var.job.credentials_service : var.job.credentials_service_grant
 
-  # The model credentials the class's drop reaches, identified the way
-  # internal/config identifies them (config.ModelSecretEnvs): the two reserved
-  # variables, so a mount is one of them exactly when its VARIABLE is — and a
-  # provider's key is NOT here, because nothing serves one yet, so its drop is
-  # the keys-through-service plan's KS16 (config.IsSharedJobServedModelEnv, R6,
-  # D1634). A provider's key would need the namespace rather than a name
-  # (config.ProviderKeyEnvPrefix), which is why this list is variables where
-  # the class list above is class names.
+  # The two NAMED model credentials, the way internal/config names them
+  # (config.ModelSecretEnvs): a mount is one of them exactly when its VARIABLE
+  # is. A provider's key is not a name but a NAMESPACE, and it is the literal
+  # below rather than a third entry here (config.ProviderKeyEnvPrefix, held to
+  # this module by TestSharedJobServedClassesMatchTheModule): its variable is
+  # derived from the secret's own name, so no list of names can carry every one
+  # of them.
   model_secret_env_names = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
+
+  # The prefix a provider's key is mounted as (config.ProviderKeyEnvPrefix):
+  # under FUGARO_, which no workflow secret may use. It is the namespace and not
+  # the name — config.ProviderKeyEnv derives the variable from the secret's own
+  # name, which is why this is a startswith and not a third entry above.
+  provider_key_env_prefix = "FUGARO_PROVIDER_KEY_"
 
   # One entry per mount: this mount is a model credential the credentials
   # service serves, exactly when the class list carries "model" AND the
@@ -129,15 +133,18 @@ locals {
   # take the credential from a profile the service does not serve, the switch
   # alone from a profile whose class is not filled yet — and both clauses below
   # read this one local, so the accessor and the mount cannot drift apart.
+  # The third clause is the variable's own: one of the two named model
+  # credentials, or a provider's key's namespace, which is config.IsModelSecretEnv
+  # read in HCL.
   is_shared_job_served_model = {
     for env, logical in var.job.secret_env :
-    env => var.job.credentials_service != null && contains(local.shared_job_served_secret_classes, "model") && contains(local.model_secret_env_names, env)
+    env => var.job.credentials_service != null && contains(local.shared_job_served_secret_classes, "model") && (contains(local.model_secret_env_names, env) || startswith(env, local.provider_key_env_prefix))
   }
 
   # The secrets the job's account may still read, by logical name: every mount
   # while the credentials service is off — D147's "with it off nothing
   # changes", and the same set this module granted before it knew about the
-  # service — and, once it is on, every mount except those two.
+  # service — and, once it is on, every mount except the model class's.
   # toset, not the list of mounts: two variables may mount the same logical
   # name, and a repeated name in a for_each is an error rather than a second
   # binding.
