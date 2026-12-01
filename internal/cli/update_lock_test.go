@@ -799,11 +799,23 @@ func TestWaitCappedRefuses(t *testing.T) {
 // starts nothing new, writes no fingerprint — the record says a root converged,
 // which is a claim only the run holding the lease may make — and ends in one
 // line naming the machine that took it (UP1b, D3478).
+//
+// Its renewal is put out of the way, as two other tests in this file already
+// put theirs (Renew: an hour): the loss is the stage boundary's to find, and a
+// live tick that happens to fire between the takeover and that boundary — which
+// a loaded machine, with the tree half of a verify running beside it, makes
+// likely — ends the run in the renewal's own sentence ("could not be renewed
+// …; this run stopped there") instead of the line naming the machine, because a
+// renewal-detected loss carries its Cause and UpdateLeaseLostError.Error prints
+// that first. What the run does about a lease it has lost is the same either
+// way; the sentence is this test's subject.
 func TestLostLeaseStopsAtStageBoundary(t *testing.T) {
 	r := updateRig(t)
 	r.installationState(t)
 	fakeTerminal(t)
-	setLeaseWait(t, testLeaseWait)
+	wait := testLeaseWait
+	wait.Renew = time.Hour
+	setLeaseWait(t, wait)
 	started, release := blockTheFirstPlan(t, r)
 
 	run := startUpdate(false)
