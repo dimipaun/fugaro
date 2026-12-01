@@ -32,7 +32,9 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/escalation"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/tier"
 )
 
@@ -1243,3 +1245,219 @@ func archivable(work []WorkItem, intents []Intent, w WorkItem) error {
 // a cap, and the item carries the one the person approved, so the launch that
 // comes out of the item is the one they read.
 func TierKnown(name string) bool { return tier.Known(tier.Tier(name)) }
+
+// A launch is a work item (SF3 of docs/stalled-pr-follow-up, D3620).
+//
+// `fugaro run` starts a run a person asked for, and until this release nothing
+// on the node recorded it: the daemon follows up the items it holds under an
+// approval (F60 to F62), a run started by hand was not one of them, and a night
+// of hand-launched runs ended failed with nothing moving (F63). RegisterLaunch
+// is the other end of that: the launcher writes the item its run is, the person
+// who launched it is the approval that item carries — they approved the work by
+// asking for it — and the attempt the launch already started is committed under
+// that approval, so the daemon sees the run, folds its outcome, counts it and
+// follows it up as it does one it launched itself.
+//
+// What it writes is three ops of the two classes that own them, and the order
+// is the fence's: the declaration as a session (what a run is about is a
+// session's to write), the approval as a session acting for the person, and the
+// attempt — the phase, the run id, the count — as the daemon, which is the one
+// class applyUpsert leaves those to. Nothing here is a new rule: the item is
+// the shape adoption writes for a run already in flight (adoptedRun), the
+// approval is the one work_item_approve writes (ApprovalAttempts), and the
+// attempt is D1231's intent.
+type LaunchItem struct {
+	// RunID is the run the launcher started. It is what the committed attempt
+	// carries, and the id of the item where the launch names no plan task: the
+	// item is the run (D2702).
+	RunID string
+	// Title, Repo, Recipe, RigorTier and Brief are the item's declaration, as
+	// the task the launch stored states them (task.Spec.TitleLine, .Repo,
+	// .Recipe, .Tier, .Task). A look at the item a person approved is a look at
+	// what the run is doing, so every one of them is the run's own and none is
+	// derived from the launching machine.
+	Title     string
+	Repo      string
+	Recipe    string
+	RigorTier string
+	Brief     string
+	// PlanTask is the run's plan task (`<plan>/<task>`, D2704), empty for a
+	// launch that names none. The item's own spec — the plan folder the daemon's
+	// `spec:<name>` label is built from — is read off it rather than handed in
+	// beside it, so an item cannot name one plan in its spec and another in its
+	// plan task.
+	PlanTask string
+	// By names the person whose launch this is: the approval's By and the
+	// session the declaration and the approval are written as (D1225 as amended
+	// 2026-11-29).
+	By string
+}
+
+// LaunchShard is the node a launch's item belongs in: the plan's own where the
+// launch names a plan this release can build a node for (F44, D2735), and the
+// state node otherwise. It is the reading adoption applies to the runs already
+// in flight (shardOf), so the two writers of one plan task's item agree on
+// which node it goes to.
+func LaunchShard(planTask string) Shard {
+	name, ok := planOf(planTask)
+	if !ok {
+		return ShardState
+	}
+	return PlanShard(name)
+}
+
+// RegisterLaunch records the run a launcher has just started as one work item
+// with an implicit approval of ApprovalAttempts attempts and the attempt that
+// launch is, and answers the state that carries it and the id of the item.
+//
+// It is all or nothing: every Apply below is chained on the state the one
+// before it made, so a refusal anywhere answers the state the caller handed in
+// and a caller that saves nothing of it leaves the node exactly as it was. That
+// is the safe direction for the launch — the run is already going and its money
+// is already spent, so a registration that cannot be completed must not leave
+// half an item (an approved one in `queued`, which the next tick launches a
+// second run of) behind: nothing lands, and the daemon's own adoption is what
+// folds the run in at its next start (D2702).
+//
+// A run the state already carries is left as it is, and the item's id is
+// answered: a repeat of one launch, a run the daemon started or adopted, is not
+// a second item and not a second attempt.
+//
+// now is the server's clock as the caller read it (D1230); nothing here reads a
+// clock of its own.
+func RegisterLaunch(s State, in LaunchItem, now time.Time) (State, string, error) {
+	if !task.ValidRunID(in.RunID) {
+		return s, "", fmt.Errorf("%w: %q is not a run id", ErrInvalid, safetext.OneLine(in.RunID))
+	}
+	if in.By == "" {
+		return s, "", fmt.Errorf("%w: a launch is the person who asked for it approving the work, and this one names nobody", ErrInvalid)
+	}
+	for _, w := range s.WorkItems {
+		if w.RunID == in.RunID {
+			return s, w.ID, nil
+		}
+	}
+	if it, ok := attemptOf(s, in.RunID); ok {
+		return s, IntentItem(it.ID), nil
+	}
+	id, err := launchItemID(s, in)
+	if err != nil {
+		return s, "", err
+	}
+	person := Actor{Class: Session, Name: cleanLine(in.By, MaxActorNameRunes), Now: now}
+	w, exists := s.Item(id)
+	if !exists || w.Approved == nil {
+		// The declaration is written for a new item, and for one that stands
+		// unapproved: what a run is about is the run's own account of it, so an
+		// item a plan import wrote and nobody approved is declared as the work
+		// this launch is doing rather than left with another brief under it. An
+		// item that carries an approval is left exactly as it is — a launch that
+		// approves nothing changes nothing a person read, and rewriting the
+		// declaration would revoke their approval in the same breath.
+		if err := declarationOf(in); err != nil {
+			return s, "", err
+		}
+		op := WorkItemOp{ID: id, Title: &in.Title, Repo: &in.Repo, Recipe: &in.Recipe, RigorTier: &in.RigorTier, Brief: &in.Brief}
+		if in.PlanTask != "" {
+			op.PlanTask = &in.PlanTask
+			if plan, ok := planName(in.PlanTask); ok {
+				if name, foldable := specName(plan); foldable {
+					op.Spec = &name
+				}
+			}
+		}
+		next, err := Apply(s, Patch{BaseRev: s.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &op}}}, person)
+		if err != nil {
+			return s, "", err
+		}
+		s, w = next, mustItem(next, id)
+	}
+	if w.Approved == nil {
+		op := ApproveOp{ID: id, SpecDigest: SpecDigest(w)}
+		next, err := Apply(s, Patch{BaseRev: s.Rev, Ops: []Op{{Op: OpWorkItemApprove, Approve: &op}}}, person)
+		if err != nil {
+			return s, "", err
+		}
+		s, w = next, mustItem(next, id)
+	}
+	digest, at := SpecDigest(w), w.Approved.At
+	intent := IntentOp{ID: IntentID(id, attemptsCommitted(s, id)+1), RunID: &in.RunID, SpecDigest: &digest, ApprovalAt: &at}
+	next, err := Apply(s, Patch{BaseRev: s.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: id, Intent: &intent}}}},
+		Actor{Class: Daemon, Name: person.Name, Now: now})
+	if err != nil {
+		return s, "", err
+	}
+	return next, id, nil
+}
+
+// declarationOf refuses a declaration this document would not carry, so the
+// caller is told which field is wrong rather than which op failed. The recipe
+// and the tier are the two the state model requires of every item and a launch
+// can leave empty: a task that resolved no recipe (no --recipe and no checkout)
+// and one that was launched with no --tier carry neither.
+func declarationOf(in LaunchItem) error {
+	if !recipe.NameRE.MatchString(in.Recipe) {
+		return fmt.Errorf("%w: the recipe %q is not a recipe name", ErrInvalid, safetext.OneLine(in.Recipe))
+	}
+	if !tier.Known(tier.Tier(in.RigorTier)) {
+		return fmt.Errorf("%w: the rigor tier %q is not one of %s", ErrInvalid, safetext.OneLine(in.RigorTier), tierList())
+	}
+	return nil
+}
+
+// launchItemID is the id of the item a launch writes. One plan task is one
+// work item (D2704, D2746), so where the item that already stands for the
+// launch's plan task is not the one this call would name, the id is that item's:
+// a second item under the run id would be the duplicate the plan's own import
+// refuses, and it would leave two items — one the daemon follows up, one the
+// import manages — standing for one task. Where none stands, the id is the plan
+// task's node, which is the id the import writes for that task, and the run id
+// for a launch that names no plan task at all: the item is the run (D2702).
+func launchItemID(s State, in LaunchItem) (string, error) {
+	if in.PlanTask == "" {
+		return in.RunID, nil
+	}
+	if _, ok := planName(in.PlanTask); !ok {
+		return "", fmt.Errorf("%w: %q is not a plan task, and a launch's item is keyed to one as `<plan>/<task>` (D2704)", ErrInvalid, safetext.OneLine(in.PlanTask))
+	}
+	for _, w := range s.WorkItems {
+		if samePlanTask(w.PlanTask, in.PlanTask) {
+			return w.ID, nil
+		}
+	}
+	if node := planTaskNodeOf(in.PlanTask); idRE.MatchString(node) {
+		return node, nil
+	}
+	// A plan task whose node id is not an item id (F37: the rule admits no dot,
+	// and the committed plans number their tasks with them) has no item this
+	// launch may write under that name, and folding the dot would key the item
+	// to a task the plan does not have. The run id is the id it gets instead —
+	// the item the run is — which leaves the plan's import to meet the task's
+	// item the way it meets an adopted run's.
+	return in.RunID, nil
+}
+
+// planTaskNodeOf is the last element of a plan task: the node of the plan's
+// graph the task is, which is what the import writes as the item's id.
+func planTaskNodeOf(planTask string) string {
+	return planTask[strings.LastIndex(planTask, "/")+1:]
+}
+
+// samePlanTask reports whether two plan tasks are one task of one plan: the
+// plan halves folded as a spec name is (specName) and the node as written, so a
+// launch that spells the plan differently from the import that wrote the item
+// still lands on the item the import wrote.
+func samePlanTask(a, b string) bool {
+	pa, oka := planName(a)
+	pb, okb := planName(b)
+	return oka && okb && task.ASCIILower(pa) == task.ASCIILower(pb) && planTaskNodeOf(a) == planTaskNodeOf(b)
+}
+
+// mustItem is the item an id names in a state this call has just built one in.
+// Unreachable: every op above is chained on the state the one before it made,
+// and an upsert either adds the item or leaves the one that is there, so an
+// absent id here would be a bug in this file rather than a caller's mistake.
+func mustItem(s State, id string) WorkItem {
+	w, _ := s.Item(id)
+	return w
+}
