@@ -54,6 +54,10 @@ import type {
 } from '../../src/main/spawn'
 import { MODELS_ADD_OPERATION, MODELS_ADD_PLAN_OPERATION, planFor } from '../../src/main/spawn'
 import type { ConfirmSubject, LaunchConfirmer } from '../../src/main/launch'
+import type { ManageAddConfirmer } from '../../src/main/confirm'
+import type { SettingsEditorAnswer } from '../../src/main/settingsedit'
+import type { ManageAddEntryView } from '../../src/shared/manageadd'
+import type { ImageAddView } from '../../src/main/imagesview'
 import { validateArguments } from '../../src/main/ipc'
 import { NEVER_REACHABLE, isNeverReachable } from '../../src/main/ipc'
 import {
@@ -285,17 +289,29 @@ function aSpawner(feeds: readonly (AFeed | null)[]): {
  * never decides by itself: the test calls `decide`, which is what only the
  * window's own main frame may do (`confirm.ts`'s sender and frame gate). */
 function aConfirmer(): {
-  readonly confirmer: LaunchConfirmer
+  readonly confirmer: LaunchConfirmer & ManageAddConfirmer
   readonly opened: {
     readonly subject: ConfirmSubject
     readonly decide: (yes: boolean, reason?: string) => void
   }[]
+  /** asked and settled are the one-window flow's two phases (ED3): the entry
+   * form the window was opened on, and the diff it was settled with. */
+  readonly asked: {
+    readonly subject: ManageAddEntryView
+    readonly decide: (answer: SettingsEditorAnswer) => void
+  }[]
+  readonly settled: { readonly id: string; readonly subject: ModelsAddView | ImageAddView }[]
   readonly closed: readonly string[]
 } {
   const opened: {
     subject: ConfirmSubject
     decide: (yes: boolean, reason?: string) => void
   }[] = []
+  const asked: {
+    subject: ManageAddEntryView
+    decide: (answer: SettingsEditorAnswer) => void
+  }[] = []
+  const settled: { id: string; subject: ModelsAddView | ImageAddView }[] = []
   const closed: string[] = []
   return {
     confirmer: {
@@ -305,8 +321,17 @@ function aConfirmer(): {
       close: (id: string) => {
         closed.push(id)
       },
+      askAdd: (subject: ManageAddEntryView, decide: (answer: SettingsEditorAnswer) => void) => {
+        asked.push({ subject, decide })
+      },
+      settleAdd: (id: string, subject: ModelsAddView | ImageAddView) => {
+        settled.push({ id, subject })
+        return true
+      },
     },
     opened,
+    asked,
+    settled,
     closed,
   }
 }

@@ -129,8 +129,12 @@ const OPERATIONS: readonly ConsoleOperation[] = CONSOLE_OPERATIONS
  * console's third write -- the move of a task between the record's releases
  * (design section 5.1 rule 14) -- AL adds the wizard's apply, the write that
  * converges the installation from the answers a lapsed key no longer licenses
- * (design section 5.1, D2904), MW1 adds the models write (D2903) and MW2 the image write -- and
- * nothing else does. **SU2b adds the settings write's window**
+ * (design section 5.1, D2904), MW1 adds the models write (D2903) and MW2 the image write, and
+ * **ED3 adds the two writes' windows** (`models.add.open`, `image.add.open`,
+ * D3536) for `settings.editor.open`'s reason: each spawns nothing itself and
+ * every child behind it is one phase of its write's plan, so a lapse that
+ * refused the write and kept the window would leave the add control working
+ * behind it -- and nothing else does. **SU2b adds the settings write's window**
  * (`settings.editor.open`): it spawns nothing as itself and every child behind it
  * is one phase of `settings.edit`'s plan, so it is the configuration change
  * reached through a window -- the Project tab's pencil -- and a lapse that
@@ -147,9 +151,11 @@ const THE_REFUSED: readonly OperationName[] = [
   'settings.edit',
   'roadmap.move',
   'setup.apply',
+  'models.add.open',
   'models.add',
-  'settings.editor.open',
+  'image.add.open',
   'image.add',
+  'settings.editor.open',
 ]
 
 /** THE_KEPT is every other operation: the non-vacuity guard for a wrapper that
@@ -310,14 +316,14 @@ describe('the five states a licence reply puts the console in', () => {
 })
 
 describe('the refused class is the table\'s column', () => {
-  it('marks exactly the six operations the design takes away, and no other row', () => {
+  it('marks exactly the eight operations the design takes away, and no other row', () => {
     const marked = OPERATIONS.filter((operation) => operation.refusedAfterLapse === true).map(
       (operation) => operation.name,
     )
     expect([...marked].sort()).toEqual([...THE_REFUSED].sort())
   })
 
-  it('names the target installation on the launch row, and on none of the other five', () => {
+  it('names the target installation on the launch row, and on none of the other seven', () => {
     // The second column the gate reads, and the reason the rows are not
     // decided the same way: the launch acts on the installation its payload
     // names, and the settings write and the roadmap move act on the installation
@@ -337,7 +343,9 @@ describe('the refused class is the table\'s column', () => {
       ['settings.edit', undefined],
       ['roadmap.move', undefined],
       ['setup.apply', undefined],
+      ['models.add.open', undefined],
       ['models.add', undefined],
+      ['image.add.open', undefined],
       ['image.add', undefined],
       ['settings.editor.open', undefined],
     ])

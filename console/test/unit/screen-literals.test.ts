@@ -1544,6 +1544,7 @@ describe('a screen writes only its own vocabulary through literal', () => {
       '../../shared/availability.ts',
       '../../shared/halt.ts',
       '../../shared/launcher.ts',
+      '../../shared/manageadd.ts',
       '../../shared/new-ops.ts',
       '../../shared/notice.ts',
       '../../shared/planwindow.ts',
