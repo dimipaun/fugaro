@@ -242,15 +242,6 @@ func (e *initEngine) options() initflow.Options {
 		Yes: o.yes, NonInteractive: o.nonInteractive, PlanOnly: o.planOnly,
 		Terminal: r.stdinTerminal(), JSON: o.asJSON, Agent: agentMarker(os.Getenv, r.stdinTerminal()), Out: r.w,
 		Program: o.loopProgram(),
-		// Every stage of this door drives one machine's state — this engine,
-		// its clients, its workdir, the run's writer, and the run's own
-		// options, which a stage sets while it runs so the engines below it
-		// read what the loop said (engineStage.with) — and none of it is
-		// re-entrant. So the loop settles a wave in the canonical order and
-		// runs it one stage at a time: the graph buys this door the order and
-		// the account today, and two stages of it in the cloud at once wait
-		// for the engine to become a value per stage rather than one per run.
-		SharedState: true,
 		// The run's account: one line per stage and the closing line, in place
 		// of the result header and the plan view (CL5b). A run that has no
 		// reporter — --print-vars, --forget, --config-only, or a test's
