@@ -31,13 +31,13 @@ All answers empty; recommendations marked.
 | D3622 | How many automatic attempts? | **2 per PR** (matches `ApprovalAttempts`), the spec's number. | 1, or the policy's `orchestrator.attempts` key. | 2026-12-01: 2 attempts per PR, counted by failure class (Recommended). |
 | D3623 | Failure classes that are never retried identically | **Add `verify_timeout`, `stage_timeout`, `crash` and `no_credential` classes; the same class twice stops and names the setting** (the 45m `timeouts.verify`, the stage timeout, the missing credential). | Retry anything twice. | 2026-12-01: new classes `verify_timeout`, `stage_timeout`, `crash`, `no_credential`; the same class twice stops and names the setting; `no_credential` never retries (Recommended). |
 | D3624 | What a stalled PR with passing verify and a ship review does | **Land as-is** (R3's gate, D1245), only off a security path. | Leave it ready for a person. | 2026-12-01: land as-is, off security paths (Recommended). |
-| D3625 | Where the stop is reported | **`fugaro status` and the orchestrator document**, one line per PR: class of each attempt and the one thing to change. | The PR comment only. | OPEN (not asked): recommendation stands, `fugaro status` and the orchestrator document. |
-| D3626 | The skill text | **`working` says: follow up a stalled PR yourself, read the failure class first, at most 2, never on a security path without the person's word; `landing` points to it.** | No skill change. | OPEN (not asked): recommendation stands, the `working` skill text. |
-| D3627 | Cost | **Every follow-up spends under the existing budget caps and spawn caps; no new money switch.** | A per-PR spend cap. | OPEN (not asked): recommendation stands, the existing budget and spawn caps. |
+| D3625 | Where the stop is reported | **`fugaro status` and the orchestrator document**, one line per PR: class of each attempt and the one thing to change. | The PR comment only. | 2026-12-01: `fugaro status` and the orchestrator document (default: approved with the tasks). |
+| D3626 | The skill text | **`working` says: follow up a stalled PR yourself, read the failure class first, at most 2, never on a security path without the person's word; `landing` points to it.** | No skill change. | 2026-12-01: the `working` skill text (default: approved with the tasks). |
+| D3627 | Cost | **Every follow-up spends under the existing budget caps and spawn caps; no new money switch.** | A per-PR spend cap. | 2026-12-01: the existing budget and spawn caps (default: approved with the tasks). |
 
 ## Open tensions and items
 
-- None between the five answers. D3625 to D3627 are open with their recommendations; the tasks that wait on them (SF5, SF6) are marked.
+- None between the answers. D3625 to D3627 stand as recommended: the owner approved all tasks on 2026-12-01.
 - Open item: F64's UNVERIFIED daemon state of the owner's installation.
 
 ## UNVERIFIED

@@ -1,6 +1,6 @@
 # Implementation plan: the stalled-pull-request follow-up
 
-Builds `spec.md` as amended by `reconciliation.md` (D3620 to D3624 answered 2026-12-01; D3625 to D3627 open). **Nothing is implemented and no task is approved**; each needs the owner's explicit go. Base `8c09bc2ef`.
+Builds `spec.md` as amended by `reconciliation.md` (D3620 to D3627 answered 2026-12-01; D3625 to D3627 as recommended). **Nothing is implemented yet; the owner approved all tasks SF1 to SF6 on 2026-12-01.** Base `8c09bc2ef`.
 
 ## Conventions
 
@@ -63,7 +63,7 @@ Boundaries. Always: every launch has a title; every follow-up spends under the b
 - Commit: `orchestrator: a stalled pull request is followed up, landed or stopped (D3620, D3622, D3624)`.
 - Reviewer tier: opus, mandatory independent review.
 
-### SF5: the stop is said (waits on D3625)
+### SF5: the stop is said
 - Acceptance: `fugaro orchestrator status` and the orchestrator document carry one line per stopped PR: the class of each attempt and the one setting to change.
 - Files: `internal/cli/orchestrator_cmd.go`, `internal/cli/orchestrator_stalled_test.go` (new).
 - Tests: `TestStatusNamesAStoppedPullRequest`.
@@ -73,7 +73,7 @@ Boundaries. Always: every launch has a title; every follow-up spends under the b
 - Commit: `status: a stopped pull request names its classes and the setting to change`.
 - Reviewer tier: standard.
 
-### SF6: the skill text (waits on D3626)
+### SF6: the skill text
 - Acceptance: the `working` skill tells an agent to follow a stalled PR up, read the class first, at most 2, never on a security path without the person's word; `landing` points to it; the plugin tests pass.
 - Files: `plugin/skills/working/SKILL.md`, `plugin/skills/landing/SKILL.md`.
 - Tests: `TestPluginSkillsLintClean`.
