@@ -65,10 +65,17 @@ func TestRefusalNamesTheWorkingCommandLine(t *testing.T) {
 
 	// The layer spellings that work: a key with more than one of the three
 	// write layers says so, and one with a single layer needs no second word —
-	// the argv's own `--layer` is that spelling.
-	_, err := settingsWriteRow("agent.model")
-	if err != nil && !strings.Contains(err.Error(), "project, repo") {
-		t.Errorf("agent.model is set at the project layer and at a repository's own file, and the refusal names neither: %v", err)
+	// the argv's own `--layer` is that spelling. `agent.recipe` is the pair's
+	// subject since XB1: it is a key a repository may still set (W1's S1) and
+	// `models use` writes it at either layer, while a model key is the
+	// project's alone now and the refusal names that one layer.
+	_, err := settingsWriteRow("agent.recipe")
+	if err != nil && !strings.Contains(err.Error(), "(--layer is one of project, repo)") {
+		t.Errorf("agent.recipe is set at the project layer and at a repository's own file, and the refusal names neither: %v", err)
+	}
+	_, err = settingsWriteRow("agent.model")
+	if err != nil && strings.Contains(err.Error(), "--layer is one of") {
+		t.Errorf("agent.model is the project's alone from release B (XB1), and the refusal offers a second layer: %v", err)
 	}
 	if _, err := settingsWriteRow("binaries.allow"); err == nil {
 		t.Fatal("binaries.allow: the generic path writes it, and the family refusal is what this test reads")

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -78,7 +79,14 @@ func storedRepoSecrets(t *testing.T, r *retireRig) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"bitbucket-token", "claude-oauth-token"} {
+	names := []string{"bitbucket-token", "claude-oauth-token"}
+	if r.auth == "api-key" {
+		// The model credential an api-key repository's job mounts: the secrets
+		// stage reads the mounts the configuration declares, so the rig has to
+		// store the one the checkout names.
+		names = []string{"bitbucket-token", config.AnthropicSecret}
+	}
+	for _, name := range names {
 		r.sm.Seed(gcp.SecretID(slug, name), map[string]string{
 			gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: r.label, gcp.LabelSecret: name,
 		}, []byte("v"))

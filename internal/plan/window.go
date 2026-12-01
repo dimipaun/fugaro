@@ -45,16 +45,20 @@ import (
 const WindowDepth = 3
 
 // WindowPageSize is how many nodes one `--expand` page carries when the caller
-// names no size. A page is bounded so that expanding a cut on a plan with
-// hundreds of hidden nodes is a page and not the whole graph.
-const WindowPageSize = 50
+// names no size (C-WINDOW's 100). A page is bounded so that expanding a cut on
+// a plan with hundreds of hidden nodes is a page and not the whole graph.
+const WindowPageSize = 100
 
 // WindowDoc is the `plan status --window` document, and the answer of one
 // `--expand` page. Plans is one block per plan, in the read's own order.
-// NextPage is set only by an expand that has more to give: it is the token the
-// next `--page` carries, and it is absent when the expansion is complete.
+// Warnings are the read's own lines — what it could not read, so a plan missing
+// from Plans is said rather than implied — and they are the document's because a
+// renderer draws them. NextPage is set only by an expand that has more to give:
+// it is the token the next `--page` carries, and it is absent when the expansion
+// is complete.
 type WindowDoc struct {
 	Plans    []WindowPlan `json:"plans"`
+	Warnings []string     `json:"warnings"`
 	NextPage string       `json:"next_page,omitempty"`
 }
 
@@ -94,11 +98,14 @@ type WindowNode struct {
 	Title string `json:"title"`
 }
 
-// WindowEdge is one dependency between two window nodes, in the graph
-// document's own direction: Task needs Needs.
+// WindowEdge is one dependency between two window nodes, in the document's own
+// direction: From needs To (C-WINDOW's `from`/`to`, the direction the CLI's wire
+// edges already carry). Both ends are ids of the same plan block's Nodes: an
+// edge to a node the window does not draw is drawn as a done count or a cut, not
+// as a line to nowhere.
 type WindowEdge struct {
-	Task  string `json:"task"`
-	Needs string `json:"needs"`
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // WindowMore is one cut point: the window node a chain was cut after, and the
@@ -124,7 +131,7 @@ func Window(plans []StatePlan, depth ...int) WindowDoc {
 	if len(depth) > 0 && depth[0] > 0 {
 		d = depth[0]
 	}
-	doc := WindowDoc{Plans: make([]WindowPlan, 0, len(plans))}
+	doc := WindowDoc{Plans: make([]WindowPlan, 0, len(plans)), Warnings: []string{}}
 	for _, p := range plans {
 		doc.Plans = append(doc.Plans, windowOf(p, d))
 	}
@@ -173,23 +180,55 @@ func Expand(plans []StatePlan, planID, node, page string, size int) (WindowDoc, 
 // windowOf computes one plan's window block.
 func windowOf(p StatePlan, depth int) WindowPlan {
 	v := newWindowView(p, depth)
+	return WindowPlan{
+		Plan: p.ID, Nodes: v.nodes(), Edges: v.edges(),
+		DoneCount: p.Closed, More: v.more(),
+	}
+}
+
+// nodes is the window's nodes, in the artifact's own order.
+func (v windowView) nodes() []WindowNode {
 	nodes := make([]WindowNode, 0, len(v.inW))
-	edges := []WindowEdge{}
-	more := []WindowMore{}
 	for _, id := range v.g.order {
 		if !v.inW[id] {
 			continue
 		}
 		n := v.g.byID[id]
 		nodes = append(nodes, WindowNode{ID: id, State: n.State, Title: n.Title})
-		for _, need := range n.Needs {
+	}
+	return nodes
+}
+
+// edges is the dependencies between window nodes: an edge to a finished or a cut
+// node is drawn as a done count or a cut, not as a line to nowhere.
+func (v windowView) edges() []WindowEdge {
+	edges := []WindowEdge{}
+	for _, id := range v.g.order {
+		if !v.inW[id] {
+			continue
+		}
+		for _, need := range v.g.byID[id].Needs {
 			if v.inW[need] {
-				edges = append(edges, WindowEdge{Task: id, Needs: need})
+				edges = append(edges, WindowEdge{From: id, To: need})
 			}
 		}
-		// A cut sits only where a chain leaves the window, so the walk that
-		// counts the hidden run is made only where a direct successor is
-		// outside it — the cheap test that keeps the common node free.
+	}
+	return edges
+}
+
+// more is one cut per chain that leaves the window, in the artifact's own order.
+// It is the plan's own list, so an expand repeats it unchanged: paging never
+// drops a "+N more" node.
+//
+// A cut sits only where a chain leaves the window, so the walk that counts the
+// hidden run is made only where a direct successor is outside it — the cheap
+// test that keeps the common node free.
+func (v windowView) more() []WindowMore {
+	more := []WindowMore{}
+	for _, id := range v.g.order {
+		if !v.inW[id] {
+			continue
+		}
 		for _, s := range v.g.succ[id] {
 			if !v.inW[s] {
 				more = append(more, WindowMore{After: id, Count: len(v.hidden(id))})
@@ -197,10 +236,7 @@ func windowOf(p StatePlan, depth int) WindowPlan {
 			}
 		}
 	}
-	return WindowPlan{
-		Plan: p.ID, Nodes: nodes, Edges: edges,
-		DoneCount: p.Closed, More: more,
-	}
+	return more
 }
 
 // windowView is one plan's window, computed once: the open graph, each open
@@ -333,15 +369,16 @@ func doneIDs(p StatePlan) []string {
 
 // windowPage is one page of ids as the document's single plan block: the page's
 // nodes, the edges between them, and the token of the next page when there is
-// one.
+// one. DoneCount and More are the plan's own facts and are repeated unchanged,
+// so a page moves neither the "N done" node nor a "+N more" one.
 func windowPage(p StatePlan, ids []string, offset, size int) WindowDoc {
 	byID := make(map[string]StateNode, len(p.Nodes))
 	for _, n := range p.Nodes {
 		byID[n.ID] = n
 	}
-	doc := WindowDoc{Plans: []WindowPlan{{
+	doc := WindowDoc{Warnings: []string{}, Plans: []WindowPlan{{
 		Plan: p.ID, Nodes: []WindowNode{}, Edges: []WindowEdge{},
-		More: []WindowMore{}, DoneCount: p.Closed,
+		More: newWindowView(p, WindowDepth).more(), DoneCount: p.Closed,
 	}}}
 	if offset < 0 || offset >= len(ids) {
 		return doc
@@ -360,7 +397,7 @@ func windowPage(p StatePlan, ids []string, offset, size int) WindowDoc {
 	for _, id := range page {
 		for _, need := range byID[id].Needs {
 			if onPage[need] {
-				doc.Plans[0].Edges = append(doc.Plans[0].Edges, WindowEdge{Task: id, Needs: need})
+				doc.Plans[0].Edges = append(doc.Plans[0].Edges, WindowEdge{From: id, To: need})
 			}
 		}
 	}

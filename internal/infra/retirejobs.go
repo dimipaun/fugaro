@@ -34,28 +34,39 @@ import (
 // anywhere (InFlightJobs' own rule, and the reason the question is asked before
 // anything leaves the state).
 
-// The two module instances of the installation root that hold one instance
-// per job: the coding jobs, and the review-only variants of CSR7 (the same
-// module over the same axis, so a triple's variant goes with its coding job).
+// The module instances of the installation root that hold one instance per
+// job: the coding jobs, the review-only variants of CSR7 (the same module over
+// the same axis, so a triple's variant goes with its coding job), and the job
+// model's own profile_job, one instance per (profile, catalog entry) (J2b).
 const (
 	ProjectJobAxis       = "project"
 	ProjectReviewJobAxis = "project_review"
+	ProfileJobAxis       = "profile_job"
 )
 
 // ProjectJobRetiredCause is why a project job is retired, in the user's
 // words: the configuration stopped naming its (profile, provider, account).
 const ProjectJobRetiredCause = "no profile, provider and account names this job any more: the config no longer declares it"
 
+// ProfileJobRetiredCause is the same for a profile job (J2b), which has no
+// provider and no account to lose: the configuration stopped naming the
+// (profile, catalog entry) it deploys for.
+const ProfileJobRetiredCause = "no profile and catalog entry names this job any more: the config no longer declares it"
+
 // ProjectJobRetiredKind is the Kind of a retired instance's own Cloud Run
 // job. The rows beside it — the service account and the grants — keep the
 // kind this file gives them, because what a caller does with them is decided
 // by their resource type and never by a word (FillFromState's own rule).
-const ProjectJobRetiredKind = "project job"
+const (
+	ProjectJobRetiredKind = "project job"
+	ProfileJobRetiredKind = "profile job"
+)
 
 // ProjectJobRetirements is every address the installation's state still holds
-// under one of the two project module instances whose for_each key vars no
-// longer declares: the instance whole, so the job, its service account and
-// its grants go together and nothing of it is left managed.
+// under one of the installation root's job module instances whose for_each key
+// vars no longer declares: the instance whole, so the job and whatever the
+// instance owned beside it — a project job's service account and its grants —
+// go together and nothing of it is left managed.
 //
 // vars is the document the plan of this run reads (the workdir's
 // terraform.tfvars.json), never a document this package composes: the carries
@@ -81,7 +92,11 @@ func ProjectJobRetirements(vars []byte, st *tf.State) ([]Retirement, error) {
 		if !ok || declared[instance][key] {
 			continue
 		}
-		rets = append(rets, Retirement{Address: addr, Kind: ProjectJobRetiredKind, Cause: ProjectJobRetiredCause})
+		kind, cause := ProjectJobRetiredKind, ProjectJobRetiredCause
+		if instance == ProfileJobAxis {
+			kind, cause = ProfileJobRetiredKind, ProfileJobRetiredCause
+		}
+		rets = append(rets, Retirement{Address: addr, Kind: kind, Cause: cause})
 	}
 	slices.SortFunc(rets, byAddress)
 	rets = slices.CompactFunc(rets, func(a, b Retirement) bool { return a.Address == b.Address })
@@ -96,11 +111,11 @@ func ProjectJobRetirements(vars []byte, st *tf.State) ([]Retirement, error) {
 }
 
 // DeclaredProjectJobs is the for_each keys vars declares, one set per module
-// instance: the coding jobs under project_jobs and the review-only variants
-// under project_review_jobs. The two are kept apart because one job name
-// answers in both sets — a review variant carries its coding job's name
-// (ImplicitReviewJobName) — and a name declared on one axis says nothing
-// about the other.
+// instance: the coding jobs under project_jobs, the review-only variants under
+// project_review_jobs, and the job model's own jobs under profile_jobs (J2b).
+// The axes are kept apart because one job name answers in two of them — a
+// review variant carries its coding job's name (ImplicitReviewJobName) — and a
+// name declared on one axis says nothing about another.
 func DeclaredProjectJobs(vars []byte) (map[string]map[string]bool, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
@@ -110,6 +125,7 @@ func DeclaredProjectJobs(vars []byte) (map[string]map[string]bool, error) {
 	for _, axis := range []struct{ instance, key string }{
 		{ProjectJobAxis, ProjectJobsKey},
 		{ProjectReviewJobAxis, ProjectReviewJobsKey},
+		{ProfileJobAxis, ProfileJobsKey},
 	} {
 		set := map[string]bool{}
 		if jobs, ok := doc[axis.key].(map[string]any); ok {
@@ -124,14 +140,15 @@ func DeclaredProjectJobs(vars []byte) (map[string]map[string]bool, error) {
 
 // projectJobKey reads the module instance and the for_each key out of an
 // address's own segments: module.project["fugaro-x"]... is the coding job of
-// that name and module.project_review["fugaro-x"]... its review variant. The
-// key is the module's own for_each key — the job's Cloud Run name — and no
-// name is derived here.
+// that name, module.project_review["fugaro-x"]... its review variant, and
+// module.profile_job["fugaro-p-y-base-..."]... a job of the job model (J2b),
+// whose for_each key is its name too. The key is the module's own for_each key
+// — the job's Cloud Run name — and no name is derived here.
 func projectJobKey(segs []string) (instance, key string, ok bool) {
 	if len(segs) < 3 || segs[0] != "module" {
 		return "", "", false
 	}
-	for _, inst := range []string{ProjectJobAxis, ProjectReviewJobAxis} {
+	for _, inst := range []string{ProjectJobAxis, ProjectReviewJobAxis, ProfileJobAxis} {
 		key, found := strings.CutPrefix(segs[1], inst+`["`)
 		if !found || !strings.HasSuffix(key, `"]`) {
 			continue
@@ -139,6 +156,16 @@ func projectJobKey(segs []string) (instance, key string, ok bool) {
 		return inst, strings.TrimSuffix(key, `"]`), true
 	}
 	return "", "", false
+}
+
+// ProfileJobAddress is whether addr is an address under the job model's own
+// module instance (module.profile_job["…"], J2b) rather than under one of the
+// two project axes: the one question a reader asks of an address's family, and
+// the CLI tells the two families' removals apart in what it reports with it. No
+// name is derived here.
+func ProfileJobAddress(addr string) bool {
+	instance, _, ok := projectJobKey(addressSegments(addr))
+	return ok && instance == ProfileJobAxis
 }
 
 // ProjectJobRetireStops is the rows of rets no update retires by itself, each
@@ -175,9 +202,10 @@ const (
 	labelAccount  = "fugaro_account"
 )
 
-// LiveProjectJob is one shared job of an installation as the cloud holds it:
-// the name Cloud Run knows it by, its region, its own labels, and the triple
-// those labels name.
+// LiveProjectJob is one job of an installation as the cloud holds it: the
+// name Cloud Run knows it by, its region, its own labels, the triple those
+// labels name, and — for a job of the job model (J2b), which has no triple —
+// the catalog entry they name instead.
 type LiveProjectJob struct {
 	Name     string
 	Region   string
@@ -185,11 +213,13 @@ type LiveProjectJob struct {
 	Profile  string
 	Provider string
 	Account  string
+	Entry    string
 }
 
 // LiveProjectJobs is every job of the installation's region wearing the
-// project module's own labels, and answered=false for a listing that could
-// not be read at all.
+// project module's own labels — the shared jobs, which carry the (profile,
+// provider, account) triple and no catalog entry — and answered=false for a
+// listing that could not be read at all.
 //
 // It is the second half of the retirement and the whole of the switch's own
 // check: what a config stops declaring is a fact of the config, and what the
@@ -198,14 +228,42 @@ type LiveProjectJob struct {
 // the state still manages it, so a later update finds it again by these
 // labels alone — which is what makes a job this run could not destroy (a run
 // in flight, a call this operator may not make) a job the NEXT run retires.
+//
+// A profile job (gcp.LabelEntry, J2b) is not one of these: it wears
+// LabelProfile too — every job a run lands on does — but it carries no triple,
+// and a reader here that took it for a project job would read its account and
+// its provider as the empty ones. LiveProfileJobs is its own listing, and the
+// same retirement walks both.
 func LiveProjectJobs(ctx context.Context, c *Clients, gcpProject, region string) (jobs []LiveProjectJob, answered bool, warning string) {
+	return liveJobs(ctx, c, gcpProject, region, "shared", func(labels map[string]string) bool {
+		return labels[gcp.LabelEntry] == ""
+	})
+}
+
+// LiveProfileJobs is every job of the installation's region wearing the job
+// model's own entry label: one job per (profile, catalog entry) the last
+// `fugaro update` deployed (J2b), whatever the config declares now. It is
+// LiveProjectJobs over the other family — the same listing, the same
+// fail-closed answer, the same labels read as the record of what a job is —
+// and the retirement that finds a job of a dropped (profile, entry) pair here
+// finds it the same way a later update finds a job of a dropped triple.
+func LiveProfileJobs(ctx context.Context, c *Clients, gcpProject, region string) (jobs []LiveProjectJob, answered bool, warning string) {
+	return liveJobs(ctx, c, gcpProject, region, "profile", func(labels map[string]string) bool {
+		return labels[gcp.LabelEntry] != ""
+	})
+}
+
+// liveJobs is the listing both families share, family naming it in the words
+// a warning uses ("shared" or "profile") and keep being the one thing that
+// tells them apart.
+func liveJobs(ctx context.Context, c *Clients, gcpProject, region, family string, keep func(map[string]string) bool) (jobs []LiveProjectJob, answered bool, warning string) {
 	if c == nil || c.Run == nil {
-		return nil, false, fmt.Sprintf("the installation's shared jobs could not be read (%v)", errNoRunClient)
+		return nil, false, fmt.Sprintf("the installation's %s jobs could not be read (%v)", family, errNoRunClient)
 	}
 	parent := "projects/" + gcpProject + "/locations/" + region
 	err := c.Run.Projects.Locations.Jobs.List(parent).Pages(ctx, func(p *run.GoogleCloudRunV2ListJobsResponse) error {
 		for _, j := range p.Jobs {
-			if j == nil || j.Labels[gcp.LabelManaged] != gcp.ManagedValue || j.Labels[gcp.LabelProfile] == "" {
+			if j == nil || j.Labels[gcp.LabelManaged] != gcp.ManagedValue || j.Labels[gcp.LabelProfile] == "" || !keep(j.Labels) {
 				continue
 			}
 			jobs = append(jobs, LiveProjectJob{
@@ -213,28 +271,36 @@ func LiveProjectJobs(ctx context.Context, c *Clients, gcpProject, region string)
 				// delete and the executions read both want the short one.
 				Name: lastSegment(j.Name), Region: region, Labels: maps.Clone(j.Labels),
 				Profile: j.Labels[gcp.LabelProfile], Provider: j.Labels[labelProvider], Account: j.Labels[labelAccount],
+				Entry: j.Labels[gcp.LabelEntry],
 			})
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, false, fmt.Sprintf("the installation's shared Cloud Run jobs could not be listed: %v. List them by hand with `gcloud run jobs list --project %s --region %s`", err, gcpProject, region)
+		return nil, false, fmt.Sprintf("the installation's %s Cloud Run jobs could not be listed: %v. List them by hand with `gcloud run jobs list --project %s --region %s`", family, err, gcpProject, region)
 	}
 	slices.SortFunc(jobs, func(a, b LiveProjectJob) int { return strings.Compare(a.Name, b.Name) })
 	return jobs, true, ""
 }
 
 // ProjectJobInstanceNames is the job name of every instance rets holds, once
-// each and sorted. The instance's for_each key IS the job's Cloud Run name, and
-// one name answers for both axes — a review-only variant carries its coding
-// job's name (ImplicitReviewJobName) — so the two instances of one name are one
-// entry of this list and one job in the cloud.
-func ProjectJobInstanceNames(rets []Retirement) []string {
+// each and sorted — the ones of the named axes alone when any are named. The
+// instance's for_each key IS the job's Cloud Run name, and one name answers for
+// the two project axes — a review-only variant carries its coding job's name
+// (ImplicitReviewJobName) — so the two instances of one name are one entry of
+// this list and one job in the cloud.
+func ProjectJobInstanceNames(rets []Retirement, axes ...string) []string {
+	want := make(map[string]bool, len(axes))
+	for _, a := range axes {
+		want[a] = true
+	}
 	var out []string
 	for _, r := range rets {
-		if _, key, ok := projectJobKey(addressSegments(r.Address)); ok {
-			out = append(out, key)
+		instance, key, ok := projectJobKey(addressSegments(r.Address))
+		if !ok || (len(axes) > 0 && !want[instance]) {
+			continue
 		}
+		out = append(out, key)
 	}
 	slices.Sort(out)
 	return slices.Compact(out)

@@ -1658,20 +1658,60 @@ func projectSecretEnv(lc *localcfg.Config, name string) (string, bool) {
 	return "", false
 }
 
-// projectJobAddress is the address of a project job's Cloud Run job in the
-// installation root (roots/installation/main.tf calls modules/project as
-// "project", one instance per job name, and as "project_review" for the
-// review-only variants of CSR7). The variant is the same module over the same
-// axis, so its job is the same resource under the second instance's address and
-// is refused the same way.
-var projectJobAddress = regexp.MustCompile(`^module\.project(?:_review)?\["[^"]+"\]\.google_cloud_run_v2_job\.this$`)
+// ProjectModelContainers is the installation's project-wide containers holding
+// a model credential a shared project job mounted: the provider keys, the
+// reserved model names an operator stored project-wide, and the Claude account
+// tokens, keyed by the logical name each is stored under.
+//
+// It is the container side of the drop the mounts move by — the same
+// config.IsSharedJobServedModelEnv read from projectJobSecrets' answer
+// (projectSecretEnv) and from an account's own token, the two ways a model
+// credential reaches a shared job. So every name here is one a served profile
+// no longer mounts (KS16, F27), and a name the drop does not reach — the
+// Bitbucket token, a workflow secret — is never one of them: the class is
+// model credentials alone, and the retirement built on it (KS15's rule) deletes
+// nothing else (D3005).
+//
+// Whether a job still mounts one is a fact about the cloud, asked where the
+// retirement is decided (DeployedSecretIDs): a container of a profile no
+// profile of this installation serves is in this map and mounted by nothing.
+func ProjectModelContainers(lc *localcfg.Config) map[string]string {
+	containers := projectSecretContainers(lc)
+	out := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(containers)) {
+		env, ok := projectSecretEnv(lc, name)
+		if !ok {
+			// An account's token is the second way a model credential reaches a
+			// shared job, and it is mounted by projectAccountMount rather than
+			// by projectSecretEnv (which deliberately answers for the reserved
+			// names and a provider's key alone).
+			if _, isAccount := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); isAccount {
+				env, ok = config.ModelSecretEnvs[0], true
+			}
+		}
+		if ok && config.IsSharedJobServedModelEnv(env) {
+			out[name] = containers[name]
+		}
+	}
+	return out
+}
 
-// RefuseProjectJobDeletes refuses a plan that deletes or replaces a project
-// job, whatever --allow-delete names, and a review-only variant with it: the
-// variant is the same module instance under the same axis, it is protected
-// from deletion the same way, and a plan that removes the coding job of a
-// triple removes its variant too (the variant is derived from the coding set,
-// so the profile that disappears takes both).
+// projectJobAddress is the address of a job of the installation root whose
+// module protects it from deletion: a project job's Cloud Run job
+// (roots/installation/main.tf calls modules/project as "project", one instance
+// per job name, and as "project_review" for the review-only variants of CSR7 —
+// the same module over the same axis, so its job is the same resource under
+// the second instance's address and is refused the same way), and a job of the
+// job model (module.profile_job, one instance per (profile, catalog entry),
+// J2b), whose module hard-codes the same protection.
+var projectJobAddress = regexp.MustCompile(`^module\.(?:project(?:_review)?|profile_job)\["[^"]+"\]\.google_cloud_run_v2_job\.this$`)
+
+// RefuseProjectJobDeletes refuses a plan that deletes or replaces a job of one
+// of those modules, whatever --allow-delete names, and a review-only variant
+// with it: the variant is the same module instance under the same axis, it is
+// protected from deletion the same way, and a plan that removes the coding job
+// of a triple removes its variant too (the variant is derived from the coding
+// set, so the profile that disappears takes both).
 //
 // It is the backstop of the retirement and not the rule it used to be: the
 // module protects its job from deletion and, unlike the workflow module
@@ -1697,6 +1737,6 @@ func RefuseProjectJobDeletes(p *tf.Plan) error {
 	if len(refused) == 0 {
 		return nil
 	}
-	return userErr("the plan would delete or replace %d project job(s) this run did not retire. Nothing was applied; run `fugaro update`, which retires a job no profile, provider and account names any more:\n  %s",
+	return userErr("the plan would delete or replace %d job(s) this run did not retire. Nothing was applied; run `fugaro update`, which retires a job the configuration no longer declares — a profile, provider and account for a shared job, a profile and catalog entry for a profile job:\n  %s",
 		len(refused), strings.Join(refused, "\n  "))
 }

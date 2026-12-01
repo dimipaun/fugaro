@@ -286,6 +286,13 @@ type InstallationSpec struct {
 	// out — like ProjectJobs, and for the same reason — of an installation
 	// whose local config names no profile.
 	ProjectReviewJobs map[string]ProjectJob `json:"project_review_jobs,omitempty"`
+	// ProfileJobs are the jobs of the job model (design docs/job-model/spec.md
+	// items 2 and 5; plan task J2b): one Cloud Run job per (profile, catalog
+	// entry), all of them on the one profile-job service account the root
+	// creates, deployed by a module instance of its own. Left out — like the
+	// two sets above — of an installation whose local config names no profile
+	// (infra.ProfileJobs).
+	ProfileJobs map[string]ProfileJob `json:"profile_jobs,omitempty"`
 	// ManagedDeployerScoped is the module's managed_deployer_scoped: left out
 	// unless set, so an installation that does not opt in writes the same
 	// tfvars as before the variable existed and plans without the seven
@@ -2197,6 +2204,15 @@ func CarriedProjectReviewJobs(vars, prev []byte) ([]byte, error) {
 // (InstallationSpec's field spells it in its own tag).
 const ProjectJobsKey = "project_jobs"
 
+// ProfileJobsKey is the same for the job model's own jobs (J2b): the key
+// modules/profilejob is called over, one entry per (profile, catalog entry),
+// and the key CarriedProjectJobNames puts a kept instance's entry back into.
+// No other carry touches it: what a profile job is composed from — the local
+// config's profiles and the project layer's catalog entries — is not a fact a
+// later release can lose the way an App ID can, so a pair the config stops
+// declaring is one the update RETIRES rather than one a carry keeps.
+const ProfileJobsKey = "profile_jobs"
+
 // ProjectJobProfilesOf is the profile names of the shared project jobs the
 // tfvars document vars carries: what the installation holds, asked by the run
 // that has to decide whether a profile the local config cannot compose is one
@@ -2268,7 +2284,7 @@ func CarriedProjectJobs(vars, prev []byte, profiles []string) ([]byte, error) {
 	for _, p := range profiles {
 		want[p] = true
 	}
-	next, _, err := carriedProjectJobs(vars, prev, func(_ string, job map[string]any) bool {
+	next, _, err := carriedProjectJobs(vars, prev, []string{ProjectJobsKey, ProjectReviewJobsKey}, func(_ string, job map[string]any) bool {
 		profile, _ := job["profile"].(string)
 		return want[profile]
 	})
@@ -2329,7 +2345,7 @@ func CarriedProjectJobAccounts(vars, prev []byte, accounts []ProjectJobAccount) 
 	for _, a := range accounts {
 		want[a] = true
 	}
-	next, _, err := carriedProjectJobs(vars, prev, func(_ string, job map[string]any) bool {
+	next, _, err := carriedProjectJobs(vars, prev, []string{ProjectJobsKey, ProjectReviewJobsKey}, func(_ string, job map[string]any) bool {
 		profile, _ := job["profile"].(string)
 		provider, _ := job["provider"].(string)
 		account, _ := job["account"].(string)
@@ -2338,10 +2354,11 @@ func CarriedProjectJobAccounts(vars, prev []byte, accounts []ProjectJobAccount) 
 	return next, err
 }
 
-// CarriedProjectJobNames returns vars with the named shared jobs that the
-// document prev carries and vars lack, taken whole from prev — the coding job
-// of each name (ProjectJobsKey) and its review-only variant
-// (ProjectReviewJobsKey) — and the names it took, in order.
+// CarriedProjectJobNames returns vars with the named jobs that the document
+// prev carries and vars lack, taken whole from prev — the coding job of each
+// name (ProjectJobsKey), its review-only variant (ProjectReviewJobsKey), and a
+// job of the job model (ProfileJobsKey, J2b) — and the names it took, in
+// order.
 //
 // It is the carry for the instances a retirement KEEPS because a run is on them
 // or because whether one is could not be read (internal/cli's retireProjectJobs,
@@ -2353,7 +2370,9 @@ func CarriedProjectJobAccounts(vars, prev []byte, accounts []ProjectJobAccount) 
 // through. Putting the record's entry back is what leaves the instance whole,
 // and the name is the module's for_each key, so nothing is derived here: the job
 // carried is the job the run that deployed it wrote (S10's own rule for the
-// image beside it).
+// image beside it). A profile job has no account and no grants beside it, and
+// the rule is the same one: the job a run is on is not one this update takes
+// apart.
 //
 // The caller names only the instances the run keeps, and nothing else: a job
 // the configuration no longer declares and no run is on is one this run
@@ -2372,20 +2391,21 @@ func CarriedProjectJobNames(vars, prev []byte, names []string) ([]byte, []string
 	for _, n := range names {
 		want[n] = true
 	}
-	return carriedProjectJobs(vars, prev, func(name string, _ map[string]any) bool { return want[name] })
+	return carriedProjectJobs(vars, prev, []string{ProjectJobsKey, ProjectReviewJobsKey, ProfileJobsKey},
+		func(name string, _ map[string]any) bool { return want[name] })
 }
 
 // carriedProjectJobs is the walk the three carries above share: every entry of
 // the document prev that want accepts, and that vars lack, taken whole from
-// prev — from the coding set and from the review-only variants, by job name —
-// and the names it took, sorted.
+// prev — over the document keys the caller names, by job name — and the names
+// it took, sorted.
 //
 // want reads a carried entry as the record states it, never as this release
 // would compose it: what the carries answer for is a job an installation
 // holds, and the record is the only thing that says which jobs those are. The
 // name it is handed is the entry's key in the document, which is the module's
 // for_each key and therefore the job's Cloud Run name.
-func carriedProjectJobs(vars, prev []byte, want func(name string, job map[string]any) bool) ([]byte, []string, error) {
+func carriedProjectJobs(vars, prev []byte, keys []string, want func(name string, job map[string]any) bool) ([]byte, []string, error) {
 	if prev == nil {
 		return vars, nil, nil // no workdir held one: nothing to carry
 	}
@@ -2400,7 +2420,7 @@ func carriedProjectJobs(vars, prev []byte, want func(name string, job map[string
 		return nil, nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
 	}
 	var added []string
-	for _, key := range []string{ProjectJobsKey, ProjectReviewJobsKey} {
+	for _, key := range keys {
 		carried, _ := previous[key].(map[string]any)
 		if len(carried) == 0 {
 			continue
@@ -2963,6 +2983,21 @@ func Installation(lc *localcfg.Config, o InstallOptions) (InstallationSpec, erro
 		return InstallationSpec{}, err
 	}
 	s.ProjectReviewJobs = review
+	// The job model's own jobs (J2b), beside the per-account ones they are to
+	// replace in release N+1 (J5): one job per (profile, catalog entry), on the
+	// one account the root creates. Nothing about the installation is asked for
+	// them beyond the bucket and the Vertex fact the environment already
+	// carries, and no carry composes one: what a profile job is made of is the
+	// local config's profiles and the project layer's entries, neither of which
+	// a later release can lose the way an App ID can be lost. A pair the config
+	// stops declaring is therefore retired, not kept (ProjectJobRetirements,
+	// which walks this axis too) — except an instance a run is on, which
+	// CarriedProjectJobNames puts back whole.
+	profileJobs, err := ProfileJobs(lc, bucket, s.EnableVertex)
+	if err != nil {
+		return InstallationSpec{}, err
+	}
+	s.ProfileJobs = profileJobs
 	s.ManagedDeployerScoped = o.ManagedDeployerScoped
 	cc, err := CatalogCheck(lc, bucket, jobPaused(o.CatalogCheckPaused, false), s.ProjectSecrets)
 	if err != nil {

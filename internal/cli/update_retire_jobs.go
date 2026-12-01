@@ -32,6 +32,17 @@ import (
 //     account and its grants — from a plan whose deletes are the
 //     retirement's own addresses and nothing else (infra.RetireAllowDelete).
 //
+// The job model's own jobs are retired by the same walk (J2b): a profile job is
+// one instance of modules/profilejob per (profile, catalog entry), its module
+// hard-codes the same deletion_protection, and the pair a configuration stops
+// declaring — a profile removed from the local config, an entry dropped from
+// the project layer's mapping — is the same plan. So the two families differ in
+// three things only: the key their instances' names are declared under, the
+// listing that finds their jobs in the cloud, and the words a message calls one
+// (jobFamilies below). A profile job owns no service account and no grant of
+// its own — it runs on the one account the root creates (J2a) — so its state
+// removal is the job's own row and nothing else.
+//
 // # An instance a run is on is left exactly as it is
 //
 // Deleting a job cancels the execution on it, and the run that dies with it
@@ -129,7 +140,7 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 		b.WriteString("The project module is not one this release retires: report it, and keep the job declared until then.")
 		return nil, userErr("%s", b.String())
 	}
-	deleted, kept := r.deleteRetiredProjectJobs(ctx, c, spec, declared, rets)
+	kept, byFamily := r.deleteRetiredJobs(ctx, c, spec, declared, rets)
 	// An instance this run could not take down is a change left for a later
 	// update, and this run writes no fingerprint over one: the next run would
 	// skip the installation root before reaching this step (D3450).
@@ -157,17 +168,27 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	// owned beside it is the apply's.
 	removed, gone, err := infra.RemoveFromState(ctx, t.StateRm, infra.Removals(st.Addresses(), rows))
 	if err != nil {
-		r.warn(fmt.Sprintf("the project jobs this update retires stay in Terraform's state: %s", safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("the jobs this update retires stay in Terraform's state: %s", safetext.FieldErr(err)))
 		return rows, nil
 	}
-	if len(removed) > 0 {
-		fmt.Fprintf(r.w, "removed %d retired project %s from Terraform's state; nothing was destroyed\n", len(removed), plural(len(removed), "job", "jobs"))
+	for _, f := range jobFamilies {
+		n := 0
+		for _, a := range removed {
+			if f.is(a) {
+				n++
+			}
+		}
+		if n > 0 {
+			fmt.Fprintf(r.w, "removed %d retired %s from Terraform's state; nothing was destroyed\n", n, plural(n, f.one, f.many))
+		}
 	}
 	for _, a := range gone {
 		r.warn(a + " was already out of Terraform's state")
 	}
-	if deleted > 0 || len(kept) > 0 {
-		fmt.Fprintf(r.w, "retired project jobs: %d deleted, %d left for a later update\n", deleted, len(kept))
+	for _, f := range byFamily {
+		if f.deleted > 0 || f.kept > 0 {
+			fmt.Fprintf(r.w, "retired %s: %d deleted, %d left for a later update\n", f.many, f.deleted, f.kept)
+		}
 	}
 	return rows, nil
 }
@@ -202,70 +223,138 @@ func (r *initRun) carryKeptProjectJobs(wd *infra.Workdir, names []string) error 
 	}
 	for _, n := range names {
 		if !carriedSet[n] {
-			r.warn(fmt.Sprintf("project job %s: this machine's record does not name it, so it cannot be left whole; retry once the run on it has finished", n))
+			r.warn(fmt.Sprintf("job %s: this machine's record does not name it, so it cannot be left whole; retry once the run on it has finished", n))
 		}
 	}
 	return nil
 }
 
-// deleteRetiredProjectJobs deletes, through the Cloud Run API, every job of
-// this installation the document no longer declares and that has no execution
-// in flight, and reports how many went and the names of the instances it left.
+// jobFamily is one module of the installation root that deploys one job per
+// configuration entry and protects it from deletion: the shared project jobs
+// (the two axes of issue #3686) and the job model's own profile jobs (J2b). The
+// retirement walks both the same way, and they differ in three things only: the
+// axes their instances' names are declared under, the listing that finds their
+// jobs in the cloud, and the words a message calls one.
+type jobFamily struct {
+	one  string
+	many string
+	axes []string
+	is   func(addr string) bool
+	list func(ctx context.Context, c *infra.Clients, gcpProject, region string) ([]infra.LiveProjectJob, bool, string)
+}
+
+var jobFamilies = []jobFamily{
+	{
+		one: "project job", many: "project jobs",
+		axes: []string{infra.ProjectJobAxis, infra.ProjectReviewJobAxis},
+		// A row of a project instance is one of the profile module's only when
+		// it is that module's own address, and no other reader asks.
+		is:   func(addr string) bool { return !infra.ProfileJobAddress(addr) },
+		list: infra.LiveProjectJobs,
+	},
+	{
+		one: "profile job", many: "profile jobs",
+		axes: []string{infra.ProfileJobAxis},
+		is:   infra.ProfileJobAddress,
+		list: infra.LiveProfileJobs,
+	},
+}
+
+// jobFamilyRetire is what one family's half of the deletion did, in the words
+// the run reports it with. The kept names themselves are the caller's own list;
+// this is only how many of them were this family's.
+type jobFamilyRetire struct {
+	one, many     string
+	deleted, kept int
+}
+
+// deleteRetiredJobs deletes, through the Cloud Run API, every job of this
+// installation, in either family, that the document no longer declares and that
+// has no execution in flight, and reports the names of the instances it left
+// and what each family's half did.
 //
-// The set is the CLOUD's, not the state's: a job is findable by the labels
-// the project module writes on it, so a job an earlier update could not
-// delete — a run in flight then, a call that operator could not make — is one
-// this run, or the next, finishes. A job a later config declares again is
-// skipped here and kept by the plan, exactly as its state row is.
-func (r *initRun) deleteRetiredProjectJobs(ctx context.Context, c *infra.Clients, spec infra.InstallationSpec, declared map[string]map[string]bool, rets []infra.Retirement) (deleted int, kept []string) {
-	live, answered, warning := infra.LiveProjectJobs(ctx, c, spec.Project, spec.Region)
-	if !answered {
-		// Fail closed: "could not look" and "nothing is there" must never be
-		// the same answer for a call that deletes a job. Every instance stays,
-		// one update older than the run that may be on it, and each of them is
-		// left whole rather than taken apart around a job this run cannot read:
-		// the state rows stay, and the jobs go back into the document the plan
-		// is made from.
-		r.warn(warning)
-		return 0, infra.ProjectJobInstanceNames(rets)
+// The set is the CLOUD's, not the state's: a job is findable by the labels its
+// module writes on it, so a job an earlier update could not delete — a run in
+// flight then, a call that operator could not make — is one this run, or the
+// next, finishes. A job a later config declares again is skipped here and kept
+// by the plan, exactly as its state row is.
+func (r *initRun) deleteRetiredJobs(ctx context.Context, c *infra.Clients, spec infra.InstallationSpec, declared map[string]map[string]bool, rets []infra.Retirement) (kept []string, byFamily []jobFamilyRetire) {
+	for _, f := range jobFamilies {
+		counts := jobFamilyRetire{one: f.one, many: f.many}
+		live, answered, warning := f.list(ctx, c, spec.Project, spec.Region)
+		if !answered {
+			// Fail closed: "could not look" and "nothing is there" must never be
+			// the same answer for a call that deletes a job. Every instance of this
+			// family stays, one update older than the run that may be on it, and
+			// each of them is left whole rather than taken apart around a job this
+			// run cannot read: the state rows stay, and the jobs go back into the
+			// document the plan is made from.
+			r.warn(warning)
+			names := infra.ProjectJobInstanceNames(rets, f.axes...)
+			kept = append(kept, names...)
+			counts.kept = len(names)
+			byFamily = append(byFamily, counts)
+			continue
+		}
+		for _, j := range live {
+			if declaredOn(declared, f.axes, j.Name) {
+				continue
+			}
+			busy, read, why := infra.JobInFlight(ctx, c, spec.Project, j.Region, j.Name)
+			if !read {
+				r.warn(fmt.Sprintf("%s %s: %s, so it stays and a later update asks again", f.one, j.Name, why))
+				kept = append(kept, j.Name)
+				counts.kept++
+				continue
+			}
+			if busy {
+				r.warn(fmt.Sprintf("%s %s: a run in flight is on it, so it is not destroyed; a later update retires it", f.one, j.Name))
+				kept = append(kept, j.Name)
+				counts.kept++
+				continue
+			}
+			// The job is deleted under the labels its own STATE ROW carries, never
+			// under the ones the listing that found it matched: those are the pairs
+			// the listing filtered on, so a delete judged by them is judged by
+			// nothing, while a job whose labels have moved off the recorded ones is
+			// not the job this run is finishing (infra.HasMarks, in
+			// deleteOrphanedJob).
+			want := infra.ProjectJobStateLabels(rets, j.Name)
+			if want == nil {
+				// A state that holds no row for it: an earlier run removed the
+				// address and its own delete did not land, so the marks the listing
+				// matched by — this installation's own label and the profile, and
+				// the entry for a job of the job model — are the whole of what is
+				// left to check.
+				want = map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: j.Profile}
+				if j.Entry != "" {
+					want[gcp.LabelEntry] = j.Entry
+				}
+			}
+			if err := deleteOrphanedJob(ctx, c, spec.Project, j.Region, j.Name, want); err != nil {
+				r.warn(fmt.Sprintf("%s %s: it could not be deleted (%s), so it stays and a later update retries", f.one, j.Name, safetext.FieldErr(err)))
+				kept = append(kept, j.Name)
+				counts.kept++
+				continue
+			}
+			counts.deleted++
+		}
+		byFamily = append(byFamily, counts)
 	}
-	for _, j := range live {
-		if declared[infra.ProjectJobAxis][j.Name] || declared[infra.ProjectReviewJobAxis][j.Name] {
-			continue
+	return kept, byFamily
+}
+
+// declaredOn is whether any of a family's axes declares the job named name: the
+// question the deletion asks of the document before it deletes anything, and
+// the one place the two project axes' shared name (ImplicitReviewJobName) is
+// read as one.
+func declaredOn(declared map[string]map[string]bool, axes []string, name string) bool {
+	for _, a := range axes {
+		if declared[a][name] {
+			return true
 		}
-		busy, read, why := infra.JobInFlight(ctx, c, spec.Project, j.Region, j.Name)
-		if !read {
-			r.warn(fmt.Sprintf("project job %s: %s, so it stays and a later update asks again", j.Name, why))
-			kept = append(kept, j.Name)
-			continue
-		}
-		if busy {
-			r.warn(fmt.Sprintf("project job %s: a run in flight is on it, so it is not destroyed; a later update retires it", j.Name))
-			kept = append(kept, j.Name)
-			continue
-		}
-		// The job is deleted under the labels its own STATE ROW carries, never
-		// under the ones the listing that found it matched: those are the pairs
-		// the listing filtered on, so a delete judged by them is judged by
-		// nothing, while a job whose labels have moved off the recorded ones is
-		// not the job this run is finishing (infra.HasMarks, in
-		// deleteOrphanedJob).
-		want := infra.ProjectJobStateLabels(rets, j.Name)
-		if want == nil {
-			// A state that holds no row for it: an earlier run removed the
-			// address and its own delete did not land, so the marks the listing
-			// matched by — this installation's own label and the profile — are
-			// the whole of what is left to check.
-			want = map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: j.Profile}
-		}
-		if err := deleteOrphanedJob(ctx, c, spec.Project, j.Region, j.Name, want); err != nil {
-			r.warn(fmt.Sprintf("project job %s: it could not be deleted (%s), so it stays and a later update retries", j.Name, safetext.FieldErr(err)))
-			kept = append(kept, j.Name)
-			continue
-		}
-		deleted++
 	}
-	return deleted, kept
+	return false
 }
 
 // accountsSwitchJobRefusal is `accounts switch`'s own half of the same rule,

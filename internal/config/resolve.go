@@ -117,7 +117,35 @@ func (c *Config) SHA256() string {
 // The merge works on YAML nodes, never on decoded values: a value reaches
 // the resolved config as the text and tag it was written with, so 1.10 stays
 // "1.10" and 010 stays "010", exactly as Parse reads them.
+//
+// Resolve is the naming mode: it drops every lifted key and hands the notes
+// back in the resolution, whichever ref the file came from. A caller that knows
+// it reads the default branch takes ResolveDefaultBranch instead (release B,
+// XB1); every other ref — a follow-up's base, a review's, a --ref branch —
+// keeps this one, and so does every caller that is not the judge of a branch
+// (R2).
 func Resolve(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
+	return resolve(data, l, false)
+}
+
+// ResolveDefaultBranch is Resolve for a repository's default branch, where
+// release B refuses what release A only dropped and named (R2, D3298): a file
+// that writes a lifted key, or holds an empty rigor: block, resolves to the
+// problems C1's sentences state rather than to a config, so no run bootstraps
+// from a file the repository has to fix first. Every other ref keeps Resolve: a
+// branch under review may still write a key the project owns, and the run that
+// resolves it drops the key and names it.
+//
+// The two modes differ in this one thing and share everything else, so a file
+// with no lifted key and no empty rigor: block resolves the same either way.
+func ResolveDefaultBranch(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
+	return resolve(data, l, true)
+}
+
+// resolve is Resolve and ResolveDefaultBranch: refuseLifted is whether a lifted
+// key or an empty rigor: block is a problem (the default branch) or a note (any
+// other ref).
+func resolve(data []byte, l *ProjectLayer, refuseLifted bool) (*Config, *Resolution, []Problem) {
 	// The version is read first: everything below — the strict decode, the
 	// tree the merge and the drop work on — reads the file at CurrentVersion
 	// (D3422).
@@ -156,6 +184,16 @@ func Resolve(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
 	dropped := repo
 	if len(lifted) > 0 || len(ignored) > 0 {
 		if dropped, ps = decodeTree(droppedTree); len(ps) > 0 {
+			return nil, nil, ps
+		}
+	}
+	// Release B's refusal (XB1): the default branch's own file earns a problem
+	// for each lifted key it writes and for an empty rigor: block, and resolves
+	// no further. It is judged here, on the drop's own answers and the file the
+	// drop left, so what a run would carry is what the refusal reads, and a file
+	// with neither resolves exactly as it does under Resolve.
+	if refuseLifted {
+		if ps := liftedRefusals(lifted, dropped, droppedTree); len(ps) > 0 {
 			return nil, nil, ps
 		}
 	}

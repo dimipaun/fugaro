@@ -20,9 +20,9 @@ import (
 // TestRepoModelGradesModelDropped: a repository's own model_grades.<grade>.model
 // is dropped before the merge and named where it was written, in both arms of
 // Resolve, and its row says so — the drop is the lift's and names the key, not
-// the merge recording a value (R2, R11). The row keeps InRepo on purpose:
-// release B takes it off (XB1), and until then the key is still one a file may
-// write, which is why the naming has a place to be read.
+// the merge recording a value (R2, R11). Release B takes InRepo off the row
+// (XB1): the key is one a file may no longer write, which is why the naming has
+// a place to be read and why the default branch is refused rather than named.
 //
 // Mutation (honour the repository's grade again, drop the naming, or write the
 // merge back into the row): this test fails.
@@ -69,8 +69,8 @@ func TestRepoModelGradesModelDropped(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s has no Scopes row", key)
 		}
-		if row.In&InRepo == 0 {
-			t.Errorf("%s: In = %v, and a repository's file may still write the key until release B takes the row off (XB1)", key, row.In)
+		if row.In != InProject {
+			t.Errorf("%s: In = %v, want InProject alone: the project states every grade's model, and release B refuses a file that writes one on the default branch and drops and names it anywhere else (XB1)", key, row.In)
 		}
 		if row.Retired != 0 {
 			t.Errorf("%s is marked Retired %v: a lifted key is not a retired one (R1)", key, row.Retired)
