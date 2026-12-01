@@ -183,6 +183,8 @@ remove_scratch() {
     return 0
   fi
   rm -rf "$SCRATCH" 2>/dev/null || true
+  # A child the diagnosis started can write its cache once more after the first pass.
+  if [ -e "$SCRATCH" ]; then sleep 2; rm -rf "$SCRATCH" 2>/dev/null || true; fi
   if [ ! -e "$SCRATCH" ]; then SCRATCH_REMOVED=yes; fi
 }
 
@@ -422,7 +424,7 @@ step_diagnosis() {
     return 0
   fi
   if [ "$DIAG_STATUS" != 0 ]; then
-    unmeasured diagnosis "fugaro troubleshoot ${RUN_ID} exited ${DIAG_STATUS}: the failure line named this command as the one that explains the failure, so it has to run — and it prints an offline answer and exits non-zero when it has no credential or cannot reach the source at this version, which is what this run looks like from here. What it printed is in $SCRATCH/diag.out and $SCRATCH/diag.err"
+    unmeasured diagnosis "fugaro troubleshoot ${RUN_ID} exited ${DIAG_STATUS} (its stderr ends: $(grep -v "^Warning: XDG_" "$SCRATCH/diag.err" 2>/dev/null | tail -n 4 | tr "\n" " " | head -c 700)): the failure line named this command as the one that explains the failure, so it has to run — and it prints an offline answer and exits non-zero when it has no credential or cannot reach the source at this version, which is what this run looks like from here. What it printed is in $SCRATCH/diag.out and $SCRATCH/diag.err"
     return 0
   fi
   if ! grep -q '^Outcome:  ' "$SCRATCH/diag.out"; then
