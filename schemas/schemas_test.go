@@ -3070,6 +3070,55 @@ func TestResultSchemaFailureClassesAgreeWithGo(t *testing.T) {
 	}
 }
 
+// TestSummarySchemaFailureClassesAgreeWithGo is the same pin for
+// run-summary.schema.json, whose `$defs.record` is the record a summary
+// projects: the enum of its `failure_class` is failure.Classes(), in the
+// vocabulary's own order. The document a listing reads is the summary where
+// one exists and the run's own objects where it does not, so a class the
+// writer writes and this enum lacks is a summary no validator accepts -- and
+// the round trip above carries no case that reaches it, because the run it
+// builds ended succeeded and holds no class at all.
+//
+// Mutation (run, restored): drop a value from the enum, or add one to
+// Classes(), and this names the side that has it.
+func TestSummarySchemaFailureClassesAgreeWithGo(t *testing.T) {
+	classes := failure.Classes()
+	if len(classes) == 0 {
+		t.Fatal("failure.Classes() is empty: this test would pass against any enum, including no enum")
+	}
+	want := make([]string, len(classes))
+	for i, c := range classes {
+		want[i] = string(c)
+	}
+	data, err := os.ReadFile("run-summary.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	defs, _ := doc["$defs"].(map[string]any)
+	rec, _ := defs["record"].(map[string]any)
+	props, _ := rec["properties"].(map[string]any)
+	node, _ := props["failure_class"].(map[string]any)
+	raw, ok := node["enum"].([]any)
+	if !ok {
+		t.Fatal(`run-summary.schema.json: $defs.record.properties.failure_class has no enum`)
+	}
+	var got []string
+	for _, v := range raw {
+		s, ok := v.(string)
+		if !ok {
+			t.Fatalf("run-summary.schema.json: failure_class enum entry %v is not a string", v)
+		}
+		got = append(got, s)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("run-summary.schema.json failure_class = %v, internal/failure's Classes() = %v", got, want)
+	}
+}
+
 // TestResultSchemaReviewScopeReasonsAgreeWithGo pins result.schema.json's
 // review_scope.why_not enum to the ReviewScope* constants in
 // internal/runstore, in both directions: a reason the runner can write but

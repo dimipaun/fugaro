@@ -169,24 +169,28 @@ knows what to do without reading a sentence:
 | `review_not_converged` | the deciding review round's verdict was `changes` and the mode did not tolerate its findings, or a level that had shipped was held back by one that did not (`review round N still has N findings`, `heldBackReason`, `internal/runner/outcome.go:73`, `:81`). The work is on the branch and the pull request is a draft. | quality | no — a follow-up on the pull request is the retry | yes |
 | `review_unread` | no round the rule can read, and no round that read the commit the run publishes: no deciding round at all, a verdict of `none` after the retry, or a round whose verdict bought a fix nothing read before the stop — the fix is the branch's head and the pull request is a draft (`no review verdict`, `review round N returned no parseable verdict after a retry`, `the fix after review round N was not reviewed`, `outcome.go:54`, `:65`, `unreadFixReason`, `internal/runner/outcome.go:113`) | quality | no | yes |
 | `tests_failed` | the final commit's test record failed (`tests failing on the final commit`, `outcome.go:52`) | quality | no | yes |
+| `verify_timeout` | the final commit's test record was stopped by its own clock: the suite was still running when `timeouts.verify` ran out, so the record says nothing about the work (`verify.Record.TimedOut`, `internal/failure/verify.go`). The stalled-follow-up work adds it (D3623): a re-run on the same commit meets the same clock, and the class is what says the setting is the thing to change. | infra | no — a retry meets the same clock | yes |
 | `unverified_final_commit` | the pushed head carries no passing test: no test record on that commit, or work committed at finalize after the last verified run (`ReasonNoVerifiedTest`, `outcome.go:26`; `internal/runner/runner.go:4243`) | quality | no | yes |
 | `no_commits` | the agent made no commits (`internal/runner/runner.go:4196`) | quality | no | yes |
 | `halted_budget` | a dollar or token cap stopped the run: `run_cap`, `repo_daily_cap`, `global_daily_cap`, `token_cap`, `no_cap` (`runstore.go:49`–`53`) | budget | yes, once the cap is raised | yes |
 | `halted_governance` | a governance tripwire stopped the run: `stage_budget`, `review_ratio`, `fanout`, `review_scope`, `expected_exceeded` (`runstore.go:81`–`95`, `GovernanceHaltReasons`, `:103`). The checkpoint says what it would have done next. | budget | no, until the checkpoint is read | yes |
 | `halted_credential` | no credential became usable, or the budget database refused: `no_credential`, `creds_rules_denied`, `budget_unavailable`, `budget_token_expired` (`runstore.go:54`–`71`) | infra | yes, once the account is usable | yes |
+| `no_credential` | a run needed a credential the installation could not serve, and no halt carried it there: a launch that could mint none, a stage served by none (D3623). It is not `halted_credential`: one record holds one class, and the class of a run a halt reached is its halt's family. | infra | yes, once the account answers | yes |
 | `halted_kill_switch` | the project's or the repository's kill switch was on (`HaltKillSwitch`, `runstore.go:48`) | infra | yes, once the switch is off | yes |
 | `cancelled` | a person cancelled the run (`markCancelled`, `halt.go:101`, and the reason `cancelled`) | other | yes | no |
 | `provider_auth_refused` | the model route or the credential refused the call: `403` from the provider, or a failed authentication (§4.3) | infra | no | yes |
 | `transport_failed` | the call's stream or connection died before completion: `API Error: stream closed before completion` (§4.3) | infra | yes | no |
 | `stage_error_unexplained` | an `is_error` result the closed classifier does not name, with or without text (§4.3): in the window, the runs where the agent finished its fix and wrote a normal final message and the stage was recorded as an error anyway | infra | no (D4) | yes |
 | `stage_no_result` | the stage's process ended without writing a result event | infra | yes | yes |
+| `stage_timeout` | a stage passed its own `timeouts.stage` without finishing (D3623): the run failed on the bound rather than halting on the checkpoint's tripwire, which is `halted_governance` | infra | yes | yes |
+| `crash` | the run's own machinery died under it: the stage's process was killed, or the runner's goroutine panicked (D3623) | infra | yes | no |
 | `config_invalid` | the resolved configuration was refused before the work could run: a `max_tokens` above the model's maximum, a recipe the runner cannot read | config | no | yes |
 | `git_provider_error` | the forge refused or failed a call the run needed — the GraphQL error marking the pull request ready, a comment that would not post | external | yes | no |
 | `branch_moved` | the branch or the pull request changed under the run: a push race, a pull request merged during the run, a push the host will never accept (`endRefused`, `refused.go:327`) | external | yes | yes |
 | `infra_error` | the run never got far enough to name anything else: bootstrap failed, the process died, the record was never settled (`internal/runner/runner.go:585`, `runview.ReasonNoFinalRecord`) | infra | yes | yes |
 | `unclassified` | the terminal the run reached has no class of its own (`stage_no_result`'s neighbour: a class the vocabulary does not yet hold). The report prints its count, and that count is the signal to name one. | other | yes | yes |
 
-**Nineteen values, and the set is closed in Go, in the schema and in the digest**, the way
+**Twenty-Three values, and the set is closed in Go, in the schema and in the digest**, the way
 `runstore.HaltReason` and the seven digest flags are: one slice the tests read (`failure.Classes()`,
 `internal/failure/failure.go`, built by FC1), the schema's enum, and the report's table all built from
 it (the shape `TestResultSchemaStatusesAgreeWithGo` already uses for `status`).
@@ -208,7 +212,7 @@ the name is `delivered` and it is a column, not a class.** *Alternative:* a `del
 in the enum, assigned by the same writer. *Cost of the alternative:* the value is not a cause, so it
 breaks the one rule that makes the enum usable ("the class says why, the status says how far"), it
 cannot be the first class of a run that also has one, and every reader then has to know which of the
-nineteen values are causes and which is a consequence. *Alternative:* a second field `delivery`.
+twenty-three values are causes and which is a consequence. *Alternative:* a second field `delivery`.
 *Cost:* a second vocabulary that can disagree with `outcome` and `pushed_head`, i.e. a fact with two
 writers — and §8 D5 shows the *status* question it is really about.
 
@@ -480,7 +484,7 @@ borrowed.
 
 | Format | Change | Version |
 | --- | --- | --- |
-| `result.json` (`schemas/result.schema.json`) | the `failure_class` property, an enum of the nineteen values, **not** in `required` (a succeeded record carries none) — the convention `artifacts` already follows (`schemas/schemas_test.go:1320`) | `"version"` stays `const 1` (`result.schema.json:10`); `additionalProperties: false` means the schema and `runstore.Record` move in the same commit or `TestResultSchemaAcceptsRunnerRecords` (`schemas/schemas_test.go:694`) fails |
+| `result.json` (`schemas/result.schema.json`) | the `failure_class` property, an enum of the twenty-three values, **not** in `required` (a succeeded record carries none) — the convention `artifacts` already follows (`schemas/schemas_test.go:1320`) | `"version"` stays `const 1` (`result.schema.json:10`); `additionalProperties: false` means the schema and `runstore.Record` move in the same commit or `TestResultSchemaAcceptsRunnerRecords` (`schemas/schemas_test.go:694`) fails |
 | `runs ls --json` (`lsDoc`) | the row's `failure_class`, and the `groups` block under `--group-by` | no version key exists on this document; additive |
 | the digest's committed report and its `summary` block | the Failures table and `failures` in the block | no version key: the block is read key by key, and the two new rules read only the newer blocks (§6.2) |
 | `console/docs/json-contract.md` | two rows | the contract's own version constant is the console's; adding a row is additive |
@@ -509,7 +513,7 @@ readers can disagree about and the owner's own report needed a script for exactl
 person cannot tell a record's own class from a reader's guess. **This is the design's foundation —
 if the owner declines it, §§3–5 collapse to §5 and the report is a shell over prose.**
 
-**D2. The vocabulary above: nineteen values, or fewer?** **Recommended: the nineteen in §3**, on the
+**D2. The vocabulary above: twenty-three values, or fewer?** **Recommended: the twenty-three in §3**, on the
 rule that a class exists when a *different act* follows from it — raise a cap, read the checkpoint,
 fix a credential, re-verify, read the findings, re-run. *Alternative:* one class per exact `reason`
 (about forty strings). *Cost:* the report's table is long enough that nobody reads it, and the
@@ -568,7 +572,7 @@ that is already long; no reader of it is a contract.
   whether that value is the one the no-verdict work already plans (`StatusUnreviewed`) or a second
   value beside it. The readers that change either way: the console, `mobile/`, the history census,
   `runs summary`, `watch` and the plugin's status vocabulary.
-- **O2 — the vocabulary's size (§8 D2).** Nineteen values is the design's recommendation on the
+- **O2 — the vocabulary's size (§8 D2).** Twenty-three values is the design's recommendation on the
   "different act" rule; the owner may rule for fewer, and the report's table follows.
 - **O3 — whether the class may carry a *reason* beyond the enum.** This design says no (a closed
   enum, no text, §4.3). If the owner wants the provider's own error class preserved, that is a
@@ -580,7 +584,7 @@ that is already long; no reader of it is a contract.
   is not task text.
 - **O5 — the thresholds (§8 D7)** if the owner has a view on what "high" means.
 - **O6 — no class names the spent subscription.** A run stopped by the OAuth account's usage limit
-  is written by `stageErrorReason` (`internal/runner/runner.go:3862`) today, and none of the nineteen
+  is written by `stageErrorReason` (`internal/runner/runner.go:3862`) today, and none of the twenty-three
   values names it: it is not the provider's `403`, not a stream that ended, so §4.3's classifier
   leaves it in `stage_error_unexplained`. This design adds no class for it — the cause is a limit on
   the *account*, shared with the owner's own use and resetting on its own schedule, rather than
