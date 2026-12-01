@@ -1265,12 +1265,12 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 		// Who cannot obtain one: the installation that never opted the backend in.
 		"**And the identity is issued only where the installation opted the backend in:**",
 		"refused where the published `batch:` block's opt-in fact is absent or withdrawn",
-		// And the state of the tree the document is read on: the fact has no
-		// writer and the link is unbuilt, so no launch passes and no claim is
-		// served (BR3, BR18, BR20 — the plan's own work, still to land). A
-		// document that described them as present would promise an operator an
-		// opt-in they cannot make.
-		"**and nothing writes that fact yet, so every Batch launch is refused**",
+		// And the state of the tree the document is read on: the fact's writer
+		// has landed (BR18) and the link is unbuilt, so no launch passes and no
+		// claim is served until a later task builds it (BR3, BR20 — the plan's
+		// own work, still to land). A document that described the claim as
+		// present would promise an operator a launch they cannot make.
+		"**and an operator's `fugaro backends use cloud-batch` is what writes that fact, so an installation no operator has opted in is refused every launch**",
 		"**None of it is served yet:** the service's link from a claiming VM to the job a record names is not built, so a claim on a record that names a job is answered *not served* rather than admitted on the account check alone (D3114)",
 		"no Batch launch passes and the Cloud Run path is the only one that launches",
 		// The service's project-level roles, as the compute root writes them.
@@ -1299,29 +1299,38 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 // TestDocsBackendsMdSaysHowToReachALaunchingInstallation: BR12's `docs/backends.md`
 // half. An operator asks how to get from a provisioned installation to one
 // that launches, and the answer is three steps — provision, select (which is
-// what opts the installation in), update — followed by the state of the tree
-// they are read on: two of the three have not landed, so the published block
-// carries no opt-in fact, `fugaro update` skips the compute stage and every
-// Batch launch is refused (D3110, D3112, R2, R14, R17; BR3, BR18, BR20). The
-// document said a launch was held back by neither the gate nor the widening,
-// which was true of doctor's checks and is not true of the identity a run has
-// to claim; the ban keeps that sentence from returning unqualified.
+// what opts the installation in, and only for an operator), update — followed
+// by the state of the tree they are read on: BR18 landed the selection's write
+// and its publish, BR20 has not landed the withdrawal and the link is unbuilt,
+// so a launch passes only on an installation whose operator has selected and
+// every Batch launch is refused until one has (D3110, D3112, R2, R14, R17;
+// BR3, BR18, BR20). The order is pinned too, because it is the whole of R14:
+// the checks whose fix is the update alone do not refuse the selection that
+// starts that update, and the opt-in fact is not a provisioning check at all.
+// The document said a launch was held back by neither the gate nor the
+// widening, which was true of doctor's checks and is not true of the identity a
+// run has to claim; the ban keeps that sentence from returning unqualified.
 func TestDocsBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
 	s := flattenDoc(readDoc(t, "docs/backends.md"))
 	for _, want := range []string{
 		"### Reaching a launching installation",
 		"**`fugaro setup --provision-batch`**",
+		"Two families are deliberately not among the refusals: the checks whose fix is `fugaro update` alone (R14)",
+		"and the block's opt-in fact, which is this command's own subject and not a provisioning check",
+		"opts nothing in, publishes nothing, and is told an operator must opt the installation in",
 		"**`fugaro backends use cloud-batch`**",
-		"that is to write the block's **opt-in fact** and publish it, so the whole installation is opted in at once",
+		"that writes the block's **opt-in fact** and publishes it, so the whole installation is opted in at once",
 		"selects the backend on their own machine and cannot opt the installation in",
 		"**`fugaro update`**",
 		"and deploys the credentials service with the fact",
-		// The state of the tree, not the shape of the design: the selection
-		// publishes nothing and the link is unbuilt, so the third step is not
-		// enough yet and no launch passes. An operator reading this is deciding
-		// whether to select the backend, and the answer has to be the real one.
-		"**Two of the three are not here yet, and until they are no Batch launch passes.**",
-		"the selection is local to the machine that makes it and publishes nothing",
+		// The state of the tree, not the shape of the design: the selection and
+		// the update it names both landed, the withdrawal and the link have
+		// not, so the third step is enough only after an operator has selected
+		// and no launch passes without one. An operator reading this is
+		// deciding whether to select the backend, and the answer has to be the
+		// real one.
+		"**One of the three is not here yet, and until it is no Batch launch passes.**",
+		"an operator's selection writes the block's opt-in fact and publishes it",
 		"no command withdraws a fact once one is written",
 		"**The claim is not served either:** the service's link from a claiming VM to the job a record names is deliberately absent until its reader is built",
 		"which is the state in which `fugaro update` skips the compute stage with one line saying so and `fugaro run` refuses a Batch launch",

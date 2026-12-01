@@ -10591,12 +10591,20 @@ fugaro backends use cloud-batch --project fugaro
 **FACT:** the whole output and the exit code. **expected output:** `point <path> at cloud-batch: its
 runs are launched on cloud-batch from the next run on`, then `every run of fugaro is launched on Cloud
 Batch from now on: one VM per run, with a Docker daemon, and that VM and its job are the reaper's to
-sweep (fugaro backends use cloud-run moves it back to Cloud Run)`, and `exit: 0`. It asks nothing
+sweep (fugaro backends use cloud-run moves it back to Cloud Run)`, then, because the operator's
+selection is what opts the installation in and the root that follows it has not been applied yet,
+`fugaro update is the next step: it applies the compute root this selection calls for, and every
+launch is refused until it has run`, and `exit: 0`. It asks nothing
 (the no-prompt policy) and it keeps every other byte of the project config. **FACT:** the two
 refusals, read before the write is accepted. **expected output:** on an installation whose config
 carries no `batch:` block, `refusing to select cloud-batch: this installation's config carries no
 batch block …`; on one whose Batch checks do not pass, `refusing to select cloud-batch: N of fugaro
-doctor's Batch checks do not pass for this installation -- …` with the first three checks named. Run
+doctor's Batch checks do not pass for this installation -- …` with the first three checks named — and
+the checks whose fix is `fugaro update` alone (R14: the run accounts' roles and `actAs`, the link's
+two reads) are never among them, because the selection is what triggers that update. Run it as a
+person who is not an operator as well: their selection lands on their own machine and reads `this
+selection is local to this machine: an operator must opt the installation in, then run fugaro
+update` instead of the update line, and writes nothing into the published block. Run
 it in a coding agent's session as well: the write is refused there (it is a widening — a run's job
 gets a VM with a Docker daemon on it, design §1 — the same class as the provisioning step's own
 refusal), and `fugaro backends use cloud-run` is never refused. **FACT:** that `backend:` is not
