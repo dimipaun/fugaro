@@ -116,33 +116,25 @@ func dropMount(ws WorkflowSpec, logical string) {
 }
 
 // dropModelMounts removes from a job's mounts the variables that carry the
-// model credentials the credentials service serves to it — served is
-// ModelSecretsServed's answer for this repository, and it is the same value
-// the tfvars carry (RepoSpec.ModelSecretsServed), so the mount this drops and
-// the accessor modules/workflow/sa.tf takes away are one answer.
+// model credentials the credentials service serves to it. It is called for a
+// repository whose switch is on and for no other (spec.go's workflow()),
+// which is the one gate left: KS13 made the switch mean R12's fact in full —
+// the service serves every model key the repository's calls need — and KS14
+// removed the tfvars arm and modules/workflow/sa.tf's clauses that used to carry
+// a second copy of this answer, so a caller that no longer gates the call would
+// take the credential away from a repository the service does not serve.
 //
-// Which mounts those are is config.IsServiceHeldModelEnv's, one variable at a
-// time (the arms, the anthropic arm's mixed stage account exception and the
-// provider key it never reaches are stated there): reading the same function
-// here and in the address mirror (mountsServiceHeldSecret) is what keeps the
-// three halves — this drop, Go's address list and the module — from parting
-// company. The stage fact comes off the spec (WorkflowSpec.StageAccount), the
-// field the tfvars carry to the module, so the job whose token stays is the
-// same job on both sides.
-//
-// `none` is the empty arm rather than a case left to the caller: it is the
-// value a repository the switch holds off carries — a `vertex` one, or an
-// `api-key` or `oauth` one whose root was applied with the switch off (a mode
-// is not a condition of the switch any more, AB15, D3009) — so a caller that
-// lost its guard would take away the
-// credential a run of exactly the repository this drop must not touch still
-// reads (D2072, G17).
+// Which mounts those are is config.IsModelSecretEnv's predicate, one variable
+// at a time: every model credential the job mounts, since there is no arm left
+// that serves anything less. The old mixed stage account exception went with
+// the `anthropic` arm it lived in.
 //
 // A job whose account keeps its accessor while a mount goes, or the reverse,
 // is a job Cloud Run refuses to create: it checks the mounting account's read
 // access on every secret it is given, so the mount and the grant have to go
 // together (C1.20; the module's local.job_secret_names is the other half of the
-// same rule).
+// same rule — which is now the whole of the rule for a model name too, since
+// the module plans no model accessor at all).
 //
 // It is deliberately not dropMount: that one also deletes the name from
 // SecretIDs, and here the CONTAINER has to stay. The job's model secret is
@@ -158,16 +150,9 @@ func dropMount(ws WorkflowSpec, logical string) {
 // a drop added later that keeps a container has to record its names the way
 // dropVaultMounts does, or the run owes the operator a flag for a delete
 // fugaro itself decided.
-func dropModelMounts(ws *WorkflowSpec, served string) {
-	// The arms that hold nothing return before the loop rather than leaving it
-	// empty: an arm that serves the job no credential must leave the job
-	// exactly as it found it, the redaction list included, whatever the job
-	// happens to mount (D147's shape for a repository the switch holds off).
-	if served != config.ModelSecretServedAll && served != config.ModelSecretServedAnthropic {
-		return
-	}
+func dropModelMounts(ws *WorkflowSpec) {
 	for env := range ws.SecretEnv {
-		if !config.IsServiceHeldModelEnv(env, served, ws.StageAccount) {
+		if !config.IsModelSecretEnv(env) {
 			continue
 		}
 		// The name is kept before the mount goes: a provider key's logical
@@ -325,6 +310,13 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 	// otherwise fail the next plan outright (P2, extended; N4) -- so every
 	// correctly-labelled one discovery found is unioned back in. Only the
 	// mount is dropped, by SecretMounts's own, config-driven output.
+	//
+	// A model credential this run releases (CopiedModelSecrets, KS15/D3005) is
+	// not in ExtraSecrets at all: discovery leaves a released name out of it
+	// (discover.go's extraSecrets), which is what keeps this union from
+	// bringing a deleted container back. The union is the one reader that
+	// turns a live container into a produced address, so a name it never
+	// receives is a name no plan re-produces.
 	maps.Copy(out.Secrets, ex.ExtraSecrets)
 	versions := map[string]bool{} // secret ID → has an enabled version
 	var missing []Missing
@@ -916,6 +908,7 @@ func setCheckGitSecretID(check *CheckSpec, id string) error {
 func cloneRepoSpec(spec RepoSpec) RepoSpec {
 	out := spec
 	out.Secrets = maps.Clone(spec.Secrets)
+	out.CopiedModelSecrets = slices.Clone(spec.CopiedModelSecrets)
 	out.BuildSecrets = slices.Clone(spec.BuildSecrets)
 	out.Installation.Launchers = slices.Clone(spec.Installation.Launchers)
 	out.Installation.Operators = slices.Clone(spec.Installation.Operators)

@@ -233,7 +233,7 @@ func TestChecklistHasCheck38(t *testing.T) {
 		"**(a)** take the recorded state",
 		"**(b)** edit the sandbox workflow",
 		"**(c)** step 0's local build",
-		"**(d)** `fugaro update --repo .`",
+		"**(d)** `fugaro update`, typed by you in your own terminal",
 		"**(e)** step 1's run",
 	} {
 		if !strings.Contains(section, want) {

@@ -345,7 +345,11 @@ func retirement(addr string, spec RepoSpec) Retirement {
 		}
 		r.Kind = "secret container"
 		r.Cause = secretCause(key)
-		r.Kept = KeptSecret
+		if !slices.Contains(spec.CopiedModelSecrets, key) {
+			r.Kept = KeptSecret
+		} else {
+			r.Cause = copiedModelCause(key)
+		}
 	case "google_secret_manager_secret_iam_member":
 		r.Kind = "IAM member"
 		// The operator grant's for_each key is "<logical> <member> <role>";
@@ -462,6 +466,17 @@ func secretCause(logical string) string {
 		return "agent.auth no longer mounts " + logical
 	}
 	return "no workflow mounts " + logical + " any more"
+}
+
+// copiedModelCause is why a container the run copied into the credentials
+// service's bundle and released is one the plan no longer produces (KS15,
+// D3005). It says the copy, because the copy is the whole of why deleting the
+// container loses nothing: the value is in the bundle the service serves this
+// repository's runs from, and the container it was read out of is a copy no
+// job mounts (D3005's reversal of the ruling of 2026-11-06 for this one
+// class).
+func copiedModelCause(logical string) string {
+	return "the credentials service serves " + logical + " to this repository from its bundle, and no job of it mounts the container any more"
 }
 
 // memberCause is why a grant keyed on a member retired: the member is no
@@ -758,6 +773,16 @@ func retireStop(r Retirement) (why string, stop bool) {
 		return "it is not an address of " + repoRootModule + ", the repository root's own module: a managed update retires the derived resources of the repository it runs for and no other", true
 	}
 	typ, _, _ := resourceOf(segs)
+	// A secret container with no Kept text is the one data-bearing type this
+	// file's allowlist admits, and it is the class D3005 covers and nothing
+	// wider (KS15): a container the run's own read released because the value
+	// it held is in the credentials service's bundle and no job mounts it.
+	// Only SecretDeleteLabels' answer makes a row such a one -- a container
+	// row is created with KeptSecret and loses it nowhere else -- so the
+	// ruling of 2026-11-06 stops every other container exactly as it did.
+	if typ == "google_secret_manager_secret" {
+		return "", false
+	}
 	retirable, reason := tf.RetirableType(typ)
 	if retirable {
 		return "", false
@@ -821,12 +846,12 @@ func RetireAllowDelete(p *tf.Plan, rets []Retirement) []string {
 //     holds instead, found by mountsServiceHeldSecret — the Go statement of
 //     modules/workflow/sa.tf's own rule, read off the spec BEFORE Readiness so
 //     the mounts the drop removes are still in it;
-//   - the model credentials (RepoSpec.ModelSecretsServed == anthropic, B2.7,
-//     S2; D2072): the accessors the model drop took, read off the record it
+//   - the model credentials (the switch, B2.7, S2; D2072, KS13/KS14): the
+//     accessors the model drop took, read off the record it
 //     leaves (dropModelMounts keeps the name in SecretIDs with no mount;
 //     modelMountDropped below is that difference less the fetched class's own
-//     half) — the paid key of an `api-key` repository and the OAuth token of an
-//     `oauth` one, the default account's or the one this variant is for;
+//     half) — the keys of every repository the credentials service serves,
+//     the default account's token or the one this variant is for;
 //   - the fetched class (config.VaultFetchesClass(workflow), B3.8, S3): the
 //     accessors the vault drop recorded in WorkflowSpec.VaultSecretNames, the
 //     same answer modules/workflow/sa.tf's job_secret_names clause reads;
@@ -917,17 +942,16 @@ func (spec RepoSpec) admitsAccessorDelete(addr string) bool {
 // fetch, or one this job still mounts, is admitted by none of the three, so a
 // delete of it is the operator's own change (D2071, D2072, G17).
 //
-// The model drop's gate is every arm but `none`, because an arm that drops
-// mounts is the model flip's whether it drops the two Claude names or every
-// model credential (KS13 widened the second behind an auth in the list): the
+// The model drop's gate is the switch, which is the one arm left (KS14 removed
+// the other two with the tfvars value that carried them): the
 // filter below is what says whether THIS job mounted the name, and a root the
 // switch holds off plans no drop at all.
 func (spec RepoSpec) dropsJobAccessor(ws WorkflowSpec, key string) bool {
 	if spec.DropsBitbucketToken() &&
-		mountsServiceHeldSecret(ws, key, spec.BitbucketProxied, spec.ModelSecretsServed) {
+		mountsServiceHeldSecret(ws, key, spec.BitbucketProxied) {
 		return true
 	}
-	if spec.ModelSecretsServed != config.ModelSecretServedNone && modelMountDropped(ws, key) {
+	if spec.credentialsServiceServes() && modelMountDropped(ws, key) {
 		return true
 	}
 	return config.VaultFetchesClass(config.VaultSecretClassWorkflow) &&
@@ -960,6 +984,44 @@ func modelMountDropped(ws WorkflowSpec, name string) bool {
 		}
 	}
 	return true
+}
+
+// RetiredProjectModelCopies is the installation's project-wide model
+// containers this update retires (KS16), which is KS15's rule read for the
+// copies the installation itself owns: the containers whose newest value the
+// credentials bundle already holds — copied, so the service serves what the
+// job stops mounting (D3005, R7's story) — named by the container ID the
+// installation's own naming gives each.
+//
+// The second fact of that rule is not restated here: whether a deployed job
+// still names the container is ProjectCopiesToDelete's answer, and the run
+// applies exactly the set it returns, so a container a shared job of the
+// release behind still mounts is kept alive and asked about again (G4). The
+// first fact is the caller's, because only the door that read the bundle can
+// answer it — internal/cli's readCredentialsBundle — and what it passes is the
+// names whose value that reading found; a name whose value is NOT in the
+// bundle is not retired, whatever its container is: deleting it would take the
+// last copy of a credential with it (KS15's "only after its copy").
+//
+// The containers come from the installation's own derivation
+// (ProjectModelContainers), so a name the release no longer produces a
+// container for is the only kind that reaches a plan at all: a name it still
+// derives is subtracted before the mark, the delete and the state removal
+// (UnplannedCopies), the same way D3325's copies are, and the release that
+// stops deriving them is the one that turns this class on.
+func RetiredProjectModelCopies(containers map[string]string, copied []string) []ProjectCopy {
+	held := make(map[string]bool, len(copied))
+	for _, name := range copied {
+		held[name] = true
+	}
+	var out []ProjectCopy
+	for _, name := range slices.Sorted(maps.Keys(containers)) {
+		if !held[name] {
+			continue
+		}
+		out = append(out, ProjectCopy{Name: name, ID: containers[name]})
+	}
+	return out
 }
 
 // StateRmFunc is (*tf.TF).StateRm: the one terraform call a retirement's
@@ -1232,6 +1294,21 @@ func orphanContainers(ctx context.Context, c *Clients, spec RepoSpec, stateAddrs
 					Address: secretContainerAddress(logical), Kind: "secret container", Cause: secretCause(logical),
 					Kept: KeptSecret, Logical: logical, SecretID: lastSegment(s.Name), Protected: true,
 				}
+				// A container this run releases is a retirement whether the
+				// state still holds it or not (KS15, D3005): the value is in
+				// the credentials service's bundle, no job mounts the
+				// container, and the API delete is what finishes it. The
+				// state-less case is not the note branch's "an earlier
+				// retirement already released it" -- it is the leftover of a
+				// run whose state removal landed and whose API delete did
+				// not, which is exactly what a rerun has to finish. No other
+				// container ever loses its KeptSecret here.
+				if slices.Contains(spec.CopiedModelSecrets, logical) {
+					r.Cause = copiedModelCause(logical)
+					r.Kept = ""
+					rets = append(rets, r)
+					continue
+				}
 				// Produced means adopted: the union put the logical name
 				// back into spec.Secrets, so the plan re-produces this
 				// address and the state row belongs to the resource the
@@ -1438,12 +1515,16 @@ func RetireSplit(stateAddrs []string, spec RepoSpec, rets []Retirement) (api, ap
 	return api, apply, kept
 }
 
-// apiDeleted is whether the Cloud Run API delete is what finishes r: a job
-// whose labels name it and that no apply can delete -- out of the state
-// already, or state-removed because its protection is still on.
+// apiDeleted is whether the Cloud Run API delete is what finishes r, or the
+// Secret Manager one for the one container class that has an API delete at
+// all: a row the label rule names (JobDeleteLabels, or SecretDeleteLabels for
+// a container this run released) and that no apply can delete -- out of the
+// state already, or state-removed because its protection is still on.
 func apiDeleted(r Retirement, spec RepoSpec, inState map[string]bool) bool {
 	if _, ok := JobDeleteLabels(spec, r); !ok {
-		return false
+		if _, ok := SecretDeleteLabels(spec, r); !ok {
+			return false
+		}
 	}
 	return !inState[r.Address] || r.Protected
 }
@@ -1484,5 +1565,31 @@ func JobDeleteLabels(spec RepoSpec, r Retirement) (map[string]string, bool) {
 	default:
 		return nil, false
 	}
+	return want, true
+}
+
+// SecretDeleteLabels is the label set Secret Manager's delete must find on the
+// live container of a retired address, and whether there is one: the fugaro
+// mark, this repository's label (OrphanLabels) and fugaro_secret=<the logical
+// name> (modules/repo/secrets.tf), for a container this run released — a row
+// with no Kept text whose logical name is one of spec's CopiedModelSecrets
+// (KS15, D3005).
+//
+// Anything else answers false, and the two directions of that matter. A
+// container row that keeps its value (KeptSecret) is never deleted, however it
+// reached the set: the promise the row carries is the old ruling's, and only a
+// name the run's own bundle read released carries none. And a name the spec
+// does not list is not one this run may act on: the cloud, not this program,
+// is the record of who wrote a container, and the labels are what the delete
+// checks before it runs, exactly as for a job.
+func SecretDeleteLabels(spec RepoSpec, r Retirement) (map[string]string, bool) {
+	if r.Kind != "secret container" || r.Logical == "" || r.Kept != "" {
+		return nil, false
+	}
+	if !slices.Contains(spec.CopiedModelSecrets, r.Logical) {
+		return nil, false
+	}
+	want := OrphanLabels(spec)
+	want[gcp.LabelSecret] = r.Logical
 	return want, true
 }

@@ -108,7 +108,7 @@ workflows:
       # the package's second-to-last test file -- still going, where
       # docs/test-time/measurement.md had measured the same half at 563 s alone on
       # 2026-11-17. So that half carries -timeout 24m: it is a bound and not a target, and
-      # 24m beside the tree's own wall stays inside the 25m `timeouts.verify` -- the wall
+      # 24m beside the tree's own wall stays inside the 45m `timeouts.verify` -- the wall
       # it needs was measured again on 2026-11-29, when the half alone ran 1203 s and was
       # killed 3 s past a 20m cap with TestWriterConformanceTheOwnerWritesTheKey still
       # going, in the same shape as 2026-11-20. Every test of the package still runs here,
@@ -208,7 +208,7 @@ workflows:
         # The second half compiles nothing -- it runs the test binary the first half built --
         # so the package's compile is paid once, by the update half, and the rest half is its
         # 563 s of tests, where alone it took 1203 s building the binary itself
-        # (docs/test-time/measurement.md). Both stay inside the 25m `timeouts.verify`.
+        # (docs/test-time/measurement.md). Both stay inside the 45m `timeouts.verify`.
         pids=
         if [ -n "$pkgs" ]; then
           w --junitfile reports/tree.xml go test $json -timeout 15m -p 2 -skip '^TestLiveCheckScripts$' $pkgs &
@@ -231,4 +231,4 @@ workflows:
       # otherwise be the paths a reader was told to look under.
       reports: ["reports/**/*.xml"]
     resources: { cpu: 4, memory: 8Gi }
-    timeouts: { total: 4h, stage: 3h, verify: 25m, finalize_reserve: 5m }
+    timeouts: { total: 4h, stage: 3h, verify: 45m, finalize_reserve: 5m }

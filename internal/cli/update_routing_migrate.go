@@ -35,7 +35,7 @@ import (
 //
 // Two steps, one answer, and the split is what keeps the update's own infra
 // plan out of it. The table moves what a repository's root is applied with —
-// `model_secrets_served`, the credentials service's chains, Vertex — so a local
+// the credentials service's chains, Vertex — so a local
 // config that carried it while the run was still planning would change the plan
 // of the very update that migrates (ChainPlanFor reads it). So nothing writes
 // it while the run plans:

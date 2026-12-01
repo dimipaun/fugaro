@@ -620,18 +620,17 @@ func chainAnswered(st initflow.StageResult) bool {
 // config that names no catalog image this installation builds owes nothing, so
 // this reads nothing and builds nothing.
 //
-// What is left is the build command's own path, which is where the rest of the
-// rules already are: it leases the build from the job budget and refuses
-// without a lease (D1543), so a change saved with --no-apply is never a
-// billable build nobody asked for (F6); and in a coding agent's session it
-// refuses with the session's own refusal, the one `fugaro update`'s steps
-// answer with (D1571).
+// What is left is the build command's own path, which is where every rule
+// already is: it leases the build from the job budget and refuses without a
+// lease (D1543), so a change saved with --no-apply is never a billable build
+// nobody asked for (F6); and a coding agent's session is admitted to it exactly
+// as it is to `fugaro image build` (AG5c, D3425) — the run's own gate read
+// (gateRun) is what the session answers to, and each entry the build reaches is
+// judged on its own (image_build_managed.go's admitEntry), which is where the
+// refusal a session with no admission belongs.
 func applyCatalogBuild(cmd *cobra.Command, lc *localcfg.Config, run *stepRun) error {
 	if !infra.CatalogBuilds(lc) {
 		return nil
-	}
-	if m := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); m != "" {
-		return userErr("%s", initflow.AgentRefusal(m))
 	}
 	// The build acts on the installation this command was aimed at, and it is
 	// handed that installation rather than being left to select one: this

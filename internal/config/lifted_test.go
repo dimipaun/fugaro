@@ -48,12 +48,18 @@ var wantLifted = []LiftedKey{
 // TestEveryRetiredKeyIsNamedWhereItIsWritten (RetiredKeys is R3's list exactly)
 // and would tell a person a key had moved before `update` has moved it — while
 // a Resolve that dropped every Retired: InRepo row would cut
-// model-credentials-routing's bridge, which is still honoured until its X2. And
-// each row has to admit the document the key is lifted out of: a key a
-// repository's file may not write is not one this list can lift from it.
+// model-credentials-routing's bridge, which is still honoured until its X2.
 //
-// Mutation (run, restored): add a lifted key to Scopes with a Retired bit, or
-// put a craft's or a grade's `access` on the list, and this test names it.
+// Each row's document half is release B's (XB1): the key is lifted out of a
+// repository's file, so its row no longer admits InRepo — the project is where
+// the key lives now, and a file that still writes it is refused on the default
+// branch (ResolveDefaultBranch) and dropped, named, on any other ref (Resolve).
+// A row that kept an InRepo bit is one this list could not refuse a file for,
+// which is the failure here.
+//
+// Mutation (run, restored): add a lifted key to Scopes with a Retired bit, put
+// a craft's or a grade's `access` on the list, or give a lifted row back its
+// InRepo bit, and this test names it.
 func TestLiftedKeysAreNotMCRsRetiredKeys(t *testing.T) {
 	if len(wantLifted) == 0 {
 		t.Fatal("this test reads nothing")
@@ -83,8 +89,16 @@ func TestLiftedKeysAreNotMCRsRetiredKeys(t *testing.T) {
 			t.Errorf("the lifted key %s is no Scopes row", got.Key)
 			continue
 		}
-		if row.In&InRepo == 0 {
-			t.Errorf("%s is lifted out of a repository's file, which its Scopes row never admits (%v)", got.Key, row.In)
+		if row.In&InRepo != 0 {
+			t.Errorf("%s is lifted out of a repository's file, and its Scopes row still admits InRepo (%v): release B took the bit off every lifted row (XB1)", got.Key, row.In)
+		}
+		// The project is the only layer a lifted key has left, an override
+		// beside it where the key is a run's own (agent.model), and none at all
+		// where what replaces it is another path (ab.rate's ab.repos). A row
+		// admitting anything else — a profile — would be a document the key
+		// could still decide through.
+		if row.In != InProject && row.In != InProject|InOverride && row.In != InNoLayer {
+			t.Errorf("%s is lifted out of a repository's file, and its Scopes row admits %v: the project is the only layer the key has left, or none at all", got.Key, row.In)
 		}
 		if row.Retired != 0 {
 			t.Errorf("%s is marked retired (%v) and lifted: a lifted key is named by its own list, never by Retired (R1)", got.Key, row.Retired)

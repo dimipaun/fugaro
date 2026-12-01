@@ -6568,6 +6568,13 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	if err := r.refuseTheProxiedDrop(ctx, lc, outs, spec); err != nil {
 		return err
 	}
+	// D3012's stop, beside it and on the same reading: the apply that takes a
+	// repository's model mounts away must not run while the credentials
+	// service's bundle holds nothing to serve its runs with (KS14,
+	// update_mounts_gate.go).
+	if err := r.refuseTheMountsDrop(ctx, lc, outs, in.Policy, spec, repo, cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, lc, repo)); err != nil {
+		return err
+	}
 	if err := t.Init(ctx, backend); err != nil {
 		return remote(err)
 	}
@@ -6672,9 +6679,15 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// did apply, the state did change, and the config file is the record of
 	// what the deployment now is. The error is returned after step 8, so the
 	// run still exits nonzero and still says what was left behind.
+	// ready, not spec: the retirement was read from Readiness's output, which is
+	// the one spec carrying the containers this run released (KS15/D3005, the
+	// release planRepo made before the discovery). The pre-Readiness spec never
+	// names them, and the API delete asks that list to tell a released
+	// container from a job -- so passing it would leave every released container
+	// out of the state, alive in GCP and unnamed.
 	var deleteErr error
 	if r.retireApplied {
-		deleteErr = r.retireDelete(ctx, c, spec)
+		deleteErr = r.retireDelete(ctx, c, ready)
 	}
 
 	// 8. The local config.
@@ -7350,6 +7363,14 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 			return infra.RepoSpec{}, nil, err
 		}
 	}
+	// KS15 (R7, D3005): the repository's own model containers whose newest
+	// value the credentials service's bundle already holds and which no job
+	// mounts are released before anything reads the spec -- the discovery
+	// below (which may not adopt one back), the plan's repo.secrets, and the
+	// retirement set, which is what turns each into a state removal, an apply
+	// and a delete through Secret Manager's API. The read answers nothing on
+	// every run that may not release, so the ordinary update is unchanged.
+	spec = spec.RetireCopiedModelSecrets(r.copiedModelSecrets(ctx, lc, spec))
 	im, ex, err := infra.DiscoverRepo(ctx, c, spec)
 	if err != nil {
 		return infra.RepoSpec{}, nil, initErr(err)
