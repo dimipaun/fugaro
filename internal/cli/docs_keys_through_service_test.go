@@ -81,27 +81,31 @@ func TestDocsWorkspaceCredentialsNarrowsTheGate(t *testing.T) {
 // TestDocsCredentialsServiceRulesNameNoRunnerPathForProviderKeys: the rules file
 // that loads on every edit under internal/creds and internal/credsvc told an
 // agent that a provider key stays mounted even on a switched repository, and
-// that nothing served one yet. Both are false since KS11 and KS13, and an agent
-// reading the rule writes the mount back.
+// that nothing served one yet. The first is false since KS11 and KS13. The
+// second is half true and the rule keeps the half that is: no provider entry
+// serves a SHARED project job, whose runner reads its mounted key — only a
+// per-repository builder plans the served fact — so the rule has to name that
+// job's own path and KS16 rather than ban the sentence that states it.
 func TestDocsCredentialsServiceRulesNameNoRunnerPathForProviderKeys(t *testing.T) {
 	const path = ".claude/rules/credentials-service.md"
 	flat := flattenDoc(readDoc(t, path))
 	for _, stale := range []string{
 		"stays mounted even on a switched one",
 		"nothing serves a provider's key yet",
-		"the runner reads one from its own environment",
 	} {
 		if strings.Contains(flat, stale) {
-			t.Errorf("%s still says %q: D2975 reversed D1634 and D1670, so no model key's path is the runner's", path, stale)
+			t.Errorf("%s still says %q: D2975 reversed D1634 and D1670, so a switched repository's provider key is the service's and no model key reaches its mounts", path, stale)
 		}
 	}
 	for _, want := range []string{
 		"D1634 reversed by D2975",
 		"D2975",
 		"KS16",
+		"only the per-repository builder plans `config.ProviderKeysServedEnv`",
+		"its runner reads a provider key from its own environment",
 	} {
 		if !strings.Contains(flat, want) {
-			t.Errorf("%s does not say %q: the rule has to name what replaced the runner path — the service's entries, and KS16 for the shared job whose provider mounts still stand", path, want)
+			t.Errorf("%s does not say %q: the rule has to name what replaced the runner path — the service's entries for a repository it serves, and the shared job's own environment and KS16 for the provider key no entry serves yet", path, want)
 		}
 	}
 }

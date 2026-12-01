@@ -50,8 +50,10 @@ The first draft of this section read the design as if it were deployed. It is no
 - **An OpenRouter key is mounted in the job that spends it**, one key per declared credential
   (D1634, D1670). The service's provider route can reach OpenRouter upstream, but selection refuses
   every provider-tier candidate until Check 50 (D150). *(Amended 2026-11-19: D2975 reverses D1634
-  and D1670 — the key is a bundle entry the credentials service serves, mounted only in a job the
-  service does not serve yet — and D3000 narrows D150's gate to a Claude model, below.)*
+  and D1670 — the key is a bundle entry the credentials service serves, and a job keeps a mount
+  only where no provider entry serves it: a repository the installation has not switched, one in
+  budget mode off, and every shared project job until the plan's KS16 — and D3000 narrows D150's
+  gate to a Claude model, below.)*
 - **A project in no workspace** has only its own store.
 
 ## 3. The proposal
