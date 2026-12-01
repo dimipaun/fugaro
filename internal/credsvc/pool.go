@@ -21,8 +21,10 @@ package credsvc
 // answer a review stage from the coder's credential. Two consequences follow,
 // and both are deliberate:
 //
-//   - a craft this path cannot serve (an inert pool, an OpenRouter access) is
-//     skipped rather than refusing the whole call, because the union is what
+//   - a craft this path cannot serve as a cascade candidate (an inert pool, a
+//     model provider's key, which this service serves by the provider route the
+//     run's own gateway names and never from a craft's list) is skipped rather
+//     than refusing the whole call, because the union is what
 //     every call of every craft is offered and one craft's refusal would take
 //     the other four down with it. A narrowing that leaves NOTHING is the
 //     other case and it is refused, naming every access that contributed
@@ -239,6 +241,9 @@ func craftOffering(name string, e craft.Effective, p *projectpolicy.Policy, held
 	if typ == "" {
 		return nil, fmt.Sprintf("the %s craft's access names %q, which no layer this service reads holds", name, e.Access)
 	}
+	if config.ProviderKeyCredentialType(typ) {
+		return nil, fmt.Sprintf("the %s craft's access names %q (%s)", name, e.Access, providerMemberClause)
+	}
 	if config.CredentialServingPath(typ) != config.CredentialPathCredsvc {
 		return nil, fmt.Sprintf("the %s craft's access names the credential %q (%s), which the runner path serves", name, e.Access, runnerPathWhy(typ))
 	}
@@ -261,10 +266,13 @@ func craftOffering(name string, e craft.Effective, p *projectpolicy.Policy, held
 // pool's listed order: the members whose credential this path serves (tier A or
 // B, D1634) and whose value this service's bundle holds.
 //
-// A member the bundle does not hold is a member this service cannot serve,
-// whatever the pool meant by it: the OAuth accounts and the Anthropic key are
-// the bundle's (bundle.go), and a name that is not in it is a credential the
-// job that would spend it holds instead — the runner path's shape.
+// A member this list does not take is left out for one of three reasons, and
+// memberClauses is where each is spelled for the refusal: the built-in vertex is
+// the run's own gateway's (F24); a model provider's key is served by the
+// provider ROUTE the run names and never from a craft's list
+// (providerMemberClause); and a name the bundle does not hold as a tier-A or
+// tier-B model credential is not one this path may offer a call — the OAuth
+// accounts and the Anthropic key are the bundle's (bundle.go).
 //
 // **A Claude OAuth member is served only once the subscription switch is on**
 // (D1622, D1626, D1636) — and always once the installation is migrated (D3177):
@@ -324,14 +332,35 @@ func memberClauses(pool config.Pool, p *projectpolicy.Policy, held map[string]cr
 }
 
 // runnerPathWhy is why a member or an access of that credential type is not
-// this path's, in one clause: the same two reasons the runner's own pool walk
-// states from its side (F7, D1634, D1624).
+// this path's, in one clause: the same reason the runner's own pool walk states
+// from its side (F7, D1624).
+//
+// The type is read rather than assumed, because which half WALKS a pool is not
+// which half SERVES a credential (config.PoolWalkPath against
+// config.CredentialServingPath, KS11): a model provider's key is this service's
+// to hold and the run's own gateway's to walk, so a member of that type reaches
+// the runner arm of a pool's clause list and still has to be told it is a
+// provider's key rather than the built-in Vertex (F24, D1634 reversed by D2975).
 func runnerPathWhy(typ string) string {
-	if typ == config.CredentialTypeVertex {
-		return "the built-in Vertex credential, whose calls are the project's own GCP service and are served where the run authenticates as vertex"
+	if config.ProviderKeyCredentialType(typ) {
+		return providerMemberClause
 	}
-	return "its key is mounted in the job that spends it, so the run's own path serves it"
+	return "the built-in Vertex credential, whose calls are the project's own GCP service and are served where the run authenticates as vertex"
 }
+
+// providerMemberClause is what a pool's model-provider member is recorded as:
+// not a member this path may offer a craft's call, and not a member the job that
+// spends it holds either.
+//
+// A provider's key is the service's since KS11 (D1634 reversed by D2975), and
+// the run reaches it by the provider ROUTE rather than by this list: the run's
+// gateway names one provider per route (R1) and the service serves that
+// provider's entry for the repository (providerServedEntry), so which provider
+// member a stage goes out on is chosen at the stage boundary in the run (F24,
+// D1634). Offering one here would hand the selector a tier-C candidate, which
+// checkCandidates refuses — the caller's whole call — for a member no craft's
+// list decides.
+const providerMemberClause = "a model provider's key, which this service serves by the provider route the run's own gateway names and never from a craft's list: the provider a stage goes out on is chosen in the run, at the stage boundary"
 
 // oauthMemberText is how many of a pool's members are Claude OAuth
 // subscriptions, which is what makes it inert (D1622). It counts the pool's own

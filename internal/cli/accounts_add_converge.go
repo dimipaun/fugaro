@@ -170,7 +170,7 @@ func accountsAddNodeAccount(ctx context.Context, lc *localcfg.Config, name strin
 // back out of its output (CL7a): the step and the block are two accounts of one
 // store, and neither is parsed out of the other.
 func accountsAddStoreSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, lc *localcfg.Config, name, typ, secret string) (string, error) {
-	if config.KeyCredentialType(typ) && config.CredentialServingPath(typ) == config.CredentialPathRunner {
+	if config.ProviderKeyCredentialType(typ) {
 		return secretsStoreStep(run, secret, func(st *report.Step) (string, string, error) {
 			return providerKeyBundleStore(run, cmd, st, lc, name, secret, providerKeyCredentialRepos(lc, name), false)
 		})
@@ -475,28 +475,26 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 // where that is not already in place — the one step that is left (D1670, MC23,
 // config.CredentialServingPath).
 //
-// The two types are served by the two halves of a run, and neither is a job of
-// the credential's own: the credentials service reads the bundle for the
-// service-served type and reads C1's named entry for the runner-path one — the
-// entry this very command wrote since KS2 (R2, D1670 reversed). The line
-// therefore names the value's OWN container (config.CredentialSecret) for the
-// service-served type and the bundle's entries for the runner-path one, so an
-// operator who meets the credential again — in `fugaro accounts ls`, in a pool,
-// in a run's log — can read out of it where the key goes without a second
-// document.
+// Neither type is a job of the credential's own, and both are served by the
+// credentials service since KS11 (D1634 reversed by D2975): the provider key
+// from C1's named entries, which this very command wrote since KS2 (R2), and
+// the Anthropic key from the bundle's own entry. The line therefore names the
+// value's OWN container (config.CredentialSecret) for one and the bundle's
+// entries for the other, so an operator who meets the credential again — in
+// `fugaro accounts ls`, in a pool, in a run's log — can read out of it where
+// the key goes without a second document.
 //
-// The service-served half needs one write of its own, and the line says so
-// rather than closing on "nothing else to run": the value sits in the
-// credential's own container after this run, and the bundle entry the service
-// reads it from is written by `fugaro creds set`, which reads the value itself
-// and is refused in an agent's session. The runner-path half is complete: this
-// command entered the bundle's entries itself, and the provider whose address
-// and auth they carry was refused as missing before a value was read
-// (providerKeyFacts).
+// The Anthropic half needs one write of its own, and the line says so rather
+// than closing on "nothing else to run": the value sits in the credential's own
+// container after this run, and the bundle entry the service reads it from is
+// written by `fugaro creds set`, which reads the value itself and is refused in
+// an agent's session. The provider half is complete: this command entered the
+// bundle's entries itself, and the provider whose address and auth they carry
+// was refused as missing before a value was read (providerKeyFacts).
 func accountsAddKeyServingLine(name, typ string) string {
 	shown := pluginwire.Printable(name)
 	secret := pluginwire.Printable(config.CredentialSecret(name))
-	if config.CredentialServingPath(typ) == config.CredentialPathRunner {
+	if config.ProviderKeyCredentialType(typ) {
 		// A provider key's home is the credentials service's bundle since KS2
 		// (R2, D1670 reversed by D2975): the value this command stored went into
 		// C1's named entries, one per repository the credential is bound to, and
@@ -504,13 +502,11 @@ func accountsAddKeyServingLine(name, typ string) string {
 		// it forwards to are the entry's own, read from providers.<name>.
 		//
 		// There is nothing else to run, and the one thing the line may not do is
-		// leave the operator looking for the key in a mount: the runner-path
-		// mount of the credential's own secret is still built into a provider's
-		// job by this release (internal/infra's runnerKeyCredential, which
-		// release B removes), and this write entered no version of it. A line
-		// that named the mount as what serves the key would send the owner to a
-		// container this run left empty.
-		return fmt.Sprintf("Nothing else to run: %s is declared and its key is entered in the credentials service's bundle, one entry per repository claude_accounts.%s.allow_data_to names. The service serves a routed call from that entry, whose address and auth are providers.%s's, and the mount of %s a job of that provider carries is left without a version: this key is not stored in a container any more.\n",
+		// leave the operator looking for the key in a mount: no job carries a
+		// provider key any more (KS11, D1634 reversed by D2975). A line that
+		// named a mount as what serves the key would send the owner to a
+		// container no run reads.
+		return fmt.Sprintf("Nothing else to run: %s is declared and its key is entered in the credentials service's bundle, one entry per repository claude_accounts.%s.allow_data_to names. The service serves a routed call from that entry, whose address and auth are providers.%s's: a job mounts no copy of %s any more.\n",
 			shown, shown, shown, secret)
 	}
 	return fmt.Sprintf("%s is declared and its key is stored under %s. The credentials service serves %s from the bundle it reads, and that bundle is written by one command: run `fugaro creds set %s` at your own terminal to put the value where the service reads it — a run whose craft's access names %s cannot authenticate with it until then.\n",
@@ -552,9 +548,7 @@ func accountsAddPublishLine(name, typ string, st initflow.StageResult, allow []s
 // name is in no profile (accounts_add.go), which is exactly what keeps a job
 // from mounting an empty claude-oauth-token-<name> as the account's token. What
 // carries its key to a call is the credentials service, for either of the two
-// serving paths (KS2, R2) — and the runner-path mount a provider's job still
-// carries (internal/infra's runnerKeyCredential, which release B removes) is
-// not what serves it: the write entered no version of it.
+// serving types (KS2, R2, KS11) — no job mounts a copy of it.
 func accountsAddDeployLine(lc *localcfg.Config, typ, profile, name string, st initflow.StageResult) string {
 	switch st.State {
 	case "":

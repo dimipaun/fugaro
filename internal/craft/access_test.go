@@ -47,7 +47,7 @@ func legacyHero() LegacyInput {
 // about a run that is already going out on something today.
 func TestTheLegacyRuleAnswersEveryOldAuthValue(t *testing.T) {
 	credential := func(name, typ string) []config.PoolMember {
-		return []config.PoolMember{{Name: name, Type: typ, Path: config.CredentialServingPath(typ)}}
+		return []config.PoolMember{{Name: name, Type: typ, Path: config.PoolWalkPath(typ)}}
 	}
 	withAuth := func(auth string) func(*LegacyInput) { return func(in *LegacyInput) { in.Auth = auth } }
 

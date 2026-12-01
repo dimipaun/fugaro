@@ -966,24 +966,25 @@ workflows:
     commands: { build: npm run build, test: npm test }
 `
 
-// TestARunnerKeyCredentialsProjectCopyResolvesOntoTheMount is the half of MC23
-// (D1670) that makes the mount usable: a runner-path credential's key is
-// mounted as the provider's own variable, and the container it is stored under
-// has to be a project secret for the repositories the credential's declaration
-// lists. It is neither project_secrets nor an account's token nor the
-// provider's .secret, so before ProjectSecretCandidateFromNode knew the
-// namespace there was nothing for Readiness to resolve the mount to: a job that
-// mounts it was refused as a secret with no version anywhere, with a fix line
-// (`fugaro secrets set credential-<name>-key --repo <repo>`) that is the one
-// store `fugaro secrets set` refuses for the namespace, and an existing job lost
-// the mount -- and, since the provider's own .secret is not mounted beside it,
-// the provider key it had.
+// TestAProviderKeyCredentialIsMountedNowhere is MC23's mount as KS11 leaves it
+// (D1670 reversed by D2975): a provider key's value belongs to the credentials
+// service's bundle, one entry per repository its declaration names, so no job
+// mounts the credential's own derived container (credential-<name>-key) any
+// more — and that container is no project-secret candidate either, because a
+// candidate nothing mounts is a name Readiness resolves for a job that never
+// reads it.
 //
-// The service-served credential is the control: its container is read from the
-// credentials service's bundle and mounted by no job, so it is no candidate (its
-// value's reach is the bundle, and a project copy of it would be read by
-// nothing).
-func TestARunnerKeyCredentialsProjectCopyResolvesOntoTheMount(t *testing.T) {
+// What the job keeps is the provider's own .secret, under the provider's key
+// variable: it is what a run the credentials service does not serve reads the
+// key from (R6), and it resolves the way it always did, off the provider's own
+// declaration. Before this release the derived container SUPERSEDED it — the
+// job mounted credential-team-or-key and the provider's own secret was mounted
+// nowhere beside it — so a store under the provider's own name reached no run.
+//
+// Anthropic's own key credential is the control: its container is mounted
+// nowhere and is no candidate either, and the service reads it from the bundle
+// (a project copy of it would be read by nothing).
+func TestAProviderKeyCredentialIsMountedNowhere(t *testing.T) {
 	out := installationOutputs()
 	out.Operators = []string{originMember}
 	out.Launchers = []string{originMember}
@@ -991,55 +992,45 @@ func TestARunnerKeyCredentialsProjectCopyResolvesOntoTheMount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner, served := config.CredentialSecret("team-or"), config.CredentialSecret("team-an")
-	mounting := func(spec RepoSpec) []string {
-		var names []string
-		for name, ws := range spec.Workflows {
-			if _, ok := ws.SecretIDs[runner]; ok {
-				names = append(names, name)
+	derived := []string{config.CredentialSecret("team-or"), config.CredentialSecret("team-an")}
+	key := "team-or-api-key"
+	for name, ws := range spec.Workflows {
+		for _, gone := range derived {
+			if _, ok := ws.SecretIDs[gone]; ok {
+				t.Errorf("job %s mounts %s: no job carries a key credential's own container any more — a provider key is the credentials service's to hold, and Anthropic's is read from the bundle", name, gone)
 			}
 		}
-		return slices.Sorted(slices.Values(names))
-	}
-	if got := mounting(spec); len(got) == 0 {
-		t.Fatalf("no job mounts %s: %v", runner, slices.Sorted(maps.Keys(spec.Workflows)))
-	} else {
-		for _, name := range got {
-			if env := config.ProviderKeyEnv(runner); !slices.Contains(slices.Collect(maps.Values(spec.Workflows[name].SecretEnv)), runner) {
-				t.Errorf("job %s holds %s under %v, want it as the provider's key variable %s", name, runner, spec.Workflows[name].SecretEnv, env)
-			}
+		if got := ws.SecretEnv[config.ProviderKeyEnv(key)]; got != key {
+			t.Errorf("job %s holds its provider key as %q, want the provider's own declared secret %s: it is what a repository the credentials service does not serve reads (R6)", name, got, key)
 		}
 	}
-	if _, ok := spec.Workflows[mounting(spec)[0]].SecretIDs[served]; ok {
-		t.Errorf("a job mounts %s, and the credentials service reads that one from its own bundle", served)
+	for _, gone := range derived {
+		if cand, ok := spec.ProjectSecretCandidates[gone]; ok {
+			t.Errorf("%s is a project-secret candidate (%s): no job mounts it, so nothing reads a copy of it", gone, cand)
+		}
 	}
-	cand, ok := spec.ProjectSecretCandidates[runner]
+	cand, ok := spec.ProjectSecretCandidates[key]
 	if !ok {
-		t.Fatalf("no ProjectSecretCandidates entry for %s (candidates = %v): the mount has nothing to resolve it to, so Readiness refuses the job over a key that is stored", runner, spec.ProjectSecretCandidates)
+		t.Fatalf("no ProjectSecretCandidates entry for %s (candidates = %v): the mount has nothing to resolve it to, so Readiness refuses the job over a key that is stored", key, spec.ProjectSecretCandidates)
 	}
-	if want := gcp.ProjectSecretID(spec.Installation.ProjectName, runner); cand != want {
+	if want := gcp.ProjectSecretID(spec.Installation.ProjectName, key); cand != want {
 		t.Errorf("candidate = %q, want the project's own ID %q", cand, want)
 	}
-	if _, ok := spec.ProjectSecretCandidates[served]; ok {
-		t.Errorf("the service-served credential's container is a project-secret candidate: no job mounts it, so a project copy of it is read by nothing")
-	}
 	// The line Readiness leaves for a name with no copy anywhere has to be one
-	// `fugaro secrets set` accepts: for this namespace the repository-scoped
-	// store is refused (the credential's value is stored once, for the project)
-	// and the bare command is the project-wide one whose container the job
-	// mounts.
-	if got, want := SecretFix(spec, runner, "fugaro", "update", func(s string) string { return s }), "fugaro secrets set "+runner; got != want {
+	// `fugaro secrets set` accepts: the bare command is the project-wide one
+	// whose container the job mounts.
+	if got, want := SecretFix(spec, key, "fugaro", "update", func(s string) string { return s }), "fugaro secrets set "+key; got != want {
 		t.Errorf("SecretFix = %q, want %q", got, want)
 	}
 
-	// `fugaro accounts add --type openrouter` stores the value under exactly
-	// this container, project-wide, so the version is there and the mount
-	// resolves onto the project's copy -- while the repository's own container
-	// (what Terraform's module leaves behind) stays where it is.
+	// `fugaro secrets set team-or-api-key` stores the value under exactly this
+	// container, project-wide, so the version is there and the mount resolves
+	// onto the project's copy -- while the repository's own container (what
+	// Terraform's module leaves behind) stays where it is.
 	f := newCloud(t)
 	for logical, id := range spec.Secrets {
 		v := []byte("v")
-		if logical == runner {
+		if logical == key {
 			// Terraform's module creates the repository's own container of a
 			// name the job mounts, with no version in it: the state a
 			// project-wide store leaves the repository in.
@@ -1047,22 +1038,25 @@ func TestARunnerKeyCredentialsProjectCopyResolvesOntoTheMount(t *testing.T) {
 		}
 		f.sm.Seed(id, with(managed, gcp.LabelRepo, spec.Label, gcp.LabelSecret, logical), v)
 	}
-	f.seedProjectSecret(spec, runner)
+	f.seedProjectSecret(spec, key)
 	got, missing, _ := readinessOf(t, f, spec)
-	if got.Secrets[runner] != spec.Secrets[runner] {
-		t.Errorf("the repository's own container became %q, want %q", got.Secrets[runner], spec.Secrets[runner])
+	if got.Secrets[key] != spec.Secrets[key] {
+		t.Errorf("the repository's own container became %q, want %q", got.Secrets[key], spec.Secrets[key])
 	}
-	if id := got.MountSecretID(runner); id != cand {
-		t.Errorf("the job mounts %q for %s, want the project's %q", id, runner, cand)
+	if id := got.MountSecretID(key); id != cand {
+		t.Errorf("the job mounts %q for %s, want the project's %q", id, key, cand)
 	}
-	if !mounted(got, runner) {
+	if !mounted(got, key) {
 		t.Errorf("no job mounts the credential after Readiness: %v", got.Workflows)
 	}
-	if missingNames(missing, runner) {
+	if missingNames(missing, key) {
 		t.Errorf("missing = %v, want none: the project copy resolves", missing)
 	}
-	for _, name := range mounting(got) {
-		if !got.Workflows[name].DeployJob {
+	for name, ws := range got.Workflows {
+		if _, ok := ws.SecretIDs[key]; !ok {
+			continue
+		}
+		if !ws.DeployJob {
 			t.Errorf("job %s does not deploy: the mount resolves to a live project copy, so it is a secret like any other", name)
 		}
 	}

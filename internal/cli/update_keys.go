@@ -20,7 +20,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -103,23 +102,22 @@ type keyCopy struct {
 	// container is the container's LOGICAL name as this installation spells it
 	// (config.AnthropicSecret, a provider's own name, a repository's): a name
 	// and never a value, and the name the operator's own commands and `fugaro
-	// secrets ls` speak. For a provider's key it is the name the repository's
-	// own job mounts that key under, which is the provider's own `secret` — or
-	// the derived name of the runner-path key credential that supersedes it
-	// (infra.RunnerKeyCredential, D1670, MC23).
+	// secrets ls` speak. For a provider's key it is the provider's own
+	// `secret`, which is the one name a provider's key has since KS11
+	// (D1670 reversed by D2975).
 	container string
 	// repoID and projectID are the two containers that logical name may be held
 	// in, as Secret Manager names them: the repository's own, gcp.SecretID of
 	// that repository's slug, and the project-wide copy gcp.ProjectSecretID
-	// gives every declared name. A key has one home per scope, and the run's own
-	// job mounts the narrower one: the repository's container while it holds an
-	// enabled version, the project-wide copy of the same name otherwise
-	// (infra.RepoSpec.MountSecretID, deploy/terraform/gcp/modules/repo/
-	// workflows.tf's local.secrets, which resolves the project copy for exactly
-	// the names whose repository copy has no version). A pair read from the
-	// wider container while a narrower one holds a value would enter a key the
-	// repository's own runs are not served — and release B drops the mount, so
-	// nothing else would serve them it afterwards.
+	// gives every declared name. A key has one home per scope, and the narrower
+	// one answers first: the repository's container while it holds an enabled
+	// version, the project-wide copy of the same name otherwise — the precedence
+	// deploy/terraform/gcp/modules/repo/workflows.tf's local.secrets resolves
+	// for the names a job used to mount. A pair read from the wider container
+	// while a narrower one holds a value would enter a key the repository's own
+	// runs are not served: since KS11 the entry written here is the only place a
+	// provider key reaches a run from, and the mount that would have answered
+	// the difference is gone.
 	//
 	// The read is made of the ids and the marker carries the id of the container
 	// that ANSWERED (credsvc.ProviderKeySource): a version number is a version of
@@ -226,11 +224,11 @@ var copySources = func(ctx context.Context, lc *localcfg.Config) ([]keyCopy, err
 // Both halves of a pair are the owner's own config and nothing here is a
 // literal. The container is the provider's declaration's own `secret` — the
 // logical name this installation holds that key under, and the name `fugaro
-// secrets ls` speaks — except where the installation declares a runner-path key
-// credential of the provider's own name that admits this repository: that
-// credential's derived container is what the repository's job mounts for this
-// provider, and the provider's own `.secret` is superseded and mounted nowhere
-// beside it (infra.SecretMounts, D1670, MC23). Either way the name has one
+// secrets ls` speaks — and it is the one name a provider's key has since KS11
+// (D1670 reversed by D2975): the credential's own derived container superseded
+// it only while a runner-path key credential was what a provider job mounted,
+// and no key credential is the runner path's any more.
+// The name has one
 // container per scope this installation keeps (F8, F27): the repository's own,
 // `gcp.SecretID` of that repository's slug, and the project-wide one
 // `gcp.ProjectSecretID` gives every declared name the day the installation is
@@ -273,17 +271,13 @@ func copyProviderKeys(lc *localcfg.Config) ([]keyCopy, error) {
 			if err != nil {
 				return nil, err
 			}
-			// The container the repository's own job mounts this key under: the
-			// provider's own `secret`, or — where the installation declares a
-			// runner-path key credential of the provider's own name that admits
-			// this repository — that credential's derived container, which
-			// SUPERSEDES it (D1670, MC23). Asked through the rule the mount is
-			// built from and not spelled again here, so the entry this copy
-			// writes and the key a released run is served cannot disagree.
+			// The container this key lives in: the provider's own `secret`,
+			// which is the one name a provider's key has since KS11 (D1670
+			// reversed by D2975). The credential's own derived container
+			// supersedes it no longer — no key credential is the runner
+			// path's, so no job mounts one and this copy has nothing to read
+			// there.
 			logical := p.Secret
-			if s, ok := infra.RunnerKeyCredential(lc, name, repo); ok {
-				logical = s
-			}
 			out = append(out, keyCopy{
 				container:  logical,
 				repoID:     gcp.SecretID(slug, logical),
