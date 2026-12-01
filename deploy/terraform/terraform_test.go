@@ -5223,6 +5223,88 @@ func TestProjectJobSecretGrantFollowsTheMount(t *testing.T) {
 	}
 }
 
+// TestTheProfileJobHoldsNothingAndProtectsItself pins the module the job
+// model's jobs are made of (J2b, spec items 2, 5 and 6) to the promises the
+// plan states: one Cloud Run job per (profile, catalog entry), on the one
+// account the installation root creates, holding nothing at all and protected
+// from deletion.
+//
+// Holding nothing is the whole of what a profile job is (F18): a run claims
+// its identity before it reads anything, so there is no secret mount, no forge
+// credential and no environment beyond the installation's own — and no account
+// and no grant of the module's own either, which is why the module declares
+// exactly one resource. Deletion protection is what keeps the two paths to a
+// dropped (profile, entry) from disagreeing: the retirement reads it out of
+// the job's state row and state-removes only a protected job
+// (internal/infra/retire.go's Removals), so a module writing `false` would
+// leave the ordinary apply deleting a job this run's retirement set does not
+// cover. The three labels are the marks the retirement's own API delete checks
+// before it deletes a live job.
+//
+// Mutation (run, restore): set deletion_protection = false, or add a
+// secret_key_ref mount — caught here, and the golden plan of this module, which
+// describes the same job from the deployed side, is J2c's to regenerate.
+func TestTheProfileJobHoldsNothingAndProtectsItself(t *testing.T) {
+	files, err := fs.Glob(FS, "gcp/modules/profilejob/*.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []block
+	for _, f := range files {
+		b, err := fs.ReadFile(FS, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, allResourceBlocks(t, f, b)...)
+	}
+	if len(all) != 1 || all[0].typ != "google_cloud_run_v2_job" {
+		t.Fatalf("the module declares %d resources (%v), want the job alone: the account every profile job runs as is the installation root's (J2a), and a job holds no grant of its own", len(all), blockNames(all))
+	}
+
+	const path = "gcp/modules/profilejob/job.tf"
+	b, err := fs.ReadFile(FS, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := resourceBlocks(t, path, b, "google_cloud_run_v2_job")
+	if len(jobs) != 1 || jobs[0].name != "google_cloud_run_v2_job.this" {
+		t.Fatalf("%s declares %d google_cloud_run_v2_job blocks (%v), want the module's one", path, len(jobs), blockNames(jobs))
+	}
+	job := jobs[0]
+	for _, want := range [][2]string{
+		{"deletion_protection", "true"},
+		// The one account, read off the root's own resource: a job with no
+		// service account runs as the project's default Compute account.
+		{"service_account", "var.service_account"},
+		// A run is never retried behind the launcher's back, and the job's
+		// timeout is Cloud Run's maximum because the run's own is written on
+		// the execution at launch (spec item 6).
+		{"max_retries", "0"},
+		{"timeout", `"${var.job.task_timeout_s}s"`},
+		{"fugaro", `"managed"`},
+		{"fugaro_profile", "var.job.profile"},
+		{"fugaro_entry", "var.job.entry"},
+	} {
+		if !hasAttr(job.body, want[0], want[1]) {
+			t.Errorf("%s: %s does not set %s = %s", path, job.name, want[0], want[1])
+		}
+	}
+	// Nothing is mounted and nothing is handed in: no secret, no forge
+	// credential, no redaction list, and the plain environment is the
+	// installation's own and nothing else (items 2 and 5).
+	for _, forbidden := range []string{"secret_key_ref", "secret_env", "value_source", "var.secrets"} {
+		if strings.Contains(job.body, forbidden) {
+			t.Errorf("%s: the job carries %q, and a profile job holds nothing: a run claims its identity before it reads anything (F18)", path, forbidden)
+		}
+	}
+	if got := nestedBlocks(job.body, "env"); len(got) != 0 {
+		t.Errorf("%s: the job declares %d plain env blocks, want none: its whole environment is var.job.env, which internal/infra composes", path, len(got))
+	}
+	if got := dynamicBlocks(job.body, "env"); len(got) != 1 || !strings.Contains(got[0], "for_each = var.job.env") {
+		t.Errorf("%s: the job's environment is not var.job.env alone (%d dynamic env blocks): a second source would be an entry of the module's own", path, len(got))
+	}
+}
+
 // TestProjectJobAccountGetsTheInvokerGrant is B5.2's Terraform half, and it is
 // the same grant modules/workflow/sa.tf makes for a repository's own job: the
 // job account's roles/run.invoker on the installation's credentials service,

@@ -306,7 +306,8 @@ func ProjectJobInstanceNames(rets []Retirement, axes ...string) []string {
 	return slices.Compact(out)
 }
 
-// ProjectJobRetiredRows is the rows of the instances this run retires: rets// without the rows of the named instances, which this run leaves exactly as
+// ProjectJobRetiredRows is the rows of the instances this run retires: rets
+// without the rows of the named instances, which this run leaves exactly as
 // they are. Every row of a kept instance stays, never only the job's own: a
 // state removal is what makes the plan below stop producing the address, and an
 // instance whose job row left while its service account and its grants stayed

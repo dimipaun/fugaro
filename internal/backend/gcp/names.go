@@ -253,9 +253,9 @@ func profileJobName(profile, entry string) string {
 }
 
 // The seam jobname_stub.go declares, answered by the derivation above from J2b
-// on. The assignment is unconditional, so this file is the answer whichever
-// order the toolchain presents the two files' init functions in, and the
-// guarded assignment beside the seam is then the no-op it describes.
+// on: the stub holds the declaration alone, so this is the one assignment, and
+// it is unconditional — this file is the answer whichever order the toolchain
+// presents the two files' init functions in.
 func init() { ProfileJobName = profileJobName }
 
 // SecretID is the Secret Manager secret holding a repository's logical
