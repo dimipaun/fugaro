@@ -155,16 +155,24 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 	}
 }
 
-// namesEverySource requires text to carry every kind of routing source
-// (routing.Kinds), the vocabulary the setup skill offers in place of
-// agent.auth's values since DOC4 of docs/model-credentials-routing. It is a
-// contains check per kind rather than a parse: what this guard is for is the
-// source left OUT, which it names.
+// namesEverySource requires the enumeration of routing sources in text to
+// carry every kind (routing.Kinds), the vocabulary the setup skill offers in
+// place of agent.auth's values since DOC4 of docs/model-credentials-routing.
+// It reads only the enumeration — the span between the two markers below — not
+// the whole line: the line ends with a recommendation about `vertex` outside
+// the list, and a contains check over all of it passes after `vertex` is
+// dropped from the enumeration itself.
 func namesEverySource(t *testing.T, where, text string) {
 	t.Helper()
+	const after, before = "an ordered chain of sources", "first that may serve wins"
+	list := between(text, after, before)
+	if list == text {
+		t.Errorf("%s no longer spells its source list between %q and %q: the enumeration moved and this scan no longer reads it", where, after, before)
+		return
+	}
 	for _, k := range routing.Kinds {
-		if !strings.Contains(text, string(k)) {
-			t.Errorf("%s does not name %q (routing.Kinds): a source the skill offers without its facts", where, k)
+		if !strings.Contains(list, string(k)) {
+			t.Errorf("%s does not name %q in its source list (routing.Kinds): a source the skill offers without its facts", where, k)
 		}
 	}
 }
