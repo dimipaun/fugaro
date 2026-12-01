@@ -50,6 +50,11 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 		// cap, in any mode", which the served path falsified.
 		"Vertex is capped as far as a key is where a chain names it, and an unmigrated `auth: vertex` repository still is not",
 		"its calls go to Vertex AI on the job's own service account through the metadata server, where nothing can price them",
+		// The same limit where a later section states it (D3174): the
+		// gateway fetches the job's own token on the Vertex path the table
+		// does not serve, and the served path beside it is the one the
+		// paragraph above names.
+		"on an `auth: vertex` run the table does not serve — where there is no dollar cap and `enforce` is refused outright",
 		"roles/storage.objectAdmin",
 		"it can read the token from the runner's `/proc`",
 		"The one run without a gateway — an `oauth` run the credentials service does not serve — has no routing check at all",
@@ -95,7 +100,13 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 			t.Errorf("SECURITY.md never says %q", want)
 		}
 	}
-	for _, banned := range []string{"fully isolated", "secure by design", "cannot leak", "guarantees"} {
+	for _, banned := range []string{"fully isolated", "secure by design", "cannot leak", "guarantees",
+		// The unqualified Vertex claim DOC1 retires (D3174): a chain that
+		// names Vertex is capped, so the bare phrase is false wherever it
+		// stands and each place that still has no cap says which case it
+		// means. Banned rather than pinned alone, because the pins above
+		// cannot see a second copy of the sentence in another section.
+		"no dollar cap in any mode"} {
 		if strings.Contains(strings.ToLower(s), banned) {
 			t.Errorf("SECURITY.md says %q: state the model and its limits, not a claim", banned)
 		}
@@ -741,8 +752,13 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		// Manager project-level role" this sentence used to carry is what a
 		// reader checks against modules/installation/credentials.tf and finds
 		// wrong.
-		"the custom `fugaroCredentialsVertex`, which carries `aiplatform.endpoints.predict` alone",
-		"the installation project holds the Vertex role and the two Secret Manager bindings and nothing of the database's",
+		"`fugaroCredentialsVertex`, which carries `aiplatform.endpoints.predict` alone and is planned in the installation project wherever a chain of the published table names Vertex",
+		// And the Batch link's two, which are the account's other
+		// non-Secret-Manager project-level roles where the compute root is
+		// applied (BR5, R16): a count that named Vertex alone would be false
+		// in such an installation.
+		"`fugaroBatchLinkJob` (`batch.jobs.get` alone) and `fugaroBatchLinkInstance` (`compute.instances.get` alone)",
+		"the installation project holds the custom roles above and the two Secret Manager bindings and nothing of the database's",
 		// The revocation, stated exactly: write-once outcome, and fx as the
 		// only bound until it exists.
 		"the write-once outcome",
