@@ -599,7 +599,8 @@ var ServiceHeldSecretNames = []string{}
 // the switch admits `api-key` and `oauth` from the release that hands them the
 // service's address (B2.3), and this list is what decides whether their jobs
 // still MOUNT the model credential the service now serves them
-// (infra.ModelSecretsServed, dropModelMounts).
+// (infra's dropModelMounts, which takes every model mount of a repository this
+// list serves — R10, KS13).
 //
 // IT IS FILLED BY B2.7'S FLIP — the owner's go of 2026-11-18, with Check 193's
 // before-flip half and its PASS waived and the check's own runs moved after
@@ -620,128 +621,56 @@ var ServiceHeldSecretNames = []string{}
 // runs the service's cascade and pool serve. `vertex` is not one of them: a
 // Vertex workflow's calls go to Vertex AI on the job's own service account,
 // which is not a credential this service holds. `cascade` is not one either,
-// and never will be: a cascade job has no model mount at all
-// (ModelSecretsServed answers `all` for it), so there is no mount for a flip
-// to take away.
+// and never will be: a cascade job has no model mount at all (the cascade is
+// served at every credentialsServiceOn, before this list is asked), so there is
+// no mount for a flip to take away.
 //
 // deploy/terraform's mirror tests hold the module's own lists to this package;
-// this one has no Terraform literal to be held to, because the value it feeds
-// is the per-repository model_secrets_served input Go writes into the tfvars,
-// whose three values ARE held to Go by TestModelSecretsServedValidationMatchesGo.
+// the model mounts are no longer one of them (KS14 removed the module's
+// model_secrets_served input and the clauses that read it), so this list is
+// read by Go alone: dropModelMounts takes every model mount of a repository the
+// service serves, which is the same answer the switch gives.
 var ServiceServedAuths = []string{"api-key", "oauth"}
 
-// The three values of the repository root's model_secrets_served input — which
-// model secrets the credentials service serves to a job, and therefore which
-// of its mounts the module may drop (infra.ModelSecretsServed is the one
-// function that answers it; deploy/terraform's
-// TestModelSecretsServedValidationMatchesGo holds the module's validation to
-// these three).
-//
-// They are the flip's vocabulary rather than the switch's: `none` is a job the
-// service serves no model credential — the switch is off for it, or its auth is
-// one no release serves yet — and it keeps every mount, accessor included;
-// `anthropic` is a job whose service serves the Claude OAuth token and the
-// Anthropic key and nothing else, so those two mounts go and a provider's key
-// stays (R6, D1634: a provider key is spent on a route the service forwards
-// rather than attaches, and its mount is the run's own); `all` is the cascade's
-// job, which mounts no model credential at all.
-const (
-	ModelSecretServedAll       = "all"
-	ModelSecretServedAnthropic = "anthropic"
-	ModelSecretServedNone      = "none"
-)
-
-// ModelSecretsServedValues are the three values above, for the mirror test
-// that holds the module's validation block to them.
-var ModelSecretsServedValues = []string{ModelSecretServedAll, ModelSecretServedAnthropic, ModelSecretServedNone}
-
-// IsServiceHeldModelEnv reports whether a job mounting a model credential
-// under the variable env is served that credential by the credentials service,
-// for a run of the arm the repository's root plans (served, one of the three
-// ModelSecretsServed values) — the model half of the rule
-// modules/workflow/sa.tf's is_service_held is written from, one variable at a
-// time. A job whose mount is served by the service loses both its
-// secretAccessor and its mount (the module's job_secret_names, C1.18; Go's
-// dropModelMounts, C1.20), so the two halves have to answer the same way and
-// both read this function.
-//
-// The three arms are the flip's own vocabulary (D2072, G17), because the two
-// halves of the family are served at different times:
-//
-//   - all — every model credential the job mounts. That is
-//     IsModelSecretEnv's whole predicate, and what this rule was before B2.7
-//     gave the other two arms a value: a cascade job mounts none of them
-//     (SecretMounts' cascade case), so the arm is inert for it. Its second
-//     producer is the routing table (infra.ModelSecretsServed): the job of a
-//     repository a chain serves mounts none of them either, which is the arm
-//     doing the work there.
-//   - anthropic — an `api-key` or `oauth` repository the switch admits: the
-//     two names in ModelSecretEnvs (the Claude OAuth token and the Anthropic
-//     key) and never a provider key, whose value the run's own route forwards
-//     rather than attaches (R6, D1634). stageAccount is that arm's one
-//     exception: a mixed stage account's own variant job mounts the account's
-//     OAuth token for the `review`, `adversarial` and `triage` stages, which
-//     the RUNNER hands straight to Anthropic and the run's gateway never sees,
-//     so the service serves no call of theirs and the mount stays — with it
-//     the job account's accessor (B0's ruling of 2026-11-04,
-//     docs/mixed-credentials/spec.md §11; WorkflowSpec.StageAccount is the
-//     fact, and it is api-key's alone: under oauth the account's token is the
-//     run's own credential and IS served).
-//   - none — a repository the switch holds off: nothing, so every mount stays.
-//
-// A value this release does not know is answered false as well: fail closed
-// toward keeping the mount the run may still read (G17).
-func IsServiceHeldModelEnv(env, served string, stageAccount bool) bool {
-	switch served {
-	case ModelSecretServedAll:
-		return IsModelSecretEnv(env)
-	case ModelSecretServedAnthropic:
-		return slices.Contains(ModelSecretEnvs, env) && !(stageAccount && env == ReservedSecrets[ClaudeOAuthToken])
-	}
-	return false
-}
-
-// IsServiceHeldModelSecret is IsServiceHeldModelEnv asked of a LOGICAL secret
-// name rather than of the variable a job mounts it as: whether the credentials
-// service serves the model credential to a repository whose root planned the
-// arm served (a value of ModelSecretsServedValues). It exists for the readers
+// IsServiceHeldModelSecret is the model half of the drop asked of a LOGICAL
+// secret name rather than of the variable a job mounts it as: whether the
+// credentials service serves the model credential to a repository the service
+// serves (served). It exists for the readers
 // that have a secret's own name and no job, which is every reader of a
 // repository's "still missing" list and of the containers its configuration no
-// longer mounts.
+// longer mounts. The VARIABLE half has no function of its own any more: which
+// mounts the drop takes is IsModelSecretEnv's predicate, one variable at a time
+// (infra's dropModelMounts), since KS13 widened the serving switch to every
+// model key the repository's calls need and KS14 removed the tfvars arm and the
+// module clauses that had carried a second copy of the rule (D2072's three
+// arms are the switch's answer now).
 //
 // Two facts answer it, and a caller passes both because neither is enough:
 //
-//   - the two Claude names (AnthropicSecret, ClaudeOAuthSecret) BY NAME, for
-//     the arms that serve them (`all` and `anthropic`; anything else nothing --
-//     the fail-closed direction). A container of one of those names is served
+//   - the two Claude names (AnthropicSecret, ClaudeOAuthSecret) BY NAME, for a
+//     repository the service serves -- anything else nothing, the fail-closed
+//     direction. A container of one of those names is served
 //     whether or not the job mounts it, which is what a cascade repository
 //     needs: its job mounts no model credential at all, so nothing was dropped
 //     and the names are the whole of the evidence.
-//   - dropped, the logical names of the model mounts the arm's drop took
+//   - dropped, the logical names of the model mounts the drop took
 //     (infra's ServedModelSecrets, recorded by dropModelMounts as it takes
 //     them). This is what answers for a PROVIDER's key, whose logical name is
 //     the owner's own (a provider's .secret, or a key credential's derived
 //     name) and says nothing by itself about being a model credential: the
 //     variable the job mounted it as is the only thing that knows
 //     (IsProviderKeyEnv), and dropped is that answer, taken env by env by the
-//     same predicate the mount drop and the module's `all` arm read.
+//     same predicate the mount drop reads.
 //
-// A provider's key under `anthropic` is the case the two must not disagree on:
-// R6/D1634 keeps its mount (the run's own route forwards the call on it rather
-// than attaching the key), so the drop takes no provider key there and none is
-// in dropped -- while under `all`, which serves every model credential the job
-// mounts, the mount goes and its name is. So a caller asks the arm through
-// dropped rather than guessing at the name.
-//
-// stageAccount is absent because it is a fact of one job and not of the
-// repository these readers answer for: the `anthropic` arm it excepts is one no
-// repository root is planned with, and a mount it kept is a mount the drop did
-// not take, which dropped already says.
-func IsServiceHeldModelSecret(served, logical string, dropped []string) bool {
+// served is the switch's answer for the repository (infra's
+// credentialsServiceServes): KS14 removed the tfvars arm that used to travel
+// beside it, so a repository the service does not serve answers false here and
+// keeps every container its jobs mount.
+func IsServiceHeldModelSecret(served bool, logical string, dropped []string) bool {
 	if slices.Contains(dropped, logical) {
 		return true
 	}
-	if served != ModelSecretServedAll && served != ModelSecretServedAnthropic {
+	if !served {
 		return false
 	}
 	return logical == AnthropicSecret || ClaudeOAuthSecret(logical)
@@ -939,10 +868,10 @@ const SharedJobClassModel = "model"
 // moves no accessor and no mount of the App key — TestFilledSharedJobListKeepsTheAppKey
 // pins exactly that.
 //
-// The class is filled whole and the drop is not: IsSharedJobServedModelEnv
-// holds a provider's key back, because nothing serves one yet — see that
-// function, and the keys-through-service plan's KS16 for the drop that follows
-// there.
+// The class is filled whole and so is the drop it drives: IsSharedJobServedModelEnv
+// answers for every model credential the class covers, a provider's key
+// included — held back only until the service served one, which is KS5's route
+// and KS16's drop (see that function).
 //
 // The class list is a list rather than a boolean so a class can be added or
 // held back one at a time, and it carries the model class since the flip's
@@ -978,22 +907,21 @@ func SharedJobServesClass(class string) bool {
 }
 
 // IsSharedJobServedModelEnv reports whether a shared job's variable carries a
-// mount the credentials service serves that job: one of the two NAMED model
-// credentials (ModelSecretEnvs — the Claude account token and the Anthropic
-// key), while the class list above names "model".
+// mount the credentials service serves that job: every model credential
+// (IsModelSecretEnv — the Claude account token, the Anthropic key, and a
+// provider's key), while the class list above names "model".
 //
-// A provider's key is deliberately not dropped here, although it is a model
-// credential everywhere else (IsModelSecretEnv): nothing serves one yet. The
-// runner reads a provider's key from its own environment (internal/runner's
-// ProviderCredential) and the gateway sends a routed call to the provider with
-// the job's own key, so a shared job that gave the key up would have no model
-// credential at all for a provider-model run. Serving one is the work of the
-// keys-through-service plan: KS5 wires the provider route through the service,
-// and the drop follows in KS16, whose acceptance, red step and file list are
-// written for exactly this state ("the shared job still mounts the profile's
-// provider key", docs/keys-through-service/implementation-plan.md, which names
-// this flip as what it waits on). Till then a shared job keeps every provider
-// key it mounted, and its account keeps the accessor that reads it (R6, D1634).
+// The provider's key is in it, and KS16 is what put it there: the class above
+// was filled whole from B5.7 (D505, D2078) and the drop held the provider key
+// back only while nothing served one — the runner read it from its own
+// environment and the gateway routed the call with the job's own key. KS5 wired
+// the provider route through the service (R2), so a profile the switch serves
+// has a served credential for a provider-model run and the key may go with the
+// rest of the class (docs/keys-through-service, KS16; R6, D1634 read
+// backwards). It is still one class and not two: a provider's key is a model
+// credential everywhere else in this package, and the deployer, the module's
+// per-mount local and the runner's door on the served fact all read the same
+// answer.
 //
 // It is the one predicate both halves of the deployer's drop read
 // (projectJobMounts for the profile's own mounts, projectAccountMount for the
@@ -1001,7 +929,7 @@ func SharedJobServesClass(class string) bool {
 // have to answer the same per variable, because a mount the job's account keeps
 // no accessor on is a job Cloud Run refuses to create (C2.3).
 func IsSharedJobServedModelEnv(env string) bool {
-	return SharedJobServesClass(SharedJobClassModel) && slices.Contains(ModelSecretEnvs, env)
+	return SharedJobServesClass(SharedJobClassModel) && IsModelSecretEnv(env)
 }
 
 // ProxiedGitSecretNames are the git credential logical names a job gives up

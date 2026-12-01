@@ -166,7 +166,7 @@ func TestModelsUseLayerFlag(t *testing.T) {
 		}
 	})
 
-	t.Run("local names the layers the key has", func(t *testing.T) {
+	t.Run("local names the layer the key has", func(t *testing.T) {
 		modelsUseHome(t)
 		path := modelsWriteGitCheckout(t, "owner/repo-a", modelsUseCommentedYAML)
 		before := readFileString(t, path)
@@ -175,7 +175,10 @@ func TestModelsUseLayerFlag(t *testing.T) {
 		if err == nil {
 			t.Fatal("a models key was written at --layer local")
 		}
-		for _, want := range []string{"may not be set at --layer local", "repo", "project"} {
+		// The project is the one layer left to a model (XB1): the repository's
+		// own file is no layer of agent.models.coder any more, so the refusal
+		// names the project alone rather than the pair it named before.
+		for _, want := range []string{"may not be set at --layer local", "it may be set in project"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal does not name %q: %v", want, err)
 			}

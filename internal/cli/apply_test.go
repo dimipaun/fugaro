@@ -297,25 +297,12 @@ func TestApplyUnderAgentMarker(t *testing.T) {
 		t.Errorf("the record after the refused run is %+v, want the step still owed", p.Steps)
 	}
 
-	// The catalog build is the same answer, and its refusal comes before the
-	// build: the step is billable and a session may not spend it (D1571, F6).
-	// It is called here rather than through the command because the build
-	// itself needs a real Cloud Build, and what this arm is about is that the
-	// refusal stands in front of it — with a config that names no catalog
-	// image the check first answers nothing is owed, which is the other half.
-	r, _ := applyWorld(t)
-	r.appendConfig(t, catalogBuildYAML)
-	lc, err := localcfg.Load(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := newApplyCmd()
-	cmd.SetOut(&bytes.Buffer{})
-	// No run: this arm is the refusal, which comes before the build opens
-	// anything at all.
-	if err := applyCatalogBuild(cmd, lc, nil); err == nil || !strings.Contains(ErrorText(err), initflow.AgentRefusal("CLAUDECODE")) {
-		t.Errorf("the catalog build in a coding agent's session answered %v, want the session's refusal", err)
-	}
+	// The catalog build once carried a session fence of its own, and it does
+	// not any more (AG5c, D3425): a session is judged where every other run is
+	// — this command's own gate read, and each entry's own admission where it
+	// is built — so the arm that pinned that fence is gone with it, and
+	// TestAgentMayApply's own arm is where the build landing in a session is
+	// pinned.
 }
 
 // TestApplyPrintsEachStepsDiffAndRejudgesLoosening: the step's own diff is

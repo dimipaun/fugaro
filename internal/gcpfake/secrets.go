@@ -291,8 +291,11 @@ func (f *Secrets) Accessed() []string {
 	return append([]string(nil), f.accessed...)
 }
 
-// Deleted lists the IDs of the secret containers a delete removed, in order:
-// Fugaro never deletes one, so a retirement's test asserts this is empty.
+// Deleted lists the IDs of the secret containers a delete removed, in order.
+// One class is ever deleted — a repository's own model container whose value
+// the credentials service's bundle already holds and which no job mounts
+// (KS15, D3005) — so a retirement's test asserts this is empty and that
+// release's own test reads it.
 func (f *Secrets) Deleted() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

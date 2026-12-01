@@ -166,8 +166,8 @@ func TestRunRefusesBeforeLaunch(t *testing.T) {
 	if storedTask(t, f.cloudFixture) {
 		t.Error("the refused launch stored a task")
 	}
-	if tok := readToken(t, f.cloudFixture, budgetRun); tok != "" {
-		t.Error("the refused launch left a budget token in the bucket")
+	if n := len(askedTickets(t, f.service)); n != 0 {
+		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
 	}
 }
 
@@ -247,8 +247,8 @@ func TestRunRefusesAJobImageThatCannotReadThePolicyNode(t *testing.T) {
 			if storedTask(t, f.cloudFixture) {
 				t.Error("the refused launch stored a task")
 			}
-			if tok := readToken(t, f.cloudFixture, budgetRun); tok != "" {
-				t.Error("the refused launch left a budget token in the bucket")
+			if n := len(askedTickets(t, f.service)); n != 0 {
+				t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
 			}
 		})
 	}

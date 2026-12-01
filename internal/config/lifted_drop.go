@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -46,6 +47,73 @@ func dropLiftedKeys(tree map[string]any) (map[string]any, []RetiredKeyNote) {
 	out := copyTree(tree)
 	notes, _ := dropLifted(out, "")
 	return out, notes
+}
+
+// liftedRefusals are the problems release B answers for a repository's default
+// branch's file: C1's sentence for every lifted key the file writes, in path
+// order, and the rigor sentence below where the file is left with an empty
+// rigor: block. Release B's two triggers are exactly these (XB4's launch gate,
+// judged on the same pair), and each is what a file the drop already names must
+// lose before a run may bootstrap from it.
+//
+// notes is the drop's own answer for the file as written (dropLiftedKeys), and
+// own is that file the drop left, decoded: the empty-block question is the
+// block's, not a key's, so it is read from the configuration a run would carry
+// rather than from the bytes (RepoRigorSet, RepoRigor — repoRigorEmpty).
+func liftedRefusals(notes []RetiredKeyNote, own *Config, dropped map[string]any) []Problem {
+	ps := make([]Problem, 0, len(notes)+1)
+	for _, n := range notes {
+		// C1's sentence names the key itself and opens with its path, so it
+		// stands alone and takes no Path of its own: the line reads
+		// "error: <the key> is the project's choice…", not the key twice.
+		ps = append(ps, Problem{Message: n.Why})
+	}
+	// A block the drop emptied because it named a lifted key earns no problem
+	// of its own: the key's is the same sentence, and two lines for one thing
+	// are a sentence restating another.
+	if !namesRigor(notes) && repoRigorEmpty(setsRigor(dropped), own.Rigor) {
+		ps = append(ps, Problem{Path: "rigor", Message: rigorEmptyWhy()})
+	}
+	return ps
+}
+
+// namesRigor is whether the drop took a key out of the file's rigor: block,
+// which is one of the two ways the block is left empty (repoRigorEmpty). The
+// notes are LiftedKeys' own answers for the document, so reading their block is
+// no second list of what is lifted: a note is a lifted key the file wrote.
+func namesRigor(notes []RetiredKeyNote) bool {
+	for _, n := range notes {
+		if block, _, ok := strings.Cut(n.Path, "."); ok && block == "rigor" {
+			return true
+		}
+	}
+	return false
+}
+
+// rigorEmptyWhy is the sentence an empty rigor: block earns, which is
+// rigor.default's own (LiftedKeys): the block writes no key, so C1 holds no
+// sentence for it, and what a person has to do with either is the same — their
+// level is the project's `rigor.repos.<owner/name>` entry now. It is read from
+// the list rather than written again, so the one sentence stays one sentence;
+// the problem's Path is the block the file writes, never rigor.default, which
+// the file does not write.
+func rigorEmptyWhy() string {
+	k, _ := liftedRow("rigor.default")
+	return k.Why
+}
+
+// repoRigorEmpty is whether a repository's own file writes a rigor: key that
+// leaves the repository nothing of its own: the key stands (set) and what it
+// holds is nothing — the explicit null (r nil), an empty block, or a block whose
+// every member was a lifted key, which the drop leaves standing where the block
+// was (dropLiftedKeys). The scalar shorthand `rigor: critical` is not one: it
+// writes default, and W1's S1 pin keeps it the form a repository may still
+// write.
+func repoRigorEmpty(set bool, r *Rigor) bool {
+	if !set {
+		return false
+	}
+	return r == nil || (r.Default == "" && len(r.Areas) == 0)
 }
 
 // copyTree is tree with every mapping under it copied and the leaves shared: a

@@ -72,11 +72,24 @@ var RetirableTypes = map[string]string{
 // The last one is the conservative direction: an API key is not data, and
 // nothing about a repository's key says a person can lose it without reading
 // what happens first.
+//
+// The ruling of 2026-11-06 covers one class less than it did, and it is D3005's
+// (KS15): a repository's OWN model container whose newest value the credentials
+// service's bundle already holds and which no job of it mounts any more. That
+// container is deleted through Secret Manager's API by the update that copied
+// it, and what makes the class safe is the copy and not the resource — the
+// bundle holds the key and the service serves the repository's runs from it, so
+// the container is a copy of a value the installation keeps somewhere else.
+// Every other container still stops the retirement, and the row below says so
+// in the words the run prints. The carve-out itself is infra's (retireStop,
+// which reads the row's Kept text as the promise): this table decides a TYPE,
+// and the class above is one container of a type whose other instances are
+// still data.
 var RetainedTypes = map[string]string{
 	// Data. The owner's ruling names every one of these.
 	"google_storage_bucket":                "a bucket holds objects, and an object is data",
 	"google_storage_bucket_object":         "an object is data",
-	"google_secret_manager_secret":         "a secret container holds its value, and fugaro never deletes a secret or a secret version",
+	"google_secret_manager_secret":         "a secret container holds its value, and fugaro never deletes a secret or a secret version, except a repository's own model container the credentials service's bundle already holds and no job mounts any more",
 	"google_artifact_registry_repository":  "a registry holds images, and nothing in a plan deletes one",
 	"google_firebase_database_instance":    "a database holds what was written to it",
 	"google_logging_project_bucket_config": "a log bucket holds the logs written to it",

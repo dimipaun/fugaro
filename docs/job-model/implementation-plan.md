@@ -278,9 +278,9 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Commit: `job-model J2a: one service account for profile jobs`. Reviewer tier: opus, independent review.
 
 #### J2b: one job per (profile, entry) in a new module
-- Acceptance: a new module `modules/profilejob`, wired into the installation root through `tfvars.go`, deploys a job per (profile defined in the policy) × (entry named in the project layer's mapping, plus the default entry) on J2a's account, with no `secret_env`, no forge env and Cloud Run's maximum timeout; `ProfileJobName` is real in `names.go`; `modules/project` and the jobs it deploys are unchanged in release N.
-- Files: `deploy/terraform/gcp/modules/profilejob/job.tf` (new), `deploy/terraform/gcp/modules/profilejob/variables.tf` (new), `internal/infra/profilejobs.go` (new), `internal/infra/profilejobs_test.go` (new), `internal/backend/gcp/names.go`, `internal/infra/tfvars.go`, `deploy/terraform/gcp/roots/installation/main.tf`.
-- Tests: `TestOneJobPerProfileEntry`, `TestOldProjectJobsUnchanged`. Command: `go test ./internal/infra/ -run 'TestOneJobPerProfileEntry|TestOldProjectJobsUnchanged' -count=1`
+- Acceptance: a new module `modules/profilejob`, wired into the installation root through `tfvars.go`, deploys a job per (profile defined in the policy) × (entry named in the project layer's mapping, plus the default entry) on J2a's account, with no `secret_env`, no forge env and Cloud Run's maximum timeout; `ProfileJobName` is real in `names.go`; `modules/project` and the jobs it deploys are unchanged in release N; a (profile, catalog entry) the configuration stops declaring is retired by `fugaro update` the way issue #3686 retires a dropped triple — the instance's addresses out of Terraform's state, the job through the Cloud Run API under the labels its own state row carries — instead of a plan whose apply fails on the deletion protection, and `RefuseProjectJobDeletes` refuses such a plan of either family.
+- Files: `deploy/terraform/gcp/modules/profilejob/job.tf` (new), `deploy/terraform/gcp/modules/profilejob/variables.tf` (new), `deploy/terraform/gcp/modules/profilejob/versions.tf` (new), `internal/infra/profilejobs.go` (new), `internal/infra/profilejobs_test.go` (new), `internal/backend/gcp/names.go`, `internal/backend/gcp/jobname_stub.go`, `internal/infra/tfvars.go`, `internal/infra/retirejobs.go`, `internal/infra/retirejobs_test.go`, `internal/infra/projectjobs.go`, `internal/infra/installation.go`, `internal/infra/projectjobs_test.go`, `internal/infra/projectjobcarry_test.go`, `internal/cli/update_retire_jobs.go`, `internal/cli/update_retire_jobs_test.go`, `deploy/terraform/gcp/roots/installation/main.tf`, `deploy/terraform/gcp/roots/installation/variables.tf`, `deploy/terraform/terraform_test.go`, `docs/design/update-in-flight.md`.
+- Tests: `TestOneJobPerProfileEntry`, `TestOldProjectJobsUnchanged`, `TestProfileJobRetirementsNameThePairTheDocumentDropped`, `TestUpdateRetiresAProfileJobTheConfigStoppedDeclaring`, `TestUpdateKeepsAProfileJobARunIsInFlightOn`, `TestProjectJobDeletesThisRunDidNotRetireAreRefused`, `TestTheProfileJobHoldsNothingAndProtectsItself` (the module's own text: one resource, nothing mounted, the maximum timeout, deletion protection and the three labels the retirement's delete checks). Command: `go test ./internal/infra/ -run 'TestOneJobPerProfileEntry|TestOldProjectJobsUnchanged' -count=1 && go test ./deploy/terraform/ -run TestTheProfileJobHoldsNothingAndProtectsItself -count=1`
 - Red step: `TestOneJobPerProfileEntry` fails before the module exists.
 - Depends on: J2a (behaviour: the account); P1 (behaviour: the profile shape).
 - Commit: `job-model J2b: one job per profile and catalog entry`. Reviewer tier: opus, independent review.
@@ -289,7 +289,7 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Acceptance: the golden plans and the module guard tests describe both job families.
 - Files: `scripts/gen-golden-plans.sh`, `internal/infra/tf/testdata/` (regenerated goldens), `deploy/terraform/terraform_test.go`.
 - Tests: `TestSharedJobServedClassesMatchTheModule` and the golden test. Command: `go test ./deploy/terraform/ ./internal/infra/tf/ -count=1`
-- Red step: the golden test fails after J2b until regenerated.
+- Red step: the profile axis's golden assertion — the pair of `TestGoldenInstallationHasOneProjectJobPerTriple`, which this task adds — fails until this task regenerates the goldens: J2b changed the installation root's plan and left the regeneration here, and `internal/infra/testdata/installation-budget-job.tfvars.json` declares its `profile_jobs` from J2b on. J2b's own tests pass with the goldens stale, because nothing compares a fresh plan against one.
 - Depends on: J2b (behaviour: the goldens are its output). Commit: `job-model J2c: goldens for profile jobs`. Reviewer tier: standard.
 
 #### J3: the launcher (F7)
@@ -429,6 +429,8 @@ Seven edges broken by two contracts; the critical path's weight goes from 20 to 
 | `internal/projectpolicy/policy.go` | IM7 (1), P2 (N+1 step 2) |
 | `schemas/project-layer.schema.json` | P1 (0), IM7 (1) |
 | `internal/infra/readiness.go` | JX7 (N+1 step 3), IM4 (N+1 step 5) |
+| `internal/infra/retirejobs.go` | J2b (4), J5a (N+1 step 1) |
+| `deploy/terraform/terraform_test.go` | J2b (4), J2c (5) |
 | `SECURITY.md` | J6a (7), J6b (N+1 last) |
 
 ### Contract changes anticipated

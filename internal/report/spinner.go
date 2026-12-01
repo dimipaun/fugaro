@@ -32,6 +32,12 @@ func (r *Reporter) startSpinner() {
 	if r.spin {
 		r.drawRunning()
 	}
+	if r.spinStop != nil {
+		// One ticker drives every line in flight: a run with more than one
+		// step going (a wave, D3475) redraws them all on its own beat rather
+		// than one ticker each.
+		return
+	}
 	stop := make(chan struct{})
 	r.spinStop = stop
 	// The interval is read here, once, rather than inside the goroutine: it is
@@ -64,12 +70,57 @@ func (r *Reporter) startSpinner() {
 	}()
 }
 
-// drawRunning redraws the line, with how long the step has been running. A
-// carriage return is all it takes, because the line it returns to holds
-// nothing but the previous frame. Called with the lock held.
+// drawRunning redraws the lines in flight, each with how long its step has been
+// running. One step is drawn on the terminal's own line, exactly as it always
+// was: a carriage return is all it takes, because the line it returns to holds
+// nothing but the previous frame. Two or more — the stages of a wave the graph
+// runs at once (D3475) — are drawn as a block, one line each, and the block is
+// redrawn by going back up over it, so a person watching sees every step that
+// is going and not just the last one opened. Called with the lock held.
 func (r *Reporter) drawRunning() {
-	frame := spinFrames[r.spinFrame%len(spinFrames)]
-	fmt.Fprintf(r.o.Out, "\r%s %s (%s)", r.painted(frame, colourRunning), r.spinName, r.elapsed())
+	r.eraseBlock()
+	n := len(r.running)
+	switch {
+	case n == 0:
+		return
+	case n == 1:
+		s := r.running[0]
+		frame := spinFrames[r.spinFrame%len(spinFrames)]
+		fmt.Fprintf(r.o.Out, "\r%s %s (%s)", r.painted(frame, colourRunning), s.label(), r.elapsedOf(s))
+		r.blockDrawn = 1
+	default:
+		for i, s := range r.running {
+			if i > 0 {
+				fmt.Fprint(r.o.Out, "\n")
+			}
+			frame := spinFrames[(r.spinFrame+i)%len(spinFrames)]
+			fmt.Fprintf(r.o.Out, "\r\x1b[K%s %s (%s)", r.painted(frame, colourRunning), s.label(), r.elapsedOf(s))
+		}
+		r.blockDrawn = n
+	}
+}
+
+// eraseBlock takes the block off the screen: back up over the lines that were
+// drawn, clear each of them, and back to where the block started, so what the
+// run prints next lands where the block was. A line that was never drawn is
+// nothing to clear. Called with the lock held.
+func (r *Reporter) eraseBlock() {
+	if !r.spin || r.blockDrawn == 0 {
+		return
+	}
+	if r.blockDrawn > 1 {
+		fmt.Fprintf(r.o.Out, "\x1b[%dA", r.blockDrawn-1)
+	}
+	for i := 0; i < r.blockDrawn; i++ {
+		fmt.Fprint(r.o.Out, "\r\x1b[K")
+		if i < r.blockDrawn-1 {
+			fmt.Fprint(r.o.Out, "\n")
+		}
+	}
+	if r.blockDrawn > 1 {
+		fmt.Fprintf(r.o.Out, "\x1b[%dA", r.blockDrawn-1)
+	}
+	r.blockDrawn = 0
 }
 
 // beat prints the one line a step with no line in flight says: that it is
@@ -77,29 +128,28 @@ func (r *Reporter) drawRunning() {
 // log, because it is the screen's liveness rather than something the run did —
 // the log holds the step's own output. Called with the lock held.
 func (r *Reporter) beat() {
-	fmt.Fprintf(r.human, "still %s (%s)\n", r.spinName, r.elapsed())
+	for _, s := range r.running {
+		fmt.Fprintf(r.human, "still %s (%s)\n", s.label(), r.elapsedOf(s))
+	}
 }
 
-// elapsed is how long the step in flight has been running, read from the
+// elapsedOf is how long a step in flight has been running, read from the
 // reporter's clock. Called with the lock held.
-func (r *Reporter) elapsed() string {
-	return elapsedText(r.o.Now().Sub(r.spinSince))
+func (r *Reporter) elapsedOf(s *Step) string {
+	return elapsedText(r.o.Now().Sub(s.since))
 }
 
-// stopSpinner ends the redrawing and clears the line, so the step's result —
-// or the closing line, which is shorter — takes its place. It is called with
-// the lock held and is safe to call when nothing is drawn. Only a line that
-// was drawn is cleared: a heartbeat's line ended on its own newline, and a
-// carriage return is not allowed on a writer no spinner may be drawn on.
+// stopSpinner ends the redrawing and clears the lines in flight, so the step's
+// result — or the closing line, which is shorter — takes their place. It is
+// called with the lock held and is safe to call when nothing is drawn. Only a
+// line that was drawn is cleared: a heartbeat's line ended on its own newline,
+// and a carriage return is not allowed on a writer no spinner may be drawn on.
 func (r *Reporter) stopSpinner() {
-	if r.spinStop == nil {
-		return
+	if r.spinStop != nil {
+		close(r.spinStop)
+		r.spinStop = nil
 	}
-	close(r.spinStop)
-	r.spinStop = nil
-	if r.spin {
-		fmt.Fprint(r.o.Out, "\r\x1b[K")
-	}
+	r.eraseBlock()
 }
 
 // elapsedText is how long a step has been running, as its own line reads it:

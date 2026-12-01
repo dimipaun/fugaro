@@ -229,8 +229,9 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 // for the chain — the stage header, and the answer's source and fallback beside
 // the body (chain_wire.go) — so a job image built before this holds a gateway that
 // sends none of it, and the service has to answer that run out of the old access
-// record (MG3). The date is the same kind of fact sealRunnerIntroduced is
-// (recipes_skew.go), and this note is its only reader.
+// record (MG3). The date is a fact of the integration branch's history, of the
+// kind recipes_skew.go's *Since constants carry, and this note is its only
+// reader.
 var chainIntroduced = time.Date(2026, 11, 22, 13, 5, 8, 0, time.UTC)
 
 // runsOnTheOldRecord counts the runs in flight whose image predates the routing
@@ -404,6 +405,10 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 		steps = append(steps, inFlightStep{
 			line: "model mounts: a paused run resumes without them, its keys served by the service"})
 	}
+	if e.oldModelSecretsGo(isManaged) {
+		steps = append(steps, inFlightStep{
+			line: "model container: an unmounted model secret of a served repository is deleted"})
+	}
 	if e.policyReadsLive(ctx, db) {
 		steps = append(steps, inFlightStep{
 			line: "policy: a cascade project's runs pick up the new policy at their next model call"})
@@ -466,8 +471,8 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 // mountsDropReachesPausedRuns is whether this release's repository stage can
 // take the model mounts off a job a run in flight will run on again (KS13, R10):
 // the mounts a repository the credentials service serves gives up — its provider
-// keys, its model key and the stage account's token, infra.ModelSecretsServed's
-// `all` — come off the job that stage applies, and the only run in flight that
+// keys, its model key and the stage account's token, the switch's own answer
+// (infra.dropModelMounts) — come off the job that stage applies, and the only run in flight that
 // reads a rewritten job is the PAUSED one: a working execution keeps the
 // environment it started with, while a suspended chain has ended its execution
 // and released its lease (R12) and the orchestrator brings it back by starting a
@@ -485,6 +490,39 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 // it does.
 func (e *initEngine) mountsDropReachesPausedRuns(paused int) bool {
 	if paused == 0 || e.lc == nil {
+		return false
+	}
+	for _, entry := range e.lc.Repos {
+		if entry.CredentialsServiceOn() {
+			return true
+		}
+	}
+	return false
+}
+
+// oldModelSecretsGo is whether this update can delete an old model container
+// (KS15, R7, D3005): the repository stage releases a container whose newest
+// value the credentials service's bundle already holds and that no job mounts,
+// and its last step deletes it through Secret Manager's API.
+//
+// The release itself reaches no run, and the line says the step anyway. A
+// container is deleted only where no job of the repository mounts it, so a
+// working execution and a paused one are alike unread: neither has a mount to
+// lose and neither reads a container at all — the run is served the key by the
+// service. What a person reading the note needs is that a secret of their
+// installation goes away while runs are in flight (R6's own list of the steps
+// that can reach a run, and its rule that each is named), and silence over a
+// deletion would be the reading this note exists to prevent.
+//
+// The question is the stage's own and not the whole of its decision, on
+// mountsDropReachesPausedRuns' rule: the release is a managed project's own
+// update's (the gate), the container is one of a repository this machine's
+// config has the credentials service switched on for, and whether the bundle
+// really holds the value is a cloud read this door does not make. So the line
+// errs towards naming a deletion that may touch nothing rather than towards
+// silence over one that does.
+func (e *initEngine) oldModelSecretsGo(isManaged bool) bool {
+	if !isManaged || e.lc == nil {
 		return false
 	}
 	for _, entry := range e.lc.Repos {

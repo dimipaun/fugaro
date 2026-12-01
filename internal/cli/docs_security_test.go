@@ -44,7 +44,22 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 		// (policy.Mode.Removed, ModeOffRefusal), so the document has to say
 		// there is none to write.
 		"there is no `off` to write instead",
-		"Vertex has no dollar cap, in any mode.",
+		// The summary's own statement of the same limit (D3174): the item
+		// cannot be dropped, because the default auth is still `vertex` and
+		// such a repository has no cap unless a chain serves it. Narrowed
+		// rather than removed, so the summary does not overstate the default.
+		"a dollar cap for an `auth: vertex` repository no chain serves (the default auth)",
+		// Vertex is capped where a chain names it (D3174), and still uncapped
+		// on the job's own identity where the table does not serve that
+		// repository — the sentence this pin carried before said "no dollar
+		// cap, in any mode", which the served path falsified.
+		"Vertex is capped as far as a key is where a chain names it, and an unmigrated `auth: vertex` repository still is not",
+		"its calls go to Vertex AI on the job's own service account through the metadata server, where nothing can price them",
+		// The same limit where a later section states it (D3174): the
+		// gateway fetches the job's own token on the Vertex path the table
+		// does not serve, and the served path beside it is the one the
+		// paragraph above names.
+		"on an `auth: vertex` run the table does not serve — where there is no dollar cap and `enforce` is refused outright",
 		"roles/storage.objectAdmin",
 		"it can read the token from the runner's `/proc`",
 		"The one run without a gateway — an `oauth` run the credentials service does not serve — has no routing check at all",
@@ -90,7 +105,13 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 			t.Errorf("SECURITY.md never says %q", want)
 		}
 	}
-	for _, banned := range []string{"fully isolated", "secure by design", "cannot leak", "guarantees"} {
+	for _, banned := range []string{"fully isolated", "secure by design", "cannot leak", "guarantees",
+		// The unqualified Vertex claim DOC1 retires (D3174): a chain that
+		// names Vertex is capped, so the bare phrase is false wherever it
+		// stands and each place that still has no cap says which case it
+		// means. Banned rather than pinned alone, because the pins above
+		// cannot see a second copy of the sentence in another section.
+		"no dollar cap in any mode"} {
 		if strings.Contains(strings.ToLower(s), banned) {
 			t.Errorf("SECURITY.md says %q: state the model and its limits, not a claim", banned)
 		}
@@ -127,7 +148,9 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 // internal/gitops/credentials.go, internal/gitprov/github/github.go,
 // internal/backend/gcp/build.go (the Cloud Build request's own env, which is
 // where the credential step's mounted variables are declared),
-// internal/cli/gitcred.go (the step that reads them) and deploy/terraform. A
+// internal/cli/gitcred.go (the step that reads them), internal/identitywire's
+// wire.go (the contract that declares the names a launcher and a runner
+// exchange, the identity ticket among them, BR1) and deploy/terraform. A
 // variable renamed in all of them makes a SECURITY.md mention of its old name,
 // and so this test, fail.
 func knownEnvName(t *testing.T, name string) bool {
@@ -138,6 +161,7 @@ func knownEnvName(t *testing.T, name string) bool {
 		"../gitprov/github/github.go",
 		"../backend/gcp/build.go",
 		"gitcred.go",
+		"../identitywire/wire.go",
 	}
 	runnerGo, err := filepath.Glob("../runner/*.go")
 	if err != nil {
@@ -182,6 +206,19 @@ func TestSecurityMdBoundsTheSlipTheftWindow(t *testing.T) {
 	for _, want := range []string{
 		"a launcher can steal an unclaimed slip only before the run claims it",
 		"A launcher can steal an unclaimed slip, and only that",
+		// R7/R8's pool rule beside it (D2976, D3191): a personal pool is the
+		// launcher's own, and the one case that is not its own launcher's is
+		// the resume — both are grants the slip carries, so the section that
+		// describes the slip is where they are read.
+		"A personal pool serves only its owner's runs",
+		"the pool is the one the paused run's launch named, resolved from the service's own record of that run's grant",
+		// R23's accepted limits (D1943, F51, F61): the database-by-IAM reach
+		// is not a slip's alone — a designation and a paused node are the
+		// same write — and every launcher reads the nodes without any of them
+		// being an authorization input.
+		"A database admin can forge a slip, a designation or a paused node",
+		"the members of `admins` and `budget_admins`",
+		"Every launcher can read those nodes, and they are never an authorization input to anyone but the service and the orchestrator (R26, F61)",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("SECURITY.md no longer says %q: `only` bounds the slip theft window to before the run's start-up claim (D1941), and a sentence without it reads as a theft with no window at all", want)
@@ -540,6 +577,12 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"a budget mode of `observe` or `enforce`, because the gateway that reaches the service exists only there",
 		"`anthropic-api-key` for `api-key` and every account's `claude-oauth-token[-<account>]` for `oauth`",
 		"a `vertex` repository is the one `agent.auth` it never admits",
+		// The served path beside it (D3174, R2): a chain that names Vertex is
+		// the service's call on the installation's own identity, and the
+		// gateway is keyless and tableless — so "nothing the service serves"
+		// would be the old, wider refusal the switch no longer stands for.
+		"a chain that names Vertex is served all the same (D3174)",
+		"**The gateway holds no key and no table of its own**",
 		// And what the switch does for the two auths it now admits: the mount
 		// went with B2.7's flip (D2072), which is the fact the bullet below
 		// states in full, alongside the provider keys the drop leaves alone
@@ -702,17 +745,23 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"turn off its own stop switch or widen the policy it is checked against",
 		"the same identity already holds every model credential a call can be given",
 		"The fence is the service's own behaviour",
-		// The database role's count, scoped (the review finding on B3.5): the
-		// paragraph said it was the account's ONLY project-level grant and
-		// that the installation project holds nothing else of the account's,
-		// which the two project-level Secret Manager bindings of E25 falsify
-		// in the installation project — the prefix-conditioned accessor and
-		// the lister role — in either layout. Pinned as the scoped sentences,
-		// because the flat count is what a reader checks against
+		// The database role's count, scoped (the review finding on B3.5, and
+		// BR5's link beside it): the paragraph said it was the account's ONLY
+		// project-level grant and that the installation project holds nothing
+		// else of the account's, which the two project-level Secret Manager
+		// bindings of E25 — the prefix-conditioned accessor and the lister
+		// role — falsify in the installation project, in either layout, and
+		// which the link's two join wherever Batch is provisioned (D3102 as
+		// amended, BR5, R16). Pinned as the scoped sentences, because the flat
+		// count is what a reader checks against
 		// modules/installation/credentials.tf and finds wrong.
 		"the account's **only grant on the database**",
 		"two of them are project-level in the installation project",
-		"the installation project holds the two Secret Manager bindings and nothing of the database's",
+		// CS11's Vertex role is a third project-level role in the installation
+		// project (D3174): "only" non-Secret-Manager one is what a reader
+		// checking modules/installation/credentials.tf finds wrong.
+		"`fugaroCredentialsVertex`, which carries `aiplatform.endpoints.predict` alone and is planned in the installation project wherever a chain of the published table names Vertex",
+		"the installation project holds the Secret Manager bindings, the link's two where Batch is on, and nothing of the database's",
 		// The revocation, stated exactly: write-once outcome, and fx as the
 		// only bound until it exists.
 		"the write-once outcome",
@@ -827,11 +876,16 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		// are those sentences.
 		"the service is wired as of 0.10.1",
 		// The auths the switch admits, named rather than "every `agent.auth`":
-		// `vertex` — the default — is the one it never admits, and the launcher
-		// puts no address on such a repository's job at all (the switch,
-		// infra.CredentialsServiceServes; internal/cli's credentialsServiceLaunchEnv),
-		// so "every `agent.auth` reaches it" told a `vertex` repository's owner
-		// that a credential the service never sees was brokered.
+		// `vertex` — the default — is the one it never admits, and the service
+		// serves no model call of such a repository (the switch,
+		// infra.CredentialsServiceServes), so "every `agent.auth` reaches it"
+		// told a `vertex` repository's owner that a credential the service
+		// never sees was brokered. It IS handed the address (D3326,
+		// credentialsServiceLaunchEnv's vertex arm), which the bullet says and
+		// this comment does not deny: the fetch of the workflow's own secrets
+		// and the keyless git provider read it, and its Vertex calls do not.
+		// A chain that names Vertex is served all the same (D3174), which is
+		// the sentence the same bullet carries beside this one.
 		"every `agent.auth` the switch admits — `cascade`, `api-key` and `oauth` — reaches it",
 		"`vertex` is the one it does not admit at all",
 		"its calls go to Vertex AI on the job's own service account",
@@ -1158,6 +1212,132 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 	} {
 		if strings.Contains(flattenDoc(s), banned) {
 			t.Errorf("SECURITY.md says %q: the proxy narrows the run, and the flip that takes the mount has not landed on this tree", banned)
+		}
+	}
+}
+
+// TestDocsSecurityMdStatesTheBatchRunsIdentity: BR12 of batch-run-identity, whose
+// subject is the identity a Batch run is issued rather than handed (D3101 as
+// amended by LM19 of launcher-does-not-mint). Four sentences of the document
+// are pinned, because each is one a reader takes a reach from:
+//
+//   - the launchers' grant, which the document stated as
+//     `roles/batch.jobsEditor` "on the **project**" while the compute module
+//     binds it under 57a-9's condition to Fugaro-shaped job names — the
+//     condition IS the narrowing, and a document without it claims a launcher
+//     may create any job in the project;
+//   - the run's identity, which is a ticket Batch prints, worth nothing
+//     without the VM of the job the launcher recorded (D3115, D3108, D3114);
+//   - the credentials service's project-level roles, which the document
+//     counted as the database role and the two Secret Manager bindings, and
+//     which the link's two join wherever Batch is provisioned (D3102 as
+//     amended, BR5) — one permission each, never unconditioned;
+//   - the state of the tree, because a document that described the opt-in and
+//     the claim as present tense would promise an operator a fix they cannot
+//     apply: nothing writes the block's fact yet and the service's link to a
+//     claiming VM is not built, so every Batch launch is refused (BR3, BR18,
+//     BR20).
+//
+// The bans are the halves that keep the two old claims from coming back in a
+// reworded form, and the last two pins are the launcher plan's own words for
+// what a launcher may do now (D3121, LM14, LM16), which this document states
+// where a reader meets the launch path.
+func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
+	s := flattenDoc(readDoc(t, "SECURITY.md"))
+	for _, want := range []string{
+		// The launchers' grant, as modules/compute/iam.tf writes it (D3105).
+		"**Who can launch, and what that reaches.** On Batch a launcher needs `roles/batch.jobsEditor` **narrowed by a condition to Fugaro-shaped job names**",
+		"the condition Google was measured accepting on 2026-10-15",
+		"plus `roles/iam.serviceAccountUser` on the accounts a job may run as and on no wider a set",
+		"where Batch is provisioned that includes the shared project job accounts the installation's profiles run on (D3105)",
+		"narrows the job **names** and not what a Fugaro-named job may contain",
+		// The identity: the ticket, what it is worth, and the VM that claims it.
+		"**A Batch run's identity is claimed by its own VM, and no other VM can take it (D3101 as amended, D3115, D3121).**",
+		"carries it on that job as `FUGARO_IDENTITY_TICKET`",
+		"**The ticket is not a secret and is not treated as one:**",
+		"Cloud Logging, the instance's own metadata and the `CreateJob` audit record all carry them",
+		"the reaper can read it back with `gcloud batch jobs describe`",
+		"a **claim the run makes with its own VM's identity token**",
+		"that token's **signed** claims — the instance's id, name, project and zone",
+		"`batch.jobs.get`, under the same Fugaro job-name condition the launchers carry, and `compute.instances.get`, the cross-check on the claims (D3102 as amended, Check 830)",
+		"a job re-created under a name whose registered id is another job's",
+		"a claim whose record names a job and carries **no** attestation (D3108, D3114)",
+		// Who cannot obtain one: the installation that never opted the backend in.
+		"**And the identity is issued only where the installation opted the backend in:**",
+		"refused where the published `batch:` block's opt-in fact is absent or withdrawn",
+		// And the state of the tree the document is read on: the fact has no
+		// writer and the link is unbuilt, so no launch passes and no claim is
+		// served (BR3, BR18, BR20 — the plan's own work, still to land). A
+		// document that described them as present would promise an operator an
+		// opt-in they cannot make.
+		"**and nothing writes that fact yet, so every Batch launch is refused**",
+		"**None of it is served yet:** the service's link from a claiming VM to the job a record names is not built, so a claim on a record that names a job is answered *not served* rather than admitted on the account check alone (D3114)",
+		"no Batch launch passes and the Cloud Run path is the only one that launches",
+		// The service's project-level roles, as the compute root writes them.
+		"**Two more join them wherever the installation has Batch provisioned, and each is one permission of its own (D3102 as amended, BR5):**",
+		"`fugaroBatchLinkJob`, carrying `batch.jobs.get` alone, bound under the same Fugaro job-name condition the launchers' Batch Job Editor carries and never unconditioned",
+		"`fugaroBatchLinkInstance`, carrying `compute.instances.get` alone",
+		"the re-apply that takes Batch back takes them back and leaves the roles themselves standing (R16)",
+		// The launcher plan's own sentence for what a launcher may do (D3121).
+		"**A launcher launches, and the service mints",
+		"may launch any repository its launch scope admits and may not mint",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("SECURITY.md no longer says %q: a Batch run's identity is issued for one recorded job and claimed by that job's VM alone (D3101 as amended, D3105, D3115), and this is where a reader is told so", want)
+		}
+	}
+	for _, never := range []string{
+		"`roles/batch.jobsEditor` on the **project**",
+		"the only project-level role it holds that is not a Secret Manager one",
+	} {
+		if strings.Contains(s, never) {
+			t.Errorf("SECURITY.md still says %q: the launchers' grant carries the job-name condition and the credentials service holds the link's two roles beside its Secret Manager bindings (D3102 as amended, D3105), so the sentence claims a reach the installation does not have", never)
+		}
+	}
+}
+
+// TestDocsBackendsMdSaysHowToReachALaunchingInstallation: BR12's `docs/backends.md`
+// half. An operator asks how to get from a provisioned installation to one
+// that launches, and the answer is three steps — provision, select (which is
+// what opts the installation in), update — followed by the state of the tree
+// they are read on: two of the three have not landed, so the published block
+// carries no opt-in fact, `fugaro update` skips the compute stage and every
+// Batch launch is refused (D3110, D3112, R2, R14, R17; BR3, BR18, BR20). The
+// document said a launch was held back by neither the gate nor the widening,
+// which was true of doctor's checks and is not true of the identity a run has
+// to claim; the ban keeps that sentence from returning unqualified.
+func TestDocsBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
+	s := flattenDoc(readDoc(t, "docs/backends.md"))
+	for _, want := range []string{
+		"### Reaching a launching installation",
+		"**`fugaro setup --provision-batch`**",
+		"**`fugaro backends use cloud-batch`**",
+		"that is to write the block's **opt-in fact** and publish it, so the whole installation is opted in at once",
+		"selects the backend on their own machine and cannot opt the installation in",
+		"**`fugaro update`**",
+		"and deploys the credentials service with the fact",
+		// The state of the tree, not the shape of the design: the selection
+		// publishes nothing and the link is unbuilt, so the third step is not
+		// enough yet and no launch passes. An operator reading this is deciding
+		// whether to select the backend, and the answer has to be the real one.
+		"**Two of the three are not here yet, and until they are no Batch launch passes.**",
+		"the selection is local to the machine that makes it and publishes nothing",
+		"no command withdraws a fact once one is written",
+		"**The claim is not served either:** the service's link from a claiming VM to the job a record names is deliberately absent until its reader is built",
+		"which is the state in which `fugaro update` skips the compute stage with one line saying so and `fugaro run` refuses a Batch launch",
+		"asks the credentials service for a one-time ticket naming the job it is about to create",
+		"the run claims its identity from the VM of that job and from no other",
+		"only the operator's own command withdraws it",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("docs/backends.md no longer says %q: reaching a launching Batch installation is three steps with `fugaro update` as the fix a refused launch names (D3110, D3112, R2, R14, R17), and this is where an operator is told so", want)
+		}
+	}
+	for _, never := range []string{
+		"Neither the gate nor the widening holds a **launch** back: `fugaro run` reads no doctor check, so an installation whose selection and provisioning have drifted apart elsewhere still launches.",
+	} {
+		if strings.Contains(s, never) {
+			t.Errorf("docs/backends.md still says %q: a launch is refused its ticket before anything is created where the installation carries no opt-in fact (D3112, R17), so the sentence promises a launch the installation does not make", never)
 		}
 	}
 }

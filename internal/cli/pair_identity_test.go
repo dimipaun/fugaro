@@ -221,27 +221,42 @@ func TestPairAsksTheIssuer(t *testing.T) {
 	}
 }
 
-// TestPairBridgesWhenRouteNotServed: the three answers R7 bridges on, and
-// nothing else — the service's own "this revision holds no issuer", a service
-// of the release behind answering an unknown path, and an installation with no
-// service block at all. Each ends in the local mint this command made before
-// the issuer existed, with both tokens local, and the command asks the service
-// wherever it has one.
-func TestPairBridgesWhenRouteNotServed(t *testing.T) {
+// TestPairRefusesWhenTheRouteIsNotServed: R7's three bridge answers, now the
+// refusals LM18 makes them — the service's own "this revision holds no issuer",
+// a service of the release behind answering an unknown path, and an
+// installation with no service block at all. Each mints nothing: this command
+// signs no pairing token itself, so the pairing stops with the fix named, and
+// nothing of the pairing is written.
+func TestPairRefusesWhenTheRouteIsNotServed(t *testing.T) {
 	notServed := pairAnswer{Status: http.StatusServiceUnavailable, Body: `{"error":"` + identitywire.RefusalNotServed + `"}`}
 	cases := []struct {
 		name    string
 		service bool
 		answers map[string]pairAnswer
+		wants   []string
 	}{
 		{
 			name:    "the service holds no issuer",
 			service: true,
 			answers: map[string]pairAnswer{identitywire.PairingPath: notServed, identitywire.DevicePath: notServed},
+			wants:   []string{"fugaro update", identitywire.RefusalNotServed},
 		},
-		{name: "the service is a release behind", service: true, answers: map[string]pairAnswer{}},
-		{name: "no service is configured", service: false},
+		{
+			name:    "the service is a release behind",
+			service: true,
+			answers: map[string]pairAnswer{},
+			wants:   []string{"fugaro update", "does not serve this route"},
+		},
+		{
+			name:    "no service is configured",
+			service: false,
+			wants:   []string{"fugaro update", "no credentials service block"},
+		},
 	}
+	prevSelf := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = prevSelf })
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			uid := pairFixedRand(t)
@@ -255,34 +270,40 @@ func TestPairBridgesWhenRouteNotServed(t *testing.T) {
 			f.pairSeedRequest(uid, pairKey)
 
 			out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a")
-			if err != nil {
-				t.Fatalf("the pairing this answer must bridge for: %v", err)
+			if err == nil {
+				t.Fatalf("the pairing minted a token with no issuer to ask: want the refusal that names the fix")
 			}
-			if calls := f.iam.SignCalls(); len(calls) != 2 {
-				t.Fatalf("the bridge minted %d tokens with this machine's own signer, want both of them (the pairing's and the device's)", len(calls))
+			if got := ExitCode(err); got != ExitUserError {
+				t.Fatalf("exit %d for %v, want %d: the install's own state is what to fix", got, err, ExitUserError)
+			}
+			for _, want := range tc.wants {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("the refusal %q does not name %q", err, want)
+				}
+			}
+			if calls := f.iam.SignCalls(); len(calls) != 0 {
+				t.Fatalf("the refused pairing signed %d tokens locally (%v), want none: LM18 removed the local mint", len(calls), calls)
 			}
 			events := pairLines(t, out)
 			last := events[len(events)-1]
-			if last.Event != pairEventDone || last.Document == nil {
-				t.Fatalf("the stream ends with %v, want the pairing's own document", last)
+			if last.Event != pairEventRefused || last.Code != pairRefusedIssuer {
+				t.Fatalf("the stream ends with %v, want a refusal with the code %q", last, pairRefusedIssuer)
 			}
-			deviceUID := last.Document.Device.UID
-			if !strings.HasPrefix(deviceUID, pairDeviceUIDPrefix) {
-				t.Fatalf("the device id is %q, want one this machine's own draw minted (%s…)", deviceUID, pairDeviceUIDPrefix)
+			if v := f.db.Value("config/admin/devices"); v != nil {
+				t.Fatalf("a refused pairing wrote the device allowlist: %v", v)
 			}
-			allowlist, ok := f.db.Value("config/admin/devices").(map[string]any)
-			if !ok {
-				t.Fatalf("the allowlist is %v, want the device node the bridged pairing wrote", f.db.Value("config/admin/devices"))
+			if len(f.keys.Keys) != 0 {
+				t.Fatalf("a refused pairing wrote the keychain: %v", f.keys.Keys)
 			}
-			if _, ok := allowlist[deviceUID]; !ok {
-				t.Fatalf("the device node is written at %v, want the id the bridge minted %s", allowlist, deviceUID)
+			if v := f.db.Value(pairPathRequest(uid)); v == nil {
+				t.Fatalf("a refused pairing deleted the phone's own request node")
 			}
 			if svc == nil {
 				return
 			}
 			asked := svc.asked()
-			if len(asked) != 2 || asked[0].Path != identitywire.PairingPath || asked[1].Path != identitywire.DevicePath {
-				t.Fatalf("the service was asked %v, want both routes asked before the bridge took over", asked)
+			if len(asked) != 1 || asked[0].Path != identitywire.PairingPath {
+				t.Fatalf("the service was asked %v, want the pairing route alone: the device route is only asked once a pairing token exists", asked)
 			}
 		})
 	}
@@ -290,22 +311,18 @@ func TestPairBridgesWhenRouteNotServed(t *testing.T) {
 
 // TestPairRefusalNamesTheFix: every way the ask can end, told as the sentence
 // that names what to run — and none of them a bridge, because a local mint
-// under a refusal is exactly the downgrade R7 forbids.
+// under a refusal is exactly the downgrade R7 forbids and LM18 removed.
 func TestPairRefusalNamesTheFix(t *testing.T) {
 	cases := []struct {
 		name    string
 		answers map[string]pairAnswer
 		// serviceURL, where the test does not stand the fixture's own service up.
 		serviceURL string
-		// minter refuses every signJwt with IAM's own 403, which is the bridge's
-		// own failure.
-		minter bool
 		// seed is the uid the phone's request node is written at, for a row whose
 		// pairing ask succeeds: the command reads the phone's half at the uid the
 		// service answered with, so a row that means to reach its wait names that
-		// uid here. Empty means the fixture's own draw, which is the uid the
-		// bridged local mint produces and which the rows that refuse before the
-		// wait never read.
+		// uid here. Empty is the fixture's own draw, which the rows that refuse
+		// before the wait never read.
 		seed  string
 		code  string
 		exit  int
@@ -361,13 +378,6 @@ func TestPairRefusalNamesTheFix(t *testing.T) {
 			exit:  ExitRemoteError,
 			wants: []string{"fugaro update", "not a Firebase custom token"},
 		},
-		{
-			name:   "the local mint has no minter role",
-			minter: true,
-			code:   pairRefusedMinter,
-			exit:   ExitUserError,
-			wants:  []string{"fugaro update", "fugaroTokenMinter", pairSigner},
-		},
 	}
 	// Every sentence below names what to run, and the binary is the one this
 	// test's own command would print.
@@ -398,9 +408,6 @@ func TestPairRefusalNamesTheFix(t *testing.T) {
 				uid = tc.seed
 			}
 			f := newPairFixture(t, pairMe, edits...)
-			if tc.minter {
-				f.iam.Refuse(403, "PERMISSION_DENIED", "IAM_PERMISSION_DENIED", "Permission 'iam.serviceAccounts.signJwt' denied")
-			}
 			f.pairSeedRequest(uid, pairKey)
 
 			out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a")
@@ -431,9 +438,6 @@ func TestPairRefusalNamesTheFix(t *testing.T) {
 			}
 			if v := f.db.Value(pairPathRequest(uid)); v == nil {
 				t.Fatalf("a refused pairing deleted the phone's own request node")
-			}
-			if tc.minter {
-				return
 			}
 			if calls := f.iam.SignCalls(); len(calls) != 0 {
 				t.Fatalf("a refused ask signed %d tokens locally (%v), want none: a refusal is never a bridge", len(calls), calls)

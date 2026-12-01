@@ -82,6 +82,10 @@ func (l *lockedBuf) String() string {
 type gw struct {
 	*harness
 	fake *anthropicfake.Fake
+	// up is the fake upstream's address: the budget fixture points the run's
+	// credentials service at it (backend_test.go's attachBackend), and the
+	// fixture's answers are what a served call is settled by.
+	up   string
 	logs *lockedBuf
 	// compat is the provider's fake upstream, set by providerGW.
 	compat *anthropicfake.Fake
@@ -108,7 +112,7 @@ func newGWFiles(t *testing.T, cfg, mode, capUSD string, files map[string]string,
 	h.deps.Spend, h.deps.GatewayUpstream = spend, up.URL
 	logs := &lockedBuf{}
 	h.deps.Log = slog.New(slog.NewTextHandler(logs, nil))
-	return &gw{harness: h, fake: fake, logs: logs}
+	return &gw{harness: h, fake: fake, up: up.URL, logs: logs}
 }
 
 // gwEnv reads where the agent was pointed.

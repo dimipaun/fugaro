@@ -201,8 +201,13 @@ const REPORTING_ID = 'reporting-a-vulnerability'
  * that come with it (an unclaimed slip stealable, a forged slip, the stale bundle entry an
  * older CLI is served) — took the section from 303 words to 381. The section still renders as
  * eight bullets, which is what the brief's "at most about 8 short bullets" allows.
+ *
+ * Re-re-re-re-derived 2026-12-01: model-credentials-routing's DOC1 restores that bullet's
+ * Vertex item narrowed rather than dropped — an earlier commit of the same task took it out,
+ * and the default auth is still `vertex`, so a repository no chain serves has no dollar cap —
+ * which took the section from 381 words to 390. The section still renders as eight bullets.
  */
-const MAX_SUMMARY_WORDS = 386
+const MAX_SUMMARY_WORDS = 395
 
 /**
  * The words the pointer to the document may spend around its link: "The full policy is … in

@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // readiness_switch_test.go is AB15's own tests (docs/always-a-budget): the
@@ -48,8 +46,8 @@ func TestTheSwitchNoLongerReadsTheMode(t *testing.T) {
 					t.Errorf("with the published mode %q the repository root carries no credentials service, want the block: the mode is not a condition of the switch, so a repository whose auth the service serves and whose bundle the record vouches for is served whatever the node says (AB15, D3009)", mode)
 					continue
 				}
-				if on.ModelSecretsServed != config.ModelSecretServedAll {
-					t.Errorf("with the published mode %q the root plans model_secrets_served = %q, want %q: a switched repository's job keeps no model mount at all, the stage account's own included (KS13, R10)", mode, on.ModelSecretsServed, config.ModelSecretServedAll)
+				if !on.CredentialsServiceServed() {
+					t.Errorf("with the published mode %q the root serves the repository no credentials service: a switched repository's job keeps no model mount at all, the stage account's own included (KS13, R10)", mode)
 				}
 				for key, offWS := range off.Workflows {
 					got, want := modelMountsOf(on.Workflows[key]), withoutModelMounts(modelMountsOf(offWS))

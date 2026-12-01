@@ -15,6 +15,16 @@ const (
 	InOverride                   // a task flag (--model, --review-rounds, ...)
 )
 
+// InNoLayer is the scope of a row no layer of this table may set: a key a
+// repository's file may no longer write and that no other layer holds in its
+// place, because what replaced it is a different path (release B of
+// docs/repo-override-rulings: `ab.rate`'s opt-out is the project layer's
+// `ab.repos.<owner/name>`, a key of the layer file's own top-level block rather
+// than of the `defaults:` this table governs). The row stays — a key absent
+// here is one the readers treat as unknown, and the refusal must name it — and
+// String says "none" for it.
+const InNoLayer Scope = 0
+
 // ScopeRow is one key and where it may be set. Key is a fugaro.yaml path;
 // "*" stands for a workflow name. Why is said when a layer sets the key
 // outside its scope.
@@ -52,7 +62,7 @@ const (
 	whyCredentialAccess = "it names a credential or pool the local config (never the project layer) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here"
 	whyRemoved          = "it was removed in 0.7.0 (" + MigrationDoc + ")"
 	whyGrade            = "it is the model choice the project owns (G3): the project layer states a grade for every repository of the project, and a repository's own entry is named where it is written and read by no layer of a run's merge (a grade is a value, unlike the escalation thresholds, which no shared layer may hold at all), so this is the one layer a grade's credential or pool can be named in"
-	whyGradeModel       = "it is the model choice the project owns (G3): the project layer states a grade for every repository of the project, and a repository's own entry is dropped and named where it is written (a grade is a value, unlike the escalation thresholds, which no shared layer may hold at all), so the project layer states every grade's model"
+	whyGradeModel       = "it is the model choice the project owns (G3): the project layer states a grade for every repository of the project, so a repository's own entry is dropped and named where it is written and refused on the default branch (D3298), and the project layer states every grade's model (a grade is a value, unlike the escalation thresholds, which no shared layer may hold at all)"
 	whyGovernance       = "it is a guardrail Fugaro ships: the project layer sets it for every repository of the project" +
 		" (a top-level key of the layer file, like claude_models) and a repository can only tighten it," +
 		" because the per-run cap stays the ceiling and a stage budget is a fraction under it (G6)"
@@ -60,7 +70,7 @@ const (
 	// whyKept is what every row D3237 kept says beside itself: the owner ruled
 	// that the key stays settable in a repository (docs/repo-override-rulings,
 	// spec §3), and the scope table and docs/project-layer.md print the
-	// citation. A lifted row carries none of it: release B takes InRepo off
+	// citation. A lifted row carries none of it: release B took InRepo off
 	// those rows (XB1) rather than marking them retired, because "retired"
 	// means named and still honoured (D3063, R1).
 	whyKept = "a repository may still set it, approved by D3237"
@@ -106,44 +116,49 @@ var Scopes = []ScopeRow{
 	{Key: "git.pr.early_draft", In: InProject | InRepo, Why: whyKept},
 	{Key: "git.pr.checkpoints", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.auth", In: InProject | InRepo, Retired: InProject | InRepo, RetiredWhy: whyRetiredAuth},
-	{Key: "agent.model", In: InProject | InRepo | InOverride},
-	{Key: "agent.models.coder", In: InProject | InRepo},
-	{Key: "agent.models.reviewer", In: InProject | InRepo},
-	{Key: "agent.models.background", In: InProject | InRepo},
-	// The vision slot (V1, D2003) is a model of the repository's own, as the
-	// three roles are, and a project sets it for every repository of it.
-	{Key: "agent.models.vision", In: InProject | InRepo},
-	// The diagnose slot (D1607): a local diagnosis's model, which a repository
-	// chooses and a project sets for every repository of it, exactly as the
-	// four slots above it are set. It is not a run's key — no stage is the
-	// diagnose one — which is why it is here beside the vision slot rather than
-	// with the roles a run reads.
-	{Key: "agent.models.diagnose", In: InProject | InRepo},
+	// The model choice (B3, D3237) lost its repository half in release B (XB1):
+	// the project sets it for every repository of it, `--model` is the one
+	// override left to a run, and a repository's own file that still writes one
+	// is refused on the default branch and dropped, named, on any other ref
+	// (config.LiftedKeys, config.ResolveDefaultBranch).
+	{Key: "agent.model", In: InProject | InOverride},
+	{Key: "agent.models.coder", In: InProject},
+	{Key: "agent.models.reviewer", In: InProject},
+	{Key: "agent.models.background", In: InProject},
+	// The vision slot (V1, D2003) is a model a stage runs when its own cannot
+	// read an image, set by the project for every repository of it as the three
+	// roles beside it are.
+	{Key: "agent.models.vision", In: InProject},
+	// The diagnose slot (D1607): a local diagnosis's model, which the project
+	// sets for every repository of it, exactly as the four slots above it are
+	// set. It is not a run's key — no stage is the diagnose one — which is why
+	// it is here beside the vision slot rather than with the roles a run reads.
+	{Key: "agent.models.diagnose", In: InProject},
 	// The crafts (docs/model-crafts/spec.md §3): each craft's model and
 	// the credential or pool its calls go out on. A craft's model is a default
 	// the project sets for every repository of it, as agent.models.* is; its
 	// access is not, and carries agent.oauth_token's own why — one sentence
 	// for all of them, because the reason is about the key and not about which
 	// craft writes it.
-	{Key: "agent.crafts.coder.model", In: InProject | InRepo},
+	{Key: "agent.crafts.coder.model", In: InProject},
 	{Key: "agent.crafts.coder.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
-	{Key: "agent.crafts.review.model", In: InProject | InRepo},
+	{Key: "agent.crafts.review.model", In: InProject},
 	{Key: "agent.crafts.review.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
-	{Key: "agent.crafts.senior-review.model", In: InProject | InRepo},
+	{Key: "agent.crafts.senior-review.model", In: InProject},
 	{Key: "agent.crafts.senior-review.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
-	{Key: "agent.crafts.security-review.model", In: InProject | InRepo},
+	{Key: "agent.crafts.security-review.model", In: InProject},
 	{Key: "agent.crafts.security-review.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
-	{Key: "agent.crafts.merge-judge.model", In: InProject | InRepo},
+	{Key: "agent.crafts.merge-judge.model", In: InProject},
 	{Key: "agent.crafts.merge-judge.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
 	// The escalation ladder's two model grades (docs/outer-loop-escalation E2,
 	// D2039): the pair a craft carries, in one block of its own, and the one
 	// place a project layer may name an access (whyGrade). A grade's model is
-	// the project's (whyGradeModel): a repository's entry is admitted so that
-	// the lift can drop and name it — release B takes InRepo off these two rows
-	// (XB1) — while the access rows beside them stay retired and honoured (R11).
-	{Key: "model_grades.strong.model", In: InProject | InRepo, Why: whyGradeModel},
+	// the project's (whyGradeModel): a repository's entry is dropped and named
+	// from release A on and refused on the default branch from release B (XB1),
+	// while the access rows beside them stay retired and honoured (R11).
+	{Key: "model_grades.strong.model", In: InProject, Why: whyGradeModel},
 	{Key: "model_grades.strong.access", In: InProject | InRepo, Why: whyGrade, Retired: InRepo, RetiredWhy: whyRetiredGradeAccess},
-	{Key: "model_grades.strongest.model", In: InProject | InRepo, Why: whyGradeModel},
+	{Key: "model_grades.strongest.model", In: InProject, Why: whyGradeModel},
 	{Key: "model_grades.strongest.access", In: InProject | InRepo, Why: whyGrade, Retired: InRepo, RetiredWhy: whyRetiredGradeAccess},
 	{Key: "agent.review_rounds", In: InProject | InRepo | InOverride, Why: whyKept},
 	{Key: "agent.max_budget_usd", In: InProject | InRepo | InOverride, Why: whyKept},
@@ -157,16 +172,18 @@ var Scopes = []ScopeRow{
 	// The per-level review block (L1.3, D722): each level's four keys are its
 	// own row because a level's settings are read one by one, and either
 	// layer may set any of them — the merge is per key, so a project's l1
-	// stays in effect beside a repository's l2.
-	{Key: "agent.levels.l1.model", In: InProject | InRepo},
+	// stays in effect beside a repository's l2. The level's model is B3's move
+	// like the roles' (XB1): it is the project's alone now, and its effort,
+	// none and focus stay the repository's to set.
+	{Key: "agent.levels.l1.model", In: InProject},
 	{Key: "agent.levels.l1.effort", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l1.none", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l1.focus", In: InProject | InRepo, Why: whyKept},
-	{Key: "agent.levels.l2.model", In: InProject | InRepo},
+	{Key: "agent.levels.l2.model", In: InProject},
 	{Key: "agent.levels.l2.effort", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l2.none", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l2.focus", In: InProject | InRepo, Why: whyKept},
-	{Key: "agent.levels.l3.model", In: InProject | InRepo},
+	{Key: "agent.levels.l3.model", In: InProject},
 	{Key: "agent.levels.l3.effort", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l3.none", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l3.focus", In: InProject | InRepo, Why: whyKept},
@@ -267,27 +284,34 @@ var Scopes = []ScopeRow{
 	// project's top-level ab: block's (D556), so only the repository's own,
 	// PR-reviewed file may state it, as workflows.*.needs beside it is.
 	{Key: "workflows.*.ab.reviewer_arm", In: InRepo, Why: keptWhy("it asks for a second review of this repository's own runs, and the challengers that review is admitted against are the project's (the top-level ab: block, D556), so the repository's own, PR-reviewed file is where the ask is stated")},
-	// A repository's A/B opt-out (D556, F18): the ab: block is the project
-	// layer's, because a repository author could name a challenger model and
-	// send that repository's code to a provider the owner opened only to
-	// others, and rate is the one leaf left to the repository — it may lower
-	// the sampling rate to 0 and say nothing else (validateRepoAB).
-	{Key: "ab.rate", In: InRepo, Why: "it is the repository's own opt-out of sampling, and every other leaf of the block is the project's (D556)"},
+	// A repository's A/B opt-out (D556, F18) was the one leaf of the ab: block
+	// left to a repository, which could lower the sampling rate to 0 and say
+	// nothing else (validateRepoAB). B9 (D3237) moved it to the project with
+	// the rest of the block in release B (XB1), so the row admits no layer of
+	// this table: what replaces it is `ab.repos.<owner/name>` in the layer
+	// file's own top-level ab: block, a path this table does not govern, and a
+	// repository's own ab: block is refused on the default branch.
+	{Key: "ab.rate", In: InNoLayer, Why: "the repository's opt-out of sampling is the project layer's `ab.repos.<owner/name>`, in the ab: block of the layer file's own, whose rate and every other leaf are the project's (D556)"},
 	{Key: "followup.trusted", In: InRepo, Why: keptWhy(whyFollowup)},
 	{Key: "followup.allow_public", In: InRepo, Why: keptWhy(whyFollowup)},
-	// Both rigor keys are settable in both layers (D20, D20c): the project
+	// Both rigor keys were settable in both layers (D20, D20c): the project
 	// sets defaults.rigor.default as the mode every repository of the project
-	// runs at, and either layer may name area rules. A repository cannot
-	// loosen the project's area rules by writing its own: the two lists are a
-	// union, not a replacement (D20c).
-	{Key: "rigor.default", In: InProject | InRepo},
-	{Key: "rigor.areas", In: InProject | InRepo},
+	// runs at, and either layer could name area rules. B11 (D3237) moved both
+	// to the project in release B (XB1): a repository's level is its
+	// `defaults.rigor.repos.<owner/name>` entry and its paths are the member
+	// areas of the project's, so the project is the one layer left. A
+	// repository cannot loosen the project's area rules by writing its own: the
+	// two lists are a union, not a replacement (D20c), and from release B on a
+	// repository's list is refused on the default branch.
+	{Key: "rigor.default", In: InProject},
+	{Key: "rigor.areas", In: InProject},
 	// The project layer's per-repository level (LD4, LF4): one repository of
 	// the project and the level it runs at, which only a layer that speaks
-	// for more than one repository can state. A repository's own file says
-	// the same thing about itself with rigor.default, so the key has no
+	// for more than one repository can state. It is where a repository's own
+	// level is stated, its file's rigor.default being dropped and named from
+	// release A on and refused from release B (XB1), so the key has no
 	// repository half.
-	{Key: "rigor.repos", In: InProject, Why: "it is the level one repository of the project runs at, which the project layer states for repositories it does not own; a repository's own level is its own rigor.default"},
+	{Key: "rigor.repos", In: InProject, Why: "it is the level one repository of the project runs at, which the project layer states for repositories it does not own; a repository's own level is its `rigor.repos.<owner/name>` entry here"},
 	// The planning pass (docs/contract-first-decoupling, D1813): a project
 	// turns it off for every repository of it, and a repository decides for
 	// itself — the key is a preference, so the narrower layer replaces the
@@ -394,8 +418,15 @@ func isBlock(path string) bool {
 	return false
 }
 
-// String names the layers of s, as the docs table and the errors do.
+// String names the layers of s, as the docs table and the errors do. The empty
+// scope is "none" rather than the empty string: it is a row the table holds
+// with no layer to name (InNoLayer), and both readers of the answer — the
+// layer's refusal and docs/project-layer.md's table — have to say so rather
+// than print nothing.
 func (s Scope) String() string {
+	if s == InNoLayer {
+		return "none"
+	}
 	var out []string
 	for _, l := range []struct {
 		bit  Scope
