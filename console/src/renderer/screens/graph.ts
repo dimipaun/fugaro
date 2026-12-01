@@ -2938,9 +2938,19 @@ export class GraphScreen {
    * A page for a plan this window does not carry answers the drawing in hand
    * rather than nothing: the ask was about a picture the reader has replaced, and
    * the picture in hand is still the one to draw.
+   *
+   * **The notice is the caller's, as it is on every door that answers**: a page
+   * that answers is a read that answered, so the sentence a refused page read drew
+   * over the canvas goes with it (`loadWindow`'s own rule) -- a reader whose second
+   * press worked is not shown the sentence of the first.
    */
-  async loadPage(request: WindowExpand, page: PlanWindowDocument): Promise<ScreenElement | null> {
+  async loadPage(
+    request: WindowExpand,
+    page: PlanWindowDocument,
+    notice: string | null = null,
+  ): Promise<ScreenElement | null> {
     if (this.window === null) return null
+    this.notice = notice
     const answered = page.plans.find((plan) => plan.plan === request.expand)
     if (answered === undefined) return this.redraw()
     this.pages = [...this.pages, { plan: request.expand, node: request.node ?? null, page: answered }]

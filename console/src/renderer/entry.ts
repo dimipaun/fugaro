@@ -5117,7 +5117,11 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    *
    * **Its refusal is a sentence in the drawing and never a refusal screen**: the
    * window on screen is a canvas the operator can read, and a page that could not
-   * be read is a fact about one card.
+   * be read is a fact about one card. **A page that answers takes that sentence
+   * down**, in the picture in hand and in the cache the next visit is served from
+   * (`inPlaceNotice`, on `decorateMerges`'s own rule): a read that answered is not
+   * a read that was refused, and a sentence left up over the window would be about
+   * the press before this one.
    */
   const readPage = async (mine: number, request: WindowExpand): Promise<void> => {
     const token = graphRead.start()
@@ -5135,8 +5139,9 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
         refuseInPlace(decoded.skew.because)
         return
       }
-      const drawn = await graphScreenNow().loadPage(request, decoded.value)
+      const drawn = await graphScreenNow().loadPage(request, decoded.value, graph.notice)
       if (stale(mine) || drawn === null) return
+      graph.inPlaceNotice = null
       redraw(drawn, stopNow())
     } catch {
       // As `decorateRuns`: a bridge that threw where it should not have leaves

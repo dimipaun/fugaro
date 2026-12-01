@@ -8886,6 +8886,56 @@ describe('the Graph window read', () => {
     expect(nodeNamed(document, doneKey)).toBeDefined()
     expect(nodeNamed(document, `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:C-WINDOW`)).toBeDefined()
   })
+
+  it('takes down the sentence a refused page left, when a page answers', async () => {
+    // **A page that answers is a read that answered** (`refuseInPlace`'s own rule,
+    // the one `decorateMerges`'s arm keeps): the sentence a refused page read drew
+    // over the canvas goes when the press after it lands -- in the picture in hand
+    // and on the visit the window is served from memory to, where nothing re-reads
+    // the page and the sentence would otherwise come back with the window.
+    let pages = 0
+    const { bridge } = windowGraphBridge({
+      planStatus: (args) => {
+        if ((args as { expand?: string }).expand === undefined) return planStatusReply(PLAN_WINDOW)
+        pages += 1
+        return pages === 1 ? ({ ok: false, reason: GRAPH_REFUSAL } as const) : planStatusReply(DONE_PAGE)
+      },
+    })
+    const document = await openGraph(bridge)
+    const doneKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:#done`
+    const pageKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:GW0a`
+
+    const refused = nodeNamed(document, doneKey)
+    if (refused === undefined) throw new Error('the window drew no done card')
+    refused.click()
+    await flush()
+
+    // The refusal is the sentence in the drawing and never a refusal screen: the
+    // canvas and the card that asked are both still there, and no page was drawn.
+    expect(classed(panelOf(document), 'graph-scope-notice').map((each) => each.textContent)).toEqual([GRAPH_REFUSAL])
+    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+    expect(nodeNamed(document, pageKey)).toBeUndefined()
+
+    // The press again, and this page answers: the sentence goes with the answer.
+    const answered = nodeNamed(document, doneKey)
+    if (answered === undefined) throw new Error('the refused read took the card that asked with it')
+    answered.click()
+    await flush()
+
+    expect(pages).toBe(2)
+    expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
+    expect(nodeNamed(document, pageKey)).toBeDefined()
+
+    // And a visit served from memory draws the window without it: the sentence is
+    // the read's and not the picture's (`inPlaceNotice`), so a window the cache
+    // answered with carries none of the reads before it.
+    buttonFor(document, 'live').click()
+    await flush()
+    buttonFor(document, 'graph').click()
+    await flush()
+    expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
+    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+  })
 })
 
 // ---------------------------------------------------------------------------
