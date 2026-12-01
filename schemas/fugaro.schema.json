@@ -215,7 +215,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "description": "An empty block. It names no level, so it is no longer the repository's opt-in (release B, XB3): the project says the level is this repository's with a defaults.rigor.repos entry."
+          "description": "An empty block. It names no level, so it is not the repository's opt-in from release B on: the project says the level is this repository's with a defaults.rigor.repos entry."
         }
       ]
     },
