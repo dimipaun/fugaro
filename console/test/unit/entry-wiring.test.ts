@@ -275,7 +275,12 @@ import {
  * read, above its version floor`); with `floor` unset the mock is a pass-through
  * and nothing here behaves differently.
  */
-const floor = vi.hoisted(() => ({ value: null as string | null, merges: null as string | null, whoami: null as string | null }))
+const floor = vi.hoisted(() => ({
+  value: null as string | null,
+  merges: null as string | null,
+  window: null as string | null,
+  whoami: null as string | null,
+}))
 
 vi.mock('../../src/shared/version', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/shared/version')>()
@@ -294,6 +299,14 @@ vi.mock('../../src/shared/version', async (importOriginal) => {
     // cases that set it are `the Graph canvas read before its merge state`.
     planStatusNoMergesSupported: (version: string, at: string | null = floor.merges) =>
       real.planStatusNoMergesSupported(version, at),
+    // And the window's, on the same terms (I-WINDOW):
+    // `PLAN_STATUS_WINDOW_CLI_FLOOR` is `null` on this tree -- the read is in
+    // the tree and in no release -- so `planStatusWindowSupported` answers false
+    // for every installation and the Graph tab reads the plain `--all`
+    // document. The branch the released floor takes is the cases at the bottom
+    // of this file (`the Graph window read`).
+    planStatusWindowSupported: (version: string, at: string | null = floor.window) =>
+      real.planStatusWindowSupported(version, at),
     // `WHOAMI_CLI_FLOOR` is `null` on this tree, so the gate reads no role and
     // allows every control; a case that sets `floor.whoami` is the one that
     // drives a role-refused control through the booted window.
@@ -346,6 +359,7 @@ const COORDINATOR_MAP = {
 afterEach(() => {
   floor.value = null
   floor.merges = null
+  floor.window = null
   floor.whoami = null
 })
 
@@ -3621,6 +3635,14 @@ describe('the rail’s accessibility (review m5)', () => {
  * screen next door is pinned against, so a case here drives the same graph. */
 const PLAN_STATUS: unknown = JSON.parse(
   readFileSync(join(CONSOLE_ROOT, 'test', 'fixtures', 'plan-status.json'), 'utf8'),
+)
+
+/** PLAN_WINDOW is the other document the same command answers with, as the wire
+ * has it (C-WINDOW's fixture): the same checkout cut to its open work, one done
+ * count per plan and one cut per chain. A window read is a `plan.status` read
+ * like any other, so it arrives in `planStatusReply`'s own envelope. */
+const PLAN_WINDOW: unknown = JSON.parse(
+  readFileSync(join(CONSOLE_ROOT, 'test', 'fixtures', 'plan-window.json'), 'utf8'),
 )
 
 /** GRAPH_RUNS is the console's run list, ending with the suffixes the fixture's
@@ -8730,6 +8752,139 @@ describe('the Graph canvas read before its merge state', () => {
     expect(plainReads).toBe(2)
     expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
     expect(mergeMarkOf(document, 'task-one')).toBe('')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The Graph window read (I-WINDOW; D3533, D3534, D3545).
+//
+// The window is `plan status --window`, and it is a read of the same command the
+// canvas already reads -- which is why these cases are about the entry's argv and
+// not about a drawing: GW3's `graph-window.test.ts` is the picture. Three claims:
+//
+//   1. **Above the window's floor the canvas is the window, and the read that
+//      follows it is the window with merges** -- `{window: true, noMerges: true}`
+//      and then `{window: true}` -- so the full document is never asked for and
+//      `--all` is never a word of this tab.
+//   2. **Below the floor nothing changes**: the single `--all` read of the IR4
+//      cases, and no window word in any argv.
+//   3. **A window card is a control**: a press on the "N done" card reads one
+//      page through the bridge's expand shape and the page's nodes are drawn in
+//      the picture already on screen.
+// ---------------------------------------------------------------------------
+
+/** WINDOW_FLOOR is a release that carries `plan status --window` and
+ * WINDOW_VERSION the installation's own line: one patch above it, so the window
+ * is admitted. Spelled rather than imported, on `MERGES_FLOOR`'s terms -- the
+ * claim is about the comparison, not about a constant's value, and the constant
+ * is `null` on this tree. */
+const WINDOW_FLOOR = '0.35.0'
+const WINDOW_VERSION = '0.35.1'
+
+/** WINDOW_PLAN is the fixture window's first plan id, which is the word the
+ * paged read names. */
+const WINDOW_PLAN = 'console-fixes-late-nov'
+
+/** DONE_PAGE is one `--expand` answer: the first page behind the first plan's
+ * "N done" card, with one closed task the window itself does not draw. */
+const DONE_PAGE: unknown = {
+  plans: [
+    {
+      plan: WINDOW_PLAN,
+      nodes: [{ id: 'GW0a', state: 'done', title: 'A per-plan index query' }],
+      edges: [],
+      done_count: 7,
+      more: [],
+    },
+  ],
+  warnings: [],
+}
+
+describe('the Graph window read', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** windowGraphBridge is `graphBridge` for an installation above the window's
+   * floor: every `plan.status` read is answered with the window fixture unless
+   * the case says otherwise. The merge floor is set too, because an installation
+   * at the window's release is far above `--no-merges`'s (0.28.0): a first paint
+   * here is the window without merge lookups and the read that follows it is the
+   * same window with them. */
+  function windowGraphBridge(replies: Readonly<Record<string, AReply>> = {}): FakeBridge {
+    floor.window = WINDOW_FLOOR
+    floor.merges = MERGES_FLOOR
+    return graphBridge(
+      { planStatus: () => planStatusReply(PLAN_WINDOW), ...replies },
+      FakeWorker,
+      { ...anOkCompatibility(), cliVersion: WINDOW_VERSION },
+    )
+  }
+
+  it('asks for the window above the floor, and for the window with merges behind it', async () => {
+    // **The two reads are the window's own.** The first paint is the window with
+    // no merge lookups (`--window --no-merges`), and the read that follows it is
+    // the same window with them (`--window`): the full document is never the
+    // canvas under a window, because the full document is the picture that never
+    // finished loading -- the whole reason the read exists (spec §2).
+    const { bridge, calls } = windowGraphBridge()
+    const document = await openGraph(bridge)
+
+    const reads = calls.filter((call) => call.name === 'planStatus').map((call) => call.args)
+    expect(reads.filter((args) => (args as { noMerges?: boolean }).noMerges === true).length).toBeGreaterThan(0)
+    expect(reads.every((args) => (args as { window?: boolean }).window === true)).toBe(true)
+    expect(reads.every((args) => (args as { all?: boolean }).all === undefined)).toBe(true)
+    // The merge read is the window without the flag, and the first paints carry
+    // it: the plain read is never a plain read here.
+    expect(reads.at(-1)).toEqual({ window: true })
+    expect(reads.slice(0, -1).every((args) => (args as { noMerges?: boolean }).noMerges === true)).toBe(true)
+    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+  })
+
+  it('asks for the whole document below the floor, and never for the window', async () => {
+    // Below the floor the tab is what it was: one `--all` read of the full
+    // document per paint, and no window word -- an older binary answers `unknown
+    // flag: --window` and fails the whole read, so the word must not be asked
+    // for at all (RW's `NO_PLAN_WINDOW` is the source's own half of this).
+    const { bridge, calls } = graphBridge({ planStatus: () => planStatusReply() })
+    const document = await openGraph(bridge)
+
+    const reads = calls.filter((call) => call.name === 'planStatus').map((call) => call.args)
+    expect(reads.every((args) => (args as { window?: boolean }).window === undefined)).toBe(true)
+    expect(reads.every((args) => (args as { expand?: string }).expand === undefined)).toBe(true)
+    expect(reads.some((args) => (args as { all?: boolean }).all === true)).toBe(true)
+    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+  })
+
+  it('reads one page when a window card is pressed, and draws it in the picture already on screen', async () => {
+    // **A card is a control and never a task** (GW3's `data-page`): its one
+    // gesture is the page behind it, and the page is the bridge's expand shape --
+    // `{expand: <plan>}` for the done card, and the same with `node` for a cut.
+    // The answer is drawn into the window on screen (`loadPage`), so the card and
+    // the plan's open work stay where they were.
+    const { bridge, calls } = windowGraphBridge({
+      planStatus: (args) =>
+        (args as { expand?: string }).expand === undefined ? planStatusReply(PLAN_WINDOW) : planStatusReply(DONE_PAGE),
+    })
+    const document = await openGraph(bridge)
+    const doneKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:#done`
+    expect(nodeNamed(document, doneKey)).toBeDefined()
+    expect(nodeNamed(document, `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:GW0a`)).toBeUndefined()
+
+    const before = calls.filter((call) => call.name === 'planStatus').length
+    const card = nodeNamed(document, doneKey)
+    if (card === undefined) throw new Error('the window drew no done card')
+    card.click()
+    await flush()
+
+    expect(calls.filter((call) => call.name === 'planStatus').slice(before).map((call) => call.args)).toEqual([
+      { expand: WINDOW_PLAN },
+    ])
+    // The page's node is in the drawing, and the window's own cards are still
+    // there: expanding adds to the picture rather than replacing it.
+    expect(nodeNamed(document, `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:GW0a`)).toBeDefined()
+    expect(nodeNamed(document, doneKey)).toBeDefined()
+    expect(nodeNamed(document, `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:C-WINDOW`)).toBeDefined()
   })
 })
 
