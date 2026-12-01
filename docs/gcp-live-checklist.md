@@ -20376,9 +20376,9 @@ the release's own `### For operators`: MC4's PR carries the entry that says `fug
 accounts, the auto list and model keys to credentials, pools and crafts in place, which is the step this
 check takes twice.
 
-## Check C0: the console-coordinator page's reads, timed and sized — one script you run (an installation you name, never `belong`; run by you; NOT RUN)
+## Check C0: the console-coordinator page's reads, timed and sized — one script you run (an installation you name, never `belong`; run by you; RUN 2026-11-30: PASS)
 
-**NOT RUN, and it takes no check number.** C0 is a task of
+**RUN 2026-11-30: PASS, and it takes no check number** (the result is at the end of the section). C0 is a task of
 [docs/console-coordinator-v2/implementation-plan.md](console-coordinator-v2/implementation-plan.md) rather
 than a check, so this section carries the task's own name: the register's numbering paragraph above is
 untouched, no number is spent on it, and the census sentence that reads the register's highest written
@@ -20445,6 +20445,13 @@ action queue's page size, the decision between the stored view as it stands and 
 repository, and whether `plan status` may be one of four reads started together or has to be asked for on
 demand. Nothing is blocked on the reading itself — the tasks are droppable and independent — but a figure
 in that table which the reading contradicts is corrected by C0, and the spec's own sentence says so.
+
+**Result, 2026-11-30 (the owner, CLI 0.31.0, project `fugaro`, checkout `/Users/dimi/git.lattica/Fugaro`): PASS, eight reads
+timed and sized.** The spec's §2.2 cells are filled from it: the stored coordinator view is about 3.0 MB in 10.0 s (the
+earlier ~724 KB was stale), `runs ls --since 24h --limit 20` is 62.9 KB in 5.8 s, `plan status --json --all` is 407.7 KB in
+46.9 s, and `budget show --json` is 3.8 KB in 1.2 s; the unbounded reads are `--since 7d` 3.3 MB in 19.9 s and `--since 0`
+19.0 MB in 44.5 s. Two readings the design did not expect: `--limit` trims the output and not the read (20 runs take 5.8 s,
+the whole 24 hours 6.7 s), and `plan status --all` is the slowest read of the page by far.
 
 ## Check 660: the service wakes on its tick and holds nothing between wakes (a sandbox installation carrying the always-on module, in its own project, never `belong`; run by you; NOT RUN)
 
@@ -27753,7 +27760,7 @@ one job's executions and the digest a reference resolves to) — no cloud, no in
 `go test ./scripts`.
 
 
-## Check 870: the run index's three reads, timed warm (a project of yours, never `belong`; run by you; NOT RUN)
+## Check 870: the run index's three reads, timed warm (a project of yours, never `belong`; run by you; RUN 2026-11-30: timings accepted by the owner for now; revisited as a separate task)
 
 **NOT RUN. It is your own reading of your own project, and it is the "before" half of the pair that
 [docs/console-fixes/implementation-plan.md](console-fixes/implementation-plan.md) takes (**D3205**): the same three
@@ -27811,6 +27818,15 @@ checkout that joins no run, a read that exits non-zero, only the reads being cal
 checkout, closed stdin, a `--dry-run` that calls nothing, and the refusals (a coding agent's session, a traced shell,
 the owner's own installation, a bad argument, a checkout that is not there) — and is run by
 `go test ./scripts/runindexchecks` (`TestCheck870Script`).
+
+**Result, 2026-11-30 (the owner, CLI 0.31.0, project `fugaro`): three rows over the 1000 ms bound, and the owner accepted
+the timings for now.** The index was still building (`index_complete` false, folded through 2026-11-30T23:43Z), so the
+figures are of what it had folded: `runs-ls` 9856 ms warm median, `plan-status` 44199 ms and `graph` 3798 ms. The check
+exits 1 on them and says to rerun once the walk reaches the end of history. The owner ruled that the timings are OK for
+the time being, so the check is done, and the bounds are revisited later as a separate task (`plan-status` asks the index
+once per task, 963 of them, which the plan-window work of console-fixes-late-nov replaces). This is the owner's
+acceptance and not a pass of the bound.
+
 
 ## Check 871: the run index's three reads at 100x (a scratch project of yours, never `belong`; run by you; NOT RUN)
 
