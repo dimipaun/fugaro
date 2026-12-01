@@ -1174,11 +1174,19 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 		warn = io.Discard
 	}
 	failed := func(err error) {
-		fmt.Fprintf(warn, "fugaro: warning: the run was not recorded as a work item, so nothing will follow it up: %s\n",
+		fmt.Fprintf(warn, "fugaro: warning: the run was not recorded as a work item, so nothing follows it up: %s\n",
 			oneLine(strings.TrimSpace(err.Error())))
 	}
 	t, err := openOrchestratorShard(ctx, o.cloud, orchestrator.LaunchShard(spec.PlanTask), "")
 	if err != nil {
+		failed(err)
+		return
+	}
+	// The node is in the budget database, so this writer asks the one ownership
+	// question every writer into it asks, before it writes anything: a database
+	// that is not this installation's is not one a launch records into
+	// (budgetDBUnadopted).
+	if err := requireOwnBudgetDB(ctx, t.lc, t.db, "nothing was recorded"); err != nil {
 		failed(err)
 		return
 	}

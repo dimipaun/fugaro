@@ -17,12 +17,34 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/tier"
 )
+
+// adoptedBudget gives the fixture the budget block an installation `fugaro
+// update --firebase-project` leaves behind: the harness's own line plus the
+// Firebase project the database belongs to, which here is the installation's
+// own GCP project (`budget_test.go`'s newBudgetFixture writes the same one).
+//
+// A launch's registration is a writer into the budget database, so it asks the
+// ownership question every writer into it asks (requireOwnBudgetDB), and the
+// config's own half of that question is the Firebase project the harness's
+// default block does not name (rulesNoBudget): an installation whose config
+// names a database and no Firebase project is one no writer may write through,
+// and the harness's default block is the launch fixture's shorthand rather than
+// that installation.
+func adoptedBudget(t *testing.T, f *cloudFixture) {
+	t.Helper()
+	setBudgetBlock(t, os.Getenv("FUGARO_CONFIG"),
+		"budget: { firebase_api_key: "+f.budget.APIKey+", rtdb_url: "+f.budget.DB.URL+
+			", token_signer: "+testutil.BudgetSigner+", firebase_project: proj-1234 }\n")
+}
 
 // launchItems is the state the project's own orchestrator node carries after a
 // launch, read the way the CLI reads it. A node nobody wrote is this
@@ -69,6 +91,7 @@ func launchItemsAt(t *testing.T, f *cloudFixture, path string) orchestrator.Stat
 // one.
 func TestARunLaunchRecordsAnItemWithTwoAttempts(t *testing.T) {
 	f := newCloudFixture(t)
+	adoptedBudget(t, f)
 	const runID = "20261201-120000-a1b2"
 	runWithTitle(t, f, runID, nil, "Fix the flaky test\n\nIt fails on CI.")
 
@@ -138,6 +161,7 @@ func TestARunLaunchRecordsAnItemWithTwoAttempts(t *testing.T) {
 // never read the item.
 func TestARunLaunchRecordsAnItemLeavesAStandingApprovalAlone(t *testing.T) {
 	f := newCloudFixture(t)
+	adoptedBudget(t, f)
 	const runID = "20261201-120000-b3c4"
 	seedApprovedItem(t, f, runID)
 
@@ -170,6 +194,7 @@ func TestARunLaunchRecordsAnItemLeavesAStandingApprovalAlone(t *testing.T) {
 // (D2704, D2746).
 func TestARunLaunchRecordsAnItemInThePlansOwnNode(t *testing.T) {
 	f := newCloudFixture(t)
+	adoptedBudget(t, f)
 	const runID = "20261201-120000-c5d6"
 	// A plan task needs the job image whose runner reads one (planTaskSince).
 	writeBuildRecord(t, f, appSlug, "web", release0112)
@@ -197,6 +222,39 @@ func TestARunLaunchRecordsAnItemInThePlansOwnNode(t *testing.T) {
 	}
 	if w.RunID != runID || w.Approved == nil {
 		t.Errorf("the item is %+v, want the run registered under the launch's own approval", w)
+	}
+}
+
+// TestARunLaunchRecordsAnItemOnlyIntoItsOwnDatabase: the node a launch writes
+// is a node of the budget database, so the registration asks the one ownership
+// question every writer into it asks (requireOwnBudgetDB, budgetDBUnadopted).
+// A database that is not this installation's is not one a launch records into:
+// nothing is written, and the launch itself is untouched — the run is going and
+// its money is already spent, so what a refusal costs here is the follow-up and
+// never the run (which is why the refusal is a warning and the command still
+// exits zero).
+//
+// The fixture's own block is the world: it names a database and no Firebase
+// project, which is the config half of that question (rulesNoBudget).
+//
+// Mutation (drop the requireOwnBudgetDB call): the item is written into a
+// database this installation does not own, and the two assertions below fail.
+func TestARunLaunchRecordsAnItemOnlyIntoItsOwnDatabase(t *testing.T) {
+	f := newCloudFixture(t)
+	const runID = "20261201-120000-a1b2"
+	writeBuildRecord(t, f, appSlug, "web", releaseSeal)
+	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--run-id", runID, "Fix the flaky test")
+	if err != nil {
+		t.Fatalf("a registration that may not be written refused the launch: %v\n%s", err, errOut)
+	}
+	if n := len(f.run.Executions()); n != 1 {
+		t.Errorf("the launch started %d runs, want the one it was asked for", n)
+	}
+	if s := launchItems(t, f); len(s.WorkItems) != 0 {
+		t.Errorf("a database that is not this installation's was written into: %+v", s.WorkItems)
+	}
+	if !strings.Contains(errOut, "the run was not recorded as a work item") || !strings.Contains(errOut, "firebase_project") {
+		t.Errorf("the warning does not say what happened and what to do:\n%s", errOut)
 	}
 }
 
