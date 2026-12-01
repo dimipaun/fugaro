@@ -192,6 +192,32 @@ func TestAForeignFlagIsHiddenFromItsDoorsHelp(t *testing.T) {
 	}
 }
 
+// The three flags UO4a removed (D3420, D3431) are gone from both doors: not
+// declared, so neither the help nor the flag list can offer them, and each one
+// answered by name when a reader types it — cobra's bare "unknown flag" would
+// send them looking for the flag that replaced it. They are gone rather than
+// hidden: --repo is the flag that stays behind for the two releases U12 leaves
+// it (D3461) and it is the one hidden.
+func TestUpdateHasNoRetireFlags(t *testing.T) {
+	for _, name := range []string{retiredNoBuildFlag, retiredAllowJobDeleteFlag, retiredRetireFlag} {
+		for door, build := range doorCommands {
+			cmd := build()
+			if f := cmd.Flags().Lookup(name); f != nil {
+				t.Errorf("fugaro %s declares --%s, which the update no longer has: %+v", door, name, f)
+			}
+			for _, line := range strings.Split(cmd.Flags().FlagUsages(), "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), "--"+name+" ") {
+					t.Errorf("fugaro %s's flag list offers --%s:\n%s", door, name, strings.TrimSpace(line))
+				}
+			}
+			out, errOut, err := executeStdin(t, "", door, "--"+name)
+			if err == nil || !strings.Contains(err.Error(), "--"+name+" is gone") {
+				t.Errorf("fugaro %s --%s: err %v, want the sentence naming the removed flag\n%s%s", door, name, err, out, errOut)
+			}
+		}
+	}
+}
+
 // TestNoDoorsHelpOffersAFlagItRefuses: the flag list is not the whole help. A
 // usage string that says what a flag *does* may not name a flag the door
 // refuses — `fugaro setup --help` went on saying, on the flag that asked for no
@@ -204,9 +230,9 @@ func TestAForeignFlagIsHiddenFromItsDoorsHelp(t *testing.T) {
 // string that described what the flag it named does, so the rule is held over
 // every flag each door still prints instead. A flag that names another among
 // the flags it *excludes* is allowed: that is a statement about the flag itself
-// and true of the converge on either door (--provision-batch, --coordinator and
-// --retire name --forget that way), so the mention has to stand inside the
-// clause saying what the flag excludes.
+// and true of the converge on either door (--provision-batch and --coordinator
+// name --forget that way), so the mention has to stand inside the clause saying
+// what the flag excludes.
 func TestNoDoorsHelpOffersAFlagItRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		door string

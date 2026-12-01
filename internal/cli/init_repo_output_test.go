@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -71,6 +72,85 @@ func repoDeletePlan(t *testing.T, r *initRig, addrs ...string) {
 	r.setPlanAt(t, "repo", changes...)
 	r.script["plan"] = map[string]any{"exit": 2} // the plan changes something
 	r.save(t)
+}
+
+// `--repo` is hidden and deprecated, not removed (UO4a, D3461): it still
+// converges the one checkout, and the door says once, on stderr, which command
+// covers the whole project instead. The red step is the help: the flag shows
+// there the moment it is unhidden, and the note is what tells a reader who
+// typed it that plain `fugaro update` is the one to run.
+func TestUpdateRepoFlagHidden(t *testing.T) {
+	for door, build := range doorCommands {
+		cmd := build()
+		f := cmd.Flags().Lookup("repo")
+		if f == nil {
+			t.Fatalf("fugaro %s declares no --repo: the door still takes it (D3461)", door)
+		}
+		if !f.Hidden {
+			t.Errorf("fugaro %s offers --repo in its help, and plain %s covers every repository of the project", door, door)
+		}
+	}
+	repoOutputRig(t) // the checkout at a terminal, which the flag still takes
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
+	if err != nil {
+		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
+	}
+	if !strings.Contains(out+errOut, "plain `fugaro update` covers every repository") {
+		t.Errorf("the door does not say that plain `fugaro update` covers every repository:\n%s%s", out, errOut)
+	}
+	// One line, and it is the door's own: --print-vars' variables own stdout,
+	// and a note about a flag is not one of them.
+	notes := 0
+	for _, line := range strings.Split(out+errOut, "\n") {
+		if strings.HasPrefix(line, "--repo is deprecated") {
+			notes++
+		}
+	}
+	if notes != 1 {
+		t.Errorf("%d deprecation notes, want one:\n%s%s", notes, out, errOut)
+	}
+}
+
+// The door converges the checkout's own root and its records: every terraform
+// call it makes runs in the repository's workdir, and none of them in the
+// installation's. The project-level walk is plain `fugaro update`'s, which
+// takes every enrolled repository in the one run (UO4a, D3421, D3461).
+func TestRepoFlagRunsNoProjectTerraform(t *testing.T) {
+	r := repoOutputRig(t)
+	// A recreatable removal, which the guard admits with no flag (D3431): this
+	// test is about where the work happened, so its plan is one the run applies.
+	r.setPlanAt(t, "repo", retireChange(retireSvcAddr, "google_service_account", "delete"))
+	r.script["plan"] = map[string]any{"exit": 2}
+	r.save(t)
+	before := len(r.loggedCalls(t))
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
+	if err != nil {
+		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
+	}
+	if got := r.applies(t); len(got) != 1 || got[0] != "repo" {
+		t.Errorf("applies = %v, want the repository's own root", got)
+	}
+	installation, installRoot := r.workdir(), r.root()
+	changes := 0
+	for _, c := range r.loggedCalls(t)[before:] {
+		// The door reads the installation's outputs — it has to know which
+		// project it is converging — and that root is not the project's
+		// Terraform: the installation's own root is what plain `fugaro update`
+		// applies for every repository, and this door does not enter it.
+		if c.Dir == installRoot || strings.HasPrefix(c.Dir, installRoot+string(filepath.Separator)) {
+			t.Errorf("the run ran %q in %s, the installation's own root: --repo converges the checkout and no project-level root", strings.Join(c.Args, " "), c.Dir)
+		}
+		if len(c.Args) == 0 || (c.Args[0] != "plan" && c.Args[0] != "apply") {
+			continue
+		}
+		changes++
+		if strings.HasPrefix(c.Dir, installation+string(filepath.Separator)) {
+			t.Errorf("the run ran %s in %s, under the installation's workdir: the project's own roots are plain `fugaro update`'s", c.Args[0], c.Dir)
+		}
+	}
+	if changes != 2 {
+		t.Errorf("%d plan/apply calls, want the repository's own plan and apply", changes)
+	}
 }
 
 // Terraform's own output is the log's, and the terminal's account of the plan
