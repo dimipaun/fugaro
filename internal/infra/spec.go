@@ -2544,7 +2544,7 @@ func (rs RepoSpec) CopiedModelContainerCandidates() []string {
 	mounted := mountedSecrets(rs)
 	var out []string
 	for name := range rs.Secrets {
-		if !config.IsServiceHeldModelSecret(rs.ModelSecretsServed, name, served) {
+		if !config.IsServiceHeldModelSecret(rs.credentialsServiceServes(), name, served) {
 			continue
 		}
 		if mounted[name] {
