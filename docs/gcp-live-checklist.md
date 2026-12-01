@@ -27884,9 +27884,9 @@ check's own `cd` per call), the access token never reaching an argv, `--dry-run`
 the kept cloud, and the refusals (a coding agent's session, a traced shell, the owner's own installation, a bad
 argument) — and is run by `go test ./scripts/runindexchecks` (`TestCheck871Script`).
 
-## Check 930: where `fugaro update` reads each of its stages from, after the release that carries I1 (installation `fugaro`; run by you; NOT RUN)
+## Check 930: where `fugaro update` reads each of its stages from, after the release that carries I1 (installation `fugaro`; run by you; RUN 2026-11-30: PASS)
 
-**NOT RUN.** Written by task **K1** of
+**RUN 2026-11-30: PASS** (see the result at the end of the section). Written by task **K1** of
 [docs/update-from-anywhere/implementation-plan.md](update-from-anywhere/implementation-plan.md), the owner's
 half of that plan's **F28**. That plan's whole subject is one admin running the whole update from anywhere: it
 makes every stage read each enrolled repository's **default branch** through C1's view instead of the working
@@ -27937,6 +27937,13 @@ apart: 891 **PASSES** while the `repository` stage differs, because that stage i
 are accepted, as 891's own header says: Terraform's plan takes the state lock (a `.tflock` object written and
 deleted in the state bucket, once per root it plans), and the run records remembered checkouts in your local
 config. **OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+**Result, 2026-11-30 (the owner, on CLI 0.31.0, from an empty directory and from three checkouts: dimipaun/fugaro,
+edgeappinc/fugarosandbox and dimipaun/fugarosandbox): PASS.** Every run exited 0 with 22 stage lines, and only the
+`repository` stage differed (the empty directory: "not in a checkout"; a checkout: "onboards <repository>"), which the plan
+exempts and the script counts as a named blocker. Acceptance 2 holds. One observation, not a finding of this check: the
+`installation` and `credentials-service` stages planned 2 creates and 11 updates from every directory right after a
+successful `fugaro update`, which a repeat update should not plan (update-overhaul NU3's subject).
 
 ## Check 270: a Critical run whose L3 rejects once — L2's head older than L3's, and the three tiers recorded (sandbox installation and sandbox repository only, never `belong`; run by you; NOT RUN)
 
