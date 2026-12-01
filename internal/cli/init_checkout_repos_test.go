@@ -96,6 +96,13 @@ func TestCheckoutStageRefreshesEveryStaleRepository(t *testing.T) {
 // managed — is a fact about the installation, so the stage reads it for the
 // first repository that runs a step and hands the same answer to the rest.
 //
+// Two reads answer for the two repositories, and both are per command: the
+// loop's own, made to decide whether this stage runs under the gate at all
+// (D3425 opens every stage of an update but the two that never stage), and the
+// stage's own memo, made once and handed to every repository (D1015). What the
+// count catches is a third: a read per repository, which is the clients build,
+// the budget database and the marks read that neither of the two is.
+//
 // The mutation caught: the loop handing each refresh nothing, so
 // runImageRefresh calls openRefreshManaged once per repository and every one of
 // them re-reads the marks, re-builds the clients and re-opens the budget
@@ -123,8 +130,8 @@ func TestCheckoutStageReadsTheGateOnce(t *testing.T) {
 	if want := []string{"base", "check job", "builds", "base", "check job", "builds"}; !slices.Equal(*ran, want) {
 		t.Fatalf("the refresh ran %q, want %q: both repositories' steps run, which is the premise of the read this test counts\n%s", *ran, want, out)
 	}
-	if got := markerObjectReads(r) - before; got != 1 {
-		t.Errorf("the creation fact was read %d times for two repositories, want 1: the gate's read is one read per command (D1015), and a read per repository is a clients build, a budget database and a marks read per repository too many", got)
+	if got := markerObjectReads(r) - before; got != 2 {
+		t.Errorf("the creation fact was read %d times for two repositories, want 2 — the loop's own read (D3425) and the stage's own memo (D1015), one per command each: a read per repository is a clients build, a budget database and a marks read per repository too many", got)
 	}
 }
 

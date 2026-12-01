@@ -1109,8 +1109,9 @@ func (r copyRow) note() string {
 // workspace, the route and the layer stages: it shows its own diff, takes its
 // own confirmation, and refuses a coding agent's session.
 //
-// It is NOT a stage of the managed gate (gatedStages, update_managed.go), and
-// that is this stage's own answer rather than an omission: what it moves is
+// The gate opens this stage like every other stage of the door (D3425), and
+// what refuses it in a coding agent's session is its own confirmation, which is
+// this stage's own answer rather than an omission: what it moves is
 // every model credential the installation holds into the document its own
 // service reads, which is not a write anybody's coding agent makes on their
 // behalf — and KS2's probe answers an operator's run with the owner's name

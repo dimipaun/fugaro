@@ -889,10 +889,13 @@ func TestFakeEndpointsNeverOpenARealBucket(t *testing.T) {
 	}
 }
 
-// A coding agent's session publishes nothing: --publish-config refuses, and
-// the publish at the end of the other init paths is skipped with a note. Both
-// use the standard refusal text, which names the marker and, for the IDE
-// extension's, says how to unset it.
+// The explicit publish is admitted to a coding agent's session since AG2a
+// (D3425): a run that names --publish-config converges and publishes, and what
+// it writes is the installation's own object, merged with what is there
+// already (the same lift AG4b makes for `config publish`). The publish a
+// converge does on its own is a different thing and stays skipped under a
+// marker, with the note that names the marker — and, for the IDE extension's,
+// says how to unset it.
 func TestInitPublishFromACodingAgentSession(t *testing.T) {
 	for _, marker := range []string{"CLAUDECODE", initflow.IDEMarker} {
 		t.Run(marker, func(t *testing.T) {
@@ -901,12 +904,11 @@ func TestInitPublishFromACodingAgentSession(t *testing.T) {
 			dir := sharedRuns(t)
 			t.Setenv(marker, "1")
 			refusal := initflow.AgentRefusal(marker)
-			_, _, err := executeStdin(t, "", "setup", "--publish-config")
-			if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), refusal) {
-				t.Fatalf("--publish-config: exit %d, err %v; want %q", ExitCode(err), err, refusal)
+			if _, _, err := executeStdin(t, "", "setup", "--publish-config"); err != nil {
+				t.Fatalf("--publish-config: exit %d, err %v; the flag is admitted in a coding agent's session (D3425)", ExitCode(err), err)
 			}
-			if hint := strings.Contains(err.Error(), "you can unset "+initflow.IDEMarker); hint != (marker == initflow.IDEMarker) {
-				t.Errorf("IDE hint present = %v for %s: %v", hint, marker, err)
+			if _, err := os.Stat(sharedObjectPath(dir)); err != nil {
+				t.Errorf("--publish-config published nothing: %v", err)
 			}
 			// The note is printed by a run of one of the two doors, and it
 			// names the door the reader is at: --publish-config is neither
@@ -920,9 +922,6 @@ func TestInitPublishFromACodingAgentSession(t *testing.T) {
 				if buf.String() != want {
 					t.Errorf("note (%s):\n%q\nwant:\n%q", door, buf.String(), want)
 				}
-			}
-			if _, err := os.Stat(sharedObjectPath(dir)); !os.IsNotExist(err) {
-				t.Errorf("published from an agent's session: %v", err)
 			}
 		})
 	}
