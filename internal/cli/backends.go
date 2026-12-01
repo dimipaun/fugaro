@@ -149,17 +149,27 @@ and the name its config selects.`,
 // What fences it, and what does not:
 //
 //   - selecting cloud-batch is refused until the installation has passed the
-//     Batch half of `fugaro doctor` -- the same checks, read here, and the
-//     block's own absence with them (backendsUseGate). Without that refusal
-//     this command would be a way to put every launch of an installation onto
-//     VMs that no compute root provisioned, which is the state the gate exists
-//     to close (design compute-backend.md §4.4, §8.1 task 9).
+//     Batch half of `fugaro doctor` -- the same checks, read here against the
+//     config this write would leave behind, and the block's own absence with
+//     them (backendsUseGate). Two families are deliberately not among the
+//     refusals: the checks only `fugaro update` puts right (R14), and the
+//     block's opt-in fact, which is this command's own subject and not the
+//     provisioning's. Without that refusal this command would be a way to put
+//     every launch of an installation onto VMs that no compute root
+//     provisioned, which is the state the gate exists to close (design
+//     compute-backend.md §4.4, §8.1 task 9).
 //   - selecting it is a WIDENING of this installation (a run's job gets a VM,
 //     and on that VM a Docker daemon, which the design's §1 says is root on its
 //     host), so it is the coding-agent refusal's class (settingsEdit.Typed):
 //     no coding agent's session writes it, and the owner's own terminal reads
 //     what it widens and writes it. Selecting cloud-run is a narrowing and is
 //     the ordinary write.
+//   - the selection an OPERATOR makes is the installation opting in (R2,
+//     D3110): it is the command that writes the block's opt-in fact and
+//     publishes it, and the update that applies the compute root for it is the
+//     line it ends with. Any other person's selection is local to their own
+//     machine and opts nothing in, and the line they read says whose step the
+//     opt-in is.
 //   - neither the gate nor the widening holds a LAUNCH back: `fugaro run` reads
 //     no doctor check, so an installation whose selection and provisioning have
 //     drifted apart elsewhere still launches. This command cannot drift: the
@@ -184,14 +194,25 @@ pass. Selecting the name before either is refused, because a launch on an
 installation that is not provisioned there fails at create: nothing was
 written, and the refusal names what doctor reports and what fixes it.
 
-Selecting cloud-run is never refused: it is the default, and it is the
-direction back.
+The checks whose fix is fugaro update alone do not refuse the selection: the
+run accounts' grants and the link's read are what the compute root the update
+applies creates, and selecting the backend is what starts that work. Such a
+selection ends with one line naming fugaro update as its next step.
 
-The switch is one key of one file: every comment and every other byte of the
-project config is kept, the old file is backed up, and the write is atomic.
-Nothing is asked and nothing confirmed -- the checks above are what stands in
-front of the change -- and a coding agent's session does not write cloud-batch
-at all (run it yourself; it is the same fence the provisioning step carries).
+An operator's selection is the installation opting IN: it writes the batch
+block's opt-in fact and publishes it for every machine of the installation.
+Anyone else's selection is local to their own machine, opts nothing in, and
+says so.
+
+Selecting cloud-run is never refused: it is the default, and it is the
+direction back. It does not withdraw the opt-in fact.
+
+The switch is one key of one file, two for an operator (the opt-in fact beside
+it): every comment and every other byte of the project config is kept, the old
+file is backed up, and the write is atomic. Nothing is asked and nothing
+confirmed -- the checks above are what stands in front of the change -- and a
+coding agent's session does not write cloud-batch at all (run it yourself; it
+is the same fence the provisioning step carries).
 
 The change reaches the next run at once, and every launch of the installation
 follows it: on cloud-batch a run's job is a VM with a Docker daemon, so a
@@ -230,8 +251,13 @@ func runBackendsUse(cmd *cobra.Command, name string, o backendsUseOptions) error
 		fmt.Fprintf(cmd.OutOrStdout(), "this installation already runs on %s: %s is unchanged\n", name, sel.Path)
 		return nil
 	}
+	// Whether this selection is the installation opting in, or one machine
+	// choosing where its own runs go (R2): an operator's is the installation's,
+	// and an identity the lists do not place is nobody's operator.
+	optIn := false
 	if name == backend.CloudBatch {
-		if err := backendsUseGate(cmd.Context(), lc); err != nil {
+		optIn = backendsUseOperator(cmd.Context(), lc)
+		if err := backendsUseGate(cmd.Context(), lc, optIn); err != nil {
 			return err
 		}
 	}
@@ -240,6 +266,13 @@ func runBackendsUse(cmd *cobra.Command, name string, o backendsUseOptions) error
 		return err
 	}
 	next, err := yamledit.SetScalar(old, []string{"backend"}, name)
+	if err == nil && optIn {
+		// The opt-in fact, written beside the name it is about: the block is
+		// this installation's and the fact in it is the installation's answer,
+		// so the operator's own selection is what writes it -- and the publish
+		// below is what every other machine reads it off (R2, R3, R15).
+		next, err = yamledit.SetScalar(next, []string{"batch", "opt_in"}, localcfg.BatchOptInOn)
+	}
 	if next, err = workspaceEditResult(sel.Path, next, err); err != nil {
 		return err
 	}
@@ -260,10 +293,69 @@ func runBackendsUse(cmd *cobra.Command, name string, o backendsUseOptions) error
 	if err := projectConfigEditLocal(cmd, lc, sel, e); err != nil {
 		return err
 	}
+	if optIn {
+		backendsUsePublishOptIn(cmd, next)
+	}
 	if yamledit.Changed(old, next) {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s\n", backendsUseAfter(name, lc.Name))
 	}
+	// One line for what the selection leaves the person to do: the update that
+	// applies the compute root an opt-in calls for (R2), or the operator whose
+	// step the opt-in is. A selection that needs neither -- cloud-run, which
+	// every installation may always go back to -- says nothing here.
+	switch {
+	case name != backend.CloudBatch:
+	case optIn:
+		fmt.Fprintf(cmd.OutOrStdout(), "%s\n", backendsUseUpdateNext)
+	default:
+		fmt.Fprintf(cmd.OutOrStdout(), "%s\n", backendsUseNeedsAnOperator)
+	}
 	return nil
+}
+
+// backendsUseUpdateNext is the one line an operator's selection of Cloud Batch
+// ends with: the fact is written and published, and what is left is the update
+// that applies the compute root the fact calls for (R2, R6). It is a fixed
+// sentence and not a builder: it names one command and no state of the
+// installation, and every reader of it has the same next step.
+const backendsUseUpdateNext = "fugaro update is the next step: it applies the compute root this selection calls for, and every launch is refused until it has run"
+
+// backendsUseNeedsAnOperator is what a selection by anyone who is not an
+// operator ends with (R2): the write landed on this machine and nowhere else,
+// and the fact that makes the installation launch is an operator's to write.
+const backendsUseNeedsAnOperator = "this selection is local to this machine: an operator must opt the installation in, then run fugaro update"
+
+// backendsUseOperator reports whether the person running this command is an
+// operator of the installation, read off the list the launcher grants are built
+// from (lc.Terraform.Operators, roles.go) and the identity localcfg.Me answers
+// with. It decides two things and grants nothing: whether this write carries
+// the opt-in fact, and whether the fact is published. An identity the CLI
+// cannot tell is on no list -- a person the lists do not place is not an
+// operator -- and the selection is then the local one.
+func backendsUseOperator(ctx context.Context, lc *localcfg.Config) bool {
+	me, err := lc.Me(ctx)
+	if err != nil {
+		return false
+	}
+	return operatorMember(meMember(me), lc.Terraform.Operators)
+}
+
+// backendsUsePublishOptIn publishes the opt-in fact an operator's selection has
+// just written (R2, R15): the block is the installation's, and a machine's own
+// file is not where a teammate's launch reads the fact -- the published copy is
+// (R3). The write of the file has already landed and is the person's own
+// choice, so nothing here fails the command: a publish that cannot be made is a
+// line, and what the person reads beside it is the update that comes next.
+func backendsUsePublishOptIn(cmd *cobra.Command, next []byte) {
+	warn := func(m string) { fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", m) }
+	after, err := localcfg.Parse(next)
+	if err != nil {
+		warn("the shared config was not published: the file this write left does not read back: " + err.Error())
+		return
+	}
+	if _, _, err := publishSharedOptIn(cmd.Context(), after, localcfg.BatchOptInOn, warn); err != nil {
+		warn("the opt-in fact was not published, so no machine of the installation reads it yet: " + err.Error())
+	}
 }
 
 // backendsUseOptions are `fugaro backends use`'s flags: the settings family's
@@ -309,7 +401,13 @@ func backendsUseAfter(name, project string) string {
 // this command's own words: the finding the checks would answer with says the
 // installation SELECTS cloud-batch, which is not yet true of the file, and what
 // an owner in that state has to do is the provisioning.
-func backendsUseGate(ctx context.Context, lc *localcfg.Config) error {
+//
+// optIn is whether this selection is an operator's, and so carries the block's
+// opt-in fact (R2): the world the checks are read against is the file this
+// write leaves, and for an operator that file carries `in` -- so the fact's own
+// check passes for the selection that writes it, rather than refusing the one
+// command that can answer it.
+func backendsUseGate(ctx context.Context, lc *localcfg.Config, optIn bool) error {
 	if lc.Batch == nil {
 		return userErr("refusing to select %s: this installation's config carries no batch block, so nothing on this machine knows the machine type, the boot image, the network or the account a run's VMs would be built from, and every launch on it would fail at create. Provision it first: fugaro setup --provision-batch writes the block and applies the compute root, then repeat this command", backend.CloudBatch)
 	}
@@ -322,7 +420,12 @@ func backendsUseGate(ctx context.Context, lc *localcfg.Config) error {
 	// follows is the command's own.
 	selected := *lc
 	selected.BackendName = backend.CloudBatch
-	fails := doctorRefusals(doctorBatchChecks(ctx, &selected, c), true)
+	if optIn {
+		block := *lc.Batch
+		block.OptIn = localcfg.BatchOptInOn
+		selected.Batch = &block
+	}
+	fails := backendsUseRefusals(doctorBatchChecks(ctx, &selected, c))
 	if len(fails) == 0 {
 		return nil
 	}
@@ -339,6 +442,32 @@ func backendsUseGate(ctx context.Context, lc *localcfg.Config) error {
 		more = fmt.Sprintf(", and %d more", len(fails)-shown)
 	}
 	return userErr("refusing to select %s: %d of fugaro doctor's Batch checks do not pass for this installation -- %s%s. Selecting the backend before they pass would move every launch onto VMs nothing provisioned for it, so nothing was written. Run fugaro doctor to see every one of them, fix what each one names, and repeat this command", backend.CloudBatch, len(fails), strings.Join(named, "; "), more)
+}
+
+// backendsUseRefusals is doctor's own refusal list at this command's strictness
+// (doctorRefusals, so the two cannot disagree about which checks count) with
+// the two families a selection may leave standing:
+//
+//   - the checks only `fugaro update` puts right (doctorCheck.updateFix, R14):
+//     the run accounts' roles and `actAs` for accounts the root has not been fed
+//     yet, and the credentials service account's read for the link. Selecting
+//     the backend is what STARTS that work -- the update applies the root where
+//     the published block is opted in (R2) -- so a selection held back by it is
+//     one that can never be made, which is the state F32 found.
+//   - the block's opt-in fact, whose fix is this same command: an operator's
+//     selection writes it (and the world it is read in carries it, so the check
+//     passes for them anyway), and a person who is not one selects locally and
+//     reads the fact's own sentence, which names an operator's selection (R2,
+//     R3). Nothing a launch on that machine can do is unsafe: the fact's absence
+//     refuses the launch, with its own fix.
+//
+// Everything else refuses exactly as it did: an installation that would put its
+// launches on VMs nothing provisioned for them is what the gate is for.
+func backendsUseRefusals(checks []doctorCheck) []doctorCheck {
+	fails := doctorRefusals(checks, true)
+	return slices.DeleteFunc(fails, func(c doctorCheck) bool {
+		return c.updateFix || c.ID == "batch-opt-in"
+	})
 }
 
 // backendsConfig is the project config selected for fugaro backends ls, nil
