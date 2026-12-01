@@ -934,7 +934,7 @@ documents:** CM24 to CM27.
   `plugin/skills/setup/reference/transitions.md`, `plugin/skills/working/reference/diagnose.md`,
   `plugin/skills/working/reference/periodic-reviews.md`,
   `plugin/skills/working/reference/status.md`, `plugin/setup_skill_test.go`, and
-  `TestSetupSkillCascadeOfferIsPinnedToC119` in `internal/cli/docs_credentials_auth_list_test.go`.
+  `TestDocsCredentialsAuthListNamesCascade` in `internal/cli/docs_credentials_auth_list_test.go`.
   It is past five files because the decision is spread over them.
 - Interfaces: none.
 - Tests: `TestSetupSkillContent`, `TestSetupSkillVerifiesBeforeRecommending`,
