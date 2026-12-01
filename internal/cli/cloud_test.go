@@ -138,7 +138,15 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 	// back, and a job that carries no database address is one deployed by an
 	// update from before the installation had one (R6) — a test that means that
 	// world makes such a job itself.
-	f.run.SetDefaultJobEnv(jobEnvOf(f.budget))
+	//
+	// They carry the credentials service's address too, which is the other half
+	// of what a launch reads back (executionServesTheService, LM18): a review
+	// launch is handed no address of its own and reads the job's, and so does a
+	// launch of a repository the launcher's own write does not serve. A test
+	// that means an installation whose root was applied with the switch OFF
+	// takes the entry back out (noCredentialsService), which is the world a job
+	// recomposed without it is deployed in.
+	f.run.SetDefaultJobEnv(jobEnvOf(f.budget, f.service))
 	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
 	// The installation names its project in the runs bucket, as its
 	// Terraform does; every cloud command checks it.
@@ -240,6 +248,9 @@ func (f *cloudFixture) noCredentialsService(t *testing.T) {
 	}
 	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "credentials_service:")
 	f.rewriteConfig(t, ", credentials_service_ready: true", "")
+	// A root applied with the switch off composes its jobs without the address
+	// too, so a launch that read the job back reads none (executionServesTheService).
+	f.run.ClearJobEnvKey(envCredentialsServiceURL)
 	f.service = ""
 }
 
@@ -263,18 +274,25 @@ func (f *cloudFixture) markerPath() string {
 }
 
 // jobEnvOf is a budget's environment entries as the map a fake job's container
-// carries, and nil for a null budget: what a fixture gives the jobs of an
-// installation whose deploy wrote the database into each of them.
-func jobEnvOf(b *testutil.Budget) map[string]string {
-	entries := b.Env()
-	if len(entries) == 0 {
-		return nil
+// carries, and nil for a null budget with no service: what a fixture gives the
+// jobs of an installation whose deploy wrote the database into each of them, and
+// the credentials service's address where the installation has one.
+func jobEnvOf(b *testutil.Budget, service string) map[string]string {
+	var entries []string
+	if b != nil {
+		entries = b.Env()
 	}
-	env := make(map[string]string, len(entries))
+	env := make(map[string]string, len(entries)+1)
 	for _, kv := range entries {
 		if k, v, ok := strings.Cut(kv, "="); ok {
 			env[k] = v
 		}
+	}
+	if service != "" {
+		env[envCredentialsServiceURL] = service
+	}
+	if len(env) == 0 {
+		return nil
 	}
 	return env
 }

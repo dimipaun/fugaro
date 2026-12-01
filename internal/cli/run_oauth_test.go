@@ -38,6 +38,10 @@ func oauthCheckout(t *testing.T, f *cloudFixture, agentLines string) {
 	t.Helper()
 	testutil.IsolateGit(t)
 	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
+	// acme/other is the repository these tests launch, and a launch asks the
+	// service for its run's ticket and signs nothing itself (LM18): a
+	// repository the local config does not record as served cannot be launched.
+	addRepoToConfigWorkflow(t, f, "acme/other", "github", "svc")
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")

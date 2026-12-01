@@ -46,6 +46,22 @@ func writeBuildRecordAt(t *testing.T, f *cloudFixture, slug, workflow, baseRef s
 	writeBucketFile(t, f, imagecheck.RecordKey(slug, workflow), string(data))
 }
 
+// writeBuildRecordInto is writeBuildRecord for a test that launches through an
+// environment whose records bucket is its own (memEnv, gcsEnv): a launch now
+// asks the service for its run's ticket and signs nothing itself, so the
+// identity gate judges the image it would start (LM18) and the record has to
+// stand in the bucket that launch reads it from.
+func writeBuildRecordInto(t *testing.T, env *cloudEnv, slug, workflow, baseRef string) {
+	t.Helper()
+	data, err := json.Marshal(imagecheck.Record{Version: 1, Repo: "acme/app", Workflow: workflow, BaseRef: baseRef, FugaroVersion: "0.5.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.bucket.Bucket.WriteAll(context.Background(), imagecheck.RecordKey(slug, workflow), data, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // removeBuildRecord deletes the fixture's build record of acme/app's web
 // workflow, the one newLaunchBudget writes.
 func removeBuildRecord(f *cloudFixture) error {

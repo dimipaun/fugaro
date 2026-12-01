@@ -147,19 +147,31 @@ func newProjectJobFixtureMode(t *testing.T, mode string) *projectJobFixture {
 
 // addRepoToConfig adds repo to the fixture's local config, beside acme/app:
 // newCloudFixture writes the repos block whole, and a second top-level repos
-// key would be a duplicate YAML key.
+// key would be a duplicate YAML key. The entry it adds carries the served
+// record newCloudFixture writes for acme/app: a launch asks the service for its
+// run's ticket and signs nothing itself (LM18), so a repository the config does
+// not record as served cannot be launched at all.
 func addRepoToConfig(t *testing.T, f *cloudFixture, repo, provider string) {
+	t.Helper()
+	addRepoToConfigWorkflow(t, f, repo, provider, "web")
+}
+
+// addRepoToConfigWorkflow is addRepoToConfig for the repository whose workflow
+// the launch is not "web": the entry's workflows list is the selection a launch
+// reads, so a repository whose own file names another one has to be recorded
+// with that one.
+func addRepoToConfigWorkflow(t *testing.T, f *cloudFixture, repo, provider, workflow string) {
 	t.Helper()
 	path := os.Getenv("FUGARO_CONFIG")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const app = "  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
+	const app = "  acme/app: { provider: github, base_branch: main, workflows: [web], credentials_service_ready: true }\n"
 	if !strings.Contains(string(data), app) {
 		t.Fatalf("the fixture's local config no longer holds %q:\n%s", app, data)
 	}
-	added := app + "  " + repo + ": { provider: " + provider + ", base_branch: main, workflows: [web] }\n"
+	added := app + "  " + repo + ": { provider: " + provider + ", base_branch: main, workflows: [" + workflow + "], credentials_service_ready: true }\n"
 	if err := os.WriteFile(path, []byte(strings.Replace(string(data), app, added, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
