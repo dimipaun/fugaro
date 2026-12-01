@@ -1067,6 +1067,12 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	// pinned, so it moves with it: an entry left on the release behind is the
 	// runner image every shared job of the project runs, and this stage is the
 	// only one that knows the pin the base moved to.
+	//
+	// The catalog moved is the run's own and not the file's: the entry this
+	// run composed before the loop is `e.lc`'s (writeDefaultCatalogEntry,
+	// migrateJobModelImages), the file has not it yet, and this stage may run
+	// before the stage that writes one either way (RunsBefore, D3475).
+	next.ImageCatalog = s.e.lc.ImageCatalog
 	for _, k := range slices.Sorted(maps.Keys(want)) {
 		s.e.repinDefaultCatalogEntry(&next, host, owner, k, want[k].pin, want[k].item.version)
 	}
@@ -1089,9 +1095,7 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	engine := *s.e.lc
 	engine.BaseImages = next.BaseImages
 	engine.ImageSource = next.ImageSource
-	if next.ImageCatalog != nil {
-		engine.ImageCatalog = next.ImageCatalog
-	}
+	engine.ImageCatalog = next.ImageCatalog
 	s.e.lc = &engine
 	if !r.o.planOnly {
 		r.publishSharedConfig(ctx, &next)
