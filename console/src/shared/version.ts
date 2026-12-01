@@ -914,16 +914,15 @@ export function planStatusNoMergesSupported(
  * CLI gets today's drawing rather than a child that answers `unknown flag:
  * --window`.
  *
- * **`GW2b` (`internal/cli/plan_status.go`, the flags and the read) has not
- * landed and no release carries it, so the constant is `null`** -- the same
+ * **`GW2b` is in the tree** (`internal/cli/plan_status.go` registers the four
+ * words) **and no release carries it, so the constant is `null`** -- the same
  * state `PLAN_STATUS_NO_MERGES_CLI_FLOOR` was in before 0.28.0, and its rules
  * hold: a floor is a claim about a release that exists, and the release that
  * ships the read sets this constant to its own version in a one-line pull
  * request, a release step rather than a task of the plan. It is a named
- * exclusion in `scripts/floors-table.json` while that is so: the audit names a
- * null floor the table does not cover, and this one has no Go registration to
- * record until GW2b is in the tree, at which point the release adds the row and
- * drops the exclusion.
+ * exclusion in `scripts/floors-table.json` while that is so: a row records a
+ * tag, and no tag carries the read yet, so the release that ships it adds the
+ * row -- registration and tag -- and drops the exclusion.
  *
  * The claim is **not** the window's alone: the four words arrive together in one
  * read, so one constant answers for all of them rather than one per word.

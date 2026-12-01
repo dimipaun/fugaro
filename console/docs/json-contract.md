@@ -4601,6 +4601,103 @@ reached. The console's read sits behind a CLI version floor
 release that registers the command, `ee/`'s registration being what makes
 `fugaro orchestrator map` a command a binary answers.
 
+### 6.36 `fugaro plan status --window --json`, and its paged `--expand <plan>` — the present and near future of every plan (C-WINDOW; the console's `plan.status`, D3533, D3534, D3545)
+
+**Command:** `internal/cli/plan_status.go` `newPlanStatusCmd` /
+`runPlanStatusWindow`. The four words — `--window`, `--expand <plan>`,
+`--node <node>` and `--page <token>` — are registered on §6.12's own command, so
+this is a **second document of one command** and not a command of its own. The
+read refuses `--window` and `--expand` together, refuses `--node` or `--page`
+without an `--expand`, and refuses an `--expand` whose plan the checkout's walk
+did not find — each in one line and with no document at all. `--expand` pages
+one plan's closed or cut work, `WindowPageSize` (`100`) nodes a page.
+**Document:** `internal/plan/window.go` `WindowDoc`, `WindowPlan`, `WindowNode`,
+`WindowEdge` and `WindowMore`, computed by `Window` (a `--window` read) and
+`Expand` (one page), printed by `printPlanWindow` as indented JSON through
+`encoding/json` over the struct. The encoder is what
+`console/src/shared/planwindow.ts`'s `decodePlanWindow` is held against, so what
+this command publishes is what this release reads back.
+
+| Key | Type | Absent | Null | Notes |
+| --- | --- | --- | --- | --- |
+| `plans` | array | never | never | one entry per plan the walk found, below, in the walk's own order. `[]` is a fact — this checkout holds no plan — and never a `null` |
+| `warnings` | array | never | never | the read's own lines, strings: what it could not read, so a plan missing from `plans` is said rather than implied (the plain read's own warnings, §6.12). `[]` for a read that could read everything |
+| `next_page` | string | **yes** | never | the token that reads the page after the one this answer carried, written **at the document's top level** and only by an `--expand` that has more to give (`WindowDoc.NextPage`, `omitempty`). Absent on the last page and on a `--window` read, which is never paged; the console's decoder reads absent and `null` alike, a page nobody continues |
+
+one entry of `plans`:
+
+| Key | Type | Absent | Null | Notes |
+| --- | --- | --- | --- | --- |
+| `plan` | string | never | never | the plan's id as `plan.IDFromPath` gives it, and the word `--expand` names. It is the key a renderer joins a window block to a plan by |
+| `nodes` | array | never | never | the tasks this read hands a renderer, below. On a `--window` read: every open task within `WindowDepth` (`3`) hops downstream of its chain's head. On a page: the closed and the hidden work that page carries. `[]` is a plan whose chains hold no open task, or an empty page |
+| `edges` | array | never | never | the dependencies between the nodes this document carries, below, and no others: both ends of every edge are ids of this entry's own `nodes` |
+| `done_count` | number | never | never | how many of the plan's tasks are closed — merged, or cancelled, which A3 counts as done. It is the plan's own figure and is repeated unchanged on every page, so paging never moves the "N done" card |
+| `more` | array | never | never | one entry per point an open chain was cut at, below, and `[]` for a plan whose window cut nothing. Repeated unchanged on every page, so paging never drops a "+N more" card |
+
+one entry of `nodes`:
+
+| Key | Type | Absent | Null | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | string | never | never | the task's id as the plan's artifact spells it, and the word `--node` takes to page the cut behind it. It is **not** held to the argv's grammar: a window that vanished whole because one id carried a character that grammar does not take would hide a graph to protect a control |
+| `state` | string | never | never | one of `plan.State`'s six words (A3): a `--window` read's own nodes carry the four open ones — `running`, `blocked`, `ready`, `not-started` — and a page of the done card carries `done` or `cancelled`. A word outside the six is refused by the console's decoder, which colours a node from this value and applies no rule of its own |
+| `title` | string | never | never | what a person reads on the node, as the artifact writes it. **Untrusted display text** — it comes out of a repository, so a screen draws it through the sanitizer like every other title |
+
+one entry of `edges`:
+
+| Key | Type | Absent | Null | Notes |
+| --- | --- | --- | --- | --- |
+| `from` | string | never | never | the task that needs `to` — the direction the CLI's own wire edges already carry (§6.22). An id of the same entry's `nodes`, and an edge end the window does not draw is refused rather than dropped: a graph missing an edge reads as a task with no dependencies |
+| `to` | string | never | never | the task `from` depends on, an id of the same entry's `nodes` |
+
+one entry of `more`:
+
+| Key | Type | Absent | Null | Notes |
+| --- | --- | --- | --- | --- |
+| `after` | string | never | never | the drawn node a chain was cut after: the node a "+N more" card is drawn behind, and the word `--node` takes to page what the cut hides |
+| `count` | number | never | never | how many nodes the cut hides — the whole hidden run, not the first hop, so the card states how much work expanding reveals. Never `0`: a cut that hides nothing is not a cut point |
+
+**Only open work is a node.** A closed task is never one of a window's `nodes`:
+it is a figure in the plan's `done_count`, and it is drawn only on a page of the
+done card. A `--window` read is therefore bounded by the plan's live work and not
+by its history — which is the whole point of the read (spec §2): a checkout with
+thousands of historical tasks answers with the open ones, and the picture is
+drawn from the answer rather than cut down in the renderer.
+
+**`done_count` counts cancelled work as done** (A3), so `done_count` is not "how
+many pull requests merged" and a screen may not derive one from it.
+
+**A page continues by `next_page` alone.** The token is opaque — nobody parses
+it, and it is handed back with the same `--expand` and `--node` words that
+answered with it — and its absence is the contract's "this answer is the last
+page", after which the card keeps being drawn (the count and the cut are the
+plan's own facts) and stops being a control.
+
+**What the document does not carry.** The window is a picture of the plan's
+work: it carries no stream, no release, no estimate, no run list, and no
+per-task run, pull request, mark, stage or critical path. The chrome the Graph
+tab draws those from is the **full document's** (§6.12), which the console reads
+behind this one; a card drawn from a window node carries its state's word alone.
+
+**The document carries no shape version**, and it does not need one: members are
+only ever added within this shape, the schema
+(`schemas/plan-window.schema.json`) leaves them open, and the console's decoder
+**skips a member it does not know** rather than refusing the document — a
+document a newer CLI wrote has to draw in an older console.
+
+**It is the Graph tab's read, and it sits behind a floor.** `plan.status`
+carries `window: true` for the window, or `expand`/`node`/`page` for one page,
+and `all` is never among a window's words — the window is open work by
+construction, so `--all` is the **other** document's toggle (§6.12). The
+console's first paint is `plan status --window --no-merges --json` and the merge
+read that follows is `plan status --window --json`, so the window **with
+merges** is asked for as a window and never as the full document (IR4,
+I-WINDOW). All four words arrive in one release, so one floor answers for all of
+them:
+`PLAN_STATUS_WINDOW_CLI_FLOOR` (`console/src/shared/version.ts`), whose read is
+refused with `NO_PLAN_WINDOW` below it and falls back to §6.12's `--all`
+document. The floor is `null` today — the read is in this tree and in no release
+— so a shipped console still reads `--all`.
+
 ## 7. The CLI gaps, settled against the code
 
 The console ships **without any of these** and must work, visibly degraded
