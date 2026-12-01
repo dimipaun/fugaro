@@ -69,11 +69,12 @@ func TestDocsCliOutputStatesTheContract(t *testing.T) {
 		"one line per step",
 		"*done*, *failed* or *left for you*",
 		"a step left for you is never a green tick",
-		"`Done in 4.2s, 6 steps`",
+		"`Done in 4.2s, 6 steps (2 changed, 4 unchanged)`",
+		"carries its own mark rather than the tick",
 		// The failed run's own closing line: what it resumes at, and not a
 		// count of steps most of which it never reached (loop.finish).
 		"`Failed in 12.0s. Rerun fugaro setup to resume at Applying infrastructure changes.`",
-		"`Left for you in 8.1s, 5 steps`",
+		"`Left for you in 8.1s, 5 steps (1 changed, 3 unchanged)`",
 		"0 done or only planned, 1 a failure or a step left for you, 2 a cloud error",
 		"the last lines of context on the screen",
 		"a step left for you prints that path under it too",

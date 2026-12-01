@@ -173,40 +173,51 @@ func l8CopyName(t *testing.T) string {
 // TestL8GateRefusesAnOlderImage is the release-A launch gate: a job image built
 // from a base before l8Since is refused, whatever writes the trigger — the
 // default branch's lifted key, its .fugaro/recipes/, the layer's ab.repos or the
-// copy name a task embeds — and the boundary is the constant's own: the release
-// before it is refused (0.29.0, the release L1 ships in, D3300), l8Since and the
-// release above it are launched, and every refusal is the shared image gate's,
+// copy name a task embeds — and the boundary is each trigger's own: the release
+// before it is refused (0.29.0, the release L1 ships in, D3300), that release and
+// the one above it are launched, and every refusal is the shared image gate's,
 // naming the release, the image to move and `fugaro update` as the fix.
 func TestL8GateRefusesAnOlderImage(t *testing.T) {
-	below, above := shiftRelease(t, l8Since, -1), shiftRelease(t, l8Since, 1)
+	below := shiftRelease(t, l8Since, -1)
 	for _, c := range []struct {
 		name string
 		// launch is the trigger's own repository, launched on base image rel.
 		launch l8Launch
+		// admitted is the release whose image this trigger's launch goes
+		// through on. It is l8Since for the triggers release A alone judges,
+		// and liftRefusalSince for the lifted key, which release B's own gate
+		// refuses below it (XB4): an image between the two releases runs a
+		// reader that drops and names the key, which is what release B stops
+		// doing, so the two rows above l8Since are refused there rather than
+		// launched.
+		admitted string
 		// want is what this trigger's refusal has to name beyond the fix and
 		// the release every image gate names: the subject, what the image has
 		// to know, and the release where it is not l8Since's own.
 		want []string
 	}{
 		{
-			name:   "lifted-key",
-			launch: l8LiftedKeyLaunch,
+			name:     "lifted-key",
+			launch:   l8LiftedKeyLaunch,
+			admitted: liftRefusalSince,
 			want: []string{
 				"fugaro.yaml's agent.models.background on the default branch of acme/other",
 				"whose runner knows a repository's fugaro.yaml with the keys the project owns dropped and named",
 			},
 		},
 		{
-			name:   "recipes-folder",
-			launch: l8RecipesFolderLaunch,
+			name:     "recipes-folder",
+			admitted: l8Since,
+			launch:   l8RecipesFolderLaunch,
 			want: []string{
 				".fugaro/recipes/ on the default branch of acme/other",
 				"whose runner knows a recipe the project store holds rather than .fugaro/recipes/",
 			},
 		},
 		{
-			name:   "ab-repos",
-			launch: l8ABReposLaunch,
+			name:     "ab-repos",
+			admitted: l8Since,
+			launch:   l8ABReposLaunch,
 			want: []string{
 				"the project layer's ab.repos (read for acme/other)",
 				"whose runner knows the project layer's ab.repos, its per-repository sampling rate",
@@ -217,8 +228,9 @@ func TestL8GateRefusesAnOlderImage(t *testing.T) {
 			// The same trigger with no checkout of the repository: the layer
 			// the task carries is the one the run reads, and the one this
 			// launch can be judged on.
-			name:   "ab-repos-outside-a-checkout",
-			launch: l8ABReposNoCheckoutLaunch,
+			name:     "ab-repos-outside-a-checkout",
+			admitted: l8Since,
+			launch:   l8ABReposNoCheckoutLaunch,
 			want: []string{
 				"the project layer's ab.repos (read for acme/app)",
 				"whose runner knows the project layer's ab.repos, its per-repository sampling rate",
@@ -226,8 +238,9 @@ func TestL8GateRefusesAnOlderImage(t *testing.T) {
 			},
 		},
 		{
-			name:   "copy-name",
-			launch: l8CopyNameLaunch,
+			name:     "copy-name",
+			admitted: l8Since,
+			launch:   l8CopyNameLaunch,
 			want: []string{
 				"the recipe " + l8CopyName(t) + " (a project recipe's copy)",
 				"whose runner knows a project recipe's copy name",
@@ -239,7 +252,7 @@ func TestL8GateRefusesAnOlderImage(t *testing.T) {
 			for _, tc := range []struct {
 				rel     string
 				refused bool
-			}{{below, true}, {l8Since, false}, {above, false}} {
+			}{{below, true}, {c.admitted, false}, {shiftRelease(t, c.admitted, 1), false}} {
 				t.Run(tc.rel, func(t *testing.T) {
 					f, err := c.launch(t, tc.rel)
 					if !tc.refused {
@@ -345,7 +358,9 @@ func TestL8SinceHasAReleaseBullet(t *testing.T) {
 // key its default branch writes, once, and a repository that writes none is
 // printed nothing. The launch itself goes through — C1's note decides nothing,
 // and release A's keys still decode and still validate — which is why the notes
-// are read off stderr of a launch that succeeded.
+// are read off stderr of a launch that succeeded, on the image of the release
+// whose reader stops dropping them (liftRefusalSince, XB4): below it a
+// repository writing a lifted key is refused rather than noted.
 func TestLaunchNamesLiftedKeys(t *testing.T) {
 	const note = "note: the default branch of acme/other writes a key the project now owns: "
 	for _, c := range []struct {
@@ -359,7 +374,7 @@ func TestLaunchNamesLiftedKeys(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newCloudFixture(t)
 			l8Checkout(t, f, map[string]string{"fugaro.yaml": l8Head + c.agent + l8Workflow})
-			writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", l8Base(shiftRelease(t, l8Since, 1)))
+			writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", l8Base(liftRefusalSince))
 			_, errOut, err := execute(t, "run", "--run-id", "20261124-100000-abcd", "A task")
 			if err != nil {
 				t.Fatalf("err = %v, want the launch: the note is not a refusal", err)

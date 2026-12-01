@@ -8514,6 +8514,7 @@
         "shared/confirm/index.js",
         "shared/confirm/vectors.json",
         "shared/digest/index.js",
+        "shared/front-agent/vectors.json",
         "shared/lease/index.js",
         "shared/mailbox-schema/README.md",
         "shared/mailbox-schema/index.js",

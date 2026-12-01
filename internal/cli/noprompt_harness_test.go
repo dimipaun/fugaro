@@ -416,7 +416,6 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// its stdin closed and asks nothing.
 	"fugaro accounts clear":       {args: []string{"team-a"}},
 	"fugaro accounts rm":          {args: []string{"team-a"}},
-	"fugaro allow-delete":         {args: []string{"someone@example.com"}},
 	"fugaro artifacts get":        {args: []string{"run-1"}},
 	"fugaro artifacts ls":         {args: []string{"run-1"}},
 	"fugaro budget preview":       {args: []string{"--recipe", "r", "--runs", "1"}},

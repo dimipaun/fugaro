@@ -117,7 +117,7 @@ reader, so it is per *command group* and it is stated in
 | Reading config | `validate`, `config list`, `config show`, `config layer`, `backends ls` | **Supported** | `internal/config` + `internal/pluginwire`; the two-package fix in Slice 1 is exactly this path. |
 | Reading state | `runs ls`, `artifacts ls`, `stats`, `budget show`, `logs`, `diagnose` | **Supported** | Read-only against the bucket, through the Go client libraries, with the ADC path fixed in Slice 1. |
 | Watching | `watch` (TUI, `--plain`, `--json`) | **Supported** | Bubble Tea supports Windows (F17, F18); the plain and JSON modes are the escape hatch. |
-| Setup | `init`, `secrets`, `accounts`, `allow-delete`, `recipes`, `backends ls`, `project` | **Supported** | The wizard reads the terminal through `x/term` (F14) and has a non-interactive mode; `secrets set` needs a real Windows hidden-prompt check (**U3**). |
+| Setup | `init`, `secrets`, `accounts`, `recipes`, `backends ls`, `project` | **Supported** | The wizard reads the terminal through `x/term` (F14) and has a non-interactive mode; `secrets set` needs a real Windows hidden-prompt check (**U3**). |
 | Running | `run` (`--attach`), `plan`, `cancel`, `report`, `logs` (`--follow`), `restore` | **Supported** | Needs the whole auth path and, for `run`, the git and CLI wiring that Slice 4 covers. |
 | Repository tooling | `verify` | **Supported, with the shell rule of D7** | Runs the repository's own configured commands; the shell is chosen by platform. |
 | Local images | `image build --local`, `image selftest` | **Best effort** | Needs Docker Desktop; unverified until **U10**. |

@@ -117,20 +117,18 @@ workdir — never run in place, so terraform's plan file, lock file and provider
 directory are not written beside the configuration under review — the state
 backend is set to the project's own managed state bucket, the root is planned
 into a saved plan file, the plan is gated against the project's managed
-allowlist and against the addresses the project's OWNER approved, and the saved
+allowlist and by what each removal of it deletes, and the saved
 plan file is applied as the project's deployer service account.
 
-An address this command may delete or replace is never one of this command's
-arguments: an approval lives in the owner's object at
-gs://<runs bucket>/fugaro/allow-delete.json, written with the operator's own
-credentials by fugaro allow-delete. This command registers no flag for one, so
-there is no way to pass one.
+This command registers no flag and no argument that names an address: what a
+removal may delete or replace is judged by what it deletes (a recreatable one
+passes, an irreplaceable one is refused), so no session can approve one.
 
 The refusal this command's apply does not carry is the coding agent's: in a
 managed project a coding agent's session applies cloud changes with no human
 prompt, and what replaces the prompt is the gate (a refused plan is not
-applied), the marker (an unreadable one is not an apply), the owner's list (an
-address the owner did not approve is refused) and the deployer account (which
+applied), the marker (an unreadable one is not an apply), the guard (an
+irreplaceable removal is refused) and the deployer account (which
 holds no project-level IAM permission and cannot write the runs bucket). None
 of the four is a boundary against a session that goes around this program.
 
@@ -274,16 +272,10 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 	if err != nil {
 		return fail(userErr("nothing was applied: %v", err))
 	}
-	// The addresses the owner approved, read fail-closed from the owner's own
-	// object. The applying command names none — this command registers no
-	// address argument — so the guard's first half (an
-	// address from the command line is refused rather than honoured) cannot
-	// fire here, and it is passed nil rather than left out so that the one
-	// function that enforces the rule is still the one that runs it.
-	allowed, err := managed.GuardAllowList(ctx, c.Storage, bucket, lc.GCPProject, number, nil)
-	if err != nil {
-		return fail(managedListErr(lc, bucket, err))
-	}
+	// No delete list is read: since DG1b the owner's object is gone with the
+	// command that wrote it, and this command registers no address argument, so
+	// what a removal of this plan may do is judged by what it deletes (tf.Guard
+	// and the class table, D3427) and an irreplaceable one is refused.
 	// The whole-project inventory (Task 4.5, D59), read here because this is
 	// the last moment the operator's own credential is the one in hand: the
 	// Cloud Asset read role is granted to the operators, the deployer holds
@@ -318,11 +310,9 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 		Argv:        os.Args[1:],
 		Declined:    "nothing was applied",
 		AgentMarker: conds.Agent,
-		// The delete list's own generation is left at zero, and the empty
-		// field says exactly that: the owner's list is read through
-		// managed.GuardAllowList, which answers the entries and not the
-		// object's version, and a record may not name a version nothing read
-		// (the field tells "no version read" from "version N" by being empty).
+		// The delete list's own generation is left at zero: no list is read, so
+		// no version is named (the field tells "no version read" from "version
+		// N" by being empty).
 		DeleteListGeneration: 0,
 		InventoryFallback:    inventory.Fallback(),
 	})
@@ -390,8 +380,9 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 		// to both halves, so no removal can be refused by one and admitted by
 		// the other (tf's TestCoverAndGuardAgree).
 		Removal: removal,
-		// The addresses the owner approved and nothing else.
-		AllowDelete: allowed,
+		// No owner's list: the command that wrote one is gone (DG1b), so no
+		// entry admits anything and the class rule above decides alone.
+		AllowDelete: nil,
 		// What this session says about who is there: the marker its
 		// environment carries and whether its own terminal is one. It is the
 		// input of D55's confirmation rule that only the caller has, and the
@@ -1211,20 +1202,6 @@ func managedBudgetGateOf(ctx context.Context, s *storage.Service, r *crm.Service
 	// answers OK only for a marker readFact accepted — and the confirmation
 	// rule of D55 gets that fact rather than a second read of it.
 	return gate, managedmode.Fact{Managed: true}, nil
-}
-
-// managedListErr is the owner's object that could not be read, in the words the
-// owner can act on: the read is fail-closed, so an object this command cannot
-// read is no approval at all and every delete is refused.
-func managedListErr(lc *localcfg.Config, bucket string, err error) error {
-	switch {
-	case errors.Is(err, managed.ErrRefused):
-		return userErr("nothing was applied: the delete list of %s could not be read, and an unreadable list approves nothing: %s", safetext.Field(lc.Name), safetext.Field(err.Error()))
-	case isAccessDenied(err):
-		return userErr("nothing was applied: gs://%s/%s could not be read with this run's credentials: %s", safetext.Field(bucket), managed.AllowDeleteObject, safetext.Field(err.Error()))
-	default:
-		return remote(fmt.Errorf("reading gs://%s/%s for %s: %w", safetext.Field(bucket), managed.AllowDeleteObject, safetext.Field(lc.Name), safetext.FieldErr(err)))
-	}
 }
 
 // withoutTerraformTail is err's message with the stderr tail of the terraform

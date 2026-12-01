@@ -90,6 +90,12 @@
 import { isAbsolute } from 'node:path'
 
 import { SETUP_BUDGET_MAX, SETUP_BUDGET_MIN } from '../shared/new-ops'
+import {
+  PLAN_WINDOW_NODE_RE,
+  PLAN_WINDOW_PAGE_RE,
+  PLAN_WINDOW_PLAN_RE,
+  planWindowRequestProblem,
+} from '../shared/planwindow'
 import { invisibleRe, isInvisibleCodePoint, isSeparatorCodePoint } from '../shared/sanitize'
 import { REDUCED_VIEWS, hidesView, unreadableCompatibility } from '../shared/version'
 import type { CliCompatibility, ReducedView } from '../shared/version'
@@ -243,6 +249,18 @@ export const MAX_IMAGE_DOCKERFILE_LENGTH = 200
 /** MAX_IMAGE_DESCRIPTION_LENGTH bounds an entry's description, and it is the
  * CLI's own `maxCatalogDescriptionLen` (`internal/config/catalog.go:145`). */
 export const MAX_IMAGE_DESCRIPTION_LENGTH = 200
+
+/** MAX_PLAN_WINDOW_WORD_LENGTH bounds the plan word and the node word of a
+ * window read (RW, D3534; the console-fixes plan). Neither of the two patterns
+ * in `src/shared/planwindow.ts` has a length bound of its own, so this is the
+ * console's own bound on one argv element -- `MAX_ARGUMENT_LENGTH` in
+ * `src/main/spawn.ts`, spelled here because `ipc.ts` is the module `spawn.ts`
+ * imports and never the other way round. It is narrower than anything a plan id
+ * or a plan task id could reasonably be, and so the one that bites. */
+export const MAX_PLAN_WINDOW_WORD_LENGTH = 200
+/** MAX_PLAN_WINDOW_PAGE_LENGTH is the page token's bound, read off
+ * `PLAN_WINDOW_PAGE_RE`'s own grammar (at most 256 characters). */
+export const MAX_PLAN_WINDOW_PAGE_LENGTH = 256
 
 /** MAX_REPOSITORY_LENGTH bounds an `owner/name` argument in characters. It is
  * checked before the grammar runs, so a hostile payload cannot make a regular
@@ -579,6 +597,19 @@ const MAX_ROADMAP_RELEASE_LENGTH = 64
  * this is the only kind that never becomes one at all**: the operation it
  * belongs to spawns nothing, and what the key reaches is the child's
  * *environment* and never a command line (S2.1's hand-off, §5.1 rule 8).
+ *
+ * **The plan window's three are the one group here whose grammar is stated
+ * outside this module** (the console-fixes plan's RW, D3534;
+ * `console/src/shared/planwindow.ts` is the contract C-WINDOW fixed): the plan
+ * word, the node word and the page token are `PLAN_WINDOW_PLAN_RE`,
+ * `PLAN_WINDOW_NODE_RE` and `PLAN_WINDOW_PAGE_RE`, and the **pairing** of the
+ * four window words — a window or an expand, a node and a page only with an
+ * expand — is `planWindowRequestProblem`, which this module runs over the
+ * assembled arguments. They are three kinds rather than one because a plan word,
+ * a node word and a token are three different sets of characters, and a value
+ * outside its own pattern is refused here rather than by a spawned CLI's flag
+ * parser: no word of an argv this surface builds is one the contract does not
+ * admit.
  */
 export type ArgumentKind =
   | 'repository'
@@ -621,6 +652,16 @@ export type ArgumentKind =
   | 'imageDockerfile'
   | 'imageTags'
   | 'imageDescription'
+  // The plan window's three words (the console-fixes plan's RW, D3534;
+  // C-WINDOW's grammar). `planWindowPlan` is the plan word `--expand` takes,
+  // `planWindowNode` the node word `--node` takes and `planWindowPage` the
+  // opaque page token `--page` takes. They are three kinds rather than one
+  // because their patterns differ, and each word is checked against its own
+  // pattern **before any child exists** (`planWindowRequestProblem` is the
+  // grammar the three share, asked again below).
+  | 'planWindowPlan'
+  | 'planWindowNode'
+  | 'planWindowPage'
 
 /** ArgumentSpec is one field of an operation's closed argument schema. */
 export interface ArgumentSpec {
@@ -1183,6 +1224,19 @@ export const CONSOLE_OPERATIONS = [
   // exactly as `runs ls` carries them -- never `--gcp-project` or `--region`,
   // which are no part of this surface. There is no positional argument:
   // `newPlanStatusCmd` is cobra's `NoArgs`.
+  //
+  // **The four window words are RW's** (the console-fixes plan, D3534):
+  // `window`, `expand`, `node` and `page` are the words C-WINDOW fixes
+  // (`console/src/shared/planwindow.ts`), and they are the first arguments on
+  // this surface whose grammar is `--window` or `--expand <plan>` with a node or
+  // a page behind the expand and never beside the window. `window` is a boolean
+  // like `all`; the other three are strings held to their own patterns *and* to
+  // the pairing `planWindowRequestProblem` states, which `validateArguments`
+  // runs over the assembled arguments -- so an argv that names both a window and
+  // an expand, a node with no expand, or a word outside its pattern is refused
+  // **before any child exists** rather than by the CLI one process later. All
+  // four are held behind `PLAN_STATUS_WINDOW_CLI_FLOOR` at the source, which no
+  // release names yet.
   {
     name: 'plan.status',
     method: 'planStatus',
@@ -1201,6 +1255,30 @@ export const CONSOLE_OPERATIONS = [
         kind: 'flag',
         required: false,
         why: '`newPlanStatusCmd` has this flag (IR2 of the indexed-reads plan), and the Graph tab’s first paint is its one caller: the canvas is drawn from the read that spawns no `gh`, and the plain read follows as its own section to decorate the merged nodes. Below `PLAN_STATUS_NO_MERGES_CLI_FLOOR` the argument reaches no child at all.',
+      },
+      {
+        key: 'window',
+        kind: 'flag',
+        required: false,
+        why: 'the window C-WINDOW fixes (D3533, D3534): every plan’s open tasks, its done count and one cut point per open chain. It is an alternative to `expand` and never a pair with it, which `planWindowRequestProblem` refuses below. Below `PLAN_STATUS_WINDOW_CLI_FLOOR` the argument reaches no child at all.',
+      },
+      {
+        key: 'expand',
+        kind: 'planWindowPlan',
+        required: false,
+        why: 'the plan word of a paged read (D3545), held to `PLAN_WINDOW_PLAN_RE`: one plan the read itself discovered, nested (`a/b`) or not, and never a path — no `..`, no leading or trailing `/`. The read looks it up among the plans it found and joins it into nothing (GW2b).',
+      },
+      {
+        key: 'node',
+        kind: 'planWindowNode',
+        required: false,
+        why: 'the cut point to page (D3545), held to `PLAN_WINDOW_NODE_RE` — one element of a plan task id, the rule `--plan-task` already has. It belongs to an `expand` and to nothing else.',
+      },
+      {
+        key: 'page',
+        kind: 'planWindowPage',
+        required: false,
+        why: 'the page to answer, held to `PLAN_WINDOW_PAGE_RE`: an opaque token a previous answer minted, at most 256 characters. It belongs to an `expand` and to nothing else.',
       },
     ],
   },
@@ -4446,6 +4524,39 @@ function validateValue(
       }
       return { ok: true, value }
     }
+    case 'planWindowPlan': {
+      // The plan word `--expand` takes, held to `PLAN_WINDOW_PLAN_RE` (RW,
+      // D3534; C-WINDOW's grammar). **This is the half that keeps a plan word
+      // from being a path**: no empty segment, so no `..`, no leading `/` and no
+      // `//`, and no segment starting with `-` -- and the other half, that the
+      // plan is one the read itself discovered, is GW2b's (`plan status` looks
+      // the word up among the plans it found and never joins it into a path).
+      if (!PLAN_WINDOW_PLAN_RE.test(value)) {
+        return refuse(`${spec.key} must be a plan id: lower-case segments joined by '/'`)
+      }
+      return { ok: true, value }
+    }
+    case 'planWindowNode': {
+      // The node word `--node` takes: one element of a plan task id, the rule
+      // the launcher already applies to `--plan-task` (`task.PlanTaskElemRE`),
+      // so every id a launch could have been named is one this read can be asked
+      // to page. A node word carries no `/` of its own.
+      if (!PLAN_WINDOW_NODE_RE.test(value)) {
+        return refuse(`${spec.key} must be a task id: letters, digits, '.', '_' and '-', starting with a letter or a digit`)
+      }
+      return { ok: true, value }
+    }
+    case 'planWindowPage': {
+      // **The page token is opaque and this is the whole of what a reader may
+      // assume about it** (C-WINDOW): URL-safe base64 and `=`, at most 256
+      // characters. Nothing here parses it, and whether it is a token this read
+      // minted -- for this plan and this cut point -- is the read's own refusal,
+      // one line, from a CLI (GW2b).
+      if (!PLAN_WINDOW_PAGE_RE.test(value)) {
+        return refuse(`${spec.key} must be a page token: letters, digits, '_' and '='`)
+      }
+      return { ok: true, value }
+    }
     default:
       return refuse(`${operation} does not take ${spec.key}`)
   }
@@ -4549,6 +4660,16 @@ function kindLimit(kind: ArgumentKind): number {
       return MAX_IMAGE_TAGS_LENGTH
     case 'imageDescription':
       return MAX_IMAGE_DESCRIPTION_LENGTH
+    // The plan window's three (RW, D3534). The page token's bound is the
+    // grammar's own 256; the plan and node words have no bound of their own, so
+    // theirs is the console's bound on one argv element
+    // (`MAX_ARGUMENT_LENGTH`, `src/main/spawn.ts`) -- narrower than anything a
+    // plan id or a task id could reasonably be, and so the one that bites.
+    case 'planWindowPlan':
+    case 'planWindowNode':
+      return MAX_PLAN_WINDOW_WORD_LENGTH
+    case 'planWindowPage':
+      return MAX_PLAN_WINDOW_PAGE_LENGTH
     case 'installationName':
       return MAX_INSTALLATION_NAME_LENGTH
     case 'installationCheckout':
@@ -4687,6 +4808,33 @@ export function validateArguments(name: OperationName, raw: unknown): ArgumentDe
   const reachesArgv = (key: string): boolean => args[key] !== undefined && args[key] !== false
   for (const [first, second, sentence] of REFUSED_PAIRS[operation.name] ?? []) {
     if (reachesArgv(first) && reachesArgv(second)) return refuse(sentence)
+  }
+
+  // The plan window's pairing (RW, D3534): a request asks for the window of
+  // every plan **or** for one page of one plan -- never both, and a `node` or a
+  // `page` rides an `expand` and nothing else. It is refused here rather than by
+  // the child because an argv that names both a window and an expand is a child
+  // spawned to answer a command that cannot mean anything, and because the
+  // sentence a renderer gets should name the word it got wrong.
+  //
+  // **The grammar is not restated here**: `planWindowRequestProblem` is the
+  // function `console/src/shared/planwindow.ts` writes its own request type
+  // from, and `argvFor` re-checks each word's pattern, so the two halves of
+  // "a word outside this grammar never reaches a spawned child" are one
+  // function and one pattern table rather than four rules that could drift.
+  if (operation.name === 'plan.status') {
+    // The request is handed over as the argv would be built from it, and not as
+    // the raw payload: `window: false` is a payload that did not set the word
+    // (`reachesArgv`'s reading, the one `all: false` already has), while the
+    // function reads a `window` it is given as the word itself and would refuse
+    // the toggle off as `window is not true`.
+    const problem = planWindowRequestProblem({
+      window: reachesArgv('window') ? true : undefined,
+      expand: args['expand'],
+      node: args['node'],
+      page: args['page'],
+    })
+    if (problem !== '') return refuse(problem)
   }
 
   // The settings write's pairing (C3): a `set` is a value and an `unset` is no

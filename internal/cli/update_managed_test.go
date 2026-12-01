@@ -1475,7 +1475,8 @@ func TestUpdateManagedDefaultViewShowsTheStepsOnly(t *testing.T) {
 	if l := stepLineOf(lines, initflow.Installation); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") {
 		t.Errorf("the applied step is not on the screen: %q\n%s", l, got)
 	}
-	if l := stepLineOf(lines, initflow.Preflight); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Preflight)) {
+	// The preflight writes nothing, so its line is the unchanged one (D3474).
+	if l := stepLineOf(lines, initflow.Preflight); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Preflight)) {
 		t.Errorf("the run's first step is not on the screen: %q\n%s", l, got)
 	}
 	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Done in ") && !strings.HasPrefix(last, "Failed in ") {

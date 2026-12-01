@@ -155,35 +155,6 @@ func ManagedWorkdir(getenv func(string) string, project string) (string, error) 
 	return filepath.Join(filepath.Dir(dir), "managed"), nil
 }
 
-// RootLockDir is the directory one named root's lock file lives in
-// (workdirlock.go, RootLockPath): the root's own workdir, so the lock covers
-// the tree PrepareWorkdir rebuilds and nothing else's.
-//
-// The repository root is the one that is not a workdir: its workdirs are per
-// slug (RepoWorkdir), so its lock is the directory they all live in and one
-// lock covers every repository's tree at once. That is what a run that plans
-// repository roots wants before UO2 retires them (docs/update-overhaul,
-// F17), and it is why this function and not RepoWorkdir answers here.
-func RootLockDir(getenv func(string) string, project, root string) (string, error) {
-	switch root {
-	case "installation":
-		return InstallationWorkdir(getenv, project)
-	case "firebase":
-		return FirebaseWorkdir(getenv, project)
-	case "compute":
-		return ComputeWorkdir(getenv, project)
-	case "workspace":
-		return WorkspaceWorkdir(getenv, project)
-	case "repo":
-		inst, err := InstallationWorkdir(getenv, project)
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(filepath.Dir(inst), "repos"), nil
-	}
-	return "", fmt.Errorf("no Terraform root %q", root)
-}
-
 // Workdir is a disposable directory terraform runs a root in: Dir holds the
 // CLI config and terraform's data directory, Root the root's files.
 type Workdir struct {

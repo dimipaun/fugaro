@@ -55,6 +55,18 @@ type Options struct {
 	// command in the managed set, and this field can only ever hand a stage to
 	// the loop's own apply path, which is the same path LocalUnderAgent takes.
 	ManagedGate func(stage string) bool
+	// StageGate, when set, is asked before each stage's own check, and an
+	// error it returns fails that stage and stops everything after it: it is
+	// the run's own "may I still do this", where a stage's check asks the
+	// cloud what it finds. `fugaro update` installs one that refuses to begin
+	// a stage once the project's update lease is another run's: the command in
+	// hand finishes, nothing new starts and no fingerprint is written (UP1b,
+	// D3478). Nil is every other caller, and a nil one changes nothing.
+	//
+	// It is asked after the stage's line goes up and before its check, so a
+	// run that stops here reports the stage it did not begin rather than one
+	// it failed in the middle of.
+	StageGate func(ctx context.Context, stage string) error
 	// OnPreview, when set, receives the read-only preview's stages before the
 	// first apply of an applying run (the one confirmation's review screen
 	// says what is left to do, and what asks separately, from it).
@@ -93,6 +105,18 @@ type Options struct {
 	// it, the loop is the whole of the run, and the closing line is its last
 	// word.
 	ReportBorrowed bool
+	// DeferClosingLine leaves the closing line to the caller, which prints it
+	// where its own run really ends. The converge needs it (D3474): its tail
+	// steps run after the loop returns, each printing a step line of its own,
+	// and a closing line that counted only the stages would both say the run
+	// was over before its last steps and leave a count of what changed above
+	// the lines it does not include. The loop still sets what the closing line
+	// resumes at; it just does not print it.
+	//
+	// It is not ReportBorrowed: this reporter is the run's own, the caller is
+	// the same command, and no step runs outside the loop that the line must
+	// wait for — only the blocks the run owes.
+	DeferClosingLine bool
 	// Program is the command the run's own lines name: the front door the
 	// caller is running ("fugaro setup", "fugaro update"). The loop is
 	// behind both and cannot know which one it is, so it never names a
@@ -793,6 +817,13 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		// and its plan are seconds, and the apply behind them is minutes.
 		l.stepUp(name)
 		l.openStep(name)
+		if l.o.StageGate != nil {
+			if err := l.o.StageGate(ctx, name); err != nil {
+				l.fail(name, err)
+				stops = append(stops, stop{name: name})
+				continue
+			}
+		}
 		if l.cancelled(ctx, name) {
 			return nil
 		}
@@ -1296,7 +1327,7 @@ func (l *loop) endStep(r StageResult, shown string) {
 	}
 	l.step, l.stepStage = nil, ""
 	switch r.State {
-	case Done, Changed:
+	case Changed:
 		if l.leftFor(r.Name) != nil {
 			// The stage applied what this session may do and left the rest
 			// for the user (Outcome.Left): the result carries the entry and
@@ -1305,6 +1336,17 @@ func (l *loop) endStep(r StageResult, shown string) {
 			s.Left(l.stageText(r, shown))
 		} else {
 			s.Done(shown)
+		}
+	case Done:
+		// The stage ran and changed nothing: its inputs were unchanged, its
+		// plan came back empty, it declined and left the root as it is. It is
+		// drawn with its own mark and not the tick (D3474), because a person
+		// reading a repeat update is reading exactly those lines, and a tick
+		// would say the run did the work over.
+		if l.leftFor(r.Name) != nil {
+			s.Left(l.stageText(r, shown))
+		} else {
+			s.Unchanged(shown)
 		}
 	case Failed:
 		// The whole error, under the cross, and not the one line the result
@@ -1434,8 +1476,11 @@ func (l *loop) finish() {
 		// A refused run has no outcome to name — the caller's exit code is
 		// not the account's — so it says nothing more (G3), and neither does a
 		// borrowed reporter, whose owner prints the line where its own run
-		// ends (ReportBorrowed).
-		l.o.Report.Summary()
+		// ends (ReportBorrowed), nor a run whose own steps outlive the loop
+		// (DeferClosingLine).
+		if !l.o.DeferClosingLine {
+			l.o.Report.Summary()
+		}
 	} else if f := l.res.Failed; f != nil {
 		// The account a reporter is not drawing a closing line for — the
 		// loop's own, a plan-only run, a refusal, a borrowed reporter — says
