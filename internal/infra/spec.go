@@ -988,6 +988,26 @@ type RepoSpec struct {
 	// tfvars as repo.project_secrets.
 	ProjectSecrets map[string]string `json:"project_secrets,omitempty"`
 
+	// CopiedModelSecrets are the logical names of this repository's OWN model
+	// containers whose newest value the credentials service's bundle already
+	// holds, and whose containers the run this spec was built for therefore
+	// releases (KS15, D3005, R7): they are the names RetireCopiedModelSecrets
+	// took out of Secrets, and they are the whole of what this spec says about
+	// the release.
+	//
+	// The list is set only by that function, and only from the answer of the
+	// run's own read (internal/cli's copiedModelSecrets): a name here is one
+	// whose container the bundle's own marked entry holds the newest version
+	// of, and whose address may therefore leave Terraform's state and be
+	// deleted through Secret Manager's API. A name that is not here is a
+	// container that stays exactly where it is, which is what keeps
+	// "fugaro never deletes a secret" true for every other one.
+	//
+	// json:"-": the release is a Go-side decision. The module learns it the
+	// only way it can — by the name being absent from repo.secrets — and no
+	// Terraform input names this list, so nothing about the plan reads it.
+	CopiedModelSecrets []string `json:"-"`
+
 	// DefaultAccountUnused says no run of this project's configuration holds
 	// the unsuffixed default Claude account (localcfg's
 	// RunsOnDefaultClaudeAccount): every account a launch picks is a named one,
@@ -2598,6 +2618,93 @@ func (rs RepoSpec) ServedModelSecrets() []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// CopiedModelContainerCandidates are the model credentials of this repository
+// whose container the run whose spec this is may release (KS15, D3005): the
+// names a copied, unmounted container can be deleted for. It is the whole of
+// the rule — three conditions, each of them a way the release could take a
+// value somebody still reads — and RetireCopiedModelSecrets applies it and
+// nothing else, so the set the run's read is asked about and the set the spec
+// releases cannot come apart:
+//
+//   - the name is one the arm serves this repository
+//     (config.IsServiceHeldModelSecret over ServedModelSecrets): a model
+//     credential the configuration still mounts is one nothing may take away,
+//     and the name of a key the service never served is not this release's;
+//   - it is still declared in Secrets: a name the config has already left is
+//     the retirement's ordinary business and not this one's;
+//   - NO job of the spec still mounts it. ServedModelSecretNames says which
+//     names a job GAVE UP, and that is not the same question: the mixed stage
+//     account's own job keeps the Claude OAuth mount an `anthropic` arm's base
+//     variant dropped (mixedStageAccountJob), so a name can be served to one
+//     variant and mounted by another. Deleting a container a deployed job
+//     mounts is a job Cloud Run refuses to create, and nothing in the plan
+//     would say so.
+//
+// The names are sorted, and the list is empty for every repository the
+// credentials service does not serve, which is what keeps the release a
+// property of the switch rather than of a name.
+func (rs RepoSpec) CopiedModelContainerCandidates() []string {
+	served := rs.ServedModelSecrets()
+	mounted := mountedSecrets(rs)
+	var out []string
+	for name := range rs.Secrets {
+		if !config.IsServiceHeldModelSecret(rs.ModelSecretsServed, name, served) {
+			continue
+		}
+		if mounted[name] {
+			continue
+		}
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// RetireCopiedModelSecrets returns rs with the containers of the model
+// credentials whose newest value the credentials service's bundle already
+// holds taken out of the set this repository's root declares (KS15, D3005,
+// R7). copied is the run's own read of the bundle and of each container
+// (internal/cli's copiedModelSecrets) and is intersected with
+// CopiedModelContainerCandidates, which is the whole of the rule; a name the
+// run did not read as copied leaves rs exactly as it was: the container stays
+// declared, stays in Terraform's state and is never deleted.
+//
+// What taking a name out does, and why it is the whole of the mechanism: the
+// repository root's module declares one container per key of repo.secrets and
+// two operator grants per operator per container (deploy/terraform/gcp/modules/
+// repo/secrets.tf), so the address, the grants and the build's accessor all go
+// with the key — no .tf file changes for any of it (F35). The container's own
+// address then leaves Terraform's state before the plan (infra.Removals takes
+// it: it is Protected, since its module carries prevent_destroy), the plan
+// deletes the operator grants that are left, and the container itself is
+// deleted through Secret Manager's API after the apply — the retirement flow's
+// order, which is R7's.
+//
+// The grants are the reason the order matters and the reason this is not a
+// plan's business alone: a grant left in Terraform's state fails the next apply
+// once the container is gone (F35's red step), so the plan that deletes them
+// runs before the container's own API delete and never after it.
+func (rs RepoSpec) RetireCopiedModelSecrets(copied []string) RepoSpec {
+	if len(copied) == 0 {
+		return rs
+	}
+	candidates := rs.CopiedModelContainerCandidates()
+	secrets := make(map[string]string, len(rs.Secrets))
+	maps.Copy(secrets, rs.Secrets)
+	var out []string
+	for _, name := range copied {
+		if !slices.Contains(candidates, name) {
+			continue
+		}
+		delete(secrets, name)
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	rs.Secrets = secrets
+	rs.CopiedModelSecrets = out
+	return rs
 }
 
 // UsesVertex reports whether this repository's runs reach Vertex AI at all,
