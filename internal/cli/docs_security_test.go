@@ -44,6 +44,11 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 		// (policy.Mode.Removed, ModeOffRefusal), so the document has to say
 		// there is none to write.
 		"there is no `off` to write instead",
+		// The summary's own statement of the same limit (D3174): the item
+		// cannot be dropped, because the default auth is still `vertex` and
+		// such a repository has no cap unless a chain serves it. Narrowed
+		// rather than removed, so the summary does not overstate the default.
+		"a dollar cap for an `auth: vertex` repository no chain serves (the default auth)",
 		// Vertex is capped where a chain names it (D3174), and still uncapped
 		// on the job's own identity where the table does not serve that
 		// repository — the sentence this pin carried before said "no dollar
