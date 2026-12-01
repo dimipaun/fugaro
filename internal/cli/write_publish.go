@@ -155,10 +155,11 @@ func publishAfterWrite(ctx context.Context, cmd *cobra.Command, change afterWrit
 	// the session the gate judges and the session the loop applies for cannot
 	// come to be two different ones.
 	opts.Terminal, opts.Agent = terminal, agentMarker(os.Getenv, terminal)
-	// The gate stands in for the stages it judges and for those only: the same
-	// two conditions initEngine.managedStage asks, with the door and the
-	// plan-only flag already settled by this run's own construction.
-	opts.ManagedGate = func(name string) bool { return gatedStages[name] && r.gateUnderway() }
+	// The gate stands in for the stages it judges and for those only: every
+	// stage of this subset but the two no gate may open (gateNeverStages,
+	// update_managed.go), with the door and the plan-only flag already settled
+	// by this run's own construction.
+	opts.ManagedGate = func(name string) bool { return !gateNeverStages[name] && r.gateUnderway() }
 	res, err := r.runStages(ctx, stages, opts)
 	if err != nil || res.Failed != nil || len(res.Left) > 0 {
 		// Every way a stage can stop short is one answer for the person: the

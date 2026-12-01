@@ -76,10 +76,9 @@ import (
 //     version that records one. Either way the write is conditioned on the
 //     generation it read, so a writer that got there first is never clobbered.
 //   - It only ADDS guards, and the risk is in its own output. A flagged
-//     project gains the deterministic gate, the owner-written delete list
-//     (fugaro allow-delete) and the recorded budget — things an ordinary
-//     project does not have — so its applies are MORE checked. What it also
-//     does is remove the typed confirmation, and the command prints that,
+//     project gains the deterministic gate and the recorded budget — things an
+//     ordinary project does not have — so its applies are MORE checked. What it
+//     also does is remove the typed confirmation, and the command prints that,
 //     before anything is written, as what the owner is giving up. Against a
 //     session that goes around the program it is not a boundary: a coding
 //     agent holds the operator's credentials, can write this object directly
@@ -153,10 +152,9 @@ back, so that refusal says which half is there and which is missing.
 
 What flagging gives up, stated before it writes: the marker is what turns the
 typed confirmation off (D55), so from this project's next apply on, the
-deterministic gate, the whole-project inventory, the owner-written delete list
-(fugaro allow-delete) and the recorded budget are what stand in the
-confirmation's place — and a coding agent's session can apply a plan the gate
-admitted with no human prompt.
+deterministic gate, the whole-project inventory and the recorded budget are
+what stand in the confirmation's place — and a coding agent's session can
+apply a plan the gate admitted with no human prompt.
 
 What it does not do: it is not a boundary against a session that goes around
 this program. A coding agent's session holds the operator's credentials, can
@@ -219,7 +217,7 @@ func managedFlagStatement(w io.Writer, gcpProject, bucket string, amount int64, 
 	fmt.Fprintf(w, "flagging GCP project %s as managed writes gs://%s/%s\n", safetext.Field(gcpProject), safetext.Field(bucket), managed.MarkerObject)
 	fmt.Fprintf(w, "  and the label %s=%s on the project itself: a managed project carries both, and the read requires both, so the object alone would change nothing about this project's runs\n", managed.ProjectLabelKey, managed.ProjectLabelValue)
 	fmt.Fprintf(w, "  it records: this project is managed, with the budget alert amount %d %s, and no bound on the billable image builds a run may start (D1543): each build reserves its estimated cost against the project's budget before Cloud Build is asked for it, and a build the caps have no room for is refused where the project's budget mode enforces them\n", amount, safetext.Field(currency))
-	fmt.Fprintf(w, "  it gives up: the typed confirmation for this project's applies. From the next apply on, a plan a coding agent's session authored is applied with no human prompt when the deterministic gate admits it (D55), and what stands in the confirmation's place is the gate, the whole-project inventory, the owner's delete list (fugaro allow-delete) and the budget above.\n")
+	fmt.Fprintf(w, "  it gives up: the typed confirmation for this project's applies. From the next apply on, a plan a coding agent's session authored is applied with no human prompt when the deterministic gate admits it (D55), and what stands in the confirmation's place is the gate, the whole-project inventory and the budget above.\n")
 	fmt.Fprintf(w, "  it creates nothing: no resource is created, no billing call is made, and the amount above is recorded rather than spent.\n")
 	fmt.Fprintf(w, "  it does not protect against: a coding agent's session, which holds these credentials and can write this object directly (SECURITY.md).\n")
 }
@@ -306,7 +304,7 @@ func managedFlag(cmd *cobra.Command, o cloudOptions, id string, amount int64, cu
 			safetext.Field(id), safetext.Field(lc.Name), safetext.Field(lc.GCPProject), safetext.Field(lc.GCPProject))
 	}
 	// The runs bucket's default name and no other, the rule the managed
-	// objects already live by (allow-delete, managed apply): the marker is
+	// objects already live by (managed apply): the marker is
 	// read from fugaro-runs-<gcp_project>, so a config that names another
 	// bucket would write a marker nobody reads.
 	bucket := "fugaro-runs-" + lc.GCPProject

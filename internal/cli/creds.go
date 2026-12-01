@@ -692,35 +692,36 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 		return err
 	}
 	// A key credential's own derived name is a bundle key of this command's
-	// (MC23, D1670), and which HALF serves the credential is what decides
-	// whether this document is where its value belongs: the credentials service
-	// reads the bundle, and the runner path's types are served by the job's own
-	// mounts. Judged here — after the project's config is read and before the
-	// container is opened, before the document is fetched and before the value
-	// is read — so a name whose half is not this one is refused with nothing
+	// (MC23, D1670) — every key credential's is, since KS11: the credentials
+	// service reads the bundle and holds every model key, so this document is
+	// where all of them belong and no half keeps its value out. Judged here —
+	// after the project's config is read and before the container is opened,
+	// before the document is fetched and before the value is read — so a name
+	// whose credential the config does not declare is refused with nothing
 	// touched and nothing typed at a terminal.
 	//
-	// A RUNNER-path key credential's value IS this document's since KS2 (D1670
-	// reversed by D2975): its key goes into C1's repo-credential family rather
-	// than the tier-B credential-<name>-key entry a service-served key keeps,
-	// so the write below is providerKeyBundleWrite's and the name resolves to
-	// the provider's. It is answered here because the two facts the command
-	// needs from it — that this is a provider's key, and which provider — are
-	// the config's, and every refusal before the value is read is a refusal
-	// with nothing typed at a terminal.
+	// What the credential's TYPE decides is which entry of this document the
+	// value goes into, and not whether this is its document (KS2, D1670
+	// reversed by D2975): a model provider's key goes into C1's repo-credential
+	// family rather than the tier-B credential-<name>-key entry Anthropic's own
+	// key keeps, so the write below is providerKeyBundleWrite's and the name
+	// resolves to the provider's. It is answered here because the two facts the
+	// command needs from it — that this is a provider's key, and which provider
+	// — are the config's, and every refusal before the value is read is a
+	// refusal with nothing typed at a terminal.
 	providerKey, providerKeyWrite := "", false
 	if credName, ok := config.CredentialBySecret(name); ok {
 		if err := keyCredentialDeclarationRefusal(lc, name, credName); err != nil {
 			return err
 		}
-		// Which HALF serves the credential's type decides which entry this write
-		// sets, and no longer whether it is admitted (KS2, D1670 reversed by
-		// D2975): a service-served credential (anthropic) keeps the tier-B entry
-		// under the credential's own name, and a runner-path one (openrouter) is
-		// written into C1's repository-credential entries — one per repository
+		// The credential's TYPE decides which entry this write sets, and no
+		// longer whether it is admitted (KS2, D1670 reversed by D2975):
+		// Anthropic's own key (anthropic) keeps the tier-B entry under the
+		// credential's own name, and a model provider's (openrouter) is written
+		// into C1's repository-credential entries — one per repository
 		// claude_accounts.<name>.allow_data_to names — which is where the
 		// credentials service reads a provider key from now.
-		if cred, declared := config.CredentialNamed(lc.Credentials, credName); declared && config.CredentialServingPath(cred.Type) == config.CredentialPathRunner {
+		if cred, declared := config.CredentialNamed(lc.Credentials, credName); declared && config.ProviderKeyCredentialType(cred.Type) {
 			providerKey, providerKeyWrite = credName, true
 		}
 	}
@@ -2373,12 +2374,11 @@ func bundleHoldsRepoCredentialEntry(raw []byte) bool {
 	})
 }
 
-// providerKeyCredentialRepos is the repositories a runner-path key
-// credential's key may be sent to and so the repositories its entries are
-// written for: claude_accounts.<credential>.allow_data_to, the one field that
-// bounds the key (internal/infra's runnerKeyCredential reads the same field for
-// the mount it builds, so the entry and the mount cannot disagree about which
-// repository the key reaches).
+// providerKeyCredentialRepos is the repositories a provider key credential's
+// key may be sent to and so the repositories its entries are written for:
+// claude_accounts.<credential>.allow_data_to, the one field that bounds the key
+// (the copy writes one entry per repository named here, so the field the owner
+// wrote and the reach of the entries cannot disagree).
 //
 // A list that names no repository is not "every repository" and is not an empty
 // write: it is a credential nothing may spend, answered by
@@ -2391,7 +2391,7 @@ func providerKeyCredentialRepos(lc *localcfg.Config, credential string) []string
 
 // providerKeyName reports whether name is a provider key's own spelling in
 // this project: the provider's own secret (providers.<p>.secret, whatever it is
-// called) or a runner-path key credential's derived name
+// called) or a provider key credential's derived name
 // (credential-<name>-key). Those two are the names whose store writes C1's
 // family and no container (KS2), which is what a caller needs to know before it
 // describes the store in the words of the project-copy/repository-copy
@@ -2408,23 +2408,23 @@ func providerKeyName(lc *localcfg.Config, name string) bool {
 	return isCredential
 }
 
-// providerKeySecretCredential is the credential a name is a RUNNER-path key
+// providerKeySecretCredential is the credential a name is a model provider key
 // credential's own derived secret for (`credential-<name>-key`), which is the
 // second spelling a provider key reaches `fugaro secrets set` under. The
-// credential of that name is a provider key, and its name IS the provider's
-// (infra's runnerKeyCredential reads the same pair for the mount it used to
-// build), so the entry's name and the provider's facts are both decided by it.
+// credential of that name is a provider key, and its name IS the provider's, so
+// the entry's name and the provider's facts are both decided by it.
 //
-// A service-served credential is not one: its container is the copy the
+// Anthropic's own key credential is not one: its container is the copy the
 // credentials service's bundle entry is completed by, written by the same
-// command, and KS2 left that path alone.
+// command, and KS2 left that path alone. The TYPE is what tells the two apart,
+// not the serving path, which every model credential shares since KS11.
 func providerKeySecretCredential(lc *localcfg.Config, secret string) (string, bool) {
 	name, ok := keyCredentialBySecret(lc, secret)
 	if !ok {
 		return "", false
 	}
 	cred, declared := config.CredentialNamed(lc.Credentials, name)
-	if !declared || config.CredentialServingPath(cred.Type) != config.CredentialPathRunner {
+	if !declared || !config.ProviderKeyCredentialType(cred.Type) {
 		return "", false
 	}
 	return name, true

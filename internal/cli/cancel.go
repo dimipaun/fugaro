@@ -657,14 +657,16 @@ func cancelPauseOver(ctx context.Context, serviceURL string, req credsvc.PauseCa
 	if err != nil {
 		return errors.New("the pause cancel's request could not be built")
 	}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.PauseCancelPath, bytes.NewReader(body))
-	if err != nil {
-		return errors.New("the pause cancel's request could not be built")
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Accept", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+identity)
-	resp, err := cancelPauseClient().Do(hreq)
+	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.PauseCancelPath, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("the pause cancel's request could not be built")
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		return cancelPauseClient().Do(hreq)
+	})
 	if err != nil {
 		return errors.New("the installation's credentials service could not be reached")
 	}

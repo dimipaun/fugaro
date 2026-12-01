@@ -328,10 +328,11 @@ FUGARO_EOF
 # ------------------------------------------------------------------ documents
 # `fugaro accounts ls --json` (internal/cli/accountsListDoc): the repository, the
 # accounts, and the credentials block with the half that serves each type, spelled
-# as the config constant (config.CredentialServingPath): "credsvc" or "runner".
+# as the config constant (config.CredentialServingPath): "credsvc" or "runner" —
+# "credsvc" for the OpenRouter member too, whose key the service holds since KS11.
 write_creds() { # json-dir
   cat >"$1/creds.json" <<JSON
-{"repo":"acme/sandbox","accounts":["default"],"complete":true,"credentials":[{"name":"$runner_member","type":"openrouter","serving_path":"runner"},{"name":"$credsvc_member","type":"anthropic","serving_path":"credsvc"},{"name":"$oauth_member","type":"claude-oauth","serving_path":"credsvc"}]}
+{"repo":"acme/sandbox","accounts":["default"],"complete":true,"credentials":[{"name":"$runner_member","type":"openrouter","serving_path":"credsvc"},{"name":"$credsvc_member","type":"anthropic","serving_path":"credsvc"},{"name":"$oauth_member","type":"claude-oauth","serving_path":"credsvc"}]}
 JSON
   cat >"$1/creds-no-pair.json" <<JSON
 {"repo":"acme/sandbox","accounts":["default"],"complete":true,"credentials":[{"name":"$oauth_member","type":"claude-oauth","serving_path":"credsvc"}]}

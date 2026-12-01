@@ -783,7 +783,10 @@ func TestUpdateKeepsAStepQueuedWhileItsRunWasGoing(t *testing.T) {
 	})
 
 	got, err := updateRun(t, r, "update")
-	if !strings.Contains(got, markDone+" "+initflow.DisplayName(initflow.Installation)) || !strings.Contains(got, markDone+" "+initflow.DisplayName(initflow.Plugin)) {
+	// Both steps are on the screen, whatever end each reached: the plugin's
+	// entries are the ones the run leaves owed, and its own stage is under the
+	// installation's in the account (D3474, D1563).
+	if account := reportLines(got); stepLineOf(account, initflow.Installation) == "" || stepLineOf(account, initflow.Plugin) == "" {
 		t.Fatalf("the run did not answer the steps this test owes (%v):\n%s", err, got)
 	}
 	steps := pendingSteps(record(t))

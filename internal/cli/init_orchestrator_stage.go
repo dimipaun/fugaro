@@ -35,9 +35,9 @@ import (
 // on that machine — it runs `fugaro orchestrator run`, which drives the project
 // the same run just installed. What the step may not do is write a unit nobody
 // asked for, so it is a real terminal only: a run with no person at it (a pipe,
-// --json, --non-interactive, or a coding agent's session, whose own sentence the
-// step skips with) writes no unit, and `fugaro orchestrator install` is the
-// command that writes one by hand.
+// --json, --non-interactive, or a coding agent's session, which is one of those)
+// writes no unit, and `fugaro orchestrator install` is the command that writes
+// one by hand.
 
 type orchestratorUnitStage struct{ e *initEngine }
 
@@ -129,9 +129,9 @@ const (
 // write, what is on disk, and the one status the two make of it.
 //
 // The order of the questions is the ruling's: a platform with no login unit
-// ends the step before anything is read off the machine, and a coding agent's
-// session ends it with its own sentence (AgentRefusal) — the drift stays visible
-// through `fugaro doctor` and never through a write.
+// ends the step before anything is read off the machine, and a run with nobody
+// at it ends it at unitStepTodo — the drift stays visible through
+// `fugaro doctor` and never through a write.
 //
 // A machine with no file is what both doors install: `setup` writes the first
 // unit, and `fugaro update` installs the one a machine is missing (D2700) — a
@@ -167,9 +167,6 @@ func unitStepRead(e *initEngine, door unitDoor) (service.Unit, initflow.Status, 
 			return service.Unit{}, initflow.Status{State: initflow.Skipped, Detail: oneLineCLI(un.Error())}, nil
 		}
 		return service.Unit{}, initflow.Status{}, err
-	}
-	if m := agentMarker(os.Getenv, e.r.stdinTerminal()); m != "" {
-		return u, initflow.Status{State: initflow.Skipped, Detail: initflow.AgentRefusal(m)}, nil
 	}
 	was, ok, err := unitTextOnDisk(u)
 	if err != nil {

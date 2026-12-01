@@ -91,7 +91,7 @@ var accountsPoolPersonalReadDo = func(ctx context.Context, serviceURL, pool stri
 // accountsPoolPersonalIdentity mints the caller's own Google ID token, the one
 // mint every caller of the installation's services presents (personIdentity):
 // the service verifies that token and keys the record on the subject in it.
-var accountsPoolPersonalIdentity = func(ctx context.Context, serviceURL, what string) (string, error) {
+var accountsPoolPersonalIdentity = func(ctx context.Context, serviceURL, what string) (personMint, error) {
 	return personIdentity(ctx, serviceURL, what)
 }
 
@@ -114,14 +114,16 @@ func personalPoolPost(ctx context.Context, serviceURL, path string, req any, did
 	if err != nil {
 		return credsvc.PersonalPoolRecord{}, errors.New("the personal-pool call's request could not be built")
 	}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+path, bytes.NewReader(body))
-	if err != nil {
-		return credsvc.PersonalPoolRecord{}, errors.New("the personal-pool call's request could not be built")
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Accept", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+identity)
-	resp, err := designateClient().Do(hreq)
+	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+path, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("the personal-pool call's request could not be built")
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		return designateClient().Do(hreq)
+	})
 	if err != nil {
 		return credsvc.PersonalPoolRecord{}, errors.New("the installation's credentials service could not be reached")
 	}

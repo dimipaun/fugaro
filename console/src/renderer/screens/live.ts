@@ -2460,10 +2460,8 @@ function repoHead(factory: ScreenFactory, repo: LiveRepoRow): ScreenElement {
   numberCell(burn, factory, 'span', repo.burnPerMin, 'usd', 'live-burn-rate')
   labelBurnRate(burn, factory, repo)
 
-  // Halt project, drawn disabled and inert (`writes.ts`): the redesign draws the
-  // control a project's owner expects, and this console performs no write but
-  // launch-from-console.
-  figures.append(disabledWrite(factory, 'live-halt', 'Halt project'))
+  // The panel draws no halt: the console's one kill is the header's More menu
+  // (D3548), and a second control here would be a second place to reach it.
   return element
 }
 

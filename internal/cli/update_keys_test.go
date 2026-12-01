@@ -1269,11 +1269,10 @@ func TestTheCopyWritesEveryModelKey(t *testing.T) {
 	// served: the copy has to enter THIS value for acme/app, and the wider one
 	// for the repository that has no container of its own.
 	ownValue := credsValue(t, "openrouter-own")
-	// A provider served by a runner-path key credential: its key is the
-	// credential's derived container, and the provider's own secret is
-	// superseded — a value sitting there is not what any run is served, and the
-	// copy may not enter it.
-	teamOrValue, supersededValue := credsValue(t, "team-or"), credsValue(t, "team-or-provider-secret")
+	// A provider with a key credential of its own name: since KS11 the service
+	// serves it and the credential's derived container is read by no copy, so a
+	// value sitting there is not what the copy may enter (D2975).
+	credentialContainerValue, teamOrValue := credsValue(t, "team-or"), credsValue(t, "team-or-provider-secret")
 	// The key acme/app holds as its own, in its OWN container: the other
 	// repository's Anthropic container holds nothing, which is the ordinary
 	// state of a repository that has no key of its own.
@@ -1297,8 +1296,8 @@ func TestTheCopyWritesEveryModelKey(t *testing.T) {
 	h.sm.Seed(copyRepoContainerID(mustSlug("github", "acme/app"), "openrouter-key"), nil, []byte(ownValue))
 	h.sm.Seed(copyContainerID("openrouter-key"), nil, []byte(openrouterValue))
 	h.sm.Seed(copyContainerID("moonshot-key"), nil, []byte(moonshotValue))
-	h.sm.Seed(copyContainerID(config.CredentialSecret("team-or")), nil, []byte(teamOrValue))
-	h.sm.Seed(copyContainerID("team-or-api-key"), nil, []byte(supersededValue))
+	h.sm.Seed(copyContainerID(config.CredentialSecret("team-or")), nil, []byte(credentialContainerValue))
+	h.sm.Seed(copyContainerID("team-or-api-key"), nil, []byte(teamOrValue))
 	h.sm.Seed(copyRepoContainerID(mustSlug("github", "acme/app"), config.AnthropicSecret), nil, []byte(ownAnthropicValue))
 	h.sm.Seed(copyContainerID(config.AnthropicSecret), nil, []byte(projectAnthropicValue))
 	h.sm.Seed(copyContainerID(config.ClaudeOAuthToken), nil, []byte(accountToken))
@@ -1307,7 +1306,7 @@ func TestTheCopyWritesEveryModelKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the copy of an installation's provider keys failed: %v", err)
 	}
-	assertNoValue(t, out, openrouterValue, moonshotValue, ownValue, teamOrValue, supersededValue, ownAnthropicValue, projectAnthropicValue, accountToken)
+	assertNoValue(t, out, openrouterValue, moonshotValue, ownValue, credentialContainerValue, teamOrValue, ownAnthropicValue, projectAnthropicValue, accountToken)
 	if !oc.Changed {
 		t.Fatalf("the copy wrote the installation's model keys into an empty bundle and reports no change: %+v", oc)
 	}
@@ -1319,8 +1318,7 @@ func TestTheCopyWritesEveryModelKey(t *testing.T) {
 	// Every pair the config answers for, and the facts each entry carries: the
 	// value from the container the repository's own runs are served the key
 	// from — its own while that holds a version, the project-wide copy
-	// otherwise, which is the precedence the job's mount keeps, and for a
-	// runner-path credential's provider the credential's derived container — and
+	// otherwise, which is the precedence the service answers with — and
 	// the base_url and auth of the provider's own declaration. The container is
 	// asserted as the Secret Manager ID of the one that ANSWERED: the two scopes
 	// of a logical name are told apart by it, and it is what the marker carries.
@@ -1330,8 +1328,8 @@ func TestTheCopyWritesEveryModelKey(t *testing.T) {
 		{"openrouter", "acme/app", mustSlug("github", "acme/app"), copyRepoContainerID(mustSlug("github", "acme/app"), "openrouter-key"), ownValue, "https://openrouter.ai/api/v1", providerAuthBearer},
 		{"openrouter", "acme/other", mustSlug("bitbucket", "acme/other"), copyContainerID("openrouter-key"), openrouterValue, "https://openrouter.ai/api/v1", providerAuthBearer},
 		{"moonshot", "acme/app", mustSlug("github", "acme/app"), copyContainerID("moonshot-key"), moonshotValue, "https://api.moonshot.ai/anthropic", providerAuthXAPIKey},
-		{"team-or", "acme/app", mustSlug("github", "acme/app"), copyContainerID(config.CredentialSecret("team-or")), teamOrValue, "https://openrouter.example/api", providerAuthBearer},
-		{"team-or", "acme/other", mustSlug("bitbucket", "acme/other"), copyContainerID("team-or-api-key"), supersededValue, "https://openrouter.example/api", providerAuthBearer},
+		{"team-or", "acme/app", mustSlug("github", "acme/app"), copyContainerID("team-or-api-key"), teamOrValue, "https://openrouter.example/api", providerAuthBearer},
+		{"team-or", "acme/other", mustSlug("bitbucket", "acme/other"), copyContainerID("team-or-api-key"), teamOrValue, "https://openrouter.example/api", providerAuthBearer},
 		{config.AnthropicKeyAccount, "acme/app", mustSlug("github", "acme/app"), copyRepoContainerID(mustSlug("github", "acme/app"), config.AnthropicSecret), ownAnthropicValue, anthropicAPIURL, providerAuthXAPIKey},
 	}
 	for _, w := range want {
@@ -1348,13 +1346,11 @@ func TestTheCopyWritesEveryModelKey(t *testing.T) {
 		}
 	}
 
-	// The provider's own secret is superseded for the repository its
-	// runner-path key credential admits: the entry for acme/app holds the
-	// credential's container value and not the one sitting in
-	// providers.team-or.secret, which no run of that repository is served
-	// (D1670, MC23) — and no line of this run printed either.
-	if got := bundleEntry(t, h.sm, h.bundle, mustSlug("github", "acme/app"), "team-or").Value(); got == supersededValue {
-		t.Errorf("team-or for acme/app holds the value of providers.team-or.secret, which the runner-path key credential serving that provider superseded")
+	// The credential's derived container is read by no copy (KS11, D2975): the
+	// entry for acme/app holds the provider's own secret, and no line of this
+	// run printed the credential container's value either.
+	if got := bundleEntry(t, h.sm, h.bundle, mustSlug("github", "acme/app"), "team-or").Value(); got == credentialContainerValue {
+		t.Errorf("team-or for acme/app holds the value of the key credential's container, which no copy reads since KS11")
 	}
 
 	// A provider a repository may not send code to is no entry for it: a key

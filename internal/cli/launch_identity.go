@@ -148,11 +148,12 @@ var launchAskTicket = func(ctx context.Context, i *launchIssuer, req identitywir
 // launchIdentity is the ID token a launch presents to the installation's
 // credentials service: the launcher's own Google ID token for the service's
 // URL, which is the identity the service's person class verifies (C1, LM3). It
-// is the plain mint the slip and a pairing ask with, and a package variable for
+// is the person's own mint (personIdentity) — the ADC login, and the gcloud
+// token when the service refuses it (personMint) — and a package variable for
 // the same reason slipIdentity is one: no test may run gcloud. A resident
 // service presents the token of the account it runs as instead, read from the
 // metadata server (residentIdentity), and reaches this one never.
-var launchIdentity = func(ctx context.Context, serviceURL string) (string, error) {
+var launchIdentity = func(ctx context.Context, serviceURL string) (personMint, error) {
 	return personIdentity(ctx, serviceURL, "a run's identity ticket is asked for")
 }
 
@@ -227,7 +228,7 @@ const (
 type launchIssuer struct {
 	service  string
 	now      time.Time
-	identity func(ctx context.Context, serviceURL string) (string, error)
+	identity func(ctx context.Context, serviceURL string) (personMint, error)
 }
 
 // ticketUnanswered is an attempt the service did not answer, which is the one
@@ -457,10 +458,19 @@ func (e *cloudEnv) serviceConfig() *localcfg.Config {
 }
 
 // presentedIdentity is the identity this launch presents to the service: the
-// seam a resident service sets, and the launcher's own everywhere else.
-func (e *cloudEnv) presentedIdentity() func(ctx context.Context, serviceURL string) (string, error) {
+// seam a resident service sets, and the launcher's own everywhere else. The
+// resident's own token carries no second mint (personMint.Gcloud): it is minted
+// for this service's URL, which is the audience the service admits whatever
+// release it is.
+func (e *cloudEnv) presentedIdentity() func(ctx context.Context, serviceURL string) (personMint, error) {
 	if e.identity != nil {
-		return e.identity
+		return func(ctx context.Context, serviceURL string) (personMint, error) {
+			tok, err := e.identity(ctx, serviceURL)
+			if err != nil {
+				return personMint{}, err
+			}
+			return personMint{Token: tok}, nil
+		}
 	}
 	return launchIdentity
 }
@@ -616,18 +626,20 @@ func (i *launchIssuer) ask(ctx context.Context, req identitywire.TicketRequest) 
 		// rather than sent half-built, and the reason names no value.
 		return out, errors.New("the ticket ask could not be built")
 	}
-	hreq, err := http.NewRequestWithContext(actx, http.MethodPost, strings.TrimSuffix(i.service, "/")+identitywire.TicketPath, bytes.NewReader(body))
-	if err != nil {
-		return out, errors.New("the ticket ask could not be built")
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Accept", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+identity)
-	hreq.Header.Set(credsvc.HeaderPersonIdentity, identity)
 	// The slip's own client, and not a second one: no redirect (the request
 	// carries this launcher's ID token, and a followed 307 would carry it to
 	// whatever host a Location named), no cookie jar, one bound.
-	resp, err := slipClient().Do(hreq)
+	resp, err := personMintDo(actx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(i.service, "/")+identitywire.TicketPath, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("the ticket ask could not be built")
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		return slipClient().Do(hreq)
+	})
 	if err != nil {
 		return out, i.unanswered(remote(fmt.Errorf("%w: the installation's credentials service could not be reached, and a launch on an installation that has one takes its run's identity there: no ticket was issued and nothing started; check that the service is deployed and answering — '%s doctor' reads the installation's service and '%s update' re-applies it — and launch again", errLaunchTicketAnswer, selfCommand(), selfCommand())))
 	}

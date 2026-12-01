@@ -25,7 +25,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -399,7 +398,11 @@ type run struct {
 	routedClaude *config.RoutingClaude
 	// job is the identity this run adopted from the Cloud Run job it is in,
 	// computed and matched in admissionCheck (projectjob.go, plan task 3.3):
-	// the (profile, provider, account) the job's own name was computed from.
+	// the (profile, provider, account) a per-account job's own name was computed
+	// from, or the (profile, catalog entry) of a profile job (J1) — a job whose
+	// name holds no provider, no account and no review twin, and whose readers
+	// therefore ask for those through the functions that know which kind it is
+	// (runKind, checkJobClass, reviewClassRun).
 	// A zero value means the run is in a per-repository job — or is not on
 	// Cloud Run at all — and r.job.Profile == "" is how every reader tells
 	// them apart (projectJob). It is written once, before any git credential
@@ -2438,13 +2441,20 @@ func (r *run) startProxiedGit(ctx context.Context) error {
 // refusal as retryable").
 func (r *run) sharedJobNeedsTheProxy(ctx context.Context) error {
 	job, project := r.projectJob()
-	if !project || job.Provider != gitprov.KindBitbucket {
+	if !project {
 		// A per-repository job holds its own mounted token, so a repository
-		// the block does not admit is exactly the run B1.7 left unproxied; a
-		// project job of another provider is not this rule's at all.
+		// the block does not admit is exactly the run B1.7 left unproxied.
 		return nil
 	}
-	canonical, err := projectpolicy.Canonical(job.Provider, r.spec.Repo)
+	// A project job's kind is the run's own on a profile job (runKind): the
+	// profile job's name carries no forge, and this rule is about the
+	// repository the run is for. A project job of another provider is not this
+	// rule's at all.
+	kind, ok := r.runKind()
+	if !ok || kind != gitprov.KindBitbucket {
+		return nil
+	}
+	canonical, err := projectpolicy.Canonical(kind, r.spec.Repo)
 	if err != nil {
 		// admissionCheck canonicalises the repository before it reaches the
 		// project branch, so this is unreachable; refusing rather than
@@ -2455,7 +2465,7 @@ func (r *run) sharedJobNeedsTheProxy(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	what := fmt.Sprintf("this run is in the shared Bitbucket job %s, which mounts no Bitbucket token: its git, REST, submodule and LFS traffic reaches bitbucket.org only through the installation's credentials service, and that service does not serve %s", gcp.ProjectJobName(job.Profile, job.Provider, job.Account), canonical)
+	what := fmt.Sprintf("this run is in the shared Bitbucket job %s, which mounts no Bitbucket token: its git, REST, submodule and LFS traffic reaches bitbucket.org only through the installation's credentials service, and that service does not serve %s", job.name(), canonical)
 	var why string
 	switch {
 	case !found || p == nil || p.BitbucketToken == nil:
@@ -3059,10 +3069,7 @@ func (r *run) cloneKind() (string, bool) {
 }
 
 func (r *run) checkoutKind() (string, bool) {
-	if job, project := r.projectJob(); project {
-		return job.Provider, true
-	}
-	return providerForSlug(r.d.Store.Slug(), r.spec.Repo)
+	return r.runKind()
 }
 
 // BakedRepoRoot is the directory a shared image keeps the repositories it baked
@@ -3591,11 +3598,20 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// provider is opened now if anything but fugaro.yaml names it.
 	switch job, project := r.projectJob(); {
 	case project:
-		// On a project job the provider is the one the job's own name pins,
-		// which admissionCheck matched (projectjob.go). FUGARO_GIT_PROVIDER is
-		// not consulted here even as a default: a run that got this far has
-		// already refused if the variable disagreed (admissionCheck).
-		if err := r.openProvider(ctx, job.Provider, "the project job "+gcp.ProjectJobName(job.Profile, job.Provider, job.Account)); err != nil {
+		// On a project job the provider is the one admissionCheck resolved and
+		// matched (runKind, projectjob.go): the job's own name's on a
+		// per-account job and the run's identity's on a profile one, whose name
+		// carries no forge. FUGARO_GIT_PROVIDER is not consulted here even as a
+		// default: a run that got this far has already refused if the variable
+		// disagreed (admissionCheck).
+		kind, ok := r.runKind()
+		if !ok {
+			// Unreachable: admissionCheck refused a run whose slug and
+			// repository name no one repository under any kind, and it runs
+			// before the provider is opened.
+			return fmt.Errorf("this run is in the project job %s, and the slug it was launched with is not the slug of the repository its task names under any provider kind: the run stops before opening a provider", job.name())
+		}
+		if err := r.openProvider(ctx, kind, "the project job "+job.name()); err != nil {
 			return err
 		}
 	case r.d.ProviderKind != "":

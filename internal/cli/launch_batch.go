@@ -282,16 +282,18 @@ func (e *cloudEnv) registerJob(ctx context.Context, req identitywire.JobRequest)
 	if err != nil {
 		return remote(fmt.Errorf("this launch could not mint the identity it registers the run's Batch job with, so the job the create returned is not registered and nothing can claim the run's identity: %s. '%s doctor' reads the installation's service and '%s update' re-applies it", oneLine(err.Error()), selfCommand(), selfCommand()))
 	}
-	hreq, err := http.NewRequestWithContext(actx, http.MethodPost, strings.TrimSuffix(service, "/")+identitywire.JobPath, bytes.NewReader(body))
-	if err != nil {
-		return errors.New("the registration's body could not be built")
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Accept", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+identity)
-	hreq.Header.Set(credsvc.HeaderPersonIdentity, identity)
 	// The ticket ask's own client, and not a second one (slipClient).
-	resp, err := slipClient().Do(hreq)
+	resp, err := personMintDo(actx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(service, "/")+identitywire.JobPath, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("the registration's body could not be built")
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		return slipClient().Do(hreq)
+	})
 	if err != nil {
 		return remote(fmt.Errorf("the installation's credentials service could not be reached to register the run's Batch job, so nothing can claim the run's identity: %s", oneLine(err.Error())))
 	}

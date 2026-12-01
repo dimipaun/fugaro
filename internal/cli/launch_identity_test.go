@@ -215,9 +215,9 @@ func ticketWorld(t *testing.T, base, url string, svc *launchService) *ticketLaun
 	launchAskTicket = func(ctx context.Context, i *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
 		return i.askRetry(ctx, req)
 	}
-	launchIdentity = func(context.Context, string) (string, error) {
+	launchIdentity = func(context.Context, string) (personMint, error) {
 		r.minted++
-		return ticketIdentity, nil
+		return personMint{Token: ticketIdentity}, nil
 	}
 	ticketSleep = func(_ context.Context, d time.Duration) error {
 		r.waits = append(r.waits, d)
@@ -666,9 +666,9 @@ func TestResidentLauncherAsksTheIssuer(t *testing.T) {
 	// metadata server's: the person's mint a command uses is never reached, and
 	// a launch that fell back to it would fail here with no gcloud at all.
 	prevMint, prevSelf, prevAsk := launchIdentity, selfCommand, launchAskTicket
-	launchIdentity = func(context.Context, string) (string, error) {
+	launchIdentity = func(context.Context, string) (personMint, error) {
 		t.Error("a resident launch minted the launcher's own identity, and a container holds no gcloud and no person")
-		return "", context.Canceled
+		return personMint{}, context.Canceled
 	}
 	selfCommand = func() string { return "fugaro" }
 	// The resident's ask is the one under test, so it is the real one here.

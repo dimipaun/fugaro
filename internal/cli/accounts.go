@@ -524,8 +524,8 @@ type accountsClearOptions struct {
 // prints neither a value nor a secret ID (F27).
 //
 // It refuses no coding agent's session, and that is a decision rather than an
-// omission. The commands that refuse one (fugaro allow-delete, fugaro managed
-// flag) are the ones whose own output is an approval of a later cloud change,
+// omission. The command that refuses one (fugaro managed flag) is one whose
+// own output is an approval of a later cloud change,
 // read back by a gate; this command approves nothing and records no decision.
 // Its nearest neighbours are fugaro budget set and fugaro budget kill: writes
 // to this same database with this same person's credentials, refusing no
@@ -580,8 +580,8 @@ approves nothing: it takes off a hold the service placed, on a credential you
 have already replaced the token for, and the service marks it broken again if
 the token is still refused. fugaro budget set and fugaro budget kill — the
 same kind of write to the same database, with the same credentials — refuse no
-agent either, and fugaro allow-delete and fugaro managed flag, which do, are
-commands whose own output is an approval of a later cloud change.`,
+agent either, and fugaro managed flag, which does, is a
+command whose own output is an approval of a later cloud change.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return accountsClear(cmd, o, args[0]) },
 	}

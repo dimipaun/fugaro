@@ -2400,8 +2400,9 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 // a project's image catalog: the installation's pinned base image, as a
 // prebuilt entry marked default (D2305, S10). The name is the base image kind's
 // because that is what the entry holds, and `fugaro image ls` reads the two
-// side by side.
-const defaultCatalogEntryName = "base"
+// side by side. It is config.DefaultCatalogEntry, the one spelling of the name
+// the deployer and the runner read when they compute which jobs exist (F13).
+const defaultCatalogEntryName = config.DefaultCatalogEntry
 
 // writeDefaultCatalogEntry writes the project's default catalog entry into the
 // local config, so that the shared project jobs of every profile have an image

@@ -7293,14 +7293,14 @@ var slipGrant = slipGrantOverService
 // slipIdentity mints the launcher's own Google ID token for serviceURL, which
 // is the identity the service's launcher class verifies (DS1.2, D1938).
 //
-// It is the PLAIN mint the read path presents (serviceReadIdentity), for the
-// audience rather than for the token: a plain mint's audience is gcloud's own
-// client id (credsvc.GcloudAudience), which the launcher class admits and which
-// is the only one a person's account can mint — gcloud refuses --audiences for
-// a user account. That a gcloud-audience token replaying a member's own access
-// also gets a slip at this route is accepted and documented rather than
-// refused (D1939, D1944).
-var slipIdentity = func(ctx context.Context, serviceURL string) (string, error) {
+// It mints the person's own token (personIdentity), and it presents the gcloud
+// one instead when the service refuses it (personMint): the launcher class
+// admits an ADC-minted token from this release (credsvc.ADCAudience) and a
+// gcloud one from before it, and a launch meets whichever deployment the
+// installation has. That a gcloud-audience token replaying a member's own access
+// also gets a slip at this route is accepted and documented rather than refused
+// (D1939, D1944).
+var slipIdentity = func(ctx context.Context, serviceURL string) (personMint, error) {
 	return personIdentity(ctx, serviceURL, "a run's slip is asked for")
 }
 
@@ -7325,15 +7325,17 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 	if err != nil {
 		return credsvc.SlipGrantResponse{}, errors.New("the grant call's request could not be built")
 	}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.SlipPath, bytes.NewReader(body))
-	if err != nil {
-		return credsvc.SlipGrantResponse{}, errors.New("the grant call's request could not be built")
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Accept", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+identity)
-	hreq.Header.Set(credsvc.HeaderPersonIdentity, identity)
-	resp, err := slipClient().Do(hreq)
+	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.SlipPath, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("the grant call's request could not be built")
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		return slipClient().Do(hreq)
+	})
 	if err != nil {
 		return credsvc.SlipGrantResponse{}, errors.New("the installation's credentials service could not be reached")
 	}

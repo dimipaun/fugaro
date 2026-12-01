@@ -75,31 +75,16 @@ var personGrant = personGrantOverService
 // workspace's service at serviceURL — the identity the workspace's launcher
 // class verifies (C2's Launchers) and the only credential this call presents.
 //
-// It is the PLAIN mint and not the account-aware one (personIdentityArgs): the
-// account it is reached with is a person's own, because a service account never
-// asks for a grant at all (D2976), and gcloud refuses --audiences outright for
-// a user account. Its audience is therefore gcloud's own client id, which is
-// the audience the workspace's launcher class admits for a person exactly as
-// the installation's does (D1939, D1944).
+// It is the person's own mint (personIdentity), which the workspace's launcher
+// class verifies exactly as the installation's does (C2's Launchers, D1939,
+// D1944): a service account never asks for a grant at all (D2976), so the
+// account it is reached with is a person's own.
 //
 // It is a package variable so that a test replaces it: no test mints a real
 // credential, and no value this returns or refuses with reaches an error, a log
 // line or an output — the refusals below name the work and never the service.
-var personGrantIdentity = func(ctx context.Context, serviceURL string) (string, error) {
-	if _, err := reviewGcloudLookPath(reviewGcloudBin); err != nil {
-		return "", fmt.Errorf("%s is not on PATH", reviewGcloudBin)
-	}
-	cctx, cancel := context.WithTimeout(ctx, reviewIdentityTimeout)
-	defer cancel()
-	out, err := reviewGcloudRun(cctx, "auth", "print-identity-token", "--quiet")
-	if err != nil {
-		return "", fmt.Errorf("your own Google ID token could not be minted; run `%s auth login`", reviewGcloudBin)
-	}
-	tok := strings.TrimSpace(string(out))
-	if tok == "" || len(tok) > reviewIdentityMaxBytes || !reviewPrintableToken(tok) {
-		return "", fmt.Errorf("`%s auth print-identity-token` answered with no usable identity token", reviewGcloudBin)
-	}
-	return tok, nil
+var personGrantIdentity = func(ctx context.Context, serviceURL, what string) (personMint, error) {
+	return personIdentity(ctx, serviceURL, what)
 }
 
 // personGrantOverService is the grant call: the launcher's own identity token
@@ -112,7 +97,7 @@ func personGrantOverService(ctx context.Context, serviceURL string, req creds.Pe
 	if err := checkSlipServiceURL(serviceURL); err != nil {
 		return creds.PersonGrant{}, errors.New("the workspace's service address is not one this launcher sends its own identity token to")
 	}
-	identity, err := personGrantIdentity(ctx, serviceURL)
+	identity, err := personGrantIdentity(ctx, serviceURL, "a grant for your workspace is asked for")
 	if err != nil {
 		return creds.PersonGrant{}, err
 	}
@@ -120,14 +105,16 @@ func personGrantOverService(ctx context.Context, serviceURL string, req creds.Pe
 	if err != nil {
 		return creds.PersonGrant{}, errors.New("the workspace grant call's request could not be built")
 	}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.SlipPath, bytes.NewReader(body))
-	if err != nil {
-		return creds.PersonGrant{}, errors.New("the workspace grant call's request could not be built")
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Accept", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+identity)
-	resp, err := slipClient().Do(hreq)
+	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.SlipPath, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("the workspace grant call's request could not be built")
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		return slipClient().Do(hreq)
+	})
 	if err != nil {
 		return creds.PersonGrant{}, errors.New("the workspace's credentials service could not be reached")
 	}

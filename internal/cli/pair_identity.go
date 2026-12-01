@@ -89,10 +89,11 @@ var (
 )
 
 // pairIdentity mints the operator's own Google ID token for serviceURL, which
-// is the identity the service's person class verifies (C1, LM3). It is the same
-// plain mint the slip asks with, and a package variable for the same reason
-// slipIdentity is one: no test may run gcloud.
-var pairIdentity = func(ctx context.Context, serviceURL string) (string, error) {
+// is the identity the service's person class verifies (C1, LM3). It is the
+// person's own mint (personIdentity) — the ADC login, and the gcloud token when
+// the service refuses it (personMint) — and a package variable for the same
+// reason slipIdentity is one: no test may run gcloud.
+var pairIdentity = func(ctx context.Context, serviceURL string) (personMint, error) {
 	return personIdentity(ctx, serviceURL, "a pairing token is asked for")
 }
 
@@ -221,18 +222,20 @@ func pairAskOverService(ctx context.Context, serviceURL, path string, req, out a
 	if err != nil {
 		return errors.New("the identity call's request could not be built")
 	}
-	hreq, err := http.NewRequestWithContext(sctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+path, bytes.NewReader(body))
-	if err != nil {
-		return errors.New("the identity call's request could not be built")
-	}
-	hreq.Header.Set("Content-Type", "application/json")
-	hreq.Header.Set("Accept", "application/json")
-	hreq.Header.Set("Authorization", "Bearer "+identity)
-	hreq.Header.Set(credsvc.HeaderPersonIdentity, identity)
 	// The slip's own client, and not a second one: no redirect (the request
 	// carries this operator's ID token, and a followed 307 would carry it to
 	// whatever host a Location named), no cookie jar, one bound.
-	resp, err := slipClient().Do(hreq)
+	resp, err := personMintDo(sctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+path, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("the identity call's request could not be built")
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		return slipClient().Do(hreq)
+	})
 	if err != nil {
 		return remote(fmt.Errorf("%w: the installation's credentials service could not be reached, and a pairing on an installation that has one mints both of its tokens there: nothing was written and no token exists; check that the service is deployed and answering — '%s doctor' reads the installation's service and '%s update' re-applies it — and ask again", errPairIssuerAnswer, selfCommand(), selfCommand()))
 	}

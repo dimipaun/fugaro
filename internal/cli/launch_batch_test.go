@@ -285,7 +285,7 @@ func newBatchLaunchWorld(t *testing.T, answers map[string]ticketAnswer) *batchLa
 	launchAskTicket = func(ctx context.Context, i *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
 		return i.askRetry(ctx, req)
 	}
-	launchIdentity = func(context.Context, string) (string, error) { return ticketIdentity, nil }
+	launchIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: ticketIdentity}, nil }
 	selfCommand = func() string { return "fugaro" }
 	t.Cleanup(func() {
 		launchIdentity, selfCommand, launchAskTicket = prevIdentity, prevSelf, prevAsk

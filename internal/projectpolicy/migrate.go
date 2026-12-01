@@ -1042,11 +1042,14 @@ func migrateV10ToV11(raw json.RawMessage) (json.RawMessage, Change, error) {
 //
 // The split is internal/craft's one rule (craft.SplitCrossPathPools) and not a
 // second copy of it: the halves are the node's own craft_credentials types
-// through config.CredentialServingPath, the order is the pool's own member
+// through config.PoolWalkPath (the half that WALKS a pool's list, which KS11
+// leaves where it was: a provider key is the credentials service's to hold and
+// the run's own gateway's to walk, F24), the order is the pool's own member
 // order, and the craft's half is its model — the node's crafts block, with the
 // inheritance config.CraftParent applies — resolved through the node's own
-// routing switch and providers block. A step may read nothing but the node, and
-// this one does not: a rung the node does not carry (the installation's
+// routing switch and providers block. A step may
+// read nothing but the node, and this one does not: a rung the node does not
+// carry (the installation's
 // agent.models.<role>) is not its to read, and where the node resolves nothing
 // the craft keeps the half the pool's first member is on, which is what the
 // config side answers for the same craft.

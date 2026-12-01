@@ -697,6 +697,7 @@ func TestIssueRouteRefusesEveryOtherClass(t *testing.T) {
 	for _, aud := range []struct{ name, aud string }{
 		{name: "the service's own audience"},
 		{name: "gcloud's default audience", aud: GcloudAudience},
+		{name: "the ADC audience", aud: ADCAudience},
 	} {
 		t.Run(aud.name, func(t *testing.T) {
 			for _, caller := range callers {

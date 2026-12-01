@@ -123,7 +123,7 @@ None.
 
 ## UNVERIFIED
 
-- U1. Whether the existing `slug_plan_task_updated_at` composite index serves a prefix range on `plan_task`, or a new plan field and index are needed. Settled by the D3535 task against the Firestore index rules, then by Check 970.
+- U1. Whether the existing `slug_plan_task_updated_at` composite index serves a prefix range on `plan_task`, or a new plan field and index are needed. Settled by the D3535 task (2026-11-30) against the Firestore index rules: the existing row serves it — the range is ordered first, as the service requires, and the repository equality is that row's first field — so no new index and no new field ship. Check 970 still confirms it end to end.
 - U2. That the Cloud Run REST API (not only the pinned Go client) has no list filter for executions. Settled by the API reference. D3540 does not depend on it.
 - U3. That 0.30.5 exists. The newest tag on `origin` is `v0.30.4` (A7). Nothing in the plan depends on it.
 - U4. That `Sweeper.Sweep` needs no terminal execution older than 24 h. `liveExecutions` skips terminal ones, but the task re-reads every use of `execs` before it bounds the listing.

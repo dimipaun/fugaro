@@ -255,6 +255,35 @@ type TF struct {
 	// Out receives the progress output (stdout and stderr) of init, plan,
 	// apply and state rm. Nil discards it; stderr still reaches ExitError.
 	Out io.Writer
+
+	// LockTimeout is how long a command that can take the state lock waits
+	// for one another process holds. Zero is lockTimeout (60s), which is what
+	// every command but `fugaro update` uses. The update that holds the
+	// project's update lease is the one caller that sets another value: the
+	// lease says no other update of this project is running anywhere, so a
+	// lock still held is a run's own terraform or a machine that died holding
+	// one, and neither clears in a minute (UP1b).
+	LockTimeout time.Duration
+
+	// Guard, when it is not nil, is asked before every command runs. An error
+	// it returns is that command's failure and the command is not started:
+	// `fugaro update` installs one that starts nothing new once the project's
+	// update lease is somebody else's (UP1b, D3478).
+	Guard func(ctx context.Context) error
+
+	// LockWait, when it is not nil, is called once with a line while
+	// Terraform waits for the state lock, so a person sees a run that is
+	// waiting rather than a run that hung (D3436).
+	LockWait func(line string)
+}
+
+// lock is the -lock-timeout every command that can take the state lock is run
+// with.
+func (t *TF) lock() string {
+	if t.LockTimeout <= 0 {
+		return lockTimeout
+	}
+	return "-lock-timeout=" + t.LockTimeout.String()
 }
 
 // The supported terraform versions: >= 1.9.0 and < 2.0.0.
@@ -370,7 +399,7 @@ func (t *TF) Init(ctx context.Context, backendConfig map[string]string) error {
 // With -detailed-exitcode, exit 0 means no changes and 2 means changes; only
 // 1 (or anything else) is a failure.
 func (t *TF) Plan(ctx context.Context, out string) (changed bool, err error) {
-	args := []string{"plan", "-input=false", "-no-color", lockTimeout, "-detailed-exitcode", "-out=" + out, "-var-file=terraform.tfvars.json"}
+	args := []string{"plan", "-input=false", "-no-color", t.lock(), "-detailed-exitcode", "-out=" + out, "-var-file=terraform.tfvars.json"}
 	code, err := t.run(ctx, args, nil)
 	var ee *ExitError
 	if errors.As(err, &ee) && code == 2 {
@@ -394,7 +423,7 @@ func (t *TF) Plan(ctx context.Context, out string) (changed bool, err error) {
 // real_terraform_test.go: the block is read from the configuration, so a
 // destroy plan refuses a resource whose configuration still carries it).
 func (t *TF) PlanDestroy(ctx context.Context, out string) (changed bool, err error) {
-	args := []string{"plan", "-destroy", "-input=false", "-no-color", lockTimeout, "-detailed-exitcode", "-out=" + out, "-var-file=terraform.tfvars.json"}
+	args := []string{"plan", "-destroy", "-input=false", "-no-color", t.lock(), "-detailed-exitcode", "-out=" + out, "-var-file=terraform.tfvars.json"}
 	code, err := t.run(ctx, args, nil)
 	var ee *ExitError
 	if errors.As(err, &ee) && code == 2 {
@@ -533,7 +562,7 @@ func (t *TF) Apply(ctx context.Context, planFile string) error {
 	if !st.Mode().IsRegular() {
 		return fmt.Errorf("terraform apply: %s is not a saved plan file", planFile)
 	}
-	_, err = t.run(ctx, []string{"apply", "-input=false", "-no-color", lockTimeout, planFile}, nil)
+	_, err = t.run(ctx, []string{"apply", "-input=false", "-no-color", t.lock(), planFile}, nil)
 	return err
 }
 
@@ -566,7 +595,7 @@ func (t *TF) StateRm(ctx context.Context, addrs ...string) error {
 			return fmt.Errorf("terraform state rm: bad address %q", a)
 		}
 	}
-	_, err := t.run(ctx, append([]string{"state", "rm", lockTimeout}, addrs...), nil)
+	_, err := t.run(ctx, append([]string{"state", "rm", t.lock()}, addrs...), nil)
 	return err
 }
 
@@ -583,6 +612,11 @@ func (t *TF) capture(ctx context.Context, args ...string) ([]byte, error) {
 // an *ExitError (Plan reads 2 as "changes"). A nil stdout routes stdout to
 // progress (t.Out) alongside stderr, as capture's non-nil stdout doesn't.
 func (t *TF) run(ctx context.Context, args []string, stdout io.Writer) (int, error) {
+	if t.Guard != nil {
+		if err := t.Guard(ctx); err != nil {
+			return -1, err
+		}
+	}
 	progress := t.Out
 	if progress == nil {
 		progress = io.Discard
@@ -599,7 +633,11 @@ func (t *TF) run(ctx context.Context, args []string, stdout io.Writer) (int, err
 	cmd.Dir = t.dir
 	cmd.Env = slices.Clone(t.env) // never nil, which would inherit ours
 	cmd.Stdout = stdout
-	cmd.Stderr = io.MultiWriter(&stderr, safeProgress)
+	var errStream io.Writer = io.MultiWriter(&stderr, safeProgress)
+	if t.LockWait != nil {
+		errStream = io.MultiWriter(errStream, &lockWatcher{line: t.LockWait})
+	}
+	cmd.Stderr = errStream
 	cmd.WaitDelay = 5 * time.Second
 	name := args[0]
 	if name == "state" && len(args) > 1 {
@@ -614,6 +652,39 @@ func (t *TF) run(ctx context.Context, args []string, stdout io.Writer) (int, err
 		return -1, fmt.Errorf("terraform %s: %w", name, err)
 	}
 	return 0, nil
+}
+
+// lockWaitMarker is what Terraform prints when it starts waiting for a state
+// lock another process holds. Its own text, so a version that words it
+// differently leaves the line unsaid rather than printing one about a wait
+// that is not happening.
+const lockWaitMarker = "Acquiring state lock"
+
+// lockWatcher says, once per command, that Terraform is waiting for the state
+// lock: what a person needs is to know that a long command is a wait and not a
+// hang, and which state lock it is theirs to read in the lines Terraform
+// prints beside it (D3436).
+type lockWatcher struct {
+	line func(string)
+	seen bool
+	held []byte
+}
+
+func (w *lockWatcher) Write(p []byte) (int, error) {
+	if !w.seen {
+		w.held = append(w.held, p...)
+		if i := strings.Index(string(w.held), lockWaitMarker); i >= 0 {
+			w.seen = true
+			w.line("terraform is waiting for the state lock")
+		}
+		// The marker is printed in the first bytes of the wait; a tail this
+		// long that does not hold it is not going to (a line of progress is
+		// far shorter, and this is only kept until the marker is found).
+		if len(w.held) > 4096 {
+			w.held = nil
+		}
+	}
+	return len(p), nil
 }
 
 // syncWriter serializes writes to w, so the stdout and stderr copy
