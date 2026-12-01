@@ -16,7 +16,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
-	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/pricing"
@@ -698,8 +697,10 @@ func viewRepoURL(lc *localcfg.Config, v repoView) (string, error) {
 
 // cloudStep is fugaro image refresh for the checkout's repository, in this
 // process (runImageRefresh, decision U16). `--check` reports cloudCheck's
-// state without running the refresh. In a coding agent's session (U7) the step
-// is skipped before anything is read, so nothing there can fail it. Otherwise
+// state without running the refresh. A coding agent's session is admitted like
+// any other run (AG5c, D3425): the step reads its verdict and runs the refresh,
+// whose own fences are what bound it — the gate's per-build admission, and the
+// refusal of a step that would ask for a name nobody there can type. Otherwise
 // (a real run, or --check) a real local-file error (cloudFailed) stops the
 // checkout: a failure, not a skip; where there is nothing to refresh from here
 // (cloudNotHere, U9) the step is skipped.
@@ -739,9 +740,6 @@ func cloudStep(ctx context.Context, u *stepCtx) stepResult {
 			return stepResult{state: stepStale, reason: v.reason}
 		}
 		return stepResult{state: stepSkipped, reason: v.reason}
-	}
-	if u.agent != "" {
-		return stepResult{state: stepSkipped, reason: cloudAgentRefusal(u)}
 	}
 	v, failed := verdict()
 	if failed != nil {
@@ -803,9 +801,6 @@ func viewCloudStep(ctx context.Context, u *stepCtx) stepResult {
 		}
 		return stepResult{state: stepSkipped, reason: v.reason}
 	}
-	if u.agent != "" {
-		return stepResult{state: stepSkipped, reason: cloudAgentRefusal(u)}
-	}
 	v, failed := verdict()
 	if failed != nil {
 		return *failed
@@ -846,21 +841,6 @@ func viewRefreshOptions(u *stepCtx, rv *refreshView) refreshOptions {
 	ro := u.o.refresh
 	ro.view, ro.yes = rv, u.o.yes
 	return ro
-}
-
-// cloudAgentRefusal is why the cloud step applies nothing in a coding agent's
-// session (U7), in one place: cloudStep returns it as its own skip, and the
-// checkout stage of the converge refuses the step with it before the step is
-// reached, its plan being local-only under a marker
-// (init_checkout_upgrade.go). One refusal, one wording, so the step and the
-// stage that plans it say the same thing about the same session.
-func cloudAgentRefusal(u *stepCtx) string {
-	reason := fmt.Sprintf("a coding agent's session (%s is set) never applies cloud changes, by design; in your own terminal window, not through the agent, run %s (that terminal is what confirms every step, each billable build included)",
-		u.agent, u.cloudCommand())
-	if h := initflow.IDEHint(u.agent); h != "" {
-		reason += " (" + h + ")"
-	}
-	return reason
 }
 
 // cloudCommand is the command that really runs the cloud half on the screen

@@ -908,8 +908,6 @@ export const SPAWN_KIND_FOR: Record<ArgumentKind, SpawnArgumentKind> = Object.fr
   setupAnswers: 'stdin',
   // The models write's three (MW1, D2903): the two prices and the route are
   // `=`-form words and the model ID is the positional behind the terminator.
-  // The mapping is total over ipc.ts's kinds, so these three are what a kind
-  // added there without an argv spelling would fail to compile on.
   modelRoute: 'equalsValue',
   modelPrice: 'equalsValue',
   modelId: 'terminatedValue',
@@ -921,13 +919,6 @@ export const SPAWN_KIND_FOR: Record<ArgumentKind, SpawnArgumentKind> = Object.fr
   imageDockerfile: 'equalsValue',
   imageTags: 'equalsList',
   imageDescription: 'equalsText',
-  // `licenceKey` is the kind whose operation spawns nothing
-  // (`licence.read`/`licence.save`, S2.7, carry `command: null`): the mapping is
-  // total over ipc.ts's kinds, and `value` is what a bare word would reach an
-  // argv as if one ever did -- which is the one thing a licence key must never
-  // do (S2.1's hand-off: the key travels in a child's environment and in no
-  // argv).
-  licenceKey: 'value',
   // The plan window's three (RW, D3534). The mapping is the identity, which is
   // what the total record over ipc.ts's kinds needs: each is a word of its own
   // pattern and the two vocabularies name it the same way, so a fourth word with

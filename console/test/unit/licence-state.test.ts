@@ -137,7 +137,11 @@ const OPERATIONS: readonly ConsoleOperation[] = CONSOLE_OPERATIONS
  * refused the write and kept the window would leave the write working behind the
  * pencil. The two **plan** rows beside them are **not** here: a plan writes
  * nothing, so the lapse keeps it, which is the asymmetry the setup pair is the
- * case for and the models pair is the second case. */
+ * case for and the models pair is the second case. **The licence editor is not
+ * here either** (ED2a, D3549), and it is the class's one deliberate exclusion
+ * rather than a gap: its row replaced the write that kept the key, and a key is
+ * the lapse's way out (§5.6), so the window that takes one has to answer exactly
+ * when everything else is refused. */
 const THE_REFUSED: readonly OperationName[] = [
   'run.launch',
   'settings.edit',
@@ -344,8 +348,11 @@ describe('the refused class is the table\'s column', () => {
     // including the one where nothing can be launched -- and the mechanical half
     // of that rule is that its two rows spawn nothing: a table where a row with
     // no command carries the column is refused at registration, so a lapse can
-    // never make the way out unreachable.
-    for (const name of ['licence.read', 'licence.save'] as const) {
+    // never make the way out unreachable. ED2a replaced the write that carried
+    // the key as an argument with the window that takes it as a paste
+    // (`licence.editor.open`), and the window is the same row by this rule: what
+    // it writes is this process's own store, so it spawns nothing either.
+    for (const name of ['licence.read', 'licence.editor.open'] as const) {
       const row = OPERATIONS.find((operation) => operation.name === name)
       expect(row?.refusedAfterLapse, name).toBeUndefined()
       expect(row?.command, name).toBeNull()
@@ -486,7 +493,7 @@ describe('the lapse, at the handler', () => {
       'budget.show',
       'live.watch',
       'licence.read',
-      'licence.save',
+      'licence.editor.open',
       'installation.current',
       'startup.compatibility',
     ] as const) {

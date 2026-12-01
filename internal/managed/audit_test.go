@@ -272,45 +272,29 @@ func TestManagedAuditWriteFailureFailsTheCommand(t *testing.T) {
 	}
 }
 
-// Which version of the owner's list admitted a delete is a field with the same
-// weight as the plan digest: without it an owner cannot audit a removal
-// against the file they wrote.
-func TestManagedAuditRecordsTheDeleteListGeneration(t *testing.T) {
-	s, _ := auditStorage(t)
-	apply := auditApply()
-	apply.DeleteListGeneration = 42
-	rec := AuditRecordFor(apply, ConvergeAdmitted([]byte("{}"), []string{"the address is one the owner's list approves"}))
-
-	got, _, data := auditRoundTrip(t, s, rec)
-	if got.DeleteListGeneration != "42" {
-		t.Errorf("the record's delete_list_generation is %q, want %q", got.DeleteListGeneration, "42")
-	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := raw["delete_list_generation"]; !ok {
-		t.Errorf("the record's bytes carry no delete_list_generation: %s", data)
-	}
-}
-
-// The negative half, and the reason the field is a string: an apply that judged
-// no removal carries an EMPTY field rather than a zero, because a zero reads as
-// "generation 0 of the owner's list was in force" and no such list exists.
-func TestManagedAuditRecordsNoDeleteListGenerationWhenNoRemovalWasJudged(t *testing.T) {
+// The field stays, and it is written as 0 now that no list is consulted (DG1c,
+// D3452): 0 already means "no list consulted", so an owner reading a record of
+// this release is told the same fact the funders of the field are, and the
+// record's version is not bumped for a value whose meaning has not moved. An
+// apply writes it whatever it judged — the field is not one a removal turns on
+// any more, because no removal reads a list.
+func TestAuditDeleteListGenerationZero(t *testing.T) {
 	s, _ := auditStorage(t)
 	rec := AuditRecordFor(auditApply(), ConvergeAdmitted([]byte("{}"), []string{"the plan creates and updates only"}))
 
+	if rec.DeleteListGeneration != DeleteListGenerationZero {
+		t.Errorf("the record's delete_list_generation is %q, want %q: no list is consulted, and the field says so", rec.DeleteListGeneration, DeleteListGenerationZero)
+	}
 	got, _, data := auditRoundTrip(t, s, rec)
-	if got.DeleteListGeneration != "" {
-		t.Errorf("the record's delete_list_generation is %q, want it empty", got.DeleteListGeneration)
+	if got.DeleteListGeneration != DeleteListGenerationZero {
+		t.Errorf("the record read back carries delete_list_generation %q, want %q", got.DeleteListGeneration, DeleteListGenerationZero)
 	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := raw["delete_list_generation"]; ok {
-		t.Errorf("the record's bytes carry delete_list_generation %s, want the field absent", v)
+	if v, ok := raw["delete_list_generation"]; !ok || string(v) != `"0"` {
+		t.Errorf("the record's bytes carry delete_list_generation %s, want the field written as 0", v)
 	}
 }
 

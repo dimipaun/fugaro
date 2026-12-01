@@ -48,8 +48,17 @@ import type {
   LaunchOutcome,
   LaunchRunner,
   LaunchTarget,
+  LicenceEntryView,
   SettingsConfirmView,
 } from '../../src/main/launch'
+import { MAX_LICENCE_KEY_LENGTH } from '../../src/main/licence'
+import type { LicenceSaveResult } from '../../src/main/licence-store'
+import {
+  LICENCE_EDITOR_BUSY,
+  LICENCE_EDITOR_CANCELLED,
+  createLicenceEditor,
+  licenceConfirmID,
+} from '../../src/main/licenceedit'
 import {
   CONFIRM_ALREADY_ANSWERED,
   CONFIRM_ANSWER_REFUSAL,
@@ -2613,6 +2622,279 @@ describe('the entry form behind the same window', () => {
     expect(await first).toStrictEqual({ ok: false, sentence: SETTINGS_EDIT_CANCELLED })
   })
 })
+
+// ---------------------------------------------------------------------------
+// The licence editor behind the same window (ED2a, D3549).
+//
+// The key is the console's one secret, and this describe drives the flow through
+// the **real** window because that is where the claim lives: the text arrives
+// from the confirmation document's own top frame, the store's `save` is the only
+// thing that judges or keeps it -- no IPC argument carries it, and there is no
+// reply a renderer could have forged -- and what the store answered is what the
+// window is answered with, under the field it was pasted into.
+// ---------------------------------------------------------------------------
+
+describe('the licence editor behind the same window', () => {
+  it('keeps the key the window’s own top frame pasted, and answers the state it is in', async () => {
+    const clock = aClock()
+    const { confirmer, ipcMain, windows } = confirmOver({ now: clock.now })
+    const store = licenceSaveOver()
+    const editor = createLicenceEditor({ project: () => PROJECT, save: store.save, confirmer })
+    const opened = editor.open()
+    await untilSettled()
+
+    // One window, opened on the key's own question: the view carries the
+    // installation and nothing else -- there is no field in it a key could be
+    // pre-filled from, because the store is the only holder of one.
+    expect(windows).toHaveLength(1)
+    const window = windows[0] as FakeWindow
+    const view = await licenceShownOf(ipcMain, window)
+    expect(view.project).toBe(PROJECT)
+
+    // The paste is a **submit**, so it is one of the answers that moves the edit
+    // on and rule 11's delay covers it: nothing reaches the store at the instant
+    // the window appeared.
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'submit', value: LICENCE_KEY }),
+    ).toStrictEqual({ ok: false, reason: CONFIRM_NOT_YET })
+    expect(store.calls).toStrictEqual([])
+
+    ready(window, clock)
+    // What the operator pasted arrives with the whitespace a copy adds around a
+    // key: it is trimmed **before** it is measured and saved, and the trimmed
+    // text is the one spelling the store, the file and a child ever see.
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), {
+        answer: 'submit',
+        value: `  ${LICENCE_KEY}\n`,
+      }),
+    ).toStrictEqual({ ok: true, data: { kept: true, sentence: LICENCE_KEPT_VALID } })
+    expect(store.calls).toStrictEqual([[PROJECT, LICENCE_KEY]])
+    expect(await opened).toStrictEqual({ ok: true, sentence: LICENCE_KEPT_VALID })
+
+    // The window **stays** on the verdict it drew, which is the licence case's
+    // own shape: the decision is given once, and what takes the window away is
+    // the Close the document turns its button into -- a no.
+    expect(window.closeRequested()).toBe(false)
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'submit', value: LICENCE_KEY }),
+    ).toStrictEqual({ ok: false, reason: CONFIRM_ALREADY_ANSWERED })
+    expect(store.calls).toHaveLength(1)
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'no' }),
+    ).toStrictEqual({ ok: true, data: { answered: true } })
+    expect(window.closeRequested()).toBe(true)
+  })
+
+  it('refuses a paste longer than the bound and a paste of nothing, and reaches no store', async () => {
+    const clock = aClock()
+    const { confirmer, ipcMain, windows } = confirmOver({ now: clock.now })
+    const store = licenceSaveOver()
+    const editor = createLicenceEditor({ project: () => PROJECT, save: store.save, confirmer })
+    const opened = editor.open()
+    await untilSettled()
+    const window = windows[0] as FakeWindow
+    ready(window, clock)
+
+    // **The bound the decode used to hold** (`ipc.ts`, `licence.save`): it moved
+    // to this answer path with the key itself, and it is measured on the trimmed
+    // text. A key one character past it is refused here and never reaches the
+    // verifier -- this console does not put an unbounded paste into a store.
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), {
+        answer: 'submit',
+        value: 'k'.repeat(MAX_LICENCE_KEY_LENGTH + 1),
+      }),
+    ).toStrictEqual({
+      ok: false,
+      reason: `the key is longer than ${String(MAX_LICENCE_KEY_LENGTH)} characters`,
+    })
+    // A field of spaces is a paste of nothing rather than a key the verifier
+    // would refuse: the trim comes first, so the sentence names what happened.
+    for (const value of ['   ', null]) {
+      expect(
+        await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'submit', value }),
+      ).toStrictEqual({ ok: false, reason: 'paste the key before keeping it' })
+    }
+    expect(store.calls).toStrictEqual([])
+    expect(window.closeRequested()).toBe(false)
+
+    // All three were refusals on the same open field, so the flow is still
+    // waiting: the operator closing the window is the cancel and nothing else.
+    window.fire('closed')
+    expect(await opened).toStrictEqual({ ok: false, sentence: LICENCE_EDITOR_CANCELLED })
+  })
+
+  it('answers the verifier’s own sentence for a key the store refuses, and keeps the window on the field', async () => {
+    const clock = aClock()
+    const { confirmer, ipcMain, windows } = confirmOver({ now: clock.now })
+    // The store's refusal is the verifier's sentence, and the console repeats it
+    // rather than writing one of its own: a second grammar here would be a second
+    // copy of the format to drift from the first.
+    const store = licenceSaveOver(
+      { ok: false, reason: LICENCE_UNVERIFIED },
+      { ok: true, reply: { state: 'grace', claims: LICENCE_CLAIMS } },
+    )
+    const editor = createLicenceEditor({ project: () => PROJECT, save: store.save, confirmer })
+    const opened = editor.open()
+    await untilSettled()
+    const window = windows[0] as FakeWindow
+    ready(window, clock)
+
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'submit', value: LICENCE_KEY }),
+    ).toStrictEqual({ ok: false, reason: LICENCE_UNVERIFIED })
+    expect(store.calls).toStrictEqual([[PROJECT, LICENCE_KEY]])
+    expect(windows).toHaveLength(1)
+    expect(window.closeRequested()).toBe(false)
+
+    // The second try is the one that counts, in the same window: a key the store
+    // keeps settles the flow on the state the licence is now in.
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'submit', value: LICENCE_KEY }),
+    ).toStrictEqual({ ok: true, data: { kept: true, sentence: LICENCE_KEPT_GRACE } })
+    expect(await opened).toStrictEqual({ ok: true, sentence: LICENCE_KEPT_GRACE })
+    expect(store.calls).toHaveLength(2)
+  })
+
+  it('is answered by a submit from the window’s own top frame, and by nothing else', async () => {
+    const clock = aClock()
+    const { confirmer, ipcMain, windows } = confirmOver({ now: clock.now })
+    const store = licenceSaveOver()
+    const editor = createLicenceEditor({ project: () => PROJECT, save: store.save, confirmer })
+    const opened = editor.open()
+    await untilSettled()
+    const window = windows[0] as FakeWindow
+    ready(window, clock)
+
+    // A `webContents` this module never opened, and a subframe of the one it
+    // did: neither reaches the store, whatever it sends.
+    const dashboard = fakeContents(CONFIRM_ENTRY_URL)
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), { sender: dashboard, senderFrame: dashboard.mainFrame }, {
+        answer: 'submit',
+        value: LICENCE_KEY,
+      }),
+    ).toStrictEqual({ ok: false, reason: SENDER_REFUSAL })
+    const subframe = { url: CONFIRM_ENTRY_URL }
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), { sender: window.webContents, senderFrame: subframe }, {
+        answer: 'submit',
+        value: LICENCE_KEY,
+      }),
+    ).toStrictEqual({ ok: false, reason: SENDER_REFUSAL })
+
+    // And a yes is the launch's answer: this window asks one question, and it is
+    // not that one. Both are refused by name rather than guessed at.
+    expect(
+      await ask(ipcMain, confirmChannel('answer'), fromWindow(window), { answer: 'yes' }),
+    ).toStrictEqual({ ok: false, reason: CONFIRM_PHASE_REFUSAL })
+    expect(store.calls).toStrictEqual([])
+    expect(window.closeRequested()).toBe(false)
+
+    window.fire('closed')
+    expect(await opened).toStrictEqual({ ok: false, sentence: LICENCE_EDITOR_CANCELLED })
+  })
+
+  it('opens one window per installation, and closes it as a cancel when the installation moves', async () => {
+    const clock = aClock()
+    const { confirmer, ipcMain, windows } = confirmOver({ now: clock.now })
+    const store = licenceSaveOver()
+    const editor = createLicenceEditor({ project: () => PROJECT, save: store.save, confirmer })
+    const first = editor.open()
+    await untilSettled()
+    const window = windows[0] as FakeWindow
+
+    // Two windows would be two writes of one store, the second built on a key
+    // the first has not kept: the second open of the same installation is
+    // refused, and no other installation is.
+    expect(await editor.open()).toStrictEqual({ ok: false, sentence: LICENCE_EDITOR_BUSY })
+    expect(windows).toHaveLength(1)
+    expect(() => {
+      editor.cancelFor(OTHER_PROJECT)
+    }).not.toThrow()
+    expect(window.closeRequested()).toBe(false)
+
+    // The window's identity is the project its answers name, which is what the
+    // flow closes by: a key must not be kept for an installation the operator
+    // has just left.
+    expect(licenceConfirmID(PROJECT)).toBe(`licence:${PROJECT}`)
+    expect(licenceConfirmID(PROJECT)).not.toBe(RUN_ID)
+    confirmer.close(RUN_ID)
+    expect(window.closeRequested()).toBe(false)
+    editor.cancelFor(PROJECT)
+    expect(window.closeRequested()).toBe(true)
+    expect(await first).toStrictEqual({ ok: false, sentence: LICENCE_EDITOR_CANCELLED })
+
+    // And the map is the open window's own: the installation is free again, and
+    // the second window is a window of its own.
+    const second = editor.open()
+    await untilSettled()
+    expect(windows).toHaveLength(2)
+    expect(ipcMain.listeners.has(confirmChannel('answer'))).toBe(true)
+    ;(windows[1] as FakeWindow).fire('closed')
+    expect(await second).toStrictEqual({ ok: false, sentence: LICENCE_EDITOR_CANCELLED })
+  })
+})
+
+/** LICENCE_KEY is a key shaped like the ones the verifier takes -- three parts,
+ * dot-separated -- built here rather than written out, because a secret-shaped
+ * literal in a fixture is what this repository forbids. Nothing in these cases
+ * verifies it: whether a key decodes, names an id this build holds and carries a
+ * signature over its payload is `licence.ts`'s, and what the door below is about
+ * is which text reaches that verifier and what its sentence does in the window. */
+const LICENCE_KEY = ['k'.repeat(8), 'm'.repeat(8), 's'.repeat(8)].join('.')
+
+/** LICENCE_CLAIMS is one verified claim set, as the store answers a kept key. */
+const LICENCE_CLAIMS = Object.freeze({
+  tier: 'team' as const,
+  features: Object.freeze([] as string[]),
+  seats: 5,
+  organisation: 'acme.com',
+  issued: NOW - 30 * 24 * 60 * 60 * 1000,
+  expires: NOW + 335 * 24 * 60 * 60 * 1000,
+})
+
+/** LICENCE_UNVERIFIED is the verifier's own sentence for a key this build does
+ * not hold the id of, which is the sentence the window has to repeat. */
+const LICENCE_UNVERIFIED = 'this build does not hold the key id the licence names'
+
+/** LICENCE_KEPT_VALID and LICENCE_KEPT_GRACE are the two verdicts this file's
+ * cases keep a key into: the console's own words for the state a kept key leaves
+ * the installation in (`licenceedit.ts`, `LICENCE_KEPT_WORDS`). */
+const LICENCE_KEPT_VALID = 'the key was kept and the licence is valid'
+const LICENCE_KEPT_GRACE = 'the key was kept; the licence is in its grace period'
+
+/** licenceSaveOver is the store the editor is driven over: every call kept, and
+ * the answers handed back in order -- the last one repeats, which is what lets a
+ * case refuse first and keep second. */
+function licenceSaveOver(...answers: readonly LicenceSaveResult[]): {
+  readonly calls: readonly (readonly [string, string])[]
+  readonly save: (project: string, key: string) => LicenceSaveResult
+} {
+  const calls: (readonly [string, string])[] = []
+  const kept: LicenceSaveResult = { ok: true, reply: { state: 'valid', claims: LICENCE_CLAIMS } }
+  return {
+    calls,
+    save(project: string, key: string): LicenceSaveResult {
+      calls.push([project, key])
+      return answers[Math.min(calls.length - 1, answers.length - 1)] ?? kept
+    },
+  }
+}
+
+/** licenceShownOf is `subjectOf` for the licence editor, asserting the tag on
+ * the way: the union is a discriminant, so a case that read another question's
+ * half here would be a case about the wrong window. */
+async function licenceShownOf(
+  ipcMain: ReturnType<typeof fakeIpcMain>,
+  window: FakeWindow,
+): Promise<LicenceEntryView> {
+  const subject = await subjectOf(ipcMain, window)
+  expect(subject.kind).toBe('licence-entry')
+  if (subject.kind !== 'licence-entry') throw new Error('the window was not asked the licence editor’s question')
+  return subject
+}
 
 // ---------------------------------------------------------------------------
 // The fixtures.

@@ -4705,20 +4705,23 @@ table against the live constructors.
    and exact argv main holds and re-runs, so the command line the operator
    confirmed is the one that runs and no renderer value reaches the child
    (D2903). **A seventh write reads no document of this file at all**, so it
-   neither widens nor narrows this sentence: `licence.save` (design §5.1 rule 5,
-   the subscriptions plan's
-   S2.7) keeps the licence key the operator pasted in the console's own store
-   (design §5.1 rule 10), spawns nothing, consumes none of the documents below,
-   and needs no confirmation window because there is no child and no cloud
-   object to confirm — what it writes is a file of the console's own, and what
-   it refuses is a key that does not verify. The allow-list is by
+   neither widens nor narrows this sentence: `licence.editor.open` (design §5.1
+   rule 5, the console-fixes plan's ED2a, which replaced the subscriptions plan's
+   S2.7 `licence.save`) opens the confirmation window on the licence key's own
+   field and keeps the key the operator pasted in the console's own store (design
+   §5.1 rule 10) — the key reaches the main process through that window's answer
+   path and never as an argument of the operation (D3549). It spawns nothing,
+   consumes none of the documents below, and needs no confirmation window beyond
+   the one it opens because there is no child and no cloud object to confirm —
+   what it writes is a file of the console's own, and what it refuses is a key
+   that does not verify. The allow-list is by
    exact argv (design §5.1 rule 6), and all six are on it: `run.launch`,
    `settings.edit`, `roadmap.move`, `setup.apply`, `models.add` and `image.add`
    are the six **spawning** operations of
    the surface that write — four of them showing the operator a document first,
    from a dry run of the same command they then run (`settings.edit`'s
    `--dry-run --json` phase, `setup.plan`, `models.add.plan` and
-   `image.add.plan`) — and `licence.save` is the seventh that writes and spawns
+   `image.add.plan`) — and `licence.editor.open` is the seventh that writes and spawns
    nothing, which is why
    there is no row of §8 for it (V2.5.1a,
    2026-10-28/29, took the surface to twenty-four; K2a's
