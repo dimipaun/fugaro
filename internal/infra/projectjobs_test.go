@@ -2410,21 +2410,29 @@ return string(got.Payload.Data), nil
 // takes the coding job and its variant in one plan — so a variant the guard
 // did not name would be the one project job an apply could still destroy.
 //
+// A job of the job model (J2b) is refused the same way: modules/profilejob
+// hard-codes the same deletion_protection, its one instance per (profile,
+// catalog entry) is the same plan when the pair leaves the configuration, and
+// `fugaro update` retires it before the plan (internal/cli's
+// update_retire_jobs.go walks both families).
+//
 // Mutation (run, restore): drop the `(?:_review)?` from projectJobAddress, or
 // the "module.project_review[" prefix from installation.go's hints — the
 // variant's branches below fail (the refusal does not fire, or the delete
-// comes back with no hint at all).
+// comes back with no hint at all). Dropping `profile_job` from the module
+// pattern fails the profile branch the same way.
 func TestProjectJobDeletesThisRunDidNotRetireAreRefused(t *testing.T) {
 	coding := `module.project["` + gcp.ProjectJobName("standard", "github", "") + `"].google_cloud_run_v2_job.this`
 	variant := `module.project_review["` + credsvc.ReviewJobName("standard", "github", config.DefaultClaudeAccount) + `"].google_cloud_run_v2_job.this`
-	for _, job := range []string{coding, variant} {
+	profile := `module.profile_job["` + gcp.ProfileJobName("standard", "base") + `"].google_cloud_run_v2_job.this`
+	for _, job := range []string{coding, variant, profile} {
 		for _, acts := range [][]string{{"delete"}, {"delete", "create"}, {"create", "delete"}} {
 			p := &tf.Plan{ResourceChanges: []tf.ResourceChange{{Address: job, Change: tf.Change{Actions: acts}}}}
 			err := RefuseProjectJobDeletes(p)
 			if err == nil {
 				t.Fatalf("%v of %s is not refused", acts, job)
 			}
-			for _, want := range []string{job, "this run did not retire", "fugaro update", "no profile, provider and account names"} {
+			for _, want := range []string{job, "this run did not retire", "fugaro update", "retires a job the configuration no longer declares"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("%v: err = %v, want it to name %q", acts, err, want)
 				}
