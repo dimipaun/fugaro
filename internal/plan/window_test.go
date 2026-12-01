@@ -70,7 +70,7 @@ func TestWindowCutsAtThreeHops(t *testing.T) {
 		t.Errorf("nodes: got %v, want %v", nodeIDs(got.Nodes), want)
 	}
 	wantEdges := []WindowEdge{
-		{Task: "a2", Needs: "a1"}, {Task: "a3", Needs: "a2"}, {Task: "a4", Needs: "a3"},
+		{From: "a2", To: "a1"}, {From: "a3", To: "a2"}, {From: "a4", To: "a3"},
 	}
 	if !reflect.DeepEqual(got.Edges, wantEdges) {
 		t.Errorf("edges: got %v, want %v", got.Edges, wantEdges)
@@ -188,9 +188,15 @@ func TestExpandPagesStable(t *testing.T) {
 	if page1.NextPage != "3" {
 		t.Errorf("page 1 next_page: got %q, want %q", page1.NextPage, "3")
 	}
-	wantEdges := []WindowEdge{{Task: "a6", Needs: "a5"}, {Task: "a7", Needs: "a6"}}
+	wantEdges := []WindowEdge{{From: "a6", To: "a5"}, {From: "a7", To: "a6"}}
 	if !reflect.DeepEqual(page1.Plans[0].Edges, wantEdges) {
 		t.Errorf("page 1 edges: got %v, want %v", page1.Plans[0].Edges, wantEdges)
+	}
+	// The plan's own two facts are repeated unchanged, so paging moves neither
+	// the "N done" node nor a "+N more" one (C-WINDOW).
+	if !reflect.DeepEqual(page1.Plans[0].More, win.More) || page1.Plans[0].DoneCount != win.DoneCount {
+		t.Errorf("page 1 more/done_count: got %v/%d, want the plan's %v/%d",
+			page1.Plans[0].More, page1.Plans[0].DoneCount, win.More, win.DoneCount)
 	}
 
 	page2, err := Expand(plans, "p", "a4", "3", 3)
@@ -270,7 +276,7 @@ func TestWindowFieldNames(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
-	assertKeys(t, "document", got, "plans")
+	assertKeys(t, "document", got, "plans", "warnings")
 
 	plans := got["plans"].([]any)
 	if len(plans) != 1 {
@@ -283,10 +289,26 @@ func TestWindowFieldNames(t *testing.T) {
 	assertKeys(t, "node", node, "id", "state", "title")
 
 	edge := plan["edges"].([]any)[0].(map[string]any)
-	assertKeys(t, "edge", edge, "task", "needs")
+	assertKeys(t, "edge", edge, "from", "to")
 
 	more := plan["more"].([]any)[0].(map[string]any)
 	assertKeys(t, "more", more, "after", "count")
+
+	// A page is the same document, and only a page that has more to give carries
+	// the token: a --window read is never paged, so it never writes one.
+	page, err := Expand([]StatePlan{windowPlan("p", windowChain(8)...)}, "p", "a4", "", 2)
+	if err != nil {
+		t.Fatalf("Expand: %v", err)
+	}
+	raw, err = json.Marshal(page)
+	if err != nil {
+		t.Fatalf("Marshal page: %v", err)
+	}
+	got = nil
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("Unmarshal page: %v", err)
+	}
+	assertKeys(t, "page", got, "plans", "warnings", "next_page")
 }
 
 func assertKeys(t *testing.T, what string, got map[string]any, want ...string) {

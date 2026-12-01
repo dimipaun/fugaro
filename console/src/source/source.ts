@@ -1106,16 +1106,17 @@ export function handlersFor(
  * `link.openPullRequest` (K2a, D815), which reads no CLI either: it builds a URL
  * from three of its own arguments and hands it to the console's one call to
  * `shell.openExternal` -- and the licence section's two (the subscriptions
- * plan's S2.7), which read the console's own store rather than any binary:
- * `licence.read` answers the active installation's state and claims, and
- * `licence.save` verifies a pasted key and writes it into that store. All six
- * are joined in at the entry point, as
+ * plan's S2.7 and ED2a), which read the console's own store rather than any
+ * binary: `licence.read` answers the active installation's state and claims, and
+ * `licence.editor.open` opens the confirmation window whose field a key is
+ * pasted into -- the store keeps it, and the key is never an argument here.
+ * All six are joined in at the entry point, as
  * `{ ...handlersFor(source, deps), 'startup.compatibility': … , 'run.launch': … ,
  * 'settings.edit': … , 'link.openPullRequest': … , 'licence.read': … ,
- * 'licence.save': … }` with `startupCompatibility` and `openPullRequestHandler`
- * from `src/main/ipc.ts`, the launcher from `src/main/launch.ts`, the editor
- * from `src/main/settingsedit.ts` and the two licence handlers from
- * `src/main/index.ts`. **Nothing registers the handlers until that task lands**:
+ * 'licence.editor.open': … }` with `startupCompatibility` and
+ * `openPullRequestHandler` from `src/main/ipc.ts`, the launcher from
+ * `src/main/launch.ts`, the editor from `src/main/settingsedit.ts` and the two
+ * licence handlers from `src/main/index.ts`. **Nothing registers the handlers until that task lands**:
  * today `main()` serves the bundle and starts the lifecycle, and no window has
  * a preload to reach a channel with.
  *
@@ -1132,7 +1133,7 @@ export type CliBackedHandlers = Omit<
   | 'run.launch'
   | 'settings.edit'
   | 'licence.read'
-  | 'licence.save'
+  | 'licence.editor.open'
   // The nine console-improvements operations (AL) are omitted here for the
   // reason the six above are, read one row at a time: each needs something a
   // `CliSource` of the active installation is not -- `setup.plan` and

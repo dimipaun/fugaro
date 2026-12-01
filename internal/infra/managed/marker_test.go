@@ -451,8 +451,7 @@ func TestWriteMarkerNeedsTheProjectsOwnRunsBucket(t *testing.T) {
 		t.Fatalf("the project's own runs bucket was refused: %v", err)
 	}
 	// And the client the rows above all have: a call with none is a refusal
-	// rather than a panic, the way WriteDeleteList's own nil-client branch is
-	// (deletelist_test.go, the same assertion for the other object).
+	// rather than a panic.
 	if err := WriteMarker(ctx, nil, testBucket, testProject, testProject, testProjectNumber, nil); err == nil {
 		t.Error("the write was made with no storage client")
 	}
@@ -609,8 +608,7 @@ func TestWriteManagedLabel(t *testing.T) {
 	}
 
 	// And the client the rows above all have: a call with none is a refusal
-	// rather than a panic (WriteMarker's own nil-client branch, and
-	// WriteDeleteList's).
+	// rather than a panic (WriteMarker's own nil-client branch).
 	if err := WriteManagedLabel(ctx, nil, testProject, testProject); err == nil {
 		t.Error("the write was made with no Resource Manager client")
 	}
@@ -910,9 +908,9 @@ func TestRemoveManagedLabelSendsTheLabelsFieldWhenItEmpties(t *testing.T) {
 // check and does not look at it; the transitive-reach half is Check 67, still
 // unwritten.)
 func TestRunAccountsHaveNoWritePathToTheMarker(t *testing.T) {
-	// The objects at the bucket's root that a run must never write: the
-	// creation fact this task writes, and the delete list Task 1.4 will.
-	root := []string{MarkerObject, "fugaro/allow-delete.json"}
+	// The object at the bucket's root that a run must never write: the
+	// creation fact this task writes.
+	root := []string{MarkerObject}
 	for name, expr := range map[string]string{
 		"a job account's grant": gcp.BucketCondition(testBucket, gcp.JobBucketPrefixes, "web-a1b2c3"),
 		// A project job's widened grant (phase 3, Task 3.2): no slug, but
