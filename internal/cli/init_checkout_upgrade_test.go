@@ -415,14 +415,11 @@ func agentCheckout(t *testing.T) (string, *testutil.ClaudePluginFake, *[]string)
 // converge drives (never a direct Apply — the loop's own agent gate is what
 // the stages answer with LocalUnderAgent), the plugin stage installs the plugin
 // in the user's own Claude Code and leaves the checkout's files alone — the
-// local half of the session, in the door that survives. The cloud half is not
-// the stage's to hand back any more (D3425, AG2b): the step refuses the session
-// itself, in its own sentence, which names the command that runs it in a
-// terminal (cloudAgentRefusal), and AG5c lifts that sentence — at which point
-// the run's own confirmation is what leaves the build for the person, as it
-// does on a terminal with no --yes (TestUpdateImageBuildNeedsItsOwnConfirmation).
+// local half of the session, in the door that survives. The cloud half is a
+// session's too since AG5c (D3425): the stage plans the step and the step runs
+// it, and what a session may not spend there is the refresh's own business.
 func TestUpdateLocalStepsRunInAgentSession(t *testing.T) {
-	settings, f, _ := agentCheckout(t)
+	settings, f, ran := agentCheckout(t)
 
 	e, out := checkoutEngine(t, &initOptions{yes: true})
 	res := updateStages(t, e, initflow.Plugin, checkoutStageName)
@@ -449,41 +446,11 @@ func TestUpdateLocalStepsRunInAgentSession(t *testing.T) {
 	if len(res.Left) != 0 || res.ExitCode() != 0 {
 		t.Fatalf("an agent's session left a step for the user (%+v) and exited %d: the stage reads no marker any more (D3425)\n%s", res.Left, res.ExitCode(), out)
 	}
-	if !strings.Contains(out.String(), "cloud: skipped: acme/app: a coding agent's session") ||
-		!strings.Contains(out.String(), selfCommand()+" update") {
-		t.Errorf("the run does not say which step it did not run, with the command that runs it in a terminal:\n%s", out)
-	}
-}
-
-// In a coding agent's session the cloud write is refused even with --yes —
-// the refresh is the one thing a marker stops — while the local steps run
-// through the same loop. The refusal is the step's own, said in its own
-// sentence where it runs; since AG2b the stage hands no step back for it
-// (D3425), so the run exits 0 and the sentence is what stands instead of the
-// left-for-you AG5c's lift will make of it.
-func TestUpdateCloudWritesRefusedInAgentSessionEvenWithYes(t *testing.T) {
-	settings, f, ran := agentCheckout(t)
-
-	e, out := checkoutEngine(t, &initOptions{yes: true})
-	res := updateStages(t, e, initflow.Plugin, checkoutStageName)
-	if res.Failed != nil {
-		t.Fatalf("the run failed: %+v\n%s", res.Failed, out)
-	}
-	if len(*ran) != 0 || strings.Contains(out.String(), "fugaro image refresh of") {
-		t.Fatalf("an agent session reached the cloud: steps %q\n%s", *ran, out)
-	}
-	if !strings.Contains(out.String(), "cloud: skipped: acme/app: a coding agent's session") {
-		t.Errorf("the cloud step was not refused by name:\n%s", out)
-	}
-	if len(res.Left) != 0 || res.ExitCode() != 0 {
-		t.Fatalf("the stage handed the cloud half back itself: left %+v, exit %d -- that is the refusal D3425 lifts\n%s", res.Left, res.ExitCode(), out)
-	}
-	// The local half really ran, so this is not a run that refused everything
-	// and looked right by saying nothing: the plugin stage is the one that
-	// writes on this machine, and the checkout stage's cloud step is parked.
-	if stateOf(res, string(initflow.Plugin)) != initflow.Changed ||
-		convergeRead(t, settings) != wiredAt("v0.5.0") || len(f.Changes(t)) == 0 {
-		t.Errorf("the local steps did not run in an agent's session:\n%s", out)
+	// The cloud half runs in this session like every other step (AG5c): the
+	// refresh's own steps are the ones this run took, and nothing is skipped
+	// for being a session.
+	if len(*ran) == 0 || !strings.Contains(out.String(), "cloud: ") {
+		t.Errorf("the session did not run the cloud step: steps %q\n%s", *ran, out)
 	}
 }
 
@@ -535,9 +502,9 @@ func agentUpdateCheckout(t *testing.T) (string, *testutil.ClaudePluginFake, *[]s
 //
 // What this run's exit says is the repository stage's own parked build, not
 // the checkout's cloud half: since AG2b the checkout stage hands no step back
-// (D3425), and what it does about the cloud half — which it does not run — is
-// the step's own sentence (TestUpdateAgentSessionRunsNoCloudStep reads that
-// fact off the checkout stage alone).
+// (D3425), and since AG5c the cloud half is a session's like any other run's
+// (TestUpdateAgentSessionRunsTheCloudStep reads that off the checkout stage
+// alone).
 func TestUpdateAgentSessionRunsThePluginBeforeTheCheckout(t *testing.T) {
 	settings, f, ran := agentUpdateCheckout(t)
 
@@ -601,22 +568,17 @@ func TestUpdateAgentSessionRunsThePluginBeforeTheCheckout(t *testing.T) {
 	}
 }
 
-// TestUpdateAgentSessionRunsNoCloudStep: what a coding agent's session does
-// with the half it may not take. The stage plans the step like every other
-// repository's and it is the step that answers the session, in its own
-// sentence, with the command that runs it in a terminal (cloudAgentRefusal);
-// the stage reads no marker of its own any more (AG2b, D3425), so there is no
-// left-for-you and no exit 1 from here — and what a reader who takes the
-// checkout for done learns is that sentence, on every run of the session and
-// not only the one that moved the pin. AG5c lifts that sentence: from there the
-// cloud half runs as it does on a terminal, where the run's own confirmation is
-// what leaves the build for the person
-// (TestUpdateImageBuildNeedsItsOwnConfirmation).
+// TestUpdateAgentSessionRunsTheCloudStep (AG5c, D3425): what a coding agent's
+// session does with the half it once may not take. The stage plans the step
+// like every other repository's and the step runs it — the refresh reads its
+// own verdict and takes its own fences — so there is no left-for-you, no exit
+// 1 and no sentence naming the command to run in a terminal; the stage reads no
+// marker of its own (AG2b, D3425) and neither does the step any more.
 //
-// Mutation (run, restore): put placeFor's agent arm back (case u.agent != "")
-// and this test fails on its first assertion: the stage parks the step again
-// and the run exits 1, which is the refusal D3425 lifts.
-func TestUpdateAgentSessionRunsNoCloudStep(t *testing.T) {
+// Mutation (run, restore): put the cloud step's agent arm back
+// (`if u.agent != "" { return stepResult{state: stepSkipped, reason: ...} }`)
+// and this test fails: the step is skipped again for being a session.
+func TestUpdateAgentSessionRunsTheCloudStep(t *testing.T) {
 	settings, _, ran := agentCheckout(t)
 
 	e, out := checkoutEngine(t, &initOptions{yes: true})
@@ -624,25 +586,21 @@ func TestUpdateAgentSessionRunsNoCloudStep(t *testing.T) {
 	if res.Failed != nil {
 		t.Fatalf("the checkout stage failed: %+v\n%s", res.Failed, out)
 	}
-	if len(*ran) != 0 {
-		t.Errorf("the session reached the cloud: steps %q\n%s", *ran, out)
-	}
 	if len(res.Left) != 0 || res.ExitCode() != 0 {
 		t.Fatalf("left %+v, exit %d: the stage answers for the session, which D3425 lifts\n%s", res.Left, res.ExitCode(), out)
 	}
-	// The step's own sentence, which is where the repository and the command
-	// that runs it in a terminal are named.
-	for _, want := range []string{"cloud: skipped: acme/app: a coding agent's session", "in your own terminal window", selfCommand() + " update"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("the run does not say %q:\n%s", want, out)
-		}
+	if len(*ran) == 0 {
+		t.Errorf("the session did not run the cloud step: steps %q\n%s", *ran, out)
+	}
+	if strings.Contains(out.String(), "cloud: skipped: acme/app: a coding agent") {
+		t.Errorf("the step is still skipped for being a session:\n%s", out)
 	}
 
 	// The second run of the session: this checkout's own plan holds no local
 	// step at all — the pin went with the merge (U2, D949), and the install in
 	// Claude Code is the machine-side stage's business, not this checkout's —
-	// so the cloud half is the whole of what the stage carries, and it is
-	// refused the same way.
+	// so the cloud half is the whole of what the stage carries, and it runs the
+	// same way.
 	checkoutFile(t, settings, wiredAt("v0.5.1"))
 	*ran = nil
 	e2, out2 := checkoutEngine(t, &initOptions{yes: true})
@@ -650,16 +608,13 @@ func TestUpdateAgentSessionRunsNoCloudStep(t *testing.T) {
 	if res2.Failed != nil || len(res2.Left) != 0 || res2.ExitCode() != 0 {
 		t.Fatalf("the second run of the session answered for the marker: failed %+v, left %+v, exit %d\n%s", res2.Failed, res2.Left, res2.ExitCode(), out2)
 	}
-	if len(*ran) != 0 {
-		t.Errorf("the second run reached the cloud: steps %q\n%s", *ran, out2)
+	if len(*ran) == 0 {
+		t.Errorf("the second run did not reach the cloud: steps %q\n%s", *ran, out2)
 	}
 	for _, gone := range []string{"pin:", "plugin:"} {
 		if strings.Contains(out2.String(), gone) {
 			t.Errorf("the second run's plan holds a %s step, and a checkout has no local step any more:\n%s", gone, out2)
 		}
-	}
-	if !strings.Contains(out2.String(), "cloud: skipped: acme/app: a coding agent's session") {
-		t.Errorf("the second run no longer says which step it did not run:\n%s", out2)
 	}
 	b, err := res2.JSON()
 	if err != nil {
@@ -701,17 +656,15 @@ func TestUpdateLocalStepsRunInAgentSessionWithoutAYes(t *testing.T) {
 	if len(f.Changes(t)) == 0 {
 		t.Errorf("the plugin was not installed in an agent's session\n%s", out)
 	}
-	if len(*ran) != 0 {
-		t.Errorf("the session reached the cloud without --yes: steps %q\n%s", *ran, out)
+	// The cloud half is the session's too (AG5c), with no terminal and no --yes
+	// as much as with them: the step runs and the refresh's own fences answer
+	// for what it may spend. This test is about the local steps, and what it
+	// pins about the cloud half is that the stage does not decide it.
+	if len(*ran) == 0 {
+		t.Errorf("the session did not reach the cloud without --yes: steps %q\n%s", *ran, out)
 	}
-	// The cloud step's own sentence stands where the stage's left-for-you used
-	// to (AG2b, D3425): this test is about the local steps a session runs, and
-	// what it pins about the cloud half is that the stage does not decide it.
 	if len(res.Left) != 0 || res.ExitCode() != 0 {
 		t.Fatalf("the stage handed the cloud half back itself: left %+v, exit %d\n%s", res.Left, res.ExitCode(), out)
-	}
-	if !strings.Contains(out.String(), "cloud: skipped: acme/app: a coding agent's session") {
-		t.Errorf("the run does not say the cloud half was not run:\n%s", out)
 	}
 }
 

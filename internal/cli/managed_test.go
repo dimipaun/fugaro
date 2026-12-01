@@ -920,7 +920,7 @@ var propertyAgentSites = map[string]string{
 	// them would run terraform before the loop's own refusal. It answers "plans
 	// when applied" there, and the test drives the update door under a marker:
 	// the refusal names it and no Terraform subcommand runs.
-	"init_compute.go Check": "TestTheComputeStageUnderUpdateIsRefusedInAnAgentSession",
+	"init_compute.go Check": "TestTheComputeStageUnderUpdateRunsInAnAgentSession",
 	// The secrets stage's list door answers a coding agent's session with its
 	// own line (D3425): the repositories whose names are missing, and the
 	// command that stores each, as a skip rather than the needs-you the same
