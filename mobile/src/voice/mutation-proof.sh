@@ -118,6 +118,7 @@ require_clean mobile/src/voice/interrupt.js
 require_clean mobile/src/voice/speaker.js
 require_clean mobile/src/voice/index.js
 require_clean mobile/src/voice/index.test.js
+require_clean mobile/src/voice/turn.js
 require_clean mobile/README.md
 
 last_outcome=""
@@ -584,6 +585,39 @@ run "a spoken line is the text the client signed, not the words the owner said" 
   "    record(sent.text, engine);" \
   "    record(text, engine);" \
   mobile/src/voice/screen.js src/text/one-transcript.test.js
+
+# 21. P5.4.7 (D2786): the go is held until the phone's own lock answers. Asked
+#     BEFORE the send, so a re-auth that was cancelled writes nothing at all;
+#     a screen that sent first and asked after would have a launch in flight
+#     under a confirmation nobody gave.
+run "a costly go is handed on without asking for the phone's lock" \
+  "    if (gate !== null && isOptions(options) && options.verb === VERB.LAUNCH) {
+      const allowed = await gate.allow(options);
+      if (allowed.ok !== true) return noteRefusal(allowed);
+    }
+" \
+  "" \
+  mobile/src/voice/screen.js src/voice/screen.test.js
+
+# 22. P5.4.7 (D2786): a costly start with no way to ask for the lock is refused
+#     rather than started. This is the fail-closed half: a screen wired without
+#     P5.1g's port cannot start a costly run, and the alternative is the hole
+#     D2786 closes.
+run "a costly start with no way to ask for the lock is allowed through" \
+  "      if (askBiometric === null) return refuse(TURN_CODES.NO_BIOMETRIC, 'biometric');" \
+  "      if (askBiometric === null) return Object.freeze({ ok: true, costly: true, biometric: false });" \
+  mobile/src/voice/turn.js
+
+# 23. P5.4.7 (D2786): the lock's own answer is honoured. A cancel, a failed
+#     scan, an answer that is not this port's shape and a throw are all "not
+#     this person", and every one of them leaves the go un-handed-on.
+run "the lock's own refusal is not honoured" \
+  "      if (!isPlainObject(answer) || answer.ok !== true) {
+        return refuse(TURN_CODES.BIOMETRIC_REFUSED, 'biometric');
+      }
+" \
+  "" \
+  mobile/src/voice/turn.js
 
 echo "guards proved: $killed killed, $survivors survived, $unapplied not applied"
 if [ "$survivors" -ne 0 ] || [ "$unapplied" -ne 0 ] || [ "$killed" -ne "$guards" ]; then
