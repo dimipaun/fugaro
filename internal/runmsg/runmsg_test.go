@@ -16,6 +16,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 )
 
@@ -75,21 +76,20 @@ func listed(t *testing.T, b *blobx.Bucket) []int {
 // what makes it unforgeable from inside a run (D2941, F2): the job account
 // holds a read-only grant on tokens/ and objectUser on runs/, so a message
 // under runs/ could be planted by the agent the message is meant to steer.
-// The prefix is prefixRoot, the one constant this store writes and the one
-// the Terraform modules condition their grants on — held to theirs by
-// internal/backend/gcp's TestTheTokenPrefixIsTheMessagesPrefix — never a second
-// literal that could drift from it.
+// The prefix is token.ObjectPrefix, never a second literal that could drift
+// from the grants the Terraform modules put on exactly that name.
 //
 // Mutation (move Path under runs/, or spell the prefix out again): the
-// comparison against prefixRoot and the "not under runs/" assertion both fail.
+// comparison against token.ObjectPrefix and the "not under runs/" assertion
+// both fail.
 func TestPathUnderTokens(t *testing.T) {
 	got := Path(testSlug, testRun, 7)
-	want := prefixRoot + "/" + testSlug + "/" + testRun + "/messages/0007.msg.json"
+	want := token.ObjectPrefix + "/" + testSlug + "/" + testRun + "/messages/0007.msg.json"
 	if got != want {
 		t.Fatalf("Path = %q, want %q", got, want)
 	}
-	if !strings.HasPrefix(got, prefixRoot+"/") {
-		t.Errorf("Path %q is not under %s/, the one prefix a job account only reads", got, prefixRoot)
+	if !strings.HasPrefix(got, token.ObjectPrefix+"/") {
+		t.Errorf("Path %q is not under %s/, the one prefix a job account only reads", got, token.ObjectPrefix)
 	}
 	if strings.HasPrefix(got, "runs/") {
 		t.Errorf("Path %q is under runs/, where a run's own agent can write it", got)
@@ -97,7 +97,7 @@ func TestPathUnderTokens(t *testing.T) {
 	if !strings.HasSuffix(got, Suffix) {
 		t.Errorf("Path %q does not end in %s, the suffix the lifecycle rule reaps by", got, Suffix)
 	}
-	if p := Prefix(testSlug, testRun); p != prefixRoot+"/"+testSlug+"/"+testRun+"/messages/" {
+	if p := Prefix(testSlug, testRun); p != token.ObjectPrefix+"/"+testSlug+"/"+testRun+"/messages/" {
 		t.Errorf("Prefix = %q", p)
 	}
 	// The number is zero-padded to four digits, so a listing sorts the way the
@@ -271,7 +271,7 @@ func TestNextMissingIsNone(t *testing.T) {
 		t.Fatalf("Next over a 404 = %v, %v, want none", m, err)
 	}
 	fake := gcpfake.NewGCS(t)
-	fake.AnswerMissingAs403("runs", prefixRoot+"/")
+	fake.AnswerMissingAs403("runs", token.ObjectPrefix+"/")
 	if m, err := Next(ctx, fake.Bucket(t, "runs"), testSlug, testRun, 1); err != nil || m != nil {
 		t.Fatalf("Next over a 403 = %v, %v, want none", m, err)
 	}
