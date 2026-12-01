@@ -54,11 +54,12 @@ import (
 // D1517 makes the switch turn on and never off. What lowers the level is a
 // `rm`, and, on an `add`, a row the list already carries whose MATCH the edit
 // replaces: the paths the row named before stop being escalated unless another
-// row names them. All three are `Typed` (D2617): the owner's own step, refused
-// in a coding agent's session whatever the gate says and whatever --yes says,
-// and printed with the sentence saying what it lowers at the owner's terminal
-// (D1552, D1555, D1026 — a Typed edit is never gate-admitted and no prompt
-// stands in front of it, D1540).
+// row names them. All three are `Typed` (D2617): the owner's own step, printed
+// with the sentence saying what it lowers at the owner's terminal (D1552,
+// D1555, D1026 — a Typed edit is never gate-admitted and no prompt stands in
+// front of it, D1540). A coding agent's session makes them too (D3425 as
+// amended, AG3): the security list is a depth and a cost, and the two classes
+// kept from a session are a budget raise and an allow_data_to widening.
 //
 // The write itself is the one write path (settings_write.go), exactly as every
 // other settings write is: settingsResolveTarget resolves the row and the
@@ -128,8 +129,10 @@ type securityOptions struct {
 	yes bool
 	// ask is --ask, the settings family's own: in a project whose marks say it
 	// is managed, ask the confirmation this write would otherwise get instead of
-	// writing on the gate's verdict. It never stands in for the session fence: a
-	// removal is refused in a coding agent's session whatever --ask says.
+	// writing on the gate's verdict. A removal is a write a coding agent's
+	// session makes (D3425 as amended, AG3), so --ask is the only thing that
+	// could put the question in front of one, and it refuses where nobody can
+	// answer it.
 	ask bool
 }
 
@@ -145,7 +148,7 @@ A row is addressed by its name: ` + "`fugaro rigor security add --name NAME --ma
 
 ` + "`--always-level-3`" + ` writes the switch instead of a row: ` + "`add`" + ` turns it on and ` + "`rm`" + ` turns it off. It is the project layer file's alone — a repository's ` + "`security:`" + ` block is its own rows and nothing else — and it puts every change of every repository of the project at review level 3, which is the answer D1503 gives a ` + "`**`" + ` pattern: a pattern that matches everything is not a pattern, it is this switch.
 
-A removal, and an add that gives a row already in the list another glob, are the lowering direction: a coding agent's session is refused them with the diff and the command to run at your own terminal, and your own terminal writes them and asks nothing. Adding a row, or turning the switch on, only ever escalates more.
+A removal, and an add that gives a row already in the list another glob, are the lowering direction: your own terminal reads what they lower and asks nothing, and a coding agent's session writes them (D3425 as amended, AG3). Adding a row, or turning the switch on, only ever escalates more.
 
 With no ` + "`--layer`" + ` the write lands in this machine's own project layer file, the one ` + "`fugaro update`" + ` publishes, and it ends with ` + "`next: fugaro update`" + `. ` + "`--layer repo`" + ` writes a checkout's own ` + "`fugaro.yaml`" + ` instead, where the rows are live once your branch is merged to the base branch — this command commits, pushes and opens nothing. ` + "`--repo`" + ` names that repository, as owner/name or as a path to its checkout; without it the checkout the command runs in is the one written. A layer the key does not have is refused naming the layers it does: ` + "`local`" + ` is not one of them.`,
 	}
@@ -163,7 +166,7 @@ func newRigorSecurityAddCmd() *cobra.Command {
 
 The row is addressed by its name. A name the list does not carry yet is added, and its glob and its category are then both required: a row with no glob is one no matcher can use, and a category outside the seven the classifier labels matches with is a row the loader refuses. A name the list already carries has its glob and its category replaced by the ones the flags state, and keeps the ones it has for a flag that is left out — so a row the list carries is corrected rather than duplicated, and one call writes one row.
 
-Giving such a row another glob is the lowering direction: the paths the row named before stop being escalated to review level 3 unless another row names them, so it is the step a coding agent's session is refused. Adding a row is not, and ` + "`--always-level-3`" + ` only puts every change of the project at review level 3.
+Giving such a row another glob is the lowering direction: the paths the row named before stop being escalated to review level 3 unless another row names them, which the command prints before it writes and asks nothing for. Adding a row only ever escalates more, and ` + "`--always-level-3`" + ` only puts every change of the project at review level 3.
 
 ` + "`--always-level-3`" + ` writes the layer file's own switch and takes no --name, --match or --category. Turning it off is ` + "`fugaro rigor security rm --always-level-3`" + `, and no layer writes it for one repository: a repository's ` + "`security:`" + ` block is its rows and nothing else.`,
 		Args: cobra.NoArgs,
@@ -185,7 +188,7 @@ func newRigorSecurityRmCmd() *cobra.Command {
 		Short: "Remove a security path, or turn the project's always-level-3 switch off",
 		Long: `Take one row out of the security list, or turn the project layer's switch off.
 
-The row is taken away whole, by its name: a name the list does not carry is not a failure, and the command says so and writes nothing. A removal is the lowering direction — the paths the row named stop being escalated to review level 3 unless another row names them — so a coding agent's session is refused it with the diff, and your own terminal writes it and asks nothing. It is not a re-aim: a row that should name other paths is corrected with ` + "`fugaro rigor security add`" + `, which refuses the same session for the same reason.
+The row is taken away whole, by its name: a name the list does not carry is not a failure, and the command says so and writes nothing. A removal is the lowering direction — the paths the row named stop being escalated to review level 3 unless another row names them — so the command prints the diff and asks nothing — at your own terminal and in a coding agent's session alike (D3425 as amended, AG3). It is not a re-aim: a row that should name other paths is corrected with ` + "`fugaro rigor security add`" + `.
 
 ` + "`--always-level-3`" + ` turns the layer file's own switch off: with it off, a run of the project reaches review level 3 through the paths its list matches and the per-run ` + "`fugaro run --security`" + ` request, and nothing else. A layer that is not carrying the switch already is not a failure either.`,
 		Args: cobra.NoArgs,
@@ -339,24 +342,25 @@ func runRigorSecurity(cmd *cobra.Command, o securityOptions, remove bool) error 
 	}
 	typed, why := securityClassification(target, block, o, remove)
 	edit := settingsEdit{
-		Path:     target.path,
-		Old:      old,
-		New:      next,
-		What:     securityWhat(o, target, remove),
-		Typed:    typed,
-		TypedWhy: why,
-		Kind:     target.kind,
-		Command:  securityCommand(o, remove),
-		Yes:      o.yes,
-		Ask:      o.ask,
+		Path:       target.path,
+		Old:        old,
+		New:        next,
+		What:       securityWhat(o, target, remove),
+		Typed:      typed,
+		TypedWhy:   why,
+		AgentWrite: true,
+		AgentAimed: settingsAimedAtTheProject(sel, lc),
+		Kind:       target.kind,
+		Command:    securityCommand(o, remove),
+		Yes:        o.yes,
+		Ask:        o.ask,
 	}
 	// The gate is read where this command would ask, exactly as the other layer
-	// writes read it (M0). A session's own refusal comes first at the write path
-	// and whatever --yes says, which is why the read is skipped for the widening
-	// class at the owner's terminal and nowhere else (settingsGateReads): a
-	// removal in a session reaches this call, and the fence below is what refuses
-	// it.
-	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, typed, why, old, next, "rigor security", settingsGateReads(cmd, o.yes, o.ask, typed))
+	// writes read it (M0). The lowering — a removal, or an add that re-aims a
+	// row — is a write a session may make (D3425, AG3), so the fence refuses
+	// none of it and the gate is the only door: it hands the gate no keep
+	// sentence, because a security path is neither a budget nor allow_data_to.
+	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, "", false, old, next, "rigor security", settingsGateReads(cmd, o.yes, o.ask, false))
 	if err != nil {
 		return err
 	}
@@ -366,7 +370,7 @@ func runRigorSecurity(cmd *cobra.Command, o securityOptions, remove bool) error 
 	// write and a later change to what the key holds would otherwise bypass it.
 	// A repository's own file is no layer file, and settingsLayerGate answers
 	// nothing for it.
-	if err := settingsLayerGate(cmd, target, settingsWriteOptions{layer: layer}, key, old, next); err != nil {
+	if err := settingsLayerGate(cmd, target, settingsWriteOptions{layer: layer}, key, "", old, next); err != nil {
 		return err
 	}
 	if err := askDecide(cmd.OutOrStdout(), askFlags{ask: o.ask}, managed.Managed, settingsEditConditions(cmd, edit)); err != nil {
@@ -527,9 +531,9 @@ func securityEdit(old []byte, target settingsTarget, block securityBlock, o secu
 }
 
 // securityClassification is the edit's direction (D2617): whether it is the
-// `Typed` step, which a coding agent's session is refused whatever the gate
-// says, and the sentence saying what it lowers, which the owner's own terminal
-// reads beside the diff.
+// `Typed` step, and the sentence saying what it lowers, which the owner's own
+// terminal reads beside the diff. A coding agent's session makes the Typed
+// shape like any other (D3425 as amended, AG3): it is a depth and a cost.
 //
 // Three edits lower. A removal takes a row away, or turns the project's switch
 // off. An add that gives a row the list already carries another glob takes the

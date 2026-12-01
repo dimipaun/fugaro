@@ -38,6 +38,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -1129,6 +1130,19 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	} else {
 		step.Done(launchWhat(res))
 	}
+	// The run a person asked for registers as a work item of the project's
+	// orchestrator (SF3, D3620), after it is going and before the document is
+	// printed: the daemon behind the project then folds the run's outcome,
+	// counts it and follows it up when it stalls, exactly as it does one it
+	// launched itself. It is the one shape that starts NEW work — a --pr,
+	// --retry, --continues or review launch continues a run that is already an
+	// item's, and a batch launches through runAttempts above — and it is
+	// written after the start rather than before it, so a crash in between
+	// leaves a run the daemon's own adoption still takes over (D2702) instead
+	// of an item whose run never started.
+	if firstRun && o.continues == "" && res.Status == "launched" {
+		registerLaunchItem(ctx, o, spec, cmd.ErrOrStderr())
+	}
 	if o.asJSON {
 		// One document, and the step above went to stderr with it (G2). The
 		// log keeps a copy beside the screen's: the document is this
@@ -1140,6 +1154,86 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	}
 	rep.Summary()
 	return err
+}
+
+// registerLaunchItem records the run this launch started as a work item of the
+// project's own orchestrator, with the implicit approval the launch is (SF3,
+// D3620): a person who runs a task has approved the work by asking for it, so
+// the item carries the approval and the attempt the launch itself is, and the
+// daemon finds the run in the state it plans over (F63's gap).
+//
+// The write is the CLI's own, and the CLI holds no lease (D1241): what fences
+// it is the node's conditional write alone, so a node that moved under this
+// launch is a registration that did not land. Every failure here is a WARNING
+// and not a refusal — the run is already going and its money is already spent,
+// so what a failure costs is the follow-up and not the run, and the daemon's
+// adoption of the runs already in flight is what folds the run in at its next
+// start (D2702).
+func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, warn io.Writer) {
+	if warn == nil {
+		warn = io.Discard
+	}
+	failed := func(err error) {
+		fmt.Fprintf(warn, "fugaro: warning: the run was not recorded as a work item, so nothing follows it up: %s\n",
+			oneLine(strings.TrimSpace(err.Error())))
+	}
+	t, err := openOrchestratorShard(ctx, o.cloud, orchestrator.LaunchShard(spec.PlanTask), "")
+	if err != nil {
+		failed(err)
+		return
+	}
+	// The node is in the budget database, so this writer asks the one ownership
+	// question every writer into it asks, before it writes anything: a database
+	// that is not this installation's is not one a launch records into
+	// (budgetDBUnadopted).
+	if err := requireOwnBudgetDB(ctx, t.lc, t.db, "nothing was recorded"); err != nil {
+		failed(err)
+		return
+	}
+	state, etag, err := t.node.Load(ctx)
+	if err != nil {
+		failed(err)
+		return
+	}
+	// The stamp is the database's own clock (D1230): a stamp under this subtree
+	// is one the caps and the lease read, and this machine's is not one.
+	now, ok := t.db.ServerNow()
+	if !ok {
+		failed(userErr("the database answered with no clock of its own, and every stamp in the document is read from it (D1230)"))
+		return
+	}
+	// The two fields the state model requires of every item and a launch can
+	// leave empty: a task that resolved no recipe (no --recipe and no checkout
+	// of the repository) is recorded under the default one, and a launch that
+	// named no --tier is recorded as medium — the reading the plan's own import
+	// makes of a task the planner did not size (D2722), a tier being an
+	// expectation and never a cap.
+	recipeName := recipe.DefaultName
+	if spec.Recipe != nil {
+		recipeName = spec.Recipe.Name
+	}
+	tierName := string(spec.Tier)
+	if !tier.Known(spec.Tier) {
+		tierName = string(tier.Medium)
+	}
+	item := orchestrator.LaunchItem{
+		RunID: spec.RunID, Title: spec.TitleLine(), Repo: spec.Repo, Brief: spec.Task,
+		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: spec.RequestedBy,
+	}
+	next, _, err := orchestrator.RegisterLaunch(state, item, now)
+	if err != nil {
+		failed(err)
+		return
+	}
+	if next.Rev == state.Rev {
+		// The run is already an item of this node: a repeated launch, or one
+		// the daemon itself started or adopted. Nothing changed and nothing is
+		// written, so the ETag nobody's write moved stays where it is.
+		return
+	}
+	if err := t.node.Save(ctx, next, etag); err != nil {
+		failed(err)
+	}
 }
 
 // finishLaunch is everything a launch does once its spec is built, however

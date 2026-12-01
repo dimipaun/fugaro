@@ -224,7 +224,7 @@ func runAccountsCascadeSet(cmd *cobra.Command, o accountsCascadeOptions) error {
 	if err := settingsReparse(target, next); err != nil {
 		return err
 	}
-	if err := settingsLayerGate(cmd, target, wo, key, old, next); err != nil {
+	if err := settingsLayerGate(cmd, target, wo, key, "", old, next); err != nil {
 		return err
 	}
 	widened := accountsCascadeWidened(wrote)

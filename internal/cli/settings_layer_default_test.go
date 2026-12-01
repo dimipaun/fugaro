@@ -337,16 +337,16 @@ func TestSettingsRowsNeverWriteWhereTheLayerRefusesAtReread(t *testing.T) {
 // TestAgentCeilingRaiseThroughTheProjectSpellingIsRefused: the fence in front of
 // the short spelling. `agent.max_budget_usd --layer project` is the project
 // layer's own `defaults.agent.max_budget_usd` — the cap every repository the
-// layer templates runs under — so raising it in a coding agent's session is the
-// typed widening D1026 reserves for the project's own hand, exactly as raising
-// the repository's own copy is.
+// layer templates runs under — so raising it in a coding agent's session is a
+// budget raise AG3 keeps the owner's, exactly as raising the repository's own
+// copy is (D3425 as amended).
 //
 // The value the fence compares against is read at the MAPPED path: the layer
 // file states 5, the write asks for 20, and 20 is under the built-in default
-// (25) the fence falls back to when no file states a value. So the refusal can
-// only be the typed one if the old value was read at defaults.agent — a
+// (25) the fence falls back to when no file states a value. So the write can
+// only be refused as a raise if the old value was read at defaults.agent — a
 // resolver that read the key at the file's top level would find no value, take
-// the built-in 25 for its base, and admit the raise as a write that tightens.
+// the built-in 25 for its base, and admit the 20 as a write that tightens.
 func TestAgentCeilingRaiseThroughTheProjectSpellingIsRefused(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
@@ -361,8 +361,8 @@ func TestAgentCeilingRaiseThroughTheProjectSpellingIsRefused(t *testing.T) {
 	if !errors.Is(err, managedmode.ErrNotConverged) {
 		t.Fatalf("the raise was not refused by the gate, so nothing says which control refused it: %v", err)
 	}
-	if !strings.Contains(err.Error(), "typed confirmation") {
-		t.Errorf("the refusal does not name the typed class, so the old value was not read at the mapped defaults.agent path: %v", err)
+	if !strings.Contains(err.Error(), "raises a budget") {
+		t.Errorf("the refusal does not name the raise, so the old value was not read at the mapped defaults.agent path: %v", err)
 	}
 	if readFileString(t, path) != before {
 		t.Error("the file changed under a refused raise")
@@ -371,7 +371,7 @@ func TestAgentCeilingRaiseThroughTheProjectSpellingIsRefused(t *testing.T) {
 	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
 		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
 	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "typed confirmation") }) {
-		t.Errorf("the refused record's rules (%v) do not name the typed class", recs[0].Rules)
+	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "raises a budget") }) {
+		t.Errorf("the refused record's rules (%v) do not name the raise", recs[0].Rules)
 	}
 }

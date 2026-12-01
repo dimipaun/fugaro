@@ -292,14 +292,16 @@ func settingsStagesOfLayers(layers []string) []string {
 //     reserved-run sentence, which is asked first and refuses `governance.*`
 //     whatever the registry says (settingsLayerReservedGate, D1175).
 //   - A managed project's session reads the gate's refusal and carries its
-//     record: today the allowlist and the reserved runs refuse every cap key
-//     before the fence is reached, and the fence is the answer for the day the
-//     gate stops refusing the class (D1545's audit-only gate, which is the state
-//     F13 is about). The record is what tells the two apart here, and a test
-//     that only read the error could never tell them.
+//     record: today the keep rule refuses every cap key before the fence is
+//     reached, and the fence is the answer for the day the gate stops refusing
+//     the class (D1545's audit-only gate, which is the state F13 is about). The
+//     record is what tells the two apart here, and a test that only read the
+//     error could never tell them.
 //   - A cap whose ceiling a file states (`agent.max_budget_usd` in a checkout
-//     that carries 10) is the widening fence's, as it was before this task: the
-//     class is one behaviour and the fence above does not replace it.
+//     that carries 10) is the keep class's, as it was before this task: the
+//     write raises a budget, which is the one direction of the class AG3 did not
+//     hand a session (D3425 as amended), and it is the caller's own sentence
+//     rather than the fence's, so the refusal names no command.
 //   - A cap whose only layer is a checkout's (`agent.max_run_tokens`): the class
 //     stops there. No step of this machine's publishes it (D1564), so the write
 //     lands with the sentence every repo-layer write ends on. The fence is not
@@ -365,7 +367,7 @@ func TestCapKeysRefusedInAnAgentSessionEvenWithNoApply(t *testing.T) {
 			key:     "budget.per_run_usd",
 			args:    []string{"budget.per_run_usd", "500", "--layer", "local"},
 			setup:   managed,
-			control: "is a key no coding agent's session writes",
+			control: "raises a budget",
 		},
 		{
 			name:    "a cap nothing states at the project layer",
@@ -379,8 +381,7 @@ func TestCapKeysRefusedInAnAgentSessionEvenWithNoApply(t *testing.T) {
 			key:     "agent.max_budget_usd",
 			args:    []string{"agent.max_budget_usd", "500", "--layer", "repo"},
 			setup:   checkout,
-			control: "refusing to write",
-			command: true,
+			control: "raises a budget",
 		},
 		{
 			name:  "a cap only a checkout carries, which no step publishes",

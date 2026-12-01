@@ -85,6 +85,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
@@ -406,7 +407,7 @@ func (s *Server) profileJobScope(ctx context.Context, id Identity, scope identit
 		return fmt.Errorf("%w: no policy is published, so no profile job of this installation serves the run's repository", ErrUnverified)
 	}
 	for _, pair := range profileJobsFor(p, canonical) {
-		if ProfileJobName(pair.Profile, pair.Entry) == scope.Job {
+		if gcp.ProfileJobName(pair.Profile, pair.Entry) == scope.Job {
 			return nil
 		}
 	}
