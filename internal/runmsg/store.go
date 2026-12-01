@@ -39,19 +39,11 @@ const putAttempts = 5
 // senders racing do their damage in. Production leaves it nil.
 var beforeCreate func(key string)
 
-// prefixRoot is the bucket's own name for this prefix, out of runs/: a run's
-// task, launch record and logs live under runs/, and a job account may write
-// there, while this one is read-only for it for everything but its own
-// messages. It is the prefix the Terraform modules grant on — the job's
-// condition (internal/backend/gcp's TokenBucketCondition) and the launchers'
-// write (LauncherBucketCondition) — and the bucket's lifecycle rule reaps
-// under it, which is why the name is written here once and held to those by
-// the specs tests rather than spelled again (D2941).
-const prefixRoot = "tokens"
-
-// Prefix is where slug/run's messages live.
+// Prefix is where slug/run's messages live. It is built from token.ObjectPrefix
+// and never a second literal, so the name a launcher writes cannot drift from
+// the grants the Terraform modules put on exactly that prefix (D2941).
 func Prefix(slug, run string) string {
-	return prefixRoot + "/" + slug + "/" + run + "/messages/"
+	return token.ObjectPrefix + "/" + slug + "/" + run + "/messages/"
 }
 
 // Path is the object a message numbered seq is stored at, beside the run's

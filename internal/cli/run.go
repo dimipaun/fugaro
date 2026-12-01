@@ -26,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
@@ -37,6 +38,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -1128,6 +1130,19 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	} else {
 		step.Done(launchWhat(res))
 	}
+	// The run a person asked for registers as a work item of the project's
+	// orchestrator (SF3, D3620), after it is going and before the document is
+	// printed: the daemon behind the project then folds the run's outcome,
+	// counts it and follows it up when it stalls, exactly as it does one it
+	// launched itself. It is the one shape that starts NEW work — a --pr,
+	// --retry, --continues or review launch continues a run that is already an
+	// item's, and a batch launches through runAttempts above — and it is
+	// written after the start rather than before it, so a crash in between
+	// leaves a run the daemon's own adoption still takes over (D2702) instead
+	// of an item whose run never started.
+	if firstRun && o.continues == "" && res.Status == "launched" {
+		registerLaunchItem(ctx, o, spec, cmd.ErrOrStderr())
+	}
 	if o.asJSON {
 		// One document, and the step above went to stderr with it (G2). The
 		// log keeps a copy beside the screen's: the document is this
@@ -1139,6 +1154,86 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	}
 	rep.Summary()
 	return err
+}
+
+// registerLaunchItem records the run this launch started as a work item of the
+// project's own orchestrator, with the implicit approval the launch is (SF3,
+// D3620): a person who runs a task has approved the work by asking for it, so
+// the item carries the approval and the attempt the launch itself is, and the
+// daemon finds the run in the state it plans over (F63's gap).
+//
+// The write is the CLI's own, and the CLI holds no lease (D1241): what fences
+// it is the node's conditional write alone, so a node that moved under this
+// launch is a registration that did not land. Every failure here is a WARNING
+// and not a refusal — the run is already going and its money is already spent,
+// so what a failure costs is the follow-up and not the run, and the daemon's
+// adoption of the runs already in flight is what folds the run in at its next
+// start (D2702).
+func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, warn io.Writer) {
+	if warn == nil {
+		warn = io.Discard
+	}
+	failed := func(err error) {
+		fmt.Fprintf(warn, "fugaro: warning: the run was not recorded as a work item, so nothing follows it up: %s\n",
+			oneLine(strings.TrimSpace(err.Error())))
+	}
+	t, err := openOrchestratorShard(ctx, o.cloud, orchestrator.LaunchShard(spec.PlanTask), "")
+	if err != nil {
+		failed(err)
+		return
+	}
+	// The node is in the budget database, so this writer asks the one ownership
+	// question every writer into it asks, before it writes anything: a database
+	// that is not this installation's is not one a launch records into
+	// (budgetDBUnadopted).
+	if err := requireOwnBudgetDB(ctx, t.lc, t.db, "nothing was recorded"); err != nil {
+		failed(err)
+		return
+	}
+	state, etag, err := t.node.Load(ctx)
+	if err != nil {
+		failed(err)
+		return
+	}
+	// The stamp is the database's own clock (D1230): a stamp under this subtree
+	// is one the caps and the lease read, and this machine's is not one.
+	now, ok := t.db.ServerNow()
+	if !ok {
+		failed(userErr("the database answered with no clock of its own, and every stamp in the document is read from it (D1230)"))
+		return
+	}
+	// The two fields the state model requires of every item and a launch can
+	// leave empty: a task that resolved no recipe (no --recipe and no checkout
+	// of the repository) is recorded under the default one, and a launch that
+	// named no --tier is recorded as medium — the reading the plan's own import
+	// makes of a task the planner did not size (D2722), a tier being an
+	// expectation and never a cap.
+	recipeName := recipe.DefaultName
+	if spec.Recipe != nil {
+		recipeName = spec.Recipe.Name
+	}
+	tierName := string(spec.Tier)
+	if !tier.Known(spec.Tier) {
+		tierName = string(tier.Medium)
+	}
+	item := orchestrator.LaunchItem{
+		RunID: spec.RunID, Title: spec.TitleLine(), Repo: spec.Repo, Brief: spec.Task,
+		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: spec.RequestedBy,
+	}
+	next, _, err := orchestrator.RegisterLaunch(state, item, now)
+	if err != nil {
+		failed(err)
+		return
+	}
+	if next.Rev == state.Rev {
+		// The run is already an item of this node: a repeated launch, or one
+		// the daemon itself started or adopted. Nothing changed and nothing is
+		// written, so the ETag nobody's write moved stays where it is.
+		return
+	}
+	if err := t.node.Save(ctx, next, etag); err != nil {
+		failed(err)
+	}
 }
 
 // finishLaunch is everything a launch does once its spec is built, however
@@ -2744,6 +2839,13 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	// image is not known to read it (authorSkew), and only then is the
 	// identity resolved from this machine's local config.
 	if err := authorGates(ctx, env, slug, spec, kind, mode, warn); err != nil {
+		return config.Inputs{}, err
+	}
+	// The seal's gate (D19): a launch that mints hands its execution the
+	// seal key in the marker, which only a runner at sealSince or later
+	// parses without echoing and reads the token for. Judged here, before
+	// the claim, the mint or the object, like the gates above.
+	if err := env.sealGate(ctx, slug, spec, kind, clone, warn); err != nil {
 		return config.Inputs{}, err
 	}
 	// The proxy's gate (G14): a run of a repository whose Bitbucket
@@ -6706,29 +6808,34 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// The run's identity, asked of the installation's credentials service
 	// before this launch takes its claim and before it writes anything of the
 	// run (launch_identity.go): the ticket is what the execution carries to the
-	// run, and the launcher signs nothing and writes no object at all. R7's
-	// three answers — no service configured, a service whose revision holds no
-	// issuer, a service of a release behind — were the bridge LM18 removed, and
-	// each one is a refusal of the launch now.
+	// run, and where the service issues one the launcher signs nothing and
+	// writes no object at all. R7's three answers — no service configured, a
+	// service whose revision holds no issuer, a service of a release behind —
+	// are the launch's own bridge, and the seal below is what they fall back
+	// to.
 	account, err := env.runAccount(ctx, slug, spec, codingJob, job, reviewJob, variant)
 	if err != nil {
 		return res, err
 	}
-	ticket, err := env.launchTicketFor(ctx, slug, spec, account, variant, job, reviewJob, now)
+	identityAsk, err := env.launchTicketFor(ctx, slug, spec, account, variant, job, reviewJob, now)
 	if err != nil {
 		return res, err
 	}
-	// LM8's gate: the image this run starts must be one whose runner knows the
-	// claim, since a run that carries a ticket and holds no sealed object stops
-	// at bootstrap on an older runner with no identity at all (identityGate). It
-	// is judged on the same reads as every other *Since gate — the workflow's
-	// kind and checkout mode.
-	_, kind, clone, _, _, err := launchWorkflowShape(ctx, env, spec)
-	if err != nil {
-		return res, err
-	}
-	if err := env.identityGate(ctx, slug, spec, kind, clone, launchWarn); err != nil {
-		return res, err
+	if identityAsk.ticket != nil {
+		// LM8's gate, and only for a launch that really holds a ticket: the
+		// image this run starts must be one whose runner knows the claim, since
+		// a run that carries a ticket holds no sealed object and stops at
+		// bootstrap on an older runner with no identity at all (identityGate).
+		// It is judged on the same reads as every other *Since gate — the
+		// workflow's kind and checkout mode — and never on a bridged launch,
+		// which signs locally as before and whose marker an older runner opens.
+		_, kind, clone, _, _, err := launchWorkflowShape(ctx, env, spec)
+		if err != nil {
+			return res, err
+		}
+		if err := env.identityGate(ctx, slug, spec, kind, clone, launchWarn); err != nil {
+			return res, err
+		}
 	}
 	hook(launchHooks.beforeClaim)
 	holder := claimHolder()
@@ -6828,6 +6935,42 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if err := declareLaunch(hctx, env, slug, spec); err != nil && !errors.Is(err, rtdb.ErrPermission) {
 		fmt.Fprintf(launchWarn, "warning: the launch was not reported to the coordinator: %s\n", oneLine(err.Error()))
 	}
+	// The run's identity, continued: where the service issued a ticket the
+	// launch mints nothing and seals nothing — the ticket IS the run's identity,
+	// and a launcher that sealed one anyway would hand the run two identities
+	// and write an object the release after this one deletes (R7, LM18). The
+	// local mint below is R7's bridge and nothing else.
+	//
+	// It is what this launch did before the service had an identity half: the
+	// run's budget identity, minted and sealed under a key drawn for this
+	// launch and left in the bucket before the execution can start, by the one
+	// CLI that holds the claim. A failure here means nothing started, so the
+	// claim goes back. sealKey is the only copy of the key: it goes into this
+	// execution's marker and nowhere else (D15). job, when the launch resolved a
+	// shared project job, is the job the identity window is measured from
+	// (project_job.go).
+	var sealKey []byte
+	minted := false
+	if identityAsk.ticket == nil {
+		sealKey, err = env.mintBudgetToken(hctx, slug, spec, job)
+		minted = sealKey != nil
+		if err != nil {
+			if identityAsk.fromService() && errors.Is(err, token.ErrNotMinter) {
+				// The bridge, and the one refusal a person acts on: this
+				// installation's service issues run tickets, so the
+				// fugaroTokenMinter role a local mint needs is the row
+				// `fugaro update` takes away once the issuer answers its probe
+				// (LM14). What an operator meets here is a release skew and not
+				// a missing grant, and it is said so rather than left as IAM's
+				// own error (pairMinterRefusal's rule for the same bridge).
+				err = launchMinterRefusal(env.lc, err)
+			}
+			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			releaseClaim(rctx, env, s, holder)
+			rcancel()
+			return res, err
+		}
+	}
 	lctx, cancel := context.WithTimeout(hctx, launchTimeout)
 	lspec := backend.LaunchSpec{Repo: backend.RepoRef{Repo: spec.Repo, Slug: slug}, Workflow: variant, RunID: spec.RunID, Timeout: launchTimeoutOf(spec), Docker: docker}
 	if job != nil {
@@ -6843,6 +6986,19 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		if lspec.Timeout == 0 {
 			lspec.Timeout = job.RunTimeout
 		}
+	}
+	if minted {
+		// This execution carries a budget token, so the runner must never read
+		// the token's absence as "this project has published no policy": with
+		// the marker set, a missing token stops the run whatever the job's own
+		// mode (internal/runner's BudgetTokenEnv, plan R2-8(a)). It is an
+		// execution override — minting is a fact about this launch, not about
+		// the job's deploy-time environment — and its value is the launch's
+		// seal key, the one thing that opens the object (D15): handed to this
+		// execution and no other. A backend that cannot carry a secret where
+		// only the execution and the override's own audience read it refuses
+		// the launch rather than carry it (backend.LaunchSpec.SecretEnv).
+		lspec.SecretEnv = []string{sealMarker(sealKey)}
 	}
 	// The credentials service, when its switch is on for this repository: a
 	// repository's own job and, since B5.2, the shared project job a switched
@@ -6927,27 +7083,33 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		// running is the installation's own fact.
 		lspec.Env = append(slices.Clone(lspec.Env), runner.EnvReviewJob+"=1")
 	}
-	// The run's identity, on the execution and nowhere else: the value is a
-	// one-time secret the run claims with (identitywire.TicketEnv), it is
-	// handed to ONE execution, and it is PLAIN environment and never SecretEnv —
-	// the backend that matters refuses SecretEnv outright (internal/backend/
-	// batch's sealedVars), and Cloud Run merges the two lists into the same
-	// overrides anyway. It is the slip's own rule for the same kind of value
-	// (envSlip), and the runner registers it with its redactor at bootstrap
-	// (internal/runner's BackendFromEnv).
-	lspec.Env = append(lspec.Env, identitywire.TicketEnv+"="+ticket.value)
+	if t := identityAsk.ticket; t != nil {
+		// The run's identity, on the execution and nowhere else: the value is a
+		// one-time secret the run claims with (identitywire.TicketEnv), it is
+		// handed to ONE execution, and it is PLAIN environment and never
+		// SecretEnv — the backend that matters refuses SecretEnv outright
+		// (internal/backend/batch's sealedVars), and Cloud Run merges the two
+		// lists into the same overrides anyway. It is the slip's own rule for
+		// the same kind of value (envSlip), and the runner registers it with its
+		// redactor at bootstrap (internal/runner's BackendFromEnv).
+		lspec.Env = append(lspec.Env, identitywire.TicketEnv+"="+t.value)
+	}
 	ref, err := env.be.Launch(lctx, lspec)
 	cancel()
-	// A backend error may quote the request it was given, and this launch's
-	// secret is in that request, so it is taken out of the error before anything
-	// formats it.
-	err = ticketRedact(err, ticket)
+	// A backend error may quote the request it was given, and both of this
+	// launch's secrets are in that request — the seal key of a bridged launch
+	// and the ticket of a served one — so they are taken out of the error before
+	// anything formats it.
+	err = ticketRedact(sealRedact(err, sealKey), identityAsk.ticket)
 	if err != nil {
 		if errors.Is(err, backend.ErrRejected) {
 			// Definitive: the platform refused, so nothing started. Drop our
 			// claim so a corrected retry can go at once.
 			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			releaseClaim(rctx, env, s, holder)
+			if minted {
+				env.dropBudgetToken(rctx, slug, spec.RunID) // nothing started, so nothing will take it
+			}
 			rcancel()
 			// A GCP API error is a remote failure (exit 2); %w keeps
 			// ErrRejected and ErrNotFound visible to errors.Is.
@@ -6986,6 +7148,9 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if rerr := registerBatchJob(ctx, env, slug, variant, spec); rerr != nil {
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		releaseClaim(rctx, env, s, holder)
+		if minted {
+			env.dropBudgetToken(rctx, slug, spec.RunID) // nothing will start, so nothing will take it
+		}
 		rcancel()
 		return res, rerr
 	}

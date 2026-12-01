@@ -1,0 +1,219 @@
+package stalled
+
+import (
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/runstore"
+)
+
+// TestDecideTable is the rule whole: each row is one pull request's runs,
+// oldest first, and the decision those runs answer. The class words are spelled
+// as a record writes them rather than through this package's own constants,
+// because the table's job is to pin what the decision makes of the words runs
+// really carry.
+func TestDecideTable(t *testing.T) {
+	const (
+		draft    = runstore.OutcomeDraft
+		reviewed = runstore.OutcomeReviewed
+	)
+	tests := []struct {
+		name string
+		runs []Run
+		// security is the pull request's own answer to the path classifier,
+		// apart from any run's: a landing takes the whole diff.
+		security bool
+		want     Decision
+	}{
+		{
+			name: "one failed run is followed up",
+			runs: []Run{{Class: "verify_timeout", Outcome: draft}},
+			want: Decision{Kind: Launch, Reason: ReasonStalled},
+		},
+		{
+			name: "the failure the night ended on is followed up",
+			runs: []Run{{Class: failure.TestsFailed, Outcome: draft}},
+			want: Decision{Kind: Launch, Reason: ReasonStalled},
+		},
+		{
+			name: "a run that names no class at all is still followed up",
+			runs: []Run{{Outcome: draft}},
+			want: Decision{Kind: Launch, Reason: ReasonStalled},
+		},
+		{
+			name: "a verified final commit with a shipped review lands",
+			runs: []Run{{Outcome: draft, Verified: true, Verdict: runstore.VerdictShip}},
+			want: Decision{Kind: Land, Reason: ReasonVerifiedAndShipped},
+		},
+		{
+			name: "a verified commit the review did not ship does not land",
+			runs: []Run{{Outcome: draft, Verified: true, Verdict: "changes"}},
+			want: Decision{Kind: Launch, Reason: ReasonStalled},
+		},
+		{
+			name: "a shipped review over an unverified commit does not land",
+			runs: []Run{{Outcome: draft, Verdict: runstore.VerdictShip}},
+			want: Decision{Kind: Launch, Reason: ReasonStalled},
+		},
+		{
+			name:     "a security path holds the landing for a person",
+			runs:     []Run{{Outcome: draft, Verified: true, Verdict: runstore.VerdictShip}},
+			security: true,
+			want:     Decision{Kind: Stop, Reason: ReasonSecurityPath},
+		},
+		{
+			name: "a security path on an earlier run holds the landing too",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Outcome: draft, Verified: true, Verdict: runstore.VerdictShip},
+			},
+			security: true,
+			want:     Decision{Kind: Stop, Reason: ReasonSecurityPath},
+		},
+		{
+			name: "a landing is taken after the allowance is spent",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Outcome: draft, Verified: true, Verdict: runstore.VerdictShip},
+			},
+			want: Decision{Kind: Land, Reason: ReasonVerifiedAndShipped},
+		},
+		{
+			name: "the same class twice stops and names its setting",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Class: "verify_timeout", Outcome: draft},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonSameClass, Class: "verify_timeout", Setting: SettingVerifyTimeout},
+		},
+		{
+			name: "a stage timeout twice names the stage budget",
+			runs: []Run{
+				{Class: "stage_timeout", Outcome: draft},
+				{Class: "stage_timeout", Outcome: draft},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonSameClass, Class: "stage_timeout", Setting: SettingStageTimeout},
+		},
+		{
+			name: "two crashes stop with no setting to name",
+			runs: []Run{
+				{Class: "crash", Outcome: draft},
+				{Class: "crash", Outcome: draft},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonSameClass, Class: "crash"},
+		},
+		{
+			name: "two different classes spend the allowance and stop",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Class: "stage_timeout", Outcome: draft},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonAttemptsSpent, Class: "stage_timeout", Setting: SettingStageTimeout},
+		},
+		{
+			name: "a third run stops whatever the classes say",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Class: "stage_timeout", Outcome: draft},
+				{Class: "crash", Outcome: draft},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonAttemptsSpent, Class: "crash"},
+		},
+		{
+			name: "a missing credential is never followed up",
+			runs: []Run{{Class: "no_credential", Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: "no_credential", Setting: SettingCredential},
+		},
+		{
+			name: "a missing credential after another class still stops",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Class: "no_credential", Outcome: draft},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: "no_credential", Setting: SettingCredential},
+		},
+		{
+			name: "a credential halt is never followed up",
+			runs: []Run{{Class: failure.HaltedCredential, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.HaltedCredential, Setting: SettingCredential},
+		},
+		{
+			name: "a budget halt is never followed up",
+			runs: []Run{{Class: failure.HaltedBudget, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.HaltedBudget, Setting: SettingBudget},
+		},
+		{
+			name: "a governance halt is never followed up",
+			runs: []Run{{Class: failure.HaltedGovernance, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.HaltedGovernance, Setting: SettingPolicy},
+		},
+		{
+			name: "the kill switch is never followed up",
+			runs: []Run{{Class: failure.HaltedKillSwitch, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.HaltedKillSwitch, Setting: SettingBudget},
+		},
+		{
+			name: "a cancelled run is never followed up",
+			runs: []Run{{Class: failure.Cancelled, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.Cancelled},
+		},
+		{
+			name: "a halt a person owes stops after another class too",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Class: failure.HaltedBudget, Outcome: draft},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.HaltedBudget, Setting: SettingBudget},
+		},
+		{
+			name: "a stop names the last attempt's class and setting",
+			runs: []Run{
+				{Class: "no_credential", Outcome: draft},
+				{Class: "verify_timeout", Outcome: draft},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonAttemptsSpent, Class: "verify_timeout", Setting: SettingVerifyTimeout},
+		},
+		{
+			name: "a review run is not an attempt",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Outcome: reviewed},
+			},
+			want: Decision{Kind: Launch, Reason: ReasonStalled},
+		},
+		{
+			name: "a review run does not erase the class it read",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Class: "verify_timeout", Outcome: draft},
+				{Outcome: reviewed},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonSameClass, Class: "verify_timeout", Setting: SettingVerifyTimeout},
+		},
+		{
+			name: "an outcome this build does not know is an attempt",
+			runs: []Run{
+				{Class: "verify_timeout", Outcome: draft},
+				{Class: "verify_timeout", Outcome: "something_new"},
+			},
+			want: Decision{Kind: Stop, Reason: ReasonSameClass, Class: "verify_timeout", Setting: SettingVerifyTimeout},
+		},
+		{
+			name: "a pull request whose only run was a review is not followed up",
+			runs: []Run{{Outcome: reviewed}},
+			want: Decision{Kind: Stop, Reason: ReasonNoRun},
+		},
+		{
+			name: "no runs at all stop",
+			want: Decision{Kind: Stop, Reason: ReasonNoRun},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pr := PR{Runs: tt.runs, SecurityPath: tt.security}
+			if got := Decide(pr); got != tt.want {
+				t.Errorf("Decide(%+v) = %+v, want %+v", pr, got, tt.want)
+			}
+		})
+	}
+}

@@ -115,7 +115,7 @@ func TestAccountsCommandsWriteNoAccess(t *testing.T) {
 		node["claude_account_stages"] = map[string]any{"review": "team-b"}
 		r.db.Set(projectpolicy.PathShared(), node)
 
-		out, _, err := execute(t, "accounts", "alias", "set", "reviewer", "team-b", "--yes")
+		out, _, err := execute(t, "accounts", "alias", "set", "reviewer", "team-b")
 		if err != nil {
 			t.Fatalf("accounts alias set: %v\n%s", err, out)
 		}

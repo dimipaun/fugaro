@@ -1107,21 +1107,17 @@ func TestApplyStatusJSONMatchesSchema(t *testing.T) {
 // code the only thing to read, which is the one shape no other failure arm of
 // this command has.
 func TestApplyJSONAnswersItsDocumentWhenTheCatalogBuildFails(t *testing.T) {
-	r, _ := applyWorld(t)
-	// A catalog this installation builds: a config that names none answers that
-	// nothing is owed before the build is reached, which is the other arm.
-	r.appendConfig(t, catalogBuildYAML)
+	// A build that fails at its build step, which no session fence stands in
+	// front of any more (AG5c, D3425).
+	fb, _, f := catalogBuildCheckout(t, bitbucketYAML, applyCatalogOneYAML)
+	f.appendConfig(t, applyCatalogBaseImage)
+	stubCatalogProvider(t, nil)
+	fb.FailStep = "build"
 	owed(t, apply.CatalogBuild, apply.Change{Kind: apply.Resource, Key: apply.ResourceImage})
-	// The one build refusal this test can reach without Cloud Build: the step is
-	// billable and a coding agent's session may not spend it (D1571).
-	t.Setenv("CLAUDECODE", "1")
 
 	out, errOut, err := executeStdin(t, "", "apply", "--json")
 	if err == nil {
-		t.Fatalf("a coding agent's session built a billable catalog image:\n%s", out+errOut)
-	}
-	if got := out + errOut + ErrorText(err); !strings.Contains(got, initflow.AgentRefusal("CLAUDECODE")) {
-		t.Fatalf("the run did not reach the catalog build's own refusal:\n%s", got)
+		t.Fatalf("a failed catalog build answered success:\n%s", out+errOut)
 	}
 	doc := applyDocOf(t, out)
 	if !slices.Equal(applySteps(doc.Pending), []string{apply.CatalogBuild}) {

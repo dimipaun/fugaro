@@ -78,8 +78,10 @@ import (
 // real lowering. Where the new mode ranks below that answer, the step is the
 // sensitive one; D1180 (config-management's reconciliation) settles what that
 // step IS here: it is the widening of D846/D1552, not D832's typed project
-// name — a coding agent's session is refused it whatever a run carries, and the
-// owner's own terminal reads what it lowers and asks nothing.
+// name — and the widening is one a coding agent's session makes now (D3425 as
+// amended, AG3, "the sensitive direction" lifting for a lowering), so the
+// owner's own terminal reads what it lowers and asks nothing and a session
+// writes it with no command to run.
 //
 // A write that names a repository is ranked over the repository's own inputs:
 // the resolution below reads the layer's block with that repository's name and,
@@ -160,10 +162,10 @@ A mode is ` + "`poc`, `startup`, `pro`, `critical`" + ` or ` + "`hotfix`" + `, a
 no layer sets: it is a per-run mode, reached with
 ` + "`fugaro run --mode hotfix`" + ` from wherever a run is launched — a coding
 agent's session included (the owner's ruling of 2026-11-16). A mode below what the
-project resolves to today is
-the sensitive direction, so a coding agent's session is refused it with the
-command to run at your own terminal, and your own terminal writes it and asks
-nothing.
+project resolves to today is the sensitive direction, and a coding agent's
+session lowers it like any other write into the project layer file: the mode is
+a depth and a cost, not a cap, so D3425's keep is a budget raise and an
+allow_data_to widening and this is neither.
 
 ` + "`fugaro rigor security add|rm`" + ` writes the paths a change has to touch to be
 reviewed as a security-sensitive change, and the project layer's switch that
@@ -210,9 +212,10 @@ the command that states the level here instead. ` + "`--layer local`" + ` is ref
 rigor mode lands in the project layer file and nowhere else.
 
 A mode below what this project's runs resolve to today — with --repo, below what
-that repository's runs resolve to — is the sensitive direction: a coding agent's
-session is refused it with the diff and the command to run at your own terminal,
-and your own terminal writes it and asks nothing. ` + "`hotfix`" + ` is refused in either
+that repository's runs resolve to — is the sensitive direction, and a coding
+agent's session writes it (D3425 as amended, AG3): the layer's mode is a depth
+and a cost, and the two classes a session may not write are a budget raise and
+an allow_data_to widening. ` + "`hotfix`" + ` is refused in either
 form, naming ` + "`fugaro run --mode hotfix`" + `.
 
 The command prints the review floor beside the write, and it cannot lower it:
@@ -515,24 +518,26 @@ func runRigorSet(cmd *cobra.Command, name string, o rigorOptions) error {
 	// to a name that printed this group's own help is worse than saying nothing.
 	fmt.Fprintf(cmd.OutOrStdout(), "review floor: %s; this command cannot lower it: the floor is outside every layer, and `fugaro rigor floor` is the command that changes one\n", rigorFloorLine(lc))
 	edit := settingsEdit{
-		Path:     target.path,
-		Old:      old,
-		New:      next,
-		What:     rigorWhat(o, mode, target, repo),
-		Typed:    typed,
-		TypedWhy: why,
-		Kind:     target.kind,
-		Command:  rigorSetCommand(name, o),
-		Yes:      o.yes,
-		Ask:      o.ask,
+		Path:       target.path,
+		Old:        old,
+		New:        next,
+		What:       rigorWhat(o, mode, target, repo),
+		Typed:      typed,
+		TypedWhy:   why,
+		AgentWrite: true,
+		AgentAimed: settingsAimedAtTheProject(sel, lc),
+		Kind:       target.kind,
+		Command:    rigorSetCommand(name, o),
+		Yes:        o.yes,
+		Ask:        o.ask,
 	}
 	// The gate is read where this command would ask (M0), exactly as the other
 	// layer writes read it: a coding agent's session reads the marks for a layer
 	// write, and the owner's terminal reads them and writes on the gate's
-	// verdict. A session's own refusal comes first at the write path and
-	// whatever --yes says, which is why the read is skipped for the sensitive
-	// class at the owner's terminal and nowhere else (settingsGateReads).
-	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, typed, why, old, next, "rigor set", settingsGateReads(cmd, o.yes, o.ask, typed))
+	// verdict. Lowering rigor is a write a session may make (D3425 as amended,
+	// AG3), so it hands the gate no keep sentence — the typed form is still the
+	// fence's, and no rigor edit raises a budget or widens allow_data_to.
+	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, "", false, old, next, "rigor set", settingsGateReads(cmd, o.yes, o.ask, false))
 	if err != nil {
 		return err
 	}
@@ -540,7 +545,7 @@ func runRigorSet(cmd *cobra.Command, name string, o rigorOptions) error {
 	// of it: the reserved keys and the keys that run as shell (spec §3.6, D1175).
 	// A rigor edit moves neither, and the check is here because this is a layer
 	// write and a later change to what the key holds would otherwise bypass it.
-	if err := settingsLayerGate(cmd, target, settingsWriteOptions{layer: layer}, key, old, next); err != nil {
+	if err := settingsLayerGate(cmd, target, settingsWriteOptions{layer: layer}, key, "", old, next); err != nil {
 		return err
 	}
 	if err := askDecide(cmd.OutOrStdout(), askFlags{ask: o.ask}, managed.Managed, settingsEditConditions(cmd, edit)); err != nil {
