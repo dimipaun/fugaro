@@ -95,7 +95,7 @@ func TestImageBuildOverCapWritesNoLayerCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const reposLine = "repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web], credentials_service_ready: true }\n"
+	const reposLine = "repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
 	updated := strings.Replace(string(data), reposLine, reposLine+`  acme/other: { provider: github, github_app_id: "12345" }`+"\n", 1)
 	if updated == string(data) {
 		t.Fatal("the fixture config's repos: line has changed")
@@ -246,10 +246,6 @@ func TestImageBuildCloudGitHub(t *testing.T) {
 	smsrv := gcpfake.NewSecrets(t)
 	f := newCloudFixture(t, "cloud_build: "+fb.URL+"/", "secret_manager: "+smsrv.URL+"/")
 	f.sm = smsrv
-	// A GitHub build with its App's key is the repository whose root was applied
-	// with the service OFF: a served one clones keyless and names no secret
-	// (TestImageBuildServedNamesNoSecret).
-	f.noCredentialsService(t)
 	buildBudgetWorld(t, f)
 	path := os.Getenv("FUGARO_CONFIG")
 	data, err := os.ReadFile(path)
