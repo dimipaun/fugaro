@@ -193,13 +193,7 @@ import {
   buildCredentialsService,
   fillCredentialsService,
 } from './screens/credentialsservice'
-import {
-  LICENCE_BUSY,
-  buildLicence,
-  fillLicence,
-  licenceSaveOutcomeOf,
-  renderLicenceOutcome,
-} from './screens/licence'
+import { LICENCE_BUSY, buildLicence, fillLicence } from './screens/licence'
 import type { LicenceDrawn } from './screens/licence'
 import { SEATS_BUSY, buildSeats, fillSeats } from './screens/seats'
 import { MANAGED_BUSY, buildManagedModel, fillManaged } from './screens/managed'
@@ -686,33 +680,47 @@ export function haltBridgeFrom(fugaro: unknown): HaltBridge {
 }
 
 /**
- * LicenceBridge is the Project tab's second write: `licence.save`, the paste
- * that keeps the licence key this installation runs under (the subscriptions
- * plan's S2.7). It is a bridge of its own rather than a member of `ReadBridge`
- * for `LaunchBridge`'s reason: that interface is the reads a screen is drawn
- * from, and this one writes a credential to disk.
+ * LicenceBridge is the Project tab's second write: `licence.editor.open`, the
+ * window a renewed licence key is pasted into (the subscriptions plan's S2.7,
+ * D3549). It is a bridge of its own rather than a member of `ReadBridge` for
+ * `LaunchBridge`'s reason: that interface is the reads a screen is drawn from,
+ * and this one opens a window whose store writes a credential to disk.
  *
- * **It carries the key and nothing else.** The object it is handed is the one
- * argument the operation declares -- the pasted text, in this console's own
- * `licenceKey` kind (`ipc.ts`), checked for length and for invisible characters
- * before it is dispatched -- and never a path, a project or a flag: which
- * installation's store the key lands in is the main process's own active
- * installation (`main/index.ts`), so a renderer cannot name one the rail did not
- * choose.
+ * **It carries no key at all.** The operation takes no argument, and the text
+ * the operator types never crosses the renderer's IPC: it travels from the
+ * confirmation window's own top frame to the store (D3549). The member names no
+ * path, project or flag either: which installation's store a paste lands in is
+ * the main process's own active installation (`main/index.ts`), so a renderer
+ * cannot name one the rail did not choose.
  *
  * It is answered the way the other bridges are: a member that is missing or
- * fails to answer is `null`, and the press draws a sentence it could not read
- * rather than claiming a write. A reply that arrived is the same licence state
- * the read answers -- which carries no key text -- so nothing this bridge returns
- * is the key that was pasted.
+ * fails to answer is `null`, and the press draws nothing rather than claiming a
+ * write. A reply that arrived is the window's own outcome, which carries only a
+ * sentence and whether the key was kept -- never the key that was pasted.
  */
 export interface LicenceBridge {
-  saveLicence(args: Readonly<Record<string, unknown>>): Promise<unknown>
+  openLicenceEditor(): Promise<unknown>
 }
 
 export function licenceBridgeFrom(fugaro: unknown): LicenceBridge {
   const ask = (name: string, args: Readonly<Record<string, unknown>>): Promise<unknown> => askMember(fugaro, name, args)
-  return { saveLicence: (args) => ask('saveLicence', args) }
+  return { openLicenceEditor: () => ask('openLicenceEditor', {}) }
+}
+
+/**
+ * licenceEditorKept is the one fact the section acts on after the window closes:
+ * whether the store kept the key the operator pasted. The window draws the
+ * verdict itself, under its own field (`licenceedit.ts`, `LicenceEditorOutcome`),
+ * so this reads only that flag -- `{ok, sentence}` out of the operation's answer
+ * -- and a window that was closed, refused or never opened all answer `false`,
+ * which is exactly what the section does nothing for.
+ */
+function licenceEditorKept(reply: unknown): boolean {
+  const answer = replyData(reply)
+  if (!answer.ok) return false
+  const outcome = answer.data
+  if (outcome === null || typeof outcome !== 'object') return false
+  return (outcome as Record<string, unknown>)['ok'] === true
 }
 
 /**
@@ -6736,11 +6744,12 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     let licenceOut = false
     let licenceToken = 0
     let licenceAttempt = 0
-    /** licenceDrawn is the panel the box is in, or null when the section holds
-     * no form -- a read that did not answer offers none, and an answer to a save
-     * is drawn only while the panel that sent it is still the one on screen: a
-     * box whose panel was redrawn while the save was out is a box that is gone,
-     * and its answer belongs to a section nobody is looking at. */
+    /** licenceDrawn is the panel the Edit control is in, or null when the
+     * section holds no control -- a read that did not answer offers none, and an
+     * answer to a window is acted on only while the panel that opened it is
+     * still the one on screen: a control whose panel was redrawn while the
+     * window was open is a control that is gone, and its answer belongs to a
+     * section nobody is looking at. */
     let licenceDrawn: LicenceDrawn | null = null
     /** seats, seatsSentence, seatsOut and seatsAttempt are the seat estimate's
      * own read (`seats.read`, the subscriptions plan's S4.2): the document
@@ -7210,67 +7219,46 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     }
 
     /**
-     * wireLicence binds the paste: the one control of this section that writes
-     * anything.
+     * wireLicence binds the section's one control: the Edit button that opens
+     * the window a renewed key is pasted into (`licence.editor.open`, D3536).
      *
-     * **The whole save is one press and one sentence.** The box's text goes to
-     * `licence.save` as it was pasted -- trimming and the shape checks belong to
-     * the surface's own argument check (`ipc.ts`'s `licenceKey` kind) and to the
-     * verifier, not to an event handler -- and what comes back is drawn in the
-     * form's outcome region. The key is never echoed into that region, into the
-     * log or into the panel: the answer carries a state, and a sentence when the
-     * save was refused.
-     *
-     * **A save that worked re-reads the section**, rather than drawing a second
-     * answer of its own: the state and the claim set the next read draws are the
-     * verifier's word on the key that was just kept, and the box is emptied --
-     * what it held is kept now, and a credential left in a text field is a
-     * credential on screen for as long as the tab is open.
+     * **The whole paste is one window and one sentence.** The key is typed into
+     * the confirmation window's own secret field and reaches the store from that
+     * window's top frame (D3549) -- never a renderer argument, and never this
+     * module -- and the verdict is drawn under that field, so this handler has
+     * no text to read and nothing to send. What it does with the answer is the
+     * one thing the section needs: **a key that was kept re-reads the section**,
+     * so the state and the claim set an operator is left looking at are the
+     * verifier's word on the key just kept, and not the window's claim about it.
      */
     const wireLicence = (painted: LicenceDrawn): void => {
-      const { box, submit, outcome } = painted
-      if (box === null || submit === null) return
+      const { edit } = painted
+      if (edit === null) return
       let busy = false
-      /** busyNow says a save is in flight: the box and the control that sends it
-       * are disabled and the section says it is busy, so a double press cannot
-       * be two writes of one paste. */
+      /** busyNow says a window is open: the Edit control is disabled and the
+       * section says it is busy, so a second press cannot be a second window for
+       * one installation (`LICENCE_EDITOR_BUSY`). */
       const busyNow = (now: boolean): void => {
         busy = now
-        ;(surface.nodeOf(box) as unknown as { disabled: boolean }).disabled = now
-        ;(surface.nodeOf(submit) as unknown as { disabled: boolean }).disabled = now
+        ;(surface.nodeOf(edit) as unknown as { disabled: boolean }).disabled = now
         painted.root.setAttribute('aria-busy', now ? 'true' : 'false')
       }
-      const send = async (): Promise<void> => {
+      const open = async (): Promise<void> => {
         if (busy) return
-        const key = valueOf(surface, box)
-        // An empty box is not a paste: the surface checks the same fact one
-        // layer down (`licenceKey` requires a string of at least one character),
-        // and a press that sent nothing would be answered with a sentence about
-        // an empty string.
-        if (key.trim() === '') return
         busyNow(true)
         let reply: unknown = null
         try {
-          reply = await licenceBridge.saveLicence({ key })
+          reply = await licenceBridge.openLicenceEditor()
         } finally {
           if (licenceDrawn === painted) busyNow(false)
         }
         // An answer that landed after the section was drawn again is an answer
-        // about a box that is gone, for `licenceDrawn`'s reason.
+        // about a control that is gone, for `licenceDrawn`'s reason.
         if (licenceDrawn !== painted) return
-        const read = licenceSaveOutcomeOf(reply)
-        if (outcome !== null) {
-          surface
-            .nodeOf(outcome)
-            .replaceChildren(surface.nodeOf(renderLicenceOutcome(factory, read)))
-        }
-        if (read.saved) {
-          setValueOf(surface, box, '')
-          beginLicence()
-        }
+        if (licenceEditorKept(reply)) beginLicence()
       }
-      surface.nodeOf(submit).addEventListener('click', () => {
-        void send()
+      surface.nodeOf(edit).addEventListener('click', () => {
+        void open()
       })
     }
 

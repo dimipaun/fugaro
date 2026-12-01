@@ -499,7 +499,7 @@ func projectReposSetApply(cmd *cobra.Command, w projectReposSetWrite) error {
 	// own fugaro.yaml, so a coding agent's session meets the gate's own
 	// allowlist and is refused with the record of the refusal (D1014), and the
 	// owner's terminal writes on the gate's verdict.
-	managed, gate, err := settingsManagedStep(cmd.Context(), w.lc, w.sel.Path, w.target, w.key, false, "", w.old, w.next, w.subcommand, settingsGateReads(cmd, w.o.yes, w.o.ask, false))
+	managed, gate, err := settingsManagedStep(cmd.Context(), w.lc, w.sel.Path, w.target, w.key, "", false, w.old, w.next, w.subcommand, settingsGateReads(cmd, w.o.yes, w.o.ask, false))
 	if err != nil {
 		return err
 	}

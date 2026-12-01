@@ -11,49 +11,62 @@ import (
 
 // The outer loop's ladder is stated in the machine's own config and nowhere
 // else (E3, D2032, G3), and these are the three facts the write path owes it:
-// the agent-session fence, the typed form for the directions that loosen, and
-// the per-mode override table the generic path has to reach at all.
+// what a coding agent's session may write of it and what it may not, the typed
+// form for the directions that loosen, and the per-mode override table the
+// generic path has to reach at all.
 
-// TestSettingsEscalationKeysRefusedFromAgentSession: the ladder's thresholds
-// decide when an item comes off its normal recipe and at what cost it is
-// merged, so a coding agent's session writes none of them — --yes included.
-// The refusals beside this one are the write path's own (settings_write.go
-// refuses every local write in a session); what is checked here is that the
-// keys reach that fence rather than the allowlist's "not a key the generic path
+// TestSettingsEscalationKeysLiftExceptTheCostCeiling: the ladder's keys reach
+// the write path rather than the allowlist's "not a key the generic path
 // writes", which would refuse them for the wrong reason and leave the owner
 // unable to write them at all.
-func TestSettingsEscalationKeysRefusedFromAgentSession(t *testing.T) {
+//
+// AG3 hands them to a coding agent's session (D3425 as amended) except the cost
+// ceiling: its own sentence reads its raise as an item spending more before the
+// ceiling stops it, which is a budget raise, and the budget is the owner's
+// wherever it is written (settingsEscalationCostKey). That one the session is
+// refused with the class named and no marker and no command printed — the class
+// is why, not the session.
+func TestSettingsEscalationKeysLiftExceptTheCostCeiling(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		t.Run(marker, func(t *testing.T) {
-			for _, edit := range [][]string{
-				{"set", "escalation.ready_drafts", "true"},
-				{"set", "escalation.r2_after_hours", "1"},
-				{"set", "escalation.cost_ceiling", "80"},
-				{"set", "escalation.modes.pro.r2_after_hours", "2"},
-				{"unset", "escalation.merge_judge"},
+			for _, c := range []struct {
+				edit  []string
+				seed  string
+				want  string // the class's phrase, or "" for a write that lands
+				lands string // a line the landed write leaves in the file
+			}{
+				{edit: []string{"set", "escalation.ready_drafts", "true"}, lands: "ready_drafts: true"},
+				{edit: []string{"set", "escalation.r2_after_hours", "1"}, seed: "escalation:\n  r2_after_hours: 6\n", lands: "r2_after_hours: 1"},
+				{edit: []string{"set", "escalation.cost_ceiling", "80"}, seed: "escalation:\n  cost_ceiling: 40\n", want: "raises a budget"},
+				{edit: []string{"set", "escalation.modes.pro.r2_after_hours", "2"}, lands: "r2_after_hours: 2"},
+				{edit: []string{"unset", "escalation.merge_judge"}, seed: "escalation:\n  merge_judge: strong\n"},
 			} {
-				noTerminal(t)
-				_, localPath := settingsWriteHomeWith(t, "escalation:\n  r2_after_hours: 6\n  cost_ceiling: 40\n  merge_judge: strong\n")
-				before := readFileString(t, localPath)
-				t.Setenv(marker, "1")
+				t.Run(strings.Join(c.edit, " "), func(t *testing.T) {
+					noTerminal(t)
+					_, localPath := settingsWriteHomeWith(t, c.seed)
+					before := readFileString(t, localPath)
+					t.Setenv(marker, "1")
 
-				args := append(slices.Clone(edit), "--layer", "local")
-				out, _, err := execute(t, append([]string{"settings"}, args...)...)
-				if err == nil {
-					t.Fatalf("a session wrote %v:\n%s", edit, out)
-				}
-				if ExitCode(err) != ExitUserError {
-					t.Errorf("%v: exit %d, want a user error: %v", edit, ExitCode(err), err)
-				}
-				if !strings.Contains(err.Error(), marker) {
-					t.Errorf("%v: the refusal does not name %s, so nobody knows which variable to unset: %v", edit, marker, err)
-				}
-				if !strings.Contains(err.Error(), "escalation") {
-					t.Errorf("%v: the refusal does not name the key: %v", edit, err)
-				}
-				if got := readFileString(t, localPath); got != before {
-					t.Errorf("%v: the file changed in a coding agent's session:\n%s", edit, got)
-				}
+					args := append(slices.Clone(c.edit), "--layer", "local")
+					out, _, err := execute(t, append([]string{"settings"}, args...)...)
+					if c.want != "" {
+						settingsKeptWriteIsRefused(t, err, out, c.edit[1], c.want)
+						if got := readFileString(t, localPath); got != before {
+							t.Errorf("the refused write changed the file:\n%s", got)
+						}
+						return
+					}
+					if err != nil {
+						t.Fatalf("a coding agent's session was refused %v and it is no budget raise: %v\n%s", c.edit, err, out)
+					}
+					got := readFileString(t, localPath)
+					if c.lands != "" && !strings.Contains(got, c.lands) {
+						t.Errorf("%v: the write did not land:\n%s", c.edit, got)
+					}
+					if c.lands == "" && got == before {
+						t.Errorf("%v: the removal left the file as it was:\n%s", c.edit, got)
+					}
+				})
 			}
 		})
 	}

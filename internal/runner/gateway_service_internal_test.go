@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1008,9 +1009,7 @@ type wsSlipFixture struct {
 // wsSlipRun is a run at the point its gateway starts, holding everything a
 // bootstrap has by then: the budget session that admitted it (which is the
 // identity both its claims present), the database its own route record is read
-// from, the identity the run's own claim would take for it (the launcher's
-// ticket is claimed at bootstrap, before the gateway starts, and these tests
-// start at the gateway: the exchange that claim ends in is made here), the job's
+// from, the sealed token a launcher leaves for the run's identity, the job's
 // environment with the two service addresses and the slip ids in it, and a
 // record that serves the model kind from the workspace (creds.HolderWorkspace)
 // -- so this run's model calls are the workspace's service's, which is the
@@ -1021,6 +1020,8 @@ type wsSlipFixture struct {
 // the service's at run time.
 func wsSlipRun(t *testing.T, f wsSlipFixture, edit func(*run)) *run {
 	t.Helper()
+	ctx := context.Background()
+	now := time.Now()
 	db := gcpfake.NewRTDB(t)
 	record, err := creds.RouteRecord(creds.Route{
 		Version: creds.RouteVersion, Address: f.workspaceURL, Model: creds.HolderWorkspace,
@@ -1038,6 +1039,7 @@ func wsSlipRun(t *testing.T, f wsSlipFixture, edit func(*run)) *run {
 	bucket := memblob.OpenBucket(nil)
 	t.Cleanup(func() { _ = bucket.Close() })
 	blobs := blobx.Wrap(bucket)
+	key := bytes.Repeat([]byte{0x5a}, token.KeySize)
 	iam := gcpfake.NewIAMCredentials(t)
 	iam.AddSigner(svcSignerEmail)
 	itk := gcpfake.NewIdentityToolkit(t, iam, svcAPIKey, svcProject)
@@ -1046,11 +1048,13 @@ func wsSlipRun(t *testing.T, f wsSlipFixture, edit func(*run)) *run {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
-	custom, err := token.MintAt(context.Background(), signer, token.Claims{
+	custom, err := token.MintAt(ctx, signer, token.Claims{
 		Slug: svcSlug, Run: svcRunID, FX: token.ExpiryFX(now, 3*time.Hour), FP: svcProject, RB: "owner@example.invalid",
 	}, now)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := token.PutObject(ctx, blobs, svcSlug, svcRunID, custom, key); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1069,21 +1073,11 @@ func wsSlipRun(t *testing.T, f wsSlipFixture, edit func(*run)) *run {
 		r.d.Bucket = blobs
 		r.d.Store = runstore.Open(bucket, svcSlug, svcRunID)
 		r.d.Backend = Backend{
-			RTDBURL: db.URL, APIKey: svcAPIKey,
+			RTDBURL: db.URL, APIKey: svcAPIKey, TokenMarked: true, TokenKey: key,
 			Tune: func(c *budget.Config) { c.IdentityURL, c.SecureTokenURL = itk.URL, itk.URL },
 		}
 		r.spend = Spend{Mode: "observe", Prices: pricing.Embedded()}
 		r.spec = &task.Spec{Version: 1, RunID: svcRunID, Repo: "acme/app", Ref: "main", Workflow: "app", Task: "Add a feature"}
-		// The run's identity, taken as bootstrap's claim takes it (LM7): the
-		// custom token the installation's issuer answers is exchanged for the
-		// run's own Firebase identity, which is what its policy read, its route
-		// read and its git calls present (r.runIDToken).
-		cfg := r.budgetConfig()
-		client, err := r.exchangeIdentity(context.Background(), &cfg, custom)
-		if err != nil {
-			t.Fatalf("the run's own identity: %v", err)
-		}
-		r.ident = budgetIdentity{done: true, cfg: cfg, custom: custom, db: client, tok: r.ident.tok}
 		if edit != nil {
 			edit(r)
 		}

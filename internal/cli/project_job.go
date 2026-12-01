@@ -524,9 +524,12 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		// The job a switched installation deployed for this pair (J2b, F13),
 		// on Cloud Run's maximum timeout — so the run's own clock is its bound
 		// and the profile's class is no ceiling any run has to fit into
-		// (F7, F24). A workflow's total is never zero: a document that writes
-		// none is given the default three hours by config's own defaults, so
-		// no launch can bound an execution by the slack alone.
+		// (F7, F24). The name is the one derivation the installer deploys and
+		// the runner places a run with, and no side holds a second answer
+		// (TestLauncherRunnerInfraAgree). A workflow's total is never zero: a
+		// document that writes none is given the default three hours by
+		// config's own defaults, so no launch can bound an execution by the
+		// slack alone.
 		total := w.Timeouts.Total.Duration
 		return &launchProjectJob{
 			Name:       gcp.ProfileJobName(choice.Profile, entry),

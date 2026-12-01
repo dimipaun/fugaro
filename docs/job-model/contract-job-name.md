@@ -5,8 +5,7 @@ catalog entry). It is written against [spec.md](spec.md) item 2 and against
 [reconciliation.md](reconciliation.md) F1 and F13, which win where the spec and the findings
 disagree, and it names the bytes the launcher, the runner and the installer must all compute.
 
-The derivation is `profileJobName` in `internal/backend/gcp/names.go` (J2b), and `jobname_stub.go`
-holds only the seam it answers (below). Whatever file holds it, this is the rule.
+The derivation is `ProfileJobName` in `internal/backend/gcp/names.go`. This is the rule.
 
 ## The name
 
@@ -62,20 +61,23 @@ and no review twin — a review is a run on an ordinary profile job, not a job (
 | the installer (J2b) | deploys one job per (profile in the policy) × (entry named in the project layer's mapping, plus the default entry) |
 | the launcher (J3) | targets `ProfileJobName(profile, entry)` for the workflow's profile and the entry its `image_name` selects |
 | the runner (J1) | matches `CLOUD_RUN_JOB` against `ProfileJobName` to place a run, and takes repository, forge, workflow and purpose from the run's identity alone |
+| the credentials service (RS7, I-RS) | compares the `job` claim the launcher signed against `ProfileJobName` over the pairs the published policy gives the run's repository, and serves nothing on a name no pair computes |
 
-## The seam (C-JOBNAME)
+## The name is one function
 
-C-JOBNAME shipped the contract and the name; the jobs carrying it arrived with J2b. The name is the
-one thing J1's runner and J3's launcher need from the jobs, and both were written before J2b
-deployed anything, so the name answers through a seam:
+The name is the one thing J1's runner and J3's launcher need from the jobs, and both were written
+before J2b deployed anything, so C-JOBNAME shipped it first as a seam and I-JOBNAME retired that
+seam: `ProfileJobName` is a plain function in `internal/backend/gcp/names.go`, beside every other
+name that package computes, and the three sides call it with no second rule between them. The
+launcher, the runner and the installer compute one name for one (profile, entry), pinned by
+`TestLauncherRunnerInfraAgree` (`internal/cli`).
 
-```go
-var ProfileJobName func(profile, entry string) string
-```
-
-`jobname_stub.go` declares the seam and nothing else — J2b's `names.go` holds the derivation
-`profileJobName` and assigns the seam from its own `init`, so the file name is history and the
-assignment is the one the contract reads. I-JOBNAME deletes the stub file, and the seam becomes the
-plain function its callers already call, with no call site changed.
+I-JOBNAME also took the credentials service's own spelling: `credsvc.ProfileJobName` computed
+`gcp.ProjectJobName(profile, entry, "")` — the entry where the provider goes, a different string,
+which `TestProfileJobNameCarriesEntry` holds apart from the real name. The service compares the
+launcher's claim against that and refuses the run, so a second rule there is an honest run refused
+at bootstrap; the service now calls `gcp.ProfileJobName` at the one place it compares
+(`internal/credsvc/github.go`, `profileJobScope`), and `internal/cli/runscope_e2e_test.go` builds
+the claim from that derivation rather than from the service's answer, which is what hid it.
 
 `go test ./internal/backend/gcp/ -run TestProfileJobNameCarriesEntry -count=1`

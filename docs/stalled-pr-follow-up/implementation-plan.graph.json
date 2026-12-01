@@ -1,0 +1,130 @@
+{
+  "schema_version": 3,
+  "plan": "docs/stalled-pr-follow-up/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "SF1",
+      "title": "the failure classes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/failure/failure.go",
+          "internal/failure/verify.go",
+          "internal/failure/failure_test.go",
+          "schemas/run-summary.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "SF2",
+      "title": "the decision",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/stalled/decide.go",
+          "internal/stalled/decide_test.go"
+        ]
+      }
+    },
+    {
+      "id": "SF3",
+      "title": "a launch is an item",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/orchestrator/state.go",
+          "internal/cli/run_item_test.go"
+        ]
+      }
+    },
+    {
+      "id": "SF4",
+      "title": "the daemon acts",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/orchestrator/stalled_tick.go",
+          "internal/orchestrator/tick.go",
+          "internal/orchestrator/stalled_tick_test.go"
+        ]
+      }
+    },
+    {
+      "id": "SF5",
+      "title": "the stop is said",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/orchestrator_cmd.go",
+          "internal/cli/orchestrator_stalled_test.go"
+        ]
+      }
+    },
+    {
+      "id": "SF6",
+      "title": "the skill text",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/working/SKILL.md",
+          "plugin/skills/landing/SKILL.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "SF2",
+      "needs": "SF1",
+      "reason": "reads the class names"
+    },
+    {
+      "task": "SF4",
+      "needs": "SF2",
+      "reason": "calls Decide"
+    },
+    {
+      "task": "SF4",
+      "needs": "SF3",
+      "reason": "reads the item"
+    },
+    {
+      "task": "SF5",
+      "needs": "SF4",
+      "reason": "reports its stop"
+    },
+    {
+      "task": "SF6",
+      "needs": "SF4",
+      "reason": "names its behavior"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}

@@ -125,6 +125,21 @@ variable "operators" {
   }
 }
 
+# The switch on the people's row (launcher-does-not-mint plan task LM11,
+# D3121): whether the launchers' and operators' fugaroTokenMinter row on the
+# runs' signer is still planned. ON, and that default is what makes the first
+# update carrying this change a plan with nothing new in it; `fugaro update`
+# turns it off in the one plan that removes the row, once the credentials
+# service has proved it signs as this signer (LM14, R8). It gates the people's
+# row alone — the issuer's below is not this switch's, and neither is the
+# viewers': a viewer never held a way to mint an identity.
+variable "people_minter" {
+  description = "Whether launchers and operators hold the minter row on the runs' signer. On until `fugaro update` moves the grant to the issuer, which turns it off in the plan that removes the row."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 # The viewer list (RS4 of docs/roles-scopes/implementation-plan.md, roles.md
 # §4): the members who read the database and the spend history and nothing
 # else. They are the one list besides the two above that is handed to this

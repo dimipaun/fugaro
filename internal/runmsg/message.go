@@ -7,8 +7,8 @@
 // account holds roles/storage.objectUser on runs/ and only a conditioned
 // objectViewer on tokens/, so an inbox under runs/ could be planted by the
 // very agent it is meant to steer — or, on a shared project job, into another
-// repository's run. Nothing here writes under runs/: the prefix is always the
-// one the grants name (prefixRoot).
+// repository's run. Nothing here writes under runs/: the prefix is always
+// token.ObjectPrefix.
 package runmsg
 
 import (

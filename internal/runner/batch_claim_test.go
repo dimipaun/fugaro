@@ -2,6 +2,7 @@ package runner_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/batch"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -148,8 +150,12 @@ func TestRunWithNoTicketStops(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := admissionRun(t, "github", "acme/app", "off", "", "")
-			// The launch left nothing at all: no ticket in the job.
-			b.noTicket()
+			// The launch left nothing at all: no marker in the job (unmarked) and
+			// no token object for this run in the bucket.
+			b.unmarked()
+			if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
+				t.Fatal(err)
+			}
 			onBatch(t, b)
 			if tc.strip {
 				b.deps.Env = filterEnv(b.deps.Env, backend.BackendEnv)
