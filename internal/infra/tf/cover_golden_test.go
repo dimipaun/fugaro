@@ -804,15 +804,12 @@ func viewerGrantsWithConditions(t *testing.T, golden string) map[string][]any {
 // makes a person's identity a claim the database's rules read, so a viewer who
 // held it could mint anyone the Firebase project's people — the launcher's and
 // operator's own identities included — and the read-only list would be a
-// courtesy: the Firebase root granted it to local.people, which is the
-// launchers and the operators, and the viewer list was deliberately not part of
-// it. LM18 took the row out of the module (launcher-does-not-mint), so the scan
-// below is a scan of a plan with no such row at all: it reads the plan as it is
-// and would name a viewer the moment a row comes back with one in it.
+// courtesy: the Firebase root grants it to local.people, which is the launchers
+// and the operators, and the viewer list is deliberately not part of it.
 //
-// Fails when a row the signer account holds names a viewer — the shape
-// local.people widened to local.readers would take, which is the one change
-// this test exists to refuse.
+// Fails when local.people is widened to local.readers (the viewers are read
+// from the database through that one) or the viewer's own grant is written
+// through the signer account's resource.
 func TestViewerGetsNoMinterRole(t *testing.T) {
 	if got := viewerGrants(t, "firebase-viewers"); len(got) == 0 {
 		t.Fatal("the firebase-viewers golden grants a viewer nothing: this test can no longer read it")
@@ -831,13 +828,10 @@ func TestViewerGetsNoMinterRole(t *testing.T) {
 	if len(minted) > 0 {
 		t.Errorf("the Firebase root mints for a viewer: %v; a viewer must not be able to claim an identity, roles.md §4", minted)
 	}
-	// The people who run are still in this plan's own people list — the
-	// database read local.readers resolves is granted to them by name — so the
-	// absence above is the viewer's and not a golden that lists no people at
-	// all. It is the launchers' and operators' rows it reads, which is the list
-	// the minter row was built from.
+	// The minter's own bindings are still there for the people who run: the
+	// absence above is the viewer's, not an empty role.
 	for _, m := range []string{"user:launcher@example.com", "user:operator@example.com"} {
-		want := `module.firebase.google_project_iam_member.viewer["` + m + `"]`
+		want := `module.firebase.google_service_account_iam_member.minter["` + m + `"]`
 		var found bool
 		for _, rc := range goldenPlan(t, "firebase-viewers").ResourceChanges {
 			if rc.Address == want {
@@ -845,7 +839,7 @@ func TestViewerGetsNoMinterRole(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Errorf("the firebase-viewers golden has no %s: the people's own read is the list the minter row was built from, and without it the viewer's absence above reads against nothing", want)
+			t.Errorf("the firebase-viewers golden has no %s: the minter grant this test reads the viewer's absence against is gone", want)
 		}
 	}
 }

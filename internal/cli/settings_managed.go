@@ -21,7 +21,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
-	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -45,43 +44,48 @@ import (
 // because a record has to say what was judged. The reserved keys are the gate's
 // own rule, in config publish's own words.
 //
+// What a coding agent's session may write here is the whole registry but two
+// directions (D3425 as amended, AG3): it may not RAISE A BUDGET and it may not
+// WIDEN allow_data_to. Everything else — a tightening of either, a review round
+// turned down, a mode's rigor lowered — is a write the session makes on its own.
+// The class is not computed here. It is the command's own classification
+// (settingsAgentKeepRefusal), passed in as the sentence the refusal prints, so
+// the fence (settings_write.go) and this gate refuse in one voice and neither
+// can drift from the other: settingsKeepRule judges the sentence it was handed.
+//
+// The two directions are kept for a reason a plan gate can state: a budget is
+// what stops a run, and allow_data_to is which account a run's prompt may
+// reach — a session that widens either spends or discloses on the owner's
+// behalf, and neither is a decision the session is making about its own work.
+// D3425 keeps exactly those two and no more.
+//
+// What remains refused whole is the keys that carry a VALUE a session has no
+// business entering (settingsReservedRuns): `credentials.*`, `clone_urls` and
+// `agent.oauth_token`. They were config publish's five runs until this task;
+// the two cap runs left the list because a rule that refuses `budget.*` whole
+// cannot tell a raise from a tightening, which is now the keep rule's job.
+//
 // Two rules that could not fire here, and are therefore absent rather than
 // restated. (1) The rigor floors and `review_floor`: those rows belong to
 // another family (D853), so settingsWriteRow refuses them before any document
-// exists. (2) The widening of a cap: `budget.*` and `governance.*` are the
-// reserved runs, refused whole.
+// exists. (2) The registry's own keys: settingsWriteRow knows them and
+// settingsResolveTarget knows the layer, so a key nobody decided about is
+// refused before the gate is asked.
 //
-// The executable keys are NOT one of those, and the earlier claim that they
-// were was wrong: the project layer's profiles carry them
-// (`layer.profiles.*.commands.*`, `layer.profiles.*.image.apt`,
+// The executable keys are NOT one of those: the project layer's profiles carry
+// them (`layer.profiles.*.commands.*`, `layer.profiles.*.image.apt`,
 // `layer.profiles.*.image.setup`), and a `--layer project` write is exactly a
 // document this gate judges. So spec §4.2's executable-key guard belongs here,
 // and settingsProfilesRule is it: every key of the project layer's profiles
 // block is refused, whatever the command line says, because a profile is where
-// a build script, an apt package or a command lives. The allowlist below
-// refuses those keys too — they are not on it — and that is not a reason to
-// drop the rule: a session that tries one reads the reason spec §4.2 gives
-// rather than "nobody decided about this key", and the record an owner audits
-// says which door refused it. The two rules are one refusal with one reason
-// each, which is what the plan's §2 row carried before this gate existed.
+// a build script, an apt package or a command lives. This is the one place
+// AG3's "every key" is narrower than it reads: `--executable-changes` stays a
+// person's (D3455), so the block it guards stays a person's too.
 //
 // A rule named among the ones that passed is a claim that it ran and could
 // have failed, and an owner auditing a record reads it as one — so a rule that
 // can never fire is worse than an absent one, which is the reason M3 gives for
 // the same omission on its own path.
-//
-// What this gate admits is an ALLOWLIST and not a list of things to refuse
-// (settingsManagedKeys, the owner decision D1027). The rules below judge what
-// the allowlist names; in a coding agent's session every other key is refused
-// by settingsAdmittedRefusal, whether it is in the registry today or is added
-// to it by a later release. A person at a real terminal is not held to the
-// allowlist (the owner's ruling of 2026-11-06): the other rules still judge
-// that person's write.
-// The direction is the design's own (§4.1 rule 2, and D1021's "a caller that
-// reads nothing refuses"): a key nobody decided about is refused rather than
-// admitted by an omission, and the two keys on the list are the ones whose
-// write cannot weaken a run — the review rounds, and only upward
-// (settingsFloorRule).
 //
 // Which config the questions are asked about is part of the boundary too.
 // settingsManagedStep admits nothing unless the selected config is this
@@ -93,23 +97,21 @@ import (
 // Why the gate judges the edit's ordinary form and not the widening one. The
 // edit's Typed form is the form no session writes and the owner's own hand
 // keeps, and it stays the fence's (settings_write.go): nothing here touches it.
-// What the gate adds is the refusal the session reads instead of the marker's
-// own — and the widening edit is refused BY A RULE of the gate
-// (settingsOwnerOnlyRule), so the session reads which declaration it tried to
-// move rather than "run this yourself". Both halves hold at once: an edit the
-// widening form reserves is refused by the gate, and an edit the gate admitted
-// without noticing the widening form would still be refused by the fence,
-// because the fence decides `Typed` on its own (D1026's rule is asked there and
-// is not restated here). No widening edit can therefore be admitted by any
-// path.
+// An edit the gate admitted without noticing the widening form would still be
+// refused by the fence, because the fence decides `Typed` on its own (D1026's
+// rule is asked there and is not restated here), and an edit whose direction
+// the fence refuses is refused before the gate is reached at all.
 //
 // Why a repository-scoped ordinary write reads nothing in a coding agent's
-// session. Today's fence does not apply inside a repository (`--layer repo`
-// writes a file an agent could edit anyway, unless the edit is the typed one),
-// so there is no refusal for the gate to stand in for and no mark is read: the
+// session. The fence does not apply inside a repository (`--layer repo` writes
+// a file an agent could edit anyway, unless the edit is the typed one), so
+// there is no refusal for the gate to stand in for and no mark is read: the
 // ordinary repository edit keeps exactly the behaviour it has, pays for
 // nothing, and cannot be turned into a refusal by a transient Storage or
-// Resource Manager failure (M6's review of 2026-11-03, item 2).
+// Resource Manager failure (M6's review of 2026-11-03, item 2). The one
+// repository write that DOES read them is a keep write: a repository's own
+// fugaro.yaml can raise `agent.max_budget_usd` as much as the layer can, and a
+// refusal an agent reads there is worth the read (settingsGateAsks).
 //
 // Why the OWNER's own terminal reads now, where it read nothing before. The
 // gate's second job is the owner's ruling of 2026-11-01 — a managed project
@@ -120,9 +122,7 @@ import (
 // the prompt had, or --ask, which puts that one question back (D1544). A run
 // with neither writes without asking anything and has no question for the gate
 // to stand in for, so it pays for no read either. The aim is the write's own
-// condition, asked once, in settingsGateReads — which keeps the one class the
-// gate may not be read for at that terminal, the widening the typed name was
-// reserved for (settingsOwnerOnlyRule, D1026; the owner's door, D1552, D1555).
+// condition, asked once, in settingsGateReads.
 
 // settingsGateMarker is the coding agent's session this command was run in, ""
 // for a person at a terminal. It is read once per command, here, so the two
@@ -147,17 +147,15 @@ func settingsWriteOwnTerminal(cmd *cobra.Command) bool {
 //
 // ownerOnly is the class the terminal term does not cover: the step the gate
 // refuses outright, whose door D1552 and D1555 name as the owner's own terminal
-// and no session. It is `settings set`'s `typed` (settingsOwnerOnlyRule refuses
-// every such edit, D1026). It was `accounts add`'s too, for the declaration its
-// own rules refuse (D868's widening, D1026's token); that command reads the
-// marks for every caller now and asks its own confirmation at the owner's own
-// terminal (accounts_managed.go, the owner's ruling of 2026-11-09), so it no
-// longer has a class to name here and no longer calls this function. Reading
-// the marks for one of those at that terminal is what takes the door away: the
-// gate answers the person standing there with the refusal it keeps for a
-// session, so the step is written only by the flag that answers for it and
-// never by the terminal the two decisions name. Skipping the read opens nothing
-// to a session, which is refused at the fence whatever --yes says.
+// and no session. `settings set` and `settings unset` have no such class left —
+// the allowlist that was one is the publish door's now, and the keep rule is
+// asked at the fence before the gate is reached — so they pass false, and a
+// caller that has one still reads the marks for it at its own terminal.
+// Reading the marks for one of those at that terminal is what takes the door
+// away: the gate answers the person standing there with the refusal it keeps
+// for a session, so the step is written only by the flag that answers for it
+// and never by the terminal the two decisions name. Skipping the read opens
+// nothing to a session, which is refused at the fence whatever --yes says.
 //
 // --ask reads the marks whatever the class is: the flag's question is decided
 // where the marks are (askDecide), so the read it needs is the one this
@@ -172,9 +170,17 @@ func settingsGateReads(cmd *cobra.Command, yes, ask, ownerOnly bool) bool {
 // terminal (or one --ask) is making. applySettingsEdit reads exactly this
 // condition, and a gate consulted anywhere else would be reading marks for a
 // write this condition does not cover (D1025).
-func settingsGateAsks(marker string, asks bool, kind settingsDocKind, typed bool) bool {
+//
+// keep and reserved are the two classes that make a repository write the
+// exception it is (AG3): a session's ordinary repo write is admitted with no
+// mark read, but a keep write — one that raises a budget or widens
+// allow_data_to — or a reserved one — a key that carries a secret or a token,
+// which the session's fence admits and this gate refuses — is one the session
+// may not make, so the gate is asked about it and the session reads the gate's
+// own rule rather than only the fence's sentence.
+func settingsGateAsks(marker string, asks bool, kind settingsDocKind, keep, reserved bool) bool {
 	if marker != "" {
-		return kind != settingsDocRepo || typed
+		return kind != settingsDocRepo || keep || reserved
 	}
 	return asks
 }
@@ -290,9 +296,9 @@ func settingsWriteGate(ctx context.Context, lc *localcfg.Config, marker, subcomm
 // nothing unless
 // `selPath` is the selected project's own config file
 // (settingsConfigIsTheProjects).
-func settingsManagedStep(ctx context.Context, lc *localcfg.Config, selPath string, target settingsTarget, key string, typed bool, why string, old, newData []byte, subcommand string, asks bool) (initflow.Managed, managedGate, error) {
+func settingsManagedStep(ctx context.Context, lc *localcfg.Config, selPath string, target settingsTarget, key string, keep string, reserved bool, old, newData []byte, subcommand string, asks bool) (initflow.Managed, managedGate, error) {
 	marker := settingsGateMarker(processTerminal())
-	if lc == nil || !settingsGateAsks(marker, asks, target.kind, typed) {
+	if lc == nil || !settingsGateAsks(marker, asks, target.kind, keep != "", reserved) {
 		return initflow.Managed{}, managedGate{}, nil
 	}
 	if !settingsConfigIsTheProjects(selPath, lc.Name) {
@@ -311,7 +317,7 @@ func settingsManagedStep(ctx context.Context, lc *localcfg.Config, selPath strin
 		// recorded.
 		return initflow.Managed{}, managedGate{}, nil
 	}
-	conv := settingsManagedVerdict(ctx, &gate, marker, target, key, typed, why, old, newData)
+	conv := settingsManagedVerdict(ctx, &gate, marker, target, key, keep, old, newData)
 	m, err := gate.admit(ctx, conv)
 	if err == nil {
 		return m, gate, nil
@@ -340,7 +346,7 @@ func settingsManagedStep(ctx context.Context, lc *localcfg.Config, selPath strin
 // refuses to write unless it is still byte for byte what the caller read here,
 // so the document judged and the document applied are one artifact rather than
 // two that happened to agree at different moments (M6's review, item 3).
-func settingsManagedVerdict(ctx context.Context, g *managedGate, marker string, target settingsTarget, key string, typed bool, why string, old, newData []byte) managedmode.Converge {
+func settingsManagedVerdict(ctx context.Context, g *managedGate, marker string, target settingsTarget, key string, keep string, old, newData []byte) managedmode.Converge {
 	var applied, refused []string
 	judge := func(rule, refusal string) {
 		if refusal == "" {
@@ -352,28 +358,22 @@ func settingsManagedVerdict(ctx context.Context, g *managedGate, marker string, 
 	judge(settingsRegistryRule, "")
 	judge(settingsLayerRule, "")
 	if marker != "" {
-		// The allowlist limits what a coding agent's session writes on its own
-		// (D1027). A person at a real terminal (no marker: agentMarker) is the
-		// project's owner, whom the 2026-11-01 ruling says a managed project
-		// does not make hand-edit what a command can write; the rules below
+		// What a coding agent's session may not write is the keep class and
+		// nothing else (D3425 as amended): the caller classified the write and
+		// handed in the sentence, so the rule a session reads is the sentence
+		// its own command would have printed. A person at a real terminal (no
+		// marker: agentMarker) is the project's owner, and the rules below
 		// still apply to that person's write.
-		judge(settingsAdmittedRule, settingsAdmittedRefusal(key))
+		judge(settingsKeepRule, keep)
 	}
 	if target.kind == settingsDocLayer {
-		// The two rules below are the project layer's own: `layer.profiles.*`
-		// and the two floor keys are rows whose only store is that file. Judged
-		// anywhere else they would name a check that never ran, for the reason
-		// the stale rule is written into the record only where it ran.
+		// The project layer's own rule: `layer.profiles.*` is a row whose only
+		// store is that file. Judged anywhere else it would name a check that
+		// never ran, for the reason the stale rule is written into the record
+		// only where it ran.
 		judge(settingsProfilesRule, settingsProfilesRefusal(key))
-		if marker != "" {
-			// The floors bind a coding agent's session, which only raises
-			// them; a person at a real terminal may lower them (the owner's
-			// ruling of 2026-11-06, the same one as the allowlist above).
-			judge(settingsFloorRule, settingsFloorRefusal(key, old, newData, target.keyPath))
-		}
 	}
 	judge(settingsReservedRule, settingsReservedRefusal(key))
-	judge(settingsOwnerOnlyRule, settingsOwnerOnlyRefusal(typed, why))
 	if target.kind == settingsDocLayer {
 		// D854's subject is this machine's own layer file and no other
 		// document: a repository's fugaro.yaml and the local project config are
@@ -405,35 +405,33 @@ const (
 	// for exactly that reason.
 	settingsRegistryRule = "the key is one the settings registry knows and this path writes (spec §4.4)"
 	settingsLayerRule    = "the key may be set at the layer this write lands in (the registry's Layers, spec §4.2 step 2)"
-	// settingsAdmittedRule is the allowlist itself (D1027): the write's key is
-	// one the gate decided about, in settingsManagedKeys. It is asked of every
-	// write a coding agent's session makes through this gate, at every layer,
-	// because "this key is not one a
-	// coding agent's session writes" is the answer for a key nobody decided
-	// about however the command line spelled it.
-	settingsAdmittedRule = "the key is one the gate's allowlist admits for a coding agent's session (D1027)"
+	// settingsKeepRule is what a coding agent's session may not write (D3425
+	// as amended): a write that raises a budget, one that widens allow_data_to,
+	// or one that puts more of the project's runs into the A/B sampling — the
+	// three directions whose spend is the owner's. It is asked of every write a
+	// session makes through this gate, at every layer, and its refusal is the
+	// caller's own sentence — settingsAgentKeepRefusal's or
+	// settingsSamplingRefusal's, which is the same sentence the write path's
+	// fence prints where no gate is read, so the two doors say one thing.
+	settingsKeepRule = "the write raises no budget and widens no allow_data_to, the directions a coding agent's session may not make (D3425)"
 	// settingsProfilesRule is spec §4.2's executable-key guard over the project
 	// layer's profiles block. The keys it protects are the ones that run as
 	// shell — a build script, an apt package, a command — and they are
 	// reachable only through a profile, which is why the rule is written over
 	// the block rather than over a list of key names a later release could
-	// grow past. The allowlist refuses these keys as well (none of them is on
-	// it); this rule is what makes the refusal name the executable key, so the
-	// session reads the reason and not only "no rule of this gate admits it".
+	// grow past. It is the one settings class the agent's reach does not cover
+	// besides the keep rule, and for D3455's reason: `--executable-changes` is
+	// a person's word, and a profile is where the code that word is about
+	// lives.
 	settingsProfilesRule = "the write is no key of the project layer's profiles, which carry the keys that run as shell (spec §4.2)"
-	// settingsFloorRule is the direction rule over the two keys the allowlist
-	// admits: the review rounds a run spends, which a session may raise and
-	// never lower or remove.
-	settingsFloorRule = "the write does not lower the review rounds a run spends (the allowlist's floor keys, D1027)"
-	// settingsReservedRule is the plan's §2 settings row: the keys no coding
-	// agent's session writes, whatever the registry says about them — most of
-	// them ARE registry keys, and that is the point (spec §4.2).
-	settingsReservedRule = "the write is no reserved key (credentials.*, clone_urls, budget.*, agent.oauth_token, governance.*)"
-	// settingsOwnerOnlyRule is D1026's class rule as a rule of this gate: the
-	// edit the typed confirmation reserves — a ceiling loosened, a floor
-	// removed, a follow-up key turned on, a credential handed to a job — is
-	// never admitted, whatever a document looks like.
-	settingsOwnerOnlyRule = "the write is none that the typed confirmation reserves for the project's own hand (D1026)"
+	// settingsReservedRule is the plan's §2 settings row for the keys that
+	// carry a value rather than a bound: a secret or a token no coding agent's
+	// session writes, whatever the registry says about them (spec §4.2, and
+	// D3425's "entering any secret or token value"). The cap runs the row used
+	// to carry whole — budget.* and governance.* — are settingsKeepRefusal's
+	// now, which refuses the direction that matters and admits the tightening
+	// an agent may make.
+	settingsReservedRule = "the write is no reserved key (credentials.*, clone_urls, agent.oauth_token)"
 	// settingsStaleRule is D854 over this machine's own layer file. Its
 	// refusal is config publish's own sentence rather than one written here
 	// (layerStaleRule), so the two doors the owner may reach a stale copy
@@ -445,29 +443,13 @@ const (
 	settingsUnjudgedRule = "every member of the document that no rule of this gate judges is unchanged (spec §4.1 rule 2)"
 )
 
-// settingsManagedKeys is the allowlist: every key a coding agent's session may
-// write, in a managed project, under this gate. It is a list of NAMES and not
-// a rule about a shape, which is the whole of the fail-closed direction — a
-// key a later release adds to the registry, a key a profile or a block grows,
-// and a key nobody has decided about are each refused, because they are not
-// here (settingsAdmittedRefusal).
-//
-// What is on it, and why these two. They are the review rounds a run spends:
-// `layer.defaults.agent.review_rounds` for the senior review and its fixes,
-// `layer.defaults.agent.adversarial_rounds` for the adversarial pass. Each is
-// a number whose larger value is more review, every other direction of which
-// is refused by settingsFloorRule; neither is a ceiling, a reserved key or a
-// key the typed confirmation reserves; and neither carries a key that runs as
-// shell. That is the whole of what makes a key admitted here: raising it
-// cannot weaken the project, and no other key of the registry can say that —
-// which is why this list is short and why it is the owner's to lengthen.
-//
-// It is an owner decision and not a derivation (D1027, recorded in
-// docs/managed-agent-converge/reconciliation.md pending the owner's
-// confirmation): the plan's §2 settings row admitted "a key the registry
-// knows" and refused the reserved ones, which is a denylist, and a denylist
-// admits every key nobody thought of. An allowlist that enumerated its
-// refusals instead would be the same list read backwards.
+// settingsManagedKeys is the list the settings door's allowlist WAS (D1027):
+// the two review-round keys a coding agent's session was admitted, and nothing
+// else. D3425 as amended lifted that allowlist — a session may write every key
+// now except the keep class and a profile — so what is left of it here is the
+// PUBLISH door's list (config_publish_managed.go, its own admission), which
+// AG4b lifts in its turn. It is kept as one var because the two doors read one
+// vocabulary of keys, and the sentence the publish door refuses with names it.
 var settingsManagedKeys = []string{
 	"layer.defaults.agent.review_rounds",
 	"layer.defaults.agent.adversarial_rounds",
@@ -488,15 +470,6 @@ func settingsManagedAdmits(key string) bool {
 	return false
 }
 
-// settingsAdmittedRefusal is the key this write names when it is not one the
-// allowlist admits, or "".
-func settingsAdmittedRefusal(key string) string {
-	if settingsManagedAdmits(key) {
-		return ""
-	}
-	return ruleSaid(settingsAdmittedRule, fmt.Sprintf("%s is not a key a coding agent's session writes: this gate admits %s and nothing else, so a key the registry gains later is refused until the project's owner confirms it; the project's owner writes it at their own terminal", safetext.Field(key), strings.Join(settingsManagedKeys, " and ")))
-}
-
 // settingsProfilesRefusal is the executable-key refusal over the project
 // layer's profiles block: every key under it, or "".
 //
@@ -514,42 +487,6 @@ func settingsProfilesRefusal(key string) string {
 	return ruleSaid(settingsProfilesRule, fmt.Sprintf("the project layer's %s is a profile key, and a profile is where a build script, an apt package and a command live beside the scope of every repository that uses it: no coding agent's session writes one, whatever the command line says, and the project's owner writes it at their own terminal", safetext.Field(key)))
 }
 
-// settingsFloorRefusal is the direction rule over the allowlist's floor keys:
-// the write lowers the rounds a run spends, or takes them away, or "".
-//
-// The comparison is against what a run gets today, read out of `old` — the
-// same bytes the write is conditioned on (applySettingsEdit refuses to write
-// unless the file is still byte for byte what the caller read), so the value
-// judged and the value replaced are one artifact. The mode supplies the base
-// only where the layer sets no number of its own: the layer's
-// `defaults.rigor.default` when it names one, else rigor.Default, which is the
-// number a run of this project starts from (rigor.DefaultRounds).
-//
-// A write that leaves no number — `settings unset`, whose document carries the
-// key nowhere — is refused with the lowering. A removal hands the number back
-// to the mode's own row, and which way that moves is not something this gate
-// resolves: admitting the removal would need it to, because the number the
-// document then leaves is one nobody named. So the removal is refused and the
-// session that wants a different number names one, which this rule admits
-// whenever the number it names is at or above what a run spends today. Same
-// direction as every other read of this gate — a value nobody can hold at or
-// above the floor is not a value this rule may admit.
-func settingsFloorRefusal(key string, old, next []byte, keyPath []string) string {
-	if !settingsManagedAdmits(key) {
-		return ""
-	}
-	raw := settingsValueIn(next, keyPath)
-	value, ok := settingsRounds(raw)
-	if !ok {
-		return ruleSaid(settingsFloorRule, fmt.Sprintf("%s would be left as no number this gate can hold at or above the rounds a run spends today: the two keys it admits are floors, a coding agent's session raises them and never lowers or removes them, and the project's owner makes that change at their own terminal", safetext.Field(key)))
-	}
-	base, baseText := settingsFloorBase(old, keyPath)
-	if value < base {
-		return ruleSaid(settingsFloorRule, fmt.Sprintf("setting %s to %s would lower it from %s: the two keys this gate admits are floors, so a coding agent's session raises them and never lowers them, and the project's owner makes that change at their own terminal", safetext.Field(key), safetext.Field(raw), baseText))
-	}
-	return ""
-}
-
 // settingsRounds is a round count as a number, false for anything this rule
 // cannot read as one: a value the loader would refuse anyway, and the empty
 // string an unset or a removed key leaves.
@@ -559,14 +496,6 @@ func settingsRounds(raw string) (float64, bool) {
 	}
 	n, err := strconv.ParseFloat(raw, 64)
 	return n, err == nil
-}
-
-// settingsFloorBase is the number of rounds a run can spend today for the
-// senior-review key at keyPath: the layer's own value where it sets one, else
-// the strictest mode's senior row. See settingsFloorBaseRow for the rule and
-// why the fallback is the highest row.
-func settingsFloorBase(old []byte, keyPath []string) (float64, string) {
-	return settingsFloorBaseRow(old, keyPath, rigor.DefaultRounds(rigor.Critical).Senior)
 }
 
 // settingsFloorBaseRow is the number of rounds a run can spend today for the
@@ -582,14 +511,10 @@ func settingsFloorBase(old []byte, keyPath []string) (float64, string) {
 //
 // The row is the caller's, because a mode's row counts two loops and they are
 // not the same number: the senior review runs rigor.Rounds.Senior times where
-// the first-line review runs .Inner (critical is 3 and 5). The settings door
-// reads the two keys its allowlist admits, both senior loops, and passes the
-// senior row; the publish door judges defaults.agent.first_line_rounds beside
-// them and passes that loop's own row, which a base taken from the wrong one
-// would judge against a number no run spends. One function decides the base for
-// both doors on purpose: "the layer's own value where it sets a positive
-// number, else the row" is one rule, and two copies of it would be two answers
-// to what a run spends today.
+// the first-line review runs .Inner (critical is 3 and 5). The publish door
+// judges defaults.agent.first_line_rounds beside the senior keys and passes
+// that loop's own row, which a base taken from the wrong one would judge
+// against a number no run spends.
 func settingsFloorBaseRow(old []byte, keyPath []string, row int) (float64, string) {
 	if raw := settingsValueIn(old, keyPath); raw != "" {
 		// Zero is no number here: the layer's own reader treats a 0 round count
@@ -603,40 +528,57 @@ func settingsFloorBaseRow(old []byte, keyPath []string, row int) (float64, strin
 	return float64(row), fmt.Sprintf("%d (the strictest mode's row)", row)
 }
 
+// settingsReservedRuns are the runs this door still refuses whole: the keys
+// that carry a VALUE a session has no business entering, which is D3425's
+// "entering any secret or token value". They are config publish's own list
+// (layerReservedRuns) minus the two cap runs — `budget.*` and `governance.*` —
+// which are settingsAgentKeepRefusal's now: a raise of one is a keep write, a
+// tightening is a write an agent may make, and a rule that refused the run
+// whole could not tell the two apart.
+var settingsReservedRuns = [][]string{
+	{"credentials", "*"},
+	{"clone_urls"},
+	{"agent", "oauth_token"},
+}
+
 // settingsReservedRefusal is the reserved run a written key hits, or "".
 //
-// The runs are config publish's own (layerReservedRuns, asked through the same
-// matcher), because the two commands write the same vocabulary of keys and a
-// second table would be a second thing to keep in step with the plan.
-//
 // The comparison is over the key as the command line spelled it and not over
-// the registry's pattern: `settings set governance.review_ratio` is refused for
-// the `governance.*` run, and the project layer's `layer.governance.review_ratio`
-// is refused for the same run one word deeper — the run is matched anywhere in
-// the path, exactly as it is for a published document.
+// the registry's pattern: `settings set agent.oauth_token` is refused for the
+// `agent.oauth_token` run, and the project layer's
+// `layer.defaults.agent.oauth_token` is refused for the same run one word
+// deeper — the run is matched anywhere in the path, exactly as it is for a
+// published document.
 func settingsReservedRefusal(key string) string {
-	run := layerReservedRun(strings.Split(key, "."))
+	run := layerReservedRunIn(settingsReservedRuns, strings.Split(key, "."))
 	if len(run) == 0 {
 		return ""
 	}
 	return ruleSaid(settingsReservedRule, fmt.Sprintf("%s is a key no coding agent's session writes, whatever the registry says about it: the project's owner writes it at their own terminal", safetext.Field(strings.Join(run, "."))))
 }
 
-// settingsOwnerOnlyRefusal is the widening this edit is, in the command's own
-// words for why the typed form was asked for, or "".
+// settingsLayerReservedRefusal is settingsReservedRefusal over the runs the
+// PROJECT LAYER's own door refuses (layerReservedRuns): the list `fugaro
+// config publish` reads, two runs wider than the settings door's — `budget.*`
+// and `governance.*`. The settings door hands those two to its keep rule,
+// because a session may tighten a cap and may not raise one; the layer file is
+// no document of a session's at all, so its door refuses the run whole, exactly
+// as the publish door does and in its words.
 //
-// It is settingsTypedWrite's answer read back rather than a second comparison:
-// one predicate decides what the typed confirmation is for, so a direction the
-// prompt asks the owner's own name for is a direction this gate refuses — and
-// one it does not ask for cannot be refused here by accident. The gate can only
-// narrow: an edit that reaches this rule is one D846 already reserves, so
-// refusing it takes nothing from a person and gives the session the rule it
-// moved rather than the marker's own refusal.
-func settingsOwnerOnlyRefusal(typed bool, why string) string {
-	if !typed {
+// Two doors, two lists: `settings set --layer repo` writes a checkout's file,
+// where a cap's direction is the whole question, and `settings set --layer
+// project` writes the file every repository of the project runs under.
+//
+// The one direction the layer door hands back instead of refusing is a write of
+// 0, which is `unset` spelled as a write (D1540): that is the keep class's
+// sentence wherever it lands, and settingsLayerReservedGate is where the two
+// lists meet.
+func settingsLayerReservedRefusal(key string) string {
+	run := layerReservedRunIn(layerReservedRuns, strings.Split(key, "."))
+	if len(run) == 0 {
 		return ""
 	}
-	return ruleSaid(settingsOwnerOnlyRule, why+" — a step of that class is never admitted by a plan gate, so nothing is written here")
+	return ruleSaid(settingsReservedRule, fmt.Sprintf("%s is a key no coding agent's session writes, whatever the registry says about it: the project's owner writes it at their own terminal", safetext.Field(strings.Join(run, "."))))
 }
 
 // settingsStaleRefusal is D854 over this machine's layer file, or "".

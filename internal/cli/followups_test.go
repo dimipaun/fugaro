@@ -183,15 +183,13 @@ func mergedParent(t *testing.T, f *cloudFixture, d *runstore.DeferredFindings) s
 }
 
 // launchable makes the fixture one a follow-up task can be launched on: a job
-// image whose runner knows the fields the task carries (followUpSince) and the
-// identity claim every launch's ticket needs (identitySince, which is the later
-// of the two), and room for the calls' launches beside each other
-// (max_parallel's default of 2 is one short of the three groups these fixtures
-// hold).
+// image whose runner knows the fields the task carries (followUpSince), and
+// room for the calls' launches beside each other (max_parallel's default of 2
+// is one short of the three groups these fixtures hold).
 func launchable(t *testing.T, f *cloudFixture) {
 	t.Helper()
 	setMaxParallel(t, 8)
-	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
+	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+followUpSince)
 }
 
 // followUpsRuns is the run IDs a fixture's bucket holds under appSlug, so a
@@ -1009,21 +1007,22 @@ func TestFollowupsSkipsAGroupAlreadyLaunched(t *testing.T) {
 // after the launch was paid for (followUpSince). The launch is refused here
 // instead, naming the image and how to move it, and nothing is written.
 //
-// The refusal side is the boundary as the constant draws it: the release below
-// it is refused on the fields. The admitted side is the identity floor now
-// (identitySince), which is later than followUpSince: every launch asks the
-// installation's service for its ticket (LM18), so no image below that floor
-// launches at all, and the middle row the constant itself draws can no longer
-// be admitted. A current release's image is one whose runner carries both
-// fields, so nothing this test is about is lost (docs/release.md's
-// followUpSince bullet, TestFollowUpSinceHasAReleaseBullet).
+// The rows are the boundary as the constant draws it: the release below it, the
+// constant itself — a tagged release whose task reader carries both fields, the
+// one every current installation's job image is built from — and the release
+// above it. The constant is the release the *fields* shipped in and not the one
+// the command that writes them ships in, which is why the middle row must be
+// admitted: a gate one release too high refuses the image an installation is
+// already running, and the way out it names rebuilds from the same base
+// (docs/release.md's followUpSince bullet, TestFollowUpSinceHasAReleaseBullet).
 func TestOlderLauncherRefusesFollowUpFields(t *testing.T) {
 	for _, c := range []struct {
 		rel     string
 		refused bool
 	}{
 		{shiftRelease(t, followUpSince, -1), true},
-		{identitySince, false},
+		{followUpSince, false},
+		{shiftRelease(t, followUpSince, 1), false},
 	} {
 		t.Run(c.rel, func(t *testing.T) {
 			f := newCloudFixture(t)
@@ -1279,12 +1278,6 @@ func followUpsOpenerEnv(t *testing.T, p *fake.Provider) *[]string {
 func TestFollowUpsReadsTheGitHubAppFromTheConfigOrTheEnvironment(t *testing.T) {
 	t.Run("the config's App ID and the repository's secret hold the credential", func(t *testing.T) {
 		f := newCloudFixture(t)
-		// The read of the repository's own secret is the world this test is
-		// about: an installation whose service does not serve the repository
-		// (repoProviderEnv reads the App key only when repoServiceURL is "").
-		// The fixture's own installation publishes a service (LM18), which
-		// would hand the provider the service's address instead.
-		f.noCredentialsService(t)
 		parent := followUpsDeferredParent(t, f, allDeferred(t))
 		catalogClearProviderEnv(t)
 		followUpsConfigRepo(t, `provider: github, github_app_id: "`+catalogBuildAppID+`"`)
@@ -1469,10 +1462,6 @@ func TestFollowUpsInACodingAgentsSessionReadsThroughTheCredentialsService(t *tes
 // sentence a session reads has to be about the command it ran.
 func TestFollowUpsInAnAgentSessionWithoutAServiceIsRefusedWithItsOwnName(t *testing.T) {
 	f := newCloudFixture(t)
-	// The subject is the installation that publishes NO service: the fixture's
-	// own carries one (LM18), and with it a session takes the service read
-	// instead of this refusal.
-	f.noCredentialsService(t)
 	parent := followUpsDeferredParent(t, f, allDeferred(t))
 	catalogClearProviderEnv(t)
 	followUpsConfigRepo(t, `provider: github, github_app_id: "`+catalogBuildAppID+`"`)

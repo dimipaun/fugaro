@@ -318,12 +318,16 @@ func runPair(cmd *cobra.Command, o *pairOptions) error {
 	}
 
 	// The one-shot pairing token comes from the installation's credentials
-	// service and nowhere else: LM18 removed the local mint R7 bridged to, so
-	// an installation whose service does not answer this command mints nothing
-	// and the refusal names the fix (pairIssuerAbsentRefusal).
+	// service, or — where the service has no identity half to answer with, is a
+	// release behind, or is not configured at all — from this operator's own
+	// credential, which is what this command did before the issuer existed
+	// (LM10, R7).
 	issuer := newPairIssuer(lc, now, o.timeout)
 	minted, err := issuer.Pairing(ctx)
 	if err != nil {
+		if errors.Is(err, token.ErrNotMinter) {
+			return pairRefuse(ev, o, pairRefusedMinter, pairMinterRefusal(lc, err))
+		}
 		return pairRefuse(ev, o, pairIssuerCode(err), err)
 	}
 	pairingToken, uid := minted.Token, minted.UID
@@ -418,6 +422,9 @@ func runPair(cmd *cobra.Command, o *pairOptions) error {
 	// do not yet admit.
 	device, err := issuer.Device(ctx)
 	if err != nil {
+		if errors.Is(err, token.ErrNotMinter) {
+			return pairRefuse(ev, o, pairRefusedMinter, pairMinterRefusal(lc, err))
+		}
 		return pairRefuse(ev, o, pairIssuerCode(err), err)
 	}
 	node := pairDeviceNode{Name: o.name, Email: email, Role: string(role), At: now.UTC().Format(time.RFC3339)}
