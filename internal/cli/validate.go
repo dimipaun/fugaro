@@ -251,15 +251,20 @@ func resolutionNotes(res *config.Resolution) []config.Problem {
 	return notes
 }
 
-// resolutionNotesAndRefusals is resolutionNotes with L13's dead grade models
-// split off (DK2, R11): where refuseDead is set — the file in hand is the
-// default branch's own — each of the ladder's two grade models is a problem
-// rather than a note, refused with the sentence its own row carries, because
-// the merge has dropped a repository's grade since G3 and nothing a run reads
-// changes by refusing the line. Every other ref keeps the note, as it keeps
-// the drop (R2), and so does every caller that is not judge of a branch
-// (doctor), which is why the two answers come back together.
-func resolutionNotesAndRefusals(res *config.Resolution, refuseDead bool) (notes, problems []config.Problem) {
+// resolutionNotesAndRefusals is resolutionNotes with release B's lifted-key
+// refusal split off (XB1, XB6, R2): where refuseLifted is set — the file in
+// hand is the default branch's own — every lifted key the file writes is a
+// problem rather than a note, refused with the sentence its own row carries.
+// Release B refuses there what release A only dropped and named, so nothing a
+// run bootstraps from a file a repository has to fix first; every other ref
+// keeps the note, as it keeps the drop (R2), and so does every caller that is
+// not judge of a branch (doctor), which is why the two answers come back
+// together.
+//
+// L13's dead grade models were the one key refused on the default branch from
+// release A (DK2, R11), where every other lifted key was named; release B
+// refuses them all, so the two now answer the same and no row is special here.
+func resolutionNotesAndRefusals(res *config.Resolution, refuseLifted bool) (notes, problems []config.Problem) {
 	if res == nil {
 		return nil, nil
 	}
@@ -267,7 +272,7 @@ func resolutionNotesAndRefusals(res *config.Resolution, refuseDead bool) (notes,
 		// C1's Why names the key itself and begins with its path, so it stands
 		// alone and takes no Path of its own: the line reads "note: <the key>
 		// is the project's choice…", not the key twice (LiftedKey.Why).
-		if refuseDead && deadGradeModelPath(n.Path) {
+		if refuseLifted {
 			problems = append(problems, config.Problem{Message: n.Why})
 			continue
 		}
@@ -284,6 +289,36 @@ func resolutionNotesAndRefusals(res *config.Resolution, refuseDead bool) (notes,
 			"the repository wrote %s; the project's %s stands: review depth and spend only tighten", ig.Value, ig.Effective)})
 	}
 	return notes, problems
+}
+
+// rigorEmptyRefusal is release B's third refusal at validate (XB6, XB1): the
+// file writes a rigor: key that leaves the repository nothing of its own — the
+// empty block, the explicit null, or a block whose every member is a lifted key
+// (RepoRigorSet, emptyRigorBlock's own reading) — which release A took as the
+// repository's opt-in and release B refuses (XB3 reads the same pair).
+//
+// The sentence is rigor.default's own (LiftedKey.Why): the block writes no key,
+// C1 holds no sentence for it, and what a person has to do with either is the
+// same — their level is the project's `rigor.repos.<owner/name>` entry now. A
+// block a lifted key emptied is refused for that key alone, which the
+// resolution's own notes already name, so no second line restates it.
+//
+// It is the default branch's question alone (R2): every other ref keeps the
+// block standing as the repository's opt-in.
+func rigorEmptyRefusal(res *config.Resolution, cfg *config.Config, onDefault bool) []config.Problem {
+	if !onDefault || res == nil || cfg == nil {
+		return nil
+	}
+	for _, n := range res.Lifted {
+		if block, _, ok := strings.Cut(n.Path, "."); ok && block == "rigor" {
+			return nil
+		}
+	}
+	if !emptyRigorBlock(cfg) {
+		return nil
+	}
+	k, _ := liftedKeyAt("rigor.default")
+	return []config.Problem{{Path: "rigor", Message: k.Why}}
 }
 
 // ceilingText is the ceiling in one line, for update --repo.
@@ -990,7 +1025,7 @@ func reviewLevelProblems(root string, cfg *config.Config, lc *localcfg.Config, l
 	rcp := localRecipe(root, cfg)
 	_, warns, err := config.ResolveLevels(config.LevelInputs{
 		Config: cfg, Mode: mode, Floor: floor, Recipe: rcp,
-		CatalogDefault: catalogDefaultRecipe(root, rcp),
+		CatalogDefault: catalogDefaultRecipe(rcp),
 		Providers:      claimed,
 		CraftModels:    crafts,
 	})
@@ -1005,19 +1040,14 @@ func reviewLevelProblems(root string, cfg *config.Config, lc *localcfg.Config, l
 
 // catalogDefaultRecipe is whether rcp is the catalog's own `default`, the one
 // recipe whose first-line step runs only when agent.first_line_review turns it
-// on (docs/recipes.md §2, config.LevelInputs.CatalogDefault). localRecipe
-// reads the repository's file first and the catalog second, so the recipe is
-// the catalog's exactly when no file of that name is in this checkout. A
-// directory that is no checkout has no repository layer to read.
-func catalogDefaultRecipe(root string, rcp *recipe.Recipe) bool {
-	if rcp == nil || rcp.Name != recipe.DefaultName {
-		return false
-	}
-	if root == "" {
-		return true
-	}
-	_, found, err := recipe.ReadRepoFile(root, recipe.DefaultName)
-	return err == nil && !found
+// on (docs/recipes.md §2, config.LevelInputs.CatalogDefault).
+//
+// The checkout is not read for it: a repository's own default recipe is the
+// project's copy of it now (D3303, R22), which no launcher reads out of
+// `.fugaro/recipes/` any more, and release B refuses the folder on the default
+// branch (XB6) — so a recipe in hand that is named `default` is the catalog's.
+func catalogDefaultRecipe(rcp *recipe.Recipe) bool {
+	return rcp != nil && rcp.Name == recipe.DefaultName
 }
 
 // splitRefusals is the refusals a resolver error carries, one per problem
@@ -2438,21 +2468,24 @@ func newValidateCmd() *cobra.Command {
 			cfg, problems := rf.Cfg, rf.Problems
 			layer, layerWarnings := validateLayerLines(rf)
 			var warnings, notes []config.Problem
+			// onDefault is whether the file in hand is the default branch's own:
+			// the branch release B refuses on, and every other ref is named
+			// instead (XB1, XB6, R2). A file that is no checkout's, and one on
+			// another branch, is not the default branch's own, and neither is
+			// doctor's read, which judges no branch and so keeps every note.
+			onDefault := onDefaultBranch(cmd.Context(), path)
 			if cfg != nil {
 				// The keys the project now owns and the values the merge
 				// dropped, before the file's own checks: they are about the
-				// file in hand, and a reader meets them first (S2).
-				// L13's dead grade models are the one lifted key refused
-				// rather than noted when the file in hand is the default
-				// branch's own (DK2, R11): the merge has dropped them since
-				// G3, so refusing the line costs a run nothing, where an older
-				// ref keeps the drop and the note (R2). A file that is no
-				// checkout's, and one on another branch, is not the default
-				// branch's own, and neither is doctor's read, which judges no
-				// branch and so keeps every note.
-				resNotes, resProblems := resolutionNotesAndRefusals(rf.Res, onDefaultBranch(cmd.Context(), path))
+				// file in hand, and a reader meets them first (S2). On the
+				// default branch every lifted key is refused (XB6): release B
+				// takes the note release A printed and refuses the file for it.
+				resNotes, resProblems := resolutionNotesAndRefusals(rf.Res, onDefault)
 				notes = append(notes, resNotes...)
 				problems = append(problems, resProblems...)
+				// The empty rigor: block is release B's third trigger, beside
+				// the lifted keys and the recipes folder (XB6, XB1).
+				problems = append(problems, rigorEmptyRefusal(rf.Res, cfg, onDefault)...)
 				// Every offline check this file has on this installation's
 				// backend: the file's own, the compute limits, and the Batch
 				// backend's offline checks (plan 2026-10-19-compute-backend.md
@@ -2528,7 +2561,17 @@ func newValidateCmd() *cobra.Command {
 				}
 				rp, rw := recipeDirProblems(filepath.Dir(path), cfg)
 				problems = append(problems, rp...)
-				notes = append(notes, recipesCleanupNotes(cmd.Context(), filepath.Dir(path), cfg, lc, offline)...)
+				// The cleanup diff: an offer on any other ref, and a refusal on
+				// the default branch, where release B refuses a folder that is
+				// no longer a recipe's home (XB6, B16). The lines are PR5's own,
+				// so the refusal names the file's copy or the publish it needs
+				// first and the removal where every file is stored.
+				cleanup := recipesCleanupNotes(cmd.Context(), filepath.Dir(path), cfg, lc, offline)
+				if onDefault {
+					problems = append(problems, cleanup...)
+				} else {
+					notes = append(notes, cleanup...)
+				}
 				problems = append(problems, gateCheckProblems(filepath.Dir(path), cfg)...)
 				// The model checks judge the roles as the effective recipe
 				// leaves them.

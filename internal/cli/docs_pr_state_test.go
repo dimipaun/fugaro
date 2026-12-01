@@ -273,7 +273,7 @@ func TestDocsFailureClassDesignPinsTheVocabulary(t *testing.T) {
 func fcCountWord(n int) string {
 	words := []string{"Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
 		"Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen",
-		"Eighteen", "Nineteen", "Twenty"}
+		"Eighteen", "Nineteen", "Twenty", "Twenty-One", "Twenty-Two", "Twenty-Three"}
 	if n >= 0 && n < len(words) {
 		return words[n]
 	}
