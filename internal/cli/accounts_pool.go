@@ -823,24 +823,17 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 	}, key)
 }
 
-// accountsPoolWrite is the write both pool commands make: the fence, then the
-// edit, then the after-write hook.
+// accountsPoolWrite is the write both pool commands make: the edit, then the
+// after-write hook.
 //
-// The fence is the pools' own and it is unconditional (F22, D2617). A pool
-// decides where a project's calls may be spent and whose key they may carry, so
-// a coding agent's session writes neither the pool nor its removal, --yes
-// included. applySettingsEdit's fence cannot stand for it: the document is the
-// owner's own local config, which no managed project's gate holds marks for, so
-// the gate's answer there is always the zero value and a fence read off it
-// would refuse every write for a reason that is not this one — and would stop
-// refusing the moment a gate admitted. The refusal prints what it refused and
-// names the command to run at a terminal, in applySettingsEdit's own words.
+// The pools' own unconditional fence is gone (D3425 as amended, AG3): §A's row
+// for `accounts pool` is "which credential spends", and D3425 keeps only a
+// budget raise and allow_data_to out of a session's reach. A pool names the
+// accounts a run may walk — every one of them is an account this config
+// already declares, with its own allow_data_to bounding where its key may be
+// sent — so a session writing one enters no value and raises no cap.
 func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, key string) error {
-	if marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); marker != "" {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s\n%s", e.Path, settingsEditDiff(e.Old, e.New))
-		return userErr("refusing to write %s in a coding agent's session (%s is set): %s; run this yourself at your own terminal: %s; nothing was written",
-			e.Path, marker, e.What, e.Command)
-	}
+	e.AgentWrite = true
 	if err := applySettingsEdit(cmd, lc, e); err != nil {
 		return err
 	}

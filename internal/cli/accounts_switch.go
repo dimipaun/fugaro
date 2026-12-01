@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -36,7 +35,6 @@ import (
 // --json and no flag that carries a value: the whole output is the diff, the
 // keys and the block a person reads, as `accounts alias set`'s is.
 type accountsSwitchOptions struct {
-	yes    bool
 	dryRun bool
 }
 
@@ -86,42 +84,19 @@ rewrites a record, a ledger or a counter (docs/design/update-in-flight.md), and
 a stage already going spends the credential it started with.
 
 --dry-run prints the keys the switch would rewrite, and the diff of the file it
-would write, and writes nothing.
-
-Run this at your own terminal: a switch decides which credential this project's
-stages spend, so a coding agent's session is refused, --yes included.`,
+would write, and writes nothing.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAccountsSwitch(cmd, args[0], args[1], o)
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&o.yes, "yes", false, "confirm the switch without a prompt")
 	f.BoolVar(&o.dryRun, "dry-run", false, "print the keys the switch would rewrite and write nothing")
 	return cmd
 }
 
-// accountsSwitchSession refuses this command in a coding agent's session, before
-// anything is read (D2097, as accountsAliasSession does for the alias write): a
-// switch decides which credential this project's stages spend, which is the
-// owner's own step at their own terminal, and --yes does not answer it. It
-// stands at the top of the command and not only in the write path, so that a
-// switch with nothing to rewrite is refused here rather than answered by that
-// path's "no change" line.
-func accountsSwitchSession(cmd *cobra.Command, command string) error {
-	marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))
-	if marker == "" {
-		return nil
-	}
-	return userErr("refusing to switch a model account in a coding agent's session (%s is set): a switch decides which credential this installation's stages spend, which is your own step with your own token at your terminal; nothing was written; run this yourself at your own terminal: %s",
-		marker, command)
-}
-
 func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOptions) error {
 	command := accountsSwitchCommand(from, to)
-	if err := accountsSwitchSession(cmd, command); err != nil {
-		return err
-	}
 	sel, lc, err := settingsSelection()
 	if err != nil {
 		return err
@@ -178,14 +153,18 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 			sel.Path, settingsEditDiff(old, next), command, sel.Path)
 		return nil
 	}
+	// A switch is a pick an agent's session makes now (D3425 as amended, AG3):
+	// it names which declared account the keys point at, and both accounts stay
+	// declared with their credentials, so nothing is entered and nothing is
+	// spent that the project did not already hold.
 	if err := applySettingsEdit(cmd, lc, settingsEdit{
-		Path:    sel.Path,
-		Old:     old,
-		New:     next,
-		What:    accountsSwitchWhat(keys, from, to),
-		Kind:    settingsDocLocal,
-		Command: command,
-		Yes:     o.yes,
+		Path:       sel.Path,
+		Old:        old,
+		New:        next,
+		What:       accountsSwitchWhat(keys, from, to),
+		Kind:       settingsDocLocal,
+		Command:    command,
+		AgentWrite: true,
 	}); err != nil {
 		return err
 	}

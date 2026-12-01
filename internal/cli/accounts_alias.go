@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -30,13 +29,6 @@ import (
 // resolve to, and a command that left the owner to run `fugaro update` after it
 // would be the second step the HARD RULE forbids.
 
-// accountsAliasSetOptions are the flags `accounts alias set` takes. There is no
-// --json and no flag that carries a value: the whole output is the diff and the
-// block a person reads, as `accounts add`'s and `accounts rm`'s are.
-type accountsAliasSetOptions struct {
-	yes bool
-}
-
 func newAccountsAliasCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "alias",
@@ -54,9 +46,10 @@ image under its own name.
 The block is the owner's own and is never published (D2090): it is stated in
 this machine's config, and the read of it is local.
 
-Run these at your own terminal: a repoint decides which credential this
-project's stages spend, so a coding agent's session is refused, --yes
-included.`,
+A repoint decides which credential this project's stages spend, and both
+accounts stay declared with their credentials: nothing is entered and nothing
+is spent that the project did not already hold, so a coding agent's session
+makes it.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
@@ -70,7 +63,6 @@ included.`,
 }
 
 func newAccountsAliasSetCmd() *cobra.Command {
-	var o accountsAliasSetOptions
 	cmd := &cobra.Command{
 		Use:   "set ALIAS ACCOUNT",
 		Short: "Point ALIAS at ACCOUNT, so every key naming the alias chooses it",
@@ -95,15 +87,13 @@ rewrites a record, a ledger or a counter (docs/design/update-in-flight.md), and
 a stage already going spends the credential it started with.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runAccountsAliasSet(cmd, args[0], args[1], o)
+			return runAccountsAliasSet(cmd, args[0], args[1])
 		},
 	}
-	cmd.Flags().BoolVar(&o.yes, "yes", false, "confirm the repoint without a prompt")
 	return cmd
 }
 
 func newAccountsAliasRmCmd() *cobra.Command {
-	var o accountsAliasSetOptions
 	cmd := &cobra.Command{
 		Use:   "rm ALIAS",
 		Short: "Drop an alias no account-choice key names any more",
@@ -120,34 +110,13 @@ never published, so the node, the job set and this checkout's repository root
 are converged on the config this wrote and nothing is deleted.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runAccountsAliasRm(cmd, args[0], o)
+			return runAccountsAliasRm(cmd, args[0])
 		},
 	}
-	cmd.Flags().BoolVar(&o.yes, "yes", false, "confirm the removal without a prompt")
 	return cmd
 }
 
-// accountsAliasSession refuses this command in a coding agent's session, before
-// anything is read (D2097): a repoint decides which credential this project's
-// stages spend, which is the owner's own step at their own terminal — the same
-// step `accounts add`'s and `accounts rm`'s refusals are about, and `--yes` does
-// not answer it. It stands at the top of both subcommands and not only in the one
-// write path, because a repoint onto the account an alias already names has
-// nothing to write and would otherwise be answered by that path's "no change"
-// line rather than by a refusal.
-func accountsAliasSession(cmd *cobra.Command, command string) error {
-	marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))
-	if marker == "" {
-		return nil
-	}
-	return userErr("refusing to move an account alias in a coding agent's session (%s is set): an alias decides which credential this installation's stages spend, which is your own step with your own token at your terminal; nothing was written; run this yourself at your own terminal: %s",
-		marker, command)
-}
-
-func runAccountsAliasSet(cmd *cobra.Command, alias, account string, o accountsAliasSetOptions) error {
-	if err := accountsAliasSession(cmd, accountsAliasSetCommand(alias, account)); err != nil {
-		return err
-	}
+func runAccountsAliasSet(cmd *cobra.Command, alias, account string) error {
 	sel, lc, err := settingsSelection()
 	if err != nil {
 		return err
@@ -167,24 +136,24 @@ func runAccountsAliasSet(cmd *cobra.Command, alias, account string, o accountsAl
 		return err
 	}
 	what := accountsAliasWhat(lc, alias, account)
+	// A repoint is a pick an agent's session makes now (D3425 as amended, AG3):
+	// the alias names one of the accounts this config already declares, both
+	// keep their credentials, and the keys that name the alias keep naming it.
 	if err := applySettingsEdit(cmd, lc, settingsEdit{
-		Path:    sel.Path,
-		Old:     old,
-		New:     next,
-		What:    what,
-		Kind:    settingsDocLocal,
-		Command: accountsAliasSetCommand(alias, account),
-		Yes:     o.yes,
+		Path:       sel.Path,
+		Old:        old,
+		New:        next,
+		What:       what,
+		Kind:       settingsDocLocal,
+		Command:    accountsAliasSetCommand(alias, account),
+		AgentWrite: true,
 	}); err != nil {
 		return err
 	}
 	return accountsAliasConverge(cmd.Context(), cmd, after, next, sel.Path, alias, account, false)
 }
 
-func runAccountsAliasRm(cmd *cobra.Command, alias string, o accountsAliasSetOptions) error {
-	if err := accountsAliasSession(cmd, accountsAliasRmCommand(alias)); err != nil {
-		return err
-	}
+func runAccountsAliasRm(cmd *cobra.Command, alias string) error {
 	sel, lc, err := settingsSelection()
 	if err != nil {
 		return err
@@ -205,14 +174,17 @@ func runAccountsAliasRm(cmd *cobra.Command, alias string, o accountsAliasSetOpti
 	if err != nil {
 		return err
 	}
+	// Dropping an alias nothing names takes no account away: the alias is a
+	// local name, the account it stood for stays declared, and the keys that
+	// named the alias are refused above while any of them remains.
 	if err := applySettingsEdit(cmd, lc, settingsEdit{
-		Path:    sel.Path,
-		Old:     old,
-		New:     next,
-		What:    fmt.Sprintf("remove claude_account_aliases.%s (%s) of this machine's config; it is never published (D2090)", pluginwire.Printable(alias), pluginwire.Printable(target)),
-		Kind:    settingsDocLocal,
-		Command: accountsAliasRmCommand(alias),
-		Yes:     o.yes,
+		Path:       sel.Path,
+		Old:        old,
+		New:        next,
+		What:       fmt.Sprintf("remove claude_account_aliases.%s (%s) of this machine's config; it is never published (D2090)", pluginwire.Printable(alias), pluginwire.Printable(target)),
+		Kind:       settingsDocLocal,
+		Command:    accountsAliasRmCommand(alias),
+		AgentWrite: true,
 	}); err != nil {
 		return err
 	}
@@ -401,18 +373,25 @@ func accountsAliasLogName(removing bool) string {
 
 // accountsAliasDoor is the verb this command's own converge runs under: the door
 // accountsAddRunStages names on every line it prints, and the fact
-// initOptions.ownerHand reads to tell a run that IS the owner's hand at their
-// terminal from one that is not (D2097).
+// initOptions.ownerHand reads to tell a run whose own command made the account
+// choice from one converging for another door (D2097).
 const accountsAliasDoor = "accounts alias"
 
-// ownerHand is whether this run's own command already IS the owner's hand at
-// their terminal: `fugaro accounts alias set`, `accounts alias rm` and
-// `fugaro accounts switch` refuse a coding agent's session before they read
-// anything (accountsAliasSession, accountsSwitchSession, D2097), so the account
-// choice their publish carries was made by the owner standing at their own
-// terminal. The command they typed is that confirmation, and the typed name the
-// publish asks of every other door would be a second one for the same decision —
-// which the no-prompt policy does not have (D1540, F10).
+// ownerHand is whether this run's own command already IS the hand that made the
+// account choice its publish carries: `fugaro accounts alias set`,
+// `accounts alias rm` and `fugaro accounts switch`. The command typed is that
+// confirmation, and the typed name the publish asks of every other door would
+// be a second one for the same decision — which the no-prompt policy does not
+// have (D1540, F10).
+//
+// D2097 read that hand as the owner's at their own terminal, because those three
+// commands refused a coding agent's session before they read anything. They do
+// not refuse it any more (D3425 as amended, AG3): picking which declared account
+// spends is a session's decision now, and a typed name a session cannot type
+// would refuse the publish of the very write AG3 lifted. The waive is unchanged
+// and so is its scope — policyMigration.accountChoiceOnly keeps it to the
+// account-choice widening, and a ceiling raised in the same publish keeps the
+// owner's own name (D846).
 func (o *initOptions) ownerHand() bool {
 	return o.door == accountsAliasDoor || o.door == accountsSwitchDoor
 }

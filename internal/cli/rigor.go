@@ -515,24 +515,25 @@ func runRigorSet(cmd *cobra.Command, name string, o rigorOptions) error {
 	// to a name that printed this group's own help is worse than saying nothing.
 	fmt.Fprintf(cmd.OutOrStdout(), "review floor: %s; this command cannot lower it: the floor is outside every layer, and `fugaro rigor floor` is the command that changes one\n", rigorFloorLine(lc))
 	edit := settingsEdit{
-		Path:     target.path,
-		Old:      old,
-		New:      next,
-		What:     rigorWhat(o, mode, target, repo),
-		Typed:    typed,
-		TypedWhy: why,
-		Kind:     target.kind,
-		Command:  rigorSetCommand(name, o),
-		Yes:      o.yes,
-		Ask:      o.ask,
+		Path:       target.path,
+		Old:        old,
+		New:        next,
+		What:       rigorWhat(o, mode, target, repo),
+		Typed:      typed,
+		TypedWhy:   why,
+		AgentWrite: true,
+		Kind:       target.kind,
+		Command:    rigorSetCommand(name, o),
+		Yes:        o.yes,
+		Ask:        o.ask,
 	}
 	// The gate is read where this command would ask (M0), exactly as the other
 	// layer writes read it: a coding agent's session reads the marks for a layer
 	// write, and the owner's terminal reads them and writes on the gate's
-	// verdict. A session's own refusal comes first at the write path and
-	// whatever --yes says, which is why the read is skipped for the sensitive
-	// class at the owner's terminal and nowhere else (settingsGateReads).
-	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, typed, why, old, next, "rigor set", settingsGateReads(cmd, o.yes, o.ask, typed))
+	// verdict. Lowering rigor is a write a session may make (D3425 as amended,
+	// AG3), so it hands the gate no keep sentence — the typed form is still the
+	// fence's, and no rigor edit raises a budget or widens allow_data_to.
+	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, "", old, next, "rigor set", settingsGateReads(cmd, o.yes, o.ask, false))
 	if err != nil {
 		return err
 	}

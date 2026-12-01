@@ -578,7 +578,13 @@ func segmentsMatch(pattern, value []string) bool {
 // `defaults.agent.oauth_token` is refused for the `agent.oauth_token` run as
 // much as a top-level `governance` block is for its own.
 func layerReservedRun(path []string) []string {
-	for _, run := range layerReservedRuns {
+	return layerReservedRunIn(layerReservedRuns, path)
+}
+
+// layerReservedRunIn is the same walk over a caller's own list of runs, for the
+// door that refuses a subset of them and judges the rest by direction.
+func layerReservedRunIn(runs [][]string, path []string) []string {
+	for _, run := range runs {
 		for i := 0; i+len(run) <= len(path); i++ {
 			if segmentsMatch(run, path[i:i+len(run)]) {
 				return path[i : i+len(run)]

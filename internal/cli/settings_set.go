@@ -2539,6 +2539,81 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 	return false, ""
 }
 
+// settingsAgentKeepRefusal is why this write is one a coding agent's session
+// may not make, or "" for every write it may (D3425 as amended, AG3).
+//
+// Two directions and no more: it RAISES A BUDGET, or it WIDENS allow_data_to.
+// A budget is what stops a run, and allow_data_to is which repository's prompt
+// an account's credential may be sent with — a session that moves either spends
+// or discloses on the owner's behalf. Every other write in the registry is the
+// session's: a tightening of either, a review round turned down, a mode's rigor
+// lowered.
+//
+// The budget half is the ceiling's own direction (settingsCeilingKey,
+// settingsLoosens), read against the base the typed classification read, so a
+// first write of a cap above what a run gets today is a raise here for the same
+// reason it is a widening there, and a write that lowers one is not. A removal
+// is a raise: it hands the decision back to a looser layer, which is what
+// settingsLoosens says of an unset and what the typed sentence says too.
+//
+// The allow_data_to half is structural rather than compared — no registry row
+// names the field, because accounts allow and accounts add write it, and those
+// commands make no write an agent's session may make — but the name is checked
+// all the same: the rule is what the sentence claims, not what today's registry
+// happens to hold.
+//
+// The sentence is the whole of the refusal, printed by the fence where no gate
+// is read and judged by the gate as settingsKeepRule where one is, so a session
+// reads one thing whichever door refuses it.
+func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) string {
+	if settingsAllowDataToKey(key) {
+		return "this widens allow_data_to: which repository's prompt an account's credential reaches is the owner's to decide"
+	}
+	if !settingsCeilingKey(key) {
+		return ""
+	}
+	switch mode {
+	case "unset", "remove-entry", "remove":
+		return "removing a budget hands the decision back to a looser layer"
+	case "set", "add-entry":
+		if settingsLoosens(key, oldValue, newValue) {
+			return "this raises a budget: a run's spend is the owner's to decide"
+		}
+	case "add":
+		return "this raises a budget: a run's spend is the owner's to decide"
+	}
+	return ""
+}
+
+// settingsExecutableAgentRefusal refuses --executable-changes in a coding
+// agent's session, and returns nil for every other caller.
+//
+// The flag is the owner's word for a write that changes what runs as shell
+// (D3455), and AG3 keeps it theirs. Without it a repository write that moves an
+// executable key is refused (workflowExecutableGate), so a session that could
+// pass it would reach exactly the class the layer's profiles rule refuses, by
+// spelling the same write at --layer repo instead. It is asked before the
+// document is read, and for a dry run too: the flag is not a preview's to hold,
+// and a dry run needs none (workflowExecutableGate answers before it looks).
+func settingsExecutableAgentRefusal(o settingsWriteOptions) error {
+	if !o.executableChanges {
+		return nil
+	}
+	m := settingsGateMarker(processTerminal())
+	if m == "" {
+		return nil
+	}
+	return userErr("refusing --executable-changes in a coding agent's session (%s is set): it is the owner's word for a change that runs as shell", m)
+}
+
+// settingsAllowDataToKey reports whether a written key is an account's
+// allow_data_to or a member of it. The comparison is over the path's segments
+// rather than over the key as typed, for the reason the reserved runs are: the
+// project layer spells the same field one word deeper.
+func settingsAllowDataToKey(key string) bool {
+	return slices.Contains(strings.Split(key, "."), "allow_data_to")
+}
+
 // settingsWriteCommand is the command a refusal in a coding agent's session
 // prints: the same edit, spelled for a person's own terminal.
 func settingsWriteCommand(op, key, value string, o settingsWriteOptions, layer string) string {
@@ -2584,6 +2659,9 @@ func settingsWriteCommand(op, key, value string, o settingsWriteOptions, layer s
 // value, then the shared write path (spec §4.2).
 func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) error {
 	if err := settingsDryRunFlags(o); err != nil {
+		return err
+	}
+	if err := settingsExecutableAgentRefusal(o); err != nil {
 		return err
 	}
 	var err error
@@ -2816,17 +2894,28 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 			typed, why = true, rules[0]
 		}
 	}
+	// The two directions a coding agent's session may not make (D3425 as
+	// amended), classified against the same base the typed form was: the fence
+	// prints this sentence where no gate is read, and the gate judges it where
+	// one is. An edit that writes nothing raises nothing, for the reason the
+	// typed form is cleared above.
+	keep := settingsAgentKeepRefusal(checked.Key, base, checkedNew, mode)
+	if !changed {
+		keep = ""
+	}
 	edit := settingsEdit{
-		Path:     target.path,
-		Old:      old,
-		New:      newData,
-		What:     fmt.Sprintf("write %s in %s", key, target.path),
-		Typed:    typed,
-		TypedWhy: why,
-		Kind:     target.kind,
-		Command:  settingsWriteCommand("set", key, value, o, target.layer),
-		Yes:      o.yes,
-		Ask:      o.ask,
+		Path:         target.path,
+		Old:          old,
+		New:          newData,
+		What:         fmt.Sprintf("write %s in %s", key, target.path),
+		Typed:        typed,
+		TypedWhy:     why,
+		AgentWrite:   true,
+		AgentRefusal: keep,
+		Kind:         target.kind,
+		Command:      settingsWriteCommand("set", key, value, o, target.layer),
+		Yes:          o.yes,
+		Ask:          o.ask,
 	}
 	if o.dryRun {
 		dry := &settingsDryRun{key: key, layer: target.layer, oldValue: oldValue, newValue: newValue, jsonOut: o.jsonOut}
@@ -2840,14 +2929,13 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// place: the flag has to speak about the marks — a refusal in a managed
 	// project's session with no terminal, a sentence anywhere else — so the
 	// read it needs is made even where the edit itself would have asked
-	// nothing (--yes, or no terminal at all). A widening is the one class the
-	// read is skipped for at the owner's own terminal: the gate refuses every
-	// one of them (settingsOwnerOnlyRule, D1026), and a session is refused at
-	// the fence whatever --yes says, so reading the marks there would take away
-	// the one door a widening has and leave every ceiling of a managed project
-	// unwidenable. --ask still reads them: the flag puts a question back
-	// (D1544), and a question is what the read stands in for.
-	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, typed, why, old, newData, "settings set", settingsGateReads(cmd, o.yes, o.ask, typed))
+	// nothing (--yes, or no terminal at all). The one class the read used to be
+	// skipped for at the owner's own terminal was the widening the gate refused
+	// outright; the gate refuses no widening now (settingsKeepRule is a
+	// session's rule, and the owner standing at that terminal is not a
+	// session), so there is no class left to skip and the owner's write is
+	// recorded like every other.
+	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, keep, old, newData, "settings set", settingsGateReads(cmd, o.yes, o.ask, false))
 	if err != nil {
 		return err
 	}
@@ -2908,6 +2996,9 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	if err := settingsDryRunFlags(o); err != nil {
 		return err
 	}
+	if err := settingsExecutableAgentRefusal(o); err != nil {
+		return err
+	}
 	var err error
 	if o.repoPath, err = repoArgPath(cmd.Context(), o.repo); err != nil {
 		return err
@@ -2966,24 +3057,33 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	if !yamledit.Changed(old, newData) {
 		typed, why = false, ""
 	}
+	// The same two directions as the set path above, and the same sentence:
+	// removing a cap hands the decision back to a looser layer, so a session
+	// reads the keep refusal here rather than the typed one.
+	keep := settingsAgentKeepRefusal(row.Key, oldValue, "", "unset")
+	if !yamledit.Changed(old, newData) {
+		keep = ""
+	}
 	edit := settingsEdit{
-		Path:     target.path,
-		Old:      old,
-		New:      newData,
-		What:     fmt.Sprintf("remove %s from %s", key, target.path),
-		Typed:    typed,
-		TypedWhy: why,
-		Kind:     target.kind,
-		Command:  settingsWriteCommand("unset", key, "", o, target.layer),
-		Yes:      o.yes,
-		Ask:      o.ask,
+		Path:         target.path,
+		Old:          old,
+		New:          newData,
+		What:         fmt.Sprintf("remove %s from %s", key, target.path),
+		Typed:        typed,
+		TypedWhy:     why,
+		AgentWrite:   true,
+		AgentRefusal: keep,
+		Kind:         target.kind,
+		Command:      settingsWriteCommand("unset", key, "", o, target.layer),
+		Yes:          o.yes,
+		Ask:          o.ask,
 	}
 	if o.dryRun {
 		edit.DryRun = &settingsDryRun{key: key, layer: target.layer, oldValue: oldValue, newValue: settingsValueIn(newData, target.keyPath), jsonOut: o.jsonOut}
 	}
 	// The read and the flag's own sentence: the same pair, in the same order,
 	// as the set path above (settingsGateReads is the condition both pass).
-	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, typed, why, old, newData, "settings unset", settingsGateReads(cmd, o.yes, o.ask, typed))
+	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, keep, old, newData, "settings unset", settingsGateReads(cmd, o.yes, o.ask, false))
 	if err != nil {
 		return err
 	}

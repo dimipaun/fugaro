@@ -462,10 +462,10 @@ func TestSettingsManagedVerdictRefusesAnUnjudgedMember(t *testing.T) {
 	judged := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6 }\n")
 	elsewhere := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6, auth: vertex }\n")
 
-	if err := settingsManagedVerdict(context.Background(), g, "claude-code", target, settingsManagedLayerKey, false, "", old, judged).Refuse(); err != nil {
+	if err := settingsManagedVerdict(context.Background(), g, "claude-code", target, settingsManagedLayerKey, "", old, judged).Refuse(); err != nil {
 		t.Fatalf("the judged key alone was refused: %v", err)
 	}
-	err := settingsManagedVerdict(context.Background(), g, "claude-code", target, settingsManagedLayerKey, false, "", old, elsewhere).Refuse()
+	err := settingsManagedVerdict(context.Background(), g, "claude-code", target, settingsManagedLayerKey, "", old, elsewhere).Refuse()
 	if err == nil {
 		t.Fatal("a member no rule of this gate reads changed and the verdict admitted it")
 	}
@@ -487,17 +487,17 @@ func TestSettingsManagedAllowlistBindsTheSessionAndNotThePerson(t *testing.T) {
 	judged := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6 }\n")
 	const offList = "stages.review.claude_account"
 
-	err := settingsManagedVerdict(context.Background(), g, "claude-code", target, offList, false, "", old, judged).Refuse()
+	err := settingsManagedVerdict(context.Background(), g, "claude-code", target, offList, "", old, judged).Refuse()
 	if err == nil || !strings.Contains(err.Error(), "not a key a coding agent's session writes") {
 		t.Fatalf("a coding agent's session was not refused a key off the allowlist: %v", err)
 	}
-	if err := settingsManagedVerdict(context.Background(), g, "", target, offList, false, "", old, judged).Refuse(); err != nil {
+	if err := settingsManagedVerdict(context.Background(), g, "", target, offList, "", old, judged).Refuse(); err != nil {
 		t.Fatalf("a person at a terminal was refused a key off the allowlist: %v", err)
 	}
 	// The person's write is still held to the other rules: a member no rule
 	// reads changed alongside is refused for a person too.
 	elsewhere := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6, auth: vertex }\n")
-	if err := settingsManagedVerdict(context.Background(), g, "", target, offList, false, "", old, elsewhere).Refuse(); err == nil {
+	if err := settingsManagedVerdict(context.Background(), g, "", target, offList, "", old, elsewhere).Refuse(); err == nil {
 		t.Fatal("a person's write that changed an unjudged member was admitted")
 	}
 }
@@ -512,11 +512,11 @@ func TestSettingsManagedFloorBindsTheSessionAndNotThePerson(t *testing.T) {
 	old := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6 }\n")
 	lowered := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 4 }\n")
 
-	err := settingsManagedVerdict(context.Background(), g, "claude-code", target, settingsManagedLayerKey, false, "", old, lowered).Refuse()
+	err := settingsManagedVerdict(context.Background(), g, "claude-code", target, settingsManagedLayerKey, "", old, lowered).Refuse()
 	if err == nil || !strings.Contains(err.Error(), "never lowers") {
 		t.Fatalf("a coding agent's session lowered a floor: %v", err)
 	}
-	if err := settingsManagedVerdict(context.Background(), g, "", target, settingsManagedLayerKey, false, "", old, lowered).Refuse(); err != nil {
+	if err := settingsManagedVerdict(context.Background(), g, "", target, settingsManagedLayerKey, "", old, lowered).Refuse(); err != nil {
 		t.Fatalf("a person at a terminal was refused lowering a floor: %v", err)
 	}
 }
@@ -534,7 +534,7 @@ func TestSettingsManagedFilesTheAdmissionOnlyAfterTheWrite(t *testing.T) {
 	old := []byte(minimalAnchored)
 	doc := []byte(minimalAnchored + "defaults:\n  agent: { review_rounds: 6 }\n")
 
-	m, gate, err := settingsManagedStep(context.Background(), r.managedLocal(t), r.managedConfigPath(t), target, settingsManagedLayerKey, false, "", old, doc, "settings set", false)
+	m, gate, err := settingsManagedStep(context.Background(), r.managedLocal(t), r.managedConfigPath(t), target, settingsManagedLayerKey, "", old, doc, "settings set", false)
 	if err != nil {
 		t.Fatalf("a registry key was refused: %v", err)
 	}
@@ -759,7 +759,7 @@ func TestSettingsSetGateYesTermReadsNoMark(t *testing.T) {
 	// The helper's own boundary, asked directly — a real terminal, yes=true, the
 	// ordinary class, which is the combination the term is about — reads nothing
 	// and answers the zero value.
-	m, gate, err := settingsManagedStep(context.Background(), r.managedLocal(t), r.managedConfigPath(t), target, settingsManagedLayerKey, false, "", old, doc, "settings set", settingsGateReads(gateCmd(), true, false, false))
+	m, gate, err := settingsManagedStep(context.Background(), r.managedLocal(t), r.managedConfigPath(t), target, settingsManagedLayerKey, "", old, doc, "settings set", settingsGateReads(gateCmd(), true, false, false))
 	if err != nil {
 		t.Fatalf("a person's own terminal was refused by the gate: %v", err)
 	}

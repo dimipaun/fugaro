@@ -3,14 +3,12 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -33,12 +31,9 @@ import (
 //
 // A removal and a lowering are the step D1170 calls this plan's SEC one: taking
 // a level away — by lowering a mode's floor or by removing the mode's entry — is
-// a whole project reviewing less, so the edit is the widening one, and
-// `applySettingsEdit` refuses a widening edit in a coding agent's session
-// whatever a run carries (D1552, D1555; D1026: a widening edit is never
-// gate-admitted). Adding a mode the
-// file does not carry, or a level a mode's floor does not carry, is the ordinary
-// write: it can only require more review, never less.
+// a whole project reviewing less, so the edit is the widening one. Adding a mode
+// the file does not carry, or a level a mode's floor does not carry, is the
+// ordinary write: it can only require more review, never less.
 //
 // The typed project name D1170 recommends is NOT built, and this paragraph is
 // the reconciliation the two designs needed (the plan's G7 against the owner's
@@ -55,19 +50,14 @@ import (
 // gone with D1540. A question a session can answer is not a fence, and the
 // harness that runs every leaf of this tree with its stdin closed
 // (noprompt_harness_test.go) is the policy's own check. What D1170's step keeps
-// here is its whole security half: the Typed class, the refusal in a session,
-// and the command that refusal prints for the person to run themselves.
+// here is its whole security half: the Typed class, and the sentence it prints
+// for the person making the write.
 //
-// The agent-session fence comes FIRST, before the document is read (D1026): a
-// coding agent's session is refused both directions outright, whatever `--yes`
-// says, and it is shown neither the file's diff nor the edit's sentence — the
-// command to run at the owner's own terminal is the whole of what it gets. That
-// is why this command reads no gate (the plan's §5: G7 needs neither M0 nor M6):
-// the refusal is this file's own, and it is stronger than any admission. It is
-// the same fence `applySettingsEdit` would make (the write is the widening one
-// either way),
-// and it is made here because the ORDER is the point — a session reads nothing
-// of the document.
+// The agent-session fence this command carried is gone (D3425, AG3): lowering
+// rigor is a write a session makes now, and this command's two directions are a
+// lowering and a raise. This command reads no gate (the plan's §5: G7 needs
+// neither M0 nor M6), so a session's write here leaves no record — the plan's
+// own reading of the step, and the one thing AG3's lift leaves behind.
 //
 // The edit is the shared editor's, never a splice (D847): a mode's entry is
 // `yamledit`'s AddListItem and RemoveKey, the removal of a mode's floor is
@@ -124,11 +114,7 @@ owner's own step — a floor is a minimum, so taking a level away is a whole
 project reviewing less — and they ask nothing: the write prints what it widens
 and what it writes, and no flag stands in for the owner's own hand. Adding a
 mode the file does not carry, or a level a mode's floor does not carry, asks
-nothing either: it can only require more review.
-
-A coding agent's session is refused both directions outright, whatever the
-flags say, and is shown neither the diff nor the sentence: the command it
-should run at the owner's own terminal is what the refusal prints.`,
+nothing either: it can only require more review.`,
 	}
 	cmd.AddCommand(newRigorFloorShowCmd())
 	cmd.AddCommand(newRigorFloorSetCmd())
@@ -276,9 +262,6 @@ a whole project reviewing less — and it asks nothing either: nothing stands in
 command refuses an empty LEVELS: a floor with no level in it says nothing, and
 removing the mode's entry is what ` + "`fugaro rigor floor unset`" + ` is for.
 
-A coding agent's session is refused the write outright, whatever the flags say,
-and is shown neither the diff nor the sentence.
-
 It writes one file: this machine's own project config. The change reaches the
 policy node the runner reads at the next ` + "`fugaro update`" + `, whose policy stage
 publishes it.`,
@@ -309,9 +292,8 @@ lower by accident), while the empty mapping is a floor of nothing, and that is
 what takes the published floor away.
 
 A removal is the owner's own step — what it deletes is a floor, and taking it
-away is a whole project reviewing less — and it asks nothing: nothing stands in for the owner's own hand. A
-coding agent's session is refused the removal outright, whatever the flags say,
-and is shown neither the diff nor the sentence.
+away is a whole project reviewing less — and it asks nothing: nothing stands in
+for the owner's own hand.
 
 It writes one file: this machine's own project config, and the change reaches
 the policy node at the next ` + "`fugaro update`" + `.`,
@@ -328,16 +310,6 @@ the policy node at the next ` + "`fugaro update`" + `.`,
 // for: the session fence, the vocabulary, the document, the edit, the loader's
 // read of it, and then the one write path.
 func runRigorFloor(cmd *cobra.Command, o rigorFloorOptions, modeArg, levelsArg string, remove bool) error {
-	// The fence, before anything is read: a coding agent's session gets no
-	// answer at all, not even the document's diff. It is this command's own and
-	// not the write path's, because the ORDER is the point — the write path's
-	// fence (applySettingsEdit, which refuses a Typed edit in a session either
-	// way) would refuse the same run with the document printed beside it
-	// (D1026).
-	if m := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); m != "" {
-		return userErr("%s is the owner's own minimum — the review levels every run of a mode must run — and taking one away is a whole project reviewing less: %s; nothing was written. Run this yourself at your own terminal: %s",
-			rigorFloorKey, initflow.AgentRefusal(m), rigorFloorCommand(o, modeArg, levelsArg, remove))
-	}
 	mode := rigor.Rigor(modeArg)
 	if !rigor.Known(mode) {
 		return userErr("%q is not a rigor mode: use %s; nothing was written", modeArg, rigor.RigorList())
@@ -388,21 +360,24 @@ func runRigorFloor(cmd *cobra.Command, o rigorFloorOptions, modeArg, levelsArg s
 	if err := settingsReparse(target, next); err != nil {
 		return err
 	}
-	// The Typed edit is the whole of D1170's step here: it is what the write path
-	// refuses a coding agent's session, and what makes the owner's own terminal
-	// read the sentence saying what this write widens and the sentence saying
-	// what it writes. No question is asked at either place (D1540, D1552,
-	// D1555), which is the reconciliation this file's header records.
+	// The Typed edit is the whole of D1170's step here: it is what makes the
+	// owner's own terminal read the sentence saying what this write widens and
+	// the sentence saying what it writes. No question is asked at either place
+	// (D1540, D1552, D1555), which is the reconciliation this file's header
+	// records. A coding agent's session makes the write (D3425, AG3): the floor
+	// is a rigor lowering like the two `rigor set` makes, and the plan lifts it
+	// with them.
 	edit := settingsEdit{
-		Path:     target.path,
-		Old:      old,
-		New:      next,
-		What:     rigorFloorWhat(target, prev.ReviewFloor, mode, levels, remove),
-		Typed:    taking,
-		TypedWhy: rigorFloorWhy(mode, remove),
-		Kind:     target.kind,
-		Command:  rigorFloorCommand(o, modeArg, levelsArg, remove),
-		Yes:      o.yes,
+		Path:       target.path,
+		Old:        old,
+		New:        next,
+		What:       rigorFloorWhat(target, prev.ReviewFloor, mode, levels, remove),
+		Typed:      taking,
+		TypedWhy:   rigorFloorWhy(mode, remove),
+		AgentWrite: true,
+		Kind:       target.kind,
+		Command:    rigorFloorCommand(o, modeArg, levelsArg, remove),
+		Yes:        o.yes,
 	}
 	if err := applySettingsEdit(cmd, lc, edit); err != nil {
 		return err

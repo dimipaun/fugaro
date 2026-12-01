@@ -361,7 +361,7 @@ func workflowApply(cmd *cobra.Command, w workflowWrite) error {
 	// `settings set --layer repo` reads it: a repository's own file is the one
 	// document a session may write, so a session reads no marks here, and the
 	// owner's terminal reads them and writes on the gate's verdict.
-	managed, gate, err := settingsManagedStep(cmd.Context(), w.lc, w.sel.Path, w.target, w.target.keyPath[1], false, "", w.old, w.next, w.subcommand, settingsGateReads(cmd, w.o.yes, w.o.ask, false))
+	managed, gate, err := settingsManagedStep(cmd.Context(), w.lc, w.sel.Path, w.target, w.target.keyPath[1], "", w.old, w.next, w.subcommand, settingsGateReads(cmd, w.o.yes, w.o.ask, false))
 	if err != nil {
 		return err
 	}

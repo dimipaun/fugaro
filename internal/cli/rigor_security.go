@@ -339,24 +339,24 @@ func runRigorSecurity(cmd *cobra.Command, o securityOptions, remove bool) error 
 	}
 	typed, why := securityClassification(target, block, o, remove)
 	edit := settingsEdit{
-		Path:     target.path,
-		Old:      old,
-		New:      next,
-		What:     securityWhat(o, target, remove),
-		Typed:    typed,
-		TypedWhy: why,
-		Kind:     target.kind,
-		Command:  securityCommand(o, remove),
-		Yes:      o.yes,
-		Ask:      o.ask,
+		Path:       target.path,
+		Old:        old,
+		New:        next,
+		What:       securityWhat(o, target, remove),
+		Typed:      typed,
+		TypedWhy:   why,
+		AgentWrite: true,
+		Kind:       target.kind,
+		Command:    securityCommand(o, remove),
+		Yes:        o.yes,
+		Ask:        o.ask,
 	}
 	// The gate is read where this command would ask, exactly as the other layer
-	// writes read it (M0). A session's own refusal comes first at the write path
-	// and whatever --yes says, which is why the read is skipped for the widening
-	// class at the owner's terminal and nowhere else (settingsGateReads): a
-	// removal in a session reaches this call, and the fence below is what refuses
-	// it.
-	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, typed, why, old, next, "rigor security", settingsGateReads(cmd, o.yes, o.ask, typed))
+	// writes read it (M0). The lowering — a removal, or an add that re-aims a
+	// row — is a write a session may make (D3425, AG3), so the fence refuses
+	// none of it and the gate is the only door: it hands the gate no keep
+	// sentence, because a security path is neither a budget nor allow_data_to.
+	managed, gate, err := settingsManagedStep(cmd.Context(), lc, sel.Path, target, key, "", old, next, "rigor security", settingsGateReads(cmd, o.yes, o.ask, false))
 	if err != nil {
 		return err
 	}
