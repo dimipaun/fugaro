@@ -326,11 +326,19 @@ func RunsPastStop(name, stopped string) bool {
 	return false
 }
 
-// Gating is linear: a stage runs only when every registered stage before it
-// is done or skipped, save for the tolerance pastStops states (RunsPastStop),
-// which is the stages whose needs-you stop this one still runs past. needs
-// records why the order is what it is, and the tests check it against the
-// order; it does not gate anything itself.
+// Gating is the graph needs draws, over the stages this run registered: a
+// stage runs when every stage it needs has settled, and every ready stage runs
+// at once (D3475). The tolerance pastStops states (RunsPastStop) is the one
+// exception — the needs-you stop a row still runs past. order's own sequence is
+// what the loop settles a wave in and what the plan view prints, so a run's
+// account is the same whatever the scheduler ran underneath; it is not what
+// gates anything any more.
+//
+// A need this run did not register is replaced by what that stage itself
+// needs, read the same way (requires): a door that registers part of the order
+// — one half of the installation, a test — gets the order the whole one would,
+// which is what makes gating a property of the graph rather than of how many
+// stages a caller happened to hand over.
 //
 // order is the dependency order the dogfooding run discovered by hand:
 // installation, Firebase, images, the history job, secrets, repository.
@@ -550,6 +558,37 @@ func Needs(name string) []string {
 		}
 	}
 	return nil
+}
+
+// requires is the registered stages that must settle before name runs: every
+// stage reachable from name through needs, kept where this run registered it.
+//
+// A need the run did not register is stepped through rather than dropped —
+// what it needs is what it stands between, and this run runs those — so a door
+// that hands the loop part of the order gates exactly as the whole one does.
+// The closure is transitive, and that is load-bearing: a stage whose only need
+// is settled as blocked is blocked itself, which the loop reads off this list
+// and not off the direct needs.
+func requires(name string, registered map[string]bool) []string {
+	seen := map[string]bool{name: true}
+	var walk func(string)
+	walk = func(n string) {
+		for _, need := range Needs(n) {
+			if seen[need] {
+				continue
+			}
+			seen[need] = true
+			walk(need)
+		}
+	}
+	walk(name)
+	out := make([]string, 0, len(seen))
+	for _, s := range order {
+		if seen[s.name] && registered[s.name] && s.name != name {
+			out = append(out, s.name)
+		}
+	}
+	return out
 }
 
 // YesCovers reports whether --yes may confirm the stage.
@@ -787,6 +826,22 @@ type LocalUnderAgent interface{ LocalUnderAgent() }
 // is every needs-you stop of that stage the cloud step is dropped for — the
 // repository stage's are not all about its file (#1836).
 type PastStops interface{ PastStops(stops []string) }
+
+// Early is a stage whose need of another stage this run can already answer as
+// met, so it starts before that stage instead of waiting for it. It is asked
+// once per need the run has not settled yet, at the moment the loop would
+// otherwise hold the stage back, and a true answer starts it in that wave.
+//
+// It exists for one edge (D3475): the image builds read the installation's own
+// outputs — the runs bucket, the registry — and on a run that already holds
+// them there is nothing in the installation stage for the builds to wait for,
+// so a repeat update submits its builds while the root is still being looked
+// at rather than after it. The answer is the run's own reading of what it
+// holds, never a plan: a stage that answered by planning would have planned
+// whatever it is waiting for.
+type Early interface {
+	RunsBefore(ctx context.Context, needed string) bool
+}
 
 // StageError is a failure that carries the one-line fix.
 type StageError struct {
