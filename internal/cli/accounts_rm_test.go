@@ -2529,10 +2529,11 @@ func TestAccountsRmDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 // accountsRmKeyPoolLocal is a key credential a pool lists: the state an entry's
 // own removal may not proceed from, by this config's own rule (ValidatePools).
 //
-// The provider block is KS2's: a runner-path key credential's entry carries the
+// The provider block is KS2's: a provider credential's entry carries the
 // provider's OWN address and auth (F45, D1418), and `accounts add --type
 // openrouter` writes the entry for the provider of the credential's name — the
-// name internal/infra pairs a job's mount with (runnerKeyCredential).
+// name a routed call derives that entry from (C1) and the name internal/infra
+// mounts the provider's own secret under (R1).
 const accountsRmKeyPoolLocal = addRigLocal + `providers:
   team-a:
     kind: anthropic-compat

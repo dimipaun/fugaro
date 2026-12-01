@@ -34,16 +34,19 @@ package credsvc
 // these routes is refused there, at the gate, before anything of the call is
 // read.
 //
-// The matrix is read TWICE, because the audience is the second thing the
+// The matrix is read THREE TIMES, because the audience is the second thing the
 // classes do not share: once with every class presenting a token for the
-// service's own URL (classVerdicts), and once with every class presenting the
-// token a plain `gcloud auth print-identity-token` gives a user account
-// (gcloudVerdicts, GcloudAudience) — which exactly one class OF THESE ROUTES,
-// the person, may carry. The launcher may carry it too and is admitted by none
+// service's own URL (classVerdicts), and once for each of the two audiences a
+// person's own machine mints — the token a plain `gcloud auth
+// print-identity-token` gives a user account (gcloudVerdicts, GcloudAudience)
+// and the id the person's Application Default Credentials mint for
+// (ADCAudience, read at the same table) — each of which exactly one class OF
+// THESE ROUTES, the person, may carry. The launcher may carry either too and is
+// admitted by none
 // of the seven, so the person's two read-mint cells stay the only admission
-// either pass has. The second pass is what a mutant that widened the new
-// acceptance to another class fails, and no single-route test could hold it:
-// each of them presents only the class it is about.
+// every pass has. The second and third passes are what a mutant that widened
+// either acceptance to another class fails, and no single-route test could hold
+// it: each of them presents only the class it is about.
 //
 // The refusals a class that holds no run identity gets on the three routes the
 // shared parse reads (mint, sign, messages) are that parse's own
@@ -281,11 +284,20 @@ var classVerdicts = map[string]classVerdict{
 // read cell green-where-they-must-be-red, which is what this table exists to
 // catch.
 //
+// The ADC audience (ADCAudience, the id a person's Application Default
+// Credentials mint for) is read at the same table: the two people classes admit
+// it exactly as they admit gcloud's client id, on the same routes and no
+// others, so every cell of this pass has gcloudVerdicts' answer and the third
+// pass is that table again. It is read rather than assumed because the two
+// audiences are two constants and a mutant that admitted one of them for
+// another class would move a cell of one pass alone.
+//
 // The launcher class (D1938) is the case that says the audience is not what
-// admits: it MAY carry this one (VerifyLauncher admits it and this service's
-// URL alike), and its row here is refusals — seven of them, the same seven the
-// verifier gets — because its routes are the grant route and the intake, which
-// this matrix does not serve. A mutant that let a gcloud-audience token through
+// admits: it MAY carry either of these (VerifyLauncher admits both and this
+// service's URL alike), and its row here is refusals — seven of them, the same
+// seven the verifier gets — because its routes are the grant route and the
+// intake, which this matrix does not serve. A mutant that let such a token
+// through
 // one of these seven routes for the class that can really mint one moves a cell
 // of that row, and this is the only table that would see it.
 //
@@ -476,6 +488,7 @@ func TestRouteCallerClassMatrix(t *testing.T) {
 	}{
 		{name: "the service's own audience", verdicts: classVerdicts},
 		{name: "gcloud's default audience", aud: GcloudAudience, verdicts: gcloudVerdicts},
+		{name: "the ADC audience", aud: ADCAudience, verdicts: gcloudVerdicts},
 	} {
 		t.Run(audience.name, func(t *testing.T) {
 			for _, caller := range callers {

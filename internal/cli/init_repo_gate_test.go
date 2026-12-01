@@ -68,8 +68,11 @@ func TestInitRepoAloneIsBehindTheHostileGate(t *testing.T) {
 		"--json":                   {args: []string{"--json"}, wants: []string{"needs your own opt-in", "host evil.example is not a provider's own"}},
 		"a coding agent's session": {args: []string{}, env: "CLAUDECODE", tty: true, wants: []string{"needs your own opt-in"}},
 		"a person at the terminal, nothing typed": {stdin: "yes\n", tty: true},
-		"--onboard-repo, an agent":                {args: []string{"--onboard-repo", "acme/hostile"}, env: "CLAUDECODE", tty: true, wants: []string{"--onboard-repo opts a repository in to cloud changes and is not accepted in a coding agent's session"}},
-		"--onboard-repo, wrong repo":              {args: []string{"--onboard-repo", "acme/else"}, wants: []string{"--onboard-repo acme/else does not name this checkout's origin repository (acme/hostile)"}},
+		// The session is no longer refused by the flag itself (D3425): what
+		// this row reads is the hostile gate's own refusal, the same one the
+		// rows above it read, which is the flag's own answer here.
+		"--onboard-repo, an agent":   {args: []string{"--onboard-repo", "acme/hostile"}, env: "CLAUDECODE", tty: true, wants: []string{"needs your own opt-in", "host evil.example is not a provider's own"}},
+		"--onboard-repo, wrong repo": {args: []string{"--onboard-repo", "acme/else"}, wants: []string{"--onboard-repo acme/else does not name this checkout's origin repository (acme/hostile)"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, dir := hostileRepoRig(t, hostileOrigin)
@@ -305,18 +308,24 @@ func TestInitRepoAloneOptIns(t *testing.T) {
 	}
 }
 
-// --onboard-repo is refused outright in an agent's environment, for the
-// converge and for --repo alike; and the needs-you for an agent session never
-// prints it.
-func TestOnboardRepoRefusedInAnAgentSession(t *testing.T) {
+// --onboard-repo is admitted in an agent's environment since AG2a (D3425): the
+// flag validates the value it was handed and not the session, and whether the
+// run may onboard the repository at all is the repository gate's own decision
+// (authState). The needs-you for an agent session still never prints it: the
+// way in is not one a session can confirm.
+func TestOnboardRepoAdmittedInAnAgentSession(t *testing.T) {
+	t.Setenv("CLAUDECODE", "1")
+	o := &initOptions{onboardRepo: "acme/app"}
+	if err := o.checkOnboardRepo(); err != nil {
+		t.Errorf("checkOnboardRepo refuses an agent's session: %v", err)
+	}
 	for _, args := range [][]string{
 		{"setup", "--onboard-repo", "acme/app"},
 		{"setup", "--repo", "--onboard-repo", "acme/app"},
 	} {
-		t.Setenv("CLAUDECODE", "1")
 		_, _, err := execute(t, args...)
-		if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "not accepted in a coding agent's session") || strings.Contains(err.Error(), "pass --onboard-repo") {
-			t.Errorf("%v: %v", args, err)
+		if err != nil && strings.Contains(err.Error(), "not accepted in a coding agent's session") {
+			t.Errorf("%v: the flag is refused for the session it is admitted in: %v", args, err)
 		}
 	}
 	t.Setenv("CLAUDECODE", "")

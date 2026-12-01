@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -442,4 +443,11 @@ func SetSecretFileHook(t *testing.T, f func(value string, registered bool)) {
 	prev := secretFileHook
 	secretFileHook = f
 	t.Cleanup(func() { secretFileHook = prev })
+}
+
+// HoldClaimedIdentityNoSpec holds a claimed identity on a run that has read no
+// task yet, the state OpenRunBucket claims in.
+func HoldClaimedIdentityNoSpec(custom string) error {
+	r := &run{d: Deps{Log: slog.New(slog.DiscardHandler)}}
+	return r.holdClaimedIdentity(custom)
 }

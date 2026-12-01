@@ -1023,6 +1023,14 @@ test_a_checkout_that_is_not_a_work_tree_stops() {
   expect_no_call "a checkout that is not a work tree: nothing was raised" "budget set"
 }
 
+test_an_scp_style_origin_names_the_repository() {
+  setup_case scp-origin
+  git -C "$dir/repo" remote set-url origin "git@github.com:$REPO.git" >/dev/null 2>&1
+  run382_default
+  expect_contains "$(fact_line checkout)" "PASS" "an scp-style origin: the row"
+  expect_contains "$(fact_line checkout)" "$REPO" "an scp-style origin: the repository it names"
+}
+
 test_a_checkout_without_an_origin_stops() {
   setup_case no-origin
   git -C "$dir/repo" remote remove origin >/dev/null 2>&1
@@ -1164,6 +1172,7 @@ t test_a_project_that_is_not_doctors_stops
 t test_doctor_refused_with_a_project_typed_carries_on
 t test_doctor_refused_with_no_project_typed_stops
 t test_a_checkout_that_is_not_a_work_tree_stops
+t test_an_scp_style_origin_names_the_repository
 t test_a_checkout_without_an_origin_stops
 t test_a_missing_tool_stops_with_one_line
 t test_usage_and_arguments

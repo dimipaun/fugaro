@@ -388,7 +388,7 @@ JSON
 
 write_creds() { # json-dir
   cat >"$1/creds.json" <<JSON
-{"repo":"acme/sandbox","accounts":["default"],"complete":true,"credentials":[{"name":"claude-oauth-work","type":"anthropic","serving_path":"credsvc"},{"name":"deepseek-key","type":"openrouter","serving_path":"runner"}]}
+{"repo":"acme/sandbox","accounts":["default"],"complete":true,"credentials":[{"name":"claude-oauth-work","type":"anthropic","serving_path":"credsvc"},{"name":"deepseek-key","type":"openrouter","serving_path":"credsvc"}]}
 JSON
   cat >"$1/creds-none.json" <<JSON
 {"repo":"acme/sandbox","accounts":["default"],"complete":true,"credentials":[]}

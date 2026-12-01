@@ -1437,15 +1437,26 @@ func TestSetupKeepsItsValuePrompt(t *testing.T) {
 
 // TestUpdateNeverAsksAnAgentOrJSON: the flag turns value entry on at the
 // owner's own terminal and nowhere else. A coding agent's session and --json
-// ask for no value even under it, whatever the terminal says, and the stage
-// leaves its one line per missing name instead.
+// ask for no value even under it, whatever the terminal says.
+//
+// The two differ in what the run does with the missing value (D3425): an
+// agent's session is handed the line naming the repository and the command that
+// stores each name and the update goes on, while --json is a run nobody is at
+// and the step is left for the person, who is the only one who can type it.
 func TestUpdateNeverAsksAnAgentOrJSON(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		set  func(*testing.T, *initOptions)
+		name     string
+		set      func(*testing.T, *initOptions)
+		want     initflow.State
+		wantLine string
 	}{
-		{"a coding agent's session", func(t *testing.T, o *initOptions) { t.Setenv("CLAUDECODE", "1") }},
-		{"--json", func(t *testing.T, o *initOptions) { o.asJSON = true }},
+		{
+			name:     "a coding agent's session",
+			set:      func(t *testing.T, o *initOptions) { t.Setenv("CLAUDECODE", "1") },
+			want:     initflow.Skipped,
+			wantLine: "fugaro secrets set bitbucket-token",
+		},
+		{"--json", func(t *testing.T, o *initOptions) { o.asJSON = true }, initflow.NeedsYou, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeTerminal(t) // even a real terminal does not open the prompt here
@@ -1460,8 +1471,11 @@ func TestUpdateNeverAsksAnAgentOrJSON(t *testing.T) {
 			if strings.Contains(r.errOut.String(), "(input hidden)") {
 				t.Fatalf("the stage prompted where it must not: %q", r.errOut.String())
 			}
-			if got := stateOf(lr.res, initflow.Secrets); got != initflow.NeedsYou {
-				t.Fatalf("state = %q, want needs you: the value is left for the user", got)
+			if got := stateOf(lr.res, initflow.Secrets); got != tc.want {
+				t.Fatalf("state = %q, want %q", got, tc.want)
+			}
+			if tc.wantLine != "" {
+				lineSaying(t, stageDetailOf(lr.res, initflow.Secrets)+"\n"+r.out.String(), tc.wantLine)
 			}
 			if r.store.setCalls() != 0 {
 				t.Fatal("a value was stored where none may be taken")

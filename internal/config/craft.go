@@ -493,6 +493,24 @@ func KeyCredentialType(typ string) bool {
 	return typ == CredentialTypeOpenRouter || typ == CredentialTypeAnthropic
 }
 
+// ProviderKeyCredentialType reports whether a credential of this type is a
+// MODEL PROVIDER's key: the key of a provider the installation declares, whose
+// address and auth the entry carries and whose repository's runs may be served
+// it (D3008, D1670 reversed by D2975). `anthropic` is a key too and is
+// deliberately not one of these: it is Anthropic's own, the bundle holds it
+// once for the project under the credential's own name, and a craft's calls are
+// offered it as a paid account's.
+//
+// It is the question the writers of a key credential have to answer — which
+// family the value goes into — and it is a TYPE rule and not a serving-path
+// one, which is what it was before KS11: a provider's key stopped being the
+// runner's the day the credentials service took it (CredentialServingPath), and
+// a reader that asked the path for this answer would follow the value into the
+// wrong document.
+func ProviderKeyCredentialType(typ string) bool {
+	return typ == CredentialTypeOpenRouter
+}
+
 // CredentialNamed is the credential of creds named name, and whether the block
 // defines one. A block that defines two entries under one name cannot reach a
 // caller (ValidateCredentials refuses it), so the first is the answer.

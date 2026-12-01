@@ -46,9 +46,11 @@ package credsvc
 // a run that has a credential is answered by the sticky path before any
 // strategy is consulted, so it takes one turn and keeps it (D154, D874). A
 // review caller has one credential and no strategy at all — its list is its
-// pairing's (reviewCandidates). A pool whose members are the runner path's (an
-// OpenRouter key, the built-in vertex) never reaches this service (D1634), so
-// this file rotates what internal/creds may select here and nothing beside it.
+// pairing's (reviewCandidates). A pool whose members are the runner path's (the
+// built-in vertex) never reaches this service, and a provider key it serves
+// since KS11 is served by the provider route, over a candidate list of one
+// (providerMemberClause, F24) — so this file rotates what internal/creds may
+// select here and nothing beside it.
 
 import (
 	"github.com/dimipaun/fugaro/internal/config"

@@ -117,7 +117,7 @@ func TestRestoreRegistersNoWayPastATypedConfirmation(t *testing.T) {
 	if !strings.HasPrefix(cmd.Use, "restore NEW_PROJECT_ID ROOT") {
 		t.Errorf("restore's Use is %q: the fresh project ID and the root are its two arguments", cmd.Use)
 	}
-	for _, name := range []string{"yes", "non-interactive", "json", "plan-only", "forget", "allow-delete", "anchor", "managed"} {
+	for _, name := range []string{"yes", "non-interactive", "json", "plan-only", "forget", "anchor", "managed"} {
 		if cmd.Flags().Lookup(name) != nil {
 			t.Errorf("restore registers --%s: every step of it is money or permanent, so nothing stands in for the typed name and no address is ever one of its arguments", name)
 		}
@@ -842,11 +842,8 @@ func TestRestoreWritesTheNewProjectIDIntoTheCheckout(t *testing.T) {
 // TestRestoreNamesWhatItDoesNotBringBack: D66 makes the list part of the
 // promise rather than a caveat, so every line of it is asserted by name —
 // including the two an operator is most likely to assume were carried: the
-// owner-written delete list, which is not carried and which leaves every
-// delete and replace in the new project refused until the owner writes it
-// again (D74), and the two GCS objects the repository does not hold, whose
-// re-publication path is named and not designed (the Gap's finding 32, Open
-// item 5).
+// two GCS objects the repository does not hold, whose re-publication path is
+// named and not designed (the Gap's finding 32, Open item 5).
 func TestRestoreNamesWhatItDoesNotBringBack(t *testing.T) {
 	old := &localcfg.Config{Name: initProjectName, GCPProject: initProject}
 	lines := restoreNotRestored(old, restoreNewProj)
@@ -857,16 +854,14 @@ func TestRestoreNamesWhatItDoesNotBringBack(t *testing.T) {
 		"spend history",     // the spend history
 		"kill switch",       // and the kill-switch state
 		"Firestore", "RTDB", // the application data
-		"location",                 // the Firestore database's location, which is permanent
-		"secret",                   // any secret value
-		"plan file",                // the plan files that were never stored
-		"fugaro/allow-delete.json", // the owner-written delete list
-		"fugaro allow-delete",      // and the command that writes it again
-		"fugaro config publish",    // the project layer
-		"project-layer.yaml",       //
-		"fugaro recipes publish",   // and the project's recipes
-		"fugaro/recipes/",          //
-		initProject,                // the old project is named: the reader has to be able to look there
+		"location",               // the Firestore database's location, which is permanent
+		"secret",                 // any secret value
+		"plan file",              // the plan files that were never stored
+		"fugaro config publish",  // the project layer
+		"project-layer.yaml",     //
+		"fugaro recipes publish", // and the project's recipes
+		"fugaro/recipes/",        //
+		initProject,              // the old project is named: the reader has to be able to look there
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the not-restored list does not name %q:\n%s", want, text)

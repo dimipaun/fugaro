@@ -431,17 +431,18 @@ func equalJSON(a, b any) bool {
 	return string(x) == string(y)
 }
 
-// TestComputeStageRefusesInAnAgentSession: the compute step is the owner's own
-// (D1555), and the fence on it is the session's and not the class's. A coding
-// agent's session is refused before anything of the compute root is touched —
-// no tfvars, no init, no plan, no apply — and what it reads is the session's
-// own refusal beside the command it would run itself (Left: `fugaro setup
-// --provision-batch`), never a question it could answer.
+// TestComputeStageLeavesTheApplyInAnAgentSession: the apply of the compute root
+// stays the person's, and since D3425 the fence is the class's — the
+// money-or-permanent confirmation — and not a refusal the stage writes itself.
+// A coding agent's session reads the root and plans it, then the apply is left
+// for the person with the command they would run (`fugaro setup
+// --provision-batch`): no apply, no output read back, and no preload rebuild
+// started, which is what a session that typed nothing would otherwise spend.
 //
-// The marker is what refuses and not the missing terminal: the same session
-// with a terminal on its stdin is refused too (the stage's own arm), which is
-// the half a session whose stdin happens to be a tty would otherwise walk past.
-func TestComputeStageRefusesInAnAgentSession(t *testing.T) {
+// The terminal is not what decides it: the same session with a terminal on its
+// stdin is left the same way, because a coding agent's session is not the
+// person at the terminal (initflow.PersonAtTheTerminal).
+func TestComputeStageLeavesTheApplyInAnAgentSession(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		terminal bool
@@ -459,19 +460,23 @@ func TestComputeStageRefusesInAnAgentSession(t *testing.T) {
 			}
 			agentSession(t)
 			_, err := s.Apply(context.Background(), initflow.Env{Interactive: true})
-			var ae *initflow.AgentError
-			if !errors.As(err, &ae) {
-				t.Fatalf("a coding agent's session applied the compute step: %v", err)
+			var ny *initflow.NeedsYouError
+			if !errors.As(err, &ny) {
+				t.Fatalf("a coding agent's session did not leave the compute step for the person: %v", err)
 			}
-			if !strings.Contains(err.Error(), "CLAUDECODE") {
-				t.Errorf("the refusal does not name the marker: %v", err)
+			calls := subcommands(computeCalls(t, r))
+			if !slices.Contains(calls, "plan") {
+				t.Fatalf("the stage did not plan the root it was asked about: %q", calls)
 			}
-			if calls := computeCalls(t, r); len(calls) != 0 {
-				t.Fatalf("a coding agent's session reached the compute root: %q", calls)
+			if slices.Contains(calls, "apply") {
+				t.Fatalf("a coding agent's session applied the compute root: %q", calls)
+			}
+			if runs := r.sched.Runs(); len(runs) != 0 {
+				t.Errorf("a coding agent's session started the preload rebuild: %v", runs)
 			}
 			left := s.Left()
 			if len(left.Commands) != 1 || !strings.Contains(left.Commands[0], "--provision-batch") {
-				t.Errorf("the step the session is refused does not name the owner's own command: %+v", left)
+				t.Errorf("the step the session leaves does not name the owner's own command: %+v", left)
 			}
 		})
 	}

@@ -173,9 +173,14 @@ guard_flags() { # guard_flags — the whole call, command words first, then flag
 guard_flags "$@"
 
 serving_path() {
+  # The half that serves a credential, as `fugaro accounts ls --json` prints it:
+  # the credentials service for both types this check declares — a model
+  # provider's key is its own secret at the service too — and the runner for the
+  # built-in Vertex credential, which is the half KS11 leaves where it was. The
+  # mirror is deliberate, because the check asserts this string: a listing that
+  # answered a provider key with the runner's half breaks here, not in the field.
   case "$1" in
-  anthropic) printf 'credsvc\n' ;;
-  openrouter) printf 'runner\n' ;;
+  vertex) printf 'runner\n' ;;
   *) printf 'credsvc\n' ;;
   esac
 }

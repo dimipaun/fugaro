@@ -81,9 +81,11 @@ than quietly worked around:
    today.
 3. **`fugaro allow …` does not exist, and the word `allow` is already taken twice.** There is no
    `allow`, `pair` or `devices` command: `internal/cli/root.go`'s `root.AddCommand` registers
-   neither. What exists is `internal/cli/allow_delete.go`'s `newAllowDeleteCmd` —
-   `fugaro allow-delete [ADDRESS...]`, the **managed projects** gate over Terraform addresses
-   (D72, D74) — and the **repository** allow-list, which is what this tree calls an allow-list
+   neither. What the tree had at this reading was `fugaro allow-delete [ADDRESS...]`, the
+   **managed projects** gate over Terraform addresses (D72, D74) — *(amended 2026-11-30: the
+   command retired with the delete list, DG1b, D3427, so the second meaning this reading counts
+   for the word `allow` is gone; the mentions of it below are the reading at 2026-10-22)* — and the
+   **repository** allow-list, which is what this tree calls an allow-list
    today: `internal/cli/project_cmd.go`'s `newProjectCmd` describes itself as *"The project's
    policy, its allow-list and the repositories enrolled"* and the field is
    `projectpolicy.Policy.AllowRepos`. `fugaro pair` is **planned and half-built**

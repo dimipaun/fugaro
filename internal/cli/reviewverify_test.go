@@ -423,8 +423,8 @@ func reviewHeadEnv(t *testing.T, url string) *cloudEnv {
 func setReviewReadIdentity(t *testing.T) {
 	t.Helper()
 	prev := serviceReadIdentity
-	serviceReadIdentity = func(context.Context, string, string) (string, error) {
-		return reviewHeadPersonToken, nil
+	serviceReadIdentity = func(context.Context, string, string) (personMint, error) {
+		return personMint{Token: reviewHeadPersonToken}, nil
 	}
 	t.Cleanup(func() { serviceReadIdentity = prev })
 }

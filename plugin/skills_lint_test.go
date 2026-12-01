@@ -563,15 +563,15 @@ var (
 
 // ownerCommands are the commands only the user runs, and only from a
 // user-runs block: they change a budget or a published policy, store a
-// secret, approve a managed project's deletes (allow-delete), or (init) apply. The policy publish is one of them for the same
+// secret, or (init) apply. The policy publish is one of them for the same
 // reason the budget commands are — it raises the project-wide ceiling and
 // rewrites the allow_repos allow-list, so an agent told to run it can lift
 // its own spending bound — and the skills' own prose already classifies it
 // as the user's decision (setup/reference/decisions.md, working/reference/status.md).
 //
-// managed flag is one for allow-delete's reason and a stronger one: it is the
-// only command that LOWERS a project's guard, because the marker it writes is
-// what turns that project's typed confirmation off (managed Task 6.1, D58/D55).
+// managed flag is one because it is the only command that LOWERS a project's
+// guard: the marker it writes is what turns that project's typed confirmation
+// off (managed Task 6.1, D58/D55).
 // It refuses a coding agent's session itself, at the terminal it needs, and
 // this list is the other half of that: a skill never tells an agent to run it.
 //
@@ -580,13 +580,13 @@ var (
 // Secret Manager secret, and the only way to write one entry is to read the
 // document that holds them all. A skill that told an agent to run either would
 // be telling it to read every model credential the service issues.
-var ownerCommands = []string{"fugaro budget set", "fugaro budget kill", "fugaro budget resume", "fugaro secrets set", "fugaro secrets allow", "fugaro secrets deny", "fugaro project policy publish", "fugaro allow-delete", "fugaro managed flag", "fugaro creds set", "fugaro creds ls"}
+var ownerCommands = []string{"fugaro budget set", "fugaro budget kill", "fugaro budget resume", "fugaro secrets set", "fugaro secrets allow", "fugaro secrets deny", "fugaro project policy publish", "fugaro managed flag", "fugaro creds set", "fugaro creds ls"}
 
 // userRunsAllowed is every command a user-runs block may hold.
 // `fugaro upgrade` left this list with the command (U4 of
 // docs/plugin-user-scope/implementation-plan.md): the converge's door is
 // `fugaro update` now, which was already here.
-var userRunsAllowed = []string{"fugaro budget set", "fugaro budget kill", "fugaro budget resume", "fugaro secrets set", "fugaro secrets allow", "fugaro secrets deny", "fugaro project policy publish", "fugaro allow-delete", "fugaro managed flag", "fugaro creds set", "fugaro creds ls", "fugaro setup", "fugaro update", "fugaro update-skills"}
+var userRunsAllowed = []string{"fugaro budget set", "fugaro budget kill", "fugaro budget resume", "fugaro secrets set", "fugaro secrets allow", "fugaro secrets deny", "fugaro project policy publish", "fugaro managed flag", "fugaro creds set", "fugaro creds ls", "fugaro setup", "fugaro update", "fugaro update-skills"}
 
 // userLeadRE is the sentence before a user-runs block: it says the user (or
 // the owner) runs it.

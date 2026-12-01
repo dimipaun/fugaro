@@ -72,6 +72,10 @@ projects)
     project-exists)
       printf '{"projectId":"%s","lifecycleState":"ACTIVE"}\n' "${3:-}"
       ;;
+    project-unknown)
+      echo "ERROR: (gcloud.projects.describe) [someone@example.com] does not have permission to access projects instance [x] (or it may not exist): The caller does not have permission." >&2
+      exit 1
+      ;;
     project-unreadable)
       echo "ERROR: (gcloud.projects.describe) PERMISSION_DENIED: the caller does not have permission" >&2
       exit 1
@@ -350,6 +354,16 @@ test_a_project_gcloud_will_not_answer_about_stops_the_check() {
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "update" "a project gcloud will not answer about: no update is run"
 }
 
+test_a_project_gcloud_says_may_not_exist_is_absent() {
+  # GCP answers a project nobody made with a permission error that says it may
+  # not exist; no call against it can change anything, so the probe goes on.
+  local dir=$work/unknown
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=project-unknown
+  expect_absent "$err" "needs a project that does not exist" "a project that may not exist: no refusal"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "update" "a project that may not exist: the probe runs"
+}
+
 test_a_successful_update_is_a_finding() {
   local dir=$work/succeeded
   prepare "$dir"
@@ -495,6 +509,7 @@ t test_xtrace_refused
 t test_belong_is_refused_by_name
 t test_a_project_that_exists_stops_the_check
 t test_a_project_gcloud_will_not_answer_about_stops_the_check
+t test_a_project_gcloud_says_may_not_exist_is_absent
 t test_a_successful_update_is_a_finding
 t test_the_failure_line_absent_is_a_finding
 t test_an_update_that_logged_nothing_is_a_finding

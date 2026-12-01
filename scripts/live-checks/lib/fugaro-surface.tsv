@@ -30,7 +30,6 @@ cmd	accounts repo
 cmd	accounts repo add
 cmd	accounts rm
 cmd	accounts switch
-cmd	allow-delete
 cmd	apply
 cmd	artifacts
 cmd	artifacts get
@@ -383,11 +382,6 @@ flag	accounts rm	value		--profile
 flag	accounts switch	bool		--dry-run
 flag	accounts switch	bool		--yes
 flag	accounts switch	bool	-h	--help
-flag	allow-delete	bool	-h	--help
-flag	allow-delete	value		--config
-flag	allow-delete	value		--gcp-project
-flag	allow-delete	value		--project
-flag	allow-delete	value		--region
 flag	apply	bool		--json
 flag	apply	bool		--status
 flag	apply	bool	-h	--help
