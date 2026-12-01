@@ -1943,10 +1943,11 @@ run "credentials_service_reads_the_jobs_containers" {
   }
   assert {
     condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      bitbucket-token = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
-      sandbox-probe   = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
+      claude-oauth-token = "fugaro-acme-sandbox-claude-oauth-token-d68d08fb66f32201"
+      bitbucket-token    = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
+      sandbox-probe      = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
     })
-    error_message = "the job's own grant is untouched: one accessor per secret the tfvars mount, the model credential's included (KS14), and the service's grants sit beside it on the same containers"
+    error_message = "the job's own grant is untouched: one accessor per secret the tfvars mount, the model credential's included (KS14) — the module declares no model clause, so the drop is Go's own and a tfvars that mounts the key keeps its accessor — and the service's grants sit beside it on the same containers"
   }
 }
 
@@ -2442,9 +2443,10 @@ run "proxied_bitbucket_gives_up_its_token" {
 
   assert {
     condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      sandbox-probe = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
+      claude-oauth-token = "fugaro-acme-sandbox-claude-oauth-token-d68d08fb66f32201"
+      sandbox-probe      = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
     })
-    error_message = "with the flip list carrying bitbucket-token, a proxied repository's job account holds no accessor on the Bitbucket token: the service holds that credential for this repository, and a mount the account cannot resolve is a job Cloud Run refuses to create (B1.13 part two, F1)"
+    error_message = "with the flip list carrying bitbucket-token, a proxied repository's job account holds no accessor on the Bitbucket token: the service holds that credential for this repository, and a mount the account cannot resolve is a job Cloud Run refuses to create (B1.13 part two, F1). The model credential's accessor stays, as its mount does below, because the module no longer declares one (KS14)"
   }
   assert {
     condition = tomap({ for e in google_cloud_run_v2_job.this[0].template[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret
@@ -2503,10 +2505,11 @@ run "non_proxied_bitbucket_keeps_its_token" {
 
   assert {
     condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      bitbucket-token = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
-      sandbox-probe   = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
+      claude-oauth-token = "fugaro-acme-sandbox-claude-oauth-token-d68d08fb66f32201"
+      bitbucket-token    = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
+      sandbox-probe      = "fugaro-acme-sandbox-sandbox-probe-8ed07eaf4b722cd8"
     })
-    error_message = "a repository the node does not admit as proxied keeps its job's accessor on the Bitbucket token, whatever the flip list says and whether or not the installation opted in (G9)"
+    error_message = "a repository the node does not admit as proxied keeps its job's accessor on the Bitbucket token, whatever the flip list says and whether or not the installation opted in (G9); the model credential's accessor is the tfvars' own, the module declaring none (KS14)"
   }
   assert {
     condition = tomap({ for e in google_cloud_run_v2_job.this[0].template[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret
@@ -2571,9 +2574,10 @@ run "vault_fetched_workflow_secret_gives_up_the_mount" {
 
   assert {
     condition = tomap({ for k, m in google_secret_manager_secret_iam_member.job : k => m.secret_id }) == tomap({
-      bitbucket-token = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
+      claude-oauth-token = "fugaro-acme-sandbox-claude-oauth-token-d68d08fb66f32201"
+      bitbucket-token    = "fugaro-acme-sandbox-bitbucket-token-a9273afb5a2f66ba"
     })
-    error_message = "a fetched workflow secret is one the job's account holds no accessor on: the runner reads its value from the credentials service (B3.4), so a grant left here is an accessor on a container the job no longer mounts"
+    error_message = "a fetched workflow secret is one the job's account holds no accessor on: the runner reads its value from the credentials service (B3.4), so a grant left here is an accessor on a container the job no longer mounts; the model credential's accessor is the tfvars' own (KS14)"
   }
   assert {
     condition = tomap({ for e in google_cloud_run_v2_job.this[0].template[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret
