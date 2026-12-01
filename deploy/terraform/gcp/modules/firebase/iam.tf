@@ -142,14 +142,25 @@ locals {
   readers = setunion(local.people, toset(var.viewers))
 }
 
-# The people's minter row stood here — the launchers' and operators'
-# fugaroTokenMinter grant on the signer, which LM11 of the launcher-does-not-mint
-# plan put behind a switch and LM18 took away with it (D3121). A launcher of
-# this release asks the credentials service for the run's ticket, and the grant
-# that would let it sign an identity for anyone in the project is gone rather
-# than switched off; a state still holding the instances plans their destroy,
-# which is the update's own removal and costs the operator no flag. The viewers
-# never held it: that is F44's problem and the reason roles.md §4 forbids it.
+# Launchers and operators mint tokens, granted on the signer account alone.
+# The viewers are deliberately not among them: this is the grant that would
+# let a viewer mint the identity of anyone in the project, which is F44's
+# problem and the reason roles.md §4 forbids it.
+#
+# It is behind var.people_minter (launcher-does-not-mint plan task LM11,
+# D3121), and the switch is ON: the row is exactly what this module has always
+# planned, so an installation taking this change plans nothing new. What turns
+# it off is `fugaro update`, in the one plan that removes the row once the
+# credentials service has proved it signs as this signer (LM14, R8) — the
+# removes-the-row half of ask 1, which takes the way to mint an identity off
+# every launcher and operator.
+resource "google_service_account_iam_member" "minter" {
+  for_each = var.people_minter ? local.people : toset([])
+
+  service_account_id = google_service_account.signer.name
+  role               = google_project_iam_custom_role.token_minter.name
+  member             = each.value
+}
 
 # The issuer's own row (launcher-does-not-mint plan task LM11; D3121, F7, F8):
 # the credentials service's account, which mints a run's identity once the

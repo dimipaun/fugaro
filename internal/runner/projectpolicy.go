@@ -11,7 +11,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
-	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -418,30 +417,32 @@ func (r *run) budgetClient(ctx context.Context) (*rtdb.Client, error) {
 		// ceiling's own environment rather than something a run ignores — its
 		// text is the one startBudgetBackend has always returned for it.
 		//
-		// An environment that *carries* the URL or the launcher's ticket and
+		// An environment that *carries* the URL or the launcher's marker and
 		// cannot be parsed is the state this arm exists for (L-b of the
 		// security review of PR #379). This is the one place the marker did not
 		// fail closed: BackendFromEnv returns a zero Backend with the error, so
-		// what the launcher left was lost, and a job whose launcher had asked
-		// for an identity — proof that a policy exists — read the missing
-		// backend as "this project has published nothing" and ran on the
-		// environment ceiling with no session, no cap and no kill switch.
+		// the marker was lost, and a job whose launcher had minted a token —
+		// proof that a policy exists — read the missing backend as "this
+		// project has published nothing" and ran on the environment ceiling
+		// with no session, no cap and no kill switch.
 		c.err = fmt.Errorf("the budget backend in the job's environment: %w", r.d.BackendErr)
 		return nil, c.err
 	}
 	// A Batch task is the one place a launcher always leaves an identity behind:
 	// the ticket it asked the installation's credentials service for before it
-	// created the job (BR1). A task carrying none is not one this installation
-	// launched at all -- a hand-started job, or an environment somebody emptied
-	// -- and the absence it is in is the one the arm below reads as "this
-	// installation has published nothing": the right answer for a Cloud Run
-	// launch whose launcher left nothing, and never right here, because on Batch
-	// a launcher that left nothing launched nothing. Read that way the run would
-	// go on with no identity, no session, no cap and no kill switch, so it is
-	// refused here, at the policy read, and not at startBudgetBackend: the
-	// refusal has to come before admission and before any git credential exists
-	// -- not after the clone (M2's own rule, and the review finding on this
-	// change).
+	// created the job, or the marker of the release behind (BR1, R7). A task
+	// carrying neither is not one this installation launched at all -- a
+	// hand-started job, or an environment somebody emptied -- and the absence it
+	// is in is the one the markless arm below reads as "this installation has
+	// published nothing": the right answer for a Cloud Run launch whose
+	// launcher minted nothing, and never right here, because on Batch a
+	// launcher that minted nothing launched nothing. Read either way the run
+	// would go on with no identity, no session, no cap and no kill switch, so
+	// it is refused here, at the policy read, and not at startBudgetBackend:
+	// the two mechanisms answer through one predicate (Backend.Issued, the
+	// clause above), and the refusal has to come before admission and before
+	// any git credential exists -- not after the clone (M2's own rule, and the
+	// review finding on this change).
 	if r.onBatch() && !r.d.Backend.Issued() {
 		c.err = batchLaunchWithNoTicket()
 		return nil, c.err
@@ -450,13 +451,13 @@ func (r *run) budgetClient(ctx context.Context) (*rtdb.Client, error) {
 		// A job with no database in its environment, and nothing a launcher
 		// left on it, has nothing to read (projectPolicy's early return does
 		// not send it here). A job the launcher provisioned an identity for --
-		// a ticket (LM7) -- is M2's state met at the policy read rather than at
-		// startBudgetBackend: the launcher asks for a ticket only when the
-		// project has a shared budget or a published policy, so this run has a
-		// ceiling it cannot read and must stop before admission and before any
-		// git credential exists — not after the clone.
+		// a minted token or a ticket (LM7) -- is M2's state met at the policy
+		// read rather than at startBudgetBackend: the launcher does either only
+		// when the project has a shared budget or a published policy, so this
+		// run has a ceiling it cannot read and must stop before admission and
+		// before any git credential exists — not after the clone.
 		if r.d.Backend.Issued() {
-			c.err = ticketNoBackend()
+			c.err = noBackendForWhatTheLauncherLeft(r.d.Backend)
 			return nil, c.err
 		}
 		return nil, nil
@@ -464,30 +465,47 @@ func (r *run) budgetClient(ctx context.Context) (*rtdb.Client, error) {
 	custom, err := r.takeBudgetToken(ctx)
 	switch {
 	case err == nil:
-	case errors.Is(err, token.ErrNoToken) && !liveMode(r.d.Spend.Mode):
-		// No ticket came with the launch, and the job's own environment names
-		// no live mode: nothing to read, and nothing to enforce. internal/infra
-		// writes the mode into the job only when it is observe or enforce, so
-		// this is the deployment of an installation whose mode is off or unset
-		// and which has published nothing, with no session and no cap, exactly
-		// as before AB1a. A launcher of this release asks for a ticket on every
-		// launch it makes, so the job here is one it did not launch — a direct
-		// execution, or an override that dropped the variable — and refusing it
-		// would stop a run on a remedy (fugaro update) that cannot change what
-		// its launcher left; what such a run loses is a cap its installation
-		// has no live mode to enforce.
+	case errors.Is(err, token.ErrNoToken) && !r.d.Backend.TokenMarked && !liveMode(r.d.Spend.Mode):
+		// No token object, no launcher said it minted one, and the job's own
+		// environment names no live mode: nothing to read, and no launch that
+		// was entitled to a token. The launcher mints only for what it can see
+		// — a shared budget, or a published policy — and internal/infra writes
+		// the mode into the job only when it is observe or enforce, so this is
+		// the deployment of an installation whose mode is off or unset and
+		// which has published nothing, with no session and no cap, exactly as
+		// before AB1a. Until the launcher mints on every launch (AB4, R6) the
+		// refusal that used to stand here would stop such a run on a remedy —
+		// fugaro update — that cannot change what its launcher mints.
 		return nil, nil
 	case errors.Is(err, token.ErrNoToken):
 		// The shipped refusal (B1, budget_session.go's startBudgetBackend said
-		// the same before this read existed). The job's own environment names a
-		// live mode and carries no ticket, and the launcher asks the
-		// installation's credentials service for one on every launch it makes
-		// and has nothing to fall back on (LM18): a direct execution of the job,
-		// or one whose override was dropped. Reading the absence as "no policy
-		// here" would run a job of a policy-enforcing project with no session,
-		// no cap and no kill switch, so the run stops here and the cure is a
-		// launch by an up-to-date Fugaro.
-		c.err = fmt.Errorf("the job's environment names the budget mode %q but carries no identity ticket (%s is not set), and a launcher of this release asks the installation's credentials service for one on every launch it makes: this run was not started by one, so there is no identity here to claim and nothing could account for what it spends or stop it. Upgrade the Fugaro that launches this repository's runs (brew upgrade dimipaun/tap/fugaro, then fugaro update) and launch the run again", r.d.Spend.Mode, identitywire.TicketEnv)
+		// the same before this read existed), in the two sentences it has
+		// always had. The marker picks the marked one (M2) and is a fact about
+		// this launch, so it is the one the run trusts; a markless job whose
+		// own environment names a live mode is a launch its launcher was
+		// entitled to mint for — infra writes no mode on an installation that
+		// mints nothing, and a markless job of one never reaches here (the arm
+		// above) — so an absent token is a token this run's launch should have
+		// carried: a direct execution of the job, or one whose override was
+		// dropped. Reading either absence as "no policy here" would run a job
+		// of a policy-enforcing project with no session, no cap and no kill
+		// switch.
+		//
+		// What the absence means changed with the seal (D16): the take is
+		// read-only and no run can delete a queued run's object, so "already
+		// taken" is never the cause. The job account's grant on tokens/ is
+		// conditioned and has no list, so GCS answers a refused read and a
+		// missing object alike with 403, and gocloud reports both as
+		// NotFound (token.ErrNoToken): the run cannot tell them apart. The
+		// likely cause after an upgrade is the grant — a job not re-applied
+		// since the token moved to tokens/ has none — so the refusal names it
+		// and its cure first. It names no object, and no key.
+		const grant = "this job's service account lacks its read grant on the repository's token objects under tokens/ (a job not re-applied since the upgrade that moved the budget token there: an operator runs fugaro update for this repository in its checkout)"
+		if r.d.Backend.TokenMarked {
+			c.err = fmt.Errorf("the run's budget token could not be read from the runs bucket, though the launcher minted one for this run (FUGARO_BUDGET_TOKEN is set in the job's environment); the run cannot tell a refused read from a missing object. Either %s — then start a new run (fugaro run with the same task): this run has launched, and retrying its run id only reports it — or the object is gone (a launch that failed and was cleaned up, or the bucket's day-long lifecycle rule): launch the run again", grant)
+			return nil, c.err
+		}
+		c.err = fmt.Errorf("the run's budget token could not be read from the runs bucket: the run was not launched with one, or %s — either way, start a new run (fugaro run with the same task): this run has launched, and retrying its run id only reports it — and when the grant is the cause, an operator runs that update first", grant)
 		return nil, c.err
 	default:
 		c.err = err
@@ -507,54 +525,82 @@ func (r *run) budgetClient(ctx context.Context) (*rtdb.Client, error) {
 	return db, nil
 }
 
+// errLauncherPredatesSeal is the mixed-fleet refusal (D19): the job's marker
+// is "1", which only a launcher from before the seal writes, so the token it
+// minted is unsealed and under runs/, and this runner reads neither.
+func errLauncherPredatesSeal(runID string) error {
+	return fmt.Errorf("%s is 1, so the fugaro that launched this run predates the seal of the budget token: it wrote the token unsealed, where this runner never reads one, and handed this execution no key; nothing was read. Upgrade the launching fugaro (brew upgrade dimipaun/tap/fugaro), run 'fugaro update' with the newer binary, then start a new run (fugaro run with the same task): run %s has launched, and retrying its run id would only report it", BudgetTokenEnv, runID)
+}
+
 // takeBudgetToken yields the run's identity: it claims the ticket the launcher
-// asked the installation's credentials service for (LM7). It has one call site
-// — budgetClient, which memoizes what this returns, so the identity is taken
-// once per run — and that is a shape the source holds rather than one a run's
-// state can show: see TestTheBudgetTokenIsTakenAtOneCallSite.
+// asked the installation's credentials service for, or reads the sealed token
+// object a launcher of the release behind left in the runs bucket (LM7, R7). It
+// has one call site — budgetClient, which memoizes what this returns, so the
+// identity is taken once per run — and that is a shape the source holds rather
+// than one a run's state can show: see TestTheBudgetTokenIsTakenAtOneCallSite.
 //
-// A launch this release made always carries a ticket, so a job without one is
-// a launch whose launcher provisioned nothing: token.ErrNoToken, which the
-// caller reads as "this launch has nothing to read" or as the refusal of a job
-// whose own environment names a live mode. LM18 removed the sealed object the
-// release behind's launcher left, which is the other half this function used to
-// have.
+// Which of the two it does is what the launch left on the execution and nothing
+// else: a ticket where the launcher asked an issuer for this run's identity,
+// the marker's seal key where it minted the token itself. Both arms hand back
+// one custom token for the same exchange below, so the policy read and the
+// session are one identity whichever the launch was (the bridge, R7).
 //
-// Its other refusal is the shipped one (plan R10, B1): a job whose environment
-// says the budget is on but carries no Firebase API key is damage to the job,
-// and the run stops before anything else. The claim's own refusals are
-// identity_claim.go's, which halt the run rather than returning a reason a
-// caller could carry on from.
+// Its refusals are the shipped ones (plan R10, B1) for the sealed object — a
+// job whose environment says the budget is on but carries no Firebase API key,
+// or no runs bucket, or a slug or run id that cannot be a database key, is
+// damage to the job, and the run stops before anything else — and the claim's
+// own for a ticket (identity_claim.go), which halts the run rather than
+// returning a reason a caller could carry on from.
 func (r *run) takeBudgetToken(ctx context.Context) (string, error) {
 	b := r.d.Backend
 	if b.APIKey == "" {
 		return "", fmt.Errorf("the budget backend is configured (%s) but %s is not set", RTDBURLEnv, FirebaseAPIKeyEnv)
 	}
-	if custom := r.d.ClaimedIdentity; custom != "" {
-		// The claim this run's ticket was made for is already this process's:
-		// the bucket was opened on it before the store existed (OpenRunBucket),
-		// and a ticket is claimed once (LM2, R2), so bootstrap takes that
-		// identity rather than presenting the ticket again -- which the service
-		// refuses, the ticket being claimed for good. It is registered here
-		// because the run that claimed it was the bucket's own and this one has
-		// not seen the value.
+	if b.Ticket != "" {
+		// The claim needs the API key and nothing else of the backend: the
+		// custom token it answers is exchanged below with that key, and a
+		// claimed launch minted no object, so the runs bucket is not read and
+		// its absence is not an error here.
+		custom, err := r.claimBudgetIdentity(ctx, b.Ticket)
+		if err != nil {
+			return "", err
+		}
+		// Registered before anything can print it: the answer that carried it
+		// is already out of claimBudgetIdentity, and every reason this run
+		// publishes from here on is redacted of it (the sealed object's rule
+		// below, one mechanism over).
 		r.addSecret(custom)
 		return custom, nil
 	}
-	if b.Ticket == "" {
-		return "", token.ErrNoToken
+	if r.d.Bucket == nil {
+		return "", errors.New("the budget token is delivered through the runs bucket, and this run has none")
 	}
-	// The claim needs the API key and nothing else of the backend: the custom
-	// token it answers is exchanged below with that key, and a claimed launch
-	// leaves no object, so the runs bucket is not read and its absence is not
-	// an error here.
-	custom, err := r.claimBudgetIdentity(ctx, b.Ticket)
-	if err != nil {
-		return "", err
+	slug, runID := r.d.Store.Slug(), r.d.Store.RunID()
+	if budget.Key(slug) != slug || budget.Key(runID) != runID || slug == "" || runID == "" {
+		return "", fmt.Errorf("the repository slug %q or run id %q cannot be used as keys of the budget database", slug, runID)
 	}
-	// Registered before anything can print it: the answer that carried it is
-	// already out of claimBudgetIdentity, and every reason this run publishes
-	// from here on is redacted of it.
+	// A marker of "1" is a launcher from before the seal (D19): it wrote the
+	// token unsealed under runs/, which this runner never reads, and handed
+	// no key. The run refuses here, before the bucket, with the side that is
+	// old named — never by reading a plaintext object instead.
+	if b.TokenMarked && len(b.TokenKey) == 0 {
+		return "", errLauncherPredatesSeal(runID)
+	}
+	// The take carries the launch's seal key (Backend.TokenKey, from the
+	// marker's value) and unseals the object under tokens/ with it; a
+	// plaintext object, and any object with no key, is refused rather than
+	// read (token.TakeObject). The take is read-only — the job's grant on
+	// tokens/ has no delete (D16) — so it removes nothing. The key itself is
+	// registered with the redactor at the top of Run, before this call, so
+	// nothing here may print it.
+	custom, err := token.TakeObject(ctx, r.d.Bucket, slug, runID, r.d.Backend.TokenKey)
+	switch {
+	case errors.Is(err, token.ErrNoToken):
+		return "", err // the caller says what an absent token means for this run
+	case err != nil:
+		return "", fmt.Errorf("taking the run's budget token: %s", r.redact(err.Error()))
+	}
+	// Registered before anything can print it.
 	r.addSecret(custom)
 	return custom, nil
 }

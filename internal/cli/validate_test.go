@@ -734,8 +734,14 @@ func TestValidateNotOnDefaultBranchSaysSo(t *testing.T) {
 	testutil.Git(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
 	testutil.Git(t, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	file := filepath.Join(root, "fugaro.yaml")
-	if _, errOut, err := execute(t, "validate", file); err != nil || strings.Contains(errOut, "default branch") {
-		t.Fatalf("on the default branch: %v %q", err, errOut)
+	// On the default branch the file's own lifted keys are refused (XB6, XB1):
+	// release B takes the note release A printed and refuses the file for it, so
+	// what this test reads here is the refusal, and never the branch note -- a
+	// note about another branch is no note the default branch's own file earns.
+	model, _ := liftedKeyAt("agent.model")
+	if out, errOut, err := execute(t, "validate", file); ExitCode(err) != ExitUserError ||
+		!strings.Contains(out, model.Why) || strings.Contains(errOut, "default branch") {
+		t.Fatalf("on the default branch: exit %d, out %q, stderr %q, want the refusal carrying %q", ExitCode(err), out, errOut, model.Why)
 	}
 	testutil.Git(t, root, "checkout", "-q", "-b", "feature")
 	// The warnings about the project layer are the fixture's own, and not what

@@ -868,10 +868,15 @@ variable "orchestrator" {
 }
 
 # The switch on the minter rows that are not the issuer's (launcher-does-not-mint
-# plan task LM12, D3121, R8): here it gates the resident orchestrator's row on
-# the runs' signer (orchestrator.tf's orchestrator_token_minter), which is the
-# one row of that kind left. The people's row in the Firebase root shared this
-# name until LM18 took it out of that module with the switch's other half.
+# plan task LM12, D3121, R8), and it is the FIREBASE root's own switch read here
+# under the same name: in that root it gates the people's row — the launchers'
+# and the operators' fugaroTokenMinter grant on the runs' signer (LM11) — and in
+# this one it gates the resident orchestrator's row on that same signer
+# (orchestrator.tf's orchestrator_token_minter). ONE name in both roots, because
+# the plan that moves the grant to the credentials service turns both off at
+# once (LM14: `fugaro update` applies both roots with the switch off once the
+# service has proved it signs as this signer, and the people's row and the
+# orchestrator's are gone together).
 #
 # ON, and the default is the whole of what makes the update carrying this change
 # a plan with nothing new in it: an installation that has not been asked to move
@@ -881,7 +886,7 @@ variable "orchestrator" {
 # and a switch that also took that row away would leave nobody able to mint a
 # run's identity — the failure R8 exists to avoid.
 variable "people_minter" {
-  description = "Whether the minter row that is not the issuer's is still planned: the resident orchestrator's on the runs' signer. On until `fugaro update` moves the grant to the credentials service, which turns it off in the one plan that removes the row."
+  description = "Whether the minter rows that are not the issuer's are still planned: the resident orchestrator's on the runs' signer here, and the launchers' and the operators' in the Firebase root, which carries the same switch under this name. On until `fugaro update` moves the grant to the credentials service, which turns it off in the one plan that removes those rows."
   type        = bool
   default     = true
   nullable    = false
