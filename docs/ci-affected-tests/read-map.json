@@ -8205,6 +8205,7 @@
         "internal/gitproxy/**",
         "internal/headroomproc/**",
         "internal/identitywire/**",
+        "internal/identitywire/wire.go",
         "internal/image/**",
         "internal/imagebake/**",
         "internal/imagecheck/**",
