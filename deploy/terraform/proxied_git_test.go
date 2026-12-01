@@ -90,7 +90,6 @@ func proxiedModulePlan(t *testing.T, proxied, service bool) (accessors []string,
 variable "credentials_service" { default = null }
 variable "credentials_service_serves" { default = true }
 variable "bitbucket_proxied" { type = bool }
-variable "model_secrets_served" { type = string }
 
 ` + filled + `
 output "job_secret_names" { value = local.job_secret_names }
@@ -106,22 +105,13 @@ output "job_mounts" { value = local.job_mounts }
 				"FUGARO_BITBUCKET_TOKEN":  "bitbucket-token",
 				"SANDBOX_PROBE":           "sandbox-probe",
 			},
-			// Every job this harness plans is a repository's own, never a mixed
-			// stage account's variant (WorkflowSpec.StageAccount): the field has
-			// to be here all the same, because sa.tf's is_stage_account_token
-			// reads it and this harness inlines that locals block. False is what
-			// the exemption means for the jobs below, and with the cascade arm
-			// (model_secrets_served = "all") it changes nothing either way: the
-			// exception is the anthropic arm's alone.
+			// Carried for the wire shape's sake: Go's WorkflowSpec.StageAccount
+			// writes it and the tfvars this module plans carry it, though
+			// nothing in sa.tf reads it since KS13.
 			"stage_account":      false,
 			"vault_secret_names": []string{},
 		},
 		"bitbucket_proxied": proxied,
-		// The arms these tests evaluate are the cascade's, which is what every
-		// switched repository was planned with before B2.3 and what a tfvars
-		// saying nothing still means: the model credential gives up its
-		// accessor and keeps its mount (C1.18, C1.20).
-		"model_secrets_served": "all",
 	}
 	if service {
 		tfvars["credentials_service"] = map[string]string{"name": "fugaro-credentials", "region": "us-east5"}
@@ -177,9 +167,10 @@ output "job_mounts" { value = local.job_mounts }
 // list filled, a proxied repository's job loses its accessor on
 // bitbucket-token and its container loses the mount — together, because a
 // mount the account cannot resolve is a job Cloud Run refuses to create (C2.3).
-// The workflow's own probe secret and the model credential's MOUNT are what
-// stays: C1.20 is the task that removes the model mounts, and this list has
-// nothing to do with either.
+// Everything else stays: the workflow's own probe secret, and the whole model
+// credential, whose accessor and mount this module no longer decides at all
+// (KS14) — a repository the service serves mounts none of them, because Go's
+// spec drops the mount.
 //
 // The second half is G9: the drop is the opt-in AND the repository. With the
 // installation's credentials service off, a proxied repository's job keeps
@@ -187,12 +178,12 @@ output "job_mounts" { value = local.job_mounts }
 // with the job that reads it.
 func TestFilledProxiedListDropsMountAndAccessor(t *testing.T) {
 	accessors, mounts := proxiedModulePlan(t, true, true)
-	if want := []string{"sandbox-probe"}; !slices.Equal(accessors, want) {
-		t.Errorf("a proxied repository's job keeps accessor on %v, want %v: the Bitbucket token's accessor is what the flip takes away, and the model credential's goes with C1.18's rule whatever the list says", accessors, want)
+	if want := []string{"claude-oauth-token", "sandbox-probe"}; !slices.Equal(accessors, want) {
+		t.Errorf("a proxied repository's job keeps accessor on %v, want %v: the Bitbucket token's accessor is what the flip takes away, and the model credential's is this module's no longer (KS14)", accessors, want)
 	}
 	want := map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "claude-oauth-token", "SANDBOX_PROBE": "sandbox-probe"}
 	if !mapsEqual(mounts, want) {
-		t.Errorf("a proxied repository's container mounts %v, want %v: the Bitbucket token's mount goes with its accessor, and nothing else moves (C2.3, C1.20 is the model mounts' task)", mounts, want)
+		t.Errorf("a proxied repository's container mounts %v, want %v: the Bitbucket token's mount goes with its accessor, and nothing else moves (C2.3)", mounts, want)
 	}
 
 	offAccessors, offMounts := proxiedModulePlan(t, true, false)
@@ -207,12 +198,12 @@ func TestFilledProxiedListDropsMountAndAccessor(t *testing.T) {
 // TestFilledProxiedListKeepsNonProxiedRepositories is G9's other half, and the
 // one that makes the flip safe: with the same filled list, a repository the
 // published node does NOT admit as proxied keeps its accessor and its mount.
-// The model credential's accessor still goes — that half is identified by
-// variable and is every repository's — so the only difference from the run
-// above is the Bitbucket token, which is exactly the input's effect.
+// Nothing else moves — the model credential is this module's to decide no more
+// (KS14) — so the only difference from the run above is the Bitbucket token,
+// which is exactly the input's effect.
 func TestFilledProxiedListKeepsNonProxiedRepositories(t *testing.T) {
 	accessors, mounts := proxiedModulePlan(t, false, true)
-	if want := []string{"bitbucket-token", "sandbox-probe"}; !slices.Equal(accessors, want) {
+	if want := []string{"bitbucket-token", "claude-oauth-token", "sandbox-probe"}; !slices.Equal(accessors, want) {
 		t.Errorf("a non-proxied repository's job keeps accessor on %v, want %v: the flip touches proxied repositories alone, or every Bitbucket repository of an opted-in installation would lose the token its runner reads (G9)", accessors, want)
 	}
 	want := map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "claude-oauth-token", "FUGARO_BITBUCKET_TOKEN": "bitbucket-token", "SANDBOX_PROBE": "sandbox-probe"}

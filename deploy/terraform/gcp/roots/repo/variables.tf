@@ -32,9 +32,9 @@ variable "installation" {
     # not opted in and while this repository is handed no address at all
     # (infra.CredentialsServiceAddress): its Cloud Run service name, its region
     # and the email of its own account. This root passes it to the workflow
-    # module, which grants each job account roles/run.invoker on it, and — with
-    # the fact below — drops that job's model-secret accessors and grants the
-    # service's account secretAccessor on each secret the job mounts (D2074).
+    # module, which grants each job account roles/run.invoker on it and grants
+    # the service's account secretAccessor on each secret the job mounts
+    # (D2074); the model mounts are Go's own drop (KS14).
     # `account` is optional so a repository root planned against an
     # installation whose outputs predate it plans what it planned before; the
     # object names it, because an object-typed variable drops an attribute it
@@ -80,13 +80,6 @@ variable "repo" {
     # never proxies a repository, and every tfvars written before the fact
     # existed, plans exactly what it planned.
     bitbucket_proxied = optional(bool, false)
-    # Which of the model credentials the credentials service serves this
-    # repository's runs (D2072, G17): `all`, `anthropic` or `none`, computed by
-    # Go (infra.ModelSecretsServed) and passed to every workflow of this
-    # repository. Optional and `all`: a tfvars written before the input existed
-    # — every golden one — plans exactly what it planned, which is the drop
-    # every switched repository's root has made since the opt-in.
-    model_secrets_served = optional(string, "all")
     registry = object({
       repository_id   = string
       cleanup_dry_run = bool
@@ -135,10 +128,10 @@ variable "repo" {
       deploy_job = bool
       # Whether this is a mixed stage account's own variant job (B0's one mix,
       # docs/mixed-credentials/spec.md §11): Go's WorkflowSpec.StageAccount,
-      # which the workflow module reads as local.is_stage_account_token to
-      # leave this job's Claude OAuth mount where B2.7's flip takes the model
-      # mounts away. Optional and false, so a tfvars written before the fact
-      # existed plans exactly what it planned.
+      # carried for the wire shape's sake and read by nothing since KS13 (the
+      # exemption it existed for was the `anthropic` arm's, gone at KS14).
+      # Optional and false, so a tfvars written before the fact existed plans
+      # exactly what it planned.
       stage_account = optional(bool, false)
       # The workflow's OWN secrets whose values the credentials service fetches
       # for this job (B3.8, S3): Go's WorkflowSpec.VaultSecretNames. The

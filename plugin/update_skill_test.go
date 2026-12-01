@@ -7,35 +7,46 @@ import (
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
-// TestUpdateSkill: the skill checks, runs the plugin half, hands over the one
-// command that converges the installation and the checkout, and stays inside
-// its three commands (decision U14: the bound is in the text, not in
-// frontmatter).
+// TestUpdateSkill: the skill checks, runs the plugin half, runs the command
+// that converges the installation and the checkout, and stays inside its four
+// commands (decision U14: the bound is in the text, not in frontmatter).
+//
+// The converge itself is the agent's since D3425 (spec §2): the HARD RULE makes
+// `fugaro update` the one project-wide operation and the agent must be able to
+// run it, so the skill runs it rather than handing it over. What it hands over
+// is what stays the owner's — the flags that shape the installation
+// (docs/ground-rules/agent-flags.md), a secret's value, an irreplaceable delete
+// and `fugaro managed flag` — and `plugin/skills_lint_test.go` holds the skills
+// to the same line: an applying `fugaro update` is a violation only when it
+// carries one of those flags.
 //
 // What that one command does includes the orchestrator's unit since D2700 of
 // docs/orchestrator-graph-estimates (the owner's answer of 2026-11-16, amended
 // after review and corrected by F48): `fugaro update` installs the login unit
 // on a machine that has none and re-renders an installed one, so the skill
-// that hands the command over has to say the unit is part of the upgrade. The
+// that runs the command has to say the unit is part of the upgrade. The
 // pinned half is the fence F48 kept: the write happens only where a person is
-// at the terminal, and the agent reading this skill is told to hand the run
-// over rather than promise the unit from a session of its own.
+// at the terminal, so the agent reading this skill says the unit is not
+// installed from a session of its own.
 //
-// The three commands are `fugaro version`, `fugaro update --check` and
-// `fugaro update-skills` since U4 of
+// The four commands are `fugaro version`, `fugaro update --check`,
+// `fugaro update-skills` and `fugaro update`: the first three since U4 of
 // docs/plugin-user-scope/implementation-plan.md retired `fugaro upgrade` and
-// `--local` with it (D948, D950): the read-only mode is the converge's own, and
-// the plugin half an agent may run is the plugin-only command. The skill
-// itself is `update` since U6 (D953): same job, renamed one for one, so the
-// plugin still carries seven skills.
+// `--local` with it (D948, D950) — the read-only mode is the converge's own,
+// and the plugin half an agent may run is the plugin-only command — and the
+// converge itself since D3425. The skill itself is `update` since U6 (D953):
+// same job, renamed one for one, so the plugin still carries seven skills.
 func TestUpdateSkill(t *testing.T) {
 	skill := readRepoFile(t, "plugin/skills/update/SKILL.md")
 	states := readRepoFile(t, "plugin/skills/update/reference/states.md")
 	for _, want := range []string{
-		"`fugaro version`", "`fugaro update --check`", "`fugaro update-skills`",
-		"```bash user-runs\nfugaro update\n```",
-		"A coding agent's session cannot apply cloud changes, by design",
-		"The handed-over command stays theirs.",
+		"`fugaro version`", "`fugaro update --check`", "`fugaro update-skills`", "`fugaro update`",
+		// D3425 (spec §2): the agent runs the converge itself, so the skill says
+		// so. What stays the owner's is the flags that shape the installation
+		// (docs/ground-rules/agent-flags.md), a secret's value, an irreplaceable
+		// delete, and the command that flags an unmanaged installation.
+		"on a managed project every stage of it runs in this session (D3425)",
+		"**What stays the owner's.**",
 		"never look for a flag or another command that would let this session apply those writes",
 		"Never edit `.claude/settings.json`", "brew upgrade dimipaun/tap/fugaro", "restart",
 		"Exit 1 means something is stale", "you never change which marketplace this machine trusts",
@@ -52,7 +63,7 @@ func TestUpdateSkill(t *testing.T) {
 		"installs the orchestrator daemon's login unit on this machine when it has none, re-rendering the one already there",
 		"the per-project lease keeps one of those daemons live and the rest on standby",
 		"a run inside a coding agent's session installs no unit and says so in one line, and the user's next run of it at their own terminal installs it",
-		"Nothing in this skill's frontmatter can limit which commands it runs: the three-command rule above is an instruction, not a permission, and the user's own Claude Code permission settings are what bound it.",
+		"Nothing in this skill's frontmatter can limit which commands it runs: the command rule above is an instruction, not a permission, and the user's own Claude Code permission settings are what bound it.",
 		// TN1 and D2217: on an installation that is not managed the handed-over
 		// command stops at the head of its engine and names the one command that
 		// flags a project, which this session may not run. The skill hands that
@@ -65,11 +76,11 @@ func TestUpdateSkill(t *testing.T) {
 			t.Errorf("SKILL.md never says %q", want)
 		}
 	}
-	// Two hand-overs now: the one command that converges the installation and
-	// the checkout, and the one command that flags an installation the first
-	// refuses. Each is an owner's command in its own user-runs block.
-	if n := strings.Count(skill, "```bash user-runs"); n != 2 {
-		t.Errorf("SKILL.md hands the user %d commands, want two (the upgrade, and the flag an unmanaged installation is refused with)", n)
+	// One hand-over: the command that flags an installation the agent's own
+	// `fugaro update` is refused with (D3425), which is an owner's command in a
+	// user-runs block. The converge itself is no longer handed over.
+	if n := strings.Count(skill, "```bash user-runs"); n != 1 {
+		t.Errorf("SKILL.md hands the user %d commands, want one (the flag an unmanaged installation is refused with)", n)
 	}
 	for _, bad := range []string{"claude plugin install", "claude plugin update", "claude plugin marketplace", "--dangerously", "allowed-tools", "needs no credentials"} {
 		if strings.Contains(skill+states, bad) {

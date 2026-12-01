@@ -580,7 +580,6 @@
 "the graph names the plan document %s, and the brief of every item it writes sends a run to %s/implementation-plan.md: the plan, its graph and its briefs are one document, and nothing was written"
 "%v: the dump carries the revision it was built from, and it has to be the node's — read it with %s and write the dump again from the revision it prints"
 "the state node moved since this run read it (rev %d), so the dump was not written: read the state again with %s and write the dump from the revision it prints"
-"this is a coding agent's session (%s is set), and a login unit is code that runs at every login: nothing is installed here; run `%s orchestrator install` in your own terminal window"
 "--name names one of the project's orchestrators: a name is 1 to %d characters of a-z, 0-9 and -, starting with a letter or a digit, and %s is not one"
 "the record of the item %s carries the attempt %s under the run %s, and this launch is starting %s: a resident pass starts the attempt its own node recorded and no other, so nothing was started. A run whose task the bucket holds and whose node records another run id is one the daemon has moved on from — patch the item's attempt so that it names this run, or launch it from a machine of your own (fugaro run --retry %s)"
 "the record of the item %s carries the attempt %q, which is not a reference the installation's credentials service reads (an item id, a colon and the attempt's number): this launch's ask names it, so nothing was started — patch the item's attempt to a well-formed one"

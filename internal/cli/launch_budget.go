@@ -334,9 +334,9 @@ func (p *policyReadOnce) read(ctx context.Context, lc *localcfg.Config) (*projec
 // else, which is D2071's own reading of it: the two ways this can answer ""
 // without refusing the launch — no database to read a node from, and none
 // published — are also the two ways the repository's own root read no mode when
-// it was applied, so that root kept every mount (infra.ModelSecretsServed's
-// `none`) and the launch it withholds the address from is one whose job still
-// holds the credential it reads. `fugaro doctor` is where an operator reads why.
+// it was applied, so that root kept every mount (the switch's own `off`) and
+// the launch it withholds the address from is one whose job still holds the
+// credential it reads. `fugaro doctor` is where an operator reads why.
 func (e *cloudEnv) policyMode(ctx context.Context) string {
 	if e.lc == nil {
 		return ""

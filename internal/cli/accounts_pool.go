@@ -37,10 +37,10 @@ import (
 // The two writes are the shared settings path's (settings plan F4): they resolve
 // their layer through settingsResolveTarget, are judged by settingsLayerGate,
 // and land through applySettingsEdit, so the diff, the sentence and the fence
-// are the ones every other settings write has. A pool write is refused in a
-// coding agent's session whatever that gate answers (F22, D2617): the document
-// is the owner's own config, which the gate has no marks for, so a refusal that
-// waited on it would be no refusal at all.
+// are the ones every other settings write has. The fence D2617 put in front of a
+// coding agent's session here (F22) is gone with AG3: a pool picks which
+// credential spends, which D3425 hands a session, and it names only accounts the
+// config already declares with their own allow_data_to.
 func newAccountsPoolCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pool",
@@ -106,8 +106,7 @@ type accountsPoolWriteOptions struct {
 	// installation's credentials service and served to the runs that caller
 	// launches, rather than an entry of this project's config. It carries none
 	// of the config flags above, because none of them has a field in that
-	// record, and it is refused in a coding agent's session with the rest of
-	// them.
+	// record.
 	personal bool
 }
 
@@ -485,8 +484,9 @@ migration marked legacy-open are all refused before the file is touched.
 installation's own config, so the only layer it has is local, and --layer with
 any other layer is refused naming the one it does have.
 
-Run it at your own terminal: a pool decides where a project's calls may be
-spent and whose key they may carry, so a coding agent's session is refused.`,
+A pool names only accounts this config already declares, each with its own
+allow_data_to bounding where its key may be sent, so a coding agent's session
+declares one like any other local-config write (D3425 as amended, AG3).`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAccountsPoolAdd(cmd, args[0], args[1:], o)
@@ -602,7 +602,7 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 	if _, err := localcfg.Parse(next); err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
-	if err := settingsLayerGate(cmd, target, wo, key, old, next); err != nil {
+	if err := settingsLayerGate(cmd, target, wo, key, "", old, next); err != nil {
 		return err
 	}
 	command := accountsPoolAddCommand(name, members, o)
@@ -736,8 +736,9 @@ pool keeps its own file untouched.
 installation's own config, so the only layer it has is local, and --layer with
 any other layer is refused naming the one it does have.
 
-Run it at your own terminal: a pool decides where a project's calls may be
-spent, so a coding agent's session is refused.`,
+A removal takes no account away — the credentials a pool named stay declared —
+so a coding agent's session makes it like any other local-config write (D3425
+as amended, AG3).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runAccountsPoolRm(cmd, args[0], o) },
 	}
@@ -804,7 +805,7 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 	if _, err := localcfg.Parse(next); err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
-	if err := settingsLayerGate(cmd, target, wo, key, old, next); err != nil {
+	if err := settingsLayerGate(cmd, target, wo, key, "", old, next); err != nil {
 		return err
 	}
 	what := fmt.Sprintf("remove pools.%s (members %s) and record it as removed, for a reconcile that is not in this release: the node goes on serving it", pluginwire.Printable(name), strings.Join(pool.Members, ", "))
@@ -823,24 +824,22 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 	}, key)
 }
 
-// accountsPoolWrite is the write both pool commands make: the fence, then the
-// edit, then the after-write hook.
+// accountsPoolWrite is the write both pool commands make: the edit, then the
+// after-write hook.
 //
-// The fence is the pools' own and it is unconditional (F22, D2617). A pool
-// decides where a project's calls may be spent and whose key they may carry, so
-// a coding agent's session writes neither the pool nor its removal, --yes
-// included. applySettingsEdit's fence cannot stand for it: the document is the
-// owner's own local config, which no managed project's gate holds marks for, so
-// the gate's answer there is always the zero value and a fence read off it
-// would refuse every write for a reason that is not this one — and would stop
-// refusing the moment a gate admitted. The refusal prints what it refused and
-// names the command to run at a terminal, in applySettingsEdit's own words.
+// The pools' own unconditional fence is gone (D3425 as amended, AG3): §A's row
+// for `accounts pool` is "which credential spends", and D3425 keeps only a
+// budget raise and allow_data_to out of a session's reach. A pool names the
+// accounts a run may walk — every one of them is an account this config
+// already declares, with its own allow_data_to bounding where its key may be
+// sent — so a session writing one enters no value and raises no cap.
 func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, key string) error {
-	if marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); marker != "" {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s\n%s", e.Path, settingsEditDiff(e.Old, e.New))
-		return userErr("refusing to write %s in a coding agent's session (%s is set): %s; run this yourself at your own terminal: %s; nothing was written",
-			e.Path, marker, e.What, e.Command)
-	}
+	e.AgentWrite = true
+	// The aim is the accounts doors' own answer and not a reading of the path:
+	// the pool commands take neither --config nor --project (settingsSelection),
+	// so the file this write lands in is the one the installation resolved
+	// (accountsAimedAtTheInstallation).
+	e.AgentAimed = accountsAimedAtTheInstallation
 	if err := applySettingsEdit(cmd, lc, e); err != nil {
 		return err
 	}
