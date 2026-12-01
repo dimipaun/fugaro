@@ -135,6 +135,37 @@ module "project_review" {
   depends_on = [module.installation]
 }
 
+# The job model's own jobs (design docs/job-model/spec.md items 2 and 5; plan
+# task J2b): one Cloud Run job per (profile, catalog entry), all of them on the
+# one account below. They stand beside the per-account jobs above, which they
+# replace in release N+1 (J5); nothing launches on them until the switch (J4),
+# so an installation that updates to this release runs exactly what it ran
+# before and holds the jobs its next release switches to.
+#
+# The key is absent for an installation that names no profile, and the module
+# then creates nothing. fugaro update computes every name, image and env of
+# each entry (internal/infra.ProfileJobs); nothing here derives one. No
+# secrets are handed in: a profile job mounts none, and the module has no
+# input for one.
+module "profile_job" {
+  source   = "../../modules/profilejob"
+  for_each = var.profile_jobs
+
+  project        = var.project
+  fugaro_project = var.fugaro_project
+  region         = var.region
+  job            = each.value
+  # The one account every profile job runs as, read off its own resource so
+  # the jobs are created after it. The account holds no secret grant and no
+  # bucket grant: what a run may read is decided by the identity it claims,
+  # and this account proves only that a Fugaro job called (F25).
+  service_account = google_service_account.profile_job.email
+
+  # As module.project above: the bucket grant waits for the installation that
+  # creates the bucket this job's environment names.
+  depends_on = [module.installation]
+}
+
 # The one service account every profile job runs as (design
 # docs/job-model/spec.md item 5; plan task J2a). A profile job serves every
 # repository admitted to its profile, so its identity cannot be per repository

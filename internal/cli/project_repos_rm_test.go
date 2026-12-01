@@ -588,8 +588,8 @@ func TestReposRmNamesTheDocumentedOffboardingForWhatItKeeps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading docs/how-to/offboarding.md, the flow the sentence names: %v", err)
 	}
-	if !strings.Contains(string(doc), "fugaro update --repo --forget") {
-		t.Errorf("the sentence names docs/how-to/offboarding.md as the flow whose last step is `fugaro update --repo --forget`, and the document does not name that step:\n%s", sentence)
+	if !strings.Contains(string(doc), "Do not apply the repository's root after this") {
+		t.Errorf("the sentence names docs/how-to/offboarding.md as the flow that warns against applying the repository's root, and the document does not carry that warning:\n%s", sentence)
 	}
 	if !strings.Contains(string(doc), "recreates") {
 		t.Errorf("the document does not say that step 1 recreates the jobs of a repository this command has un-enrolled:\n%s", sentence)

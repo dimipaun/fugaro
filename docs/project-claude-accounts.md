@@ -17,7 +17,7 @@ machines with different files:
   `fugaro secrets set … --project-wide`). An owner's machine, usually; a teammate's machine holds
   the same file but not the rights.
 - **per repository checkout** — inside a checkout of the repository, in your own terminal
-  (`fugaro update --repo .`, `fugaro run --token …`, `fugaro image refresh`).
+  (`fugaro update`, `fugaro run --token …`, `fugaro image refresh`).
 
 Neither is the agent's: `fugaro secrets set` reads a value only from stdin or a hidden prompt, and
 never from an argument, a flag or the environment.
@@ -235,7 +235,7 @@ repos:
 ```
 
 `repos.<owner/name>.claude_accounts` is a list of account names inside the repository's own entry —
-the entry `fugaro update --repo .` already writes for an onboarded repository. It exists because a
+the entry `fugaro update` already writes for an onboarded repository. It exists because a
 profile is not the only kind of job a repository's runs land on: a **per-repository job** — every
 Bitbucket repository, which never reaches a shared job, and every repository no workflow sends to
 one — has no profile to name its accounts in. Before this key the published `accounts` block was
@@ -256,7 +256,7 @@ entries add, so nothing already admitted is narrowed. Each account a repository 
 **cover that repository** (§4, the same subset rule a profile meets), and the same `publish` writes
 the repository's child admission under `config/policy/repos/$slug` from the account list it
 published. The list lives in this entry alone — it is in no `fugaro.yaml` and in no Terraform input
-— so the `fugaro update --repo .` that rebuilds the entry from those two **carries it over**:
+— so the `fugaro update` that rebuilds the entry from those two **carries it over**:
 writing the key once and updating the repository afterwards keeps the admission, and only `fugaro
 accounts rm` (§2) or an edit of the file takes it away.
 
@@ -265,7 +265,7 @@ accounts rm` (§2) or an edit of the file takes it away.
 Neither the `accounts` block nor the profile field nor a repository's own entry is written by hand
 into the policy: all three are
 derived and checked by `fugaro project policy publish` (per installation) and by `fugaro setup`
-(per installation, and `fugaro update --repo .` per repository checkout), which validate the profiles
+(per installation, and `fugaro update` for a repository), which validate the profiles
 they are about to deploy against the same block. The rules, and what a refusal says:
 
 - **Every listed account is a defined account.** An account named by a profile but missing from
@@ -334,7 +334,7 @@ repository (§3, and the subset-rule bullet above).
 
 ## 5. What `fugaro setup` deploys, and the version-3 rollout
 
-**Per installation** (and per repository checkout for `fugaro update --repo .`), `fugaro setup` deploys
+**Per installation** (and for a repository, out of its checkout, under `fugaro update`), `fugaro setup` deploys
 one Cloud Run job and one job service account per `(profile, provider, Claude account)`. The account
 is the last segment of the job's name (`gcp.ProjectJobName`), and the job's service account holds
 `secretAccessor` on its own account's secret and on no other account's — that is the whole of who

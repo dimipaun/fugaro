@@ -81,7 +81,15 @@ const (
 	// the reaper, the coordinator, the history and catalog checks, a
 	// repository's image check — wear LabelRole instead.
 	LabelProfile = "fugaro_profile"
-	RoleCheck    = "check"
+	// LabelEntry marks a profile job, which carries LabelProfile beside it and
+	// this one for the catalog entry it deploys (F13): the job of (profile,
+	// entry) is the only job a run lands on under the job model, and the entry
+	// is what tells two jobs of one profile apart. It is also what keeps such a
+	// job out of the reads that walk the per-account project jobs by
+	// LabelProfile alone (internal/infra.LiveProjectJobs): those jobs are the
+	// ones a retirement may delete, and a profile job is nobody's to retire.
+	LabelEntry = "fugaro_entry"
+	RoleCheck  = "check"
 )
 
 var unsafeLabelRE = regexp.MustCompile(`[^a-z0-9_-]`)
@@ -206,6 +214,49 @@ func ProjectServiceAccountID(profile, provider, account string) string {
 	slug, second := projectKey(profile, provider, account)
 	return derive(projectStem(profile, provider, account), slug, second, maxSAID, saHashHex)
 }
+
+// profileJobStem is the readable part of a profile job's name:
+// fugaro-p-<profile>-<entry>, sanitized like every other name, so a value
+// outside Cloud Run's charset becomes a name it accepts rather than a refused
+// plan (J2b, C-JOBNAME).
+func profileJobStem(profile, entry string) string {
+	return sanitize("fugaro-p-" + profile + "-" + entry)
+}
+
+// profileJobKey is derive's hash input for a profile job's name. The domain
+// prefix and the NUL (which no profile or entry name may hold) are what keep
+// the pair from hashing the same as any other name's input: the readable part
+// above is lossy on purpose (sanitizing, truncation, and names that hold
+// hyphens merge distinct pairs), so the hash over the raw pair is what keeps
+// distinct (profile, entry) pairs apart.
+func profileJobKey(profile, entry string) (slug, second string) {
+	return "profile\x00" + profile, entry
+}
+
+// profileJobName is the derivation of a profile job's name: the readable
+// fugaro-p-<profile>-<entry> plus the hash of the pair, built with derive
+// exactly as JobName and ProjectJobName are, so the length limit and the
+// collision behaviour are the same.
+//
+// It panics on an empty entry rather than compute fugaro-p-<profile>, which is
+// the shape of the name before every job carried an entry (F13) and would read
+// as a job of the default entry: the caller passes the catalog's default entry
+// — the one `fugaro update` writes on the pinned base image (D2305) and the
+// image of every workflow that names none — and a caller that passes nothing is
+// a bug, not a name to invent.
+func profileJobName(profile, entry string) string {
+	if entry == "" {
+		panic(fmt.Sprintf("gcp.ProfileJobName: empty entry for profile %q: every job name carries a catalog entry (F13), and fugaro-p-%s is the shape of the name before it did — pass the catalog's default entry", profile, profile))
+	}
+	slug, second := profileJobKey(profile, entry)
+	return derive(profileJobStem(profile, entry), slug, second, maxJobName, jobHashHex)
+}
+
+// The seam jobname_stub.go declares, answered by the derivation above from J2b
+// on: the stub holds the declaration alone, so this is the one assignment, and
+// it is unconditional — this file is the answer whichever order the toolchain
+// presents the two files' init functions in.
+func init() { ProfileJobName = profileJobName }
 
 // SecretID is the Secret Manager secret holding a repository's logical
 // secret (a workflow secret's name, or one of config.ReservedSecrets),
