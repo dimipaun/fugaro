@@ -140,13 +140,6 @@ func catalogBuildCheckoutFor(t *testing.T, repo, catalog, provider, appID string
 	gcs := gcpfake.NewGCS(t)
 	f := newCloudFixture(t, "cloud_build: "+fb.URL+"/", "secret_manager: "+sm.URL+"/")
 	f.sm = sm
-	// This checkout's installation records its own service below, and its
-	// repository's record is the one a root applied WITHOUT the switch on
-	// leaves: an image build is not a launch, and the clone of a repository
-	// whose mounts are still there reads the project's own App key (the fixture
-	// of this file's tests before the launch's ticket). A test that means the
-	// switched-on repository names its own world (image_build_served_test.go).
-	f.noCredentialsService(t)
 	path := os.Getenv("FUGARO_CONFIG")
 	data, err := os.ReadFile(path)
 	if err != nil {

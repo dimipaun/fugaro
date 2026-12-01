@@ -75,25 +75,30 @@ func (r *run) batchAttestation(ctx context.Context, audience string) (identitywi
 	return identitywire.Attestation(tok), nil
 }
 
-// batchLaunchWithNoTicket is the refusal of a Batch task that carries no
-// ticket: a launch of this release gives a Batch job the ticket it asked the
-// installation's credentials service for, and refuses the launch where it could
-// not get one (BR1, R18), so a task with nothing on it is not one this
-// installation launched -- a hand-started job, or an environment somebody
-// emptied. The run has no identity to claim, and the alternative to stopping is
-// a run on the environment ceiling with no session, no cap and no kill switch:
-// nothing would account for what it spends and nothing could stop it.
+// batchLaunchWithNoTicket is the refusal of a Batch task that carries neither a
+// ticket nor the marker: a launch of this release gives a Batch job the ticket
+// it asked the installation's credentials service for, and refuses the launch
+// where it could not get one (BR1, R18), so a task with nothing on it is not one
+// this installation launched -- a hand-started job, or an environment somebody
+// emptied. The run has no identity to claim and no seal key to open anything
+// with, and the alternative to stopping is a run on the environment ceiling
+// with no session, no cap and no kill switch: nothing would account for what it
+// spends and nothing could stop it.
 //
-// It is met at the policy read (budgetClient) and not at startBudgetBackend:
-// the absence it reads is the one the arm that reads "this installation has
-// published nothing" reads, so a run that stopped there would have gone through
-// admission, opened its provider, handed out a git credential and cloned the
-// repository first -- a refusal after the clone is the fail-open direction M2's
-// own rule names (projectpolicy.go). What Backend.Issued answers is whether the
-// launch left a ticket at all.
+// It is met at the policy read (budgetClient, where the marker's own refusal is
+// met) and not at startBudgetBackend: what it reads is the same absence the
+// markless arm reads as "this installation has published nothing", so a run
+// that stopped there would have gone through admission, opened its provider,
+// handed out a git credential and cloned the repository first -- a refusal after
+// the clone is the fail-open direction M2's own rule names (projectpolicy.go).
+//
+// The marker's arm is not refused: it is the carrier of the release behind, and
+// a job launched by it is one this runner still opens (R7's bridge). Only a job
+// carrying neither mechanism -- a state no launcher of either release leaves --
+// is refused, which is what Backend.Issued answers.
 func batchLaunchWithNoTicket() error {
-	return fmt.Errorf("this run's process is one of the cloud-batch backend's tasks (BATCH_TASK_INDEX and BATCH_TASK_COUNT are set, the pair Batch injects into every task) and its environment carries no identity ticket (%s is not set), the one thing a launcher of this release puts on a Batch job's run. A Batch job is created by a launcher that asked the installation's credentials service for this run's ticket first, or not created at all (BR1), so this is not a job this installation launched, and there is no identity here to claim. The run stops rather than going on with no session, no cap and no kill switch. Upgrade the Fugaro that launches this repository's runs (brew upgrade dimipaun/tap/fugaro, then fugaro update) and launch the run again",
-		identitywire.TicketEnv)
+	return fmt.Errorf("this run's process is one of the cloud-batch backend's tasks (BATCH_TASK_INDEX and BATCH_TASK_COUNT are set, the pair Batch injects into every task) and its environment carries nothing a launcher provisioned this run's identity with: no identity ticket (%s is not set) and no marker for the sealed object the release before it left (%s is not set either). A Batch job is created by a launcher that asked the installation's credentials service for this run's ticket first, or not created at all (BR1), so this is not a job this installation launched, and there is no identity here to claim. The run stops rather than going on with no session, no cap and no kill switch. Upgrade the Fugaro that launches this repository's runs (brew upgrade dimipaun/tap/fugaro, then fugaro update) and launch the run again",
+		identitywire.TicketEnv, BudgetTokenEnv)
 }
 
 // metadataAttestationURL is the metadata server's own endpoint for this VM's

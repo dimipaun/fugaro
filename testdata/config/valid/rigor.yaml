@@ -1,10 +1,6 @@
 version: 1
 project: aurora
 git: { provider: github }
-rigor:
-  default: critical
-  areas:
-    - { name: payments, match: "internal/payments/**", level: critical }
-    - { name: docs, match: "docs/**", level: poc }
+rigor: critical
 workflows:
   server: { commands: { build: make, test: make test } }

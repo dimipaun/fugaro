@@ -894,18 +894,17 @@ func TestInitFirebaseIdempotent(t *testing.T) {
 	}
 }
 
-// TestTheFirebaseRootWritesNoMinterSwitch is LM18 at the root the people's
-// minter rows lived in: that module declares neither the rows nor the switch
-// that gated them any more (deploy/terraform/terraform_test.go), and this root
-// must hand Terraform no `people_minter` — an undeclared argument Terraform
-// warns about on every plan of every installation.
+// TestTheFirebaseRootKeepsThePeopleMinterSwitchOff is the other half of the
+// launcher-does-not-mint move (LM14): the run that turns the switch off is not
+// the only run that rewrites this root's tfvars, and a later run that dropped
+// the key would hand the module its default — on — and plan the people's minter
+// rows back. Nothing refuses that plan: the rows are creates, and the guard
+// admits creates.
 //
-// The document is written with the switch alone, which is what an installation
-// that took LM14's update holds: the run rebuilds this root's tfvars from its
-// own spec, so the key goes with the release that stopped declaring it, and the
-// `history_account` the rebuilt document does carry is what says the run wrote
-// it rather than left the test's.
-func TestTheFirebaseRootWritesNoMinterSwitch(t *testing.T) {
+// The document is written with the switch alone, which is a document this test
+// could have written and no run could: the key the run leaves behind beside it
+// is what says the run rebuilt the document rather than left the test's.
+func TestTheFirebaseRootKeepsThePeopleMinterSwitchOff(t *testing.T) {
 	// Before the rig: it puts its own bin directory on PATH and moves HOME and
 	// the XDG directories aside, and the fake terraform is built with the go
 	// this run was started with (newConvergeRigYAML builds it first for the
@@ -933,10 +932,10 @@ func TestTheFirebaseRootWritesNoMinterSwitch(t *testing.T) {
 	}
 	after := workdirVars(t, "firebase")
 	if !strings.Contains(string(after), `"history_account"`) {
-		t.Fatalf("the run left the document this test wrote, so nothing here reads the rebuild:\n%s", after)
+		t.Fatalf("the run left the document this test wrote, so nothing here reads the carry:\n%s", after)
 	}
-	if strings.Contains(string(after), "people_minter") {
-		t.Errorf("the Firebase root's tfvars still carry people_minter: this release's module declares no such variable, so Terraform warns about it on every plan:\n%s", after)
+	if off, err := infra.PeopleMinterOff(after); err != nil || !off {
+		t.Errorf("the Firebase root's tfvars lost the launcher-does-not-mint switch (err %v), so the next run plans the people's minter rows back:\n%s", err, after)
 	}
 }
 

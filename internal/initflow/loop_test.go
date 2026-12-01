@@ -9,7 +9,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/report"
@@ -47,14 +46,7 @@ type fake struct {
 }
 
 func (f *fake) Name() string { return f.name }
-
-// logMu guards the shared log the fakes write: the loop runs every ready stage
-// of a wave at once (D3475), so two of them append to it at the same time.
-var logMu sync.Mutex
-
 func (f *fake) rec(what string) {
-	logMu.Lock()
-	defer logMu.Unlock()
 	*f.log = append(*f.log, what+" "+f.name)
 }
 func (f *fake) Check(context.Context) (Status, error) {

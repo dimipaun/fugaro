@@ -144,14 +144,6 @@ type Reporter struct {
 	// spinPaused is a line in flight that is down on purpose: a prompt is on
 	// the screen, and Resume draws the line again once it is answered.
 	spinPaused bool
-	// running is every step in flight, in the order the run opened them: a
-	// graph that runs several stages at once (D3475) has more than one, and
-	// the screen shows each with its own elapsed time. One of them is drawn
-	// on the terminal's own line exactly as it always was; two or more are
-	// drawn as a block, and blockDrawn is how many lines of that block are on
-	// the screen — 0 when none is.
-	running    []*Step
-	blockDrawn int
 }
 
 // New returns the reporter for one command's run.
@@ -226,14 +218,11 @@ func (r *Reporter) StepShown(name, shown string) *Step {
 func (r *Reporter) step(name, shown string) *Step {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := &Step{r: r, name: name, shown: shown, since: r.o.Now()}
-	// A line goes up beside the ones already in flight rather than over them:
-	// two stages the graph runs at once are two steps a person is watching.
+	r.stopSpinner()
 	r.spinPaused = false
-	r.running = append(r.running, s)
-	r.spinName, r.spinSince = s.label(), s.since
+	r.spinName, r.spinSince = shownName(name, shown), r.o.Now()
 	r.startSpinner()
-	return s
+	return &Step{r: r, name: name, shown: shown}
 }
 
 // shownName is what a step's line carries: the shown name where the caller
@@ -275,7 +264,7 @@ func (r *Reporter) Summary() Outcome {
 func (r *Reporter) Pause() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.running) == 0 {
+	if r.spinName == "" {
 		return
 	}
 	r.stopSpinner()
@@ -336,9 +325,6 @@ type Step struct {
 	// an internal ID (StepShown): the log keeps the name, and every line a
 	// person reads carries this.
 	shown string
-	// since is when the step went up: the line in flight carries how long the
-	// step has been running, read from it.
-	since time.Time
 	ended bool // guarded by r.mu
 }
 
@@ -418,7 +404,6 @@ func (s *Step) Failed(err error, context []string) {
 	r := s.r
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	defer r.resumeDrawing()
 	if !s.begin(Failed, false) {
 		return
 	}
@@ -495,38 +480,8 @@ func (s *Step) Abandon() {
 		return
 	}
 	s.ended = true
-	r.dropStep(s)
-}
-
-// dropStep takes a step out of the lines in flight and clears what was drawn
-// for them, so the step's result — and whatever the run prints beside it —
-// takes their place. The line the reporter names for a heartbeat or a pause
-// follows the newest step still in flight, and a run with none in flight has
-// nothing to say about one. Called with the lock held.
-func (r *Reporter) dropStep(s *Step) {
-	for i, x := range r.running {
-		if x == s {
-			r.running = append(r.running[:i], r.running[i+1:]...)
-			break
-		}
-	}
 	r.stopSpinner()
-	if n := len(r.running); n > 0 {
-		r.spinName, r.spinSince = r.running[n-1].label(), r.running[n-1].since
-		return
-	}
 	r.spinName, r.spinPaused = "", false
-}
-
-// resumeDrawing draws the lines still in flight again under what the run has
-// just printed: a step that ends while others are running (two stages the graph
-// runs at once, D3475) leaves the rest of them on the screen rather than taking
-// them down with it. Called with the lock held.
-func (r *Reporter) resumeDrawing() {
-	if r.spinPaused || len(r.running) == 0 {
-		return
-	}
-	r.startSpinner()
 }
 
 // end prints the step's one result line and the lines under it, and records
@@ -545,7 +500,6 @@ func (s *Step) end(g glyph, c termenv.ANSIColor, state State, sep, reason string
 	r := s.r
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	defer r.resumeDrawing()
 	if !s.begin(state, changed) {
 		return
 	}
@@ -579,7 +533,8 @@ func (s *Step) begin(state State, changed bool) bool {
 		return false
 	}
 	s.ended = true
-	r.dropStep(s)
+	r.stopSpinner()
+	r.spinName, r.spinPaused = "", false
 	r.steps++
 	// A step counts as changed when it ended in the one result that says so
 	// (Step.Changed, and the loop's Changed state). Every other end reached a

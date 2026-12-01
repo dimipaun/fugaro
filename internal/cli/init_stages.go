@@ -242,15 +242,6 @@ func (e *initEngine) options() initflow.Options {
 		Yes: o.yes, NonInteractive: o.nonInteractive, PlanOnly: o.planOnly,
 		Terminal: r.stdinTerminal(), JSON: o.asJSON, Agent: agentMarker(os.Getenv, r.stdinTerminal()), Out: r.w,
 		Program: o.loopProgram(),
-		// Every stage of this door drives one machine's state — this engine,
-		// its clients, its workdir, the run's writer, and the run's own
-		// options, which a stage sets while it runs so the engines below it
-		// read what the loop said (engineStage.with) — and none of it is
-		// re-entrant. So the loop settles a wave in the canonical order and
-		// runs it one stage at a time: the graph buys this door the order and
-		// the account today, and two stages of it in the cloud at once wait
-		// for the engine to become a value per stage rather than one per run.
-		SharedState: true,
 		// The run's account: one line per stage and the closing line, in place
 		// of the result header and the plan view (CL5b). A run that has no
 		// reporter — --print-vars, --forget, --config-only, or a test's
@@ -1409,7 +1400,7 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 
 // writeCarriedCredentials writes the carried block back into the installation
 // root's tfvars, with the members this side composes out of the local config —
-// the two job tables, and the identity half's three names — brought up to date,
+// the three job tables, and the identity half's three names — brought up to date,
 // and returns the document it wrote.
 //
 // The document goes back on disk BEFORE anything that can fail and return.
@@ -2787,10 +2778,8 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			// LM14: the runs' identity grant moves here, after the image move
 			// above and before the apply below. The probe is what licenses it
 			// (R8), and the switch it turns off is what the apply below carries
-			// into the installation root — the resident orchestrator's row. The
-			// people's rows need no apply of their own since LM18: the Firebase
-			// module declares neither them nor their switch, so the root's own
-			// apply plans them away.
+			// into the installation root — the resident orchestrator's row —
+			// and removePeopleRows into the Firebase root.
 			moved, why := false, ""
 			if e.minterGrantOwed() {
 				moved, why = e.probeTheIssuer(ctx)
@@ -2802,7 +2791,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					fmt.Fprintf(e.r.w, "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
-			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+			outs, _, err := e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
 			}
@@ -2810,7 +2799,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				return nil
 			}
 			fmt.Fprintf(e.r.w, "the runs' identity grant moved to the credentials service: the people's minter rows and the resident orchestrator's are gone\n")
-			return nil
+			return e.removePeopleRows(ctx, outs, e.spec)
 		},
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}

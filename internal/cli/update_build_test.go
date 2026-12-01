@@ -74,7 +74,7 @@ func TestUpdateConvergesTheBuildFlipOnAProjectThatIsNotManaged(t *testing.T) {
 	t.Run("the flip's own delete is applied", func(t *testing.T) {
 		r := buildFlipRig(t, buildAccessorAddr)
 		before := logNames(t, "update")
-		out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+		out, errOut, err := executeStdin(t, "", "update", "--repo")
 		if err != nil {
 			t.Fatalf("one plain fugaro update --repo did not converge B4.9's flip on a project that is not managed, so the one command is not the whole upgrade for it: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
 		}
@@ -93,11 +93,17 @@ func TestUpdateConvergesTheBuildFlipOnAProjectThatIsNotManaged(t *testing.T) {
 	t.Run("a delete the flip does not make is refused", func(t *testing.T) {
 		other := strings.Replace(buildAccessorAddr, buildSecretName, "some-other-secret", 1)
 		r := buildFlipRig(t, other)
-		out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
-		text := out + errOut + ErrorText(err)
+		// A run nobody can ask: this row is about the guard judging the plan,
+		// and a run at a terminal retires the address instead — the state
+		// holds it and the configuration stopped producing it — so the delete
+		// would never reach the guard (UO4a, D3421). With no terminal there is
+		// no retirement, and the plan is judged as the ordinary plan it is.
+		noTerminal(t)
+		out, errOut, err := executeStdin(t, "", "update", "--repo")
 		if err == nil {
 			t.Fatalf("the run applied a plan that deletes %s, an accessor on a name this repository never declared: the allowance would be a licence for any accessor delete rather than the flip's own\nstdout:\n%s\nstderr:\n%s", other, out, errOut)
 		}
+		text := out + errOut + ErrorText(err)
 		if n := len(r.ran(t, "apply")); n != 0 {
 			t.Errorf("the run applied the repository's root %d time(s) after refusing: %q", n, r.calls(t))
 		}

@@ -22,4 +22,5 @@ Still missing for acme/sandbox:
 deleted the orphaned Cloud Run job fugaro-acme-sandbox-app-bmb (us-east5, module.repo.module.workflow["app_bmb"].google_cloud_run_v2_job.this[0])
 wrote <tmp>
 published the shared config to gs://fugaro-runs-proj-1234/fugaro/config.yaml
+--repo is deprecated: plain `fugaro update` covers every repository of the project, their records and the retirement of their old roots
 project: aurora (GCP proj-1234)

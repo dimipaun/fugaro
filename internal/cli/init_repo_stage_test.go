@@ -350,13 +350,16 @@ func TestInitRepoUnchanged(t *testing.T) {
 			t.Errorf("a result was appended to the variables: %s", out)
 		}
 	}
-	// The installation's flags are still refused for --repo, and the
-	// repository's still refused without it.
+	// The installation's flags are still refused for --repo, and --repo's own
+	// three are gone from the command altogether (UO4a, D3420/D3431): a run
+	// that still carries one is refused by name rather than by pflag's bare
+	// "unknown flag".
 	for _, tc := range [][]string{
 		{"setup", "--repo", "--firebase-project", "fb-proj-1234", root},
 		{"setup", "--repo", "--operator", "user:a@b.c", root},
 		{"setup", "--no-build"},
 		{"setup", "--allow-job-delete"},
+		{"setup", "--retire"},
 	} {
 		if _, _, err := execute(t, tc...); ExitCode(err) != ExitUserError || err == nil {
 			t.Errorf("%v: exit %d, err %v", tc, ExitCode(err), err)

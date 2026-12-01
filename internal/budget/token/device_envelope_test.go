@@ -452,8 +452,10 @@ func TestEnvelopeFreshEphemeralEachSeal(t *testing.T) {
 }
 
 // TestNewMACKeyIsAFreshKeyOfTheSealsSize: M5's MAC key is 32 bytes from
-// crypto/rand, drawn and never derived and carried to the phone only inside the
-// envelope. A draw that cannot be filled is an error and never a key.
+// crypto/rand, drawn and never derived, carried to the phone only inside the
+// envelope, and held to seal.go's EncodeKey/ParseKey discipline because it is
+// the same kind of value. A draw that cannot be filled is an error and never a
+// key.
 func TestNewMACKeyIsAFreshKeyOfTheSealsSize(t *testing.T) {
 	seen := map[string]bool{}
 	for range 16 {
@@ -471,8 +473,9 @@ func TestNewMACKeyIsAFreshKeyOfTheSealsSize(t *testing.T) {
 			t.Fatal("NewMACKey returned the same key twice")
 		}
 		seen[string(key)] = true
-		if got := token.EncodeKey(key); len(got) != 43 {
-			t.Fatalf("EncodeKey of a %d-byte key is %d characters (%q), want the 43 of one unpadded base64url string", len(key), len(got), got)
+		back, err := token.ParseKey(token.EncodeKey(key))
+		if err != nil || !bytes.Equal(back, key) {
+			t.Fatalf("ParseKey(EncodeKey(key)) = %v, %v", back, err)
 		}
 	}
 	defer token.SetKeyReader(&shortReader{src: make([]byte, token.KeySize/2)})()
@@ -633,25 +636,4 @@ func TestGoModGainsNoModule(t *testing.T) {
 			t.Errorf("go.mod requires golang.org/x/crypto directly: %q", strings.TrimSpace(line))
 		}
 	}
-}
-
-// shortReader hands out its bytes one at a time, as a reader is allowed to, and
-// counts what it gave; it fails once it runs out. It is how a test shows that a
-// draw reads every one of the bytes it asked for rather than settling for the
-// first Read.
-type shortReader struct {
-	src []byte
-	n   int
-}
-
-func (r *shortReader) Read(p []byte) (int, error) {
-	if r.n >= len(r.src) {
-		return 0, errors.New("out of entropy")
-	}
-	if len(p) == 0 {
-		return 0, nil
-	}
-	p[0] = r.src[r.n]
-	r.n++
-	return 1, nil
 }

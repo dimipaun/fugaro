@@ -738,7 +738,7 @@ func TestRunResolvesFromTheCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseSeal)
 	if _, _, err := execute(t, "run", "--run-id", "20260927-100000-abcd", "A task"); err != nil {
 		t.Fatal(err)
 	}
@@ -908,7 +908,7 @@ func timeoutCheckout(t *testing.T, f *cloudFixture) {
 	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
 	// A job image the seal's gate can read: a launch from this checkout mints
 	// like every other one (AB4, F7).
-	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseSeal)
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
@@ -999,7 +999,7 @@ func TestAnArtifactLaunchRefusesACapSetThatCannotFitMemory(t *testing.T) {
 	testutil.IsolateGit(t)
 	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
 	// A job image whose runner knows mode: artifact (artifactsSince, below the
-	// seal) and the sealed budget token (releaseIdentity): a spec carrying the mode
+	// seal) and the sealed budget token (releaseSeal): a spec carrying the mode
 	// is refused outright by an older one, so the launch would be refused by
 	// that gate before it reached the memory arithmetic this test is about, and
 	// every launch of this installation mints and is judged by the seal's gate
@@ -1630,7 +1630,7 @@ const release0112 = "ghcr.io/dimipaun/fugaro-base:0.11.2"
 // branch): the launch goes through on the 0.8.0 image and fails at
 // bootstrap instead, and this test fails.
 //
-// The 0.8.0 image is below the seal's floor as well (releaseIdentity), so the two
+// The 0.8.0 image is below the seal's floor as well (releaseSeal), so the two
 // refusals are distinguishable: the first case is refused by the plan task's
 // gate, which answers first, and the third by nothing at all.
 func TestRunPlanTaskGatesOnTheImageThatKnowsIt(t *testing.T) {
@@ -1642,7 +1642,7 @@ func TestRunPlanTaskGatesOnTheImageThatKnowsIt(t *testing.T) {
 	// plan task is not gated, because the spec has no such field in it — and the
 	// image still has to read the sealed token, since every launch of this
 	// installation mints one (AB4, F7).
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
+	writeBuildRecord(t, f, appSlug, "web", releaseSeal)
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261024-120000-abcd", "Add a feature"); err != nil {
 		t.Fatalf("a launch with no --plan-task must not be gated: %v", err)
 	}

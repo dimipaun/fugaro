@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,7 +19,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
-	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -57,6 +55,12 @@ const (
 	// stops it is that it is not the repository's, not what it is.
 	retireForeignAddr = `module.installation.google_service_account.deployer`
 )
+
+// updateNextCommand is the command the retirement's summary and its refusals
+// name since UO4a (D3421): the plain update, the flag --retire having gone. It
+// is the test's own name for the literal, and not a constant the CLI keeps --
+// retireNextCommand, which named `fugaro update --repo . --retire`, is deleted.
+const updateNextCommand = "fugaro update"
 
 // retireKeptSecretID is the container's Secret Manager ID as a real state's
 // own values carry it: the derived name (gcp.SecretID), not the logical name
@@ -373,22 +377,24 @@ func retireText(t *testing.T, before map[string]bool, out, errOut string, err er
 	return readOut(out, errOut, err) + logsAdded(t, before, "setup")
 }
 
-// A retirement without --retire is refused, and the gate is the two cases
-// the design names and no more: the job's own state says
-// deletion_protection = true and its variant has left fugaro.yaml, so no
-// apply can finish the delete. The summary is printed, the one command that
-// can finish it is named, and nothing was planned, removed, applied or
-// deleted.
-func TestInitRepoRetireRefusesWithoutTheFlag(t *testing.T) {
+// A run that nobody can ask does not retire: the confirmation is the person
+// at the terminal's (UO4a, D3421), and a pipe, --json or a coding agent's
+// session leaves the set alone. The gate is the two cases the design names
+// and no more: the job's own state says deletion_protection = true and its
+// variant has left fugaro.yaml, so no apply can finish the delete. The
+// summary is printed, the one command that can finish it is named, and
+// nothing was planned, removed, applied or deleted.
+func TestInitRepoRetireRefusesWithoutATerminal(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
+	noTerminal(t)
 	before := logNames(t, "setup")
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s%s; want the refusal", ExitCode(err), err, out, errOut)
 	}
 	text := retireText(t, before, out, errOut, err)
 	for _, want := range []string{
-		"⚠ This change retires", retireJobAddr, retireKeptAddr, retireNextCommand,
+		"⚠ This change retires", retireJobAddr, retireKeptAddr, updateNextCommand,
 		"no apply can delete", "1 the plan will delete, 1 deleted through the Cloud Run API after it",
 	} {
 		if !strings.Contains(text, want) {
@@ -409,13 +415,16 @@ func TestInitRepoRetireRefusesWithoutTheFlag(t *testing.T) {
 	}
 }
 
-// The gate reads values.deletion_protection, not "the set holds a job": the
-// user who followed gcp-setup.md -- protection already lowered by hand, then
-// --allow-delete for the service account -- reaches the ordinary path and
-// applies, and the job is left to them rather than refused.
+// The gate reads values.deletion_protection, not "the set holds a job": a job
+// the state already reports as unprotected does not stop the run, which makes
+// the retirement instead -- the container leaves the state, the plan applies,
+// and the unprotected job is left to that plan rather than deleted through the
+// API. (The protected job is the whole flow of
+// TestInitRepoRetireRunsTheWholeFlowInOrder; the unit half of the same rule is
+// TestBlockingJobsReadsTheStatesOwnProtection.)
 func TestInitRepoRetireGateReadsTheStateNotTheAddressList(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: false})
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -430,14 +439,14 @@ func TestInitRepoRetireGateReadsTheStateNotTheAddressList(t *testing.T) {
 	if !strings.Contains(text, "⚠ This change retires") {
 		t.Errorf("the summary is not printed for a lowered job:\n%s", text)
 	}
-	if got := r.applies(t); len(got) != 1 {
-		t.Errorf("applies = %v, want the ordinary apply", got)
+	if calls := r.ran(t, "state rm"); len(calls) == 0 {
+		t.Errorf("the run retired nothing: no address left the state\n%s", text)
 	}
-	if calls := r.ran(t, "state rm"); len(calls) != 0 {
-		t.Errorf("the ordinary path removed state: %v", calls)
+	if got := r.applies(t); len(got) != 1 {
+		t.Errorf("applies = %v, want the run's one apply", got)
 	}
 	if deletes := r.run.JobDeletes(); len(deletes) != 0 {
-		t.Errorf("the ordinary path deleted a job: %v", deletes)
+		t.Errorf("the run deleted an unprotected job through the API instead of leaving it to the plan: %v", deletes)
 	}
 }
 
@@ -445,14 +454,18 @@ func TestInitRepoRetireGateReadsTheStateNotTheAddressList(t *testing.T) {
 // stopping it, which is the rule the label calls already follow (design
 // §3.1a): the run warns, says the retirement could not be predicted, and
 // reaches the ordinary plan with the exit status it always had -- the
-// summary is the run's explanation, not a precondition for its work.
-// --retire is the exception, and the second half pins it: it removes
-// addresses from that state, so a state it cannot read stops it before
-// anything is removed.
+// summary is the run's explanation, not a precondition for its work. The
+// reading run is the one that reports it: a run nobody can ask refuses at the
+// plan's own confirmation (UO4a removed the --yes that used to carry its
+// answer as much as it removed --retire), and a run at a terminal on this rig
+// takes the retirement instead. The retirement is the exception, and the
+// second half pins it: it removes addresses from that state, so a state it
+// cannot read stops it before anything is removed.
 func TestInitRepoUnreadableStateWarnsAndCarriesOn(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, stateUnreadable: true})
+	noTerminal(t)
 	before := logNames(t, "setup")
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--plan-only")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -460,8 +473,11 @@ func TestInitRepoUnreadableStateWarnsAndCarriesOn(t *testing.T) {
 	if !strings.Contains(text, "could not read") || !strings.Contains(text, "a retirement cannot be predicted") {
 		t.Errorf("the run did not warn that the state could not be read:\n%s", text)
 	}
-	if got := r.applies(t); len(got) != 1 {
-		t.Errorf("applies = %v, want the ordinary apply", got)
+	if !strings.Contains(text, "--plan-only: nothing applied") {
+		t.Errorf("the reading run did not reach the ordinary plan:\n%s", text)
+	}
+	if got := r.applies(t); len(got) != 0 {
+		t.Errorf("a reading run applied: %v", got)
 	}
 	if calls := r.ran(t, "state rm"); len(calls) != 0 {
 		t.Errorf("the ordinary path removed state: %v", calls)
@@ -475,13 +491,14 @@ func TestInitRepoUnreadableStateWarnsAndCarriesOn(t *testing.T) {
 		t.Errorf("the labelled orphan is not named when the state cannot be read:\n%s", text)
 	}
 
+	fakeTerminal(t)
 	r2 := newRetireRig(t, retireOpts{protection: true, stateUnreadable: true})
-	out, errOut, err = executeStdin(t, "", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err = executeStdin(t, "", "setup", "--repo")
 	if ExitCode(err) != ExitRemoteError {
-		t.Fatalf("exit %d, err %v\n%s%s; want the unreadable state to stop --retire", ExitCode(err), err, out, errOut)
+		t.Fatalf("exit %d, err %v\n%s%s; want the unreadable state to stop the retirement", ExitCode(err), err, out, errOut)
 	}
 	if calls := r2.ran(t, "state rm"); len(calls) != 0 {
-		t.Errorf("--retire removed state it could not read: %v", calls)
+		t.Errorf("the run removed state it could not read: %v", calls)
 	}
 }
 
@@ -491,7 +508,7 @@ func TestInitRepoUnreadableStateWarnsAndCarriesOn(t *testing.T) {
 // deleted and the unprotected service account left to the apply.
 func TestInitRepoRetireRunsTheWholeFlowInOrder(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -543,7 +560,7 @@ func TestInitRepoRetireRunsTheWholeFlowInOrder(t *testing.T) {
 func TestInitRepoRetireConfirmationNamesNoSecret(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
 	before := logNames(t, "setup")
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -580,49 +597,25 @@ func TestInitRepoRetireConfirmationNamesNoSecret(t *testing.T) {
 }
 
 // --json, a coding agent's session and a stdin that is a pipe rather than a
-// terminal cover neither confirmation: each refuses, and nothing leaves the
-// state and nothing is deleted.
+// terminal cover no confirmation, and since UO4a no flag does either: each of
+// them is refused the set, and nothing leaves the state and nothing is
+// deleted.
 //
-// The refusal's words are pinned per case (review round 4). The retirement's
-// confirmation is not the ordinary one and cannot be answered the ordinary
-// way: nothing is typed at a confirmation any more (T7), so what answers for
-// one is the person at the terminal, and no flag covers a retirement (design
-// §4.2). The generic notConfirmed would send such a run to a flag anyway, one
-// that confirms none of this, so the message has to name the real terminal
-// that is missing, and never offer one.
-func TestInitRepoRetireConfirmationsAreNotCoveredByAnythingElse(t *testing.T) {
+// The refusal's words are pinned per case (review round 4). What answers a
+// retirement is the person at the terminal and nothing else (design §4.2), so
+// a run that is not at one never reaches a prompt: it reads the gate's own
+// refusal, which names the addresses, the attribute that holds them and the
+// one command that finishes them -- the plain `fugaro update`, which is what
+// every one of these readers has.
+func TestInitRepoRetireIsRefusedToASessionNobodyCanAsk(t *testing.T) {
 	for name, tc := range map[string]struct {
-		args    []string
-		agent   string
-		notTTY  bool
-		want    []string
-		notWant []string
+		args   []string
+		agent  string
+		notTTY bool
 	}{
-		"--json": {
-			args:    []string{"--json"},
-			want:    []string{"needs a real terminal", "(--json never confirms a retirement)"},
-			notWant: []string{"was not typed", "pass --yes once you have read what it does"},
-		},
-		"a coding agent": {
-			args:  []string{},
-			agent: "CLAUDECODE",
-			// The agent's own refusal, not a terminal one: there is a
-			// terminal here, and a person at it.
-			want:    []string{initflow.AgentRefusal("CLAUDECODE")},
-			notWant: []string{"was not typed", "pass --yes once you have read what it does"},
-		},
-		// A pipe: the answers are there to be read, but nobody is at a
-		// terminal to read them, so the confirmation is unreachable -- and
-		// since no flag of this run made it so, the refusal is the bare
-		// "needs a real terminal" and must not name --yes at all.
-		"a pipe, not a terminal": {
-			notTTY: true,
-			want: []string{
-				"the confirmation of a retirement needs a real terminal",
-				"nothing was removed from Terraform's state and nothing was deleted",
-			},
-			notWant: []string{"was not typed"},
-		},
+		"--json":                 {args: []string{"--json"}},
+		"a coding agent":         {agent: "CLAUDECODE"},
+		"a pipe, not a terminal": {notTTY: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRetireRig(t, retireOpts{protection: true})
@@ -630,29 +623,25 @@ func TestInitRepoRetireConfirmationsAreNotCoveredByAnythingElse(t *testing.T) {
 				t.Setenv(tc.agent, "1")
 			}
 			if tc.notTTY {
-				old := stdinIsTerminal
-				stdinIsTerminal = func(io.Reader) bool { return false }
-				t.Cleanup(func() { stdinIsTerminal = old })
+				noTerminal(t)
 			}
-			args := append([]string{"setup", "--repo", "--retire", "--no-build"}, tc.args...)
+			args := append([]string{"setup", "--repo"}, tc.args...)
 			out, errOut, err := executeStdin(t, "aurora\naurora\n", args...)
 			if ExitCode(err) != ExitUserError {
-				t.Fatalf("exit %d, err %v\n%s%s; want a refusal", ExitCode(err), err, out, errOut)
-			}
-			if s := out + errOut; !strings.Contains(s, "⚠ CONFIRM") {
-				t.Errorf("%s: the confirmation was not even shown:\n%s", name, s)
+				t.Fatalf("exit %d, err %v\n%s%s; want the gate's refusal", ExitCode(err), err, out, errOut)
 			}
 			refusal := err.Error()
-			for _, want := range tc.want {
+			for _, want := range []string{
+				"this change retires 1 Cloud Run job that no apply can delete",
+				retireJobAddr,
+				"Rerun at a terminal: `" + updateNextCommand + "`",
+			} {
 				if !strings.Contains(refusal, want) {
 					t.Errorf("%s: the refusal does not say %q: %q", name, want, refusal)
 				}
 			}
-			for _, notWant := range tc.notWant {
-				if strings.Contains(refusal, notWant) {
-					t.Errorf("%s: the refusal says %q, which is not what happened here and is not this flow's route: %q",
-						name, notWant, refusal)
-				}
+			if s := out + errOut; strings.Contains(s, "⚠ CONFIRM") {
+				t.Errorf("%s: a confirmation nobody is there to answer was put:\n%s", name, s)
 			}
 			if calls := r.ran(t, "state rm"); len(calls) != 0 {
 				t.Errorf("%s removed state: %v", name, calls)
@@ -683,7 +672,7 @@ func TestInitRepoRetireConfirmationsAreNotCoveredByAnythingElse(t *testing.T) {
 // and it has to sit between the header and the prompt.
 func TestInitRepoRetireShowsThePlanBeforeTheSecondConfirmation(t *testing.T) {
 	newRetireRig(t, retireOpts{protection: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -743,7 +732,7 @@ func TestInitRepoRetireShowsThePlanBeforeTheSecondConfirmation(t *testing.T) {
 // by the terminal alone.
 func TestInitRepoRetireAtTheTerminalAsksNothingAndRuns(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -783,7 +772,7 @@ func TestInitRepoRetireAtTheTerminalAsksNothingAndRuns(t *testing.T) {
 // no plan shows, and it is given with nothing typed.
 func TestInitRepoRetireResumeNoChangeDeletesAfterTheConfirmation(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, noJobInState: true, planClean: true})
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -817,7 +806,7 @@ func TestInitRepoRetireResumeNoChangeDeletesAfterTheConfirmation(t *testing.T) {
 // what a real run does, was the untested path.
 func TestInitRepoRetireAdoptsALiveLabelledContainerInTheState(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, keptLive: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -870,7 +859,7 @@ func TestInitRepoRetireAdoptsALiveLabelledContainerInTheState(t *testing.T) {
 // the state.
 func TestInitRepoRetireResumeNoChangeNamesOnlyTheDelete(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, noJobInState: true, keptAsNote: true, planClean: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -898,7 +887,7 @@ func TestInitRepoPlanOnlyRemovesNothing(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
 	// --allow-delete names the service account: --plan-only runs the
 	// ordinary guard, which refuses any delete the user did not name.
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build", "--plan-only")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--plan-only")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -919,13 +908,16 @@ func TestInitRepoPlanOnlyRemovesNothing(t *testing.T) {
 	}
 }
 
-// --retire and --plan-only exclude one another: state rm changes the state,
-// and --plan-only's contract is that it changes nothing.
-func TestInitRepoRetireAndPlanOnlyExcludeOneAnother(t *testing.T) {
+// The reading flags still exclude one another, and the retirement has left
+// their company (UO4a): a --plan-only run is no longer refused for a
+// retirement, it reports the set and changes nothing (that is
+// TestInitRepoPlanOnlyRemovesNothing, which is where --retire and --plan-only
+// used to be refused).
+func TestInitRepoReadingFlagsExcludeOneAnother(t *testing.T) {
 	for _, k := range agentMarkers {
 		t.Setenv(k, "")
 	}
-	_, _, err := executeStdin(t, "", "setup", "--repo", "--retire", "--plan-only")
+	_, _, err := executeStdin(t, "", "setup", "--repo", "--plan-only", "--print-vars")
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "exclude one another") {
 		t.Fatalf("exit %d, err %v; want the flags refused", ExitCode(err), err)
 	}
@@ -937,7 +929,7 @@ func TestInitRepoRetireAndPlanOnlyExcludeOneAnother(t *testing.T) {
 func TestInitRepoRetireRefusesADeleteOutsideTheSet(t *testing.T) {
 	outside := "module.repo.google_storage_bucket_iam_member.job"
 	r := newRetireRig(t, retireOpts{protection: true, outside: outside})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), outside) {
 		t.Fatalf("exit %d, err %v\n%s%s; want the guard to refuse %s", ExitCode(err), err, out, errOut, outside)
 	}
@@ -958,7 +950,7 @@ func TestInitRepoRetireRefusesADeleteOutsideTheSet(t *testing.T) {
 // and the state removal passes nothing for it.
 func TestInitRepoRetireResumeFindsTheOrphanByLabel(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, noJobInState: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -1104,7 +1096,7 @@ func TestRetireTerminalIsOneLineAndTheListsAreInTheLog(t *testing.T) {
 	for _, want := range []string{
 		"Going away (45, predicted from the state and the labels)",
 		"KEPT — Fugaro never deletes a secret or a secret version:",
-		"Order of operations:", "Next command:", retireNextCommand,
+		"Order of operations:", "Next command:", updateNextCommand,
 		rets[0].Address, rets[44].Address, rets[52].Logical,
 	} {
 		if !strings.Contains(log.String(), want) {
@@ -1187,7 +1179,7 @@ func TestRetireLeftoverNamesWhatAStopBeforeTheAPIDeleteOwes(t *testing.T) {
 	text := out.String()
 	for _, want := range []string{
 		retireJobAddr, "this address is alive in GCP with nothing managing it",
-		"gcloud run jobs delete " + retireJobName, retireNextCommand,
+		"gcloud run jobs delete " + retireJobName, updateNextCommand,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the stop before the API delete does not say %q:\n%s", want, text)
@@ -1211,7 +1203,7 @@ func TestRetireLeftoverNamesWhatAStopBeforeTheAPIDeleteOwes(t *testing.T) {
 // the script fails the second call.
 func TestInitRepoRetireNamesWhatAPartialStateRemovalTook(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, stateRmFails: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err == nil {
 		t.Fatalf("the partial state removal did not fail the run\n%s%s", out, errOut)
 	}
@@ -1223,7 +1215,7 @@ func TestInitRepoRetireNamesWhatAPartialStateRemovalTook(t *testing.T) {
 	// and the job's is the one that failed.
 	for _, want := range []string{
 		retireKeptAddr, "this address is alive in GCP with nothing managing it",
-		"Rerun " + retireNextCommand,
+		"Rerun " + updateNextCommand,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the midway failure does not say %q:\n%s", want, text)
@@ -1314,16 +1306,15 @@ func TestPreventDestroyAbortMatchesWrappedTerraformText(t *testing.T) {
 	if preventDestroyAbort(errors.New("plain")) {
 		t.Error("a non-terraform error was read as prevent_destroy")
 	}
-	// M5: --retire is named only for an address it would actually remove.
-	// For anything else the same plan would abort in the same place, so the
-	// refusal names the configuration and the block instead of advice that
-	// cannot work.
+	// M5: the abort names no flag, which since UO4a is the whole of what M5
+	// asked -- a message that told the reader to rerun with a retirement flag
+	// would tell them to pass one that no longer exists.
 	// The address used here is the container's, so this is also I-B's unit
 	// form: no message of fugaro's tells the reader to drop a
 	// prevent_destroy block from a resource it never destroys.
 	notRead := retireAborted(nil, retireKeptAddr, "/wd")
-	if strings.Contains(notRead.Error(), retireNextCommand) {
-		t.Errorf("the abort points at --retire for an address it would not remove: %v", notRead)
+	if strings.Contains(notRead.Error(), "--"+retiredRetireFlag) {
+		t.Errorf("the abort names the removed retirement flag: %v", notRead)
 	}
 	if !strings.Contains(notRead.Error(), retireKeptAddr) || !strings.Contains(notRead.Error(), "prevent_destroy") {
 		t.Errorf("the abort does not name the address and the block: %v", notRead)
@@ -1366,8 +1357,8 @@ func TestPreventDestroyAbortMatchesWrappedTerraformText(t *testing.T) {
 		t.Errorf("the abort with no address does not read as a sentence: %v", unreadable)
 	}
 	read := retireAborted([]infra.Retirement{{Address: retireKeptAddr, Kept: infra.KeptSecret}}, retireKeptAddr, "/wd")
-	if !strings.Contains(read.Error(), retireNextCommand) {
-		t.Errorf("the abort does not name the next command for an address --retire removes: %v", read)
+	if !strings.Contains(read.Error(), updateNextCommand) {
+		t.Errorf("the abort does not name the next command for an address the retirement removes: %v", read)
 	}
 	// The address Terraform named is pulled out of its own wrapped text.
 	if got := preventDestroyAddress(&tf.ExitError{Command: "plan", Stderr: wrapped}); got != retireKeptAddr {
@@ -1648,14 +1639,19 @@ func TestPreventDestroySignatureIsWhitespaceNormalized(t *testing.T) {
 // (Review Focus 5). The fixture is the owner's own case -- a wrapped refusal
 // naming a repo secret container the configuration stopped producing -- so
 // the address Terraform names is one this change really retires, which is
-// what makes --retire the right advice. Terraform's stderr is streamed by the
-// terraform plumbing either way -- that is what "nothing is hidden, only
-// re-framed" means -- so what is asserted about the raw text is the run's own
-// message, and the stdout the summary owns.
+// what makes the next command the right advice. Terraform's stderr is streamed
+// by the terraform plumbing either way -- that is what "nothing is hidden,
+// only re-framed" means -- so what is asserted about the raw text is the run's
+// own message, and the stdout the summary owns.
+//
+// The run is one nobody can ask, which is the run that reaches a plan at all
+// with a retirement in front of it (UO4a): at a terminal the same set is
+// retired first and the plan never sees the container.
 func TestInitRepoPreventDestroyReframed(t *testing.T) {
 	r := newRetireRig(t, retireOpts{planAbort: fixture(t, "prevent_destroy_wrapped.txt")})
+	noTerminal(t)
 	before := logNames(t, "setup")
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -1670,7 +1666,7 @@ func TestInitRepoPreventDestroyReframed(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the plan was refused: "+retireKeptAddr) || !strings.Contains(err.Error(), "this change retires it") {
 		t.Errorf("the failure was not re-framed as a retirement naming the address Terraform named: %v", err)
 	}
-	if err == nil || !strings.Contains(err.Error(), retireNextCommand) {
+	if err == nil || !strings.Contains(err.Error(), updateNextCommand) {
 		t.Errorf("the re-framing does not name the next command: %v", err)
 	}
 	if calls := r.ran(t, "state rm"); len(calls) != 0 {
@@ -1686,11 +1682,13 @@ func TestInitRepoPreventDestroyReframed(t *testing.T) {
 // -- the one thing fugaro promises never to do. The registry is the case
 // here: the configuration still produces it, so it is not a retirement at
 // all, which is what puts it on this branch. The fixture's own wrapped text
-// carries the address.
+// carries the address, and the run is one nobody can ask for
+// TestInitRepoPreventDestroyReframed's reason.
 func TestInitRepoPreventDestroyOnAResourceFugaroNeverDestroys(t *testing.T) {
 	aborted := strings.Replace(fixture(t, "prevent_destroy_wrapped.txt"), retireKeptAddr, retireRegistryAddr, 1)
 	r := newRetireRig(t, retireOpts{planAbort: aborted})
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
+	noTerminal(t)
+	out, errOut, err := executeStdin(t, "", "setup", "--repo")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -1726,38 +1724,40 @@ func TestInitRepoPreventDestroyOnAResourceFugaroNeverDestroys(t *testing.T) {
 	}
 }
 
-// The owner's own flow, end to end, across two runs of the CLI: the plan
-// aborts on prevent_destroy for the container the configuration stopped
-// producing, the refusal names --retire, and the rerun -- which removes that
-// address from the state before it plans -- gets past the same plan. The
-// two runs share one rig and one script, and the fake terraform's sequencing
-// is what tells them apart: `plan@repo`'s first step is the abort, its
-// second is the plan the rerun sees.
+// The owner's own flow, end to end, across two runs of the CLI: a run nobody
+// can ask lets the plan abort on prevent_destroy for the container the
+// configuration stopped producing, the refusal names the plain update, and the
+// rerun -- which removes that address from the state before it plans -- gets
+// past the same plan. The two runs share one rig and one script, and the fake
+// terraform's sequencing is what tells them apart: `plan@repo`'s first step is
+// the abort, its second is the plan the rerun sees.
 func TestInitRepoPreventDestroyThenRetireFinishesIt(t *testing.T) {
 	aborted := fixture(t, "prevent_destroy_wrapped.txt") // before the rig chdirs
 	// The job's own deletion_protection is off, so the first run is not
 	// stopped by the refusal gate: it gets as far as the plan, which is
 	// where the container's prevent_destroy refuses it.
 	r := newRetireRig(t, retireOpts{})
+	noTerminal(t)
 	r.script["plan@repo"] = []map[string]any{
 		{"exit": 1, "stderr": aborted},
 		{"exit": 2}, // the rerun's plan: the same changes, no destroy to refuse
 	}
 	r.save(t)
 
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo")
 	if ExitCode(err) != ExitUserError || err == nil ||
 		!strings.Contains(err.Error(), "the plan was refused: "+retireKeptAddr) {
 		t.Fatalf("the first run was not refused on the container: exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
-	if err := err; !strings.Contains(err.Error(), retireNextCommand) {
+	if err := err; !strings.Contains(err.Error(), updateNextCommand) {
 		t.Fatalf("the refusal does not name the rerun: %v", err)
 	}
 	if calls := r.ran(t, "state rm"); len(calls) != 0 {
 		t.Fatalf("the refused run removed state: %v", calls)
 	}
 
-	out, errOut, err = executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	fakeTerminal(t)
+	out, errOut, err = executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("the rerun failed: exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -1789,7 +1789,7 @@ func TestInitRepoPreventDestroyThenRetireFinishesIt(t *testing.T) {
 // come (Review Focus 6, design §6).
 func TestInitRepoRetireHalfFailureNamesWhatWasRemoved(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, planAbort: "Error: Invalid provider configuration\n"})
-	out, errOut, err := executeStdin(t, "aurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\n", "setup", "--repo")
 	if ExitCode(err) != ExitRemoteError {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -1800,7 +1800,7 @@ func TestInitRepoRetireHalfFailureNamesWhatWasRemoved(t *testing.T) {
 		"the run stopped after the state removal",
 		"nothing managing them",
 		"the Cloud Run job " + retireJobName,
-		retireNextCommand,
+		updateNextCommand,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the half-failure does not say %q:\n%s", want, text)
@@ -1819,7 +1819,7 @@ func TestInitRepoRetireHalfFailureNamesWhatWasRemoved(t *testing.T) {
 // with the state already consistent.
 func TestInitRepoRetireReportsAnApplyThatSucceededAndADeleteThatFailed(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, deleteFails: 500})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -1829,7 +1829,7 @@ func TestInitRepoRetireReportsAnApplyThatSucceededAndADeleteThatFailed(t *testin
 	}
 	for _, want := range []string{
 		"apply ok, job delete failed", retireJobName,
-		"gcloud run jobs delete " + retireJobName, retireNextCommand,
+		"gcloud run jobs delete " + retireJobName, updateNextCommand,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the failed delete does not say %q:\n%s", want, text)
@@ -1847,7 +1847,7 @@ func TestInitRepoRetireFailedDeleteStillWritesTheLocalConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, errOut, runErr := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, runErr := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if ExitCode(runErr) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s%s; want the failed delete to exit non-zero", ExitCode(runErr), runErr, out, errOut)
 	}
@@ -1883,7 +1883,7 @@ func TestInitRepoRetireFailedDeleteStillWritesTheLocalConfig(t *testing.T) {
 // deleted (design §6, review round 4).
 func TestInitRepoRetireReportsADeleteWhoseOperationFailed(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, deleteOpError: "the job is in use"})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s%s; want a failed operation to exit non-zero", ExitCode(err), err, out, errOut)
 	}
@@ -1894,7 +1894,7 @@ func TestInitRepoRetireReportsADeleteWhoseOperationFailed(t *testing.T) {
 		"the job is in use",
 		"/locations/us-east5/operations/", // the operation is named
 		gcloudJobDelete(initProject, "us-east5", retireJobName),
-		"apply ok, and the job is out of Terraform's state and fugaro.yaml; " + retireNextCommand,
+		"apply ok, and the job is out of Terraform's state and fugaro.yaml; rerun " + updateNextCommand + " to re-attempt the delete",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the failed delete does not say %q:\n%s", want, text)
@@ -1921,7 +1921,7 @@ func TestInitRepoRetireReportsADeleteStillRunning(t *testing.T) {
 	t.Cleanup(func() { retireDeletePolls, retireDeletePoll = oldPolls, oldPoll })
 
 	r := newRetireRig(t, retireOpts{protection: true, deletePolls: 1000})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s%s; want a delete that did not finish to exit non-zero", ExitCode(err), err, out, errOut)
 	}
@@ -1931,7 +1931,7 @@ func TestInitRepoRetireReportsADeleteStillRunning(t *testing.T) {
 		"Cloud Run job " + retireJobName + " is still deleting: its operation",
 		"is not done after",
 		"/locations/us-east5/operations/",
-		"apply ok, and the job is out of Terraform's state and fugaro.yaml; " + retireNextCommand,
+		"apply ok, and the job is out of Terraform's state and fugaro.yaml; rerun " + updateNextCommand + " to re-attempt the delete",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the still-running delete does not say %q:\n%s", want, text)
@@ -1962,7 +1962,7 @@ func TestInitRepoRetireRefusesAJobTheStateCannotName(t *testing.T) {
 	// cannot name it and the labels cannot either (a refused or degraded
 	// label call), and it is the one that must not pass silently.
 	r := newRetireRig(t, retireOpts{protection: true, jobNoName: true, noOrphanJob: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -1977,7 +1977,7 @@ func TestInitRepoRetireRefusesAJobTheStateCannotName(t *testing.T) {
 		// address, so the rerun refuses the same address again (review round
 		// 2, M-C). The step after it is named.
 		"`terraform state rm '" + retireJobAddr + "'` in " + filepath.Join(os.Getenv("XDG_STATE_HOME"), "fugaro", "terraform", initProject),
-		retireNextCommand,
+		updateNextCommand,
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("the refusal does not say %q in %q\n%s", want, msg, text)
@@ -2001,7 +2001,7 @@ func TestInitRepoRetireRefusesAJobTheStateCannotName(t *testing.T) {
 // repeat.
 func TestInitRepoRetireResumeDoesNotReremove(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, noJobInState: true})
-	_, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	_, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, errOut)
 	}
@@ -2031,7 +2031,7 @@ func TestInitRepoRetireResumeDoesNotReremove(t *testing.T) {
 // removal, nothing deleted (I4).
 func TestInitRepoRetireResumeAdoptsTheLiveLabelledContainer(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, keptAsNote: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2063,7 +2063,7 @@ func TestInitRepoRetireResumeAdoptsTheLiveLabelledContainer(t *testing.T) {
 // with the state's and the labels' fields filled in (design §3.2).
 func TestInitRepoJSONCarriesRetirements(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build", "--json")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--json")
 	if ExitCode(err) != ExitUserError || err == nil {
 		// A --json run cannot confirm a retirement, so the documented outcome
 		// is the refusal -- and the result document is printed either way.
@@ -2111,7 +2111,7 @@ func TestInitRepoRetireNeverTouchesSecretManager(t *testing.T) {
 	// the retirement takes its address out of the state, and that value has
 	// to survive.
 	r.sm.Seed(retireKeptSecretID(t), nil, []byte("v"))
-	if _, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build"); err != nil {
+	if _, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo"); err != nil {
 		t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, errOut)
 	}
 	if got := r.sm.Deleted(); len(got) != 0 {
@@ -2194,7 +2194,7 @@ func TestInitRepoRetireTranscriptGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	newRetireRig(t, retireOpts{protection: true})
-	out, errOut, runErr := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, runErr := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if runErr != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(runErr), runErr, out, errOut)
 	}
@@ -2241,7 +2241,7 @@ func TestInitRepoRetireConvergesOnAnAdoptedContainer(t *testing.T) {
 		// --allow-delete names the one address this fixture's plan deletes (the
 		// retired service account); the container is nobody's to delete, which
 		// is what the assertions below are about.
-		out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
+		out, errOut, err := executeStdin(t, "", "setup", "--repo")
 		if err != nil {
 			t.Fatalf("run %d: exit %d, err %v\n%s%s", i, ExitCode(err), err, out, errOut)
 		}
@@ -2253,7 +2253,7 @@ func TestInitRepoRetireConvergesOnAnAdoptedContainer(t *testing.T) {
 		if !strings.Contains(text, "note: "+retireKeptName) {
 			t.Errorf("run %d: the adopted container got no note:\n%s", i, text)
 		}
-		for _, bad := range []string{"⚠ This change retires", retireNextCommand} {
+		for _, bad := range []string{"⚠ This change retires", "Next command:"} {
 			if strings.Contains(text, bad) {
 				t.Errorf("run %d: the adopted container is reported as a retirement (%q):\n%s", i, bad, text)
 			}
@@ -2267,9 +2267,9 @@ func TestInitRepoRetireConvergesOnAnAdoptedContainer(t *testing.T) {
 	}
 }
 
-// An ordinary --retire run with nothing to retire says so (review round 2,
-// nit): the flag was typed, and one that quietly does nothing reads as one
-// that was ignored. The line is the whole of what it had to say -- no
+// A run that looked for a retirement and found none says so (review round 2,
+// nit): a run that quietly says nothing about the set it read reads as one
+// that never looked. The line is the whole of what it had to say -- no
 // summary, no next command, no state removal -- and the ordinary plan below
 // it is what runs.
 func TestInitRepoRetireSaysWhenThereIsNothingToRetire(t *testing.T) {
@@ -2277,7 +2277,7 @@ func TestInitRepoRetireSaysWhenThereIsNothingToRetire(t *testing.T) {
 	// live and labelled in Secret Manager, so Readiness adopts it back into
 	// the spec and nothing at all is left to retire.
 	r := newRetireRig(t, retireOpts{protection: false, stateEmpty: true, noOrphanJob: true, keptAsNote: true})
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2285,7 +2285,7 @@ func TestInitRepoRetireSaysWhenThereIsNothingToRetire(t *testing.T) {
 	if !strings.Contains(text, "Nothing to retire:") {
 		t.Errorf("--retire with nothing to retire said nothing:\n%s", text)
 	}
-	for _, bad := range []string{"⚠ This change retires", retireNextCommand} {
+	for _, bad := range []string{"⚠ This change retires", "Next command:"} {
 		if strings.Contains(text, bad) {
 			t.Errorf("the empty run printed %q:\n%s", bad, text)
 		}
@@ -2298,8 +2298,8 @@ func TestInitRepoRetireSaysWhenThereIsNothingToRetire(t *testing.T) {
 	}
 }
 
-// M-4: a label call that did not answer stops --retire, and the refusal names
-// the call. §3.1a's degradation is for the ordinary run; here the set drives
+// M-4: a label call that did not answer stops the run that retires, and the
+// refusal names the call. §3.1a's degradation is for the ordinary run; here the set drives
 // state removals, and without the labels a live container of the repository
 // that no job mounts is called KEPT -- and Kept is what Removals takes out of
 // the state, so the container would silently lose Terraform's management while
@@ -2319,7 +2319,7 @@ func TestInitRepoRetireRefusesAFailedLabelCall(t *testing.T) {
 			tc.fail(r)
 			// No typed confirmation is fed in: a refusal that reached the
 			// first prompt would fail on EOF instead of on the message.
-			out, errOut, err := executeStdin(t, "", "setup", "--repo", "--retire", "--no-build")
+			out, errOut, err := executeStdin(t, "", "setup", "--repo")
 			if ExitCode(err) != ExitRemoteError {
 				t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 			}
@@ -2329,7 +2329,7 @@ func TestInitRepoRetireRefusesAFailedLabelCall(t *testing.T) {
 				"it will not run on a retirement set read without the labels",
 				"the removal would release the live one from Terraform's management",
 				"Nothing was removed from the state, nothing was deleted and nothing was confirmed.",
-				"rerun without --retire",
+				"Rerun when the call named above answers to read the plan and the summary as they are",
 			} {
 				if !strings.Contains(msg, want) {
 					t.Errorf("the refusal does not say %q:\n%v", want, err)
@@ -2354,11 +2354,15 @@ func TestInitRepoRetireRefusesAFailedLabelCall(t *testing.T) {
 // than aborting the ordinary `fugaro update --repo` -- the same permission
 // answers the retirement's own label call, which the run reports the same
 // way. What is lost is the union, and the plan's own prevent_destroy refusal
-// is what catches the consequence.
+// is what catches the consequence. The run is the reading one (--plan-only),
+// for TestInitRepoUnreadableStateWarnsAndCarriesOn's reason: this rig's
+// retirement set is not empty, so a terminal takes the retirement, and a
+// retirement set read without the labels is refused.
 func TestInitRepoRefusedSecretsListDegradesInsteadOfAborting(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: false})
+	noTerminal(t)
 	r.sm.FailListWith = 403
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--plan-only")
 	if err != nil {
 		t.Fatalf("a refused secrets.list stopped the run: exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2366,14 +2370,16 @@ func TestInitRepoRefusedSecretsListDegradesInsteadOfAborting(t *testing.T) {
 	for _, want := range []string{
 		"could not list the repository's secrets (secretmanager.secrets.list)",
 		"cannot be adopted back into the plan",
+		"orphaned resources cannot be checked",
 		"gcloud secrets list --project " + initProject,
+		"--plan-only: nothing applied",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the degradation does not say %q:\n%s", want, text)
 		}
 	}
-	if got := r.applies(t); len(got) == 0 {
-		t.Errorf("the run stopped before the plan: applies = %v\n%s", got, text)
+	if got := r.ran(t, "plan"); len(got) == 0 {
+		t.Errorf("the run stopped before the plan:\n%s", text)
 	}
 }
 
@@ -2385,7 +2391,7 @@ func TestInitRepoRefusedSecretsListDegradesInsteadOfAborting(t *testing.T) {
 // state as the fact it is.
 func TestInitRepoRetireSecondConfirmationIsPastTense(t *testing.T) {
 	newRetireRig(t, retireOpts{protection: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2414,13 +2420,13 @@ func TestInitRepoRetireSecondConfirmationIsPastTense(t *testing.T) {
 
 // The gate refuses only on a deletion_protection the state actually carries
 // (design §3.1, review round 3). Such a job is Protected all the same -- the
-// removal set may not guess it unprotected -- so the run walks the ordinary
-// path, and if the job really is protected the plan refuses it and §3.3
-// explains that instead of a refusal that would have said "the state says
-// deletion_protection = true" about an attribute the state does not carry.
+// removal set may not guess it unprotected -- so the run retires it like any
+// other address of the set: the refusal that would have said "the state says
+// deletion_protection = true" about an attribute the state does not carry is
+// not read, and the job leaves the state and goes through the API.
 func TestInitRepoRetireRefusalNeedsAValueTheStateCarried(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: false, jobNoProtection: true})
-	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2429,10 +2435,17 @@ func TestInitRepoRetireRefusalNeedsAValueTheStateCarried(t *testing.T) {
 		t.Errorf("a job whose state carries no deletion_protection was refused:\n%s", text)
 	}
 	if got := r.applies(t); len(got) != 1 {
-		t.Errorf("applies = %v, want the ordinary apply", got)
+		t.Errorf("applies = %v, want the run's one apply", got)
 	}
-	if calls := r.ran(t, "state rm"); len(calls) != 0 {
-		t.Errorf("the ordinary path removed state: %v", calls)
+	var removed []string
+	for _, c := range r.ran(t, "state rm") {
+		removed = append(removed, strings.Join(c, " "))
+	}
+	if !strings.Contains(strings.Join(removed, "\n"), retireJobAddr) {
+		t.Errorf("the job did not leave the state: %v", removed)
+	}
+	if deletes := r.run.JobDeletes(); len(deletes) != 1 || deletes[0] != retireJobName {
+		t.Errorf("JobDeletes = %v, want exactly %q", deletes, retireJobName)
 	}
 }
 
@@ -2453,7 +2466,7 @@ func TestInitRepoRetireRefusalNeedsAValueTheStateCarried(t *testing.T) {
 // address and one API delete.
 func TestInitRepoRetireRunsTheFlowOnce(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	text := out + errOut
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, text)
@@ -2730,7 +2743,7 @@ func TestAnUpdateThatCouldNotLookDoesNotRecordNothing(t *testing.T) {
 				r.run.FailListWith = http.StatusForbidden
 			}
 			r.save(t)
-			out, errOut, err := executeStdin(t, "aurora\n", "update", "--repo", "--no-build")
+			out, errOut, err := executeStdin(t, "aurora\n", "update", "--repo")
 			text := out + errOut
 			if err != nil {
 				t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, text)
@@ -2786,7 +2799,7 @@ func TestAnUpdateThatStoppedAfterTheReadKeepsTheRecordsRows(t *testing.T) {
 	}{
 		{
 			name: "the plan aborted on prevent_destroy",
-			args: []string{"update", "--repo", "--no-build"},
+			args: []string{"update", "--repo"},
 			stop: func(r *retireRig) {
 				r.script["plan"] = map[string]any{"exit": 1, "stderr": aborted}
 			},
@@ -2796,12 +2809,12 @@ func TestAnUpdateThatStoppedAfterTheReadKeepsTheRecordsRows(t *testing.T) {
 			// A run with no terminal cannot confirm the apply at all (T7: a
 			// person at one is the whole answer, with nothing typed), so it
 			// stops there.
-			args:  []string{"update", "--repo", "--no-build"},
+			args:  []string{"update", "--repo"},
 			noTTY: true,
 		},
 		{
 			name: "the apply failed",
-			args: []string{"update", "--repo", "--no-build"},
+			args: []string{"update", "--repo"},
 			stop: func(r *retireRig) {
 				r.script["apply"] = map[string]any{"exit": 1, "stderr": "Error: quota exceeded"}
 			},
@@ -2843,7 +2856,7 @@ func TestAnUpdateThatStoppedAfterTheReadKeepsTheRecordsRows(t *testing.T) {
 func TestAnUpdateWithNothingToRetireRecordsItWhenItsPlanIsThrough(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, stateEmpty: true, keptAsNote: true, noOrphanJob: true, planClean: true})
 	previous := recordPreviousUpdate(t)
-	out, errOut, err := executeStdin(t, "aurora\n", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\n", "update", "--repo")
 	text := out + errOut
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, text)
@@ -2881,7 +2894,7 @@ func noUpdateRecorded(t *testing.T, why string) {
 // would silently lose.
 func TestUpdateRecordNamesWhatTheRetireDoorTookAway(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "update", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "update", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2902,7 +2915,7 @@ func TestUpdateRecordNamesWhatTheRetireDoorTookAway(t *testing.T) {
 // what a reader has to be able to tell apart is the rows' Protected member.
 func TestUpdateRecordNamesWhatTheOrdinaryPlanRetired(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: false})
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--no-build")
+	out, errOut, err := executeStdin(t, "", "update", "--repo")
 	if err != nil {
 		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2935,7 +2948,7 @@ func TestUpdateRecordNamesWhatTheOrdinaryPlanRetired(t *testing.T) {
 // applies nothing, so there is nothing to record.
 func TestTheUpdateRecordIsTheUpdatesAndNotTheOnboardings(t *testing.T) {
 	setup := newRetireRig(t, retireOpts{protection: true})
-	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+	out, errOut, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 	if err != nil {
 		t.Fatalf("setup: exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}
@@ -2945,7 +2958,7 @@ func TestTheUpdateRecordIsTheUpdatesAndNotTheOnboardings(t *testing.T) {
 	noUpdateRecorded(t, "fugaro setup --repo --retire")
 
 	planned := newRetireRig(t, retireOpts{protection: true})
-	out, errOut, err = executeStdin(t, "", "update", "--repo", "--no-build", "--plan-only")
+	out, errOut, err = executeStdin(t, "", "update", "--repo", "--plan-only")
 	if err != nil {
 		t.Fatalf("update --plan-only: exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
 	}

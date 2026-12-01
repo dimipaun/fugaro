@@ -1414,7 +1414,7 @@ func TestManagedInitRefusalAtEveryCallSite(t *testing.T) {
 		stubManagedFact(t, true, nil)
 		outside := "module.repo.google_storage_bucket_iam_member.job"
 		r := newRetireRig(t, retireOpts{protection: true, outside: outside})
-		_, _, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo", "--retire", "--no-build")
+		_, _, err := executeStdin(t, "aurora\naurora\n", "setup", "--repo")
 		// This call site alone runs with a terminal (newRetireRig), and the
 		// person at it reads the door's short block rather than Guard's text
 		// (init_refusal.go, the owner's feedback of 2026-11-24): the same
