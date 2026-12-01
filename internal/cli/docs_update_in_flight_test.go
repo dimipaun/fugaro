@@ -71,10 +71,12 @@ func TestDocsUpdateInFlightInstallationRowCarriesTheOrchestrator(t *testing.T) {
 // the service does not serve keeps every mount (R13), which is the other half
 // of the claim, and the row is where a reader checks it.
 //
-// The two tfvars keys are read as the row spells them, because the row's claim
-// is about the plan: `model_secrets_served` is Go's answer for the repository
-// and `credentials_service_serves` is the switch, and a row that named the two
-// as one would hide the repository they come apart for (a `vertex` one, D3326).
+// The switch and the drop are read as the row spells them, because the row's
+// claim is about the plan: `dropModelMounts` is Go's own rule for the mounts
+// and `credentials_service_serves` is the fact it is gated on, and a row that
+// named the two as one would hide the repository they come apart for (a
+// `vertex` one, D3326; KS14 took the module's own model clause out beside
+// them).
 func TestDocsUpdateInFlightRepositoryRowCarriesTheMountDrop(t *testing.T) {
 	const path = "docs/design/update-in-flight.md"
 	doc := readDoc(t, path)
@@ -89,8 +91,8 @@ func TestDocsUpdateInFlightRepositoryRowCarriesTheMountDrop(t *testing.T) {
 		t.Fatalf("%s has no `| repository |` row: the table is the audit of every update step, and the step KS13 takes the model mounts off in is gone", path)
 	}
 	for _, want := range []string{
-		"KS13", "R10", "R13", "model_secrets_served", "credentials_service_serves",
-		"ModelSecretsServed", "mountsDropReachesPausedRuns", "PAUSED", "keeps every mount",
+		"KS13", "R10", "R13", "dropModelMounts", "credentials_service_serves",
+		"mountsDropReachesPausedRuns", "PAUSED", "keeps every mount",
 	} {
 		if !strings.Contains(row, want) {
 			t.Errorf("%s's repository row does not say %q: the mounts come off that step, and the row is where a reader learns which repository keeps them and which run in flight meets the drop\n\nrow: %s", path, want, row)

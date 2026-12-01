@@ -331,7 +331,7 @@ func TestChecklistHasCheck52(t *testing.T) {
 		"**And there is nothing to restore on the Bitbucket side.**",
 		"there is no scratch repository to delete, no project to remove and no token to revoke",
 		// The evidence is the plan-only run, not the template diff alone.
-		`fugaro update --repo . --plan-only --project fugaro`,
+		`fugaro update --plan-only --project fugaro   # in the sandbox checkout: must report NO change to the job's template`,
 		"**FACT:** that the second diff is empty **and** that the plan-only run reports nothing to change",
 	})
 	// The Restore's job check happens twice: once against the drift U2(b)
@@ -803,17 +803,17 @@ func TestChecklistHasCheck49(t *testing.T) {
 	})
 
 	// Finding 15, both ways: the rollout is two owner steps, `fugaro
-	// update --repo` is the only one that writes a job's environment, and the
+	// update` is the only one that writes a job's environment, and the
 	// command the plan named does not exist. The section names the converge
 	// and its cloud step (U7: the step is `fugaro update`'s now — the command
 	// the plan spelled it with, `fugaro upgrade`, is gone, U4), and never the
 	// `--cloud` flag that was never one of its flags.
 	chk49MustContain(t, section, "section", []string{
 		"finding 15",
-		"the only path that writes a job's environment is `fugaro update --repo`",
+		"the only path that writes a job's environment is `fugaro update`",
 		"`fugaro update`'s cloud step only **reports** drift in the jobs' environment",
 		"`fugaro image refresh`",
-		"fugaro update --repo . --project fugaro",
+		"# the job environment: back to step 1's, through the only path that writes it\nfugaro update --project fugaro",
 	})
 	for _, dead := range []string{
 		"fugaro upgrade --cloud", // no such flag: `cloud` is one of the converge's four steps
@@ -957,7 +957,7 @@ func TestChecklistHasCheck49(t *testing.T) {
 		// The order, and the file it puts back first.
 		"the operator's project config: back first, because the next line reads it",
 		`cp "$C.before-49" "$C"`,
-		"fugaro update --repo . --project fugaro",
+		"fugaro update --project fugaro",
 		"git diff -- fugaro.yaml",
 		"git diff -- .claude/settings.json",
 		"fugaro budget show --json --project fugaro",
@@ -970,7 +970,7 @@ func TestChecklistHasCheck49(t *testing.T) {
 	// lines — comments and blanks dropped, in the order the shell runs them —
 	// and the two commands the step's whole ordering argument rests on are
 	// checked by INDEX, not by presence. Deleting the two json-show lines, or
-	// swapping `fugaro update --repo` above the `cp`, both fail here.
+	// swapping `fugaro update` above the `cp`, both fail here.
 	restore := chk49FencedBlocks(chk49Step(t, section, "### 8."))[0]
 	var restoreLines []string
 	for _, l := range strings.Split(restore, "\n") {
@@ -993,13 +993,13 @@ func TestChecklistHasCheck49(t *testing.T) {
 	}
 	const (
 		restoreConfig = `cp "$C.before-49" "$C"`
-		writeEnv      = "fugaro update --repo . --project fugaro"
+		writeEnv      = "fugaro update --project fugaro"
 	)
 	if i := at(restoreConfig); i != 0 {
 		t.Errorf("step 8's restore block has %q at command %d of its own block, want 0: the operator's config goes back before anything reads it, and the step's FACT prose repeats the string so only the block's own order can be checked", restoreConfig, i)
 	}
 	if i := at(writeEnv); i != 1 {
-		t.Errorf("step 8's restore block has %q at command %d, want 1 — immediately after the config restore: `update --repo` writes the job environment out of that file (`internal/infra/spec.go:753`), so running it first writes whatever the config says now into the job, which is the inversion the step calls out", writeEnv, i)
+		t.Errorf("step 8's restore block has %q at command %d, want 1 — immediately after the config restore: `update` writes the job environment out of that file (`internal/infra/spec.go:753`), so running it first writes whatever the config says now into the job, which is the inversion the step calls out", writeEnv, i)
 	}
 	for _, want := range []string{
 		"git diff -- fugaro.yaml",
@@ -1126,14 +1126,14 @@ func TestChecklistHasCheck49(t *testing.T) {
 	}
 
 	// Step 3 is the job environment and the image, and the checkout's own file
-	// is not its business: `fugaro update --repo` writes no file there any more,
+	// is not its business: `fugaro update` writes no file there any more,
 	// because the repository stage stopped calling the anchor (U9b; the
 	// gcp_project: line is `fugaro project repos add`'s). The check runs the
 	// command twice (step 3 and step 8), so the section has to say that neither
 	// run edits `fugaro.yaml` and step 8 has to leave a diff alone — the old
 	// warning about the anchor's write and its revert is gone with the write.
 	chk49MustContain(t, chk49Step(t, section, "### 3."), "step 3", []string{
-		"`update --repo` writes no file in this checkout, and there is nothing to put back",
+		"`update` writes no file in this checkout, and there is nothing to put back",
 		"the checkout's `gcp_project:` line is written by `fugaro project repos add` and by no other command",
 		"a diff there is the operator's own working-tree change, not this check's",
 	})
@@ -1558,7 +1558,7 @@ func TestChecklistHasCheck50(t *testing.T) {
 		"`no-policy`",
 		"`policy-no-routing`",
 		"`policy-routing`",
-		"`fugaro update --repo .`",
+		"the job's environment through `fugaro update`",
 		"is dirty is refused before anything is written",
 		"**STILL PUBLISHED**",
 		"**Two of the restore arms can be refused by design**",

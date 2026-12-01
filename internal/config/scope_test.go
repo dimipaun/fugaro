@@ -14,7 +14,10 @@ func TestScopeOf(t *testing.T) {
 		"workflows.web.commands.rerun_failed.command": InProfile | InRepo,
 		"workflows.web.secrets":                       InRepo,
 		"git.provider":                                InProject | InRepo,
-		"agent.model":                                 InProject | InRepo | InOverride,
+		// agent.model is B3's move: the project sets it for every repository of
+		// it and `--model` is the one override left to a run, so the
+		// repository's own file is off the row (XB1).
+		"agent.model": InProject | InOverride,
 	} {
 		row, ok := ScopeOf(path)
 		if !ok || row.In != want {
@@ -96,16 +99,16 @@ func TestReviewAllowForksScopeRemoved(t *testing.T) {
 
 // TestScopesGoldenTableNamesTheVisionKey (V1, D2003) pins the row the golden
 // table below gained, on its own so the reason survives the table: the vision
-// slot is a model a repository sets for itself and the project layer sets for
-// every repository of it, exactly as the coder's row is, and it is written
-// beside the three slots it belongs to.
+// slot is a model the project layer sets for every repository of it, exactly as
+// the coder's row is — B3 moved the model choice out of a repository's file in
+// release B (XB1) — and it is written beside the three slots it belongs to.
 func TestScopesGoldenTableNamesTheVisionKey(t *testing.T) {
 	i := slices.IndexFunc(Scopes, func(r ScopeRow) bool { return r.Key == "agent.models.vision" })
 	if i < 0 {
 		t.Fatal("agent.models.vision has no Scopes row: a repository that writes it is refused as an unknown key, and the project layer treats defaults.agent.models.vision as one")
 	}
-	if Scopes[i].In != InProject|InRepo {
-		t.Errorf("agent.models.vision scope = %v, want InProject|InRepo", Scopes[i].In)
+	if Scopes[i].In != InProject {
+		t.Errorf("agent.models.vision scope = %v, want InProject: the model choice is the project's (XB1)", Scopes[i].In)
 	}
 	if i == 0 || Scopes[i-1].Key != "agent.models.background" {
 		t.Errorf("agent.models.vision is written after %s, want it beside the three slots", Scopes[max(i-1, 0)].Key)
@@ -163,32 +166,36 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"git.pr.early_draft": InProject | InRepo,
 		"git.pr.checkpoints": InProject | InRepo,
 
-		"agent.auth":              InProject | InRepo,
-		"agent.model":             InProject | InRepo | InOverride,
-		"agent.models.coder":      InProject | InRepo,
-		"agent.models.reviewer":   InProject | InRepo,
-		"agent.models.background": InProject | InRepo,
+		"agent.auth": InProject | InRepo,
+		// D3237 lifted the model choice to the project, and release B took the
+		// repository half off these rows (XB1): the project sets each model,
+		// `--model` is the one override a run has, and a repository's own file
+		// is refused on the default branch and dropped, named, on any other ref.
+		"agent.model":             InProject | InOverride,
+		"agent.models.coder":      InProject,
+		"agent.models.reviewer":   InProject,
+		"agent.models.background": InProject,
 		// The vision slot (V1, D2003): a model a stage runs when its own
 		// cannot read an image, set by a repository as its own or by the
 		// project for every repository of it.
-		"agent.models.vision": InProject | InRepo,
+		"agent.models.vision": InProject,
 		// The diagnose slot (D1607): the model a local diagnosis runs on, set
 		// by a repository as its own or by the project for every repository of
 		// it, as the four slots above are.
-		"agent.models.diagnose": InProject | InRepo,
+		"agent.models.diagnose": InProject,
 		// The five crafts — the spec's four (docs/model-crafts/spec.md §3) and
 		// the escalation ladder's merge judge (E6). A craft's model is a
 		// project default, as agent.models.* is; its access is not, and is a
 		// repository's own choice among the credentials the owner allow-lists.
-		"agent.crafts.coder.model":            InProject | InRepo,
+		"agent.crafts.coder.model":            InProject,
 		"agent.crafts.coder.access":           InRepo,
-		"agent.crafts.review.model":           InProject | InRepo,
+		"agent.crafts.review.model":           InProject,
 		"agent.crafts.review.access":          InRepo,
-		"agent.crafts.senior-review.model":    InProject | InRepo,
+		"agent.crafts.senior-review.model":    InProject,
 		"agent.crafts.senior-review.access":   InRepo,
-		"agent.crafts.security-review.model":  InProject | InRepo,
+		"agent.crafts.security-review.model":  InProject,
 		"agent.crafts.security-review.access": InRepo,
-		"agent.crafts.merge-judge.model":      InProject | InRepo,
+		"agent.crafts.merge-judge.model":      InProject,
 		"agent.crafts.merge-judge.access":     InRepo,
 		// The escalation ladder's two model grades (docs/outer-loop-escalation
 		// E2, D2039). Both halves of both grades are the project's, and this is
@@ -196,9 +203,9 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		// name: no layer of a run's merge reads a repository's entry for a grade
 		// (G3), so the project layer is where a grade's credential or pool can
 		// be chosen at all (whyGrade).
-		"model_grades.strong.model":        InProject | InRepo,
+		"model_grades.strong.model":        InProject,
 		"model_grades.strong.access":       InProject | InRepo,
-		"model_grades.strongest.model":     InProject | InRepo,
+		"model_grades.strongest.model":     InProject,
 		"model_grades.strongest.access":    InProject | InRepo,
 		"agent.review_rounds":              InProject | InRepo | InOverride,
 		"agent.max_budget_usd":             InProject | InRepo | InOverride,
@@ -209,17 +216,19 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"agent.max_run_tokens":             InRepo,
 		"agent.first_line_review":          InProject | InRepo,
 		"agent.first_line_rounds":          InProject | InRepo,
-		// The per-level review block (L1.3, D722): four keys per level, each
-		// its own row because either layer may set any one of them.
-		"agent.levels.l1.model":    InProject | InRepo,
+		// The per-level review block (L1.3, D722): four keys per level, each its
+		// own row because a level's settings are read one by one. The level's
+		// model is B3's move like the roles' (XB1); effort, none and focus stay
+		// the repository's to set.
+		"agent.levels.l1.model":    InProject,
 		"agent.levels.l1.effort":   InProject | InRepo,
 		"agent.levels.l1.none":     InProject | InRepo,
 		"agent.levels.l1.focus":    InProject | InRepo,
-		"agent.levels.l2.model":    InProject | InRepo,
+		"agent.levels.l2.model":    InProject,
 		"agent.levels.l2.effort":   InProject | InRepo,
 		"agent.levels.l2.none":     InProject | InRepo,
 		"agent.levels.l2.focus":    InProject | InRepo,
-		"agent.levels.l3.model":    InProject | InRepo,
+		"agent.levels.l3.model":    InProject,
 		"agent.levels.l3.effort":   InProject | InRepo,
 		"agent.levels.l3.none":     InProject | InRepo,
 		"agent.levels.l3.focus":    InProject | InRepo,
@@ -328,13 +337,19 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		// beside it is, and for its reason.
 		"workflows.*.ab.reviewer_arm": InRepo,
 
-		"ab.rate": InRepo,
+		// B9 (D3237): release B took the repository half off the row, and the
+		// project layer's own ab: block — where `ab.repos.<owner/name>` and the
+		// block's rate live — is not a document this table governs (XB1).
+		"ab.rate": InNoLayer,
 
 		"followup.trusted":      InRepo,
 		"followup.allow_public": InRepo,
 
-		"rigor.default": InProject | InRepo,
-		"rigor.areas":   InProject | InRepo,
+		// B11 (D3237): a repository's level and areas are the project's from
+		// release B on (XB1) — `defaults.rigor.repos.<owner/name>`, and member
+		// areas of the project's own — so the two rows keep the project alone.
+		"rigor.default": InProject,
+		"rigor.areas":   InProject,
 		"rigor.repos":   InProject,
 
 		"planning.decoupling": InProject | InRepo,

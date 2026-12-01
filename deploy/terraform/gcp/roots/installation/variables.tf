@@ -524,6 +524,22 @@ variable "project_review_jobs" {
   nullable = false
 }
 
+variable "profile_jobs" {
+  description = "The job model's own jobs (design docs/job-model/spec.md items 2 and 5), by Cloud Run job name: one entry per (profile, catalog entry), each the profilejob module's own object type. fugaro update writes it from the local config's profiles and its workflow mapping; empty for an installation that names no profile, which creates no profile job at all."
+  type = map(object({
+    profile        = string
+    entry          = string
+    job            = string
+    image          = string
+    cpu            = string
+    memory         = string
+    task_timeout_s = number
+    env            = map(string)
+  }))
+  default  = {}
+  nullable = false
+}
+
 variable "orchestrator" {
   type = object({
     account_id        = string

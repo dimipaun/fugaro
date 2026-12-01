@@ -167,9 +167,9 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 // (detailOnly) -- so a reader chasing a container still finds it by name.
 //
 // Which names those are is config.IsServiceHeldModelSecret's answer for this
-// repository, asked with the arm the spec was planned with and the names its
-// drop took (ServedModelSecrets): a provider key the `all` arm serves is one
-// of them, and no check on its own name could say so.
+// repository, asked with the switch as the spec was planned with it and the
+// names its drop took (ServedModelSecrets): a provider key the service serves
+// is one of them, and no check on its own name could say so.
 //
 // What the screen gets, for the names that are left, is one short line: the
 // fact and where the value is, and the same line with the container's Secret
@@ -187,7 +187,7 @@ func (r *initRun) printRetireNotes(spec infra.RepoSpec, notes []infra.Retirement
 			name += " (" + n.SecretID + ")"
 		}
 		switch {
-		case config.IsServiceHeldModelSecret(spec.ModelSecretsServed, n.Logical, servedNames):
+		case config.IsServiceHeldModelSecret(spec.CredentialsServiceServed(), n.Logical, servedNames):
 			served = append(served, name)
 		default:
 			screen = append(screen, n.Logical)

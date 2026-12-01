@@ -29,6 +29,14 @@ One line per command of the spec's §3.1, each read against the command tree —
 
 The handoff rows that landed — settings and accounts `add` in the 0.18.0 build, before this design's own M9, then `accounts rm` with the accounts design's own A4, and the rigor row's `fugaro rigor set` with config-management's own G6 — did so in their own designs, so every command §3.1 lists is a command the tree holds. **A row that lands later moves its line above in the same pull request**: the note is a claim about the tree, and the folder's pin (`internal/cli/docs_managed_agent_converge_test.go`) reads the two against each other.
 
+## Ground-rules D3425 (F13): which of these rows a session still meets
+
+The ground rules re-decided every agent refusal ([`docs/ground-rules/reconciliation.md`](../ground-rules/reconciliation.md) §A, D3425). For the rows above:
+
+- **`fugaro accounts rm` stays refused to a coding agent's session** (D3425, §A: it deletes a credential, an irreplaceable delete), and the row's own reason stands — whether a repository or a profile still names the account is read out of documents the session itself writes, so no read here is evidence.
+- **`fugaro accounts add` is admitted for its declaration and never for its token** (D3425, §A: entering a secret value is a person's).
+- **The rigor refusals lift** — `fugaro rigor set`'s lowering, `fugaro rigor floor` and `fugaro rigor security rm` (D3425, §A; `docs/ground-rules/implementation-plan.md` AG3). **F13 corrects this note's reading of the rigor row**: the command's own fence is direction-sensitive, refusing a mode below what the project resolves to today and not a raise (`internal/cli/rigor.go`), so what a session meets today is the layer file's own rule — this machine's project layer file is outside every checkout, and a session may write it in no direction — and, on a managed project, the gate's allowlist, which carries no rigor key (D1027). The task that lifts it moves this bullet in the same pull request, as the line above the paragraphs says.
+
 ## The skill's paragraph (a handoff)
 
 `plugin/skills/setup/reference/managed.md` is where a user's agent reads what a managed project is, and it says — correctly — **never write that label yourself**. It is a Fugaro-owned skill file, shipped and replaced by the plugin, so this design writes the paragraph it owes **here**, for the plugin's own owner to place and pin at whatever release the plugin takes. Its subject is the one thing the file cannot say today, because the gate did not exist when it was written.

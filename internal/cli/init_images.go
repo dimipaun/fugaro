@@ -198,6 +198,31 @@ type imagesStage struct {
 
 func newImagesStage(e *initEngine) *imagesStage { return &imagesStage{e: e} }
 
+// RunsBefore is UP3's one conditional edge (D3475): the image builds read the
+// installation's own outputs, and on a machine that already records them —
+// the address of the budget database, the whole of what "this installation
+// exists and it is ours" means here (F6, budgetDatabaseKnown) — there is
+// nothing in the installation stage, or in the Firebase root behind it, for
+// the builds to wait for, so `fugaro update` submits them while the root is
+// still being looked at. A run that does not record them — the first install,
+// a machine whose config was never written — waits for both, as every other
+// stage does.
+//
+// The history leg is why the Firebase stage is in the same answer: on such a
+// machine the run mirrors no history image at all (items, F29), so the root it
+// would otherwise wait for is one nothing in this stage reads.
+//
+// It is a reading of what this run already has and never a plan: the stages it
+// runs before are the ones that would make the plan.
+func (s *imagesStage) RunsBefore(_ context.Context, needed string) bool {
+	switch needed {
+	case initflow.Installation, initflow.Firebase:
+	default:
+		return false
+	}
+	return s.e.lc != nil && s.e.budgetDatabaseKnown()
+}
+
 func (s *imagesStage) Name() string                 { return initflow.Images }
 func (s *imagesStage) SelfConfirming()              {}
 func (s *imagesStage) Verify(context.Context) error { return nil }
@@ -1042,6 +1067,12 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	// pinned, so it moves with it: an entry left on the release behind is the
 	// runner image every shared job of the project runs, and this stage is the
 	// only one that knows the pin the base moved to.
+	//
+	// The catalog moved is the run's own and not the file's: the entry this
+	// run composed before the loop is `e.lc`'s (writeDefaultCatalogEntry,
+	// migrateJobModelImages), the file has not it yet, and this stage may run
+	// before the stage that writes one either way (RunsBefore, D3475).
+	next.ImageCatalog = s.e.lc.ImageCatalog
 	for _, k := range slices.Sorted(maps.Keys(want)) {
 		s.e.repinDefaultCatalogEntry(&next, host, owner, k, want[k].pin, want[k].item.version)
 	}
@@ -1052,8 +1083,20 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	}
 	// The engine's own view of the local config follows the file it just
 	// wrote, so a rerun of this stage in the same process sees the pin and
-	// says No changes rather than resolving and confirming it again.
-	s.e.lc = &next
+	// says No changes rather than resolving and confirming it again. Only the
+	// members this stage wrote are taken from the file's copy, and never the
+	// whole of it: the file is a moment behind the run, and the members the
+	// run holds in memory and has not written yet — the profiles
+	// createDefaultProfiles composed before the loop, the catalog entry the
+	// same step wrote — are the run's, not this stage's to drop. Which of
+	// them are here is why this stage may run before the installation root
+	// plans at all (RunsBefore, D3475): it must leave what that stage reads
+	// exactly as it found it.
+	engine := *s.e.lc
+	engine.BaseImages = next.BaseImages
+	engine.ImageSource = next.ImageSource
+	engine.ImageCatalog = next.ImageCatalog
+	s.e.lc = &engine
 	if !r.o.planOnly {
 		r.publishSharedConfig(ctx, &next)
 	}
