@@ -100,16 +100,14 @@ func (s *checkoutStage) PastStops(stops []string) { s.pastStops = stops }
 func (*checkoutStage) SelfConfirming() {}
 
 // LocalUnderAgent: in a coding agent's session the loop applies this stage
-// instead of leaving it for the user (initflow.LocalUnderAgent). Every step it
-// has left is one the session may not take — the cloud half, whose writes are
-// not this machine's — so what the marker buys here is not the step but the
-// run's account of it: the stage's plan drops the cloud step under a marker,
-// in that step's own sentence (cloudAgentRefusal), and the apply leaves it for
-// the user as a named step with the command that runs it, where a stage the
-// loop never applied would be one line naming this door and nothing of what
-// became of the images. The machine's own writes — the pin and the plugin
-// in the user's own Claude Code — are the plugin stage's since U1, and that
-// stage is LocalUnderAgent for the same reason it is there.
+// instead of leaving it for the user (initflow.LocalUnderAgent), so the run
+// reaches the step and its own line rather than one line naming this door and
+// nothing of what became of the images. The stage reads no marker itself
+// (D3425): what a session may not take is the cloud half, and that half
+// answers for itself, in its own sentence, when it runs (cloudAgentRefusal).
+// The machine's own writes — the pin and the plugin in the user's own Claude
+// Code — are the plugin stage's since U1, and that stage is LocalUnderAgent for
+// the same reason it is there.
 func (*checkoutStage) LocalUnderAgent() {}
 
 // Left is the command that runs this stage's half in the user's own terminal:
@@ -152,11 +150,6 @@ type repoPlace struct {
 	// (R13), skipped for one the stage does not apply to, needs you for one
 	// only the owner can take the next step on.
 	state initflow.RepoState
-	// parked: this run does not run the step and never will (the cloud half in a
-	// coding agent's session, placeFor), so the stage is done with what it may
-	// do and still not done: the run reports the step as left for the user, and
-	// says so on every run until it is run where it can be.
-	parked bool
 }
 
 func (p repoPlace) repo() string { return p.view.Repo }
@@ -190,12 +183,11 @@ func (s *checkoutStage) plan(ctx context.Context) ([]repoPlace, string) {
 // config entry for cannot be built from here — the region, the registry host
 // and the image names are read from that entry — and that build is the owner's
 // go (V1, D3350, R20); and a run whose repository stage stopped for the user
-// builds nothing for the repository it stopped on (repositoryStopped). Under a
-// coding agent's marker the step is parked rather than skipped: it is the
-// user's, in the terminal where it can run.
+// builds nothing for the repository it stopped on (repositoryStopped). The step
+// a run may not take is not one of them: it answers for itself where it runs
+// (cloudAgentRefusal), so the plan keeps it whatever session this is (D3425).
 func (s *checkoutStage) placeFor(v repoView) repoPlace {
 	p := repoPlace{step: checkoutSteps[0], view: v, state: initflow.RepoDone}
-	u := s.placeCtx(initflow.Env{}, p)
 	switch {
 	case !v.Read():
 		p.skip, p.clause, p.state = v.Unread, "the repository could not be read", initflow.RepoUnread
@@ -207,8 +199,6 @@ func (s *checkoutStage) placeFor(v repoView) repoPlace {
 		p.skip, p.clause, p.state = s.repositoryStopped(), "the repository stage stopped for the user in this run", initflow.RepoSkipped
 	case !buildableHere(s.e.lc, v):
 		p.skip, p.clause, p.state = "this machine has no local config entry saying which provider serves it, so its job images cannot be built from here: onboard it here first ("+selfCommand()+" update --repo <its checkout>)", "this machine has no local config entry for it", initflow.RepoNeedsYou
-	case u.agent != "":
-		p.skip, p.clause, p.parked, p.state = cloudAgentRefusal(u), "a coding agent's session never applies cloud changes", true, initflow.RepoNeedsYou
 	default:
 		return p
 	}
@@ -386,8 +376,6 @@ func (s *checkoutStage) Check(ctx context.Context) (initflow.Status, error) {
 		}
 	}
 	switch {
-	case parked(places):
-		return initflow.Status{State: initflow.Todo, Detail: s.detail(places)}, nil
 	case allSkipped(places), todo || len(current) == 0:
 		// Every repository of the project is skipped for a reason of its own:
 		// there is nothing here for this stage to do.
@@ -398,22 +386,6 @@ func (s *checkoutStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{State: state, Detail: s.detail(places)}, nil
 	}
 	return initflow.Status{State: initflow.Done, Detail: "up to date: " + strings.Join(current, ", ")}, nil
-}
-
-// parked reports whether this run leaves one of the repositories' steps for the
-// user. A step that is parked is not done and never will be here, so the stage
-// is not done either: reporting it as such is what made a coding agent's
-// session read as a finished checkout while the images were never touched, and
-// what made the second run of one drop even the note that they were skipped.
-// The apply is what says which step it is (leftBehind), so the line keeps the
-// plan's own words on every run.
-func parked(places []repoPlace) bool {
-	for _, p := range places {
-		if p.parked {
-			return true
-		}
-	}
-	return false
 }
 
 // allSkipped reports whether every repository of the project is skipped here, so
@@ -522,7 +494,7 @@ func (s *checkoutStage) Apply(ctx context.Context, env initflow.Env) (initflow.O
 	if why != "" {
 		return initflow.Outcome{Detail: why}, nil
 	}
-	if allSkipped(places) && !parked(places) {
+	if allSkipped(places) {
 		// Nothing here is this stage's to run: every repository is skipped for a
 		// reason the plan's line already says, and there is nothing to ask
 		// about or build.
@@ -533,14 +505,13 @@ func (s *checkoutStage) Apply(ctx context.Context, env initflow.Env) (initflow.O
 		// The cloud step asks before every change, each billable build
 		// included, and there is no terminal here to ask at; the stage
 		// leaves the project for the user rather than running a step
-		// it cannot confirm. A coding agent's session
-		// is not that case, and it is the one the gate has to look at: the
-		// save from leaving the stage to the user there is no longer a step
-		// of its own (the pin and the plugin became the plugin stage's, U1),
-		// and what placeFor's agent arm drops is the cloud half alone — so a
-		// gate that answered the marker's no-terminal run with needs-you
-		// would leave the run's account of the images at the stage's own
-		// line, with none of the step's own sentence in it.
+		// it cannot confirm. A coding agent's session is not that case, and it
+		// is the one the gate has to look at: the loop applies this stage there
+		// (LocalUnderAgent), and what a session may not take of it is the cloud
+		// half alone, which answers for itself where it runs — so a gate that
+		// answered the marker's no-terminal run with needs-you would leave the
+		// run's account of the images at the stage's own line, with none of the
+		// step's own sentence in it.
 		return initflow.Outcome{}, &initflow.NeedsYouError{Left: s.Left()}
 	}
 	// The refresh reads its context off the command (image_refresh.go), and the
@@ -572,12 +543,10 @@ func (s *checkoutStage) Apply(ctx context.Context, env initflow.Env) (initflow.O
 			done = append(done, p.step.name+" for "+pluginwire.Printable(p.repo()))
 		}
 	}
-	out := initflow.Outcome{Detail: "No changes"}
 	if len(done) > 0 {
-		out = initflow.Outcome{Changed: true, Detail: "ran " + strings.Join(done, ", ")}
+		return initflow.Outcome{Changed: true, Detail: "ran " + strings.Join(done, ", ")}, nil
 	}
-	out.Left = s.leftBehind(env, places)
-	return out, nil
+	return initflow.Outcome{Detail: "No changes"}, nil
 }
 
 // printRepoStep is one step's line for one of the project's repositories: the
@@ -617,25 +586,6 @@ func (s *checkoutStage) stepFailure(r stepResult, u *stepCtx, step checkStep) er
 	}
 	return &initflow.StageError{Err: err, Fix: fmt.Sprintf("rerun %s in your own terminal window: its cloud step re-reads the build records, so the build that was not submitted is offered again (this stage's own check reads fugaro.yaml and the local config, never a build record)",
 		u.cloudCommand())}
-}
-
-// leftBehind is what this apply leaves the user, or nil: the parked cloud half,
-// as a step of this run that only the user can run. The command is the one the
-// parked step's own refusal names — this run's flags, for the project's
-// repositories (cloudCommand, againView) — rather than this stage's one line,
-// because the refusal is what knows the flags this run carries. The why is the
-// plan's line, in the step's own words (cloudAgentRefusal).
-func (s *checkoutStage) leftBehind(env initflow.Env, places []repoPlace) *initflow.Left {
-	for _, p := range places {
-		if !p.parked {
-			continue
-		}
-		u := s.placeCtx(env, p)
-		return &initflow.Left{Stage: initflow.Checkout, Kind: initflow.LeftCommand,
-			Text:     "in your own terminal window, not through a coding agent or a pipe, run this project's cloud half — the base images, the daily check jobs' config and the billable job-image builds, each confirmed as it is — by running",
-			Commands: []string{u.cloudCommand()}}
-	}
-	return nil
 }
 
 func (*checkoutStage) Verify(context.Context) error { return nil }

@@ -904,25 +904,16 @@ var propertyAgentSites = map[string]string{
 	// are the ones that reach it, an agent's session being refused by the
 	// installation step before that door runs at all.
 	"init_credentials.go readCredentialsBundle": "TestTheBundleIsNeverOpenedInAnAgentsSessionOrARunsProcess, TestTheRecordIsKeptUnderARunsProcessMarker and TestTheBackfillIsNotWrittenInAnAgentsSessionOrARunsProcess",
-	// The login unit's step (O9, Q2, T7 and D2700) refuses a marker itself
-	// rather than leaning on the loop's gate: it SKIPS with the marker's own
-	// sentence, because a unit is code that runs at every login and the drift
-	// a re-render would fix is what `doctor` reports until the person runs
-	// the command in their own terminal. Both doors share the read, and one
-	// test drives each: the setup door's skip, and the update door's — which
-	// writes nothing under a marker (no re-render, and no install of the unit
-	// D2700 has this door write where there is none) and leaves the machine
-	// exactly as it was.
-	"init_orchestrator_stage.go unitStepRead": "TestSetupNeverInstallsUnderAnAgentMarker (the setup door) and TestUpdateInAgentSessionWritesNoUnit (the update door)",
-	// The compute stage refuses a marker itself rather than leaning on the
-	// loop's gate, and it refuses FIRST, before the root's tfvars are written
-	// and planned: the stage is registered noYes, so the loop's own agent arm
-	// is not what stands in it, and a refusal read after the plan would have run
-	// terraform on a session the fence is for. The first test drives the refusal
-	// in a coding agent's session with the root untouched (no subcommand run at
-	// all) and with a terminal on its stdin as well as without one; the second
-	// drives the same step with no marker, where it applies.
-	"init_compute.go Apply": "TestComputeStageRefusesInAnAgentSession (under a marker, with the root untouched) and TestComputeStageProvisionsAfterATypedConfirmation (with none)",
+	// The login unit's step (O9, Q2, T7 and D2700) and the compute root's apply
+	// read no marker any more (D3425), so neither is listed here. A unit is
+	// written only in a run a person is at, and a coding agent's session is not
+	// one of those (initflow.PersonAtTheTerminal): the step skips through
+	// unitStepTodo with the line every run nobody is at leaves, which
+	// TestSetupNeverInstallsUnderAnAgentMarker and TestUpdateInAgentSessionWritesNoUnit
+	// drive, one door each. The apply's fences are the setup door's confirmation
+	// and the update door's gate, and what the update half still answers by the
+	// marker is its Check, below.
+	//
 	// The update half's Check answers before the read, for the reason the
 	// setup half's Apply refuses first: what the marker has to keep out of a
 	// session is the root's tfvars, init and show state, and a Check that read
@@ -930,6 +921,13 @@ var propertyAgentSites = map[string]string{
 	// when applied" there, and the test drives the update door under a marker:
 	// the refusal names it and no Terraform subcommand runs.
 	"init_compute.go Check": "TestTheComputeStageUnderUpdateIsRefusedInAnAgentSession",
+	// The secrets stage's list door answers a coding agent's session with its
+	// own line (D3425): the repositories whose names are missing, and the
+	// command that stores each, as a skip rather than the needs-you the same
+	// lines are for a person. The same test drives the door with no marker
+	// too, where the stage is needs-you and leaves its commands, so the skip is
+	// the marker's and not a stage that never stops.
+	"initsecrets.go checkList": "TestUpdateNeverAsksAnAgentOrJSON",
 }
 
 // The policy tail (init_policy_migrate.go policyMigrationConfirm) is not in
@@ -947,7 +945,7 @@ var propertyAgentSites = map[string]string{
 var outsideAgentSites = map[string]string{
 	"init.go refuseCoordinatorUnattended": "OUTSIDE: the marker is admitted (D3425) — a coding agent's session is read here and passes, so no marker refusal is left to drive. What the site refuses is a run with no terminal at all, marker or not, which is the flag's own requirement rather than a confirmation (the --coordinator opt-in; checkCoordinator's own arms refuse --yes beside it, and its steps confirm through ask, covered)",
 	"init.go publishSharedConfig":         "OUTSIDE: the shared-config publish after the local config is written; not a confirmation, it skips with a note under a marker",
-	"initsecrets.go Check":                "OUTSIDE: the wording of the secrets stage's detail; whether it prompts is canPrompt (an inline site)",
+	"initsecrets.go Check":                "OUTSIDE: the wording of the secrets stage's detail, and the skip a coding agent's session is answered with (D3425), which TestAgentSecretsStageSkipsWithLine drives on this door; whether it prompts is canPrompt (an inline site)",
 	"init_stages.go moveCredentialsImage": "OUTSIDE: unreachable under a marker through the loop — the credentials-service stage's own skip answers first (newCredentialsStage, in propertyAgentSites) and the loop never runs a stage it skipped, so this is the second of the two guards and no test drives it under one. It stays because what it guards is the resolve (cosign and the registry on the operator's ADC) and the tfvars write after it, which a session must not do even if a caller reaches the method by another route",
 	"init_repo_gate.go convergeOptIn":     "OUTSIDE: the wording of the repository gate's detail — it says whether --yes is named as a way in; whether the run may onboard at all is authState/onboardCovered (inline sites)",
 }

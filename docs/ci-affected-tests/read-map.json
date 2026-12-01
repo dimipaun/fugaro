@@ -8058,6 +8058,7 @@
         "internal/cli/image_refresh_steps.go",
         "internal/cli/init*.go",
         "internal/cli/init.go",
+        "internal/cli/init_checkout_upgrade.go",
         "internal/cli/init_compute.go",
         "internal/cli/init_firebase.go",
         "internal/cli/init_fugaroyaml.go",
