@@ -1401,8 +1401,6 @@ var batchGateConditions = []batchGateCondition{
 		alter: func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
 			f.ar.SetRepositoryMode("proj-1234", batchRegion, batchJobRepo, "REMOTE_REPOSITORY")
 		}},
-	{name: "a secret the installation did not create", id: "batch-secrets", want: "Fugaro did not create",
-		block: batchSecretBlock},
 	{name: "the block naming one of the installation's run accounts", id: "batch-run-accounts", want: "confused deputy",
 		block: strings.Replace(batchBlock, "service_account: "+batchRunAccount, "service_account: "+batchReaperAccount, 1)},
 	{name: "the installation's run accounts", id: "batch-run-accounts", want: "no Fugaro run account at all",
@@ -1663,76 +1661,46 @@ func TestDoctorBatchRefusesAnImageFromAPullThroughRepository(t *testing.T) {
 	}
 }
 
-// batchSecretBlock is batchBlock with the one `secrets:` entry an installation
-// publishes: an environment variable name and a Secret Manager secret's own
-// resource name, never a value (localcfg's Batch.Secrets).
+// batchSecretBlock is batchBlock with the one `secrets:` entry a block of the
+// release behind still carries: an environment variable name and a Secret
+// Manager secret's own resource name, never a value (localcfg's Batch.Secrets).
+// `fugaro update` removes the key in place (R10), so until an installation's
+// next update the block is READ rather than refused -- and read by no check:
+// nothing of a secret reaches a Batch job any more (D3104, D3107).
 var batchSecretBlock = batchBlock + "  secrets: { OPENROUTER_API_KEY: projects/proj-1234/secrets/" + batchSecretID + " }\n"
 
 // batchSecretID is the secret the block above names, and the one the fake is
-// seeded with: a project secret this installation created (the labels
-// internal/infra's own discovery lists them by).
+// seeded with: a project secret this installation did NOT create, which is the
+// entry the retired `batch-secrets` check refused.
 const batchSecretID = "fugaro-openrouter-key"
 
-// TestDoctorBatchRefusesASecretTheInstallationDidNotCreate is step 5's fourth
-// entry as its own case (plan 2026-10-19-compute-backend.md Task 10): the
-// batch block's `secrets:` entries become the job's secretVariables, the block
-// is published to the runs bucket, and the only thing the reader
-// (internal/cli's ParseShared) can hold them to is that they are secrets of the
-// anchor's project -- it has a name, a GCP project and a bucket, and no way to
-// ask which of that project's secrets this installation created. A writer with
-// objectAdmin on the bucket can therefore name any secret the project holds,
-// and this installation's own launcher would read it and hand its value to a
-// run's agents: step 4's shape, with a secret instead of an account.
+// TestDoctorHasNoBatchSecretsCheck is D3104's rule as a test: a Batch run's
+// credentials come from the credentials service alone, so nothing of a secret
+// is put on the job and doctor has no check about the block's `secrets:` at
+// all. The map survives in the block until `fugaro update` removes it (R10),
+// and an entry naming a secret this installation did not create -- the finding
+// the retired `batch-secrets` check made -- is a config fact now, refused by
+// nothing.
 //
-// The shape this task took is the ownership label, which is the same kind of
-// answer step 4 takes from the account's display name: every Fugaro-created
-// secret carries fugaro=managed (gcp.LabelManaged), which is what
-// internal/infra's own discovery lists its secrets by, and a secret of the
-// project without it is not one this installation created whatever its name.
-// The gate refuses an installation that selects the backend for such an entry.
-//
-// Mutation (drop the check; or compare names instead of reading the label): the
-// foreign case stops failing, and the case below of the installation's own
-// secret -- which no name rule could tell from it -- starts failing.
-func TestDoctorBatchRefusesASecretTheInstallationDidNotCreate(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		labels  map[string]string
-		want    bool
-		comment string
-	}{
-		{"a secret this installation created", map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: "aurora"}, true,
-			"the labels internal/infra's discovery lists an installation's project secrets by"},
-		{"a secret of the project Fugaro did not create", map[string]string{"owner": "teammate"}, false,
-			"a secret another team's deployment wrote: the block is published, so naming it is what the gate refuses"},
-		{"a secret of the project with no labels at all", nil, false,
-			"a stranger's secret never carries the ownership label"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r, f := newDoctorRig(t), newBatchFakes(t)
-			batchProvisioned(t, r, f)
-			r.sm.Seed(batchSecretID, tc.labels, []byte("not-a-real-value"))
-			r.withBatchSelected(t, f, batchSecretBlock, batchLists)
+// Mutation (restore doctorBatchSecrets): a check with this id comes back and
+// the scan fails.
+func TestDoctorHasNoBatchSecretsCheck(t *testing.T) {
+	r, f := newDoctorRig(t), newBatchFakes(t)
+	batchProvisioned(t, r, f)
+	r.sm.Seed(batchSecretID, map[string]string{"owner": "teammate"}, []byte("not-a-real-value"))
+	r.withBatchSelected(t, f, batchSecretBlock, batchLists)
 
-			c, ok := doctorCheckByID(r.runDoctorJSON(t).Checks, "batch-secrets")
-			if !ok {
-				t.Fatal("doctor reports no batch-secrets check")
-			}
-			if c.OK != tc.want {
-				t.Fatalf("the block's secret with labels %v: %+v, want ok=%v (%s)", tc.labels, c, tc.want, tc.comment)
-			}
-			if tc.want {
-				return
-			}
-			if c.Severity != "" {
-				t.Errorf("the finding has severity %q: an installation that selects the backend is refused for it", c.Severity)
-			}
-			for _, want := range []string{batchSecretID, "OPENROUTER_API_KEY", gcp.LabelManaged + "=" + gcp.ManagedValue, "did not create"} {
-				if !strings.Contains(c.Problem, want) {
-					t.Errorf("the finding does not name %q: %s", want, c.Problem)
-				}
-			}
-		})
+	o := r.runDoctorJSON(t)
+	for _, c := range o.Checks {
+		if c.ID == "batch-secrets" {
+			t.Errorf("doctor reports a batch-secrets check: a Batch job mounts nothing (D3104, D3107), so no check reads the block's `secrets:` map: %+v", c)
+		}
+		if strings.HasPrefix(c.ID, "batch-") && strings.Contains(c.Problem+c.Fix, "batch.secrets") {
+			t.Errorf("check %s reads the block's `secrets:` map: %s %s", c.ID, c.Problem, c.Fix)
+		}
+	}
+	if !o.OK {
+		t.Errorf("an installation whose block still names a secret is refused: the map is read and not gated on (R10): %+v", failingChecks(o))
 	}
 }
 
