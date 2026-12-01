@@ -2807,6 +2807,50 @@ describe('the spawn table and the argv it builds', () => {
     }
   })
 
+  it('builds the fleet halt as `budget kill --all`, with no argument a payload can widen', () => {
+    // **The console-fixes plan's RH, from the spawn side** (D3530). This is the
+    // one row here whose words stop work, so its argv is pinned word for word
+    // rather than read back off the table: the command path's three words, the
+    // reason the contract spells, and the installation's flag. `--all` is the
+    // whole project and the only scope the row may name -- a repository or a
+    // workspace would be a kill the button does not describe, and `src/main/ipc.ts`
+    // refuses both scopes for every caller -- and the reason is
+    // `src/shared/halt.ts`'s sentence rather than anything a renderer sends.
+    const row = SPAWN_COMMANDS.find((candidate) => candidate.operation === 'fleet.halt')
+    expect(row?.words.join(' ')).toBe('budget kill --all')
+    expect(row?.reasonFlag).toBe('--reason')
+    // **No declared argument at all**, which is this table's way of saying that
+    // nothing a renderer sends reaches the child: the project is main's own read
+    // of the active installation, the reason is the column above, and the count
+    // comes from the existing `budget.show` row.
+    expect(row?.args).toEqual([])
+    expect([...argvFor('fleet.halt', {}, safeContext())]).toEqual([
+      'budget',
+      'kill',
+      '--all',
+      '--reason',
+      HALT_REASON,
+      '--project',
+      PROJECT,
+    ])
+    // A payload that names a scope is refused by name before any process exists,
+    // and the keys below are the ones a kill could be widened with -- including
+    // `all`, which is a word of the command path rather than an argument.
+    for (const key of ['repo', 'workspace', 'scope', 'all', 'reason']) {
+      expect(() => argvFor('fleet.halt', { [key]: 'example-owner/example-repo' }, safeContext()), key).toThrow(
+        /does not declare/,
+      )
+    }
+    // ...and `--workspace` is a flag this module may not emit at all, on any
+    // row, which is one ban the flag list itself carries. `--repo` is a declared
+    // argument of other rows (`runs ls`, `user ls`), so the halt is kept off that
+    // one by the argv pin above and by the never table (`ipc.test.ts`), not here.
+    expect(SPAWN_FLAGS).not.toContain('--workspace')
+    for (const other of SPAWN_COMMANDS) {
+      expect(argvFor(other.operation, {}, contextFor(other.operation)), other.operation).not.toContain('--workspace')
+    }
+  })
+
   it('refuses a flag the console must never emit, through the never table', () => {
     expect(() => argvFor('budget.show', {}, safeContext())).not.toThrow()
     // `--strict` and `--follow` are rows of the never table, and the guard is

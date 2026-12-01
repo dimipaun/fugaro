@@ -4141,6 +4141,70 @@ func TestFilledServiceServedAuthsDropsProviderKeysToo(t *testing.T) {
 	}
 }
 
+// TestAMountGoesOnlyWhenTheBundleIsReady is KS13's own condition at the spec,
+// and the row docs/keys-through-service/implementation-plan.md verifies by this
+// name: a mount is dropped only where the bundle holds every key the repository
+// needs. The half of that fact internal/infra can read is the record the
+// update wrote from the bundle (localcfg.Repo.CredentialsServiceReady,
+// written by internal/cli's credentialsBundleServes over
+// credentialsProviderEntries — TestABundleMissingAProviderEntryIsNotReady is
+// that half, at the door that writes it), and the record is the whole of the
+// lever here: the plans below differ in it and in nothing else, the
+// installation's block is there in two of them, and the published node's budget
+// mode is read by nothing at all (AB15, D3009).
+//
+// The block alone is not the answer, which is the release blocker
+// docs/credentials-service/default-on.md §1.4 states: an installation that has
+// deployed the service holds no entry for a repository whose bundle it has not
+// read, and a job of that repository mounting nothing would be sent to a
+// service that answers its call with the loader's refusal, with no key of its
+// own to fall back on (R10, F26, F32).
+//
+// The mutation (run, restored): drop `ready` from CredentialsServiceServes —
+// the deployed repository is served, its mounts go with it, and every clause
+// below about the unvouched plan fails.
+func TestAMountGoesOnlyWhenTheBundleIsReady(t *testing.T) {
+	const apiKeyAgent = `agent: { auth: api-key }`
+	providerKey := config.ProviderKeyEnv("openrouter-api-key") + "=openrouter-api-key"
+
+	offIn := repoRootInputs(t, apiKeyAgent)
+	offIn.LC = parseLC(t, repoRootAPIKeyLC)
+	off, err := Repo(offIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offMounts := modelMountsOf(off.Workflows["web"])
+	if !slices.Contains(offMounts, providerKey) {
+		t.Fatalf("the fixture mounts no provider key with no service at all (%v): the key a routed call falls back on is this test's subject, and the assertions below would pass vacuously", offMounts)
+	}
+
+	// The installation that deployed the service and holds no record for this
+	// repository: the block is planned and the bundle has not been read.
+	deployed := repoRootDeployed(t, apiKeyAgent, repoRootAPIKeyLC, config.BudgetEnforce)
+	if deployed.ModelSecretsServed != config.ModelSecretServedNone {
+		t.Errorf("a repository with no record of its own plans model_secrets_served = %q, want %q: the record is what says the bundle holds every entry this repository's calls need, and the block is not it (KS13, R12)", deployed.ModelSecretsServed, config.ModelSecretServedNone)
+	}
+	if got := modelMountsOf(deployed.Workflows["web"]); !slices.Equal(got, offMounts) {
+		t.Errorf("the repository root of an installation that deployed the service but holds no record for this repository mounts %v, want %v, every credential it mounted with no service at all: a job that mounted nothing would be sent to a service answering its call with the loader's refusal, with no key of its own to fall back on (R10, F26, F32)", got, offMounts)
+	}
+
+	// The same installation once the update has read the bundle and written the
+	// record on this repository's entry: the same block, and the mounts go.
+	served := repoRootServed(t, apiKeyAgent, repoRootAPIKeyLC, config.BudgetEnforce)
+	if served.ModelSecretsServed != config.ModelSecretServedAll {
+		t.Fatalf("the vouched-for repository's root plans model_secrets_served = %q, want %q: nothing below would be about a dropped mount (KS13)", served.ModelSecretsServed, config.ModelSecretServedAll)
+	}
+	if got, want := modelMountsOf(served.Workflows["web"]), withoutModelMounts(offMounts); !slices.Equal(got, want) {
+		t.Errorf("the vouched-for repository's web job mounts %v, want %v: the bundle holds an entry for every provider credential this repository's config names, so the provider's key goes with the two Claude ones and nothing else does (KS13, R10, R12)", got, want)
+	}
+	if !maps.Equal(deployed.Secrets, served.Secrets) {
+		t.Errorf("the record moved the secret containers: %v, want %v. A container carries prevent_destroy, so a dropped one plans a destruction the root refuses and reports a live container as retired", served.Secrets, deployed.Secrets)
+	}
+	if got, want := served.Workflows["web"].Env[runner.SecretEnvsVar], redactionEnvs(served.Workflows["web"].SecretEnv); got != want {
+		t.Errorf("%s = %q for the vouched-for repository, want %q, the mounts it has left: a mounted credential left off the list is one the runner would print", runner.SecretEnvsVar, got, want)
+	}
+}
+
 // TestOwnRemovalsAllowDeleteAdmitsTheModelDrop is B2.7's half of the four tests
 // of the guard's allow-list (the proxied token's, the fetched class's and the
 // build flip's carry the other three): the model credentials a switched

@@ -1789,6 +1789,78 @@ describe('the never-reachable table', () => {
     })
   }
 
+  it('reaches exactly one kill, and it is the fleet halt', () => {
+    // **The turned-around half of the loop above, for `budget kill`** (the
+    // console-fixes plan's RH, D3530). The command row is a total ban with one
+    // name-keyed exception, and this is the other side of it: the surface drives
+    // the command through one operation and one argv, and both are named here
+    // rather than read back from the exception. A table that grew a second kill
+    // row, or a row that grew a scope word, fails the literals below.
+    const drivers = operationsDriving('budget kill')
+    expect(drivers.map((operation) => operation.name)).toEqual(['fleet.halt'])
+    expect(drivers.map(argvOf)).toEqual(['budget kill --all'])
+    // No argument at all: what reaches the child is the row's own words, the
+    // contract's reason and the installation's project, so nothing a renderer
+    // sends can name a scope or a reason.
+    expect(drivers[0]?.args).toEqual([])
+
+    // The exception is one name of this table's own, which is what keeps it a
+    // grant for a row rather than a permission for a word.
+    const row = NEVER_REACHABLE.find((entry) => entry.shape === 'command' && entry.value === 'budget kill')
+    expect(row?.except).toEqual(['fleet.halt'])
+    // ...and it is read for that name alone: a caller that names none, or a
+    // second operation on the same command, still meets the ban.
+    expect(isNeverReachable({ command: 'budget kill', flags: [] })?.value).toBe('budget kill')
+    expect(isNeverReachable({ name: 'runs.cancel', command: 'budget kill', flags: [] })?.value).toBe('budget kill')
+    expect(isNeverReachable({ name: 'fleet.halt', command: 'budget kill --all', flags: [] })).toBeNull()
+  })
+
+  it('refuses `budget kill --repo` and `--workspace`, and the halt’s exception does not widen', () => {
+    // **RH's second case.** The exception above grants a row of this table and
+    // not a word of the command: the two other scopes stay refused for every
+    // caller, and the halt is a caller of them like any other -- a kill that
+    // named a repository would be a kill the operator asked for somewhere else
+    // than the button says.
+    for (const scope of ['--repo', '--workspace']) {
+      expect(isNeverReachable({ command: 'budget kill', flags: [scope] })?.value, scope).toBe(scope)
+      // The halt's own name does not get the word through, in either shape a
+      // later edit could take: the word added to the argv the row drives...
+      expect(
+        isNeverReachable({ name: 'fleet.halt', command: 'budget kill --all', flags: [scope] })?.value,
+        scope,
+      ).toBe(scope)
+      // ...or the command path narrowed to a scope, which is the argv a button
+      // labelled with one repository would build.
+      expect(isNeverReachable({ name: 'fleet.halt', command: `budget kill ${scope}`, flags: [] })?.value, scope).toBe(
+        scope,
+      )
+    }
+    // The same fact read from the surface's side: the halt's argv names neither
+    // word, and the row declares no argument that could spell one.
+    for (const operation of operationsDriving('budget kill')) {
+      expect(argvOf(operation) ?? '', operation.name).not.toContain('--repo')
+      expect(argvOf(operation) ?? '', operation.name).not.toContain('--workspace')
+      expect(operation.args.map((argument) => argument.key), operation.name).toEqual([])
+    }
+  })
+
+  it('refuses `budget resume`, which no exception and no operation reaches', () => {
+    // **RH's third case, and the one the plan asked to leave untouched.**
+    // Clearing the kill switch is not the console's to do, so the row is a plain
+    // command row with no exception at all -- and the surface drives no argv of
+    // it: `--all` beside it changes nothing, and neither the halt's name nor the
+    // halt's own command path unrefuses it.
+    const row = NEVER_REACHABLE.find((entry) => entry.shape === 'command' && entry.value === 'budget resume')
+    expect(row).toBeDefined()
+    expect(row?.except).toBeUndefined()
+    expect(isNeverReachable({ command: 'budget resume', flags: [] })?.value).toBe('budget resume')
+    expect(isNeverReachable({ command: 'budget resume', flags: ['--all'] })?.value).toBe('budget resume')
+    expect(isNeverReachable({ name: 'fleet.halt', command: 'budget resume --all', flags: [] })?.value).toBe(
+      'budget resume',
+    )
+    expect(operationsDriving('budget resume')).toEqual([])
+  })
+
   it('refuses a table with budget kill in it, before a window exists', () => {
     const mutated: readonly ConsoleOperation[] = [
       ...CONSOLE_OPERATIONS,
@@ -5302,6 +5374,28 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
         new Set(REDUCED_VIEW_OPERATIONS[view]).size,
       )
     }
+  })
+
+  it('is the one kill the reduced view keeps, and a reduced console refuses it without spawning', async () => {
+    // **RH's fourth case.** `kill` was an empty view id until this task: the
+    // kill-switch *controls* ride in `live.watch` (C10) and the surface had no
+    // operation that sets the switch at all. The halt is that operation, so the
+    // view is the halt's and nothing else's -- and the two sides are the same
+    // operation, read here from the mapping and from the allow-list.
+    expect(REDUCED_VIEW_OPERATIONS.kill).toEqual(['fleet.halt'])
+    expect(operationsDriving('budget kill').map((operation) => operation.name)).toEqual([
+      ...REDUCED_VIEW_OPERATIONS.kill,
+    ])
+    // A reduced console refuses it at the gate rather than at the dialog: the
+    // refusal is the console's own sentence, and the source was never reached --
+    // so no count is read, no confirmation window is opened and no kill is
+    // spawned.
+    const { bridge, reached } = reducedConsole(REDUCED_HANDSHAKE)
+    const reply = await asCallable(
+      (bridge as unknown as Record<string, unknown>)[methodFor('fleet.halt')],
+    )(WELL_FORMED['fleet.halt'])
+    expect(reply).toEqual({ ok: false, reason: REDUCED_REFUSAL })
+    expect(reached).toEqual([])
   })
 
   it('refuses a withheld read without reaching the source, and answers its own sentence', async () => {
