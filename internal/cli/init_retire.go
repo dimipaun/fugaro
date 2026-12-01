@@ -67,6 +67,10 @@ var (
 // A run that cannot ask reads the set and names it instead, exactly as
 // retireManaged refuses to retire for the same reason, and the next update at
 // a terminal makes the retirement.
+//
+// It is not an override of the gate: a managed project's own verdict stands
+// where retireManaged refused, and this is only what a project nothing flags
+// does in the gate's place (planRepo asks for it there).
 func (r *initRun) retireByItself() bool {
 	return !r.o.planOnly && r.canType()
 }
@@ -1024,16 +1028,20 @@ var retireAdmittedRules = []string{
 // retireManagedStops is what a managed project's plain update prints when it
 // will not make the retirement by itself: the addresses that stopped it, one
 // line each with the reason in the type's own words, so an owner reads what
-// this is rather than a run that quietly stopped. It names no flag: the
-// command that retires the rest is the one the summary above already named.
+// this is rather than a run that quietly stopped. Nothing retires them
+// afterwards -- the gate's verdict is the managed project's own, and the flag
+// that used to overrule it is gone (UO4a) -- so the block says that too, and
+// what a person can still do by hand.
 func retireManagedStops(stopped []infra.RetireStop) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "note: a managed project's own update retires the derived resources it created and no others, and %d %s of this retirement %s not among them: nothing was removed from Terraform's state and nothing was deleted here, and this retirement keeps the confirmations it has always had:\n",
+	fmt.Fprint(&b, "note: a managed project's own update retires the derived resources it created and no others.\n")
+	fmt.Fprintf(&b, "%d %s of this retirement %s not among them:\n",
 		len(stopped), plural(len(stopped), "address", "addresses"), plural(len(stopped), "is", "are"))
 	for _, s := range stopped {
 		fmt.Fprintf(&b, "  %s — %s\n", s.Address, s.Why)
 	}
-	fmt.Fprintf(&b, "The command above is the one that retires it, with the plan and the confirmations it has always asked for.")
+	fmt.Fprint(&b, "nothing was removed from Terraform's state and nothing was deleted here.\n")
+	fmt.Fprint(&b, "No fugaro command retires them: take one out of the state by hand, in this root's workdir, with terraform state rm.\n")
 	return b.String()
 }
 

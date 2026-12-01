@@ -327,35 +327,50 @@ func TestUpdateManagedStopsAtADataHoldingAddress(t *testing.T) {
 }
 
 // The same set a managed project retires by itself, on an UNMANAGED project:
-// nothing changed. The refusal is the one it has always been, nothing of the
-// retirement runs, and no record of it is written — the gate is the managed
-// project's. The door is `--repo`, which is the one an unmanaged project has:
-// a plain `fugaro update` there stops at TN1's own door before any stage, so
-// the repository root's own judged plan is reached only through the door the
-// refusal names. What this test is about is that `--retire` is the only thing
-// that retires here, exactly as before, and no step of the run before it asks
-// a question an unmanaged project's run does not answer.
-func TestUpdateUnmanagedStillRefusesTheSameRetirement(t *testing.T) {
+// the gate is the managed project's, and so is the no-prompt treatment and the
+// record it leaves. Here the retirement is the terminal's own (UO4a, D3421) —
+// the two typed confirmations the gate stands in for — and nothing of it is
+// written as a managed project's decision. The door is `--repo`, which is the
+// one an unmanaged project has: a plain `fugaro update` there stops at TN1's
+// own door before any stage, so the repository root's own judged plan is
+// reached only through the door the refusal names. What this test is about is
+// that the flag's own retirement is the terminal's everywhere, managed project
+// or not, and that the gate and its record stay the managed project's.
+func TestUpdateUnmanagedRetiresTheSameSetAtATerminal(t *testing.T) {
 	r := newRetireRig(t, retireOpts{protection: true, keptAsNote: true, member: true})
+	useFakeBuilder(t)
 	r.unmarkedInstallation(t)
 	storedRepoSecrets(t, r)
+	// The terminal's retirement settles this root before the converge that
+	// follows it, and that converge reads the plan the apply has left behind:
+	// the addresses are out of the state, so it deletes none of them. The rig
+	// answers one plan to every pass, which would plan the delete of a state the
+	// retirement has already settled — a plan no terraform produces, and one the
+	// guard refuses — so the retirement's own plan is the first answer and the
+	// root's second plan, the one the apply leaves, is the clean one
+	// (newManagedRetireRig scripts the same pair).
+	r.script["plan@repo"] = []map[string]any{{"exit": 2}, {"exit": 0}}
+	r.save(t)
 	before := logNames(t, "update")
 	out, errOut, err := executeStdin(t, "", "update", "--repo", ".")
-	// The refusal is the returned error and the summary's own words are the
-	// log's (printRetirements): neither is on the terminal, so both are read.
-	text := readOut(out, errOut, err) + logsAdded(t, before, "update")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("exit %d, err %v\n%s; want the refusal an unmanaged project has always had", ExitCode(err), err, text)
+	if err != nil {
+		t.Fatalf("exit %d, err %v\n%s%s; want the retirement the terminal confirms", ExitCode(err), err, out, errOut)
 	}
-	for _, want := range []string{"no apply can delete", updateNextCommand} {
+	text := readOut(out, errOut, err) + logsAdded(t, before, "update")
+	for _, want := range []string{"⚠ This change retires", "deleted the orphaned Cloud Run job " + retireJobName} {
 		if !strings.Contains(text, want) {
-			t.Errorf("the refusal does not say %q:\n%s", want, text)
+			t.Errorf("the run does not say %q:\n%s", want, text)
 		}
+	}
+	if call := strings.Join(flatten(r.ran(t, "state rm")), " "); !strings.Contains(call, retireJobAddr) {
+		t.Errorf("the state removal did not take the protected job's address out: %s", call)
+	}
+	if deletes := r.run.JobDeletes(); len(deletes) != 1 || !strings.Contains(deletes[0], retireJobName) {
+		t.Errorf("job deletes = %v, want the retired variant's job through the API", deletes)
 	}
 	if strings.Contains(text, "a managed project's own update retires") {
 		t.Errorf("an unmanaged run read the managed project's own line:\n%s", text)
 	}
-	noRetirementRan(t, r, text)
 	if recs := retirementRecords(t, r); len(recs) != 0 {
 		t.Errorf("an unmanaged project wrote %d retirement record(s): %+v", len(recs), recs)
 	}
@@ -374,7 +389,7 @@ func TestUpdateManagedAgentSessionIsNotRetired(t *testing.T) {
 		t.Fatalf("exit %d, err %v\n%s; want the refusal a session has always read", ExitCode(err), err, text)
 	}
 	if !strings.Contains(text, "no apply can delete") || !strings.Contains(text, updateNextCommand) {
-		t.Errorf("the session does not read the refusal that names --retire:\n%s", text)
+		t.Errorf("the session does not read the refusal that names the command that can finish it:\n%s", text)
 	}
 	noRetirementRan(t, r, text)
 	if recs := retirementRecords(t, r); len(recs) != 0 {

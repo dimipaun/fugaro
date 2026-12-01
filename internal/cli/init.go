@@ -7474,14 +7474,21 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 				r.recordUpdate(ctx, lc, rets)
 				return ready, missing, nil
 			}
-			// An unmanaged project retires it with the two typed
+			// A managed project's own verdict stands, the addresses it
+			// refuses included: the gate is what tells this project's data
+			// from the resources fugaro made, it asks for a person's terminal
+			// itself, and the flag that used to overrule it is gone (UO4a).
+			// The run falls to the refusal below, which is what a plain run
+			// on such a project has always read.
+			//
+			// A project nothing flags retires it with the two typed
 			// confirmations in the gate's place (UO4a, D3421): the flag that
 			// used to ask for this run is gone, so what it asked for is what
 			// a plain update does wherever a person is at the terminal to
 			// confirm it. A run nobody can ask -- --json, a pipe, a coding
 			// agent's session -- retires nothing, which the summary above
 			// has already named along with what is left to retire.
-			if r.retireByItself() {
+			if !r.gateUnderway() && r.retireByItself() {
 				if err := r.retirePlan(ctx, c, t, wd, ready, rets, opts, im); err != nil {
 					return infra.RepoSpec{}, nil, err
 				}
