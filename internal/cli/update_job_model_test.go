@@ -68,12 +68,17 @@ func jobModelGateRig(t *testing.T, off []string, built bool) (*migrationRig, str
 		t.Cleanup(func() { config.ServiceHeldSecretNames = prev })
 	}
 	// secrets-brokering's switch: the service's block in this machine's config
-	// and the repository record R12 writes beside it.
+	// and the repository record R12 writes beside it. Two repositories are
+	// served — the one the mapping moves, which is what the piece is about, and
+	// acme/app, which it does not move: a rig that served only the unmoved one
+	// would pass a project-wide check and move a workflow nothing serves.
 	if on("secrets-brokering's switch") {
 		e.lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
-		repo := e.lc.Repos["acme/app"]
-		repo.ProviderKeysServed = localcfg.RecordSwitch(true)
-		e.lc.Repos["acme/app"] = repo
+		for _, name := range []string{"acme/app", "acme/other"} {
+			repo := e.lc.Repos[name]
+			repo.ProviderKeysServed = localcfg.RecordSwitch(true)
+			e.lc.Repos[name] = repo
+		}
 	}
 	// model-credentials-routing release 2: the published node's own member.
 	if on("model-credentials-routing release 2") {
@@ -153,10 +158,12 @@ func TestUpdateSwitchesJobs(t *testing.T) {
 }
 
 // TestUpdateSkipsWithMissingPiece: each of D3604's four pieces on its own, and
-// the two records that are there but unusable. Every case drops the whole
-// mapping — a written map with no entry, which is how a published one is taken
-// away — so an installation that switched too early is put back on the
-// per-account jobs, and every case names what the switch waits for.
+// the records a piece is there but unusable through: a mapped repository the
+// credentials service does not serve, an entry no build has produced, and a
+// piece's own record this run cannot read. Every case drops the whole mapping —
+// a written map with no entry, which is how a published one is taken away — so
+// an installation that switched too early is put back on the per-account jobs,
+// and every case names what the switch waits for.
 func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 	for _, tc := range []struct{ name, off string }{
 		{name: "launcher-does-not-mint", off: "launcher-does-not-mint"},
@@ -181,6 +188,31 @@ func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a mapped repository the service does not serve", func(t *testing.T) {
+		h, _ := jobModelGateRig(t, nil, true)
+		// The rig serves the mapped repository; this takes that back and leaves
+		// another repository of the project served, which is the state a check
+		// of the project as a whole passes on and a run on a profile job cannot
+		// authenticate under: the job mounts no key of its own.
+		e := h.s.e
+		mapped := e.lc.Repos["acme/other"]
+		mapped.ProviderKeysServed, mapped.StageAccountServed = nil, nil
+		e.lc.Repos["acme/other"] = mapped
+		if !e.lc.Repos["acme/app"].ProviderKeysServedOn() {
+			t.Fatal("the rig leaves acme/app unserved too, so this case says nothing about judging the mapped repository")
+		}
+		if e.jobModelSwitch(t.Context()) {
+			t.Fatalf("the gate switched over a mapped repository the service does not serve:\n%s", h.out.String())
+		}
+		want := "the job switch waits on secrets-brokering's switch for acme/other"
+		if out := h.out.String(); !strings.Contains(out, want) {
+			t.Errorf("the skip does not name the unserved repository:\n%s", out)
+		}
+		if got := e.lc.WorkflowImages; len(got) != 0 {
+			t.Errorf("the mapping was kept over an unserved repository: %v", got)
+		}
+	})
 
 	t.Run("an entry no build has produced", func(t *testing.T) {
 		h, entry := jobModelGateRig(t, nil, false)

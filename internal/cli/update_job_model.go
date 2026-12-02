@@ -171,32 +171,59 @@ func (e *initEngine) jobModelInstallationVars() ([]byte, error) {
 
 // secretsBrokeringOn is piece two as the project's own records answer it: the
 // installation has opted into the credentials service (the block the update that
-// deployed it wrote) and at least one repository records that the service holds
-// what its runs would ask it for (R12's two facts, ProviderKeysServedOn and
-// StageAccountServedOn).
+// deployed it wrote) and every repository the mapping moves records that the
+// service holds what its runs would ask it for (R12's two facts,
+// ProviderKeysServedOn and StageAccountServedOn).
 //
 // Both halves are the switch's own, and the second is not the first spelled
 // again: a project that deployed the service for one repository serves no other
 // until that repository's root is re-applied, and a run of one it does not
 // serve reaches for the key its job mounts.
+//
+// It is asked of the repositories the mapping moves and not of the project, and
+// that is the whole point: a profile job mounts no credential of its own
+// (infra's profile jobs), so a workflow the mapping moves whose repository the
+// service does not serve is a run with nothing to authenticate with — the early
+// switch this gate exists to stop. One served repository elsewhere in the
+// project answers for none of them.
+//
+// The mapping is judged whole rather than key by key, because a mapping with
+// some workflows moved and their repository's others left behind is mixing job
+// models inside one repository, which the plan declines (D3604). So an unserved
+// repository blocks the switch, and the line names it.
 func (e *initEngine) secretsBrokeringOn() jobModelSwitchPiece {
 	const name = "secrets-brokering's switch"
 	if !e.credentialsServiceInstalled() {
 		return jobModelSwitchPiece{name: name}
 	}
-	return jobModelSwitchPiece{name: name, on: jobModelRepoBrokered(e.lc)}
+	if repo, unserved := jobModelUnservedRepo(e.lc); unserved {
+		return jobModelSwitchPiece{name: name + " for " + repo}
+	}
+	return jobModelSwitchPiece{name: name, on: true}
 }
 
-// jobModelRepoBrokered reports whether any repository this config lists records
-// that the credentials service serves it.
-func jobModelRepoBrokered(lc *localcfg.Config) bool {
-	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
-		r := lc.Repos[name]
-		if r.ProviderKeysServedOn() || r.StageAccountServedOn() {
-			return true
+// jobModelUnservedRepo is the first repository the mapping moves that the
+// credentials service does not serve, as this config spells it, and whether
+// there is one.
+//
+// A repository is served when its own record says so; a repository this config
+// does not list at all is not served, because nothing recorded the switch for
+// it. An empty mapping has no repository to be unserved by, which the gate's
+// own early return already covers.
+func jobModelUnservedRepo(lc *localcfg.Config) (string, bool) {
+	for _, key := range slices.Sorted(maps.Keys(lc.WorkflowImages)) {
+		canonical, _, ok := projectpolicy.CutWorkflowImageKey(key)
+		if !ok {
+			continue
 		}
+		name := projectpolicy.RepoName(canonical)
+		entry, ok := lc.RepoFor(name)
+		if ok && (entry.ProviderKeysServedOn() || entry.StageAccountServedOn()) {
+			continue
+		}
+		return name, true
 	}
-	return false
+	return "", false
 }
 
 // jobModelAppKeyServed is piece three: the GitHub App's private key is a
