@@ -233,7 +233,7 @@ workflows:
       # (`pkg.Test`) turned into a `go test -run` name and package. It is what makes the
       # next verify a `retry` (D3501) rather than the failing step's whole selection again,
       # so a fix re-runs the tests it broke and the packages it reached, and not the 40,000
-      # tests run 20261202-211638-0614 ran twice.
+      # tests run 9c22 ran twice.
       rerun_failed: { command: "sh scripts/verify-rerun.sh", each: "{id}" }
       # The reports the wrapper writes, under the gitignored reports/ the .gitignore
       # explains. Naming them here is what keeps this workflow off config.DefaultReports,

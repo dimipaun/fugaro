@@ -429,8 +429,7 @@ func TestVerifyFinalOnlyAppliesToATestRun(t *testing.T) {
 // the failures it re-ran and what it measured. This is what changed in the
 // old TestVerifyRerunMakesNoSelectionOfItsOwn, which pinned the opposite: a
 // rerun was handed neither variable and recorded no scope, and the step after
-// a failure had nothing to measure from but the whole change (D3501, run
-// 20261202-211638-0614).
+// a failure had nothing to measure from but the whole change (D3501, run 9c22).
 func TestVerifyRerunMakesTheFailuresItsSelection(t *testing.T) {
 	f := setup(t)
 	f.fails(t, "beta")
@@ -457,7 +456,7 @@ func TestVerifyRerunMakesTheFailuresItsSelection(t *testing.T) {
 // one runs the failures first and then the repository's own test command,
 // which, handed the failing record's head as its base and the scope `retry`,
 // runs what the change since that head reaches and not the failing step's
-// whole selection (D3501, run 20261202-211638-0614).
+// whole selection (D3501, run 9c22).
 func TestVerifyRetriesAfterAFailure(t *testing.T) {
 	f := setup(t)
 	f.fails(t, "beta")
@@ -508,8 +507,8 @@ func TestVerifyRetryOnTheSameCommitRunsOnlyTheFailures(t *testing.T) {
 // TestVerifyFinalRetriesAfterAFailure: the run's last verify is a test step
 // like any other, so when the one before it failed it is the retry too — the
 // failures and the change since the failing record, not the whole change
-// against the base branch. It is the cost run 20261202-211638-0614 was spent
-// on: its final verify re-ran the whole selection a second time.
+// against the base branch. It is the cost run 9c22 was spent on: its final
+// verify re-ran the whole selection a second time.
 func TestVerifyFinalRetriesAfterAFailure(t *testing.T) {
 	f := setup(t)
 	f.fails(t, "beta")
