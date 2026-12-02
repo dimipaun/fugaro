@@ -137,7 +137,7 @@ A member joins the workspace's table with `fugaro workspace project add`, but th
 ## Ground rules
 
 - Never launch, cancel or tell without the user's go-ahead; a stalled pull request is followed up by the rule above.
-- **Name a run by its short ID.** In anything you write for a person:
+- **Name a run by its short ID.** These rules hold in anything you write for a person.
   - Load the `working` skill before reporting on runs.
   - A run is its short ID — the last four characters, one more while two runs in a report share them.
   - A plan task is its plan name.

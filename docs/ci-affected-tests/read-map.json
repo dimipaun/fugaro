@@ -22579,6 +22579,8 @@
         "plugin/**",
         "plugin/.claude-plugin/**",
         "plugin/.claude-plugin/plugin.json",
+        "plugin/hooks/**",
+        "plugin/hooks/hooks.json",
         "plugin/skills/**",
         "plugin/skills/*/SKILL.md",
         "plugin/skills/images/SKILL.md",
