@@ -518,3 +518,44 @@ func modelsWriteHomeDir(t *testing.T, path string) string {
 	home := filepath.Dir(filepath.Dir(filepath.Dir(path)))
 	return home
 }
+
+// TestModelsAddCreatesTheOpenRouterRouteForACatalogModel: the built-in catalog
+// is OpenRouter's, so a model it prices in a project with no route at all gets
+// the OpenRouter route from `models add` itself, open to every repository (the
+// owner's answer of 2026-12-02), and the command names the one thing it cannot
+// write: the key. A model the catalog does not know still gets no route.
+//
+// Mutation (return "" first in modelsAddOpenRouterRoute): this test fails on
+// the refusal "no provider route at all".
+func TestModelsAddCreatesTheOpenRouterRouteForACatalogModel(t *testing.T) {
+	_, path := modelsWriteHomeWith(t, "")
+	if lc := modelsWriteLocalConfig(t, path); len(lc.Providers) != 0 {
+		t.Fatalf("the fixture already has routes: %v", lc.Providers)
+	}
+	before := readFileString(t, path)
+	if _, _, err := execute(t, "models", "add", "vendor/model-z"); err == nil {
+		t.Fatal("a model the catalog does not know was added with no route")
+	}
+	if got := readFileString(t, path); got != before {
+		t.Errorf("the refused add wrote the file:\n%s", got)
+	}
+
+	const id = "deepseek/deepseek-v4.1-flash"
+	out, _, err := execute(t, "models", "add", id)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	r, ok := modelsWriteLocalConfig(t, path).Providers["openrouter"]
+	if !ok {
+		t.Fatalf("no openrouter route was written:\n%s", readFileString(t, path))
+	}
+	if r.Kind != "anthropic-compat" || r.BaseURL != "https://openrouter.ai/api" || r.Auth != "bearer" || r.Secret != "openrouter-api-key" {
+		t.Errorf("the route is %+v, want OpenRouter's kind, endpoint, auth and key name", r)
+	}
+	if !slices.Equal(r.AllowDataTo, []string{"*"}) || !slices.Equal(r.Models, []string{id}) {
+		t.Errorf("the route allows %v and claims %v, want [*] and [%s]", r.AllowDataTo, r.Models, id)
+	}
+	if !strings.Contains(out, "fugaro secrets set openrouter-api-key") {
+		t.Errorf("the add does not name the key to store:\n%s", out)
+	}
+}
