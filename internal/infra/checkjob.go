@@ -362,21 +362,18 @@ func (u *WorkflowJobUpdate) NewImage() string { return u.newImage }
 // Changes reports whether the update changes anything.
 func (u *WorkflowJobUpdate) Changes() bool { return u != nil && u.oldImage != u.newImage }
 
-// PlanWorkflowJob reads a workflow job whose container checks the repository
-// out itself — checkout: clone, and checkout: shared, neither of which bakes
-// the checkout into its image — or whose image is a project image catalog's
-// (isCatalogImage), and plans moving its container's image to newImage (the
-// image the caller resolved for this workflow). It is read-only; nil, nil
-// when there is no such job. The job must be owner's workflow job as fugaro
-// update made it: labelled fugaro=managed, fugaro_repo=owner.Label and
-// fugaro_workflow=workflow, with FUGARO_CHECKOUT set to clone or shared in
-// its container's environment, or with a catalog image; anything else is
-// ErrCheckJobShape (the same shape error the check job's own plan uses:
-// both name the same fix, fugaro update). The environment is checked
-// as well as the labels because a baked job's image must never be moved to
-// the base image: it still expects the checkout baked into its own image,
-// which is the one thing a catalog image does not change (a catalog job is
-// baked: the entry's image holds the checkout the catalog build put in it).
+// PlanWorkflowJob reads owner's workflow job and plans moving its container's
+// image to newImage (the image the caller resolved for this workflow). It is
+// read-only; nil, nil when there is no such job. The job must be the owner's
+// workflow job as fugaro update made it: labelled fugaro=managed,
+// fugaro_repo=owner.Label and fugaro_workflow=workflow, with one container
+// whose image is set; anything else is ErrCheckJobShape (the same shape error
+// the check job's own plan uses: both name the same fix, fugaro update).
+//
+// No checkout mark is read: FUGARO_CHECKOUT is gone (CF2a, D3440), and a job
+// moved onto an image that holds no checkout of this repository is not a job
+// that cannot start — the run clones one, from the job's FUGARO_REMOTE or, for
+// a baked job that names none, the URL it computes from the task (CF1).
 func PlanWorkflowJob(ctx context.Context, c *Clients, gcpProject, region, job, workflow, newImage string, owner CheckJobOwner) (*WorkflowJobUpdate, error) {
 	if owner.Repo == "" || owner.Label == "" {
 		return nil, errors.New("planning the workflow job: no owner repository")
@@ -421,35 +418,6 @@ func PlanWorkflowJob(ctx context.Context, c *Clients, gcpProject, region, job, w
 	if image == "" {
 		return nil, shape("has a container with no image")
 	}
-	// A checkout: shared job is clone-shaped — its image is a shared
-	// dependency-layer image a sibling repository's build made (design
-	// forge-authorship-images/shared-images.md §6, §10) and it clones its own
-	// source at launch — so it is accepted beside a checkout: clone job once
-	// this build ships such images, which is the one mark validateCheckout
-	// cannot gate: a config is refused before it reaches a job, a job's own
-	// environment is not a config, and a mark a person wrote there by hand
-	// would otherwise move a job to an image no build produces.
-	checkout, marked := jobCheckoutEnv(ct)
-	if !marked || (checkout != config.CheckoutClone && checkout != config.CheckoutShared) {
-		// A job the project's image catalog gave its image to is the third
-		// shape this function moves, and the only baked one: its image is a
-		// project-level image (D1152) rather than a per-repository derived
-		// tag, so the job's content is the catalog entry's, and the catalog
-		// moving which entry a workflow runs (D1155: a needs: list, a pin,
-		// a changed default) is a move this must accept. Both halves have to
-		// be catalog images — a baked job moved onto a base image still
-		// expects the checkout baked into its own image, whatever its
-		// current one is — and isCatalogImage recognises the built half
-		// alone (its own comment says why): a move involving an entry whose
-		// source is a prebuilt reference is refused here, with the fix the
-		// refusal names.
-		if !isCatalogImage(image) || !isCatalogImage(newImage) {
-			return nil, shape("is not a checkout: clone or shared job: its container has no %s=%s or %s, so moving its image would leave a job expecting a baked checkout", CheckoutEnv, config.CheckoutClone, config.CheckoutShared)
-		}
-	}
-	if checkout == config.CheckoutShared && !config.SharedCheckoutShipped() {
-		return nil, shape("carries %s=%s, which no fugaro update writes: no released fugaro builds or refreshes a shared dependency-layer image yet, so this job is not one this fugaro made", CheckoutEnv, config.CheckoutShared)
-	}
 	u := &WorkflowJobUpdate{job: full, oldImage: image, newImage: newImage}
 	if !u.Changes() {
 		return u, nil
@@ -480,11 +448,9 @@ func PlanWorkflowJob(ctx context.Context, c *Clients, gcpProject, region, job, w
 // whose source is a prebuilt reference (config.SourceImage) the same writer
 // returns the entry's own image verbatim (spec.md, D1152), and any reference
 // could be one — the installation's base image among them — so a job the
-// catalog gave such an entry to answers false here and the move guard above
-// refuses it. What would accept that move is the project's catalog, which
-// the mover is not given; the caller that holds it is the refresh path PIC6
-// adds, and until one passes it the refusal's own fix stands: fugaro update
-// deploys the job with the image the catalog now names.
+// catalog gave such an entry to answers false here. A reader that has to know
+// which entry such a job runs uses the spec's own record (WorkflowSpec's
+// CatalogPrebuilt and CatalogEntry) rather than the image's shape.
 func isCatalogImage(image string) bool {
 	base, tag, ok := strings.Cut(image, ":")
 	if !ok || tag == "" {
@@ -501,26 +467,6 @@ func isCatalogImage(image string) bool {
 // catalogImagePrefix is the spelling repoCtx.catalogImage gives every catalog
 // image's own name, beside the registry it lives in.
 const catalogImagePrefix = "catalog-"
-
-// jobCheckoutEnv reads the FUGARO_CHECKOUT mark ct's environment carries: the
-// value fugaro update wrote there, and whether it is a mark at all. A variable
-// set from a secret reference is not a mark, and a job that names it twice is
-// not one Fugaro wrote either way, so only the first entry counts.
-func jobCheckoutEnv(ct map[string]any) (string, bool) {
-	envs, _ := ct["env"].([]any)
-	for _, e := range envs {
-		m, ok := e.(map[string]any)
-		if !ok || m["name"] != CheckoutEnv {
-			continue
-		}
-		v, plain := m["value"].(string)
-		if _, src := m["valueSource"]; !plain || src {
-			return "", false
-		}
-		return v, true
-	}
-	return "", false
-}
 
 // ApplyWorkflowJob writes u: the job exactly as read, with only its
 // container's image changed. Same read-modify-write as ApplyCheckJob, for a

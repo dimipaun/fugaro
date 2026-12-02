@@ -15,7 +15,6 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 )
 
@@ -198,16 +197,6 @@ func container(j map[string]any) map[string]any {
 	return j["template"].(map[string]any)["template"].(map[string]any)["containers"].([]any)[0].(map[string]any)
 }
 
-// envEntry is the FUGARO_CHECKOUT env entry of a workflow job's container.
-func envEntry(j map[string]any) map[string]any {
-	for _, e := range container(j)["env"].([]any) {
-		if e := e.(map[string]any); e["name"] == CheckoutEnv {
-			return e
-		}
-	}
-	return nil
-}
-
 // specEntry is the FUGARO_CHECK_SPEC env entry of j's container.
 func specEntry(j map[string]any) map[string]any {
 	for _, e := range container(j)["env"].([]any) {
@@ -267,7 +256,7 @@ func workflowJobJSON(t *testing.T, ws WorkflowSpec, repoLabel, image string, edi
 					"image":     image,
 					"resources": map[string]any{"limits": map[string]any{"cpu": "1", "memory": "2Gi"}, "cpuIdle": false},
 					"env": []any{map[string]any{
-						"name": CheckoutEnv, "value": config.CheckoutClone,
+						"name": RemoteEnv, "value": "https://github.com/acme/webapp.git",
 					}},
 				}},
 			},
@@ -670,44 +659,6 @@ func TestApplyWorkflowJobChangesOnlyImage(t *testing.T) {
 	}
 }
 
-// A checkout: shared workflow's job (the design's route A, shared-images.md
-// §6) carries FUGARO_CHECKOUT=shared, and no fugaro update writes that mark
-// before the release that ships shared images: validateCheckout refuses a
-// config that declares the kind while config.SharedCheckoutShipped is false,
-// so no job update wrote carries it, and moving such a job's image would leave
-// a hand-edited job on a shared dependency-layer image no build produces. It
-// is refused the way any other shape update did not write is, and nothing is
-// written.
-//
-// A shared job is clone-shaped — it clones its own source at launch — so the
-// acceptance is gated rather than gone: the release that flips
-// config.SharedCheckoutShipped accepts the mark, and this test's expectation
-// moves with that flip.
-func TestCheckJobRefusesASharedJobsImageUntilSharedImagesShip(t *testing.T) {
-	if config.SharedCheckoutShipped() {
-		t.Fatal("this build ships shared images: PlanWorkflowJob accepts the mark now, and this test expects the refusal of a build that does not")
-	}
-	f, _, ws, owner := workflowJobCloud(t, func(j map[string]any) {
-		envEntry(j)["value"] = config.CheckoutShared
-	})
-	ctx := context.Background()
-	u, err := PlanWorkflowJob(ctx, f.c, "proj-1234", "us-east5", ws.Job, ws.Name, newBase, owner)
-	if !errors.Is(err, ErrCheckJobShape) || u != nil {
-		t.Fatalf("plan: %v %+v, want a shape refusal", err, u)
-	}
-	for _, want := range []string{CheckoutEnv + "=" + config.CheckoutShared, "no released fugaro builds or refreshes a shared dependency-layer image yet"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("refusal %q does not say %q", err, want)
-		}
-	}
-	if len(f.run.Patches()) != 0 {
-		t.Fatal("a refused plan wrote to the job")
-	}
-	if img := container(f.run.JobJSON("proj-1234", "us-east5", ws.Job))["image"]; img != oldBase {
-		t.Fatalf("image = %v, want %s left alone", img, oldBase)
-	}
-}
-
 // A job that is not this repository's workflow job as fugaro update made it
 // is refused before anything is written. The "wrong workflow" case is the
 // one that matters most: it is what would let PlanWorkflowJob match and
@@ -737,15 +688,6 @@ func TestPlanWorkflowJobRefusesAForeignOrMisshapenJob(t *testing.T) {
 			task["containers"] = append(task["containers"].([]any), map[string]any{"image": "sidecar:1"})
 		}, "2 containers"},
 		"no image": {func(j map[string]any) { container(j)["image"] = "" }, "no image"},
-		// A baked workflow's job must never be moved onto the base image: it
-		// still expects the checkout baked into its own image, so the
-		// FUGARO_CHECKOUT=clone fugaro update writes is required too.
-		"no FUGARO_CHECKOUT": {func(j map[string]any) { delete(container(j), "env") }, "no FUGARO_CHECKOUT=clone"},
-		"a baked job":        {func(j map[string]any) { envEntry(j)["value"] = config.CheckoutBaked }, "no FUGARO_CHECKOUT=clone"},
-		"FUGARO_CHECKOUT from a secret": {func(j map[string]any) {
-			delete(envEntry(j), "value")
-			envEntry(j)["valueSource"] = map[string]any{"secretKeyRef": map[string]any{"name": "s", "key": "k"}}
-		}, "no FUGARO_CHECKOUT=clone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, _, ws, owner := workflowJobCloud(t, tc.edit)
