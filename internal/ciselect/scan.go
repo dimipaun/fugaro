@@ -1287,10 +1287,13 @@ func (f *fileScanner) bind(name string, v value) {
 			v.notRepo = false
 		}
 		v.alts = mergeAlts(old.alts, v.alts)
-		// A parameter stays the parameter through an assignment the scan cannot
-		// read: `p := path` is still what the caller passed.
-		if v.param == "" && !v.known {
-			v.param = old.param
+		// A parameter stays the parameter through an assignment that carries it
+		// on — `p := path`, `p = filepath.Clean(p)` — and only then: a rebinding
+		// to a path the caller did not pass, `p = filepath.Join(p, "..", "..")`,
+		// would otherwise be answered from the caller's argument and name the
+		// path the name held before (R4).
+		if v.param != old.param {
+			v.param = ""
 		}
 	}
 	bindings[name] = v
@@ -1426,8 +1429,16 @@ func (f *fileScanner) evalCall(c *ast.CallExpr) value {
 		switch calleeBase(c.Fun) {
 		case "Dir":
 			v.text = path.Dir(v.text)
+			// The text is no longer what the argument held, so a parameter it
+			// came from is not the answer to a demand raised on the result: a
+			// walk of filepath.Dir(root) walks the directory above the caller's
+			// path, and answering it with the path itself names the wrong half
+			// of the tree (R4). Clean, ToSlash and FromSlash leave the path
+			// itself alone, so they keep it.
+			v.param = ""
 		case "Base":
 			v.text = path.Base(v.text)
+			v.param = ""
 		case "Clean":
 			v.text = path.Clean(v.text)
 		}

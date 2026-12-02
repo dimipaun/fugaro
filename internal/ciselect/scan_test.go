@@ -424,6 +424,89 @@ func invoke(f func(string)) {}
 	}
 }
 
+func TestScanKeepsAWalkOfATransformedParameterAny(t *testing.T) {
+	// filepath.Dir and filepath.Base answer something the caller did not pass:
+	// a walk of one reaches the directory above the path, or the name at the
+	// end of it, and neither is what the argument names. Answering the demand
+	// with the caller's argument resolves the walk to the argument's own
+	// directory and drops the one it walks (R4).
+	m := scanTree(t, map[string]string{
+		"go.mod":        goMod,
+		"docs/a.md":     "a\n",
+		"docs/sub/b.md": "b\n",
+		"internal/dir/d_test.go": `package dir
+
+import (
+	"io/fs"
+	"path/filepath"
+	"testing"
+)
+
+// walkParent walks the directory above the path it is handed.
+func walkParent(root string) {
+	_ = filepath.WalkDir(filepath.Dir(root), func(p string, d fs.DirEntry, err error) error { return nil })
+}
+
+func TestWalks(t *testing.T) { walkParent("../../docs/sub") }
+`,
+		"internal/base/b_test.go": `package base
+
+import (
+	"io/fs"
+	"path/filepath"
+	"testing"
+)
+
+// walkNamed walks the entry the path it is handed ends in.
+func walkNamed(root string) {
+	_ = filepath.WalkDir(filepath.Base(root), func(p string, d fs.DirEntry, err error) error { return nil })
+}
+
+func TestWalks(t *testing.T) { walkNamed("../../docs/sub") }
+`,
+	})
+
+	for _, pkg := range []string{"./internal/dir", "./internal/base"} {
+		p := entry(t, m, pkg)
+		if !p.Any {
+			t.Errorf("%s reads %v and is not any, want any: the walk root is a path built from the caller's argument, not the argument itself", pkg, p.Reads)
+		}
+	}
+}
+
+func TestScanKeepsAReassignedNameFromBorrowingTheParametersAnswer(t *testing.T) {
+	// A name that holds the caller's path at one assignment and a path built
+	// from it at the next holds the second: keeping the parameter through the
+	// rebinding answers the walk from the caller's argument and names the tree
+	// the name no longer points at, so a change under the path it really walks
+	// selects nothing (R4).
+	m := scanTree(t, map[string]string{
+		"go.mod":    goMod,
+		"docs/a.md": "a\n",
+		"internal/s4/s4_test.go": `package s4
+
+import (
+	"io/fs"
+	"path/filepath"
+	"testing"
+)
+
+// walkUp walks the directory three levels above the path it is handed.
+func walkUp(root string) {
+	dir := root
+	dir = filepath.Join(dir, "..", "..", "..")
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error { return nil })
+}
+
+func TestWalks(t *testing.T) { walkUp("../../docs") }
+`,
+	})
+
+	if p := entry(t, m, "./internal/s4"); !p.Any {
+		t.Errorf("./internal/s4 reads %v and is not any, want any: dir holds the joined path and not the caller's argument", p.Reads)
+	}
+}
+
 func TestScanKeepsAnInstantiatedHelperAny(t *testing.T) {
 	// A generic helper called by a plain name — its type argument inferred —
 	// has a call site the scan records, and the same helper instantiated by
