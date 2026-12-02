@@ -507,6 +507,11 @@ func TestReadSecret(t *testing.T) {
 func claudeAccountFixture(t *testing.T, yaml string) {
 	t.Helper()
 	path := os.Getenv("FUGARO_CONFIG")
+	// The fixture's installation carries a service block already, and the
+	// loader refuses the key twice: a test that names its own replaces it.
+	if strings.Contains(yaml, "credentials_service:") {
+		dropConfigBlock(t, path, "credentials_service:")
+	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -910,6 +915,11 @@ func TestProviderConventionRefusalIsPrintable(t *testing.T) {
 func appendConfig(t *testing.T, yaml string) {
 	t.Helper()
 	path := os.Getenv("FUGARO_CONFIG")
+	// The fixture's installation carries a service block already, and the
+	// loader refuses the key twice: a test that names its own replaces it.
+	if strings.Contains(yaml, "credentials_service:") {
+		dropConfigBlock(t, path, "credentials_service:")
+	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)

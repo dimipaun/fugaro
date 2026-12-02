@@ -374,6 +374,10 @@ func (e *sharedJobE2E) runEnv(t *testing.T) []string {
 			e.identity = newSharedJobE2EIdentity(t, e.custom)
 		}
 		env = append(env, providers.EnvCredentialsServiceURL+"="+e.identity.srv.URL)
+		// The claim presents the job's own ID token, which the metadata server
+		// answers for every run now, a GitHub one included.
+		e.meta = sharedJobE2EMetadata(t)
+		env = append(env, "GCE_METADATA_HOST="+strings.TrimPrefix(e.meta.URL, "http://"))
 	}
 	e.env = env
 	return env

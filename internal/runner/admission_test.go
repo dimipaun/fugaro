@@ -284,6 +284,8 @@ func TestRunnerRefusesARemoteOnAnotherRepositoryOfTheSameHost(t *testing.T) {
 // insteadOf rule rewrites the URL onto the fixture's bare remote.
 func TestRunnerAdmitsARemoteNamingItsOwnRepository(t *testing.T) {
 	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":9,"allow_repos":["github/acme/*"]}`)
+	// The run is about the remote its launcher set, over the fixture's own checkout.
+	b.deps.Local = true
 	guardProviderHostTo(t, "https://github.com/acme/app.git", "file://"+b.remote)
 	b.deps.Remote = "https://github.com/acme/app.git"
 	if rec, err := b.run(t, implement("feature"), review("ship", 0)); err != nil || rec.Status != runstore.StatusSucceeded {
@@ -394,6 +396,8 @@ const proxyServiceEnv = "https://creds.example.invalid"
 func TestRunnerAdmitsTheSshSpellingOfItsOwnRemote(t *testing.T) {
 	const remote = "ssh://git@github.com/acme/app.git"
 	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":9,"allow_repos":["github/acme/*"]}`)
+	// The run is about the remote its launcher set, over the fixture's own checkout.
+	b.deps.Local = true
 	guardProviderHostTo(t, remote, "file://"+b.remote)
 	b.deps.Remote = remote
 	if rec, err := b.run(t, implement("feature"), review("ship", 0)); err != nil || rec.Status != runstore.StatusSucceeded {
@@ -951,6 +955,8 @@ func TestRunnerRefusesARemoteWhoseURLNamesNoHostItCanRead(t *testing.T) {
 func TestRunnerAdmitsTheScpLikeRemoteWhoseUserinfoHoldsTwoAts(t *testing.T) {
 	const remote = "a@b@github.com:acme/app.git"
 	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":9,"allow_repos":["github/acme/*"]}`)
+	// The run is about the remote its launcher set, over the fixture's own checkout.
+	b.deps.Local = true
 	guardProviderHostTo(t, remote, "file://"+b.remote)
 	t.Setenv("GIT_SSH_COMMAND", "false")
 	b.deps.Remote = remote

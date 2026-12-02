@@ -261,8 +261,8 @@ func TestCascadeMixedStageSplitsMoneyFromNotional(t *testing.T) {
 	}
 	// Every call went to the service, and the job held no credential to make
 	// one with: the tier-A answer's whole point (D143).
-	if svc.count() != 2 || b.fake.Count() != 2 {
-		t.Fatalf("the service answered %d calls of the upstream's %d", svc.count(), b.fake.Count())
+	if modelCalls := b.fake.Count() - b.claimed(); svc.count() != 2 || modelCalls != 2 {
+		t.Fatalf("the service answered %d calls of the upstream's %d", svc.count(), modelCalls)
 	}
 }
 

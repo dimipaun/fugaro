@@ -71,6 +71,10 @@ type bk struct {
 	// (unswitched).
 	script  []anthropicfake.Reply
 	secrets []string
+	// tier is the tier the stand-in service settles a scripted call by: B (money
+	// the run paid) unless the run is a subscription one (oauthBK), whose calls
+	// are the plan's and notional.
+	tier string
 }
 
 // newBK is newGW with the backend: RTDB caps are $20 per run, $60 per
@@ -147,9 +151,15 @@ func attachBackend(t *testing.T, g *gw, mode string) *bk {
 	script, n := g.fake.Script, 0
 	b.script = script
 	g.fake.Script = nil
+	own := g.fake.Func
 	g.fake.Func = func(r *http.Request, body []byte) anthropicfake.Reply {
 		if rep, ok := b.claimRoute(t, r); ok {
 			return rep
+		}
+		if own != nil {
+			// A harness that answers the model calls itself (newCascade) keeps
+			// its answers: the claim above is the only route this adds.
+			return own(r, body)
 		}
 		b.mu.Lock()
 		i := n
@@ -160,7 +170,7 @@ func attachBackend(t *testing.T, g *gw, mode string) *bk {
 			t.Errorf("anthropicfake: unexpected request %d: %s %s", i, r.Method, r.URL)
 			return anthropicfake.Error(http.StatusInternalServerError, "unexpected_request", "unexpected request")
 		}
-		return servedAnswer(script[i])
+		return servedAnswerAt(script[i], b.tier)
 	}
 	g.deps.Backend = runner.Backend{
 		RTDBURL: b.db.URL, APIKey: bkAPIKey,
@@ -218,12 +228,20 @@ func (b *bk) unswitched() {
 // answer is what decides that, and a tier-A call is notional and settles
 // nothing. A scripted reply that already names a tier keeps it.
 func servedAnswer(rep anthropicfake.Reply) anthropicfake.Reply {
+	return servedAnswerAt(rep, "")
+}
+
+// servedAnswerAt is servedAnswer with the tier the call settles by ("" is B).
+func servedAnswerAt(rep anthropicfake.Reply, tier string) anthropicfake.Reply {
+	if tier == "" {
+		tier = gateway.TierB
+	}
 	h := rep.Header
 	if h == nil {
 		h = http.Header{}
 	}
 	if h.Get(gateway.HeaderTier) == "" {
-		h.Set(gateway.HeaderTier, gateway.TierB)
+		h.Set(gateway.HeaderTier, tier)
 	}
 	if h.Get(gateway.HeaderCredential) == "" {
 		h.Set(gateway.HeaderCredential, bkCredential)
@@ -408,3 +426,18 @@ func killMidStage(db *gcpfake.RTDB, path string) step {
 
 var _ = strings.Contains
 var _ = testutil.Git
+
+// upstream is how many model calls reached the fixture's upstream, the claim
+// the run makes there first not among them.
+func (b *bk) upstream() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.served
+}
+
+// claimed is how many claims the fixture's service has answered.
+func (b *bk) claimed() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.claims
+}

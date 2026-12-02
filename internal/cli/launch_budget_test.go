@@ -1343,6 +1343,7 @@ func TestAnOlderImageIsRefusedAtLaunch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLaunchBudget(t, "enforce")
+			strictServedGates(t)
 			if tc.block != "" {
 				f.appendConfig(t, tc.block)
 			}
@@ -1519,6 +1520,7 @@ func TestLaunchRefusesAVaultRunOnAnOldImage(t *testing.T) {
 func TestVaultGateLeavesAReviewLaunchAlone(t *testing.T) {
 	const old = "ghcr.io/dimipaun/fugaro-base:0.25.0"
 	f := newLaunchBudget(t, "enforce")
+	strictServedGates(t)
 	f.appendConfig(t, proxiedBlock)
 	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
 	projectJobCheckoutYAML(t, vaultLaunchYAML)

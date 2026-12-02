@@ -17,6 +17,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -82,7 +83,7 @@ func TestKillAtBootstrapNoPR(t *testing.T) {
 	if len(b.provider.State.PRs) != 0 || testutil.Git(t, b.remote, "for-each-ref", "refs/heads/fugaro/") != "" {
 		t.Fatal("a halted bootstrap opened a PR or pushed a branch")
 	}
-	if len(b.agent.calls) != 0 || b.fake.Count() != 0 {
+	if len(b.agent.calls) != 0 || b.upstream() != 0 {
 		t.Fatal("the agent or the gateway ran")
 	}
 	if out := b.outcome(); out == nil || out["status"] != "halted" || out["requestedBy"] != bkRB {
@@ -291,8 +292,8 @@ func TestRepoDailyCapHalts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st) != 1 || st[0] != 403 || b.fake.Count() != 0 {
-		t.Fatalf("statuses %v, upstream calls %d: a refused call is never forwarded", st, b.fake.Count())
+	if len(st) != 1 || st[0] != 403 || b.upstream() != 0 {
+		t.Fatalf("statuses %v, upstream calls %d: a refused call is never forwarded", st, b.upstream())
 	}
 	if rec.Status != runstore.StatusHalted || rec.Halt == nil || rec.Halt.Reason != runstore.HaltRepoDailyCap || rec.Halt.Scope != "repo" {
 		t.Fatalf("rec = %+v, halt = %+v", rec, rec.Halt)
@@ -409,7 +410,9 @@ func oauthBK(t *testing.T, mode string) *bk {
 	cfg := strings.Replace(gwConfig(t, ""), "auth: api-key", "auth: oauth", 1)
 	g := newGW(t, cfg, mode, "")
 	g.deps.Env = append(filterEnv(g.deps.Env, "ANTHROPIC_API_KEY"), "CLAUDE_CODE_OAUTH_TOKEN=oauth-token-abcdef")
-	return attachBackend(t, g, mode)
+	b := attachBackend(t, g, mode)
+	b.tier = gateway.TierA
+	return b
 }
 
 // TestGraceHaltsAfterThreeMinutes: the backend gone for the whole grace halts
@@ -1013,8 +1016,8 @@ func TestKillStopsGatewayCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st) != 2 || st[0] != 200 || st[1] != 403 || b.fake.Count() != 1 {
-		t.Fatalf("statuses %v, upstream calls %d", st, b.fake.Count())
+	if len(st) != 2 || st[0] != 200 || st[1] != 403 || b.upstream() != 1 {
+		t.Fatalf("statuses %v, upstream calls %d", st, b.upstream())
 	}
 	if rec.Halt == nil || rec.Halt.Reason != runstore.HaltKillSwitch {
 		t.Fatalf("halt = %+v", rec.Halt)

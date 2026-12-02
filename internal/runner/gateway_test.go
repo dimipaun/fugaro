@@ -255,7 +255,7 @@ func TestCascadeEnforceWithoutCapsHaltsNoCap(t *testing.T) {
 	if len(g.provider.State.PRs) != 0 {
 		t.Fatal("a halted bootstrap opened a PR")
 	}
-	if g.fake.Count() != 0 {
+	if g.fake.Count()-b.claimed() != 0 {
 		t.Fatal("the gateway was used")
 	}
 }

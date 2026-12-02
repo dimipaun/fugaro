@@ -3163,6 +3163,7 @@ func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 	// key is the same break there.
 	t.Run("a checkout: clone workflow", func(t *testing.T) {
 		f := newCloudFixture(t)
+		strictIdentityGate(t)
 		older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, reviewSpecSince, -1)
 		f.appendConfig(t, "base_images: {base: "+older+"}\n")
 		configSkewCheckout(t, f, configSkewReviewAgainstTask("false")+
@@ -4731,6 +4732,7 @@ func TestLaunchRefusesImageBelowNameFetch(t *testing.T) {
 func TestVaultNameGateLeavesAReviewLaunchAlone(t *testing.T) {
 	const atFetch = "ghcr.io/dimipaun/fugaro-base:" + vaultSince
 	f := newLaunchBudget(t, "enforce")
+	strictServedGates(t)
 	f.appendConfig(t, proxiedBlock)
 	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
 	projectJobCheckoutYAML(t, vaultLaunchYAML)

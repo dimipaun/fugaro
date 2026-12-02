@@ -380,8 +380,8 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 	if _, _, err := contextRun(t, own, "acme/lib"); err != nil {
 		t.Fatalf("--context on a launch that runs on the repository's own job: %v", err)
 	}
-	if got := launchedEnv[envCredentialsServiceURL]; got != launchCredsURL {
-		t.Fatalf("the launch passed the gate and the execution was handed %q, want %s: the gate and the execution disagree about the address", got, launchCredsURL)
+	if got := launchedEnv[envCredentialsServiceURL]; got != credentialsServiceURL {
+		t.Fatalf("the launch passed the gate and the execution was handed %q, want %s: the gate and the execution disagree about the address", got, credentialsServiceURL)
 	}
 
 	// The same repository and the same switch, on a document that selects a
@@ -390,7 +390,7 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 		f := newProjectJobFixtureMode(t, "enforce")
 		publishPolicy(t, f.launchBudgetFixture, contextCascadeSharedPolicy())
 		f.db.Set(rules.PathCredsRulesMarker(), rules.CredsRulesVersion)
-		f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n")
+		f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceURL+"\n")
 		if recorded {
 		}
 		projectJobCheckoutYAML(t, projectJobCascadeRepoYAML)
@@ -404,8 +404,8 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 	if _, _, err := runBudget(t, "--context", "acme/lib"); err != nil {
 		t.Fatalf("--context on a launch on a switched shared project job %s: %v", switched.job, err)
 	}
-	if got := sharedEnv[envCredentialsServiceURL]; got != launchCredsURL {
-		t.Fatalf("the launch passed the gate and the shared job's execution was handed %q, want %s", got, launchCredsURL)
+	if got := sharedEnv[envCredentialsServiceURL]; got != credentialsServiceURL {
+		t.Fatalf("the launch passed the gate and the shared job's execution was handed %q, want %s", got, credentialsServiceURL)
 	}
 	// And the pair the gate judges with agrees: the switched repository's own
 	// job and the shared job it runs on are both handed the address.

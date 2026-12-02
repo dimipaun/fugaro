@@ -108,6 +108,9 @@ func troubleshootLaunchPath(ctx context.Context, env *cloudEnv, o *runOptions, s
 			return err
 		}
 	}
+	if err := env.identityGate(ctx, slug, spec, kind, clone, io.Discard); err != nil {
+		return err
+	}
 	if err := checkReviewAdmission(env.lc, io.Discard); err != nil {
 		return err
 	}

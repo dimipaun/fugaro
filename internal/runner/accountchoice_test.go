@@ -39,7 +39,7 @@ func autoNode(t *testing.T, auto string, names ...string) string {
 	for _, name := range names {
 		block[name] = map[string]any{"allow_repos": []string{"github/acme/app"}}
 	}
-	doc := map[string]any{"version": projectpolicy.Version, "accounts": block}
+	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}}
 	if auto != "" {
 		doc["claude_account_auto"] = json.RawMessage(auto)
 	}
@@ -73,7 +73,7 @@ func autoNodeAdmitting(t *testing.T, auto string, repos map[string][]string) str
 	for name, list := range repos {
 		block[name] = map[string]any{"allow_repos": list}
 	}
-	doc := map[string]any{"version": projectpolicy.Version, "accounts": block}
+	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}}
 	if auto != "" {
 		doc["claude_account_auto"] = json.RawMessage(auto)
 	}
@@ -617,7 +617,7 @@ func TestSweptOnlyCredentialRefusesClearly(t *testing.T) {
 	if svc.count() != 0 {
 		t.Errorf("the stand-in settled %d calls, want none: no credential was selected for any of them", svc.count())
 	}
-	if n := b.fake.Count(); n != 1 {
+	if n := b.upstream(); n != 1 {
 		t.Errorf("the credentials service was asked %d times, want the one call the gateway stopped on", n)
 	}
 }

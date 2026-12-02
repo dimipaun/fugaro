@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -74,7 +75,7 @@ func newPersonalLaunchRig(t *testing.T, route creds.Route, on bool) *personalLau
 	env.be = rec
 	var warned strings.Builder
 	prevWarn := launchWarn
-	launchWarn = &warned
+	launchWarn = noSlipNote{&warned}
 	t.Cleanup(func() { launchWarn = prevWarn })
 	g := (&personGcloudStub{configOut: personalAccountJSON, tokenOut: fakeLauncherToken}).use(t)
 	return &personalLaunchRig{f: f, env: env, rec: rec, spec: raceSpec(t, env), warned: &warned, gcloud: g}
@@ -97,7 +98,26 @@ func (r *personalLaunchRig) launch(t *testing.T, answer func(creds.PersonGrantRe
 	if _, err := launchRun(context.Background(), r.env, appSlug, r.spec, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	return withoutServicesStamp(t, r.rec.env)
+	var plain []string
+	for _, kv := range withoutServicesStamp(t, r.rec.env) {
+		// Every launch is handed the address now (the run claims its ticket there).
+		if !strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
+			plain = append(plain, kv)
+		}
+	}
+	return plain
+}
+
+// noSlipNote drops the slip's "starts without a slip" warning, which every
+// launch of an installation with a service says when it reads no checkout: the
+// tests here are about the person's token, not the slip.
+type noSlipNote struct{ w io.Writer }
+
+func (n noSlipNote) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "starts without a slip") {
+		return len(p), nil
+	}
+	return n.w.Write(p)
 }
 
 // personalGrantHeld is the answer a workspace gives a person who holds the
@@ -235,7 +255,7 @@ func TestTheFlagSkipsTheGrant(t *testing.T) {
 		(&personGcloudStub{configOut: personalAccountJSON, tokenOut: fakeLauncherToken}).use(t)
 		var said strings.Builder
 		prevWarn := launchWarn
-		launchWarn = &said
+		launchWarn = noSlipNote{&said}
 		t.Cleanup(func() { launchWarn = prevWarn })
 		n := 0
 		prev := personGrant

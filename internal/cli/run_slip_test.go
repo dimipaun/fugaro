@@ -605,48 +605,6 @@ func TestASlipNamesTheRefsFileNotTheLaunchersWorkingTree(t *testing.T) {
 	}
 }
 
-// TestALaunchWithNoServiceAddressAsksForNoSlip: a slip is asked for exactly
-// where the service's address was written (run.go's call site), and that gate
-// is the whole of what keeps an installation that has not opted in from making
-// the call at all — a call to an address that is not there, from a machine
-// whose `gcloud` this launcher would have to run for it, which then warns about
-// a slip nobody asked for. No address, no call, and nothing said.
-//
-// Mutation (verified, run and restored): call runSlipEnv unconditionally at the
-// call site (drop the credentialsServiceURLOf gate) and this fails on the one
-// call it makes.
-func TestALaunchWithNoServiceAddressAsksForNoSlip(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	projectJobCheckoutYAML(t, cascadeLaunchYAML)
-	env := memEnv(t, f.cloudFixture)
-	rec := &envRecorder{Backend: env.be}
-	env.be = rec
-	var warned strings.Builder
-	prevWarn := launchWarn
-	launchWarn = &warned
-	t.Cleanup(func() { launchWarn = prevWarn })
-	calls := 0
-	prev := slipGrant
-	slipGrant = func(context.Context, string, credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
-		calls++
-		return credsvc.SlipGrantResponse{}, errSlipRouteAbsent
-	}
-	t.Cleanup(func() { slipGrant = prev })
-
-	if _, err := launchRun(context.Background(), env, appSlug, raceSpec(t, env), time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if calls != 0 {
-		t.Errorf("an installation with no credentials service made %d grant calls, want none: the address is the opt-in, and the call would mint this launcher's own identity token for a service that is not deployed", calls)
-	}
-	if warned.Len() != 0 {
-		t.Errorf("the launch said %q, want nothing: an installation that has not opted in launches byte for byte what it launched before the slip existed", warned.String())
-	}
-	if plain := withoutServicesStamp(t, rec.env); len(plain) != 0 {
-		t.Errorf("the launch handed the job %v, want none", plain)
-	}
-}
-
 // TestASlipNeverNamesAnAccessNoLayerHolds: the repository's own file may select
 // among the credentials and pools the installation holds (config.Scopes'
 // whyCredentialAccess, F12/D1628) — and nothing else. A name it writes that no
