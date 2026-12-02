@@ -890,6 +890,16 @@ func entryFor(b *Bundle, c creds.Credential) (Entry, bool) {
 	if _, _, ok := RepoCredentialByKey(c.Name); ok {
 		return b.RepoCredential(c.Name)
 	}
+	// A member of the project's family (KindProviderProject) is answered here
+	// too, and before the tier-C arm below, for the same reason and by the same
+	// key: the offering holds the project's entry for a repository that has no
+	// entry of its own (ownNamedEntry, D3670, D3671), its candidate name is the
+	// family's document key, and the tier-C arm cannot answer it — that arm's
+	// name is the SINGLE project key's (config.ProviderKeySecret), so it would
+	// refuse every call the project entry should serve.
+	if provider, ok := ProjectProviderByKey(c.Name); ok {
+		return b.projectProvider(provider)
+	}
 	if c.Tier == creds.TierC {
 		e, ok := b.ProviderKey()
 		if !ok || e.Name != c.Name {

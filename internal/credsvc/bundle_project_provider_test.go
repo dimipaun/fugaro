@@ -1,6 +1,7 @@
 package credsvc
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -193,6 +194,26 @@ func TestAProjectEntryIsNeverAnAccountOrAnAnthropicKeyName(t *testing.T) {
 	}
 }
 
+// TestAProjectEntryIsRefusedTwiceForOneProvider: the family's duplicate guard.
+// One document holds one project entry per provider (D3671), so a second key for
+// the same provider is refused whole as an unknown key — the same shape every
+// other family's duplicate is refused in (KindProvider, the named family). The
+// refusal names no value.
+func TestAProjectEntryIsRefusedTwiceForOneProvider(t *testing.T) {
+	key := projectEntryKeyFor(t, "openrouter")
+	doc := append([]byte{}, projectEntryDoc(t, key, fakeCred(t, "one"), testProviderBase, providerAuthBearer)...)
+	doc = append(doc, projectEntryDoc(t, key, fakeCred(t, "two"), testProviderBase, providerAuthXAPIKey)...)
+	_, err := ParseBundle(doc)
+	if !errors.Is(err, ErrBundleUnknownKey) {
+		t.Fatalf("ParseBundle of one provider's project entry twice = %v, want ErrBundleUnknownKey: a document holds one project entry per provider", err)
+	}
+	if strings.Contains(err.Error(), key) == false && !strings.Contains(err.Error(), "provider-key") {
+		// The refusal names the entry it refused; it is a document key and not
+		// a credential, so it is what a refusal may carry.
+		t.Errorf("the duplicate refusal does not name the key: %v", err)
+	}
+}
+
 // TestTheProjectEntryServesARepositoryWithNoEntry is the plan's red step: a
 // repository the bundle holds no named entry for is refused by C1's accessor
 // today, and the resolver serves it the project's entry instead (D3670, D3671).
@@ -245,6 +266,17 @@ func TestTheProjectEntryServesARepositoryWithNoEntry(t *testing.T) {
 	}
 	if c.Name != key || c.Tier != creds.TierC {
 		t.Errorf("the offered credential is %+v, want %s at tier C", c, key)
+	}
+	// And the offered candidate RESOLVES: entryFor answers the project entry the
+	// candidate names, which is what a selected call attaches its value from
+	// (D143). Without that last hop the offering would offer a credential the
+	// route refuses as "not in the bundle".
+	e, ok := entryFor(b, c)
+	if !ok {
+		t.Fatalf("entryFor(%+v) answered no entry; the project entry the offering holds must resolve to a value", c)
+	}
+	if e.Value() != value {
+		t.Errorf("entryFor answered a value the project entry does not hold")
 	}
 }
 
