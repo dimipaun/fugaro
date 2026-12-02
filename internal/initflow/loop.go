@@ -1046,7 +1046,7 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		}
 		if errors.As(err, &ny) {
 			l.needsYou(name, "", ny.Left)
-			stops = append(stops, l.stopAt(name, true))
+			stops = append(stops, l.heldStop(name, s))
 			continue
 		}
 		if err == nil {

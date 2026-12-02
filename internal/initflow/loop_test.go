@@ -2663,3 +2663,22 @@ func TestAHeldRepositoryThatAlsoFailsStillBlocksLaterStages(t *testing.T) {
 		})
 	}
 }
+
+// TestAHeldRepositoryDoesNotBlockWhenTheStageNeedsYouAtApply: a stage that
+// holds a repository while it applies and then returns its needs-you error is
+// the same stop as one whose check says so: it holds only itself (D3644).
+func TestAHeldRepositoryDoesNotBlockWhenTheStageNeedsYouAtApply(t *testing.T) {
+	var log []string
+	ledger := &Ledger{}
+	ledger.Hold("acme/app", "the job listing answered 403")
+	f := &fake{name: Repository, log: &log, applyErr: &NeedsYouError{Left: Left{Stage: Repository, Kind: LeftPrompt, Text: "acme/app needs you"}}}
+	repo := &holding{fake: f, Ledger: ledger}
+	later := &heldReader{fake: &fake{name: Rules, log: &log}}
+	res, err := Run(context.Background(), []Stage{repo, later}, yesOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := states(res)[Rules]; got != Changed {
+		t.Errorf("the stage behind the held repository is %s, want changed", got)
+	}
+}
