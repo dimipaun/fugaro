@@ -3,96 +3,102 @@ package cli
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
-	"reflect"
 
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
-// convergeEnrolledRecords writes each enrolled repository's local-config entry
-// from its default branch, which is the write `fugaro update --repo` made in
-// that repository's own checkout (writeRepoConfig) and the one fact that made a
-// second command necessary: a repository the project's list names but this
-// machine's config records no provider for was walked by no stage — the list's
-// reader answers the repository whole (readEnrolledRepos), but the provider
-// every reader of the entry resolves through (repoProviderOf, usedProviders)
-// was only ever written from a checkout. So the policy stage after this one had
-// no provider to write a default profile for, the drift note sent the owner
-// into that checkout, and one plain `fugaro update` left the entry, the
-// credentials-service record and the shared config to `--repo .` — the second
-// command the update HARD RULE forbids.
+// convergeSharedEnrolments is the checkout door's own enrolment of a repository
+// a shared profile admits (repoEngine's spec.Shared path), run once per such
+// repository of the project's whole list: the switch a launch reads and R12's
+// two facts (recordCredentialsServiceReady), then the entry and the project
+// sync (enrolSharedRepo over writeRepoConfig). It is what `fugaro update --repo
+// .` did in each repository's own checkout — the second command the update HARD
+// RULE forbids — composed from the default branch the walk already read, with
+// no checkout of any repository on this machine.
 //
-// It writes once for the whole project and publishes the shared config once,
-// the way the checkout's door does for its one repository, and it carries over
-// the fields the door is not the author of (repoEntryFrom: claude_accounts and
-// the two credentials-service facts), so the two doors cannot disagree about an
-// entry. A repository this run could not read, or whose spec cannot be composed
-// from its default branch, is named in one line and left as it was (R13).
+// Without it a plain update left three things to that command, and this is the
+// whole of why the owner ran it in three checkouts after a clean project-wide
+// update: R12's two facts (provider_keys_served, stage_account_served) stayed
+// unjudged on every entry, because the record is the door's and nothing outside
+// a checkout called it — recordCredentialsServiceReady's own comment names the
+// reason it was never reached ("a run outside a checkout, whose repository
+// stage is skipped, leaves every entry as it was") and UO2 made that stage walk
+// instead, so the walk has to make this call; the entry's own fields were never
+// written from the repository's default branch; and the shared config was never
+// published after either.
 //
-// The engine's own config joins the file in the same step, so the policy stage
-// reads the providers this run just recorded and writes the default profiles
-// that admit them (createDefaultProfiles), and the walk that calls this admits
-// the repository in this same run.
-func (r *initRun) convergeEnrolledRecords(ctx context.Context, e *initEngine, views []repoView, policy *projectpolicy.Policy, outs infra.InstallationOutputs) {
-	lc := e.lc
+// Its one caller is UO2's walk, whose own admission decides the list, so the
+// two read one rule (RepoSpec.Shared is infra.SharedRepo's own rule) and a
+// repository the walk retires is enrolled here first, as the door's order for
+// one is (repoEngine: enrolSharedRepo, then retireSharedRoot) — a repository
+// whose retirement a hold leaves for a later update is still enrolled by this
+// one.
+//
+// It is the door's own order per repository and the door's own functions: the
+// record BEFORE the spec, because the spec is built from the entry the record
+// writes, and the entry, the workflow secrets and the shared config through
+// enrolSharedRepo, whose write is per repository as the door's is, each one
+// carrying the one before it (the diff base is re-read from the file).
+//
+// R12's record is written for the repositories a shared profile admits and
+// never for the others: the record says "this repository's root has been
+// applied with the credentials service on", and only an apply makes the
+// roles/run.invoker grant it claims (recordCredentialsServiceReady's own
+// comment). A repository that keeps its per-repository root is a repository
+// whose root this run does not apply, and the walk prints its own line for it.
+//
+// A repository whose spec cannot be composed from its default branch, or whose
+// enrolment write fails, is named in one line and left as it was (R13): the
+// retirement below does not reach it either, and a later update tries again.
+func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Config, policy *projectpolicy.Policy, outs infra.InstallationOutputs, served []servedRepo) {
 	path := r.res.Config
-	if path == "" || lc == nil {
-		// A shared selection holds no file of its own; the door's own write is
-		// what a machine with one gets.
+	if path == "" || lc == nil || len(served) == 0 {
 		return
 	}
 	old, err := os.ReadFile(path)
 	if err != nil {
-		// A run that cannot read the file it would write says nothing: the
-		// Installation stage's own write already reported it, and this pass is
-		// not the run's local-config write.
+		// The Installation stage's own write already reported a file this run
+		// could not read; this pass is not the run's local-config write.
 		return
 	}
-	cur, err := localcfg.Parse(old)
-	if err != nil {
-		return
-	}
-	next := *cur
-	next.Repos = maps.Clone(cur.Repos)
-	if next.Repos == nil {
-		next.Repos = map[string]localcfg.Repo{}
-	}
-	changed := false
-	for _, v := range canonicalViews(views) {
-		if !v.Read() {
-			continue
-		}
-		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: v.Repo, Cfg: v.Cfg, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
+	for _, s := range served {
+		repo, cfg := s.view.Repo, s.view.Cfg
+		// Whether this repository is served by a shared job at all, asked
+		// before anything is recorded for it: the walk's admission is
+		// SharedRepo, and the spec adds M6's second half — a repository whose
+		// workflows need its own image keeps its root, and the retirement loop
+		// below prints its own line for one — so this pass enrols only a
+		// repository the update really puts on the project's shared jobs.
+		pre, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
 		if err != nil {
-			r.warn(fmt.Sprintf("note: %s's local config entry was not written: its spec could not be composed from its default branch (%s)", oneLineCLI(v.Repo), oneLineCLI(err.Error())))
+			r.warn(fmt.Sprintf("note: %s was not enrolled here: its spec could not be composed from its default branch (%v)", oneLineCLI(repo), oneLineCLI(err.Error())))
 			continue
 		}
-		key := repoConfigKey(cur, spec.Name)
-		entry := repoEntryFrom(spec, v.Cfg, cur.Repos[key])
-		if reflect.DeepEqual(cur.Repos[key], entry) {
+		if !pre.Shared {
 			continue
 		}
-		next.Repos[key] = entry
-		changed = true
-	}
-	if !changed {
-		return
-	}
-	// The write is the door's own, confirmation included (r.res.Applied): a
-	// plain update has consented to the cloud writes by this stage, and a
-	// session that only plans reads the diff instead of a write it did not make.
-	if err := r.writeLocalConfig(&next, path, old, r.res.Applied); err != nil {
-		r.warn("note: the repositories' local config entries were not written: " + oneLineCLI(err.Error()))
-		return
-	}
-	// The engine's config joins the file in one step, and only the member this
-	// pass wrote: another stage's write must not be undone by a whole-config
-	// copy taken before it ran.
-	e.lc.Repos = next.Repos
-	if !r.o.planOnly {
-		r.publishSharedConfig(ctx, &next)
+		// cfg.Git.Provider is the door's own value here (repoEngine resolves
+		// the checkout's file first), and infra.Repo refuses a local config
+		// that records another one.
+		r.recordCredentialsServiceReady(ctx, lc, outs, cfg, policy, repo, cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, lc, repo), policyBudgetMode(policy))
+		// The spec is built a second time after the record, on purpose: the
+		// record is what says whether this repository's jobs mount the
+		// provider keys or take them from the service, and the spec reads that
+		// out of the entry (repoEngine's own order, init.go).
+		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
+		if err != nil {
+			r.warn(fmt.Sprintf("note: %s was not enrolled here: its spec could not be composed from its default branch (%v)", oneLineCLI(repo), oneLineCLI(err.Error())))
+			continue
+		}
+		if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
+			r.warn(fmt.Sprintf("note: %s was not enrolled here: %v; a later update enrols it", oneLineCLI(repo), oneLineCLI(err.Error())))
+			continue
+		}
+		if b, err := os.ReadFile(path); err == nil {
+			old = b
+		}
 	}
 }

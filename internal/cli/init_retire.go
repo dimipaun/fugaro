@@ -1862,13 +1862,6 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 	if err != nil {
 		return err
 	}
-	// The records first, and before the admission below: the entry this pass
-	// writes is what records a repository's provider, which is the fact the
-	// admission is read with (infra.SharedRepo) and the policy stage writes a
-	// default profile from (createDefaultProfiles) — so a repository this
-	// machine had never recorded is admitted by the same plain update that
-	// records it, with no second command.
-	r.convergeEnrolledRecords(ctx, e, views, policy, outs)
 	var served []servedRepo
 	for _, v := range canonicalViews(views) {
 		if !v.Read() {
@@ -1891,6 +1884,12 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 		r.enrolmentNote = fmt.Sprintf("none of the project's %d enrolled %s keeps a root of its own: every one of them is on the project's shared jobs", len(views), plural(len(views), "repository", "repositories"))
 		return nil
 	}
+	// The enrolment before the retirement, and for every served repository
+	// whatever the retirement's own holds decide about it: the two are the
+	// checkout door's steps in its own order (repoEngine: enrolSharedRepo, then
+	// retireSharedRoot), so one plain update leaves a served repository with
+	// nothing a `fugaro update --repo .` in its checkout would still write.
+	r.convergeSharedEnrolments(ctx, lc, policy, outs, served)
 	retired, holds := 0, 0
 	var rets []infra.Retirement
 	for _, s := range served {
