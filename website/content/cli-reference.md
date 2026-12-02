@@ -5764,6 +5764,12 @@ pattern — and a model the built-in price catalog does not price needs
 model_prices entry. When budget.allowed_models is set the ID is appended to
 it; when it is absent it stays absent.
 
+A model the built-in catalog prices, in a project with no route of its own
+for it and no openrouter entry, gets the OpenRouter route written as well:
+providers.openrouter, open to every repository, its key stored under
+openrouter-api-key (fugaro secrets set openrouter-api-key). --route
+turns that off.
+
 Only the keys it changes are rewritten: every comment and every other key of
 the file is kept.
 

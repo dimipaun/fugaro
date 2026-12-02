@@ -1120,8 +1120,12 @@ func refuseAProfileMountingTheBitbucketCredential(lc *localcfg.Config) error {
 // move them to the provider's usual URL. printPolicyDiff says which side each
 // entry came from.
 func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.Policy, removeRouting bool, identities map[string]string) (*projectpolicy.Policy, bool, error) {
-	if lc.Budget == nil || lc.Budget.Mode == "" {
-		return nil, false, userErr("this project's config sets no budget.mode, and a published policy's budget block must name one (observe or enforce): the mode decides whether the caps bite, and a block that leaves it out would take it from each job's environment, which nobody reading the policy can see; set budget: { mode: ... } in %s, or leave the policy unpublished", lc.Name)
+	// An absent budget.mode is observe everywhere (D3010, localcfg.BudgetMode),
+	// so the node is written with the mode the file resolves to: the block still
+	// names one, which is what a reader of the policy needs, and a fresh
+	// installation, whose config writes no mode, can publish its first policy.
+	if lc.Budget == nil {
+		return nil, false, userErr("project %s has no budget block, so there is no database to publish the policy in: run fugaro update --firebase-project %s", lc.Name, lc.GCPProject)
 	}
 	// A policy that carries profiles must define the one every workflow that
 	// names none runs on (projectpolicy.validProfiles applies the same rule to
@@ -1506,7 +1510,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		DefaultClaudeAccount:    defaultAccount,
 		ClaudeAccountStages:     stageAccounts,
 		Version:                 projectpolicy.Version,
-		Budget:                  projectpolicy.Budget{Mode: publishedMode(lc.Budget.Mode), PerRunUSD: lc.Budget.PerRunUSD, AllowedModels: lc.Budget.AllowedModels, MaxRunTokens: lc.Budget.MaxRunTokens},
+		Budget:                  projectpolicy.Budget{Mode: publishedMode(lc.BudgetMode()), PerRunUSD: lc.Budget.PerRunUSD, AllowedModels: lc.Budget.AllowedModels, MaxRunTokens: lc.Budget.MaxRunTokens},
 		AllowRepos:              nonNil(allow),
 		BaseBranch:              lc.BaseBranch,
 		Providers:               policyProviders(lc),

@@ -30,6 +30,17 @@ variable "region" {
   }
 }
 
+variable "scheduler_region" {
+  description = "The region the two scheduled jobs live in. Cloud Scheduler is not offered everywhere Cloud Run is (not in us-east5), and a job's region has no bearing on where it calls."
+  type        = string
+  default     = "us-east4"
+
+  validation {
+    condition     = can(regex("^[a-z]+-[a-z]+[0-9]+$", var.scheduler_region))
+    error_message = "scheduler_region must be a region name such as us-east4."
+  }
+}
+
 variable "keyring" {
   description = "The key ring's name stem keyring/ created this environment's ring with; the grant is made on this name and the environment joined by a dash."
   type        = string

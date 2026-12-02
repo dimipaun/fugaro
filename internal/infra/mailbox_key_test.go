@@ -289,8 +289,9 @@ func TestMailboxKeyIsTheOptInsAlone(t *testing.T) {
 			t.Errorf("the plan of an installation with neither opt-in names %s at %s: no row of it may mention the consumer's key ring", mailbox.ConsumerKeyRingName, addr)
 		}
 	}
-	if _, ok := rows[cloudKMSAPIAddr]; ok {
-		t.Errorf("the plan of an installation with neither opt-in enables %s: the API is enabled here or not at all (apis.tf), and an installation that asked for neither end of the conversation has no key to create", cloudKMSAPIAddr)
+	_, pushKey := rows[pushRingAddr]
+	if _, ok := rows[cloudKMSAPIAddr]; ok != pushKey {
+		t.Errorf("the plan of an installation with neither opt-in has the push key ring %v and enables %s %v: the push key is the only KMS key left there, and a fresh project refuses the ring while the API is off", pushKey, cloudKMSAPIAddr, ok)
 	}
 
 	// The front end without a consumer: the committed golden of the credentials

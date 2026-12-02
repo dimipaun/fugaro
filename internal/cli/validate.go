@@ -1065,32 +1065,24 @@ func splitRefusals(err error) []error {
 // floor this installation could not publish (L1.4, G1). The floor is the one
 // thing about review levels no repository can write: it lives in the
 // owner-only policy node, and `fugaro project policy publish` is what puts it
-// there. A publish needs a budget.mode for the node's budget block and the
-// project's Realtime Database to write the node into, so a file without them
+// there. A publish needs the project's Realtime Database to write the node
+// into (an absent budget.mode publishes as observe), so a file without one
 // can publish no floor at all — and its runs then resolve their levels from
 // the rigor defaults alone, which is less review than the operator wrote and
 // asked for.
 //
 // It is a warning and not a problem: the file is a configuration this CLI
-// accepts, and what has to move is the installation. The two halves are named
-// apart, because they are two different commands' worth of work.
+// accepts, and what has to move is the installation.
 func reviewFloorUnpublishable(lc *localcfg.Config) []config.Problem {
 	if lc == nil || len(lc.ReviewFloor) == 0 {
 		return nil
 	}
-	var missing []string
-	if lc.Budget == nil || lc.Budget.Mode == "" {
-		missing = append(missing, "no budget.mode (a published policy's budget block must name one: off, observe or enforce)")
-	}
-	if lc.Budget == nil || lc.Budget.RTDBURL == "" {
-		missing = append(missing, "no database (the policy node is written into the project's Realtime Database, which fugaro update --firebase-project sets)")
-	}
-	if len(missing) == 0 {
+	if lc.Budget != nil && lc.Budget.RTDBURL != "" {
 		return nil
 	}
 	return []config.Problem{{Path: "review_floor", Message: fmt.Sprintf(
-		"sets a floor this installation can publish nowhere, because its project config has %s: until it can, every run resolves its levels from the rigor defaults alone and the floor never reaches a run. Fix those in %s and run fugaro project policy publish",
-		strings.Join(missing, " and "), lc.Name)}}
+		"sets a floor this installation can publish nowhere, because its project config has no database (the policy node is written into the project's Realtime Database, which fugaro update --firebase-project sets): until it can, every run resolves its levels from the rigor defaults alone and the floor never reaches a run. Fix that in %s and run fugaro project policy publish",
+		lc.Name)}}
 }
 
 // reviewArtifactTokens is the per-call output the review job's verdict
