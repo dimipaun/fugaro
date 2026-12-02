@@ -31,8 +31,14 @@ func cellOneLine(s string) string { return safetext.TableCell(s) }
 // ErrorText is err's message made safe for the terminal, for the command's
 // top-level error line. An error can quote a stored or remote value, so
 // its controls go the way a view's do; its newlines stay, because some
-// errors list several problems.
-func ErrorText(err error) string { return multiLine(err.Error()) }
+// errors list several problems. A nil error has no message, and a test
+// that passes one fails on its own assertion rather than panicking here.
+func ErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return multiLine(err.Error())
+}
 
 // shownError is a failure the command has already printed: the step that
 // failed carries it on the screen, whole while the run has no log to keep it
