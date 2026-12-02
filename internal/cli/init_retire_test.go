@@ -2717,7 +2717,7 @@ func TestAnUpdateThatCouldNotLookDoesNotRecordNothing(t *testing.T) {
 	}{
 		{
 			name: "the state could not be read",
-			said: "could not read",
+			said: "Failed to load state",
 			o:    retireOpts{protection: true, stateUnreadable: true, noOrphanJob: true},
 		},
 		{
@@ -2745,9 +2745,13 @@ func TestAnUpdateThatCouldNotLookDoesNotRecordNothing(t *testing.T) {
 			r.save(t)
 			out, errOut, err := executeStdin(t, "aurora\n", "update", "--repo")
 			text := out + errOut
-			if err != nil {
-				t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, text)
+			// A plain update retires what the configuration no longer produces
+			// (UO4a), so a run that could not look refuses instead of carrying on:
+			// it names what it could not read and leaves the record as it was.
+			if err == nil {
+				t.Fatalf("an update that could not look succeeded:\n%s", text)
 			}
+			text += err.Error()
 			if !strings.Contains(text, tc.said) {
 				t.Errorf("the run did not say it could not look (%q):\n%s", tc.said, text)
 			}

@@ -83,6 +83,10 @@ func TestReleaseBGate(t *testing.T) {
 		// the release the family's sentence carries, and nil for the control,
 		// which is never refused.
 		want []string
+		// refusal is the launch's own refusal of the trigger (XB2, XB3, D3237)
+		// that an image this gate admits meets instead: the key or the block is
+		// the project's, whatever the job image knows.
+		refusal string
 	}{
 		{
 			name:   "lifted-key",
@@ -91,6 +95,7 @@ func TestReleaseBGate(t *testing.T) {
 				"fugaro.yaml's agent.models.background on the default branch of acme/other",
 				"whose runner knows " + liftRefusalKnows,
 			},
+			refusal: "agent.models.background is the project's choice (D3237)",
 		},
 		{
 			name:   "empty-rigor-block",
@@ -99,6 +104,7 @@ func TestReleaseBGate(t *testing.T) {
 				"fugaro.yaml's empty rigor: block on the default branch of acme/other",
 				"whose runner knows " + emptyRigorKnows,
 			},
+			refusal: "rigor.default is the project's (D3237)",
 		},
 		{
 			name:   "nothing-this-gate-judges",
@@ -120,6 +126,12 @@ func TestReleaseBGate(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					f, err := c.launch(t, tc.rel)
 					if !tc.refused {
+						if c.refusal != "" {
+							if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), c.refusal) {
+								t.Fatalf("release %s: err = %v, want the launch's own refusal %q", tc.rel, err, c.refusal)
+							}
+							return
+						}
 						if err != nil {
 							t.Fatalf("release %s: err = %v, want launched", tc.rel, err)
 						}

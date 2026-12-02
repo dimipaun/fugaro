@@ -1344,7 +1344,7 @@ func TestARepoNoProfileAdmitsKeepsTheRepoRoot(t *testing.T) {
 		"agent: { auth: oauth }\n" +
 		"workflows:\n  app: { image_name: team, commands: { build: sh build.sh, test: sh test.sh } }\n"
 	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml))
-	e := rigEngine(t, r, &initOptions{yes: true})
+	e := rigEngine(t, r, &initOptions{})
 	fb := useFakeBuilder(t)
 	out := atTerminal(t, e, strings.Repeat(initProjectName+"\n", 4))
 	res, err := initflow.Run(t.Context(), []initflow.Stage{newRepositoryStage(e)}, e.options())
