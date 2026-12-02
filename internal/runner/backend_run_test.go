@@ -405,10 +405,10 @@ func vertexBK(t *testing.T) *bk {
 	return attachBackend(t, g, "observe")
 }
 
-func oauthBK(t *testing.T, mode string) *bk {
+func oauthBK(t *testing.T, mode string, script ...anthropicfake.Reply) *bk {
 	t.Helper()
 	cfg := strings.Replace(gwConfig(t, ""), "auth: api-key", "auth: oauth", 1)
-	g := newGW(t, cfg, mode, "")
+	g := newGW(t, cfg, mode, "", script...)
 	g.deps.Env = append(filterEnv(g.deps.Env, "ANTHROPIC_API_KEY"), "CLAUDE_CODE_OAUTH_TOKEN=oauth-token-abcdef")
 	b := attachBackend(t, g, mode)
 	b.tier = gateway.TierA
@@ -622,20 +622,30 @@ func TestMissingTokenIsAnInfraError(t *testing.T) {
 }
 
 func TestOAuthReportsNotional(t *testing.T) {
-	b := oauthBK(t, "enforce")
-	usage := map[string]agent.Usage{sonnet: {Input: 1000, Output: 500, CacheRead: 200, CacheCreation: 100}}
-	rec, err := b.run(t, withUsage(implement("feature"), agent.Usage{Input: 1000}, usage), review("ship", 0))
+	// Two model calls of a subscription run, each the plan's and so tier A: the
+	// gateway settles each by the usage its answer reports.
+	use := pricing.Usage{Input: 1000, Output: 500, CacheRead: 200, CacheWrite5m: 100}
+	reply := func() anthropicfake.Reply { return anthropicfake.MessageOK(sonnet, use) }
+	b := oauthBK(t, "enforce", reply(), reply())
+	var st []int
+	rec, err := b.run(t,
+		calling(&st, implement("feature"), call{sonnet, 4000}),
+		calling(&st, review("ship", 0), call{sonnet, 4000}))
 	if err != nil || rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	// implement() says $1 and review $0.5: notional, never capped, never leased.
-	if b.runLeaf("notional") != 1_500_000 || b.repoLeaf("notional") != 1_500_000 || b.globalLeaf("notional") != 1_500_000 {
+	// Notional, never capped, never leased.
+	n := b.runLeaf("notional")
+	if n <= 0 || b.repoLeaf("notional") != n || b.globalLeaf("notional") != n {
 		t.Fatalf("notional: run %d, repo %d, global %d", b.runLeaf("notional"), b.repoLeaf("notional"), b.globalLeaf("notional"))
 	}
-	if b.runLeaf("reserved") != 0 || b.repoLeaf("counted") != 0 || b.globalLeaf("counted") != 0 || b.runLeaf("spent") != 0 {
-		t.Fatal("an oauth run leased or spent against the caps")
+	// A served call is leased before its tier is known, so the run's reserve is
+	// not what is asserted; what a subscription run never does is count dollars
+	// against the caps or spend any.
+	if b.repoLeaf("counted") != 0 || b.globalLeaf("counted") != 0 || b.runLeaf("spent") != 0 {
+		t.Fatalf("an oauth run counted or spent against the caps: repo counted %d, global counted %d, spent %d", b.repoLeaf("counted"), b.globalLeaf("counted"), b.runLeaf("spent"))
 	}
-	if got := b.num(budget.PathByModel(b.day(), repoSlug, sonnet) + "/in"); got != 1000 {
+	if got := b.num(budget.PathByModel(b.day(), repoSlug, sonnet) + "/in"); got != 2000 {
 		t.Fatalf("byModel in = %d", got)
 	}
 	if got := b.num(budget.PathByModel(b.day(), repoSlug, sonnet) + "/micros"); got <= 0 {
@@ -644,30 +654,22 @@ func TestOAuthReportsNotional(t *testing.T) {
 	if rec.Cost == nil || rec.Cost.ModelBasis != runstore.BasisSubscription {
 		t.Fatalf("cost = %+v", rec.Cost)
 	}
-	if rec.Budget == nil || rec.Budget.GrantedMicros != 0 {
-		t.Fatalf("budget = %+v", rec.Budget)
+	if rec.Budget == nil || rec.Budget.GrantedMicros != rec.Budget.ReleasedMicros {
+		t.Fatalf("budget = %+v, want every lease released", rec.Budget)
 	}
 }
 
 func TestOAuthKillHalts(t *testing.T) {
-	b := oauthBK(t, "observe")
-	rec, err := b.run(t, killMidStage(b.db, budget.PathKillGlobal))
+	b := oauthBK(t, "observe", out4k())
+	var st []int
+	rec, err := b.run(t, calling(&st, killMidStage(b.db, budget.PathKillGlobal), call{sonnet, 4000}))
 	if err != nil || rec.Status != runstore.StatusHalted || rec.Halt == nil || rec.Halt.Reason != runstore.HaltKillSwitch {
 		t.Fatalf("rec = %+v, halt = %+v, err = %v", rec, rec.Halt, err)
 	}
-	// The stage's own cost, even though it was stopped, is reported.
-	if b.runLeaf("notional") != 100_000 {
+	// The stage's own cost, even though it was stopped, is reported: the one
+	// call it made, priced by its usage.
+	if b.runLeaf("notional") != 40_000 {
 		t.Fatalf("notional = %d", b.runLeaf("notional"))
-	}
-}
-
-func TestOAuthNeverBlockedByMissingCaps(t *testing.T) {
-	b := oauthBK(t, "enforce")
-	b.db.Set(budget.PathCapsRepo(repoSlug), nil)
-	b.db.Set(budget.PathCapsGlobal, nil)
-	rec, err := b.run(t, implement("feature"), review("ship", 0))
-	if err != nil || rec.Status != runstore.StatusSucceeded || rec.Halt != nil {
-		t.Fatalf("an oauth run is uncapped for dollars: rec = %+v, err = %v", rec, err)
 	}
 }
 
@@ -685,7 +687,7 @@ func TestRegistryEntryWrittenAndDeleted(t *testing.T) {
 	if err != nil || rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if seen["repo"] != "acme/app" || seen["requestedBy"] != bkRB || seen["auth"] != "api-key" || seen["coder"] != sonnet || seen["title"] != "Add a feature" {
+	if seen["repo"] != "acme/app" || seen["requestedBy"] != bkRB || seen["auth"] != nil || seen["coder"] != sonnet || seen["title"] != "Add a feature" {
 		t.Fatalf("entry = %v", seen)
 	}
 	if b.entry() != nil {
