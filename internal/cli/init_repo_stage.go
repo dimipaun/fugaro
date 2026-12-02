@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -76,15 +77,25 @@ func (s *repositoryStage) walks() bool {
 }
 
 // covers is whether the walk takes this stage's place at the checkout the run
-// is in: it does only when that checkout has nothing left for the user. A
-// needs-you checkout — its default branch's fugaro.yaml is not valid, or the
-// file in the working tree is not the default branch's — is the user's to fix
-// and is reported exactly as it was before UO2 (#1836, D5): the stage is left,
-// the install steps behind it still run, and the walk waits for a run whose
-// checkout is sound. A skipped one (no checkout, no origin, no default branch
-// to read) has nothing for the user, and every enrolled repository is what the
-// walk is for.
-func (s *repositoryStage) covers() bool { return s.st.State != initflow.NeedsYou }
+// is in: it does when that checkout has nothing left for the user, and when
+// all that is left is a working tree that is not the default branch's, which
+// the walk never reads (it reads every repository at its own default branch).
+// A checkout whose default branch's fugaro.yaml is not valid is the user's to
+// fix and is reported exactly as it was before UO2 (#1836, D5): the stage is
+// left and the walk waits for a run whose checkout is sound. A skipped one (no
+// checkout, no origin, no default branch to read) has nothing for the user,
+// and every enrolled repository is what the walk is for.
+//
+// A checkout on another branch used to stop the stage and, behind it, every
+// stage the loop holds back (the images among them): one repository's branch
+// left a whole installation on its old job image.
+func (s *repositoryStage) covers() bool {
+	return s.st.State != initflow.NeedsYou || s.wrongBranch()
+}
+
+func (s *repositoryStage) wrongBranch() bool {
+	return s.st.State == initflow.NeedsYou && s.st.Left != nil && strings.HasPrefix(s.st.Left.Text, switchLeftPrefix)
+}
 
 func (s *repositoryStage) resolve(ctx context.Context) {
 	if s.tg == nil && s.st == (initflow.Status{}) {

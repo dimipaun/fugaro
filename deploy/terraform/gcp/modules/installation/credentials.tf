@@ -1000,6 +1000,32 @@ resource "google_cloud_run_v2_service" "credentials" {
           value = env.value
         }
       }
+      # The Batch opt-in fact (R17, D3112, BR22): whether this installation
+      # launches runs on Cloud Batch, which is the one input that turns the
+      # service's ticket route and its registration on for an ask that names a
+      # job. It is written by the update that deploys this service, out of the
+      # published block's own fact (`batch_on`, internal/infra's
+      # RefreshCredentialsServiceBatchSwitch), and its value is the spelling
+      # the service's own BatchEnabledEnv names: "1" for on, and anything
+      # else — nothing included — for off.
+      #
+      # Rendered only where the fact says on, and the absence is the OFF state
+      # rather than a name the process reads as anything else: an installation
+      # that never opted in (or withdrew) keeps the seven names above and this
+      # one absent, the service reads BatchEnabledEnv as off, and its two
+      # routes refuse an ask that names a job and a registration with the
+      # launcher's own refusal. The claim route reads none of it, so a run in
+      # flight is served as before (R16).
+      #
+      # The value is a literal and not a credential: it is the installation's
+      # own statement about a backend it selected.
+      dynamic "env" {
+        for_each = var.credentials_service.batch_on ? ["1"] : []
+        content {
+          name  = "FUGARO_BATCH_ON"
+          value = env.value
+        }
+      }
     }
   }
 

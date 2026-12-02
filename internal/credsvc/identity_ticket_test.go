@@ -105,6 +105,11 @@ func newTickets(t *testing.T, mutate ...func(*svc, *Config)) *tickets {
 			MaxRuntime: testMaxRuntime,
 			Store:      store,
 			Scope:      scope,
+			// The installation this fixture is: one that has opted in to Batch,
+			// which is what makes its ticket route issue a ticket for an ask
+			// that names a job (R17). BR22's tests are the ones that turn the
+			// input off, and they turn it off where it stands here.
+			BatchEnabled: true,
 		}
 		for _, m := range mutate {
 			m(s, cfg)

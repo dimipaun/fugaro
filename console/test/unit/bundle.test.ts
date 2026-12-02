@@ -325,12 +325,21 @@ describe('the served root npm run build leaves', () => {
     // the shared validation rule, and neither may be imported from `src/main/`
     // because the renderer is sandboxed -- so the pin is now the exact set of
     // shared modules this window may bundle, named rather than counted, and the
-    // reason is here beside it. A fourth module, a swap, or a shared module
-    // growing a dependency of its own still fails here.
+    // reason is here beside it. **ED3 (D3536) adds the fourth**, and it is the
+    // same argument one write over: the Manage adds' four fields and their OK
+    // rule are shared with the main process that re-validates what was typed
+    // (`src/shared/manageadd.ts`), and a renderer cannot reach the main half. A
+    // fifth module, a swap, or a shared module growing a dependency of its own
+    // still fails here.
     expect(
       closure.map((module) => module.key),
-      'the confirmation closure is not the entry, the display sanitizer and the shared entry rule',
-    ).toEqual(['/shared/sanitize.js', '/shared/settingsentry.js', '/renderer/confirm.js'])
+      'the confirmation closure is not the entry, the display sanitizer, the shared entry rule and the Manage adds’ fields',
+    ).toEqual([
+      '/shared/sanitize.js',
+      '/shared/settingsentry.js',
+      '/shared/manageadd.js',
+      '/renderer/confirm.js',
+    ])
     for (const module of closure) {
       expect(confirmation, `${module.key} is not in the confirmation bundle`).toContain(
         `registry[${JSON.stringify(module.key)}] = function (exports, require, module) {`,

@@ -72,6 +72,7 @@ import { SETUP_ANSWERS_UNKNOWN_KEY, SETUP_NO_PLAN_REFUSAL, setupFloorSentence, v
 import type { SetupAnswersHeld } from '../../src/main/wizardrun'
 import { SETUP_CLI_FLOOR } from '../../src/shared/version'
 import type { LaunchConfirmer } from '../../src/main/launch'
+import type { ManageAddConfirmer } from '../../src/main/confirm'
 import type { SettingsEditorRunner } from '../../src/main/settingsedit'
 import { imageAddConfirmID } from '../../src/main/imagesview'
 import { modelsAddConfirmID } from '../../src/main/modelsview'
@@ -82,6 +83,7 @@ import {
   MODELS_ADD_OPERATION,
   MODELS_ADD_PLAN_OPERATION,
 } from '../../src/main/spawn'
+import { IMAGE_ADD_OPEN_OPERATION, MODELS_ADD_OPEN_OPERATION } from '../../src/main/handlers'
 import type { ChildSpawner, SpawnedChildLike } from '../../src/main/spawn'
 import { APP_ENTRY_URL } from '../../src/main/protocol'
 import type { BoundInstallation } from '../../src/source/cli'
@@ -107,12 +109,14 @@ const REPO_ROOT = join(CONSOLE_ROOT, '..')
 /** THE_NINE is the contract's own list, in its own order. */
 const THE_NINE: readonly NewOperationName[] = NEW_OPERATION_NAMES
 
-/** THE_FOUR is what MW1 and MW2 added: operations of the allow-list, and
+/** THE_SIX is what MW1, MW2 and ED3 added: operations of the allow-list, and
  * deliberately outside the contract (`new-ops.ts` says so from the other side,
- * and so does `handlers.ts`). */
-const THE_FOUR: readonly NewOperationHandlerName[] = [
+ * and so does `handlers.ts`). The last two are the writes' own windows. */
+const THE_SIX: readonly NewOperationHandlerName[] = [
+  MODELS_ADD_OPEN_OPERATION,
   MODELS_ADD_PLAN_OPERATION,
   MODELS_ADD_OPERATION,
+  IMAGE_ADD_OPEN_OPERATION,
   IMAGE_ADD_PLAN_OPERATION,
   IMAGE_ADD_OPERATION,
 ]
@@ -139,8 +143,10 @@ const PAYLOADS: Readonly<Record<NewOperationHandlerName, unknown>> = Object.free
   },
   'setup.apply': {},
   'settings.editor.open': { key: 'agent.models.coder' },
+  'models.add.open': {},
   'models.add.plan': { id: 'deepseek/deepseek-v4', route: 'deepseek' },
   'models.add': { id: 'deepseek/deepseek-v4', route: 'deepseek' },
+  'image.add.open': {},
   'image.add.plan': { name: 'node22', dockerfile: 'acme/images:images/node22/Dockerfile' },
   'image.add': { name: 'node22', dockerfile: 'acme/images:images/node22/Dockerfile' },
 })
@@ -252,11 +258,15 @@ interface Bench {
 function bench(overrides: Partial<NewOperationDeps> = {}): Bench {
   const settingsCalls: unknown[] = []
   const closes: string[] = []
-  const confirmer: LaunchConfirmer = {
+  const confirmer: LaunchConfirmer & ManageAddConfirmer = {
     open: () => undefined,
     close: (id) => {
       closes.push(id)
     },
+    // Nothing here opens a Manage window either: a subject is declined at once,
+    // which is what the window does when there is no window to open.
+    askAdd: (_subject, decide) => decide({ kind: 'declined' }),
+    settleAdd: () => false,
   }
   const settingsEditor: SettingsEditorRunner = {
     open: (args) => {
@@ -422,7 +432,7 @@ describe('every name of the contract is an operation of the allow-list', () => {
 
 describe('the operations MW1 and MW2 added are outside the contract', () => {
   it('is the four on the surface and none of them in the contract', () => {
-    for (const name of THE_FOUR) {
+    for (const name of THE_SIX) {
       expect(CONSOLE_OPERATION_NAMES, `${name} is not an operation of the allow-list`).toContain(name)
       expect(
         NEW_OPERATION_NAMES as readonly string[],
@@ -435,7 +445,7 @@ describe('the operations MW1 and MW2 added are outside the contract', () => {
   it('is nine plus four rows, no name twice, and every row an operation', () => {
     // The one-directional rule made countable: a later task that adds a fifth
     // operation of its own grows the surface and not this file.
-    expect(NEW_OPERATION_HANDLER_NAMES.length).toBe(THE_NINE.length + THE_FOUR.length)
+    expect(NEW_OPERATION_HANDLER_NAMES.length).toBe(THE_NINE.length + THE_SIX.length)
     expect(new Set(NEW_OPERATION_HANDLER_NAMES).size).toBe(NEW_OPERATION_HANDLER_NAMES.length)
     for (const name of NEW_OPERATION_HANDLER_NAMES) {
       expect(CONSOLE_OPERATION_NAMES, `${name} has a handler row and no operation`).toContain(name)

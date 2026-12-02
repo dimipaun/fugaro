@@ -91,8 +91,11 @@ import { settingsConfirmID } from './settingsedit'
 import type { SettingsEntryView } from './settingsview'
 import { settingsConfirmAnswerable } from './settingsview'
 import { imageAddConfirmID } from './imagesview'
+import type { ImageAddView } from './imagesview'
 import { haltConfirmID } from './halt'
 import { modelsAddConfirmAnswerable, modelsAddConfirmID } from './modelsview'
+import type { ModelsAddView } from './modelsview'
+import type { ManageAddEntryView } from '../shared/manageadd'
 import { APP_ORIGIN } from './protocol'
 import {
   consoleWebPreferences,
@@ -101,15 +104,46 @@ import {
   installWebContentsSecurity,
 } from './window'
 
+/** ManageAddConfirmer is the Manage writes' two-phase seam (ED3), the settings
+ * editor's own shape one screen over: `askAdd` opens the window on a write's
+ * **entry form** and delivers the fields' values, and `settleAdd` puts the dry
+ * run's diff into the same window and answers whether it took it. It is a second
+ * interface rather than a widening of `SettingsEditorConfirmer` because the two
+ * flows draw different subjects (`ManageAddEntryView` and `ModelsAddView` /
+ * `ImageAddView`), and because a seam's types are what keep the wrong view out of
+ * the wrong flow. */
+export interface ManageAddConfirmer {
+  askAdd(subject: ManageAddEntryView, decide: (answer: SettingsEditorAnswer) => void): void
+  settleAdd(id: string, subject: ModelsAddView | ImageAddView): boolean
+  close(id: string): void
+}
+
+/** DECLINING_MANAGE_ADD_CONFIRMER is the fail-closed half of the seam, for
+ * `DECLINING_CONFIRMER`'s reason: before `main` has built the window, an add
+ * control that somehow arrived is declined rather than answered by nothing --
+ * `askAdd` delivers the decline at once, so the flow never waits on a window
+ * that will not open, and `settleAdd` answers false. */
+export const DECLINING_MANAGE_ADD_CONFIRMER: ManageAddConfirmer = Object.freeze({
+  askAdd: (_subject: ManageAddEntryView, decide: (answer: SettingsEditorAnswer) => void): void => {
+    decide({ kind: 'declined' })
+  },
+  settleAdd: (): boolean => false,
+  close: (): void => undefined,
+})
+
 /** ConfirmWindowSeams is what `createConfirmWindow` answers with: the launch's
  * one-question seam (`LaunchConfirmer`), the settings editor's two-phase one
- * (`SettingsEditorConfirmer`) and the licence editor's one-paste one
- * (`LicenceConfirmer`), over **one** window (D1115, D2902, ED2a). The entry
- * point hands the one object to all three, which is what makes "one modal" a
- * property of the process rather than a promise each caller keeps; the three
- * seams share `close`, so an installation that moves reaches whichever question
+ * (`SettingsEditorConfirmer`), the licence editor's one-paste one
+ * (`LicenceConfirmer`) and the Manage writes' two-phase one (`ManageAddConfirmer`),
+ * over **one** window (D1115, D2902, ED2a, ED3). The entry
+ * point hands the one object to all four, which is what makes "one modal" a
+ * property of the process rather than a promise each caller keeps; the seams
+ * share `close`, so an installation that moves reaches whichever question
  * is on screen. */
-export type ConfirmWindowSeams = LaunchConfirmer & SettingsEditorConfirmer & LicenceConfirmer
+export type ConfirmWindowSeams = LaunchConfirmer &
+  SettingsEditorConfirmer &
+  LicenceConfirmer &
+  ManageAddConfirmer
 
 /** CONFIRM_CHANNEL_PREFIX is the whole of this window's IPC surface, and it is a
  * prefix of its own: neither the dashboard's `fugaro:console/` nor the picker's
@@ -173,16 +207,22 @@ export function confirmPreloadPath(appPath: string): string {
  *     operator typed, or `null` for "Reset to default", which writes no value at
  *     all (`settings unset`, A4). `value` is required and explicit, so a reset
  *     cannot be a message that merely forgot to carry one.
+ *   - `{ answer: 'submit-fields', values }` -- the Manage writes' entry form's OK
+ *     (ED3): **one value per field the write declared**, keyed as the operation's
+ *     payload carries them. It is its own member rather than a `value` a document
+ *     folds a record into, because the settings entry's single value and this
+ *     form's many must not be mistaken for each other.
  *
  * The shape is strict -- an unknown member refuses the answer as
  * `CONFIRM_ANSWER_REFUSAL` -- because it is the one place a document's bytes
- * become an argv word (through `settings.editor.open`'s flow), and a lenient
- * reader here would be a value nobody typed.
+ * become an argv word (through `settings.editor.open`'s and the two adds' flows),
+ * and a lenient reader here would be a value nobody typed.
  */
 export type ConfirmAnswer =
   | { readonly answer: 'no' }
   | { readonly answer: 'yes'; readonly ticked?: boolean }
   | { readonly answer: 'submit'; readonly value: string | null }
+  | { readonly answer: 'submit-fields'; readonly values: Readonly<Record<string, string>> }
 
 /** CONFIRM_ANSWER_REFUSAL is what a message that is not one of the three answers
  * is answered with. It carries nothing the sender supplied. */
@@ -236,7 +276,9 @@ export function confirmSubjectID(subject: ConfirmSubject): string {
   if (subject.kind === 'launch') return subject.runId
   if (subject.kind === 'setup') return setupConfirmID(subject.project)
   if (subject.kind === 'models-add') return modelsAddConfirmID(subject.project)
+  if (subject.kind === 'models-add-entry') return modelsAddConfirmID(subject.project)
   if (subject.kind === 'image-add') return imageAddConfirmID(subject.project)
+  if (subject.kind === 'image-add-entry') return imageAddConfirmID(subject.project)
   if (subject.kind === 'halt') return haltConfirmID(subject.project)
   if (subject.kind === 'licence-entry') return licenceConfirmID(subject.project)
   return settingsConfirmID(subject.project)
@@ -485,6 +527,17 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
         if (names.some((name) => name !== 'answer' && name !== 'value')) return null
         return { answer: 'submit', value }
       }
+      case 'submit-fields': {
+        const values = record['values']
+        if (values === null || typeof values !== 'object' || Array.isArray(values)) return null
+        const read: Record<string, string> = {}
+        for (const [key, entry] of Object.entries(values as Record<string, unknown>)) {
+          if (typeof entry !== 'string') return null
+          read[key] = entry
+        }
+        if (names.some((name) => name !== 'answer' && name !== 'values')) return null
+        return { answer: 'submit-fields', values: read }
+      }
       default:
         return null
     }
@@ -507,6 +560,13 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
     // apart by the subject it is answering.
     if (subject.kind === 'settings-entry') return answer.answer === 'submit'
     if (subject.kind === 'licence-entry') return answer.answer === 'submit'
+    // The Manage writes' entry forms are answered with a submit-fields (ED3):
+    // one value per field the write declared, which the flow holds to each
+    // field's own grammar at the door (ED2a's settings edit does the same for
+    // its one value). A submit with a single `value` is not this form's answer.
+    if (subject.kind === 'models-add-entry' || subject.kind === 'image-add-entry') {
+      return answer.answer === 'submit-fields'
+    }
     // Every other subject -- a launch, a diff, a setup (SW3a), a models write
     // (MW1), an image write (MW2), the fleet halt (HM2) -- is answered with a yes
     // and nothing else, written per subject rather than as the entry form's
@@ -657,6 +717,17 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
     // document does.
     if (answer.answer === 'yes' && !widenAnswerable(entry.subject, answer.ticked === true)) {
       return { ok: false, reason: CONFIRM_TICK_NEEDED }
+    }
+    if (answer.answer === 'submit-fields') {
+      // The Manage write's entry form's OK (ED3): the values are held and handed
+      // to the write's own flow, exactly as the settings form's one value is --
+      // the window stays on the form until the flow settles it on the dry run's
+      // diff or gives up.
+      entry.state = 'submitted'
+      return new Promise<AnswerReply>((resolve) => {
+        entry.pending = resolve
+        entry.decide({ kind: 'submitted-fields', values: answer.values })
+      })
     }
     if (answer.answer === 'submit') {
       // The licence editor's OK is the one submit that reaches a **store** rather
@@ -827,6 +898,17 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
     },
 
     /**
+     * askAdd is the Manage write's first phase (ED3), and it is `ask` one screen
+     * over: the window opens on the write's entry form -- the write's heading and
+     * the fields the operator fills in -- and `decide` is delivered the form's
+     * values or the decline. The window stays open on the form until the write's
+     * own flow settles it on the dry run's diff (`settleAdd`) or closes it.
+     */
+    askAdd(subject: ManageAddEntryView, decide: (answer: SettingsEditorAnswer) => void): void {
+      openWindow(subject, decide)
+    },
+
+    /**
      * licence is the licence editor's one question (ED2a): the window opens on
      * the key's own view -- the project, and the one secret field -- and `decide`
      * is delivered `kept` once the store has taken the key and `declined` on every
@@ -874,6 +956,39 @@ export function createConfirmWindow(deps: ConfirmWindowDeps): ConfirmWindowSeams
       for (const entry of entries.values()) {
         if (confirmSubjectID(entry.subject) !== id) continue
         if (entry.state !== 'submitted' || entry.subject.kind !== 'settings-entry') return false
+        if (subject.project !== entry.subject.project) return false
+        entry.subject = subject
+        entry.state = 'asking'
+        entry.readyAt = now() + CONFIRM_READY_DELAY_MS
+        settleReply(entry, { ok: true, data: { settled: true } })
+        return true
+      }
+      return false
+    },
+
+    /**
+     * settleAdd is the Manage write's second phase (ED3), `settle` one screen
+     * over: the **same** window that took the fields is given the dry run's diff,
+     * so the operator reads the claim (or the entry), the steps the write saves
+     * and the exact argv where they typed. It answers whether the window took it,
+     * and false is what tells the write's flow to cancel rather than write.
+     *
+     * The guard is the settings settle's with the two subject pairs of the
+     * Manage writes: a started form of the matching write, in the same
+     * installation, and the diff's project the form's own -- so a models diff can
+     * never settle an image form.
+     */
+    settleAdd(id: string, subject: ModelsAddView | ImageAddView): boolean {
+      const wanted =
+        subject.kind === 'models-add'
+          ? 'models-add-entry'
+          : subject.kind === 'image-add'
+            ? 'image-add-entry'
+            : null
+      if (wanted === null) return false
+      for (const entry of entries.values()) {
+        if (confirmSubjectID(entry.subject) !== id) continue
+        if (entry.state !== 'submitted' || entry.subject.kind !== wanted) return false
         if (subject.project !== entry.subject.project) return false
         entry.subject = subject
         entry.state = 'asking'

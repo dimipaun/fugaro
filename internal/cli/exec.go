@@ -177,6 +177,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		log = runner.NewLogger(cmd.ErrOrStderr(), "run_id", runID, "repo", slug)
 	}
 	var bucket *blobx.Bucket
+	var claimed string
 	if o.taskFile != "" {
 		// A local run: no launch asked an issuer for this process's
 		// identity, so there is nothing to claim and the bucket opens on
@@ -185,7 +186,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 	} else {
 		bucket, err = runner.OpenRunBucket(ctx, runner.RunBucketConfig{
 			URL: o.bucket, Slug: slug, RunID: runID,
-			Backend: be, Env: env, Execution: execName, Log: log,
+			Backend: be, Env: env, Execution: execName, Log: log, Claimed: &claimed,
 		})
 	}
 	if err != nil {
@@ -248,7 +249,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		Store: store, OpenProvider: openProvider, ProviderKind: providerKind, Agent: agent.Claude{Bin: o.claudeBin},
 		WorkDir: workDir, Remote: o.remote, StateDir: stateDir, Env: env,
 		PathPrepend: pathPrepend(claude.Dir, filepath.Dir(exe)), Log: log, CancelPoll: o.cancelPoll,
-		Bucket: bucket, Execution: execName, BaseImage: os.Getenv("FUGARO_BASE_IMAGE"),
+		Bucket: bucket, Execution: execName, BaseImage: os.Getenv("FUGARO_BASE_IMAGE"), ClaimedToken: claimed,
 		Prices: prices, Spend: spend, SpendErr: spendErr, Providers: providers, Backend: be, BackendErr: beErr,
 		GatewayUpstream: o.gatewayUpstream, ManagedSettingsPath: o.managedSettings,
 		// What a self-upgrade left, when this process is the one that

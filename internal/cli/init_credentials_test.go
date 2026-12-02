@@ -852,6 +852,82 @@ func TestUpdateKeepsAnOptedInInstallationsServiceUnchanged(t *testing.T) {
 	}
 }
 
+// batchWithdrawnBlock is the rigs' own batch block with the opt-in fact
+// WITHDRAWN (R16, D3111): the written state, not an absence, which is what an
+// installation that opted out carries and what the update has to read as off.
+var batchWithdrawnBlock = strings.Replace(batchBlock, "  opt_in: in\n", "  opt_in: "+localcfg.BatchOptInWithdrawn+"\n", 1)
+
+// writeCredentialsBlock puts block back into the installation root's tfvars,
+// which is the only writer a test of the carry has: the run under test reads
+// the file and rewrites it.
+func writeCredentialsBlock(t *testing.T, r *imagesRig, block map[string]any) {
+	t.Helper()
+	doc := r.tfvars(t)
+	doc["credentials_service"] = block
+	b, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.root(), infra.VarsFile), append(b, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestTheUpdateSetsTheSwitchFromThePublishedFact is BR22's deploy half (R17,
+// D3112): `fugaro update` writes the credentials service's one deploy input out
+// of the published opt-in fact, so an installation that opted in by selecting
+// the backend has the service's Batch routes on from that update, and an
+// operator edits nothing.
+//
+// The block is seeded as an installation of the release behind leaves it — the
+// image is old, and there is no switch in it at all — because that is the state
+// this has to converge: the carry is the only writer of the member on an
+// installation that already has the block (the deploy writes it for one that
+// has none), and `fugaro update` is the whole upgrade (CLAUDE.md's HARD RULE).
+func TestTheUpdateSetsTheSwitchFromThePublishedFact(t *testing.T) {
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
+	credentialsOutputs(t, r)
+	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
+	r.appendConfig(t, batchBlock)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("an update of an installation that opted in to Batch failed: %v\n%s", err, out+errOut)
+	}
+	if got := credentialsServiceEntry(t, r)["batch_on"]; got != true {
+		t.Errorf("the block's batch_on is %v, want true: the update writes the service's deploy input out of the published opt-in fact, and nothing else does", got)
+	}
+}
+
+// TestAWithdrawnFactDeploysTheSwitchOff is the same carry read the other way
+// (R16, R17): an installation that withdrew its opt-in has the input taken OFF
+// the service by the next update — the key is DELETED rather than written false
+// — so the service it deploys refuses an ask that names a job and a
+// registration again, and a member merely left behind would keep serving them.
+//
+// The block is seeded with the switch ON, because that is the state a
+// withdrawal has to move: an installation that opted in and then opted out is
+// the only one this arm exists for, and an installation that never opted in
+// never has the key to delete.
+func TestAWithdrawnFactDeploysTheSwitchOff(t *testing.T) {
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
+	credentialsOutputs(t, r)
+	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
+	block := credentialsServiceEntry(t, r)
+	block["batch_on"] = true
+	writeCredentialsBlock(t, r, block)
+	r.appendConfig(t, batchWithdrawnBlock)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("an update of an installation that withdrew its opt-in failed: %v\n%s", err, out+errOut)
+	}
+	svc := credentialsServiceEntry(t, r)
+	if got, carried := svc["batch_on"]; carried {
+		t.Errorf("the block still carries batch_on = %v after the opt-in was withdrawn: the service would keep serving an ask that names a job on an installation that opted out", got)
+	}
+}
+
 // seedCheckoutGitSecret stores repo's git credential as `fugaro secrets set`
 // would leave it, so a converge run from a checkout of repo finds the value its
 // jobs mount and reaches the stages behind the secrets one.

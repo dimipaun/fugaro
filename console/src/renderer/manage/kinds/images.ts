@@ -36,6 +36,7 @@
 // `image rm` and `image build` stay what the CLI is for: no row of this table
 // offers them, and neither is a write this console performs.
 
+import { IMAGE_ADD_FIELDS } from '../../../shared/manageadd'
 import { IMAGE_ADD_CLI_FLOOR, imageAddSupported } from '../../../shared/version'
 import { buildCopyCommand, commandWord } from '../command'
 import { boolAt, objectsAt, stringsAt, textAt } from './read'
@@ -47,7 +48,6 @@ import type {
   ManageKind,
   ManageRow,
   WriteAction,
-  WriteField,
 } from '../types'
 
 /** IMAGE_COLUMNS is the catalog's table: what an entry is called, the tags a
@@ -66,19 +66,11 @@ export const IMAGE_COLUMNS: readonly ManageColumn[] = Object.freeze([
  * says what the write does and not which command runs it. */
 export const IMAGE_ADD_LABEL = 'Add an image entry'
 
-/** IMAGE_ADD_FIELDS is the form's four boxes, keyed as `image.add.plan`'s
- * payload carries them and labelled as the CLI names the values. The tags and the
- * description are optional -- an entry that covers no repository's needs lists
- * none, and `image ls` prints an entry with no description the same way. The
- * definition is `owner/name:path` and nothing else: `--inline` writes executable
- * content from a renderer's text and `--image` names an image that already
- * exists, and neither is a word this console may send. */
-export const IMAGE_ADD_FIELDS: readonly WriteField[] = Object.freeze([
-  { key: 'name', label: 'Entry name', required: true },
-  { key: 'dockerfile', label: 'Built from (owner/name:path)', required: true },
-  { key: 'tags', label: 'Tags', required: false },
-  { key: 'description', label: 'Description', required: false },
-])
+/** IMAGE_ADD_FIELDS is the write's four values, keyed as `image.add.plan`'s
+ * payload carries them and labelled as the CLI names the values. The list lives
+ * in `src/shared/manageadd.ts` because the **confirmation window** draws it
+ * (`ED3`, D3536). */
+export { IMAGE_ADD_FIELDS }
 
 /** IMAGE_ADD_BELOW_FLOOR is the sentence the Copy-command is drawn with when
  * this CLI cannot be shown the write. It is the console's own words, and the
@@ -105,7 +97,7 @@ const IMAGE_ADD_BELOW_FLOOR_ARGV = Object.freeze([
  * advisory gate copies. */
 const IMAGE_ADD_ACTION: WriteAction = Object.freeze({
   kind: 'write',
-  plan: 'image.add.plan',
+  open: 'image.add.open',
   label: IMAGE_ADD_LABEL,
   gate: 'manage-project',
   fields: IMAGE_ADD_FIELDS,

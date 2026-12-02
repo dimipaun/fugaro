@@ -41,12 +41,14 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import {
+  ADD_MODEL_LABEL,
   CANCEL_LABEL,
   CONFIRM_LABEL,
   CONFIRM_UNDRAWABLE,
   ENTRY_OK_LABEL,
   ENTRY_RESET_LABEL,
   ENTRY_RUNNING,
+  ENTRY_SETTLED_UNEXPECTED,
   HALT_COUNT_UNKNOWN,
   HALT_LABEL,
   NONE,
@@ -55,8 +57,11 @@ import {
   TICK_ID,
   TITLE_ENTRY,
   TITLE_HALT,
+  TITLE_IMAGE_ADD,
   TITLE_LAUNCH,
+  TITLE_MODELS_ADD,
   TITLE_SETTINGS,
+  YES_WORD,
   drawn,
   drawField,
   haltQuestion,
@@ -69,9 +74,21 @@ import type {
   ConfirmEvent,
   ConfirmFields,
   HaltFields,
+  ImageAddFields,
+  ManageAddEntryFields,
+  ModelsAddFields,
   SettingsEntryFields,
   SettingsFields,
 } from '../../src/renderer/confirm'
+import { MODELS_ADD_TICK_LABEL } from '../../src/main/modelsview'
+import {
+  IMAGE_ADD_ENTRY_TITLE,
+  IMAGE_ADD_FIELDS,
+  MANAGE_ADD_REQUIRED,
+  MODELS_ADD_ENTRY_TITLE,
+  MODELS_ADD_FIELDS,
+  manageAddEntryError,
+} from '../../src/shared/manageadd'
 import {
   SETTINGS_ENTRY_ABOVE_MAX,
   SETTINGS_ENTRY_CAVEAT,
@@ -1296,6 +1313,269 @@ describe('the entry form the same document draws', () => {
       'the dry run answered, but this window was not shown its result: nothing has been written',
     )
     expect(fieldValue(unexpected.document, 'Name')).toBe('Budget cap')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The Manage writes' entry form (ED3, D3536) and the rule its OK is drawn on.
+// ---------------------------------------------------------------------------
+
+/** aModelsEntry and anImageEntry are the two writes' entry subjects (ED3):
+ * `src/shared/manageadd.ts`'s own views, which is what main hands this document
+ * -- the heading the operator reads and the fields they fill in. */
+function aModelsEntry(
+  overrides: Partial<Extract<ManageAddEntryFields, { kind: 'models-add-entry' }>> = {},
+): ManageAddEntryFields {
+  return { kind: 'models-add-entry', project: 'sandbox', title: MODELS_ADD_ENTRY_TITLE, fields: MODELS_ADD_FIELDS, ...overrides }
+}
+
+function anImageEntry(
+  overrides: Partial<Extract<ManageAddEntryFields, { kind: 'image-add-entry' }>> = {},
+): ManageAddEntryFields {
+  return { kind: 'image-add-entry', project: 'sandbox', title: IMAGE_ADD_ENTRY_TITLE, fields: IMAGE_ADD_FIELDS, ...overrides }
+}
+
+/** MODELS_ADD_ARGV and IMAGE_ADD_ARGV are the exact command lines the two
+ * writes' confirmed buttons spawn, written out here rather than read from the
+ * flow that builds them: a window whose rows were read from the flow could not
+ * catch it showing one command line and running another. */
+const MODELS_ADD_ARGV: readonly string[] = Object.freeze([
+  '/usr/local/bin/fugaro',
+  'models',
+  'add',
+  'deepseek/deepseek-v3',
+  '--route',
+  'openrouter',
+  '--json',
+])
+const IMAGE_ADD_ARGV: readonly string[] = Object.freeze([
+  '/usr/local/bin/fugaro',
+  'image',
+  'add',
+  'runner',
+  '--dockerfile',
+  'owner/repo:images/runner/Dockerfile',
+  '--json',
+])
+
+/** aModelsAdd is the models write's **second** subject (MW1): the diff the same
+ * window is settled with, shaped like `ModelsAddView` in the main process. */
+function aModelsAdd(overrides: Partial<ModelsAddFields> = {}): ModelsAddFields {
+  return {
+    kind: 'models-add',
+    model: 'deepseek/deepseek-v3',
+    route: 'openrouter',
+    path: 'fugaro.yaml',
+    layer: 'project',
+    changed: true,
+    claimEntry: 'deepseek/deepseek-v3',
+    claimedBy: '',
+    allowEntry: '',
+    allowPresent: false,
+    priceKey: '',
+    priceIn: 0.27,
+    priceOut: 1.1,
+    priceSource: 'catalog',
+    steps: [{ name: 'config publish', state: 'saved' }],
+    project: 'sandbox',
+    digest: 'a'.repeat(64),
+    argv: MODELS_ADD_ARGV,
+    widening: true,
+    defaultButton: 'cancel',
+    tick: MODELS_ADD_TICK_LABEL,
+    confirmNeedsTick: true,
+    ...overrides,
+  }
+}
+
+/** anImageAdd is the image write's diff (MW2), shaped like `ImageAddView`. */
+function anImageAdd(overrides: Partial<ImageAddFields> = {}): ImageAddFields {
+  return {
+    kind: 'image-add',
+    command: 'image add',
+    project: 'sandbox',
+    name: 'runner',
+    tags: ['linux', 'amd64'],
+    description: 'the runner image',
+    entryDefault: true,
+    source: 'owner/repo:images/runner/Dockerfile',
+    steps: [{ name: 'cloud build', saved: true }],
+    digest: 'a'.repeat(64),
+    argv: IMAGE_ADD_ARGV,
+    defaultButton: 'confirm',
+    confirmNeedsTick: false,
+    ...overrides,
+  }
+}
+
+/** fieldControl is the control inside the `<dd>` under a field's `<dt>`: the
+ * Manage form draws one per declared value, and a view that drew the row without
+ * one would fail the lookup rather than an assertion about a row it never had. */
+function fieldControl(document: FakeDocument, label: string): FakeElement {
+  const found = fieldCell(document, label)?.children.find((child) => child.tag === 'input')
+  if (found === undefined) throw new Error(`no control under the field ${JSON.stringify(label)}`)
+  return found
+}
+
+/** typeInto types one value and fires the event a real typing does, which is what
+ * makes the pre-check run: OK comes live on the same input rather than on the
+ * next keystroke. */
+async function typeInto(control: FakeElement, value: string): Promise<void> {
+  control.value = value
+  await control.fire('input', 0)
+}
+
+describe('the Manage adds’ entry form the same document draws', () => {
+  it('draws the write’s heading, the installation and one field per value, and sends every value on OK', async () => {
+    const { document, answers, element } = await mount({ fields: { ok: true, data: aModelsEntry() } })
+
+    // The heading is the write's own words and not a window constant: the same
+    // window draws the two writes, and which one this is says what the fields
+    // below are for.
+    expect(element('confirm-title').textContent).toBe(MODELS_ADD_ENTRY_TITLE)
+    expect(element('confirm-task-heading')?.textContent).toBe('')
+    expect(fieldValue(document, 'Project')).toBe('sandbox')
+    // One control per declared field, under the CLI's own label for it.
+    for (const field of MODELS_ADD_FIELDS) expect(fieldCell(document, field.label)).not.toBeNull()
+
+    // R5's client pre-check: OK is disabled until every **required** field is
+    // filled, and the two optional rates may stay empty.
+    const ok = okButton(document)
+    expect(ok.disabled).toBe(true)
+    await typeInto(fieldControl(document, 'Model ID'), 'deepseek/deepseek-v3')
+    expect(ok.disabled).toBe(true)
+    await typeInto(fieldControl(document, 'Route'), 'openrouter')
+    expect(ok.disabled).toBe(false)
+
+    // OK submits and writes nothing (rule 12's step 2): every value goes, empty
+    // ones included, keyed as `models.add.plan`'s payload carries them.
+    await ok.fire('click', 0)
+    expect(answers).toEqual([
+      {
+        answer: 'submit-fields',
+        values: { id: 'deepseek/deepseek-v3', route: 'openrouter', priceIn: '', priceOut: '' },
+      },
+    ])
+  })
+
+  it('draws the image write’s own heading and fields through the same phase', async () => {
+    const { document, answers, element } = await mount({ fields: { ok: true, data: anImageEntry() } })
+    expect(element('confirm-title').textContent).toBe(IMAGE_ADD_ENTRY_TITLE)
+    expect(IMAGE_ADD_ENTRY_TITLE).not.toBe(MODELS_ADD_ENTRY_TITLE)
+    for (const field of IMAGE_ADD_FIELDS) expect(fieldCell(document, field.label)).not.toBeNull()
+
+    expect(okButton(document).disabled).toBe(true)
+    await typeInto(fieldControl(document, 'Entry name'), 'runner')
+    await typeInto(fieldControl(document, 'Built from (owner/name:path)'), 'owner/repo:images/runner/Dockerfile')
+    expect(okButton(document).disabled).toBe(false)
+    await okButton(document).fire('click', 0)
+    expect(answers).toEqual([
+      {
+        answer: 'submit-fields',
+        values: {
+          name: 'runner',
+          dockerfile: 'owner/repo:images/runner/Dockerfile',
+          tags: '',
+          description: '',
+        },
+      },
+    ])
+  })
+
+  it('shows the write’s diff in the same window after OK, in ED1’s layout', async () => {
+    // D2902's one modal, for the Manage writes: OK runs the write's own dry run,
+    // main settles this window with its result, and the same window then shows
+    // the claim, the steps and the exact argv under the button that writes. A
+    // view that opened a second window fails here.
+    const { document, answers, calls } = await mount({
+      fieldsReplies: [{ ok: true, data: aModelsEntry() }, { ok: true, data: aModelsAdd() }],
+    })
+    await typeInto(fieldControl(document, 'Model ID'), 'deepseek/deepseek-v3')
+    await typeInto(fieldControl(document, 'Route'), 'openrouter')
+    await okButton(document).fire('click', 1)
+
+    expect(calls).toEqual(['fields', 'answer', 'fields'])
+    expect(answers).toEqual([
+      {
+        answer: 'submit-fields',
+        values: { id: 'deepseek/deepseek-v3', route: 'openrouter', priceIn: '', priceOut: '' },
+      },
+    ])
+    // The form is gone and the diff is drawn in its place: the same `dl`, the
+    // same two classes of rows.
+    expect(fieldCell(document, 'Model ID')).toBeNull()
+    expect(fieldValue(document, 'Project')).toBe('sandbox')
+    expect(fieldValue(document, 'Model')).toBe('deepseek/deepseek-v3')
+    expect(fieldValue(document, 'Route')).toBe('openrouter')
+    expect(fieldValue(document, 'Config file')).toBe('fugaro.yaml')
+    expect(fieldValue(document, 'Would change the file')).toBe(YES_WORD)
+    expect(fieldValue(document, 'Route entry')).toBe('deepseek/deepseek-v3')
+    expect(commandWords(document)).toEqual(MODELS_ADD_ARGV)
+    expect((document.byId.get('confirm-title') as FakeElement).textContent).toBe(TITLE_MODELS_ADD)
+    expect((document.byId.get('confirm-status') as FakeElement).textContent).toBe('')
+
+    // The confirming button is this write's own word, and the pointer-only one:
+    // the tick beside it is checked in the write's own test, not here.
+    const write = (document.byId.get('confirm-actions') as FakeElement).button(ADD_MODEL_LABEL)
+    expect(write.tabIndex).toBe(-1)
+  })
+
+  it('leaves the form standing when the submit is refused, when the re-read does and when the diff is another write’s', async () => {
+    // A refused submit is not a decision: the operator reads why, the form is
+    // exactly as they left it, and OK is live again.
+    const refused = await mount({
+      fields: { ok: true, data: aModelsEntry() },
+      answerReply: { ok: false, reason: 'id must be a model ID: lower-case vendor/model' },
+    })
+    await typeInto(fieldControl(refused.document, 'Model ID'), 'deepseek/deepseek-v3')
+    await typeInto(fieldControl(refused.document, 'Route'), 'openrouter')
+    await okButton(refused.document).fire('click', 1)
+    expect((refused.document.byId.get('confirm-status') as FakeElement).textContent).toBe(
+      'id must be a model ID: lower-case vendor/model',
+    )
+    expect(fieldCell(refused.document, 'Model ID')).not.toBeNull()
+    expect(okButton(refused.document).disabled).toBe(false)
+
+    // An accepted submit whose re-read is refused, and a settled answer that is
+    // not the diff this form was drawn for: neither is guessed at, and the form
+    // stays either way.
+    const reread = await mount({
+      fieldsReplies: [{ ok: true, data: anImageEntry() }, { ok: false, reason: 'the dry run answered no document' }],
+    })
+    await typeInto(fieldControl(reread.document, 'Entry name'), 'runner')
+    await typeInto(fieldControl(reread.document, 'Built from (owner/name:path)'), 'owner/repo:images/runner/Dockerfile')
+    await okButton(reread.document).fire('click', 1)
+    expect((reread.document.byId.get('confirm-status') as FakeElement).textContent).toBe(
+      'the dry run answered no document',
+    )
+    expect(fieldCell(reread.document, 'Entry name')).not.toBeNull()
+
+    const unexpected = await mount({
+      fieldsReplies: [{ ok: true, data: anImageEntry() }, { ok: true, data: aModelsAdd() }],
+    })
+    await typeInto(fieldControl(unexpected.document, 'Entry name'), 'runner')
+    await typeInto(fieldControl(unexpected.document, 'Built from (owner/name:path)'), 'owner/repo:images/runner/Dockerfile')
+    await okButton(unexpected.document).fire('click', 1)
+    expect((unexpected.document.byId.get('confirm-status') as FakeElement).textContent).toBe(ENTRY_SETTLED_UNEXPECTED)
+    expect(fieldCell(unexpected.document, 'Entry name')).not.toBeNull()
+  })
+})
+
+describe('the rule the Manage adds’ OK is drawn on', () => {
+  it('disables OK until every required field is filled, and never for an optional one', () => {
+    // The unit the doc comment in `shared/manageadd.ts` names: the window draws
+    // the button from this rule and the test reads the rule itself, so neither a
+    // view that forgot the check nor a field list that lost a `required` can pass
+    // by agreeing with the other.
+    expect(manageAddEntryError(MODELS_ADD_FIELDS, {})).toBe(MANAGE_ADD_REQUIRED)
+    expect(manageAddEntryError(MODELS_ADD_FIELDS, { id: 'deepseek/deepseek-v3' })).toBe(MANAGE_ADD_REQUIRED)
+    // Whitespace is not a value: a required field of spaces is an empty one.
+    expect(manageAddEntryError(MODELS_ADD_FIELDS, { id: '   ', route: 'openrouter' })).toBe(MANAGE_ADD_REQUIRED)
+    expect(manageAddEntryError(MODELS_ADD_FIELDS, { id: 'deepseek/deepseek-v3', route: 'openrouter' })).toBeNull()
+    expect(manageAddEntryError(IMAGE_ADD_FIELDS, { name: 'runner' })).toBe(MANAGE_ADD_REQUIRED)
+    expect(
+      manageAddEntryError(IMAGE_ADD_FIELDS, { name: 'runner', dockerfile: 'owner/repo:images/runner/Dockerfile' }),
+    ).toBeNull()
   })
 })
 

@@ -1111,7 +1111,7 @@ describe("the allow-list's read-only invariant", () => {
     expect(driven).toHaveLength(DESIGN_ARGV.length)
   })
 
-  it('has exactly eleven operations spawn nothing at all, and names each of them', () => {
+  it('has exactly thirteen operations spawn nothing at all, and names each of them', () => {
     // Task 3.3 added the handshake's answer, Task 3.4b `installation.current`
     // (plan step 6: "added to SHIPPED_SURFACE deliberately"), the owner's
     // design ruling of 2026-10-25 the rail's five store-and-window operations,
@@ -1119,9 +1119,12 @@ describe("the allow-list's read-only invariant", () => {
     // **The console improvements plan's AL added the last one**,
     // `settings.editor.open`: the settings editor's window, which spawns no
     // child of its own (the dry run and the write behind it are `settings.edit`'s
-    // row). The number is the claim: these rows are the console's own state, and
-    // a twelfth operation with no command would be a surface that answers
-    // something no CLI read produced.
+    // row). **ED3 added the two below it** -- the models and image writes'
+    // windows, each of which spawns nothing itself: the dry run and the write
+    // behind them are their own `.plan` and bare rows (D3536). The number is the
+    // claim: these rows are the console's own state, and a fourteenth operation
+    // with no command would be a surface that answers something no CLI read
+    // produced.
     //
     // **The two licence rows are a different kind of no-command operation from
     // the nine above them**, and the diff is why they are worth naming: the nine
@@ -1145,6 +1148,8 @@ describe("the allow-list's read-only invariant", () => {
       'link.openExternal',
       'licence.read',
       'licence.editor.open',
+      'models.add.open',
+      'image.add.open',
       'settings.editor.open',
     ])
     // Each of them, by name, so the test fails naming the row rather than on a
@@ -1160,6 +1165,8 @@ describe("the allow-list's read-only invariant", () => {
       'openExternal',
       'readLicence',
       'openLicenceEditor',
+      'openModelsAdd',
+      'openImageAdd',
       'openSettingsEditor',
     ])
   })
@@ -2325,6 +2332,9 @@ const WELL_FORMED: Record<OperationName, Record<string, unknown>> = {
   // four**, because it is the same write -- what it does not carry is anything
   // the renderer chose at apply time: the argv is the one main built at plan
   // time, and the dry run's own document is what the window showed.
+  // The models write's window (ED3, D3536): the four values are typed into the
+  // window rather than sent by a renderer, so its payload is empty.
+  'models.add.open': {},
   'models.add.plan': {
     id: 'deepseek/deepseek-v4.1-flash',
     route: 'openrouter',
@@ -2345,6 +2355,8 @@ const WELL_FORMED: Record<OperationName, Record<string, unknown>> = {
   // `owner/name:path` the CLI's own `--dockerfile` takes, and the name is the
   // positional behind `--`, so neither is a word a renderer's string could put
   // anywhere else.
+  // The image write's window (ED3, D3536), empty for `models.add.open`'s reason.
+  'image.add.open': {},
   'image.add.plan': {
     name: 'app',
     dockerfile: 'acme/app:.fugaro/app.Dockerfile',
@@ -3940,7 +3952,7 @@ describe('the spend read’s arguments', () => {
  * table's order -- and it is the frozen list the plan asks for: it is spelled
  * here rather than read back from `EXPOSED_OPERATIONS`, because a test that
  * compared the table with itself would hold for a table that had just gained a
- * channel. The claim is "these fifty-four, and no others".
+ * channel. The claim is "these fifty-six, and no others".
  *
  * Task 2.4 asserted the twelve and said the spend controls widened nothing;
  * Task 3.3 added the thirteenth (`startup.compatibility` / `getCompatibility`,
@@ -4325,6 +4337,14 @@ const SHIPPED_SURFACE: readonly (readonly [string, string])[] = [
   // word the never table refuses outright: `models.add.plan` and `models.add`
   // are the `models add` command row's and the `add` argv row's named
   // exceptions, and a third operation driving that word is refused.
+  // **The models write's window** (ED3, D3536), appended for the reason every
+  // row above was: what the task added must be visible as a diff. It is
+  // `settings.editor.open`'s shape one group over -- `command: null` and
+  // `drivesOperation: 'models.add'`, so the surface's no-command count goes from
+  // eleven to thirteen -- and it spawns nothing itself: the entry form, the dry
+  // run and the write behind it are `models.add.plan`'s and `models.add`'s own
+  // children, which is why it is in the lapse's class with the write.
+  ['models.add.open', 'openModelsAdd'],
   ['models.add.plan', 'planModelsAdd'],
   ['models.add', 'addModel'],
   // The image write's two halves (MW2, D2903), appended for the reason every
@@ -4333,6 +4353,10 @@ const SHIPPED_SURFACE: readonly (readonly [string, string])[] = [
   // eighth writes** -- `models.add.plan`'s own comment above is where the
   // `except` on their never rows is read, and it is the same exception: a third
   // operation driving `image add` is refused.
+  // **The image write's window** (ED3, D3536), `models.add.open`'s shape one
+  // group over, and the surface's fifty-fourth row: `command: null`,
+  // `drivesOperation: 'image.add'`, and nothing spawned by the operation itself.
+  ['image.add.open', 'openImageAdd'],
   ['image.add.plan', 'planImageAdd'],
   ['image.add', 'addImage'],
   // The Coordinator tab's map read (the console-fixes plan's CG7a, D3221),
@@ -4377,7 +4401,7 @@ export function surfaceOffences(proposed: readonly (readonly [string, string])[]
 }
 
 describe('the frozen list of operations the preload exposes', () => {
-  it('is exactly these fifty-four, with `spend.report` on `runReport`, the handshake on `getCompatibility` and the rail on `listInstallations`', () => {
+  it('is exactly these fifty-six, with `spend.report` on `runReport`, the handshake on `getCompatibility` and the rail on `listInstallations`', () => {
     expect(EXPOSED_OPERATIONS).toEqual(SHIPPED_SURFACE)
     expect(surfaceOffences(EXPOSED_OPERATIONS)).toEqual([])
     expect(Object.isFrozen(EXPOSED_OPERATIONS)).toBe(true)
@@ -4394,11 +4418,11 @@ describe('the frozen list of operations the preload exposes', () => {
     // unmutated surface is asserted clean first.
     expect(surfaceOffences(SHIPPED_SURFACE)).toEqual([])
 
-    // A fifty-fifth channel: what each task added must stay one row, and the
+    // A fifty-seventh channel: what each task added must stay one row, and the
     // next task that adds a read cannot do it quietly.
     const nextChannel = surfaceOffences([...SHIPPED_SURFACE, ['fleet.report', 'fleetReport']])
     expect(nextChannel).toContain('fleet.report: a channel this console does not ship')
-    expect(nextChannel).toContain('55 rows, and this console ships 54')
+    expect(nextChannel).toContain('57 rows, and this console ships 56')
 
     // A write verb, which the allow-list forbids outright: it is refused here
     // for the same reason, one step earlier than `assertReachableSurface`.
@@ -4412,7 +4436,7 @@ describe('the frozen list of operations the preload exposes', () => {
       SHIPPED_SURFACE.filter(([name]) => name !== 'startup.compatibility'),
     )
     expect(withoutTheNewRow).toContain('startup.compatibility: not on the surface at all')
-    expect(withoutTheNewRow).toContain('53 rows, and this console ships 54')
+    expect(withoutTheNewRow).toContain('55 rows, and this console ships 56')
     expect(
       surfaceOffences([
         ...SHIPPED_SURFACE.filter(([name]) => name !== 'startup.compatibility'),
@@ -4427,8 +4451,8 @@ describe('the frozen list of operations the preload exposes', () => {
     )
   })
 
-  it('is frozen, and hands the window a bridge with the fifty-four methods and nothing else', () => {
-    // The bridge the window is handed: the fifty-four methods and the names,
+  it('is frozen, and hands the window a bridge with the fifty-six methods and nothing else', () => {
+    // The bridge the window is handed: the fifty-six methods and the names,
     // with no `invoke`, no channel and no method of its own.
     const bridge = createConsoleBridge(fakeRenderer())
     expect(Object.keys(bridge).sort()).toEqual(
@@ -5520,7 +5544,7 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
 
   it('lets every other operation through, so a reduced console is still a console', async () => {
     const { bridge, reached } = reducedConsole(REDUCED_HANDSHAKE)
-    // The non-vacuity half: forty-four of the surface's fifty-four operations,
+    // The non-vacuity half: forty-six of the surface's fifty-six operations,
     // all of them reachable in a reduced mode (the handshake is the one the loop
     // skips and its own test covers; `installation.current`, Task 3.4b, is among
     // the nineteen, because a reduced console's header still names its
@@ -5629,7 +5653,10 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
     // object the settings write answers with.
     //
     // The two writes' four halves are the forty-fourth to forty-seventh (MW1
-    // and MW2, D2903), each pair open for `settings.edit`'s reason.
+    // and MW2, D2903), each pair open for `settings.edit`'s reason. **The two
+    // windows ED3 added are the forty-eighth and forty-ninth** (D3536), open
+    // for `settings.editor.open`'s reason: a window fixes no command of its own,
+    // and the children behind it are its write's own.
     //
     // **`orchestrator.map` (the console-fixes plan's CG7a, D3221) is the
     // forty-fourth**, and it is here for `graph.read`'s reason: the map is
@@ -5639,7 +5666,7 @@ describe('the views a reduced console withholds, at the handler (rule 4)', () =>
     // reduced mode to withhold. Withholding it would take away the one read
     // that says what is running, which is what an operator bringing an
     // installation back needs.
-    expect(THE_OPEN_OPERATIONS.length).toBe(44)
+    expect(THE_OPEN_OPERATIONS.length).toBe(46)
     expect(THE_OPEN_OPERATIONS).toContain('installation.current')
     for (const name of THE_OPEN_OPERATIONS) {
       const reply = await asCallable(

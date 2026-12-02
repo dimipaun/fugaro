@@ -235,21 +235,15 @@ export const MANAGE_VIEW_CLASS = 'manage-view'
 export const MANAGE_COPY_BOX_CLASS = 'manage-copy-box'
 export const MANAGE_COPY_CONSEQUENCE_CLASS = 'manage-copy-consequence'
 /** MANAGE_WRITE_CLASS is the control a write action is drawn as -- the button
- * the operator presses to open the form, and the button that submits it -- and
- * MANAGE_WRITE_BOX_CLASS, MANAGE_WRITE_FORM_CLASS, MANAGE_WRITE_FIELD_CLASS,
- * MANAGE_WRITE_INPUT_CLASS and MANAGE_WRITE_CANCEL_CLASS are the rest of that
- * drawing: the write's own box in the actions line, the form inside it, one row
- * per field, the box a value is typed into, and the way out. */
+ * the operator presses to open the write's window -- and MANAGE_WRITE_BOX_CLASS
+ * is the box it sits in, in the actions line. The values are typed in that
+ * window, so this section draws no form of its own (ED3, D3536). */
 export const MANAGE_WRITE_CLASS = 'manage-write'
 export const MANAGE_WRITE_BOX_CLASS = 'manage-write-box'
-export const MANAGE_WRITE_FORM_CLASS = 'manage-write-form'
-export const MANAGE_WRITE_FIELD_CLASS = 'manage-write-field'
-export const MANAGE_WRITE_INPUT_CLASS = 'manage-write-input'
-export const MANAGE_WRITE_CANCEL_CLASS = 'manage-write-cancel'
 /** MANAGE_REFUSAL_CLASS is the CLI's own sentence for a read that did not
  * answer, and MANAGE_EMPTY_CLASS the console's sentence for a read that
  * answered with nothing. They are two elements because they are two facts. A
- * refused **plan** is drawn as the first of them, inside the write's own box. */
+ * refused **window** is drawn as the first of them, inside the write's own box. */
 export const MANAGE_REFUSAL_CLASS = 'manage-refusal'
 export const MANAGE_EMPTY_CLASS = 'manage-empty'
 
@@ -344,6 +338,14 @@ function make(factory: ManageFactory, tag: string, ...classes: string[]): Manage
  * drawn on are two facts, and this is where they meet. */
 function asManage(element: SectionElement): ManageElement {
   return element as ManageElement
+}
+
+/** controlOf re-widens a drawn element as a control: `make` answers the section's
+ * own `ManageElement`, while the one node a write's button disables is a button
+ * this section drew itself -- the same meeting of a primitive's drawing with the
+ * surface it was drawn on that `asManage` performs. */
+function controlOf(element: ManageElement): ManageControlElement {
+  return element as ManageControlElement
 }
 
 /** KindFrame is one kind's drawing: the section that wears the busy state, the
@@ -517,25 +519,29 @@ function actionControl(
 }
 
 /**
- * writeControl draws one write action: the control that opens its form, and --
- * once pressed -- the form itself. **The role is asked here and the floor is
- * not**: whether this CLI can be shown the write at all is the kind's own
- * decision when it is built (`types.ts`'s `WriteAction`), and a kind below the
- * floor hands this shell a Copy-command instead, so this function is only ever
- * reached for a write this console can really perform.
+ * writeControl draws one write action: the control that opens its window. **The
+ * role is asked here and the floor is not**: whether this CLI can be shown the
+ * write at all is the kind's own decision when it is built (`types.ts`'s
+ * `WriteAction`), and a kind below the floor hands this shell a Copy-command
+ * instead, so this function is only ever reached for a write this console can
+ * really perform.
  *
  * A role that may not use it draws the control through `disabledWrite` -- the
  * one function every write this console refuses goes through, with the role
  * sentence as its tooltip -- and binds nothing at all, which is the whole of
- * "disabled with the reason": the operator reads why, and there is no listener,
- * no channel and no form behind the button.
+ * "disabled with the reason": the operator reads why, and there is no listener
+ * and no channel behind the button.
  *
- * The form submits the values to the kind's **plan** operation. What comes back
- * is main's, and main's answer to a plan is the window it opened: the document
- * is drawn there (`renderer/confirm.ts`), and this section draws none of it. A
- * refusal -- a CLI below its own floor, a value its grammar refused, a window
- * already waiting for an answer -- is drawn as the CLI's own sentence inside the
- * box, which is the same door a refused read's sentence comes through.
+ * **The control opens the confirmation window and draws no form of its own**
+ * (ED3, D3536; reconciliation F15). The values are typed in that window, OK runs
+ * the write's existing dry run there, and the diff follows in the **same**
+ * window -- so this section swaps nothing in and holds no value. It calls the
+ * kind's `open` operation (the window's own, `models.add.open` /
+ * `image.add.open`), and what comes back is main's: the window is where the form
+ * and the diff are drawn (`renderer/confirm.ts`). A refusal -- a CLI below its
+ * own floor, a window already waiting for an answer -- is drawn as the CLI's own
+ * sentence beside the control, which is the same door a refused read's sentence
+ * comes through.
  */
 function writeControl(
   factory: ManageFactory,
@@ -544,107 +550,37 @@ function writeControl(
 ): ManageElement {
   const box = make(factory, 'div', MANAGE_WRITE_BOX_CLASS)
   const decision = deps.can(action.gate)
-  const button = decision.allowed
-    ? literal(make(factory, 'button', MANAGE_WRITE_CLASS), action.label)
-    : disabledWrite(factory, MANAGE_WRITE_CLASS, action.label, null, decision)
+  const button = controlOf(
+    decision.allowed
+      ? literal(make(factory, 'button', MANAGE_WRITE_CLASS), action.label)
+      : disabledWrite(factory, MANAGE_WRITE_CLASS, action.label, null, decision),
+  )
   button.setAttribute('type', 'button')
   box.append(button)
   if (!decision.allowed) return box
 
-  /** open replaces the control with the form, in the write's own box: one press
-   * reveals the values, and Cancel puts the control back exactly as it was. */
-  const open = (): void => {
-    const form = make(factory, 'div', MANAGE_WRITE_FORM_CLASS)
-    const controls: { readonly field: WriteAction['fields'][number]; readonly box: ManageControlElement }[] =
-      []
-    for (const field of action.fields) {
-      const line = literal(make(factory, 'label', MANAGE_WRITE_FIELD_CLASS), field.label)
-      const box_ = factory.create('input') as ManageControlElement
-      box_.setAttribute('class', MANAGE_WRITE_INPUT_CLASS)
-      box_.setAttribute('type', 'text')
-      box_.value = ''
-      line.append(box_)
-      form.append(line)
-      controls.push({ field, box: box_ })
-    }
-    const status = make(factory, 'p', MANAGE_REFUSAL_CLASS)
-    status.textContent = ''
+  const status = make(factory, 'p', MANAGE_REFUSAL_CLASS)
+  status.textContent = ''
+  box.append(status)
 
-    const submit = literal(
-      make(factory, 'button', MANAGE_WRITE_CLASS),
-      MANAGE_WRITE_SUBMIT,
-    ) as ManageControlElement
-    submit.setAttribute('type', 'button')
-    const back = literal(
-      make(factory, 'button', MANAGE_WRITE_CANCEL_CLASS),
-      MANAGE_WRITE_CANCEL,
-    ) as ManageControlElement
-    back.setAttribute('type', 'button')
-
-    /** values is what the form holds now: every box with something in it, and no
-     * member at all for an optional box the operator left alone. */
-    const values = (): Readonly<Record<string, string>> => {
-      const out: Record<string, string> = {}
-      for (const control of controls) {
-        if (control.box.value === '') continue
-        out[control.field.key] = control.box.value
-      }
-      return out
-    }
-
-    /** check is the button's pre-check and never the decision: a required box
-     * that is empty leaves the submit disabled, and everything else is the
-     * CLI's own reader to refuse. */
-    const check = (): void => {
-      submit.disabled = controls.some(
-        (control) => control.field.required && control.box.value.trim() === '',
-      )
-    }
-
-    submit.addEventListener('click', () => {
-      if (submit.disabled) return
-      submit.disabled = true
-      back.disabled = true
-      void deps.read(action.plan, values()).then(
-        () => {
-          // The window main opened from the dry run's document is what the
-          // operator reads next, and it is main's: this box has nothing to add
-          // and nothing to redraw. **A sentence an earlier press drew is cleared
-          // here**, because a refusal that no longer holds must not stand beside
-          // a window main has just opened: the second press of a form whose
-          // first was refused (`a window is already waiting for an answer`) ends
-          // with main waiting on an answer and the box saying nothing. The form
-          // stays where it is, so a refusal below leaves the values typed and
-          // one press away from another try.
-          status.textContent = ''
-          submit.disabled = false
-          back.disabled = false
-        },
-        (error: unknown) => {
-          status.textContent = refusalSentenceOf(action, becauseOf(error))
-          submit.disabled = false
-          back.disabled = false
-          check()
-        },
-      )
-    })
-    back.addEventListener('click', () => {
-      box.replaceChildren(button)
-    })
-    for (const control of controls) {
-      control.box.addEventListener('input', () => {
-        check()
-      })
-    }
-
-    check()
-    form.append(submit)
-    form.append(back)
-    form.append(status)
-    box.replaceChildren(form)
-  }
-
-  button.addEventListener('click', open)
+  button.addEventListener('click', () => {
+    button.disabled = true
+    void deps.read(action.open, {}).then(
+      () => {
+        // The window main opened is where the operator types and confirms; this
+        // box has nothing to add. **A sentence an earlier press drew is cleared
+        // here**, because a refusal that no longer holds must not stand beside a
+        // window main has just opened, and the control is usable again for a
+        // press after the window is answered.
+        status.textContent = ''
+        button.disabled = false
+      },
+      (error: unknown) => {
+        status.textContent = refusalSentenceOf(action, becauseOf(error))
+        button.disabled = false
+      },
+    )
+  })
   return box
 }
 
@@ -656,7 +592,7 @@ function refusalSentenceOf(action: WriteAction, because: string | null): string 
     const drawn = sanitizeRefusal(because, 'the reason this write has nothing to show')
     if (drawn.ok && drawn.text.trim() !== '') return drawn.text
   }
-  return `no plan arrived for the write \`${action.plan}\``
+  return `no window opened for the write \`${action.open}\``
 }
 
 /** actionsOf draws the controls a kind offers, or nothing when it offers none.
