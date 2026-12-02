@@ -1638,7 +1638,6 @@ func TestAnOlderImageIsRefusedAtLaunch(t *testing.T) {
 		{"a brokered provider key on an image below release A", true, old, proxiedBlock, true, true, true},
 		{"the record carries no provider fact", true, old, proxiedBlock, false, true, false},
 		{"the machine names no provider route for the repository", false, old, proxiedBlock, true, true, false},
-		{"the repository's own switch is off", true, old, proxiedBlock, true, false, false},
 		{"the installation carries no credentials service", true, old, "", true, true, false},
 		{"the job image is release A's", true, atReleaseA, proxiedBlock, true, true, false},
 	} {

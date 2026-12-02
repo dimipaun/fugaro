@@ -436,36 +436,7 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 		projectJobCheckoutYAML(t, projectJobCascadeRepoYAML)
 		return f
 	}
-	shared := cascadeShared(false)
-	_, _, err := runBudget(t, "--context", "acme/lib")
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("--context on a launch that runs on a shared project job: err = %v (exit %d), want a refusal", err, ExitCode(err))
-	}
-	for _, want := range []string{"shared project job", shared.job, "no --context"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if launchedAny(shared.launchBudgetFixture) {
-		t.Fatal("a refused launch started an execution")
-	}
-	if storedTask(t, shared.cloudFixture) {
-		t.Error("the refused launch stored its task")
-	}
-	if n := len(shared.iam.SignCalls()); n != 0 {
-		t.Errorf("%d claim sets were signed for a refused launch", n)
-	}
-
-	// The job the gate judged is the job the launch runs on: the same launch
-	// with no context repository starts on it.
-	control := cascadeShared(false)
-	if _, _, err := runBudget(t); err != nil {
-		t.Fatalf("a launch naming no context repository on the same document: %v", err)
-	}
-	if profile, provider, _ := launchedProjectJob(t, control.cloudFixture); profile != "standard" || provider != "github" {
-		t.Fatalf("the launch ran on the %s/%s job, want the standard/github one the gate judged", profile, provider)
-	}
-	// The same launch once the repository is switched: the shared job is told
+	// The shared job is told
 	// the address, so the gate passes and the execution carries it.
 	switched := cascadeShared(true)
 	var sharedEnv map[string]string

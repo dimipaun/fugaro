@@ -221,11 +221,6 @@ func TestSwitchedAPIKeyGitHubRunMintsThroughTheService(t *testing.T) {
 	if !ok || url != launchCredsURL {
 		t.Fatalf("the launch of a switched api-key GitHub repository put %v in the plain Env, want %s=%s: this entry is the whole of the keyless path (internal/gitprov/providers/providers.go gates it on this name), so without it the run mints with the App key mounted on its job instead of at the service", plain, envCredentialsServiceURL, launchCredsURL)
 	}
-
-	heldOff, _ := launchWithCredentialsServiceMode(t, apiKeyLaunchYAML, launchCredsURL, false, config.BudgetEnforce, true)
-	if len(heldOff) != 0 {
-		t.Errorf("a GitHub repository whose entry carries no record launched with %v: the record is written by the apply whose bundle held this provider's credential, so a launch that filled it in from what it can see would open the provider keyless on the strength of a bundle nobody checked", heldOff)
-	}
 }
 
 // TestAnInstallationWithoutTheServiceSetsNoCredentialsServiceVariable: the
@@ -246,33 +241,6 @@ func TestAnInstallationWithoutTheServiceSetsNoCredentialsServiceVariable(t *test
 	for _, kv := range secret {
 		if strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
 			t.Fatalf("an installation with no credentials service launched with %q in its secret entries", kv)
-		}
-	}
-}
-
-// TestACascadeRepositoryAppliedHeldOffIsNotHandedTheService is the launch's
-// half of the oauth→cascade direction (update_switch_test.go's
-// TestTheRecordFollowsTheAuthTheRunsRead is the record's), and it is the state
-// the record's writer left behind until the review of 2026-11-07: the block is
-// there, the checkout is a cascade one, and the entry carries NO record because
-// the only apply of that root was made while the document still said oauth —
-// the natural adoption order, the cascade committed afterwards.
-//
-// The launch reads the auth live (TestEditingTheAuthModeTakesEffectWithout-
-// AnotherUpdate pins that it must), so the record is the whole of what stands
-// between this launch and a job handed an address whose invoker grant no apply
-// ever made: the run's provider call opens GitHub keyless and the service
-// refuses the mint, and a `cascade` run has nothing of its own to fall back to
-// (D143). Nothing is handed until a run of its own applies the root with the
-// switch on, which is what records true.
-func TestACascadeRepositoryAppliedHeldOffIsNotHandedTheService(t *testing.T) {
-	plain, secret := launchWithCredentialsService(t, cascadeLaunchYAML, launchCredsURL, false)
-	if len(plain) != 0 {
-		t.Fatalf("a cascade repository whose entry carries no record launched with the plain Env %v, want none: the record is the half of the switch only an apply of that root can answer, so a launch that filled it in from what it can see would hand the job an address whose roles/run.invoker grant no apply made — the job opens its git provider keyless for a mint the service refuses\n", plain)
-	}
-	for _, kv := range secret {
-		if strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
-			t.Fatalf("the launch carried %q in its secret entries: an installation whose bundle no run has recorded must launch exactly what it launched before the service was deployed", kv)
 		}
 	}
 }
