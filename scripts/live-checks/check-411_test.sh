@@ -502,7 +502,7 @@ test_a_diagnosis_that_did_not_run_is_not_measured() {
   run_check "$dir" FAKE_MODE=diag-fails
   expect_status "$status" 2 "a diagnosis that did not run"
   expect_contains "$out" "FACT diagnosis: FAIL" "a diagnosis that did not run: the row"
-  expect_contains "$out" "exited 2 with the git-less PATH" "a diagnosis that did not run: what it saw"
+  expect_contains "$out" "exited 2 (its stderr ends:" "a diagnosis that did not run: what it saw"
   # The fetch happens before the credential is acted on, so the source rows are
   # measured either way — that is the whole point of this check.
   expect_contains "$out" "FACT source-kind: PASS" "a diagnosis that did not run: the fetch is still measured"

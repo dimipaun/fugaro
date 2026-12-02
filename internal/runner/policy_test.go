@@ -264,6 +264,24 @@ func TestDefaultBranchPolicyUnknownKeyElsewhereOK(t *testing.T) {
 	}
 }
 
+// gwProjectHarness is projectHarness for a repository whose models are the
+// gateway tests' own: a repository's file names none (XB3, D3237), so they
+// arrive in the project layer the harness builds from gwConfig, and the files
+// these tests write to the default branch and a feature branch are pinnedFile's.
+func gwProjectHarness(t *testing.T) *harness {
+	t.Helper()
+	h := newHarness(t, withProject(t, gwConfig(t, ""), "aurora"), nil)
+	h.deps.Project = "aurora"
+	return h
+}
+
+// pinnedFile is cfg as a repository's file may hold it: the lifted keys
+// (config.LiftedKeyPaths) are the project's, so they are left out.
+func pinnedFile(cfg string) string {
+	file, _ := testutil.FixturePins(cfg, config.LiftedKeyPaths())
+	return file
+}
+
 func TestModelOutsideAllowListInfraError(t *testing.T) {
 	const both = sonnet + "," + haiku
 	t.Run("ceiling", func(t *testing.T) {
@@ -272,18 +290,18 @@ func TestModelOutsideAllowListInfraError(t *testing.T) {
 		refused(t, h, "agent.models.coder", sonnet, "agent.models.reviewer", "allowed_models from ceiling")
 	})
 	t.Run("default branch narrows the ceiling", func(t *testing.T) {
-		h := projectHarness(t, "aurora")
-		setMain(t, h, gwConfig(t, "")+"budget:\n  allowed_models: ["+haiku+"]\n")
+		h := gwProjectHarness(t)
+		setMain(t, h, pinnedFile(gwConfig(t, "")+"budget:\n  allowed_models: ["+haiku+"]\n"))
 		h.deps.Spend = ceilingOf(t, runner.AllowedModelsEnv, both)
-		pushBranch(t, h, "feature", gwConfig(t, ""))
+		pushBranch(t, h, "feature", pinnedFile(gwConfig(t, "")))
 		setRef(t, h, task.Spec{Ref: "feature"})
 		refused(t, h, "agent.models.coder", sonnet, "allowed_models from default-branch")
 	})
 	t.Run("disjoint lists deny every model", func(t *testing.T) {
-		h := projectHarness(t, "aurora")
-		setMain(t, h, gwConfig(t, "")+"budget:\n  allowed_models: ["+opus+"]\n")
+		h := gwProjectHarness(t)
+		setMain(t, h, pinnedFile(gwConfig(t, "")+"budget:\n  allowed_models: ["+opus+"]\n"))
 		h.deps.Spend = ceilingOf(t, runner.AllowedModelsEnv, both)
-		pushBranch(t, h, "feature", gwConfig(t, ""))
+		pushBranch(t, h, "feature", pinnedFile(gwConfig(t, "")))
 		setRef(t, h, task.Spec{Ref: "feature"})
 		refused(t, h, "agent.models.coder", "agent.models.reviewer", "agent.models.background", "none")
 	})

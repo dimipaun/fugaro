@@ -215,10 +215,10 @@ func TestBranchRaisesCapIsClamped(t *testing.T) {
 // An empty allow-list (here, disjoint lists) forbids every model and is
 // written to result.json as present, never omitted.
 func TestEmptyAllowListRecordedAsPresent(t *testing.T) {
-	h := projectHarness(t, "aurora")
-	setMain(t, h, gwConfig(t, "")+"budget:\n  allowed_models: ["+opus+"]\n")
+	h := gwProjectHarness(t)
+	setMain(t, h, pinnedFile(gwConfig(t, "")+"budget:\n  allowed_models: ["+opus+"]\n"))
 	h.deps.Spend = ceilingOf(t, runner.AllowedModelsEnv, sonnet+","+haiku)
-	pushBranch(t, h, "feature", gwConfig(t, ""))
+	pushBranch(t, h, "feature", pinnedFile(gwConfig(t, "")))
 	setRef(t, h, task.Spec{Ref: "feature"})
 	refused(t, h, "agent.models.coder", "none")
 	raw, err := h.bucket.ReadAll(context.Background(), h.store.Prefix()+"result.json")
