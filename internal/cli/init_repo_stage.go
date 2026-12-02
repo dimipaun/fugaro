@@ -100,10 +100,17 @@ func (s *repositoryStage) wrongBranch() bool {
 func (s *repositoryStage) resolve(ctx context.Context) {
 	if s.tg == nil && s.st == (initflow.Status{}) {
 		s.tg, s.st = resolveRepoTarget(ctx, s.e.lc.Name)
-		if s.tg == nil && s.st.State == initflow.NeedsYou {
-			// The checkout stage drops its cloud step for this one repository
-			// (initEngine.repoStopRepo): resolveRepoTarget returns no target for a
-			// refusal, so the checkout's own origin is what names it.
+		if s.tg != nil {
+			// The checkout stage drops its cloud step for one repository only
+			// (initEngine.repoStopRepo), and every needs-you stop this stage raises
+			// for a resolved target is about that target: Check's two arms, the
+			// App ID authorize refuses (a missing GitHub App ID), and the loop's
+			// own agent refusal. Setting it here is why each of those is a
+			// per-repository stop and not one for every repository.
+			s.e.repoStopRepo = s.tg.repo
+		} else if s.st.State == initflow.NeedsYou {
+			// resolveRepoTarget returns no target for a refusal at the checkout
+			// itself, so the checkout's own origin is what names it.
 			if repo, err := checkoutRepo(ctx, "."); err == nil {
 				s.e.repoStopRepo = repo
 			}
@@ -168,11 +175,9 @@ func (s *repositoryStage) Check(ctx context.Context) (initflow.Status, error) {
 		// A door that does not enrol leaves one line naming the door that
 		// does, and never the typed question: there is nothing for this run to
 		// type (D5).
-		s.e.repoStopRepo = s.tg.repo
 		lf := enrolLeft(s.e.r.o.doorName())
 		return initflow.Status{State: initflow.NeedsYou, Detail: unknownDetailNotEnrolled(s.e.lc.Name, s.tg.origin, s.e.r.o.doorName()), Left: &lf}, nil
 	case a == authNeeded:
-		s.e.repoStopRepo = s.tg.repo
 		lf := onboardLeft(s.tg.origin, s.e.r.o.doorName())
 		return initflow.Status{State: initflow.NeedsYou, Detail: unknownDetail(s.e.lc.Name, s.tg.origin, convergeOptIn(s.e.lc, s.tg.origin)), Left: &lf}, nil
 	}
