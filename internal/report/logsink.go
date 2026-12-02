@@ -44,6 +44,11 @@ const (
 	logStampLayout = "20060102150405"
 	// logSuffix ends every log's name.
 	logSuffix = ".log"
+	// logNameAttempts bounds createLog's disambiguation: how many suffixed
+	// names one run tries before it gives up and runs without a log. A handful
+	// is more than same-second collisions ever need; the bound is here so a
+	// directory full of planted names cannot spin.
+	logNameAttempts = 100
 )
 
 // logCommandRE is what a command name may be: the first half of the file
@@ -65,8 +70,8 @@ var euid = os.Geteuid
 // and nothing swapped in behind one, can put this run's log somewhere else.
 //
 // Every failure — no state directory, a directory the process does not own, a
-// name already taken, a read-only home — is returned as an error and, with
-// it, as a sink whose Path is empty, because a run with no log is still a
+// read-only home, or every candidate name taken — is returned as an error and,
+// with it, as a sink whose Path is empty, because a run with no log is still a
 // run: the caller's command must not fail over its log (G5). The values
 // secrets returns are the ones the run must never keep; they are read at each
 // line, so a value the converge fills in after OpenLog still applies (F6),
@@ -96,7 +101,7 @@ func OpenLog(cmdName string, getenv func(string) string, goos string, now func()
 		return noLog{}, fmt.Errorf("report: no log for %s: %w", cmdName, err)
 	}
 	name := logName(cmdName, at, os.Getpid())
-	f, err := createLogFile(root, dir, name)
+	f, name, err := createLog(root, dir, name)
 	if err != nil {
 		return noLog{}, fmt.Errorf("report: no log for %s: %w", cmdName, err)
 	}
@@ -108,7 +113,8 @@ func OpenLog(cmdName string, getenv func(string) string, goos string, now func()
 }
 
 // logName is a log's file name: `<command>-<14 digits UTC>-<pid>.log`. The
-// pid is what keeps two runs of one command in the same second apart.
+// pid keeps two processes apart, and createLog keeps two runs in one process
+// apart.
 func logName(cmdName string, at time.Time, pid int) string {
 	return cmdName + "-" + at.Format(logStampLayout) + "-" + strconv.Itoa(pid) + logSuffix
 }
@@ -206,6 +212,30 @@ func createLogFile(root *os.Root, dir, name string) (*os.File, error) {
 	return root.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, logFileMode)
 }
 
+// createLog creates this run's log at name, and at a `-<n>`-suffixed name where
+// name is already taken. The canonical name carries the second it was opened
+// and this process's pid, and two runs of one command in one second in one
+// process share both (a converge that runs more than one step in its own
+// process; any test). The later one takes `-2`, then `-3`, and so on, and
+// logStamp reads the suffix back so retention prunes it like any other. Every
+// attempt is createLogFile's O_EXCL, so what is already at a name still
+// decides nothing; a directory holding every name up to logNameAttempts leaves
+// the run without a log rather than looping.
+func createLog(root *os.Root, dir, name string) (*os.File, string, error) {
+	stem := strings.TrimSuffix(name, logSuffix)
+	for n := 1; n <= logNameAttempts; n++ {
+		try := name
+		if n > 1 {
+			try = stem + "-" + strconv.Itoa(n) + logSuffix
+		}
+		f, err := createLogFile(root, dir, try)
+		if !errors.Is(err, fs.ErrExist) {
+			return f, try, err
+		}
+	}
+	return nil, "", fmt.Errorf("every name up to %d is taken", logNameAttempts)
+}
+
 // pruneLogs deletes this command's logs that the retention rule has outlived:
 // older than 14 days, or past the newest 50. It is best effort — a log
 // directory it cannot read or a file it cannot remove leaves the run's own
@@ -272,9 +302,11 @@ func pruneLogs(root *os.Root, dir, cmdName, keep string, now time.Time) {
 }
 
 // logStamp reads the time out of a log's name, and reports whether the name
-// is this command's log at all. The name has to be exactly
-// `<command>-<14 digits UTC>-<pid>.log`: the command's own name, then a stamp
-// that parses and a pid that is a number, and nothing else.
+// is this command's log at all. The name has to be
+// `<command>-<14 digits UTC>-<pid>.log`, or that name with a `-<n>` before the
+// suffix (createLog disambiguates two runs that share the canonical name): the
+// command's own name, then a stamp that parses, a pid that is a number, and
+// nothing else but that optional suffix.
 func logStamp(name, cmdName string) (time.Time, bool) {
 	rest, ok := strings.CutPrefix(name, cmdName+"-")
 	if !ok {
@@ -285,7 +317,16 @@ func logStamp(name, cmdName string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	pid, ok := strings.CutSuffix(rest, logSuffix)
-	if !ok || pid == "" || !allDigits(pid) {
+	if !ok {
+		return time.Time{}, false
+	}
+	if i := strings.LastIndexByte(pid, '-'); i >= 0 {
+		if !allDigits(pid[i+1:]) {
+			return time.Time{}, false
+		}
+		pid = pid[:i]
+	}
+	if pid == "" || !allDigits(pid) {
 		return time.Time{}, false
 	}
 	at, err := time.ParseInLocation(logStampLayout, stamp, time.UTC)
@@ -347,9 +388,9 @@ func (s *logSink) Close() error {
 }
 
 // noLog is the sink for a run that has no log: no state directory, a
-// directory it may not use, a name already taken. It discards everything and
-// reports no path, so every caller can treat "there is no log" as one case
-// (G5, T6).
+// directory it may not use, every candidate name taken. It discards
+// everything and reports no path, so every caller can treat "there is no log"
+// as one case (G5, T6).
 type noLog struct{}
 
 func (noLog) Write(p []byte) (int, error) { return len(p), nil }
