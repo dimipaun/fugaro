@@ -35,6 +35,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/runmsg"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/shellword"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -377,7 +378,8 @@ func newRunsShowCmd() *cobra.Command {
 			"more characters of a run ID) belongs to: the run that began it, each\n" +
 			"dimension's limit, what the chain has used of it and what is left, the layer\n" +
 			"each limit's source names, and whether the chain is ENFORCED or UNENFORCED.\n" +
-			"When the run is halted, the halt is printed too.\n\n" +
+			"The run's own status, its outcome and the pull request it is on are printed\n" +
+			"too, and the halt of a halted run.\n\n" +
 			"A chain is the unit of work whose runs share one limit (D1045): the limit is the\n" +
 			"figure the run that began the chain was launched with, and what has been used is\n" +
 			"read off the chain's runs — the dollars and tokens from the budget database's\n" +
@@ -390,9 +392,12 @@ func newRunsShowCmd() *cobra.Command {
 			"root whose stored task is gone: the chain itself is still shown and its limit is\n" +
 			"reported as one that could not be read (limits_read false) rather than as a chain\n" +
 			"that bounds nothing (limits_read true, an empty limits).\n\n" +
-			"--json prints {version, repo, run, chain, run_count, enforced, limits_read, limits[], halt},\n" +
-			"each limit a {dimension, limit, used, remaining, source} whose amounts are in\n" +
-			"the dimension's own unit: micro-dollars for the money — the unit the budget\n" +
+			"--json prints {version, repo, run, status, outcome, pr, chain, run_count,\n" +
+			"enforced, limits_read, limits[], halt}: status is the run as runs ls judges\n" +
+			"it, outcome the record's ending (absent while the run is going) and pr the\n" +
+			"pull request the run is on (absent when there is none), each limit a\n" +
+			"{dimension, limit, used, remaining, source} whose amounts are in the\n" +
+			"dimension's own unit: micro-dollars for the money — the unit the budget\n" +
 			"database and the rest of the CLI's documents count it in — whole tokens,\n" +
 			"seconds and a count.",
 		Args: cobra.ExactArgs(1),
@@ -426,10 +431,18 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 	if err != nil {
 		return err
 	}
-	rec, err := showRunRecord(ctx, s, cmd.ErrOrStderr())
+	warn := cmd.ErrOrStderr()
+	// The run's three objects are read the way `runs ls` reads them (readRun),
+	// so the status below is the listing's own judgement of the run and not a
+	// second reading of the record.
+	objs, err := readRun(ctx, env, s.Slug(), s.RunID())
 	if err != nil {
 		return err
 	}
+	if objs.warning != "" {
+		fmt.Fprint(warn, objs.warning)
+	}
+	rec := objs.in.Record
 	repo, err := showRunRepo(ctx, env, s, rec)
 	if err != nil {
 		return err
@@ -446,12 +459,20 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 	} else if err := requireProjectAccess(ctx, env, accesslib.ActionViewRepo, s.Slug(), "nothing was read"); err != nil {
 		return err
 	}
-	lim, err := chainLimitsOf(ctx, env, s.Slug(), s.RunID(), cmd.ErrOrStderr())
+	// The execution is followed only after the role check: the run's status is
+	// the backend's own answer about its execution (runview.Join), and nothing
+	// the backend holds is read for a caller who may not see the run.
+	if err := followExecution(ctx, env, &objs, nil, false, func(f string, a ...any) { fmt.Fprintf(warn, f, a...) }); err != nil {
+		return err
+	}
+	row := runview.Join(objs.in, env.prices(nil), lsNow())
+	lim, err := chainLimitsOf(ctx, env, s.Slug(), s.RunID(), warn)
 	if err != nil {
 		return err
 	}
 	red := agent.RedactFunc(cliSecrets(os.Getenv))
-	doc := runsShowDoc{Version: runsShowDocVersion, Repo: repo, Run: s.Slug() + "/" + s.RunID(), ChainLimits: *lim,
+	doc := runsShowDoc{Version: runsShowDocVersion, Repo: repo, Run: s.Slug() + "/" + s.RunID(),
+		Status: row.Status, Outcome: shownOutcome(row), PR: row.PR, ChainLimits: *lim,
 		Messages: messagesOf(rec, red)}
 	if rec != nil && rec.Halt != nil {
 		// The halt's own sentence is the run's text, redacted the way diagnose
@@ -478,6 +499,23 @@ type runsShowDoc struct {
 	Version int    `json:"version"`
 	Repo    string `json:"repo"`
 	Run     string `json:"run"`
+	// Status is the run as `runs ls` judges it (runview.Join over the run's
+	// objects and the backend's execution): the listing's own status string —
+	// `running`, `succeeded`, `failed`, `halted`, `cancelled`, `infra_error`
+	// for a run whose execution ended without a final record, and the rest of
+	// runview's vocabulary. It is the listing's own reading of the run and not
+	// a second one, so the command and the listing can never disagree about
+	// the same run (F7, D3648).
+	Status string `json:"status"`
+	// Outcome is the record's own `outcome` — `ready`, `draft`, `none`,
+	// `reviewed` or `artifacts` — and is absent while the run is going: only a
+	// terminal run has an ending to report, and an outcome on a running one
+	// would be a claim about work not yet finished (D3648).
+	Outcome string `json:"outcome,omitempty"`
+	// PR is the pull request the run is on, absent when there is none: the
+	// record's own number, else the launching task's for a follow-up known
+	// before its run (runview.Row.PR).
+	PR int `json:"pr,omitempty"`
 	ChainLimits
 	// Halt is the halt of a halted run, absent for a run that was not halted.
 	Halt *runstore.Halt `json:"halt,omitempty"`
@@ -507,21 +545,35 @@ func showRunRepo(ctx context.Context, env *cloudEnv, s *runstore.Store, rec *run
 	return spec.Repo, nil
 }
 
-// showRunRecord is the run's own record, nil when the bucket has none or the
-// record cannot be read: the one thing the answer reads off it is the halt,
-// which is optional, and the chain itself is read from the run's stored task
-// and its ledgers either way.
-func showRunRecord(ctx context.Context, s *runstore.Store, warn io.Writer) (*runstore.Record, error) {
-	rec, err := absent(s.ReadRecord(ctx))
-	switch {
-	case corruptObject(err):
-		fmt.Fprintf(warn, "warning: run %s/%s's result.json is unreadable (%v), so its halt is left out\n",
-			s.Slug(), task.ShortRun(s.RunID()), err)
-		return nil, nil
-	case err != nil:
-		return nil, remote(err)
+// shownOutcome is the outcome the document prints: the record's own ending, and
+// absent while the run is going. A run whose record settled carries the outcome
+// the record states; a running one has no ending to report, so its outcome is
+// left out however a partial record reads (runsShowDoc.Outcome, D3648).
+func shownOutcome(row runview.Row) string {
+	if !row.Terminal {
+		return ""
 	}
-	return rec, nil
+	return row.Outcome
+}
+
+// showStatusLine words the one line `runs show` prints for a person: the status
+// `runs ls` judges the run by, then, in parentheses, the outcome the record
+// states and the pull request the run is on — each part only when there is one,
+// so a running run prints its status alone and a run on no pull request adds no
+// number.
+func showStatusLine(status, outcome string, pr int) string {
+	line := status
+	var extra []string
+	if outcome != "" {
+		extra = append(extra, "outcome: "+outcome)
+	}
+	if pr > 0 {
+		extra = append(extra, "PR #"+strconv.Itoa(pr))
+	}
+	if len(extra) > 0 {
+		line += " (" + strings.Join(extra, ", ") + ")"
+	}
+	return line
 }
 
 // chainLimitsOf reads the chain run id of slug belongs to and what is left of
@@ -598,6 +650,7 @@ func chainLimitsOf(ctx context.Context, env *cloudEnv, slug, id string, warn io.
 func printRunsShow(w io.Writer, doc *runsShowDoc) error {
 	fmt.Fprintf(w, "Run:      %s\n", oneLine(doc.Run))
 	fmt.Fprintf(w, "Repo:     %s\n", oneLine(doc.Repo))
+	fmt.Fprintf(w, "Status:   %s\n", oneLine(showStatusLine(doc.Status, doc.Outcome, doc.PR)))
 	if err := writeChainLimits(w, &doc.ChainLimits); err != nil {
 		return err
 	}
