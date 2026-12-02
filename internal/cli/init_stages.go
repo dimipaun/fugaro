@@ -799,6 +799,16 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// because both are steps of the update door's and neither may fail an
 	// update (the HARD RULE).
 	e.tailStep("Naming the values a release behind left", func() { e.noticeRepoValues(ctx) })
+	// And X5's of docs/model-credentials-routing: the retired routing keys out
+	// of the published project layer and out of this machine's layer file, both
+	// rewritten in place, and the same removal offered, as a diff, out of every
+	// enrolled repository's file, which its own owner commits or does not
+	// (update_layer_routing.go). It is here with the notices above because it is
+	// the same kind of step — one pass over the enrolled list for the offer, and
+	// no state of it may fail an update (the HARD RULE) — and it is after the
+	// layer stage and the routing migration, so the documents it rewrites are
+	// the ones this run already converged.
+	e.tailStep("Retired routing keys", func() { e.rewriteLayerRouting(ctx) })
 	// And D1543's: the creation fact a release behind left at version 3 carries
 	// the image build count this one no longer bounds a build by, and a fact is
 	// migrated where it was written (update_marker_version.go). It converges
