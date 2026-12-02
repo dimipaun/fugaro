@@ -4,8 +4,10 @@
 // that applies the first stage that is not done, stops at the first stage
 // that needs the user or fails, and runs nothing after it save where the row
 // the stage sits on names that stop (pastStops, RunsPastStop), a stage that
-// splits its own work on one being told which they are (PastStops); and the
-// plan view and the JSON result that report where the run stands.
+// splits its own work on one being told which they are (PastStops), and a
+// stage that stopped over a repository it held, which stops only itself
+// (HeldReporter, D3644); and the plan view and the JSON result that report
+// where the run stands.
 //
 // The package knows nothing about Google, Terraform or the CLI: the stages
 // that exist (and the fakes the tests use) plug in through Stage. It does not
@@ -300,6 +302,11 @@ type slot struct {
 	// about, a block a stage's own Check reported is not the user's to clear,
 	// and a stage that writes installation state is not one of them whatever
 	// the stop is about.
+	//
+	// A held repository is not a stop at all, so no row names it: a stage that
+	// could not finish one repository holds that repository and not the project
+	// (HeldReporter, D3644), the loop's blocker reads such a stop as no stop,
+	// and every later stage runs and leaves the held repository alone (Held).
 	pastStops []string
 }
 
@@ -787,6 +794,16 @@ type LocalUnderAgent interface{ LocalUnderAgent() }
 // is every needs-you stop of that stage the cloud step is dropped for — the
 // repository stage's are not all about its file (#1836).
 type PastStops interface{ PastStops(stops []string) }
+
+// Held is implemented by a stage that reads the repositories the run held
+// before it: the loop hands it the set when it reaches the stage, beside the
+// stops it is running past (PastStops). A held repository is one a stage
+// before it could not finish and left for the owner (HeldReporter, D3644), and
+// the stage leaves it as it was rather than building, retiring or publishing
+// it. The set is the run's own and not a reading of the world — the line the
+// holding stage reported says the same thing (RepoNeedsYou) — and a stage that
+// reads nothing of it does not implement this.
+type Held interface{ Held(held []string) }
 
 // StageError is a failure that carries the one-line fix.
 type StageError struct {
