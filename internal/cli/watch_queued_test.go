@@ -459,6 +459,9 @@ func TestWatchUnreadableRunSkippedWithNote(t *testing.T) {
 	f.writeTask(t, appSlug, bad, "")
 	f.writeLaunch(t, appSlug, bad, time.Now().Add(-time.Minute))
 	// task.json can't be read (and not because it is absent).
+	if os.Geteuid() == 0 {
+		t.Skip("the file is readable despite mode 0 (running as root)")
+	}
 	if err := os.Chmod(filepath.Join(f.runsDir(), "runs", appSlug, bad, "task.json"), 0); err != nil {
 		t.Fatal(err)
 	}
