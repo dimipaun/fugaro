@@ -111,8 +111,6 @@ th.manage-column {
   font-size: var(--font-size-xs);
   font-weight: var(--weight-medium);
   text-align: left;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
 td.manage-cell {

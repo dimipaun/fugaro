@@ -641,8 +641,6 @@ p.console-rail-title {
   color: var(--text-2);
   font-size: var(--text-label);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
 }
 
 div.console-rail-list {
@@ -1092,8 +1090,6 @@ button.installation-add-project-cancel {
 .console-wizard-event-kind {
   color: var(--text-muted);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 
 .console-wizard-event-stage {

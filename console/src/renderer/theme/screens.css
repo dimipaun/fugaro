@@ -105,8 +105,6 @@ span.degraded-mode-word,
 span.spend-persons-word {
   font-size: var(--font-size-xs);
   font-weight: var(--weight-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--text-muted);
 }
 
@@ -458,8 +456,6 @@ span.live-run-flag {
  * redesign's, in `flight-deck.css` (console redesign, step 2b). */
 tr.live-run-queued .live-run-flag,
 tr.live-run-stuck .live-run-flag {
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
 span.live-run-stage,
@@ -496,8 +492,6 @@ span.spend-kill-word,
 span.projects-kill-word {
   color: var(--halted);
   font-weight: var(--weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
 section.live-repo[data-killed='true'] {
@@ -523,8 +517,6 @@ div.run-rigor {
 span.run-rigor-word {
   color: var(--text-muted);
   font-weight: var(--weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   font-size: var(--font-size-xs);
 }
 
@@ -1214,8 +1206,6 @@ li.run-log-tail-line {
 
 span.run-log-severity {
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 ol.run-log-tail {
@@ -1230,8 +1220,6 @@ span.run-failed-word,
 span.run-flaky-word {
   color: var(--error);
   font-weight: var(--weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
 span.run-agent-word,
@@ -1241,15 +1229,11 @@ span.run-follow-up-word,
 span.run-follow-up-comments-word {
   color: var(--text-muted);
   font-size: var(--font-size-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
 span.run-finding-severity {
   color: var(--text-muted);
   font-size: var(--font-size-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
 span.run-finding-summary {
@@ -2806,8 +2790,6 @@ span.projects-credentials-service-state,
 span.policy-notes-state {
   padding: 0 var(--space-2xs);
   font-size: var(--text-label);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-3);
   background: var(--surface-sunken);
   border: var(--rule-width) solid var(--line-subtle);
@@ -2838,8 +2820,6 @@ span.policy-notes-check-state,
 span.policy-notes-default {
   font-size: var(--font-size-xs);
   font-weight: var(--weight-medium);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 

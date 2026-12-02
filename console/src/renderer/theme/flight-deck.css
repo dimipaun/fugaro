@@ -406,8 +406,6 @@ p.live-fleet-cap {
 span.live-fleet-cap-label,
 span.live-fleet-stat-label {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -622,8 +620,6 @@ div.live-fleet-cap-head {
 
 span.live-fleet-cap-word {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -710,8 +706,6 @@ div.live-meter {
 
 span.live-meter-word {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -832,8 +826,6 @@ header.live-repo-head {
 
 header.live-repo-head span.live-repo-label {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -858,8 +850,6 @@ span.live-repo-figure {
 
 span.live-repo-figure-label {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -935,8 +925,6 @@ table.live-table th.live-table-head {
   padding: var(--space-2xs) var(--space-sm);
   font-size: var(--text-label);
   font-weight: 400;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   text-align: left;
   color: var(--text-3);
   border-bottom: var(--rule-width) solid var(--line);
@@ -1043,8 +1031,6 @@ span.live-run-chip {
   border: var(--rule-width) solid transparent;
   border-radius: var(--radius-chip);
   font-size: var(--text-label);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--live-text);
 }
 
@@ -1249,8 +1235,6 @@ div.run-strip-cell {
 
 span.run-strip-label {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -1630,8 +1614,6 @@ p.run-ledger-hero {
 
 span.run-ledger-word {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -1735,8 +1717,6 @@ div.run-recon {
 h3.run-recon-word,
 h3.run-split-word {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -2079,8 +2059,6 @@ div.spend-total {
 
 span.spend-totals-word {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -2129,8 +2107,6 @@ div.spend-axis {
 }
 
 span.spend-axis-word {
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 
 span.spend-axis-top {
@@ -2301,8 +2277,6 @@ table.spend-table th.spend-th {
   padding: var(--space-2xs) var(--space-sm);
   font-size: var(--text-label);
   font-weight: 400;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   text-align: left;
   color: var(--text-3);
   border-bottom: var(--rule-width) solid var(--line);
@@ -2375,8 +2349,6 @@ h2.spend-caps-title {
   margin: 0;
   font-size: var(--text-label);
   font-weight: 400;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -2493,8 +2465,6 @@ span.spend-cap-at-cap {
 section.projects-panel span.projects-state {
   padding: 0 var(--space-2xs);
   font-size: var(--text-label);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-3);
   background: var(--surface-sunken);
   border: var(--rule-width) solid var(--line-subtle);
@@ -2529,8 +2499,6 @@ p.projects-reserve {
 
 span.projects-reserve-word {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -2551,8 +2519,6 @@ table.projects-cap-table th.projects-cap-head {
   padding: var(--space-2xs) var(--space-sm);
   font-size: var(--text-label);
   font-weight: 400;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   text-align: left;
   color: var(--text-3);
   border-bottom: var(--rule-width) solid var(--line);
@@ -2587,8 +2553,6 @@ table.projects-cap-table tr.projects-cap[data-scope='global'] th.projects-cap-sc
 table.projects-cap-table tr.projects-cap[data-scope='defaults'] th.projects-cap-scope {
   font-family: inherit;
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -2639,8 +2603,6 @@ li.projects-kill-row[data-killed='true'] {
 
 span.projects-kill-state {
   font-size: var(--text-label);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -2698,8 +2660,6 @@ h3.projects-repo-card-title {
   margin: 0;
   font-size: var(--text-label);
   font-weight: 400;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -2759,8 +2719,6 @@ span.projects-secret-bound {
 
 span.projects-secret-bound-word {
   font-size: var(--text-label);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -3575,8 +3533,6 @@ span.coordinator-health-word {
   color: var(--text-3);
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 span.coordinator-health-value {

@@ -951,7 +951,7 @@ mono (§3.7 — the keys, the ids, the branches, the repositories, the models an
 notes' two source lines); a word of the console's own in a value's place
 (`dd.projects-managed-word`, `dd.projects-retirements-word`,
 `span.projects-credentials-service-check-state`, `span.policy-notes-check-state`,
-`span.policy-notes-default`) takes the state words' uppercase treatment and **no tone**; and
+`span.policy-notes-default`) takes the state words' treatment and **no tone**; and
 the figures — `projects-managed-number`, `projects-retirements-number`,
 `policy-notes-number` — are the `numberCell` hooks §2.10's alignment rule names.
 
@@ -1827,7 +1827,7 @@ body, and not as a `div`.
 | `h3.manage-kind-title` | a kind's heading | the kind's `title` from its descriptor, in the small step and semibold. A kind is an `h3` because it sits under the tab's own heading and one level below a group's title |
 | `div.manage-body` | a kind's content | replaced whole every time the kind's read lands: the helper's `as of` stamp line, then the table or the empty sentence, then the actions |
 | `table.manage-table` | a kind's table | a real `table` with a real header row and body rows, at the section's full width. A kind whose rows are better read as prose draws its own body instead: no rule here assumes a table |
-| `th.manage-column` | a column's heading | the column's `title`, with `scope="col"`, in §3.7's table-header step — `--font-size-xs`, uppercase, letter-spaced, `--weight-medium` — and `data-column` naming the column's key. It is the smallest thing a person reads in this section, and the hook a sort or a filter would be keyed on later |
+| `th.manage-column` | a column's heading | the column's `title`, with `scope="col"`, in §3.7's table-header step — `--font-size-xs`, `--weight-medium` — and `data-column` naming the column's key. It is the smallest thing a person reads in this section, and the hook a sort or a filter would be keyed on later |
 | `td.manage-cell` | a cell | one document string, put through the class its column declared in `TEXT_CLASSES` (`putText`): a value the class refuses is the console's `n/a` with the reason in `title`, and the value itself never reaches the element. `--space-2xs` of vertical padding for §3.8's `--row-height` row, and the hairline between rows is this hook's `border-top` |
 | `tr.manage-row` | a row | one row the kind's `decode` answered with, `data-row` naming the row's own key. No rule selects it: the cells carry the density, and a rule against a row itself would be a rule about one kind's rows |
 | `div.manage-actions` | a kind's actions | the wrapping row of the controls a kind offers, drawn under the table whenever the kind's read landed — an empty list included, because an empty list is exactly when a person reaches for "add" — and never over a refusal |
@@ -1923,7 +1923,7 @@ setup may take is not what a read in flight should look like here.
 | `console-wizard-attempt` | one send's whole output, a `div` | the block its lines and its answer land in. It too carries `aria-busy="true"` while its own send is outstanding |
 | `console-wizard-lines` | one attempt's event lines, a `div` | the feed, in arrival order, one line per paint tick |
 | `console-wizard-event` | one event line, a `div` | a `step`, a `stage`, a `left_for_you`, a `done` or an `error`, with `data-wizard-event` naming its type. It is the row a person scans down, so the line is a block rather than a list item |
-| `console-wizard-event-kind` | the kind word, a `span` | the event's type in the console's own vocabulary (`working`, `stage`, `for you`, `done`, `failed`), uppercased and letter-spaced — the smallest thing read in this block |
+| `console-wizard-event-kind` | the kind word, a `span` | the event's type in the console's own vocabulary (`working`, `stage`, `for you`, `done`, `failed`), as written — the smallest thing read in this block |
 | `console-wizard-event-stage` | the stage's name, a `span` | which stage the CLI is on, in the medium step: the one word a person watching a long setup actually reads |
 | `console-wizard-event-state` | a stage's state, a `span` | the stage's own state word, and `undone` where the stage has not happened, muted |
 | `console-wizard-event-after` | the stage waited for, a `span` | the stage this one followed, so a feed out of order is legible, muted and small |
@@ -2402,7 +2402,7 @@ the `ElementLike` interface is untouched (a media query is not a DOM write).
 |---|---|---|---|
 | Screen `h1` (`live-project`, `spend-project`, `projects-project`) | `--font-size-lg` (18px) | 600 | sans |
 | Panel / section title (`projects-title`, `run-panel-title`, `spend-account-title`) | `--font-size-md` (15px) | 600 | sans |
-| Table header (`projects-repos-label`, `run-log-time`, a column caption) | `--font-size-xs` (11px), uppercase, letter-spaced | 500 | sans |
+| Table header (`projects-repos-label`, `run-log-time`, a column caption) | `--font-size-xs` (11px), sentence case | 500 | sans |
 | Row text, labels, controls | `--font-size-sm` (12px) — the dense default | 400 | sans |
 | Screen prose (`live-note`, `spend-note`, `spend-warning`, `projects-because`, `run-warning`, and the Projects note hooks — `projects-note`, `projects-accounts-note` and a route's `projects-models-route-note`, §2.5) | `--font-size-base` (13px) | 400 | sans |
 | **Every number, id, slug, path, timestamp and log line** | `--font-size-sm` | 400 | `--font-mono` with `font-variant-numeric: tabular-nums` |
