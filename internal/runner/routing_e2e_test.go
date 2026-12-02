@@ -2,7 +2,6 @@ package runner_test
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -49,7 +48,7 @@ func publishPolicy(t *testing.T, g *gw, policy string) *bk {
 	t.Helper()
 	b := attachBackend(t, g, "enforce")
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	b.db.Set(projectpolicy.PathShared(), json.RawMessage(policy))
+	b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, policy))
 	return b
 }
 

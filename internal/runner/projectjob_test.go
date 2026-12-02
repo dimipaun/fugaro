@@ -2,7 +2,6 @@ package runner_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -152,7 +151,7 @@ func projectRunCfg(t *testing.T, job projectJob, cfg, mode, capUSD, policy strin
 	countAuths(b)
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	if policy != "" {
-		b.db.Set(projectpolicy.PathShared(), json.RawMessage(policy))
+		b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, policy))
 	}
 	return b
 }

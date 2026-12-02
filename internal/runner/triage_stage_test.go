@@ -82,7 +82,7 @@ func triageBK(t *testing.T, cfg, node string) *bk {
 	g.deps.Env = append(filterEnv(g.deps.Env, "ANTHROPIC_API_KEY"), "CLAUDE_CODE_OAUTH_TOKEN=oauth-token-abcdef")
 	b := attachBackend(t, g, "off")
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	b.db.Set(projectpolicy.PathShared(), json.RawMessage(node))
+	b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, node))
 	return b
 }
 
