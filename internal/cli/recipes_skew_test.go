@@ -3163,7 +3163,6 @@ func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 	// key is the same break there.
 	t.Run("a checkout: clone workflow", func(t *testing.T) {
 		f := newCloudFixture(t)
-		strictIdentityGate(t)
 		older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, reviewSpecSince, -1)
 		f.appendConfig(t, "base_images: {base: "+older+"}\n")
 		configSkewCheckout(t, f, configSkewReviewAgainstTask("false")+
@@ -4598,6 +4597,7 @@ func TestIdentitySinceRefusesAnOlderImage(t *testing.T) {
 	// boundary is the same one.
 	t.Run("a checkout: clone workflow", func(t *testing.T) {
 		f := newCloudFixture(t)
+		strictIdentityGate(t)
 		f.appendConfig(t, "base_images: {base: ghcr.io/dimipaun/fugaro-base:"+older+"}\n")
 		env := fileEnv(t, f)
 		err := env.identityGate(context.Background(), appSlug, spec, "base", true, io.Discard)
