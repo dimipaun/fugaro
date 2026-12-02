@@ -474,7 +474,7 @@ resource "google_cloud_run_v2_service" "minter" {
   }
 
   # No depends_on on the api service: the api reads this service's URL
-  # (local.api_env, FUGARO_MINTER_URL), so the api waits for this service and the
+  # (its FUGARO_MINTER_URL), so the api waits for this service and the
   # reverse edge is a cycle Terraform refuses. A record field a newer minter adds
   # is refused whole by a released api for as long as that api is the one serving,
   # so new fields are added to the minter's answer only where the api's reader
