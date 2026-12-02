@@ -3425,7 +3425,7 @@ func TestReviewFloorUnpublishableWarns(t *testing.T) {
 		t.Fatalf("a floor nothing can publish is valid: %v (%q)", err, errOut)
 	}
 	got := floorWarnings(errOut)
-	if len(got) != 1 || !strings.Contains(got[0], "no budget.mode") || !strings.Contains(got[0], "fugaro project policy publish") {
+	if len(got) != 1 || !strings.Contains(got[0], "no database") || !strings.Contains(got[0], "fugaro project policy publish") {
 		t.Fatalf("floor warnings = %q (stderr %q)", got, errOut)
 	}
 	// --json carries it as a warning, never a problem.
@@ -3449,7 +3449,7 @@ func TestReviewFloorUnpublishableWarns(t *testing.T) {
 	if !named {
 		t.Fatalf("json warnings = %+v, want one at review_floor", js.Warnings)
 	}
-	// A config with both halves publishes the floor, and validate says nothing
+	// A config with a database publishes the floor, and validate says nothing
 	// about it: the database is the one fugaro update --firebase-project writes.
 	isolateProjects(t, t.TempDir())
 	projectRouting(t, "budget: { mode: observe, rtdb_url: https://proj-1234-default-rtdb.firebaseio.com }\nreview_floor: {pro: [l2]}\n")

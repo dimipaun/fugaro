@@ -865,24 +865,23 @@ func TestProjectPolicyPublishRefusesANegativeRulesMarker(t *testing.T) {
 	}
 }
 
-// TestProjectPolicyPublishRefusesAnEmptyBudgetMode: an unset key falls back to
-// the job environment's value at run time, but a published budget block with
-// no mode would take the mode from a deploy, which nobody reading the policy
-// can see (H1). The decoder refuses such a node too.
-func TestProjectPolicyPublishRefusesAnEmptyBudgetMode(t *testing.T) {
+// TestProjectPolicyPublishWritesTheResolvedBudgetMode: a config with no
+// budget.mode resolves observe (D3010), and the node is written with that mode
+// named, so a reader still sees it (H1) and a fresh installation, whose config
+// writes no mode, publishes its first policy instead of stopping `fugaro update`.
+//
+// Mutation (restore the refusal of an empty mode in buildProjectPolicy): this
+// test fails, finding no node.
+func TestProjectPolicyPublishWritesTheResolvedBudgetMode(t *testing.T) {
 	f := newProjectFixture(t, "")
 	setConfig(t, f, func(s string) string {
 		return strings.Replace(s, "budget: { mode: enforce, per_run_usd: 5,", "budget: { per_run_usd: 5,", 1)
 	})
-	_, _, err := execute(t, "project", "policy", "publish")
-	if err == nil {
-		t.Fatal("a publish with no budget.mode was allowed")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("a publish with no budget.mode was refused: %v", err)
 	}
-	if !strings.Contains(err.Error(), "budget.mode") {
-		t.Errorf("the refusal does not name budget.mode: %v", err)
-	}
-	if f.db.Value(projectpolicy.PathShared()) != nil {
-		t.Error("a node was written anyway")
+	if p := publishedPolicy(t, f); p.Budget.Mode != policy.ModeObserve {
+		t.Errorf("the node's budget mode is %q, want %q: an absent mode is observe, and the node names it", p.Budget.Mode, policy.ModeObserve)
 	}
 }
 
