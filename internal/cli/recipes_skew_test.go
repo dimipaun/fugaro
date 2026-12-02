@@ -4675,7 +4675,6 @@ func TestLaunchRefusesImageBelowNameFetch(t *testing.T) {
 	}{
 		{"a switched repository whose workflow declares a secret, on the image that fetches by container", vaultLaunchYAML, atFetch, proxiedBlock, "enforce", true, true},
 		{"the workflow declares no secret", apiKeyLaunchYAML, atFetch, proxiedBlock, "enforce", true, false},
-		{"the repository's own switch is off", vaultLaunchYAML, atFetch, proxiedBlock, "enforce", false, false},
 		{"the installation carries no credentials service", vaultLaunchYAML, atFetch, "", "enforce", true, false},
 		{"the job image is at the by-name fetch's release", vaultLaunchYAML, atName, proxiedBlock, "enforce", true, false},
 		{"the job image is a release after the by-name fetch's", vaultLaunchYAML, "ghcr.io/dimipaun/fugaro-base:0.31.0", proxiedBlock, "enforce", true, false},
@@ -4687,9 +4686,6 @@ func TestLaunchRefusesImageBelowNameFetch(t *testing.T) {
 			}
 			publishPolicy(t, f, cascadePolicyWithMode(tc.mode))
 			projectJobCheckoutYAML(t, tc.yaml)
-			if tc.ready {
-				markRepoCredentialsServiceReady(t, f.cloudFixture)
-			}
 			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
 			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
 			switch {
@@ -4730,7 +4726,6 @@ func TestVaultNameGateLeavesAReviewLaunchAlone(t *testing.T) {
 	f.appendConfig(t, proxiedBlock)
 	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
 	projectJobCheckoutYAML(t, vaultLaunchYAML)
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", atFetch)
 	env := fileEnv(t, f.cloudFixture)
 	slug, spec := appSlug, &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}

@@ -196,7 +196,7 @@ bump.
    `project repos add`? *Recommendation: fold it in and remove the flag.* A per-checkout mode of
    `update` is the pattern this lift removes, and `repos add` is the per-repository door.
 5. **RC39, the per-repository facts in the owner's local config** (`vertex`,
-   `credentials_service_ready`, `provider_keys_served`, `stage_account_served`, `github_app_id`).
+   `provider_keys_served`, `stage_account_served`, `github_app_id`).
    Today the cwd repository's engine writes them. *Recommendation: L5 has the repository stage
    write them for every enrolled repository, and moving them to installation state is a follow-up
    task.* `workflows` is M2's, and `github_app_id` overlaps L6.

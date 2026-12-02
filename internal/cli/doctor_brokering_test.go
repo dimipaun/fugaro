@@ -73,7 +73,7 @@ const brokeringConfig = "project_secrets:\n  bitbucket-token:\n    allow_data_to
 func brokeringVariantsConfig(on bool) string {
 	repo := "repos:\n  workspace-a/repo-a: { provider: bitbucket, workflows: [app]"
 	if on {
-		repo += ", credentials_service_ready: true"
+		repo += ""
 	}
 	return "project_secrets:\n  bitbucket-token:\n    allow_data_to: [workspace-a/repo-a]\n    proxy: true\n" +
 		"claude_accounts:\n  team-a: { allow_data_to: [workspace-a/repo-a] }\n  team-b: { allow_data_to: [workspace-a/repo-a] }\n" +
@@ -103,14 +103,7 @@ func (r *brokeringRig) serveTheRepository(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.checkout, "fugaro.yaml"), []byte(brokeringCascadeBitbucketYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	before := readFileString(t, r.cfgPath)
-	r.cfg = strings.Replace(before, "workspace-a/repo-a: {", "workspace-a/repo-a: { credentials_service_ready: true,", 1)
-	if r.cfg == before {
-		t.Fatalf("the rig's local config does not name the repository: %s", before)
-	}
-	if err := os.WriteFile(r.cfgPath, []byte(r.cfg), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	r.cfg = readFileString(t, r.cfgPath)
 }
 
 func newBrokeringRig(t *testing.T) *brokeringRig {
@@ -732,36 +725,6 @@ func TestDoctorCredentialsServiceDeployedCountsTheDeployedVariants(t *testing.T)
 		cs := checksByID(o, "credentials-service-deployed")
 		if len(cs) != 1 || !cs[0].OK {
 			t.Fatalf("credentials-service-deployed = %+v, want one ok check: the repository is on the switch and its default job holds the grant, and an account of a variant its cascade root deploys no job for can never hold one", cs)
-		}
-	})
-
-	t.Run("a repository off the switch still names the variants", func(t *testing.T) {
-		r := newBrokeringVariantsRig(t, false)
-		deployed(t, r)
-
-		o, err := r.doctor(t)
-		if err != nil {
-			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
-		}
-		cs := checksByID(o, "credentials-service-deployed")
-		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
-			t.Fatalf("credentials-service-deployed = %+v, want one warning: the local config records no apply of this repository's root with the service on, and the local config states no agent.auth of its own, so the row keeps the whole allowed set rather than guessing which variants that root deployed", cs)
-		}
-		for _, want := range []string{"workspace-a/repo-a (app_team-a)", "workspace-a/repo-a (app_team-b)"} {
-			if !strings.Contains(cs[0].Problem, want) {
-				t.Errorf("the warning does not name %s, and a repository off the switch keeps the whole allowed set: %q", want, cs[0].Problem)
-			}
-		}
-		// One repository, two workflows: the command is per repository, so the
-		// fix names it once rather than twice.
-		if got := strings.Count(cs[0].Fix, "update --project aurora --repo"); got != 1 {
-			t.Errorf("the fix carries the repository's command %d times for its two workflows, want one: %q", got, cs[0].Fix)
-		}
-		if !strings.Contains(cs[0].Fix, "from a checkout of workspace-a/repo-a, run "+selfCommand()+" update --project aurora --repo") {
-			t.Errorf("the fix does not name the repository and the project the command is for: %q", cs[0].Fix)
-		}
-		if strings.Contains(cs[0].Fix, "update --repo workspace-a/repo-a") {
-			t.Errorf("the fix passes the repository as --repo's argument, which takes a checkout's PATH: %q", cs[0].Fix)
 		}
 	})
 
@@ -2063,9 +2026,6 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 		}
 		if !strings.Contains(cs[0].Problem, "does not serve it") || !strings.Contains(cs[0].Problem, config.BitbucketSecret) {
 			t.Errorf("the line does not say the flip leaves this repository alone: %q", cs[0].Problem)
-		}
-		if !strings.Contains(cs[0].Problem, "records no apply of its root") {
-			t.Errorf("the line does not name the condition that holds the switch off: %q", cs[0].Problem)
 		}
 	})
 

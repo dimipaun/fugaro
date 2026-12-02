@@ -70,7 +70,7 @@ Rows it must carry, one per repository or one for the named repository:
 | Account tokens | each `claude_accounts` entry's stored token exists and has an enabled version |
 | Image map | the repository has an entry in the effective map, and whether the entry's image is built and current |
 | `allow_data_to` | the accounts and project secrets whose `allow_data_to` names the repository |
-| `credentials_service_ready` | the repository's record says the credentials service serves it |
+| Credentials service | the installation has the credentials service, which serves every repository |
 | Job and grant | the repository's job is deployed and its job account holds `run.invoker` on the credentials service |
 | Project layer copy | this machine's project config holds the repository's `repos:` entry |
 | Last run | the last run of the repository and its outcome |

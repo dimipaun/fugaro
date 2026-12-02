@@ -1192,7 +1192,7 @@ func CredentialsServiceServesProfile(lc *localcfg.Config, pr config.JobProfile) 
 	}
 	for _, key := range slices.Sorted(maps.Keys(lc.Repos)) {
 		entry := lc.Repos[key]
-		if entry.Provider != pr.Provider || !entry.CredentialsServiceOn() {
+		if entry.Provider != pr.Provider {
 			continue
 		}
 		canonical, err := projectpolicy.Canonical(entry.Provider, key)

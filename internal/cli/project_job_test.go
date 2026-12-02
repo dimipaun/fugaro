@@ -3335,7 +3335,6 @@ func addRepoAppIDToFixture(t *testing.T, f *cloudFixture) {
 func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
 	f := newProjectJobServingFixture(t)
 	addRepoAppIDToFixture(t, f.cloudFixture)
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 	f.appendConfig(t, "credentials_service: { url: "+credentialsServiceFixtureURL+" }\n")
 	lc, err := localcfg.Parse([]byte(readFileString(t, os.Getenv("FUGARO_CONFIG"))))
 	if err != nil {
@@ -3353,7 +3352,7 @@ func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
 	// which is why the nil below is this rule and not a config with no
 	// service in it. The other two halves of the switch are the record above
 	// and the cascade repository a checked-out launch reads its auth from.
-	if env := credentialsServiceLaunchEnv(lc, "", "acme/app", config.AuthCascade, "", false, false); len(env) != 1 || env[0] != providers.EnvCredentialsServiceURL+"="+credentialsServiceFixtureURL {
+	if env := credentialsServiceLaunchEnv(lc, "", "acme/app", config.AuthCascade, "", false); len(env) != 1 || env[0] != providers.EnvCredentialsServiceURL+"="+credentialsServiceFixtureURL {
 		t.Fatalf("a repository launch on this config is handed %v, want the service's address alone: the fixture is not an opted-in installation", env)
 	}
 	for _, account := range []string{"acme-personal", ""} {
@@ -3370,7 +3369,7 @@ func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
 			t.Errorf("the launcher resolves the review job %s, which the installation does not deploy (%v): a launcher cannot launch a job that does not exist", job.Name, slices.Sorted(maps.Keys(deployed)))
 			continue
 		}
-		if env := credentialsServiceLaunchEnv(lc, job.Name, "acme/app", config.AuthCascade, "", false, true); env != nil {
+		if env := credentialsServiceLaunchEnv(lc, job.Name, "acme/app", config.AuthCascade, "", true); env != nil {
 			t.Errorf("a launch on the review job %s hands the execution %v: the variant carries the service's address from its deployment, and a per-launch entry is a value an execution object records", job.Name, env)
 		}
 		if got := v.Env[providers.EnvCredentialsServiceURL]; got != credentialsServiceFixtureURL {
@@ -3409,7 +3408,6 @@ func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
 func TestLaunchHandsTheServiceURLToASwitchedProjectJob(t *testing.T) {
 	f := newCascadeProjectJobFixture(t, projectJobCascadeRepoYAML)
 	f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceFixtureURL+"\n")
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261116-090000-aaaa", "Add a feature"); err != nil {
 		t.Fatalf("a launch of a switched repository on the installation's shared job: %v", err)
@@ -3449,7 +3447,6 @@ func TestLaunchHandsTheServiceURLToASwitchedProjectJob(t *testing.T) {
 func TestTheSlipOfASwitchedProjectJobNamesTheJobsOwnAccount(t *testing.T) {
 	f := newCascadeProjectJobFixture(t, projectJobCascadeRepoYAML)
 	f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceFixtureURL+"\n")
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 	var asked credsvc.SlipGrantRequest
 	grants := 0
 	prev := slipGrant
@@ -3499,15 +3496,11 @@ func TestLaunchKeepsAnUnswitchedProjectJobOffTheService(t *testing.T) {
 		repo     string
 		recorded bool
 	}{
-		{"a record that says off", projectJobCascadeRepoYAML, false},
 		{"an auth the service does not serve", strings.Replace(projectJobRepoYAML, "auth: api-key", "auth: vertex", 1), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCascadeProjectJobFixture(t, tc.repo)
 			f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceFixtureURL+"\n")
-			if tc.recorded {
-				markRepoCredentialsServiceReady(t, f.cloudFixture)
-			}
 
 			if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261116-090001-bbbb", "Add a feature"); err != nil {
 				t.Fatalf("a launch of an unswitched repository on the installation's shared job: %v", err)
@@ -4502,7 +4495,6 @@ func TestARunRecordedOnItsRepositoriesOwnJobIsNotReusedAsAProjectJob(t *testing.
 	s := newServiceReadFixture(t)
 	s.document = ""
 	s.use(t, f.cloudFixture)
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 	root, fu := wallRunIDAt(3, "090000", "aaaa"), wallRunIDAt(0, "120000", "f00d")
 	perRepo := gcp.JobName(appSlug, "web")
 	seedLaunchedOn(t, f.cloudFixture, appSlug, root, perRepo)

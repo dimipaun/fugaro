@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"strings"
 	"testing"
 
@@ -30,7 +29,6 @@ func contextLaunchFixture(t *testing.T) *launchBudgetFixture {
 	t.Helper()
 	f := newLaunchBudget(t, "enforce")
 	f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n")
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 	return f
 }
 
@@ -434,7 +432,6 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 		f.db.Set(rules.PathCredsRulesMarker(), rules.CredsRulesVersion)
 		f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n")
 		if recorded {
-			markRepoCredentialsServiceReady(t, f.cloudFixture)
 		}
 		projectJobCheckoutYAML(t, projectJobCascadeRepoYAML)
 		return f
@@ -483,10 +480,10 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 	// job and the shared job it runs on are both handed the address.
 	env := memEnv(t, switched.cloudFixture)
 	spec := readSpec(t, switched.cloudFixture, budgetRun)
-	auth, deployed := env.repoServiceAuth(context.Background(), spec, io.Discard)
+	auth := env.repoServiceAuth(context.Background(), spec)
 	for name, profile := range map[string]string{"the repository's own job": "", "the shared project job": "standard"} {
-		if got := credentialsServiceLaunchEnv(env.lc, profile, spec.Repo, auth, env.policyMode(context.Background()), deployed, false); len(got) == 0 {
-			t.Fatalf("%s is handed no address (auth %q, deployed %v) on a switched repository", name, auth, deployed)
+		if got := credentialsServiceLaunchEnv(env.lc, profile, spec.Repo, auth, env.policyMode(context.Background()), false); len(got) == 0 {
+			t.Fatalf("%s is handed no address (auth %q) on a switched repository", name, auth)
 		}
 	}
 

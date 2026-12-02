@@ -205,7 +205,6 @@ func ticketWorld(t *testing.T, base, url string, svc *launchService) *ticketLaun
 	r := &ticketLaunchRig{f: f, svc: svc}
 	if url != "" {
 		f.appendConfig(t, "credentials_service:\n  url: "+url+"\n")
-		markRepoCredentialsServiceReady(t, f.cloudFixture)
 	}
 	prevIdentity, prevSleep, prevSelf := launchIdentity, ticketSleep, selfCommand
 	prevAsk := launchAskTicket
@@ -603,7 +602,7 @@ func ticketMetadataServer(t *testing.T) *ticketMetadata {
 // with the runs bucket the anchor will look for: the fixture's config names one
 // that is no installation's (`unused-bucket`), because its bucket is a
 // directory and no build writes there.
-func publishTicketShared(t *testing.T, f *cloudFixture, url string, ready bool) {
+func publishTicketShared(t *testing.T, f *cloudFixture, url string) {
 	t.Helper()
 	lc, err := localcfg.Load(os.Getenv("FUGARO_CONFIG"))
 	if err != nil {
@@ -617,7 +616,7 @@ func publishTicketShared(t *testing.T, f *cloudFixture, url string, ready bool) 
 	if !strings.Contains(doc, entry) {
 		t.Fatal("the published document no longer carries the repository entry this test inserts beside")
 	}
-	record := "    acme/app: { provider: github, workflows: [web], credentials_service_ready: " + fmt.Sprintf("%t", ready) + " }\n"
+	record := "    acme/app: { provider: github, workflows: [web] }\n"
 	doc = strings.Replace(doc, entry, record+entry, 1)
 	doc += "credentials_service: { url: " + url + " }\n"
 	writeBucketFile(t, f, infra.SharedConfigObject, doc)
@@ -641,7 +640,7 @@ func TestResidentLauncherAsksTheIssuer(t *testing.T) {
 	f := newLauncherFixture(t)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
 	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
-	publishTicketShared(t, f.cloudFixture, svc.serviceURL(), true)
+	publishTicketShared(t, f.cloudFixture, svc.serviceURL())
 	meta := ticketMetadataServer(t)
 	// The resident launcher presents its own account's token, which is the
 	// metadata server's: the person's mint a command uses is never reached, and
@@ -707,114 +706,6 @@ func TestResidentLauncherAsksTheIssuer(t *testing.T) {
 	}
 	if raw := ticketObject(t, fileEnv(t, f.cloudFixture), ticketRun); raw != "" {
 		t.Fatal("a resident launch that holds a ticket wrote a token object")
-	}
-}
-
-// TestResidentLauncherSignsLocallyWhereTheServiceDoesNotServeTheRun: the same
-// installation — its service is published, so the resident reads a URL — and
-// the published record says THIS repository's root was applied with the service
-// off, so its job kept every mount it had and the execution is handed no address
-// to claim a ticket at. The resident asks nothing and takes R7's bridge, which
-// is the answer a person's launch of that repository reaches: the alternative is
-// a run holding a ticket at no address, which stops at bootstrap with no
-// identity at all.
-//
-// Mutation (run, restored): judge the published service by its URL alone — the
-// resident's own arm before this case existed — and the ask is reached: this
-// test fails on the resident identity it has no metadata server to present, and
-// TestLaunchSignsLocallyWhereTheServiceDoesNotServeTheRun on the ask it records.
-func TestResidentLauncherSignsLocallyWhereTheServiceDoesNotServeTheRun(t *testing.T) {
-	f := newLauncherFixture(t)
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
-	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
-	publishTicketShared(t, f.cloudFixture, svc.serviceURL(), false)
-	prevAsk, prevSelf := launchAskTicket, selfCommand
-	launchAskTicket = func(ctx context.Context, i *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
-		return i.askRetry(ctx, req)
-	}
-	selfCommand = func() string { return "fugaro" }
-	t.Cleanup(func() { launchAskTicket, selfCommand = prevAsk, prevSelf })
-
-	const itemID = "p5-1d"
-	spec := orchestrator.Spec{ItemID: itemID, Title: "the launcher half", Repo: "acme/app",
-		Recipe: "standard", RigorTier: "medium", Brief: "Start the run the node recorded."}
-	seedResidentRun(t, f, ticketRun, spec, "dana@example.com")
-	state := orchestrator.State{Intents: []orchestrator.Intent{{
-		ID: orchestrator.IntentID(itemID, 1), RunID: ticketRun,
-	}}}
-	pass := residentPass{launch: f.resident(t), state: state}
-	var atLaunch map[string]string
-	f.run.OnRun = func(c gcpfake.RunCall) { atLaunch = c.Env }
-
-	got, err := pass.Launch(context.Background(), spec, ticketRun)
-	if err != nil {
-		t.Fatalf("the resident launch of a repository the switch holds off: %v", err)
-	}
-	if got != ticketRun {
-		t.Fatalf("the resident launcher started %q for the run the node recorded as %q", got, ticketRun)
-	}
-	if asked := svc.asked(); len(asked) != 0 {
-		t.Fatalf("the service was asked %v, and this run is handed no address to claim a ticket at", asked)
-	}
-	if got := atLaunch[identitywire.TicketEnv]; got != "" {
-		t.Fatalf("an unserved resident launch handed its execution %s=%q: its run reads the address to claim at, and would stop at bootstrap", identitywire.TicketEnv, got)
-	}
-	if got := atLaunch[envCredentialsServiceURL]; got != "" {
-		t.Fatalf("an unserved resident launch handed its execution %s=%q: the address is written where the switch serves, and it is off for this repository", envCredentialsServiceURL, got)
-	}
-	if _, ok := atLaunch[runner.BudgetTokenEnv]; !ok {
-		t.Fatalf("an unserved resident launch handed its execution no seal marker %s: its run has no identity at all", runner.BudgetTokenEnv)
-	}
-	if n := len(f.iam.SignCalls()); n != 1 {
-		t.Fatalf("the bridge minted %d tokens with this machine's own signer, want the run's one", n)
-	}
-	if raw := ticketObject(t, fileEnv(t, f.cloudFixture), ticketRun); raw == "" {
-		t.Fatal("an unserved resident launch wrote no token object: the local mint is the whole of what it falls back to")
-	}
-}
-
-// TestLaunchSignsLocallyWhereTheServiceDoesNotServeTheRun: the installation
-// carries the service and the switch holds THIS repository off — its root was
-// applied with the service off, or its agent.auth is one the service cannot
-// serve under the node's mode — so the job kept every mount it had and the
-// execution is handed no address to claim a ticket at. The launch signs locally
-// and seals, exactly as it did before the issuer existed: the alternatives are a
-// run that stops at bootstrap with no identity (the runner reads the address to
-// claim at) and a job that lost a credential for nothing.
-//
-// The config is built here rather than by ticketWorld, whose url switch turns
-// the repository on: the pair a launch is judged by is the block AND the
-// repository's own record.
-//
-// Mutation (run, restored): ask wherever the block exists — the gate this test
-// is for, which is what the launch did before it — and the service is asked.
-func TestLaunchSignsLocallyWhereTheServiceDoesNotServeTheRun(t *testing.T) {
-	r := ticketWorld(t, releaseIdentity, "", nil)
-	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
-	r.svc = svc
-	// The block, and no switch-on record beside it, is the installation that
-	// serves other repositories and not this one.
-	r.f.appendConfig(t, "credentials_service:\n  url: "+svc.serviceURL()+"\n")
-	r.env = fileEnv(t, r.f.cloudFixture)
-
-	executed, err := r.launch(t)
-	if err != nil {
-		t.Fatalf("the launch of a repository the switch holds off: %v", err)
-	}
-	if asked := r.svc.asked(); len(asked) != 0 {
-		t.Fatalf("the service was asked %v, and this run is handed no address to claim a ticket at", asked)
-	}
-	if got := executed[identitywire.TicketEnv]; got != "" {
-		t.Fatalf("an unserved launch handed its execution %s=%q: its run reads the address to claim at, and would stop at bootstrap", identitywire.TicketEnv, got)
-	}
-	if _, ok := executed[runner.BudgetTokenEnv]; !ok {
-		t.Fatalf("an unserved launch handed its execution no seal marker %s: its run has no identity at all", runner.BudgetTokenEnv)
-	}
-	if n := len(r.f.iam.SignCalls()); n != 1 {
-		t.Fatalf("the bridge minted %d tokens with this machine's own signer, want the run's one", n)
-	}
-	if raw := ticketObject(t, r.env, r.spec.RunID); raw == "" {
-		t.Fatal("an unserved launch wrote no token object: the local mint is the whole of what it falls back to")
 	}
 }
 

@@ -181,7 +181,7 @@ func TestSharedDiffIgnoresARecordItWouldPublishBack(t *testing.T) {
 	pub := local.Shared()
 	pub.Repos = maps.Clone(pub.Repos) // Shared() aliases the map
 	entry := pub.Repos["a/b"]
-	entry.CredentialsServiceReady = RecordSwitch(true)
+	entry.ProviderKeysServed = RecordSwitch(true)
 	pub.Repos["a/b"] = entry
 	if d := SharedDiff(pub, local); len(d) != 0 {
 		t.Fatalf("a record this machine never wrote counted as a difference: %v", d)
@@ -189,11 +189,11 @@ func TestSharedDiffIgnoresARecordItWouldPublishBack(t *testing.T) {
 	// The other direction: this machine's own record against a published file
 	// that has none (or the other value) is a difference publishing would make.
 	off := &Config{Version: 1, Name: "aurora", GCPProject: "g1", Region: "us-east5",
-		Repos: map[string]Repo{"a/b": {Provider: "github", CredentialsServiceReady: RecordSwitch(false)}}}
+		Repos: map[string]Repo{"a/b": {Provider: "github", ProviderKeysServed: RecordSwitch(false)}}}
 	if d := SharedDiff(pub, off); strings.Join(d, ",") != "repos" {
 		t.Fatalf("a local record the published file does not carry = %v", d)
 	}
-	if !pub.Repos["a/b"].CredentialsServiceOn() {
+	if !pub.Repos["a/b"].ProviderKeysServedOn() {
 		t.Error("SharedDiff cleared the published entry's record")
 	}
 }

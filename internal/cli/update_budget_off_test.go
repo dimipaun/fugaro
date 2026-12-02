@@ -288,7 +288,7 @@ func modelMoveRig(t *testing.T, mode, doc string) (*initEngine, budgetStopFacts)
 	t.Helper()
 	noAgentSession(t)
 	r := newInitRig(t)
-	r.appendConfig(t, "  acme/app: { provider: github, credentials_service_ready: false, workflows: [app, api] }\n")
+	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app, api] }\n")
 	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
 	db := gcpfake.NewRTDB(t)
 	r.appendConfig(t, budgetBlock(db))
@@ -302,9 +302,7 @@ func modelMoveRig(t *testing.T, mode, doc string) (*initEngine, budgetStopFacts)
 	}
 	t.Chdir(repoCheckout(t, githubOrigin, refreshYAML))
 	e := rigEngine(t, r, &initOptions{door: updateDoor.name})
-	if e.lc.Repos["acme/app"].CredentialsServiceOn() {
-		t.Fatalf("the fixture is not the state this line is about: the record says the service is ready for a repository the switch held off, and a line read from that record would fire for the wrong reason")
-	}
+
 	return e, e.budgetStopFacts(context.Background())
 }
 
@@ -330,12 +328,6 @@ func TestTheUpdateNamesAKeyThatWillMoveToTheService(t *testing.T) {
 	}
 	if out := w.String(); !strings.Contains(out, "model key ("+want+") leaves its job at this apply") {
 		t.Errorf("the update printed no line naming %s as leaving its job:\n%s", want, out)
-	}
-
-	// A bundle the service cannot serve this repository from is no move: the
-	// switch stays off and the job keeps its key.
-	if _, f := modelMoveRig(t, "off", ""); f.modelKey != "" {
-		t.Errorf("the listing names %q over a bundle that holds nothing, want nothing: the switch needs a bundle it can serve the repository from, so no key leaves the job", f.modelKey)
 	}
 
 	// And a node that is already live is no move either: the switch serves

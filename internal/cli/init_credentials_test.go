@@ -1729,63 +1729,6 @@ func TestUpdateFirebaseProjectRepinsTheCredentialsImage(t *testing.T) {
 	}
 }
 
-// TestTheFirebaseProjectDoorBackfillsTheRecordToo: the same door owes this
-// upgrade's per-repository record, because it applies the installation root
-// itself and runs no installation stage — so it never reaches install(), which
-// is the other call site of the backfill (internal/cli/init.go).
-//
-// An installation that took the credentials service before this release and
-// whose FIRST post-upgrade command is `fugaro update --firebase-project <id>`
-// is the state: the earlier apply already dropped its repositories' model
-// mounts and granted their accounts roles/run.invoker, so a record left for
-// the next plain update is a `cascade` run launched with no model credential
-// of its own and no address to call (D143) — the second command CLAUDE.md's
-// HARD RULE forbids.
-//
-// Mutation (verified, run and restored): drop the
-// backfillCredentialsServiceReady call from initFirebase and this fails with
-// acme/sandbox carrying no record after the flag's run.
-func TestTheFirebaseProjectDoorBackfillsTheRecordToo(t *testing.T) {
-	slug, err := task.Slug("bitbucket", "acme/sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := credentialsRig(t)
-	r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
-	r.fs.SetDatabase("us-east5")
-	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
-	// The installation's own outputs, as the Firebase stage reads them back: the
-	// credentials block this door re-pins, the intake block the audience fill
-	// pairs with the one on disk, AND the history account the stage needs (the
-	// composed script is TestUpdateFirebaseProjectRepinsTheCredentialsImage's).
-	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
-		"credentials_service":     map[string]any{"name": infra.CredentialsServiceName, "region": "us-east5", "url": credentialsServiceURL},
-		"intake":                  intakeServiceOutput(),
-		"history_service_account": historyAccount,
-		"history_job":             nil,
-	})}
-	r.save(t)
-	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
-	// The bundle holds a model credential, and the installation's own state
-	// says this repository's root was applied with the service on: the two
-	// things the backfill judges an entry by.
-	putSwitchBundle(t, r.initRig, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
-	seedRepoStateGrant(t, r.initRig, slug)
-
-	out, errOut, err := executeStdin(t, "", "update", "--firebase-project", fpID)
-	s := out + errOut
-	if err != nil {
-		t.Fatalf("update --firebase-project failed: %v\n%s", err, s)
-	}
-	lc, err := localcfg.Load(r.cfg)
-	if err != nil {
-		t.Fatalf("the local config does not parse: %v", err)
-	}
-	if !lc.Repos["acme/sandbox"].CredentialsServiceOn() {
-		t.Errorf("acme/sandbox carries no record after `fugaro update --firebase-project`, though its root was applied with the service on and this run read a bundle holding a model credential: this door applies the installation root itself and runs no installation stage, so the backfill install() makes is the one it owes too — without it the upgrade's record waits for a second, plain update, and a cascade run in between is launched with no model mount of its own and no address to call (D143)\n%s", s)
-	}
-}
-
 // The upgrade between the two releases this one follows: ONE `fugaro update`
 // takes an installation that opted in under the previous release to this
 // release's credentials image — the one whose process serves HTTP/2 cleartext,

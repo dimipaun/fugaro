@@ -979,7 +979,7 @@ func TestUpdateInFlightLineNamesTheCredentialsServiceWindow(t *testing.T) {
 		}
 		for _, named := range strings.Split(got, "\n  ")[1:] {
 			if strings.HasPrefix(named, "resident orchestrator:") || strings.HasPrefix(named, "retirement:") ||
-				strings.HasPrefix(named, "old access record:") {
+				strings.HasPrefix(named, "old access record:") || strings.HasPrefix(named, "model container:") {
 				continue
 			}
 			t.Errorf("the note names a step of its own over a run this update leaves where it is: %q\n%s", named, got)

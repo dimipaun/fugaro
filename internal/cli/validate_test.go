@@ -834,7 +834,7 @@ func TestValidateRefusesVertexEnforceFromFile(t *testing.T) {
 func TestTheVertexRefusalAgreesWithTheRunner(t *testing.T) {
 	const (
 		service = "credentials_service: { url: " + credentialsServiceURL + " }\n"
-		record  = "repos:\n  acme/app: { provider: github, workflows: [app], credentials_service_ready: true }\n"
+		record  = "repos:\n  acme/app: { provider: github, workflows: [app] }\n"
 		table   = "model_routing:\n  - match: \"claude-*\"\n    chain:\n      - { kind: vertex, admit: [acme/app] }\n"
 		budget  = "budget: { mode: enforce, per_run_usd: 5 }\n"
 		vertex  = "  auth: vertex\n  model: claude-sonnet-5-5\n  models: { background: claude-haiku-4-5 }"

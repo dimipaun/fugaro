@@ -380,6 +380,13 @@ func (f *Secrets) AddVersion(id string, value []byte) {
 	}
 }
 
+// Remove deletes secret id, as another tool would.
+func (f *Secrets) Remove(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.secrets, id)
+}
+
 // Seed creates secret id with labels and one version holding value, as
 // another tool would. A nil value creates the secret with no version.
 func (f *Secrets) Seed(id string, labels map[string]string, value []byte) {

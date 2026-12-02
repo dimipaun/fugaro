@@ -51,11 +51,9 @@ func TestLaunchPutsAddressForVertexRepo(t *testing.T) {
 		ready     bool
 		on        bool
 	}{
-		"a vertex repository whose root no apply recorded":     {vertexLaunchYAML, launchCredsURL, "", false, false, true},
-		"a vertex repository whose record vouches":             {vertexLaunchYAML, launchCredsURL, config.BudgetEnforce, true, true, true},
-		"a vertex repository of an installation with none":     {vertexLaunchYAML, "", config.BudgetEnforce, true, true, false},
-		"an api-key repository whose root recorded no service": {apiKeyLaunchYAML, launchCredsURL, config.BudgetObserve, true, false, false},
-		"an oauth repository whose root recorded no service":   {oauthLaunchYAML, launchCredsURL, "", false, false, false},
+		"a vertex repository whose root no apply recorded": {vertexLaunchYAML, launchCredsURL, "", false, false, true},
+		"a vertex repository whose record vouches":         {vertexLaunchYAML, launchCredsURL, config.BudgetEnforce, true, true, true},
+		"a vertex repository of an installation with none": {vertexLaunchYAML, "", config.BudgetEnforce, true, true, false},
 	} {
 		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, tc.url, tc.ready, tc.mode, tc.published)
 		for _, kv := range secret {
@@ -104,26 +102,18 @@ func TestLaunchPutsAddressForVertexWithoutADocument(t *testing.T) {
 	want := envCredentialsServiceURL + "=" + launchCredsURL
 	block := &localcfg.CredentialsService{URL: launchCredsURL}
 	for name, tc := range map[string]struct {
-		lc       *localcfg.Config
-		deployed bool
-		on       bool
+		lc *localcfg.Config
+		on bool
 	}{
 		"a vertex repository, no record and no tfvars of its root": {
 			lc: &localcfg.Config{CredentialsService: block, Repos: map[string]localcfg.Repo{"acme/app": {Vertex: true}}},
 			on: true,
 		},
-		"a vertex repository whose record is the designed false": {
-			lc: &localcfg.Config{CredentialsService: block, Repos: map[string]localcfg.Repo{"acme/app": {Vertex: true, CredentialsServiceReady: localcfg.RecordSwitch(false)}}},
-			on: true,
-		},
 		"a vertex repository of an installation with no service": {
 			lc: &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/app": {Vertex: true}}},
 		},
-		"a repository that is not a vertex one, and neither stand-in": {
-			lc: &localcfg.Config{CredentialsService: block, Repos: map[string]localcfg.Repo{"acme/app": {}}},
-		},
 	} {
-		got := credentialsServiceLaunchEnv(tc.lc, "", "acme/app", "", "", tc.deployed, false)
+		got := credentialsServiceLaunchEnv(tc.lc, "", "acme/app", "", "", false)
 		if tc.on {
 			if len(got) != 1 || got[0] != want {
 				t.Errorf("%s: credentialsServiceLaunchEnv = %v, want [%s]: a console launch reads no document, and a vertex repository's address is the installation's block alone — neither the record nor this machine's tfvars can answer for it, both being the model switch and both false for this auth (D3326, F17)", name, got, want)
@@ -152,34 +142,26 @@ func TestLaunchPutsAddressForVertexWithoutADocument(t *testing.T) {
 func TestLaunchAddressIsThePlanAddressForVertex(t *testing.T) {
 	for name, tc := range map[string]struct {
 		block bool
-		ready bool
 		auth  string
 	}{
-		"vertex, the service deployed":            {true, false, "vertex"},
-		"vertex, a record that says ready too":    {true, true, "vertex"},
-		"vertex, no service at all":               {false, false, "vertex"},
-		"api-key, a record that vouches":          {true, true, config.AuthAPIKey},
-		"api-key, no record":                      {true, false, config.AuthAPIKey},
-		"cascade, the service deployed and ready": {true, true, config.AuthCascade},
-		"cascade, no record":                      {true, false, config.AuthCascade},
-		"oauth, a record that vouches":            {true, true, config.AuthOAuth},
-		"oauth, no service at all":                {false, false, config.AuthOAuth},
+		"vertex, the service deployed":            {true, "vertex"},
+		"vertex, no service at all":               {false, "vertex"},
+		"api-key, a record that vouches":          {true, config.AuthAPIKey},
+		"cascade, the service deployed and ready": {true, config.AuthCascade},
+		"oauth, a record that vouches":            {true, config.AuthOAuth},
+		"oauth, no service at all":                {false, config.AuthOAuth},
 	} {
 		lc := &localcfg.Config{}
 		if tc.block {
 			lc.CredentialsService = &localcfg.CredentialsService{URL: launchCredsURL}
 		}
-		if tc.ready {
-			lc.Repos = map[string]localcfg.Repo{"acme/app": {CredentialsServiceReady: localcfg.RecordSwitch(true)}}
-		}
-		ready := lc.Repos["acme/app"].CredentialsServiceOn()
 		// The launcher's own call site, with the arguments the launch reads: the
 		// block's presence and URL are "installed" here, the record's answer is
 		// what localcfg reads off the repository's entry, the published mode is
 		// empty because it decides nothing any more (D3009), and deployed is
 		// false because the auth is in hand.
-		env := credentialsServiceLaunchEnv(lc, "", "acme/app", tc.auth, "", false, false)
-		want := infra.CredentialsServiceAddress(tc.block, ready, tc.auth)
+		env := credentialsServiceLaunchEnv(lc, "", "acme/app", tc.auth, "", false)
+		want := infra.CredentialsServiceAddress(tc.block, tc.auth)
 		got := len(env) == 1 && env[0] == envCredentialsServiceURL+"="+launchCredsURL
 		if got != want {
 			t.Errorf("%s: the launch handed the job %v while infra.CredentialsServiceAddress says %v (installed=%v, auth=%q): the root's tfvars and this launch read one function, so a repository cannot be told about a service its account holds no roles/run.invoker on, nor left to fetch from one its root granted it (D3326)", name, env, want, tc.block, tc.auth)
