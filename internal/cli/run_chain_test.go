@@ -58,9 +58,8 @@ workflows:
 // directory, with the file's own lifted keys published as the project layer it
 // resolves over: a repository's file may no longer decide its own models (S1,
 // D3237), so agent.model is the layer's and the file is anchored to it
-// (publishFilePins). The file keeps the key it wrote — an installation whose
-// project layer already carries it is the state L8's own gate is judged on —
-// and the model the run is priced by is the layer's either way.
+// (publishFilePins). The file comes back without them (XB2 refuses a default
+// branch that writes one), and the model the run is priced by is the layer's.
 func chainCheckout(t *testing.T, f *cloudFixture, yaml string) {
 	t.Helper()
 	projectJobCheckoutYAML(t, publishFilePins(t, f, yaml))

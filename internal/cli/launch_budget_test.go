@@ -108,16 +108,23 @@ const budgetRun = "20261002-100000-abcd"
 // reads (plan task RS6a). Two tests below pin that a launch whose budget is off
 // — or whose pre-check was skipped — makes no other call: no cap, no kill
 // switch, no lease, no token.
+// The launch also reads the project layer a repository's file resolves over
+// (S1) and registers the work item with the orchestrator (#4595), whose store
+// is checked as this database's own first (the marker, the root, the state):
+// none of them is a cap, a kill switch or a lease.
 func launchReadIsNotTheBudget(r gcpfake.Request) bool {
+	if strings.HasPrefix(r.Path, "/orchestrator/") {
+		return r.Method == "GET" || r.Method == "PUT"
+	}
 	if r.Method != "GET" {
 		return false
 	}
-	for _, part := range []string{"config/policy/", "policyRules", accesslib.PathNode} {
+	for _, part := range []string{"config/policy/", "policyRules", accesslib.PathNode, "/fugaro/project.json", "/fugaro/mark.json"} {
 		if strings.Contains(r.Path, part) {
 			return true
 		}
 	}
-	return false
+	return r.Path == "/.json"
 }
 
 func runBudget(t *testing.T, extra ...string) (string, string, error) {

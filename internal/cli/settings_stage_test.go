@@ -94,8 +94,8 @@ func TestStageTimeoutRepoMayOnlyTighten(t *testing.T) {
 
 	if out, _, err := execute(t, "settings", "set", "governance.stage_timeout.implement", "3h", "--layer", "repo"); err == nil {
 		t.Fatalf("a repository's file raised a stage timeout the project layer owns:\n%s", out)
-	} else if !strings.Contains(err.Error(), "coding agent's session") {
-		t.Errorf("the loosening was refused, and not by the session fence: %v", err)
+	} else if !strings.Contains(err.Error(), "raises a budget") {
+		t.Errorf("the loosening was refused, and not as a raise of a budget (AG3: the agent's session settles every other pick itself): %v", err)
 	}
 	if got := readFileString(t, repoPath); !strings.Contains(got, "implement: 2h") {
 		t.Errorf("the refused write changed the repository's file:\n%s", got)

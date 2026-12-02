@@ -546,7 +546,10 @@ func (w *pauseWorld) deps(t *testing.T, slip string, ag agent.Agent) runner.Deps
 // (sharedJobE2E's own fixture, over this test's repository).
 func (w *pauseWorld) host(t *testing.T) {
 	t.Helper()
-	files := map[string]string{"fugaro.yaml": chainAppYAML, "build.sh": "echo build\n", "test.sh": "echo test\n"}
+	// The lifted keys are the layer's (pauseLayer): a default branch that writes
+	// one is refused at bootstrap (XB2).
+	file, _ := testutil.TakeFilePins(chainAppYAML, config.LiftedKeyPaths())
+	files := map[string]string{"fugaro.yaml": file, "build.sh": "echo build\n", "test.sh": "echo test\n"}
 	source := testutil.NewRemote(t, files)
 	bare := filepath.Join(t.TempDir(), strings.ReplaceAll(chainAppRepo, "/", "-")+".git")
 	if err := os.Rename(source, bare); err != nil {
