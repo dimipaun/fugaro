@@ -85,8 +85,8 @@ func workingReminder(t *testing.T) []string {
 // TestSessionStartHookPrintsTheWorkingReminder: the hook fires at startup, on
 // resume and after a compaction, and prints the working skill's four reporting
 // rules — load the skill, name a run by its short ID, name a plan task by its
-// plan name, give a command the full run ID its help asks for and never a
-// placeholder — as at most four short lines.
+// plan name, and give a full run ID only inside a command, in the form its
+// help asks for — as at most four short lines.
 func TestSessionStartHookPrintsTheWorkingReminder(t *testing.T) {
 	h := pluginHook(t)
 	if len(h.Hooks.SessionStart) != 1 {
