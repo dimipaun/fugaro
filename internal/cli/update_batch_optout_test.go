@@ -64,6 +64,9 @@ func optedOutRig(t *testing.T) *initRig {
 	r := updateBatchRigFacts(t, localcfg.BatchOptInWithdrawn)
 	computeProvisioned(t, r)
 	buildBudgetForRig(t, r)
+	prev := openRecordBucket
+	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return blobx.Open(ctx, "mem://") }
+	t.Cleanup(func() { openRecordBucket = prev })
 	return r
 }
 
