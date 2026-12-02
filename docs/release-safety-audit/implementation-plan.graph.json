@@ -1,0 +1,386 @@
+{
+  "schema_version": 3,
+  "plan": "docs/release-safety-audit/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "SB0",
+      "title": "the sandbox installation (owner-run)",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "RS1",
+      "title": "runs show prints the run's status and outcome",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "schemas/runs-show.schema.json",
+          "scripts/testdata/runs-show-ready.json",
+          "internal/cli/runs_show.go",
+          "internal/cli/runs_show_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "CK1",
+      "title": "Check 50 waits on its run by id",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check50.sh",
+          "scripts/live-checks/check50_test.sh"
+        ]
+      }
+    },
+    {
+      "id": "RR1",
+      "title": "the rehearsal builds the base from the commit and updates the sandbox",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/release-rehearsal.sh",
+          "scripts/release_rehearsal_test.go",
+          "docs/release.md"
+        ]
+      }
+    },
+    {
+      "id": "RR2",
+      "title": "the rehearsal launches one tiny run and requires ready",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/release-rehearsal.sh",
+          "scripts/release_rehearsal_test.go",
+          "scripts/rehearsal/brief.md",
+          "docs/release.md"
+        ]
+      }
+    },
+    {
+      "id": "RR3",
+      "title": "a skipped rehearsal is recorded loudly",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/release.sh",
+          "scripts/verify-release.sh",
+          "scripts/release_test.go",
+          "scripts/verify_release_test.go",
+          "scripts/agent-session.sh"
+        ]
+      }
+    },
+    {
+      "id": "UR1",
+      "title": "the loop holds a repository, not the project",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/initflow/repos.go",
+          "internal/initflow/repos_test.go",
+          "internal/initflow/loop.go",
+          "internal/initflow/stage.go",
+          "internal/initflow/loop_test.go"
+        ]
+      }
+    },
+    {
+      "id": "UR2",
+      "title": "the repository stage and the retirement walk hold, not fail",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_repo_stage.go",
+          "internal/cli/init_retire.go",
+          "internal/cli/init.go",
+          "internal/cli/update_repo_blocked_test.go",
+          "internal/cli/init_retire_test.go"
+        ]
+      }
+    },
+    {
+      "id": "UR3",
+      "title": "one refused, the others converge",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_one_repo_refused_test.go"
+        ]
+      }
+    },
+    {
+      "id": "ET1",
+      "title": "ErrorText(nil) is empty",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/safetext.go",
+          "internal/cli/safetext_test.go"
+        ]
+      }
+    },
+    {
+      "id": "TF1",
+      "title": "the four ee roots validate",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "ee/identitysvc/terraform/*.tf",
+          "ee/identitysvc/rootkey/terraform/*.tf",
+          "ee/keyservice/terraform/keyring/*.tf",
+          "ee/keyservice/terraform/services/*.tf",
+          "ee/keyservice/terraform/infra_test.go"
+        ]
+      }
+    },
+    {
+      "id": "TF2",
+      "title": "the staged ci.yml validates the ee roots",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/pending-workflows/ci.yml",
+          "docs/pending-workflows/README.md",
+          "internal/cli/docs_keyservice_terraform_ci_test.go",
+          "CONTRIBUTING.md"
+        ]
+      }
+    },
+    {
+      "id": "LB1",
+      "title": "the batch check",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/batch-check.sh",
+          "scripts/batch_check_test.go",
+          "scripts/land-prs.sh",
+          "scripts/land_prs_test.go",
+          "CONTRIBUTING.md"
+        ]
+      }
+    },
+    {
+      "id": "RF1",
+      "title": "nothing reads or writes the ready record",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/spec.go",
+          "internal/infra/projectjobs.go",
+          "internal/infra/*_test.go",
+          "internal/cli/init_credentials.go",
+          "internal/cli/init.go",
+          "internal/cli/init_firebase.go",
+          "internal/cli/run.go",
+          "internal/cli/validate.go",
+          "internal/cli/image.go",
+          "internal/cli/doctor_brokering.go",
+          "internal/cli/project_status.go",
+          "internal/cli/update_in_flight.go",
+          "internal/cli/*_test.go"
+        ]
+      }
+    },
+    {
+      "id": "RF2",
+      "title": "the field and the key are gone",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/localcfg.go",
+          "internal/localcfg/shared.go",
+          "internal/localcfg/localcfg_test.go",
+          "schemas/settings.schema.json",
+          "internal/cli/testdata/writer_gaps.golden",
+          "scripts/live-checks/check96.sh",
+          "scripts/live-checks/check96_test.sh"
+        ]
+      }
+    },
+    {
+      "id": "RF3",
+      "title": "the documents follow",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "docs/credentials-service/*.md",
+          "docs/update-from-anywhere/*.md"
+        ]
+      }
+    },
+    {
+      "id": "SP1",
+      "title": "split init.go by engine",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init.go",
+          "internal/cli/init_run.go",
+          "internal/cli/init_install.go",
+          "internal/cli/init_repo_engine.go"
+        ]
+      }
+    },
+    {
+      "id": "ST1",
+      "title": "the counts script",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/status-counts.sh",
+          "scripts/status_counts_test.go"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "RR2",
+      "needs": "RR1",
+      "reason": "one change split in two: the same script and record"
+    },
+    {
+      "task": "RR3",
+      "needs": "RR2",
+      "reason": "it reads the record RR2 defines"
+    },
+    {
+      "task": "LB1",
+      "needs": "TF2",
+      "reason": "one file: CONTRIBUTING.md"
+    },
+    {
+      "task": "RF1",
+      "needs": "UR2",
+      "reason": "one file: internal/cli/init.go"
+    },
+    {
+      "task": "RF2",
+      "needs": "RF1",
+      "reason": "the field goes only after its readers"
+    },
+    {
+      "task": "RF3",
+      "needs": "RF2",
+      "reason": "the documents describe the result"
+    },
+    {
+      "task": "SP1",
+      "needs": "UR3",
+      "reason": "one file: internal/cli/init.go, after the per-repository stop"
+    },
+    {
+      "task": "SP1",
+      "needs": "RF1",
+      "reason": "one file: internal/cli/init.go"
+    },
+    {
+      "task": "UR2",
+      "needs": "UR1",
+      "reason": "it records a held repository in the type UR1 adds and the loop UR1 changes honours; a contract would be most of UR1"
+    },
+    {
+      "task": "UR3",
+      "needs": "UR1",
+      "reason": "the end-to-end test of both halves"
+    },
+    {
+      "task": "UR3",
+      "needs": "UR2",
+      "reason": "the end-to-end test of both halves"
+    },
+    {
+      "task": "CK1",
+      "needs": "RS1",
+      "reason": "it reads the fields RS1 adds; a contract was weighed and does not shorten the critical path"
+    },
+    {
+      "task": "RR2",
+      "needs": "RS1",
+      "reason": "it reads the fields RS1 adds; a contract was weighed and does not shorten the critical path"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
