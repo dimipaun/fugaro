@@ -53,6 +53,27 @@
     }
   },
   "patternProperties": {
+    "^provider-key--[a-z][a-z0-9-]{0,19}$": {
+      "type": "object",
+      "required": ["key", "base_url", "auth"],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "base_url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "auth": {
+          "type": "string",
+          "enum": ["bearer", "x-api-key"]
+        }
+      }
+    },
     "^repo-credential--[a-z0-9](?:[a-z0-9]|-[a-z0-9])*-[0-9a-f]{16}--(?:[a-z][a-z0-9-]{0,19}|anthropic-api-key--project)$": {
       "type": "object",
       "required": ["key", "base_url", "auth"],
@@ -117,10 +138,14 @@
       {
         "maxLength": 108,
         "pattern": "^repo-credential--[a-z0-9](?:[a-z0-9]|-[a-z0-9])*-[0-9a-f]{16}--(?:[a-z][a-z0-9-]{0,19}|anthropic-api-key--project)$"
+      },
+      {
+        "maxLength": 34,
+        "pattern": "^provider-key--[a-z][a-z0-9-]{0,19}$"
       }
     ],
     "not": {
-      "const": "claude-oauth-token-bitbucket-token"
+      "enum": ["claude-oauth-token-bitbucket-token", "provider-key--project"]
     }
   },
   "additionalProperties": {

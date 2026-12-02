@@ -324,11 +324,11 @@ func personHalfOf(sc Scope) (PersonScope, bool) {
 //     project's — which ownKeyBeforeTheProjects is what enforces, because the
 //     two are both tier B and the paid tier is not what tells them apart.
 //
-// An entry the bundle does not hold is not offered: ReadProviderKey is what
-// answers that, and a candidate the service would then fail to attach is worse
-// than no candidate at all — the accessor's "no such credential" is the answer
-// that serves nobody, which is what a repository whose key was never copied
-// must meet.
+// An entry the bundle holds for neither the repository nor the project is not
+// offered: ResolveProviderKey is what answers that, and a candidate the service
+// would then fail to attach is worse than no candidate at all — the resolver's
+// "neither entry" is the answer that serves nobody, which is what a repository
+// whose key was never copied and whose project holds none must meet.
 //
 // The names are offered in a settled order (the providers sorted by name, the
 // Anthropic key after them) because the offered order is what breaks a tie
@@ -381,14 +381,21 @@ func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *
 // ownNamedEntry is one named entry of C1's family, offered with the tier the
 // call's list carries it at: the bundle's answer about this repository and this
 // credential's name, turned into the candidate's name — or nothing at all, for
-// an entry the bundle does not hold or a pair the family's naming rule refuses
-// (which no bundle can hold either, RepoCredentialKey being what writes one).
+// an entry the bundle holds neither for the repository nor for the project, or
+// a pair both naming rules refuse (which no bundle can hold either, what writes
+// one being RepoCredentialKey or ProjectProviderKey).
+//
+// It reads through the RESOLVER (ResolveProviderKey) and not through C1's
+// accessor alone: the offering must hold the project's provider entry for a
+// repository that has no entry of its own (D3670, D3671), and the resolver is
+// the one read that answers the repository's own entry first and falls back to
+// the project's. The candidate's name is the resolver's document key — the
+// repository family's for an override, the project family's for the fallback —
+// because that key is what the offering speaks (R5) and what tells the two arms
+// apart.
 func ownNamedEntry(b *Bundle, slug, credential string, tier creds.Tier) (creds.Credential, bool) {
-	if _, ok := ReadProviderKey(b, slug, credential); !ok {
-		return creds.Credential{}, false
-	}
-	name, err := RepoCredentialKey(slug, credential)
-	if err != nil {
+	_, name, ok := ResolveProviderKey(b, slug, credential)
+	if !ok {
 		return creds.Credential{}, false
 	}
 	return creds.Credential{Name: name, Tier: tier}, true
