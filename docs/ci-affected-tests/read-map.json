@@ -23017,6 +23017,7 @@
         "scripts/release-rehearsal.sh",
         "scripts/release.sh",
         "scripts/retry.sh",
+        "scripts/status-counts.sh",
         "scripts/test-time-report_test.sh",
         "scripts/testdata/**",
         "scripts/testdata/fake-go.sh",
