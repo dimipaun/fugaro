@@ -168,17 +168,20 @@ workflows:
         # packages this step never runs: those four are CI's, and a change that reaches only
         # them is answered the same way, with everything this step does run.
         # Where the change is measured from (D3501). The engine names the commit the last
-        # test verify passed on -- an ancestor of HEAD -- through FUGARO_VERIFY_BASE while
-        # the scope it names is `since`, the run's in-between verifies; a final verify is
-        # handed the scope `run` and no base, because it measures the whole change the way
-        # a run that knows nothing of scopes always has. So: the named commit where both
-        # arrive, the base branch otherwise, and a command that reads neither variable
-        # behaves as it did before they existed. A commit this checkout no longer carries
-        # is the selector's own doubt, and the whole tree runs.
+        # test verify passed on -- an ancestor of HEAD -- through FUGARO_VERIFY_BASE and the
+        # scope `since`, the run's in-between verifies. A final verify is handed the scope
+        # `run` and no base, because it measures the whole change the way a run that knows
+        # nothing of scopes always has -- unless the step before it failed, which hands it
+        # the scope `retry` and the failing record's head instead; the failed tests
+        # themselves are re-run by commands.rerun_failed before this command starts. So: the
+        # named commit where the scope arrives with it, the base branch otherwise, and a
+        # command that reads neither variable behaves as it did before they existed. A
+        # commit this checkout no longer carries is the selector's own doubt, and the whole
+        # tree runs.
         base=origin/main
-        if [ "${FUGARO_VERIFY_SCOPE:-}" = since ] && [ -n "${FUGARO_VERIFY_BASE:-}" ]; then
-          base=$FUGARO_VERIFY_BASE
-        fi
+        case "${FUGARO_VERIFY_SCOPE:-}" in
+          since|retry) if [ -n "${FUGARO_VERIFY_BASE:-}" ]; then base=$FUGARO_VERIFY_BASE; fi ;;
+        esac
         reached=$(go run ./scripts/ci-affected --base "$base")
         # The four are dropped from the answer rather than the answer being dropped for
         # them, the way the whole tree below drops them: a change that reaches one of them
@@ -225,6 +228,13 @@ workflows:
           if [ -r "$f" ]; then echo "peak memory: $(( $(cat "$f") / 1048576 )) MiB ($f)"; break; fi
         done
         exit $rc
+      # What `fugaro verify test` runs when the step before it failed: every failed test ID
+      # of that record, one argument, through scripts/verify-rerun.sh -- the Go ID shape
+      # (`pkg.Test`) turned into a `go test -run` name and package. It is what makes the
+      # next verify a `retry` (D3501) rather than the failing step's whole selection again,
+      # so a fix re-runs the tests it broke and the packages it reached, and not the 40,000
+      # tests run 20261202-211638-0614 ran twice.
+      rerun_failed: { command: "sh scripts/verify-rerun.sh", each: "{id}" }
       # The reports the wrapper writes, under the gitignored reports/ the .gitignore
       # explains. Naming them here is what keeps this workflow off config.DefaultReports,
       # whose Java-shaped globs (**/junit*.xml, **/build/test-results/**/*.xml) would
