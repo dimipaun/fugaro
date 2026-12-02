@@ -6808,6 +6808,9 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if err != nil {
 		return res, err
 	}
+	if err := env.budgetJobBackend(ctx, slug, spec, job); err != nil {
+		return res, err
+	}
 	ticket, err := env.launchTicketFor(ctx, slug, spec, account, variant, job, reviewJob, now)
 	if err != nil {
 		return res, err

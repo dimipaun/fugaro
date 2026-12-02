@@ -258,7 +258,7 @@ func bucketObjects(t *testing.T, f *cloudFixture) []string {
 	t.Helper()
 	var objs []string
 	for _, o := range bucketTree(t, filepath.Join(f.dir, "runs")) {
-		if strings.HasPrefix(o, "/builds/") || o == "/fugaro/project.json" || strings.HasSuffix(o, "/task.json") || strings.HasSuffix(o, "/launching") {
+		if strings.HasPrefix(o, "/builds/") || o == "/fugaro/project.json" || o == "/fugaro/config.yaml" || strings.HasSuffix(o, "/task.json") || strings.HasSuffix(o, "/launching") {
 			continue
 		}
 		objs = append(objs, o)
@@ -666,6 +666,7 @@ func publishTicketShared(t *testing.T, f *cloudFixture, url string, ready bool) 
 // first assertion here.
 func TestResidentLauncherAsksTheIssuer(t *testing.T) {
 	f := newLauncherFixture(t)
+	f.noCredentialsService(t)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
 	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
 	publishTicketShared(t, f.cloudFixture, svc.serviceURL(), true)
@@ -752,6 +753,7 @@ func TestResidentLauncherAsksTheIssuer(t *testing.T) {
 // records.
 func TestResidentLauncherRefusesWhereTheServiceDoesNotServeTheRun(t *testing.T) {
 	f := newLauncherFixture(t)
+	f.noCredentialsService(t)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
 	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
 	publishTicketShared(t, f.cloudFixture, svc.serviceURL(), false)

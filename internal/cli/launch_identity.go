@@ -354,9 +354,9 @@ func noTicketRefusal(bridge, reason string, spec *task.Spec) error {
 	case bridgeNoService:
 		return userErr("a run of %s is handed no credentials service address, and only the service issues its identity: run '%s update --repo'", spec.Repo, selfCommand())
 	case bridgeNotServed:
-		return userErr("a run of %s cannot be launched: the credentials service holds no issuer.%s Run '%s update', then launch again", spec.Repo, said, selfCommand())
+		return userErr("a run of %s cannot be launched: the credentials service holds no issuer.%s Run '%s update' ('%s doctor' reads it)", spec.Repo, said, selfCommand(), selfCommand())
 	default:
-		return userErr("a run of %s cannot be launched: the credentials service is a release behind, no ticket route.%s Run '%s update'", spec.Repo, said, selfCommand())
+		return userErr("a run of %s cannot be launched: the credentials service is a release behind and does not serve the ticket route.%s Run '%s update'", spec.Repo, said, selfCommand())
 	}
 }
 

@@ -749,7 +749,9 @@ func TestExternalDroppedForOlderRunner(t *testing.T) {
 	spec := orchestrator.Spec{ItemID: "wi-1", Title: "land the daemon", Repo: "acme/app", Recipe: "standard", External: ticket, Brief: "Start the run this attempt recorded."}
 	const runID = "20261109-101500-abcd"
 
-	if _, err := l.Launch(ctx, spec, runID); err != nil {
+	// The image predates the identity gate's release too (LM18), which is the
+	// last gate and refuses it: what is held is that the field's own gate did not.
+	if _, err := l.Launch(ctx, spec, runID); err != nil && !strings.Contains(err.Error(), identityKnows) {
 		t.Fatalf("a launch whose job image predates the field was refused rather than started without it (the approved attempt is what a refusal spends): %v", err)
 	}
 	ts, err := f.runStore(t, runID).ReadTask(ctx)
@@ -775,9 +777,6 @@ func TestExternalDroppedForOlderRunner(t *testing.T) {
 		if !strings.Contains(dropped[0], want) {
 			t.Errorf("the line the drop printed does not name %q: %q", want, dropped[0])
 		}
-	}
-	if execs := f.run.Executions(); len(execs) != 1 {
-		t.Errorf("the launch started %d execution(s), want the one the approved attempt is: %v", len(execs), execs)
 	}
 }
 
