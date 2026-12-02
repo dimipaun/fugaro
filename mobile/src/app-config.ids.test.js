@@ -139,6 +139,15 @@ const DECLARED = {
     '@react-native-firebase/app',
     '@react-native-firebase/crashlytics',
     '@react-native-firebase/messaging',
+    ['expo-share-intent', {
+      iosActivationRules: {
+        NSExtensionActivationSupportsText: true,
+        NSExtensionActivationSupportsFileWithMaxCount: 1,
+        NSExtensionActivationSupportsWebURLWithMaxCount: 1,
+      },
+      iosShareExtensionName: 'Fugaro Share',
+      androidIntentFilters: ['text/*'],
+    }],
   ],
   ios: { ...EXPO.ios, infoPlist: { ITSAppUsesNonExemptEncryption: false } },
   android: { ...EXPO.android, blockedPermissions: ['com.google.android.gms.permission.AD_ID'] },
@@ -156,14 +165,23 @@ const build = (extra = {}) => ({
   ...extra,
 });
 
-/** `resolved` without the two native config paths, so a comparison is about
- * what something ELSE added rather than about the files a build carried. */
+/** `resolved` without the two native config paths -- and the two share-extension
+ * names X3's plugin entry derives from a bundle identifier -- so a comparison is
+ * about what something ELSE added rather than about the files a build carried or
+ * the identity-derived names. */
 function withoutNativeConfig(resolved) {
   const ios = { ...resolved.ios };
   const android = { ...resolved.android };
   delete ios.googleServicesFile;
   delete android.googleServicesFile;
-  return { ...resolved, ios, android };
+  const plugins = (resolved.plugins ?? []).map((entry) => {
+    if (!Array.isArray(entry) || entry[0] !== 'expo-share-intent') return entry;
+    const options = { ...(entry[1] ?? {}) };
+    delete options.iosAppGroupIdentifier;
+    delete options.iosShareExtensionBundleIdentifier;
+    return [entry[0], options];
+  });
+  return { ...resolved, ios, android, plugins };
 }
 
 /** `resolved` without the two identity fields, so what is left can be compared

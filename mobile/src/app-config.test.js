@@ -66,14 +66,23 @@ writeFileSync(NATIVE_FILES[NATIVE_CONFIG_VARIABLES.android], '{}\n');
 writeFileSync(NATIVE_FILES[NATIVE_CONFIG_VARIABLES.ios], '<plist/>\n');
 after(() => rmSync(NATIVE_DIR, { recursive: true, force: true }));
 
-/** `resolved` without the two native config paths: a comparison about what
- * something else added, not about the files a build carried (D260). */
+/** `resolved` without the two native config paths -- and the two share-extension
+ * names derived from a bundle identifier -- so a comparison is about what
+ * something else added, not about the files a build carried (D260) or the
+ * identity-derived names X3's plugin entry carries. */
 function withoutNativeConfig(resolved) {
   const ios = { ...resolved.ios };
   const android = { ...resolved.android };
   delete ios.googleServicesFile;
   delete android.googleServicesFile;
-  return { ...resolved, ios, android };
+  const plugins = (resolved.plugins ?? []).map((entry) => {
+    if (!Array.isArray(entry) || entry[0] !== 'expo-share-intent') return entry;
+    const options = { ...(entry[1] ?? {}) };
+    delete options.iosAppGroupIdentifier;
+    delete options.iosShareExtensionBundleIdentifier;
+    return [entry[0], options];
+  });
+  return { ...resolved, ios, android, plugins };
 }
 
 /**
@@ -97,6 +106,15 @@ const DECLARED = Object.freeze({
     '@react-native-firebase/app',
     '@react-native-firebase/crashlytics',
     '@react-native-firebase/messaging',
+    ['expo-share-intent', {
+      iosActivationRules: {
+        NSExtensionActivationSupportsText: true,
+        NSExtensionActivationSupportsFileWithMaxCount: 1,
+        NSExtensionActivationSupportsWebURLWithMaxCount: 1,
+      },
+      iosShareExtensionName: 'Fugaro Share',
+      androidIntentFilters: ['text/*'],
+    }],
   ],
   ios: { ...CONFIG.expo.ios, infoPlist: { ITSAppUsesNonExemptEncryption: false } },
   android: {

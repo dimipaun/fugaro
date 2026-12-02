@@ -220,3 +220,27 @@ test('nothing is required when neither switch is set', () => {
   });
   assert.equal(asked.ios.googleServicesFile, iosFile);
 });
+
+test('the share target is registered, and its iOS names derive from the app’s own bundle identifier', () => {
+  // X3: the share plugin is an entry in every resolution, and the two iOS names
+  // it needs are derived from the identity the app already sets -- `<bundle>.share`
+  // and `group.<bundle>` -- rather than from a new environment variable. A build
+  // with no identity carries neither, so the plugin's own defaults stand there.
+  const entryOf = (resolved) =>
+    (resolved.plugins ?? []).find((entry) => (Array.isArray(entry) ? entry[0] : entry) === 'expo-share-intent');
+
+  const resolved = resolveConfig(EXPO, build({
+    [NATIVE_CONFIG_VARIABLES.android]: androidFile,
+    [NATIVE_CONFIG_VARIABLES.ios]: iosFile,
+  }));
+  const options = entryOf(resolved)[1];
+  assert.equal(options.iosAppGroupIdentifier, `group.${IOS}`);
+  assert.equal(options.iosShareExtensionBundleIdentifier, `${IOS}.share`);
+  assert.equal(options.iosActivationRules.NSExtensionActivationSupportsFileWithMaxCount, 1, 'a shared file is accepted');
+  assert.equal(options.iosActivationRules.NSExtensionActivationSupportsText, true, 'and so is a selection');
+  assert.deepEqual(options.androidIntentFilters, ['text/*']);
+
+  const bare = entryOf(resolveConfig(EXPO, {}))[1];
+  assert.equal('iosAppGroupIdentifier' in bare, false, 'no identity, no invented App Group');
+  assert.equal('iosShareExtensionBundleIdentifier' in bare, false, 'and no invented extension identifier');
+});
