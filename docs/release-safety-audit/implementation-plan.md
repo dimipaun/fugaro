@@ -1,14 +1,14 @@
 # Release safety audit: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented, and no task is approved: each needs the owner's explicit go.** The answers that shaped it: D3640 (the modules, item 6 declined), D3641 as amended (a post-tag canary only), D3642 (`--skip-rehearsal` kept and recorded), D3643 (`dimipaun/fugaro-rehearsal`), D3644 as amended (a held repository keeps its last published entry), D3645 (affected tests after a batch), D3646 as amended (pin `true` for a release, then delete), D3647 (all four `ee/` roots), D3648 (`runs show` gains status, not the recommendation), D3649 (a counts script).
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented, and no task is approved: each needs the owner's explicit go.** The answers that shaped it: D3640 (the modules, item 6 declined), D3641 as amended (a post-tag canary only), D3642 (`--skip-rehearsal` kept and recorded), D3643 (`dimipaun/fugaro-rehearsal`), D3644 as amended (a held repository keeps its last published entry), D3645 (affected tests after a batch), D3646 (superseded by #4645, which deleted the record in one step), D3647 (all four `ee/` roots), D3648 (`runs show` gains status, not the recommendation), D3649 (a counts script).
 
 ## Conventions
 
-- `CLAUDE.md` and the rules it loads: `.claude/rules/terraform.md` (TF1, TF2), `.claude/rules/credentials-service.md` (RF1, RF1d, RF2, RF3), `.claude/rules/ee.md` (TF1: a new file under `ee/` carries the licence notice, and `go test ./internal/eeboundary/` runs). Targeted tests only: name them with `-run`.
+- `CLAUDE.md` and the rules it loads: `.claude/rules/terraform.md` (TF1, TF2), `.claude/rules/ee.md` (TF1: a new file under `ee/` carries the licence notice, and `go test ./internal/eeboundary/` runs). Targeted tests only: name them with `-run`.
 - **Always:** tests before the commit; `gofmt -l .` prints nothing; `go vet` on the touched packages; `go test ./internal/cli/ -run Docs` when a document under `docs/`, `README.md`, `SECURITY.md`, `CONTRIBUTING.md` or `.claude/` changes; `git add <paths>`, never `-A`; `perl -pi -e`, never `sed -i -E`.
 - **Ask first:** any new dependency; any change of a wire shape's meaning (RS1's fields are additive: no version bump; UR1 adds no enum member); any change of what `fugaro update` asks.
 - **Never:** edit `.github/workflows/` (TF2 stages under `docs/pending-workflows/`); a secret-shaped literal in a test or fixture; a live cloud action from a run (every test is hermetic: `internal/gcpfake`, fake `fugaro`, fake `gh`, `t.TempDir()`); pass `--total-timeout`; a confirmation prompt (the no-prompt policy); a wait with no bound.
-- `internal/cli/init.go` is 8,137 lines: UR2, SP1 and RF2 each write it, so they sit in different levels.
+- `internal/cli/init.go` is 8,137 lines: UR2 and SP1 each write it, so they sit in different levels.
 - update-overhaul's UP3 (the stage graph, reverted in #4589) rewrites the gating UR1 changes and touches `init.go` like SP1: whichever lands second rebases on the other (F14).
 
 ## Global constraints and review focus
@@ -19,8 +19,6 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - A canary run that dies at bootstrap ends the wait as red within its bound; it never hangs (RS1 reads through `runview`, CN1 bounds the wait).
 - A release that is not canaried says so, on the release and in `verify-release.sh`'s output (CN2).
 - An update with one refused repository still exits non-zero and names it; the published installation keeps that repository's last entry; holds exist only once every stage that must honour them does (UR2 is the last of the slice before its test).
-- A member on the previous CLI keeps its credentials-service address through release N (RF1 writes `true`), and a local config with the key still loads in release N+1 (RF2).
-- `fugaro update` stays the whole upgrade: RF2's fold is inside it.
 - **Trust boundary.** `scripts/release-canary.sh` refuses no session and launches a real, billable run on the sandbox only. It checks the downloaded archive against the release's `checksums.txt`, which proves integrity, not provenance (O5). A forged green record in `$XDG_STATE_HOME/fugaro/release-canary/` skips a rerun; whoever can write it can edit the script, so that is accepted.
 
 ## Slices and tasks
@@ -226,52 +224,9 @@ Holds exist only once UR2 lands, and UR2 lands only after every stage that must 
 - Reviewer tier: standard.
 - After merge: the owner's `nightmode` skill (outside the repository) runs `scripts/batch-check.sh` after each batch.
 
-### Slice F: `credentials_service_ready` goes in two releases (`drop-ready-flag`)
+### Slice F: `credentials_service_ready` (`drop-ready-flag`): superseded
 
-#### Check 991 (owner-run, gates RF1)
-- Every repository of `belong` and `fugaro` already records `credentials_service_ready: true`: `fugaro settings 'repos.*.credentials_service_ready' --project belong --json`, then the same with `--project fugaro`. Where every one does, pinning `true` changes nothing for them (O1). Any `false` or absent one is named, and its bundle is filled (`fugaro update`) before RF1 launches.
-
-#### RF1: release N, nothing reads the record and every writer writes `true`
-- Acceptance: `infra.CredentialsServiceServes`, `CredentialsServiceAddress` and `CredentialsServiceServesChains` ignore `ready`, and `localcfg.Repo.CredentialsServiceOn()` returns true (signatures kept for now), so every reader, the profile and chain paths included, sees the service served wherever it is installed: cascade, api-key and oauth, vertex unchanged; `recordCredentialsServiceReady` and `backfillCredentialsServiceReady` write `true`; `ProviderKeysServed` and `StageAccountServed` are still judged by the bundle read (`credentialsBundleServes`), not by the pinned record; the settings row says the record is pinned; the tests that pin the old switch (`internal/cli/update_switch_test.go`, `internal/infra/readiness_switch_test.go`) are rewritten to the new rule. A switch every reader shares changes only whole, so this task is over the five-file guideline.
-- Files: `internal/infra/spec.go`, `internal/infra/chain_spec.go`, `internal/infra/readiness_switch_test.go`, `internal/localcfg/localcfg.go`, `internal/cli/init_credentials.go`, `internal/cli/init_credentials_test.go`, `internal/cli/update_switch_test.go`, `internal/settings/registry.go`.
-- Tests: `TestCredentialsServiceServesWhenInstalled`, `TestTheReadyRecordIsAlwaysWrittenTrue`, `TestProviderKeysServedStillReadsTheBundle` (new), and the rewritten switch tests.
-- Command: `go test ./internal/infra/ ./internal/localcfg/ -count=1 && go test ./internal/cli/ -run 'Switch|CredentialsService|ReadyRecord|ProviderKeysServed|AStaleTrue' -count=1`
-- Red step: the new tests fail while a false record still turns the service off.
-- Depends on: Check 991 (owner-run).
-- Commit: `credentials service: served whenever installed; the ready record is pinned true (D3646)`
-- Reviewer tier: opus (IAM and credentials).
-- Release notes, `### For operators`: run `fugaro update`.
-
-#### RF1d: the switch's documents follow, in the same release
-- Acceptance: `.claude/rules/credentials-service.md` and `SECURITY.md` state the switch as "installed" (the bundle condition gone), in RF1's release.
-- Files: `.claude/rules/credentials-service.md`, `SECURITY.md`.
-- Tests: the Docs tests.
-- Command: `go test ./internal/cli/ -run Docs -count=1`
-- Red step: none (documents).
-- Depends on: RF1 (the documents describe it).
-- Commit: `docs: the credentials service serves whenever installed (D3646)`
-- Reviewer tier: opus (`SECURITY.md`, `.claude/**`).
-
-#### RF2: release N+1, the field and the key are gone
-- Acceptance: launched only after the release carrying RF1 is tagged. The `ready` parameter, the field `localcfg.Repo.CredentialsServiceReady`, `Repo.CredentialsServiceOn()` and the settings row are deleted with every caller (`git grep -n 'CredentialsServiceReady\|CredentialsServiceOn\|credentials_service_ready'` empty outside history documents); the strict decode folds `credentials_service_ready` out first and `MergeShared` ignores it; a config with the key loads and `fugaro update` rewrites it without it; `schemas/settings.schema.json`, `writer_gaps.golden` and `check96.sh` follow. A signature change compiles only whole, so this task is over the five-file guideline.
-- Files: `internal/infra/spec.go`, `internal/infra/chain_spec.go`, `internal/infra/projectjobs.go`, `internal/infra/repo.go`, `internal/config/access_names.go`, `internal/config/provider_served.go`, `internal/localcfg/localcfg.go`, `internal/localcfg/shared.go`, `internal/localcfg/localcfg_test.go`, `internal/settings/registry.go`, `internal/cli/init.go`, `internal/cli/init_install.go` and `internal/cli/init_repo_engine.go` (SP1 moves the record's writers there), `internal/cli/init_credentials.go`, `internal/cli/init_firebase.go`, `internal/cli/budget_stops.go`, `internal/cli/launch_identity.go`, `internal/cli/launch_budget.go`, `internal/cli/project_enroll_converge.go`, `internal/cli/settings_set.go`, `internal/cli/update_in_flight.go`, `internal/cli/run.go`, `internal/cli/validate.go`, `internal/cli/image.go`, `internal/cli/doctor_brokering.go`, `internal/cli/project_status.go`, their tests, `schemas/settings.schema.json`, `internal/cli/testdata/writer_gaps.golden`, `scripts/live-checks/check96.sh`, `scripts/live-checks/check96_test.sh`.
-- Tests: `TestALegacyReadyKeyIsFoldedOut` (new), `TestWriterConformance`, `check96_test.sh`.
-- Command: `go build ./... && go test ./internal/localcfg/ ./internal/infra/ ./internal/config/ -count=1 && go test ./internal/cli/ -run 'TestWriterConformance|CredentialsService|TestALegacyReadyKey' -count=1 && bash scripts/live-checks/check96_test.sh`
-- Red step: loading the legacy config fails on `KnownFields` once the field is gone.
-- Depends on: RF1 (and the release that carries it, so members have the pinned writer); SP1 (one file: `internal/cli/init.go`).
-- Commit: `local config: credentials_service_ready is gone; an old file's key is folded out (D3646)`
-- Reviewer tier: opus (credentials).
-- Release notes, `### For operators`: run `fugaro update`.
-
-#### RF3: the remaining documents follow
-- Acceptance: each current-behaviour document that names the record no longer does: a hand-picked list from `git grep -l 'credentials_service_ready\|CredentialsServiceReady' -- '*.md'`, history in reconciliations and specs left as written; the Docs tests pass.
-- Files: the documents that list picks (16 files in 12 folders name it; `docs/credentials-service/default-on.md` among them).
-- Tests: the Docs tests.
-- Command: `go test ./internal/cli/ -run Docs -count=1`
-- Red step: none (documents).
-- Depends on: RF2 (the documents describe the result).
-- Commit: `docs: the credentials service has no ready record (D3646)`
-- Reviewer tier: standard.
+Superseded on 2026-12-02 by #4645 (`0bd526bc7`), which merged after this plan was checked at `8beac5ca5`. It deleted the field, its writers and readers in one step, made the service serve wherever it is installed, and folds an old file's key out before the strict decode (`internal/localcfg/retired_repo_switch.go`). RF1, RF1d, RF2, RF3 and owner-run Check 991 are dropped: nothing is left for them to do. What the two-release order protected is in the reconciliation's O1 and O2.
 
 ### Slice G: `init.go` by engine (`init-split`)
 
@@ -308,7 +263,7 @@ Holds exist only once UR2 lands, and UR2 lands only after every stage that must 
 - A new `failed` repository state: D3644 as amended reuses `needs you`.
 - Changing the plugin's `landing` skill for LB1: it never merges, so it has no batch to check.
 - Extending `scripts/belong.sh` to `fugaro-dev`: the owner's live checks run on project `fugaro`, so the canary refuses `fugaro-dev` itself.
-- update-from-anywhere's RC39 (move the record to installation state): superseded by D3646; its spec stays as written.
+- update-from-anywhere's RC39 (move the record to installation state): the record is gone (#4645); its spec stays as written.
 
 ## Parallel execution
 
@@ -324,23 +279,19 @@ Kept for behaviour or one file:
 - UR2 → UR4, UR5, UR6: a hold must not exist before every stage honours it. UR3 → UR2: the end-to-end test.
 - CN1 → PL1: the update it runs needs PL1's behaviour.
 - CN2 → CN1, CN2 → SB0, CN3 → CN2: it calls the script; it needs the sandbox; the documents describe it.
-- RF1 → Check 991 (owner-run, not a graph node): no repository may lose a mount it still needs. RF1d → RF1: the documents describe it.
-- RF2 → RF1: the release carrying the pinned writer must ship first. RF3 → RF2: the documents describe the result.
-- LB1 → TF2, SP1 → UR3, RF2 → SP1: one file each (`CONTRIBUTING.md`, `internal/cli/init.go`).
+- LB1 → TF2, SP1 → UR3: one file each (`CONTRIBUTING.md`, `internal/cli/init.go`).
 
 ### Levels
 
 | Level | Tasks |
 | --- | --- |
-| 0 | SB0 (owner), RS1, PL1, UR1, ET1, TF1, TF2, RF1 (after Check 991), ST1 |
-| 1 | CK1, CN1, UR4, UR5, UR6, LB1, RF1d |
+| 0 | SB0 (owner), RS1, PL1, UR1, ET1, TF1, TF2, ST1 |
+| 1 | CK1, CN1, UR4, UR5, UR6, LB1 |
 | 2 | CN2, UR2 |
 | 3 | CN3, UR3 |
 | 4 | SP1 |
-| 5 | RF2 (after the release carrying RF1) |
-| 6 | RF3 |
 
-Critical path, as the read reports it: UR1 → UR4 → UR2 → UR3 → SP1 → RF2 → RF3. It is sequential because a hold must wait for the stages that honour it, `init.go` takes one writer per level, and RF2 also waits on a release.
+Critical path, as the read reports it: UR1 → UR4 → UR2 → UR3 → SP1. It is sequential because a hold must wait for the stages that honour it, and `init.go` takes one writer per level.
 
 ### Shared files
 
@@ -348,10 +299,7 @@ Critical path, as the read reports it: UR1 → UR4 → UR2 → UR3 → SP1 → R
 | --- | --- |
 | `internal/initflow/stage.go`, `internal/initflow/repos.go` | UR1 (0) |
 | `internal/cli/init_stages.go` | UR6 (1) |
-| `internal/cli/init.go` | UR2 (2), SP1 (4), RF2 (5) |
-| `internal/cli/init_credentials.go`, `internal/infra/spec.go`, `internal/settings/registry.go` | RF1 (0), RF2 (5) |
-| `SECURITY.md`, `.claude/rules/credentials-service.md` | RF1d (1) |
-| `internal/localcfg/localcfg.go` | RF1 (0), RF2 (5) |
+| `internal/cli/init.go` | UR2 (2), SP1 (4) |
 | `CONTRIBUTING.md` | TF2 (0), LB1 (1) |
 | `.claude/rules/terraform.md` | TF2 (0) |
 | `scripts/release_test.go`, `scripts/verify_release_test.go` | CN2 (2) |
@@ -367,10 +315,8 @@ No level holds two writers of one file. No contract is planned, so no contract c
 ## Checks
 
 - **Check 990** (owner-run): after SB0, RS1, CN1 and CN2 merge and the first release carrying them is tagged, that release's `scripts/verify-release.sh vX.Y.Z` runs the canary green: its run on `dimipaun/fugaro-rehearsal` ended `ready` and its pull request is closed.
-- **Check 991** (owner-run, gates RF1): above, in Slice F.
-- Checks 992–999 are reserved. Check 50 is rerun by the owner once CK1 merges and a release carries RS1; it keeps its number.
+- Check 991 is not used: it gated RF1, which #4645 superseded. Checks 992–999 are reserved. Check 50 is rerun by the owner once CK1 merges and a release carries RS1; it keeps its number.
 
 ## After-deploy steps
 
-- RF1's and RF2's releases: `### For operators` is "run `fugaro update`".
 - TF2: the owner's copy-in (above).
