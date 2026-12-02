@@ -284,6 +284,19 @@ was dropped with D3424's amendment.
   installation one release behind still retires its roots. An installation that skips that release
   removes its leftover roots by hand: UO6's release notes (`docs/releases/vX.Y.Z.md`) name the release
   to install first (D3457).
+- **Blocked 2026-12-02 (nothing is done).** D3451's premise does not hold on `main`. UO2 admitted every
+  enrolled repository to a shared profile (`infra.SharedRepo`), but `RepoSpec.Shared` is
+  `repoCtx.sharedRepo` (`internal/infra/spec.go`), which answers false for any repository with a
+  `checkout: baked` workflow while `infra.SharedJobBaked` is false — and baked is the default
+  (`internal/config/defaults.go`). Such a repository still applies its per-repository root, so
+  `repoEngine`'s workdir (`internal/cli/init.go`) and `retireSharedRoot` (`internal/cli/init_retire.go`)
+  still need `roots/repo` and `modules/repo`. Deleting them fails `fugaro update` at once with
+  `terraform version: chdir .../gcp/roots/repo: no such file or directory` (the HARD RULE), and it also
+  breaks `TestABakedRepoIsNotMarkedSharedUntilTheSharedJobCarriesItsTools`, which pins today's answer.
+  The flip is `shared-jobs-default` S10, gated on owner Check 580, with M7 the change that applies no
+  root. UO6 lands after S10's release. The Files list is also short of two writers the deletion touches:
+  `internal/cli/init.go` and `internal/cli/init_retire.go` themselves, and
+  `internal/cli/docs_repo_image_removal_test.go`, which pins `modules/repo/registry.tf`.
 - Commit: `ground-rules UO6: the per-repository Terraform goes (D3451)`
 - Reviewer tier: opus (Terraform).
 ### CV1: the versioned loader
