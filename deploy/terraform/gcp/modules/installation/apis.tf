@@ -37,13 +37,12 @@ locals {
     # Check 85). Gated on the hop like the entries above: the call exists only
     # for an installation that carries it.
     local.voice_on ? ["texttospeech.googleapis.com"] : [],
-    # The consumer's signing key lives in Cloud KMS (mailbox_key.tf, plan task
-    # J6): a key cannot be created in a project whose KMS API is off, and the
-    # key exists exactly where its own switch does — the pairing front end or
-    # the resident orchestrator. Gated on the same local as every entry above,
-    # so an installation that has neither plans the API list it planned before
-    # the key existed.
-    local.mailbox_key_on ? ["cloudkms.googleapis.com"] : [],
+    # Two keys live in Cloud KMS: the consumer's signing key (mailbox_key.tf)
+    # and the push sender's (push_key.tf, on with the budget). A key cannot be
+    # created in a project whose KMS API is off, so a fresh installation with
+    # the budget and neither opt-in failed at the push key ring until this
+    # counted push_key_on too.
+    local.mailbox_key_on || local.push_key_on ? ["cloudkms.googleapis.com"] : [],
   ))
 }
 
