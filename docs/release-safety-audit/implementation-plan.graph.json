@@ -137,7 +137,7 @@
     },
     {
       "id": "UR4",
-      "title": "policy and rules carry a held repository's last entry",
+      "title": "the policy node carries a held repository's last entry",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -146,7 +146,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/init_policy_migrate.go",
-          "internal/cli/init_rules_stage.go",
+          "internal/cli/repo_images_retire.go",
           "internal/cli/accounts_add_converge_test.go",
           "internal/cli/update_held_publish_test.go"
         ]
@@ -247,9 +247,12 @@
         "prediction": true,
         "paths": [
           "internal/infra/spec.go",
-          "internal/infra/spec_test.go",
+          "internal/infra/chain_spec.go",
+          "internal/infra/readiness_switch_test.go",
+          "internal/localcfg/localcfg.go",
           "internal/cli/init_credentials.go",
           "internal/cli/init_credentials_test.go",
+          "internal/cli/update_switch_test.go",
           "internal/settings/registry.go"
         ]
       }
@@ -290,7 +293,10 @@
           "internal/cli/launch_budget.go",
           "internal/cli/project_enroll_converge.go",
           "internal/cli/settings_set.go",
-          "internal/cli/update_in_flight.go"
+          "internal/cli/update_in_flight.go",
+          "internal/infra/chain_spec.go",
+          "internal/cli/init_install.go",
+          "internal/cli/init_repo_engine.go"
         ]
       }
     },
@@ -304,7 +310,6 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "docs/credentials-service/*.md",
           "docs/**/*.md"
         ]
       }
@@ -343,7 +348,7 @@
     },
     {
       "id": "UR6",
-      "title": "the credentials service stage and the version stamp carry a held repository",
+      "title": "the credentials service stage leaves a held repository as it was",
       "run": null,
       "version": null,
       "tier": "small",
@@ -352,8 +357,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/init_stages.go",
-          "internal/cli/update_version_stamp.go",
-          "internal/cli/update_held_stamp_test.go"
+          "internal/cli/update_held_service_test.go"
         ]
       }
     },
@@ -433,7 +437,7 @@
     {
       "task": "SP1",
       "needs": "UR3",
-      "reason": "one file: internal/cli/init.go, after the per-repository stop"
+      "reason": "after the per-repository slice, whose init.go writer is UR2"
     },
     {
       "task": "RF2",

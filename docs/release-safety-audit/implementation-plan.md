@@ -8,19 +8,20 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - **Always:** tests before the commit; `gofmt -l .` prints nothing; `go vet` on the touched packages; `go test ./internal/cli/ -run Docs` when a document under `docs/`, `README.md`, `SECURITY.md`, `CONTRIBUTING.md` or `.claude/` changes; `git add <paths>`, never `-A`; `perl -pi -e`, never `sed -i -E`.
 - **Ask first:** any new dependency; any change of a wire shape's meaning (RS1's fields are additive: no version bump; UR1 adds no enum member); any change of what `fugaro update` asks.
 - **Never:** edit `.github/workflows/` (TF2 stages under `docs/pending-workflows/`); a secret-shaped literal in a test or fixture; a live cloud action from a run (every test is hermetic: `internal/gcpfake`, fake `fugaro`, fake `gh`, `t.TempDir()`); pass `--total-timeout`; a confirmation prompt (the no-prompt policy); a wait with no bound.
-- `internal/cli/init.go` is 8,136 lines: UR2, SP1 and RF2 each write it, so they sit in different levels.
+- `internal/cli/init.go` is 8,137 lines: UR2, SP1 and RF2 each write it, so they sit in different levels.
 - update-overhaul's UP3 (the stage graph, reverted in #4589) rewrites the gating UR1 changes and touches `init.go` like SP1: whichever lands second rebases on the other (F14).
 
 ## Global constraints and review focus
 
-- The canary acts on the sandbox project and nothing else: it names `--project` on every call, runs from a temporary directory (so no checkout selects a project or a branch), and refuses the owner's installations by GCP project id, `fugaro-dev` included, not only `belong.sh`'s names (CN1).
-- The canary's `fugaro update` runs with `--json` and no terminal, so it rewrites neither the machine's login unit nor the plugin (CN1).
+- The canary acts on the sandbox and nothing else: it names `--project` on every call, runs from a temporary directory (so no checkout selects a project or a branch), and refuses any project config whose `gcp_project` is not `fugaro-sandbox` (an allow-list, not `belong.sh`'s names) (CN1).
+- The canary's `fugaro update` runs with no terminal (stdin closed, no `--json`: `--json` turns the managed gate's stand-in off, `internal/initflow` `NobodyIsAtTheSession`); the unit stage refuses a binary under the temporary directory (`unitMayNameThisBinary`). The plugin stage still stops such an update when the plugin is a release behind (O3): until O3 is settled CN1 is red on that, never green.
+- A canary is green only if its update exited 0 and the sandbox's version stamp reads `vX.Y.Z` afterwards, so it can never pass on the previous release's runner (CN1).
 - A canary run that dies at bootstrap ends the wait as red within its bound; it never hangs (RS1 reads through `runview`, CN1 bounds the wait).
 - A release that is not canaried says so, on the release and in `verify-release.sh`'s output (CN2).
 - An update with one refused repository still exits non-zero and names it; the published installation keeps that repository's last entry; holds exist only once every stage that must honour them does (UR2 is the last of the slice before its test).
 - A member on the previous CLI keeps its credentials-service address through release N (RF1 writes `true`), and a local config with the key still loads in release N+1 (RF2).
 - `fugaro update` stays the whole upgrade: RF2's fold is inside it.
-- **Trust boundary.** `scripts/release-canary.sh` refuses no session and launches a real, billable run on the sandbox. It verifies the downloaded archive against the release's `checksums.txt` before running it (CN1).
+- **Trust boundary.** `scripts/release-canary.sh` refuses no session and launches a real, billable run on the sandbox only. It checks the downloaded archive against the release's `checksums.txt`, which proves integrity, not provenance (O5). A forged green record in `$XDG_STATE_HOME/fugaro/release-canary/` skips a rerun; whoever can write it can edit the script, so that is accepted.
 
 ## Slices and tasks
 
@@ -40,14 +41,14 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
   ```sh
   fugaro setup --gcp-project fugaro-sandbox --name sandbox --location US --rigor startup --budget 20
   ```
-  then, in a clone of `dimipaun/fugaro-rehearsal` (a `go.mod`, one Go file and its test), `/fugaro:setup` to write its `fugaro.yaml` with `project: sandbox` and `timeouts.total: 20m`, and `fugaro project repos add dimipaun/fugaro-rehearsal --project sandbox`. The pre-tag `go` build needs no enrolment of `dimipaun/fugaro`.
+  then, in a clone of `dimipaun/fugaro-rehearsal` (a `go.mod`, one Go file and its test), `/fugaro:setup` to write its `fugaro.yaml` with `project: sandbox` and `timeouts.total: 20m`, and `fugaro project repos add dimipaun/fugaro-rehearsal --project sandbox`; install the project's GitHub App on `dimipaun/fugaro-rehearsal` and give it a model credential as `/fugaro:setup` directs, then `fugaro doctor --project sandbox` must report nothing to fix. The pre-tag `go` build needs no enrolment of `dimipaun/fugaro`.
 
 #### RS1: `runs show` prints the run's status, outcome and pull request
 - Acceptance: `fugaro runs show RUN --json` carries `status` (as `runs ls` judges it, through `runview.Join` and the backend's execution, so a run whose execution ended without a final record reads `infra_error`), `outcome` (the record's `outcome`: `ready`, `draft`, `none`, `reviewed`, `artifacts`; absent while the run is going) and `pr` (the pull request number, when there is one); `schemas/runs-show.schema.json` declares them (additive); the human output prints one line with them; `scripts/testdata/runs-show-ready.json` is a sample the script fakes print, and a test checks its keys and types against the real output.
 - Files: `schemas/runs-show.schema.json`, `scripts/testdata/runs-show-ready.json` (new), `internal/cli/runs_show.go`, `internal/cli/runs_show_test.go`, `website/content/cli-reference.md` (regenerated with `go run ./ee/clidoc`: the help's `--json` field list changes).
 - Interfaces: produces the fields CK1 and CN1 read.
 - Tests: `TestRunsShowPrintsStatusOutcomeAndPR` (new: running, halted, `ready`, and an execution that ended with no record), `TestRunsShowMatchesTheScriptFixture` (new).
-- Command: `go test ./internal/cli/ -run 'TestRunsShow' -count=1 && go test ./ee/clidoc/ -count=1`
+- Command: `go test ./internal/cli/ -run 'TestRunsShow' -count=1 && go test ./ee/clidoc/ -count=1 && (cd website && npm run check)`
 - Red step: the new tests fail on the missing fields.
 - Depends on: none.
 - Commit: `runs show: the run's status, outcome and pull request (D3648)`
@@ -65,10 +66,10 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 #### CN1: the release canary
-- Acceptance: `scripts/release-canary.sh vX.Y.Z` refuses unless `FUGARO_CANARY_PROJECT` (default `sandbox`) names a project config whose GCP project is neither one `belong.sh` names nor `fugaro-dev`; works in a fresh temporary directory; downloads `fugaro_<ver>_<os>_<arch>.tar.gz` and `checksums.txt` with `gh release download vX.Y.Z` and refuses an archive whose sha256 is not listed; runs that CLI's `fugaro update --project "$FUGARO_CANARY_PROJECT" --json </dev/null`; writes a brief whose first line is `# Task: release canary vX.Y.Z` and launches `fugaro run --project … --repo dimipaun/fugaro-rehearsal` with it (no `--total-timeout`); waits on `fugaro runs show <id> --json` for at most `CANARY_TIMEOUT_MINUTES` (default 45); exits 0 only on outcome `ready`, and otherwise prints one line naming the run and its status; closes the run's pull request (`pr` from `runs show`) and deletes its branch either way; writes a per-tag record (`$XDG_STATE_HOME/fugaro/release-canary/vX.Y.Z`) that a later call reuses when green; refuses no session.
+- Acceptance: `scripts/release-canary.sh vX.Y.Z` refuses unless `FUGARO_CANARY_PROJECT` (default `sandbox`) names a project config whose `gcp_project` is `fugaro-sandbox`; works in a fresh temporary directory; downloads `fugaro_<ver>_<os>_<arch>.tar.gz` and `checksums.txt` with `gh release download vX.Y.Z -R dimipaun/fugaro` and refuses an archive whose sha256 is not listed; runs that CLI's `fugaro update --project "$FUGARO_CANARY_PROJECT" </dev/null` and is red unless it exits 0 and `fugaro doctor --project … --json` then reads the installation at `vX.Y.Z`; writes a brief whose first line is `# Task: release canary vX.Y.Z` and launches `fugaro run --project … --repo dimipaun/fugaro-rehearsal` with it (no `--total-timeout`); waits on `fugaro runs show <id> --project … --repo dimipaun/fugaro-rehearsal --json` for at most `CANARY_TIMEOUT_MINUTES` (default 45), and `fugaro cancel`s the run when the bound passes; exits 0 only on outcome `ready`, and otherwise prints one line naming the run and its status; closes the run's pull request (`pr` from `runs show`) with `gh pr close -R dimipaun/fugaro-rehearsal --delete-branch` either way; writes a per-tag record (`$XDG_STATE_HOME/fugaro/release-canary/vX.Y.Z`) that a later call reuses when green; refuses no session.
 - Files: `scripts/release-canary.sh` (new), `scripts/release_canary_test.go` (new).
 - Interfaces: consumes RS1's fields; produces the exit status and record CN2 reads.
-- Tests: `TestCanaryRefusesTheOwnersInstallations` (`belong`, `edge-devel-dimi`, `edgeappinc`, `fugaro-dev`), `TestCanaryNamesTheProjectOnEveryCall`, `TestCanaryUpdatesWithNoTerminal`, `TestCanaryRefusesAnArchiveNotInTheChecksums`, `TestCanaryIsGreenOnlyOnAReadyRun`, `TestCanaryEndsOnABootstrapDeath`, `TestCanaryTimesOut`, `TestCanaryPassesNoTotalTimeout`, `TestCanaryClosesItsPullRequest`, `TestCanaryReusesAGreenRecord` (new; fake `gh` and fake `fugaro`).
+- Tests: `TestCanaryRefusesAnyProjectButTheSandbox`, `TestCanaryNamesTheProjectOnEveryCall`, `TestCanaryUpdatesWithNoTerminalAndNoJSON`, `TestCanaryIsRedWhenTheUpdateFailsOrTheStampIsOld`, `TestCanaryCancelsATimedOutRun`, `TestCanaryRefusesAnArchiveNotInTheChecksums`, `TestCanaryIsGreenOnlyOnAReadyRun`, `TestCanaryEndsOnABootstrapDeath`, `TestCanaryTimesOut`, `TestCanaryPassesNoTotalTimeout`, `TestCanaryClosesItsPullRequest`, `TestCanaryReusesAGreenRecord` (new; fake `gh` and fake `fugaro`).
 - Command: `go test ./scripts/ -run TestCanary -count=1`
 - Red step: the tests fail before the script exists.
 - Depends on: RS1 (the fields it reads).
@@ -76,7 +77,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 #### CN2: every release runs the canary, and one that does not says so
-- Acceptance: `scripts/verify-release.sh vX.Y.Z` runs the canary after its image checks on the ordinary, `--at` and `--hotfix` paths alike; a red canary makes it exit non-zero with one line: the run, and that a hotfix is due before `belong` upgrades; where no sandbox project config exists it prints one warning line and appends "Uncanaried: no sandbox run." to the release's notes; `release.sh --skip-rehearsal` appends "Unrehearsed: no pre-tag build." the same way, and `verify-release.sh` warns "unrehearsed" in one line; its header no longer calls it read-only.
+- Acceptance: `scripts/verify-release.sh vX.Y.Z` runs the canary after its image checks on the ordinary, `--at` and `--hotfix` paths alike; a red canary makes it exit non-zero with one line: the run, and that a hotfix is due before `belong` upgrades; where no sandbox project config exists it prints one warning line and, once the tag's workflows are green and the GitHub release exists, appends "Uncanaried: no sandbox run." with `gh release edit`; where this machine holds no green rehearsal record for the tag's commit (a `--skip-rehearsal` or hotfix release) it warns "unrehearsed" in one line and appends "Unrehearsed: no pre-tag build." the same way; its header no longer calls it read-only.
 - Files: `scripts/verify-release.sh`, `scripts/release.sh`, `scripts/verify_release_test.go`, `scripts/release_test.go`, `scripts/release_hotfix_test.go`.
 - Interfaces: calls CN1.
 - Tests: `TestVerifyRunsTheCanary`, `TestVerifyFailsOnARedCanary`, `TestVerifyMarksAnUncanariedRelease`, `TestHotfixRunsTheCanary`, `TestSkipRehearsalMarksTheRelease`, `TestVerifyWarnsUnrehearsed` (new).
@@ -101,7 +102,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 Holds exist only once UR2 lands, and UR2 lands only after every stage that must honour a hold (UR4, UR5, UR6) is on `main`.
 
 #### UR1: the loop holds a repository, not the project
-- Acceptance: `internal/initflow` gains a held set on a stage's result and one helper `Hold(slug, reason string)`; a held repository's line shows the existing `needs you` state with its reason (no new `RepoState`, so `schemas/setup-events.schema.json` is unchanged); `blocker()` treats a result whose failures are all held repositories as no stop; every later stage receives the held set; the summary prints one line per held repository; the exit status stays non-zero; `stage.go`'s `pastStops` comment states the held-repository exception (D3644 as amended). Nothing produces a hold yet.
+- Acceptance: `internal/initflow` gains a held set on a stage's result and one helper `Hold(slug, reason string)`; a held repository's line shows the existing `needs you` state with its reason (no new `RepoState`, so `schemas/setup-events.schema.json` is unchanged); `blocker()` treats a result whose failures are all held repositories as no stop; every later stage reads the held set from its stage context (`Held()`, beside today's `PastStops`), so no stage adds a field to `initEngine`; the summary prints one line per held repository; the exit status stays non-zero; `stage.go`'s `pastStops` comment states the held-repository exception (D3644 as amended). Nothing produces a hold yet.
 - Files: `internal/initflow/repos.go`, `internal/initflow/loop.go`, `internal/initflow/stage.go`, `internal/initflow/repos_loop_test.go`, `internal/initflow/loop_test.go`.
 - Interfaces: produces `Hold` and the held set.
 - Tests: `TestHoldShowsNeedsYouWithTheReason`, `TestAHeldRepositoryDoesNotBlockLaterStages`, `TestAHeldRepositoryStillFailsTheUpdate` (new).
@@ -111,26 +112,26 @@ Holds exist only once UR2 lands, and UR2 lands only after every stage that must 
 - Commit: `initflow: a held repository blocks only itself (D3644)`
 - Reviewer tier: standard.
 
-#### UR4: policy and rules carry a held repository's last entry
-- Acceptance: the policy stage (`init_policy_migrate.go`) and the rules stage (`init_rules_stage.go`) run past a held repository and write its last published entry unchanged; `accounts_add_converge_test.go`'s rule is amended for a held repository only, and a repository left for the user for any other reason still stops the publish.
-- Files: `internal/cli/init_policy_migrate.go`, `internal/cli/init_rules_stage.go`, `internal/cli/accounts_add_converge_test.go`, `internal/cli/update_held_publish_test.go` (new).
+#### UR4: the policy node carries a held repository's last entry
+- Acceptance: the policy stage (`init_policy_migrate.go`) and the image-map retirement (`repo_images_retire.go`), the two writers of per-repository entries in the policy node, run past a held repository and leave its entry and its image map unchanged; `accounts_add_converge_test.go`'s rule is amended for a held repository only, and a repository left for the user for any other reason still stops the publish. The rules stage and the version stamp are project-wide and hold no per-repository entry, and the credentials route is derived from the node, so they need no change.
+- Files: `internal/cli/init_policy_migrate.go`, `internal/cli/repo_images_retire.go`, `internal/cli/accounts_add_converge_test.go`, `internal/cli/update_held_publish_test.go` (new).
 - Interfaces: consumes UR1's held set.
-- Tests: `TestAHeldRepositoryKeepsItsPolicyEntry`, `TestAHeldRepositoryKeepsItsRules` (new), `accounts_add_converge_test.go`.
+- Tests: `TestAHeldRepositoryKeepsItsPolicyEntry`, `TestAHeldRepositoryKeepsItsImageMap` (new), `accounts_add_converge_test.go`.
 - Command: `go test ./internal/cli/ -run 'TestAHeldRepositoryKeeps|TestAccountsAdd' -count=1`
 - Red step: a fabricated held set makes today's stages rewrite or drop the entry.
 - Depends on: UR1 (the held set).
-- Commit: `update: policy and rules keep a held repository's entry (D3644)`
+- Commit: `update: the policy node keeps a held repository's entry (D3644)`
 - Reviewer tier: opus (the policy a run is admitted by).
 
-#### UR6: the credentials service stage and the version stamp carry a held repository
-- Acceptance: the credentials-service stage (`init_stages.go`) and the version stamp (`update_version_stamp.go`) run past a held repository and leave its records as they were.
-- Files: `internal/cli/init_stages.go`, `internal/cli/update_version_stamp.go`, `internal/cli/update_held_stamp_test.go` (new).
+#### UR6: the credentials service stage leaves a held repository as it was
+- Acceptance: the credentials-service stage (`init_stages.go`) runs past a held repository and leaves its jobs' service records (`ProjectJobs`) as they were.
+- Files: `internal/cli/init_stages.go`, `internal/cli/update_held_service_test.go` (new).
 - Interfaces: consumes UR1's held set.
-- Tests: `TestAHeldRepositoryKeepsItsStampAndService` (new).
-- Command: `go test ./internal/cli/ -run TestAHeldRepositoryKeepsItsStampAndService -count=1`
-- Red step: a fabricated held set makes today's stages rewrite the held repository's records.
+- Tests: `TestAHeldRepositoryKeepsItsServiceRecords` (new).
+- Command: `go test ./internal/cli/ -run TestAHeldRepositoryKeepsItsServiceRecords -count=1`
+- Red step: a fabricated held set makes today's stage rewrite the held repository's records.
 - Depends on: UR1 (the held set).
-- Commit: `update: the service and the stamp leave a held repository as it was (D3644)`
+- Commit: `update: the credentials service leaves a held repository as it was (D3644)`
 - Reviewer tier: opus (the credentials service).
 
 #### UR5: checkout and lift skip a held repository
@@ -183,8 +184,8 @@ Holds exist only once UR2 lands, and UR2 lands only after every stage that must 
 #### TF1: the four `ee/` roots validate
 - Acceptance: `terraform fmt -check -recursive ee` passes; `terraform init -backend=false -lockfile=readonly && terraform validate` passes in each of `ee/identitysvc/terraform`, `ee/identitysvc/rootkey/terraform` (which gains `.terraform.lock.hcl` and its `.terraform.lock.hcl.license` sibling), `ee/keyservice/terraform/keyring` and `ee/keyservice/terraform/services` (U5); `go test -tags terraform ./ee/keyservice/...` and `go test ./internal/eeboundary/` pass.
 - Files: `ee/identitysvc/rootkey/terraform/.terraform.lock.hcl` (new), `ee/identitysvc/rootkey/terraform/.terraform.lock.hcl.license` (new), the `*.tf` files a failure names in those roots, `ee/keyservice/terraform/infra_test.go`.
-- Tests: the four validates, the tagged suite, the boundary test and `TestEEFilesCarryTheNotice`.
-- Command: `for r in ee/identitysvc/terraform ee/identitysvc/rootkey/terraform ee/keyservice/terraform/keyring ee/keyservice/terraform/services; do (cd $r && terraform init -backend=false -input=false -lockfile=readonly >/dev/null && terraform validate) || exit 1; done && go test -tags terraform ./ee/keyservice/... -count=1 && go test ./internal/eeboundary/ -count=1 && go test ./internal/cli/ -run 'TestEEFilesCarryTheNotice|TestDocsEELicensed' -count=1`
+- Tests: the four validates, the tagged suite, and the boundary tests (`TestEEFilesCarryTheNotice` among them).
+- Command: `for r in ee/identitysvc/terraform ee/identitysvc/rootkey/terraform ee/keyservice/terraform/keyring ee/keyservice/terraform/services; do (cd $r && terraform init -backend=false -input=false -lockfile=readonly >/dev/null && terraform validate) || exit 1; done && go test -tags terraform ./ee/keyservice/... -count=1 && go test ./internal/eeboundary/ -count=1 && go test ./internal/cli/ -run TestDocsEELicensed -count=1`
 - Red step: the command fails on the rootkey root's missing lock file.
 - Depends on: none.
 - Commit: `ee terraform: every root validates (D3647)`
@@ -217,13 +218,13 @@ Holds exist only once UR2 lands, and UR2 lands only after every stage that must 
 ### Slice F: `credentials_service_ready` goes in two releases (`drop-ready-flag`)
 
 #### Check 991 (owner-run, gates RF1)
-- Every repository of `belong` and `fugaro` already records `credentials_service_ready: true` (`fugaro settings repos.<slug>.credentials_service_ready --json` per repository, or the local configs). Where every one does, pinning `true` changes nothing for them (O1). Any `false` or absent one is named, and its bundle is filled (`fugaro update`) before RF1 launches.
+- Every repository of `belong` and `fugaro` already records `credentials_service_ready: true`: `fugaro settings 'repos.*.credentials_service_ready' --project belong --json`, then the same with `--project fugaro`. Where every one does, pinning `true` changes nothing for them (O1). Any `false` or absent one is named, and its bundle is filled (`fugaro update`) before RF1 launches.
 
 #### RF1: release N, nothing reads the record and every writer writes `true`
-- Acceptance: `infra.CredentialsServiceServes` and `CredentialsServiceAddress` ignore `ready` (signatures kept for now): a cascade, api-key or oauth repository is served whenever the service is installed, vertex unchanged; `recordCredentialsServiceReady` and `backfillCredentialsServiceReady` write `true`; `ProviderKeysServed` and `StageAccountServed` are still judged by the bundle read (`credentialsBundleServes`), not by the pinned record; the settings row says the record is pinned.
-- Files: `internal/infra/spec.go`, `internal/infra/spec_test.go`, `internal/cli/init_credentials.go`, `internal/cli/init_credentials_test.go`, `internal/settings/registry.go`.
-- Tests: `TestCredentialsServiceServesWhenInstalled` (new), `TestTheReadyRecordIsAlwaysWrittenTrue` (new), `TestProviderKeysServedStillReadsTheBundle` (new), the existing serve and address tests updated.
-- Command: `go test ./internal/infra/ -run TestCredentialsService -count=1 && go test ./internal/cli/ -run 'CredentialsService|ReadyRecord|ProviderKeysServed' -count=1`
+- Acceptance: `infra.CredentialsServiceServes`, `CredentialsServiceAddress` and `CredentialsServiceServesChains` ignore `ready`, and `localcfg.Repo.CredentialsServiceOn()` returns true (signatures kept for now), so every reader, the profile and chain paths included, sees the service served wherever it is installed: cascade, api-key and oauth, vertex unchanged; `recordCredentialsServiceReady` and `backfillCredentialsServiceReady` write `true`; `ProviderKeysServed` and `StageAccountServed` are still judged by the bundle read (`credentialsBundleServes`), not by the pinned record; the settings row says the record is pinned; the tests that pin the old switch (`internal/cli/update_switch_test.go`, `internal/infra/readiness_switch_test.go`) are rewritten to the new rule. A switch every reader shares changes only whole, so this task is over the five-file guideline.
+- Files: `internal/infra/spec.go`, `internal/infra/chain_spec.go`, `internal/infra/readiness_switch_test.go`, `internal/localcfg/localcfg.go`, `internal/cli/init_credentials.go`, `internal/cli/init_credentials_test.go`, `internal/cli/update_switch_test.go`, `internal/settings/registry.go`.
+- Tests: `TestCredentialsServiceServesWhenInstalled`, `TestTheReadyRecordIsAlwaysWrittenTrue`, `TestProviderKeysServedStillReadsTheBundle` (new), and the rewritten switch tests.
+- Command: `go test ./internal/infra/ ./internal/localcfg/ -count=1 && go test ./internal/cli/ -run 'Switch|CredentialsService|ReadyRecord|ProviderKeysServed|AStaleTrue' -count=1`
 - Red step: the new tests fail while a false record still turns the service off.
 - Depends on: Check 991 (owner-run).
 - Commit: `credentials service: served whenever installed; the ready record is pinned true (D3646)`
@@ -242,7 +243,7 @@ Holds exist only once UR2 lands, and UR2 lands only after every stage that must 
 
 #### RF2: release N+1, the field and the key are gone
 - Acceptance: launched only after the release carrying RF1 is tagged. The `ready` parameter, the field `localcfg.Repo.CredentialsServiceReady`, `Repo.CredentialsServiceOn()` and the settings row are deleted with every caller (`git grep -n 'CredentialsServiceReady\|CredentialsServiceOn\|credentials_service_ready'` empty outside history documents); the strict decode folds `credentials_service_ready` out first and `MergeShared` ignores it; a config with the key loads and `fugaro update` rewrites it without it; `schemas/settings.schema.json`, `writer_gaps.golden` and `check96.sh` follow. A signature change compiles only whole, so this task is over the five-file guideline.
-- Files: `internal/infra/spec.go`, `internal/infra/projectjobs.go`, `internal/infra/repo.go`, `internal/config/access_names.go`, `internal/config/provider_served.go`, `internal/localcfg/localcfg.go`, `internal/localcfg/shared.go`, `internal/localcfg/localcfg_test.go`, `internal/settings/registry.go`, `internal/cli/init.go`, `internal/cli/init_credentials.go`, `internal/cli/init_firebase.go`, `internal/cli/budget_stops.go`, `internal/cli/launch_identity.go`, `internal/cli/launch_budget.go`, `internal/cli/project_enroll_converge.go`, `internal/cli/settings_set.go`, `internal/cli/update_in_flight.go`, `internal/cli/run.go`, `internal/cli/validate.go`, `internal/cli/image.go`, `internal/cli/doctor_brokering.go`, `internal/cli/project_status.go`, their tests, `schemas/settings.schema.json`, `internal/cli/testdata/writer_gaps.golden`, `scripts/live-checks/check96.sh`, `scripts/live-checks/check96_test.sh`.
+- Files: `internal/infra/spec.go`, `internal/infra/chain_spec.go`, `internal/infra/projectjobs.go`, `internal/infra/repo.go`, `internal/config/access_names.go`, `internal/config/provider_served.go`, `internal/localcfg/localcfg.go`, `internal/localcfg/shared.go`, `internal/localcfg/localcfg_test.go`, `internal/settings/registry.go`, `internal/cli/init.go`, `internal/cli/init_install.go` and `internal/cli/init_repo_engine.go` (SP1 moves the record's writers there), `internal/cli/init_credentials.go`, `internal/cli/init_firebase.go`, `internal/cli/budget_stops.go`, `internal/cli/launch_identity.go`, `internal/cli/launch_budget.go`, `internal/cli/project_enroll_converge.go`, `internal/cli/settings_set.go`, `internal/cli/update_in_flight.go`, `internal/cli/run.go`, `internal/cli/validate.go`, `internal/cli/image.go`, `internal/cli/doctor_brokering.go`, `internal/cli/project_status.go`, their tests, `schemas/settings.schema.json`, `internal/cli/testdata/writer_gaps.golden`, `scripts/live-checks/check96.sh`, `scripts/live-checks/check96_test.sh`.
 - Tests: `TestALegacyReadyKeyIsFoldedOut` (new), `TestWriterConformance`, `check96_test.sh`.
 - Command: `go build ./... && go test ./internal/localcfg/ ./internal/infra/ ./internal/config/ -count=1 && go test ./internal/cli/ -run 'TestWriterConformance|CredentialsService|TestALegacyReadyKey' -count=1 && bash scripts/live-checks/check96_test.sh`
 - Red step: loading the legacy config fails on `KnownFields` once the field is gone.
@@ -253,7 +254,7 @@ Holds exist only once UR2 lands, and UR2 lands only after every stage that must 
 
 #### RF3: the remaining documents follow
 - Acceptance: each current-behaviour document that names the record no longer does: a hand-picked list from `git grep -l 'credentials_service_ready\|CredentialsServiceReady' -- '*.md'`, history in reconciliations and specs left as written; the Docs tests pass.
-- Files: the documents that list picks, under `docs/` (3 of them under `docs/credentials-service/`).
+- Files: the documents that list picks (16 files in 12 folders name it; `docs/credentials-service/default-on.md` among them).
 - Tests: the Docs tests.
 - Command: `go test ./internal/cli/ -run Docs -count=1`
 - Red step: none (documents).
@@ -269,14 +270,14 @@ Holds exist only once UR2 lands, and UR2 lands only after every stage that must 
 - Tests: build and vet; the moved code keeps its tests.
 - Command: `go build ./... && go vet ./internal/cli/ && go test ./internal/cli/ -run 'TestInit|TestUpdateConverges' -count=1`
 - Red step: none (a move).
-- Depends on: UR3 (one file: `internal/cli/init.go`, after the per-repository stop). Launch it only while no open pull request touches `init.go` (R3); UP3 rebases on it or it on UP3 (F14).
+- Depends on: UR3 (after the per-repository slice, whose `init.go` writer is UR2). Launch it only while no open pull request touches `init.go` (R3); UP3 rebases on it or it on UP3 (F14).
 - Commit: `cli: init.go split by engine, moves only (R3)`
 - Reviewer tier: standard.
 
 ### Slice H: status counts (`status-counts`)
 
 #### ST1: the counts script
-- Acceptance: `scripts/status-counts.sh` runs `fugaro plan status --all --json` and prints `<folder> merged/total` for each graphed plan, counting a task merged only where its merge is known, and naming the tasks whose merge is unknown; `--diff docs/status.md` prints each row whose total differs or whose Merged cell is below the known count (R9); it writes nothing.
+- Acceptance: `scripts/status-counts.sh` runs `fugaro plan status --all --json` (which looks up at most 32 pull requests per read, so many merges read unknown: the script is a drift hint, not a gate) and prints `<folder> merged/total` for each graphed plan, counting a task merged only where its merge is known, and naming the tasks whose merge is unknown; `--diff docs/status.md` prints each row whose total differs or whose Merged cell is below the known count (R9); it writes nothing.
 - Files: `scripts/status-counts.sh` (new), `scripts/status_counts_test.go` (new).
 - Tests: `TestStatusCountsPrintsEachGraphedPlan`, `TestStatusCountsLeavesAnUnknownMergeOut`, `TestStatusCountsDiffNamesADriftedRow`, `TestStatusCountsDoesNotFlagAHigherMergedCount` (new; fake `fugaro`).
 - Command: `go test ./scripts/ -run TestStatusCounts -count=1`
@@ -338,6 +339,7 @@ Critical path, as the read reports it: UR1 → UR4 → UR2 → UR3 → SP1 → R
 | `internal/cli/init.go` | UR2 (2), SP1 (4), RF2 (5) |
 | `internal/cli/init_credentials.go`, `internal/infra/spec.go`, `internal/settings/registry.go` | RF1 (0), RF2 (5) |
 | `SECURITY.md`, `.claude/rules/credentials-service.md` | RF1d (1) |
+| `internal/localcfg/localcfg.go` | RF1 (0), RF2 (5) |
 | `CONTRIBUTING.md` | TF2 (0), LB1 (1) |
 | `.claude/rules/terraform.md` | TF2 (0) |
 | `scripts/release_test.go`, `scripts/verify_release_test.go` | CN2 (2) |

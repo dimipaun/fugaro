@@ -1,6 +1,6 @@
 # Release safety audit: reconciliation
 
-Checked against `origin/main` at `19a991aff` on 2026-12-01, and re-checked at `8beac5ca5` after review rounds 1 and 2 (same day). **Where this document disagrees with [spec.md](spec.md), it wins.**
+Checked against `origin/main` at `19a991aff` on 2026-12-01, and re-checked at `8beac5ca5` after review rounds 1, 2 and 3 (same day). **Where this document disagrees with [spec.md](spec.md), it wins.**
 
 ## Capability map (D3640)
 
@@ -93,6 +93,7 @@ The spec bundles ten independent fixes. Nine were approved as modules (D3640), i
 - **F31 (Gap).** `scripts/land-prs.sh` refuses an agent's session, while batch landings are often an agent's (`gh pr merge` directly). The batch check must stand alone and refuse no session. `internal/runner` needs `-timeout 40m` (CLAUDE.md).
 - **F33 (Gap).** Project selection is `--project`, then the checkout's `fugaro.yaml`, then `$FUGARO_PROJECT` (`internal/localcfg/select.go`): run from a checkout of this repository, a canary would act on project `fugaro`. And `update`'s unit stage writes the machine's one login unit for the running binary (`internal/cli/orchestrator_install.go`), so a downloaded CLI's update at a terminal would repoint the owner's daemon. The canary names `--project`, runs in a temporary directory and updates with `--json` and no terminal.
 - **F34 (Gap).** The per-repository loops after `repository` are the checkout refresh (`init_checkout_upgrade.go`) and the lift (`update_lift.go`); `unit` is the machine's and `layer` publishes the project layer. The publishing stages are policy (`init_policy_migrate.go`), rules (`init_rules_stage.go`), the credentials service (`init_stages.go`) and the version stamp (`update_version_stamp.go`). A hold produced before they honour it would let them rewrite a held repository's entry, so the producer lands last.
+- **F35 (Gap; round 3).** `update --json` turns off the managed gate's stand-in for a session nobody is at (`NobodyIsAtTheSession`, `internal/initflow/stage.go`), so a no-terminal update must not pass it; and the plugin stage is not self-confirming: with no terminal and no `--yes` it stops the run (`internal/initflow/loop.go`, `NoTerminalError`), which is the normal state right after a tag (O3). `CredentialsServiceServesChains` (`internal/infra/chain_spec.go`) and `Repo.CredentialsServiceOn()`'s callers read the record too; `update_switch_test.go` and `readiness_switch_test.go` pin the old switch. The rules stage and the version stamp are project-wide; the per-repository writers of the policy node are the policy stage and the image-map retirement (`repo_images_retire.go`).
 - **F32 (Exists).** `scripts/release-rehearsal.sh` writes `verdict=pass`/`fail`, not green/red; `check50.sh` has three `fugaro watch ${RUN_ID}` hints, not one; the enrol command is `fugaro project repos add <owner/name>`.
 
 ## Decisions
@@ -130,7 +131,10 @@ Open items, for the owner to confirm: the amended texts of D3641, D3644 and D364
 D3641 (amended) and D3648 depart from the recommendation and are followed through: `run-status` is a module both `release-canary` and `check50-by-id` consume.
 
 - **O1.** "Served whenever installed" hands the address and drops the mounts of any cascade, api-key or oauth repository whose bundle lacks its credential. Check 991 (owner-run) gates RF1: every repository of `belong` and `fugaro` must already record `true`, so pinning changes nothing for them.
-- **O2.** A member that skips release N (from N-1 straight to N+1), or an N-1 member that publishes a `false` record during release N, still halts at the service's door (F25) until it upgrades. Accepted under D3646 as amended unless the owner says otherwise: the members are the owner's own machines.
+- **O3.** The canary's unattended `fugaro update` is stopped by the plugin stage whenever the plugin is a release behind, which it is right after every tag (F35). CN1 reads that as red, so until it is settled every canary is red. Settling it is a behaviour beyond this plan's brief and the owner's to decide: an `update` that leaves the machine's plugin alone for a binary outside the stable install path (as the unit stage already does, `unitMayNameThisBinary`), or a canary run at the owner's terminal.
+- **O4.** A held repository keeps its last policy entry (D3644 as amended), so a release that tightens policy does not reach it while it stays held, and anyone who can make its job listing answer 403 can keep it there. The update exits non-zero and names it; whether the held line should also say that the release's policy did not reach it, or refuse to carry an entry the release tightens, is the owner's.
+- **O5.** The canary checks the archive against `checksums.txt`, which comes from the same release: integrity, not provenance. Verifying `checksums.txt.sigstore.json` needs cosign, a new dependency (ask first).
+- **O2.** A member that skips release N (from N-1 straight to N+1), or an N-1 member that publishes a `false` record during release N, still halts at the service's door (F25) until it upgrades. Accepted under D3646 as amended unless the owner says otherwise: the members are the owner's own machines. Likewise an installation other than `belong` and `fugaro` whose bundle lacks a repository's credential loses that repository's mounts at release N's update; Check 991 covers only the owner's two.
 
 ## UNVERIFIED
 
@@ -138,4 +142,5 @@ D3641 (amended) and D3648 depart from the recommendation and are followed throug
 - **U2.** That a reindex makes `runs ls` omit new runs (spec item 8). `runindex.ResetReindex` makes the summary `complete: false`, and the listing says so; no code says new runs are left out. D3648's by-id read removes the dependence either way.
 - **U3.** Settled by F24.
 - **U4.** The spec's counts for item 5 (twenty merges, 36 red tests). `docs/status.md` records an evening batch of 29 merges. The plan does not depend on either number.
+- **U6.** That `fugaro doctor --json` reports the installation's version stamp so CN1 can read it back; CN1's run settles it, and otherwise reads the stamp where `update_version_stamp.go` writes it.
 - **U5.** That `ee/identitysvc/terraform` and `ee/identitysvc/rootkey/terraform` pass `terraform validate` today. TF1 runs it first and fixes what fails.
