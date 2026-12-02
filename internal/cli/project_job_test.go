@@ -167,11 +167,11 @@ func addRepoToConfigWorkflow(t *testing.T, f *cloudFixture, repo, provider, work
 	if err != nil {
 		t.Fatal(err)
 	}
-	const app = "  acme/app: { provider: github, base_branch: main, workflows: [web], credentials_service_ready: true }\n"
+	const app = "  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
 	if !strings.Contains(string(data), app) {
 		t.Fatalf("the fixture's local config no longer holds %q:\n%s", app, data)
 	}
-	added := app + "  " + repo + ": { provider: " + provider + ", base_branch: main, workflows: [" + workflow + "], credentials_service_ready: true }\n"
+	added := app + "  " + repo + ": { provider: " + provider + ", base_branch: main, workflows: [" + workflow + "] }\n"
 	if err := os.WriteFile(path, []byte(strings.Replace(string(data), app, added, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -4047,6 +4047,7 @@ func TestLaunchWithACheckoutNeverReadsTheService(t *testing.T) {
 // refusal stands, in the shape it has today, with the checkout as the way out.
 func TestLaunchWithoutCheckoutWithoutACredentialsServiceNamesTheCheckout(t *testing.T) {
 	f := newProjectJobFixture(t)
+	f.cloudFixture.noCredentialsService(t)
 	s := newServiceReadFixture(t)
 	// The service's server is there and the App ID is recorded; what is
 	// missing is the installation's own opt-in, which is the block the

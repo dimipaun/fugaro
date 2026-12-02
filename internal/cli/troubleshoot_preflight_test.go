@@ -139,6 +139,7 @@ func TestTroubleshootPreflightRefusesWhatTheLaunchRefuses(t *testing.T) {
 			name: "a job image that predates the identity claim",
 			mode: "enforce",
 			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
+				strictIdentityGate(t)
 				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.8.5")
 				return nil
 			},

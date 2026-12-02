@@ -255,6 +255,19 @@ const (
 	identityKnows   = "the identity claim (the ticket its execution carries, presented to the service with the job's own ID token and exchanged for the run's identity)"
 )
 
+// identityGateOff is a test seam: a fixture whose subject is another *Since
+// gate's boundary launches on the images that gate names, which predate the
+// identity claim, so it switches this one off; the tests of this gate switch it
+// back on (strictIdentityGate).
+var identityGateOff bool
+
+// servedGatesOff is identityGateOff's twin for the gates whose condition is
+// that the credentials service serves the repository (proxy, model credential,
+// provider keys, workflow secrets): every launch holds a service now, so a
+// fixture whose subject is another gate's boundary switches them off, and the
+// tests of those gates switch them back on (strictServedGates).
+var servedGatesOff bool
+
 // identityGate refuses a launch that holds a ticket for its run's identity on
 // a job image whose runner cannot claim it (identitySince): such a run's
 // execution carries the ticket, so a runner that does not know the claim stops
@@ -266,6 +279,9 @@ const (
 // really holds a ticket, and the ask refuses every launch the service will not
 // answer, so no launch passes it unjudged (R7, LM18).
 func (e *cloudEnv) identityGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if identityGateOff {
+		return nil
+	}
 	if clone {
 		return checkCloneImageSince(e.lc, spec, identitySince, identitySubject, identityKnows, "", warn)
 	}

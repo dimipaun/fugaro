@@ -635,11 +635,11 @@ func TestRunLauncherGatesAReIssueOnTheStoredProjectLayer(t *testing.T) {
 	// the default one, and publishing again is a second write of the layer key.
 	writeBucketFile(t, f.cloudFixture, config.LayerKey, withNone)
 
-	// The image is below noneModelSince, so it is also below the identity
-	// gate's release: the re-issue ends at that last gate (LM18), which every
-	// gate before it, the none-model one included, has passed on the stored layer.
-	if _, err := l.Launch(ctx, spec, runID); err == nil || !strings.Contains(err.Error(), identityKnows) {
-		t.Fatalf("the re-issue of an attempt whose stored task carries the layer the image reads: err = %v, want the identity gate's refusal, the last gate", err)
+	if _, err := l.Launch(ctx, spec, runID); err != nil {
+		t.Fatalf("the re-issue of an attempt whose stored task carries the layer the image reads: %v", err)
+	}
+	if execs := f.run.Executions(); len(execs) != 1 {
+		t.Fatalf("the re-issue started %d execution(s), want the one it finishes: %v", len(execs), execs)
 	}
 	after, err := f.runStore(t, runID).ReadTask(ctx)
 	if err != nil {
@@ -749,9 +749,7 @@ func TestExternalDroppedForOlderRunner(t *testing.T) {
 	spec := orchestrator.Spec{ItemID: "wi-1", Title: "land the daemon", Repo: "acme/app", Recipe: "standard", External: ticket, Brief: "Start the run this attempt recorded."}
 	const runID = "20261109-101500-abcd"
 
-	// The image predates the identity gate's release too (LM18), which is the
-	// last gate and refuses it: what is held is that the field's own gate did not.
-	if _, err := l.Launch(ctx, spec, runID); err != nil && !strings.Contains(err.Error(), identityKnows) {
+	if _, err := l.Launch(ctx, spec, runID); err != nil {
 		t.Fatalf("a launch whose job image predates the field was refused rather than started without it (the approved attempt is what a refusal spends): %v", err)
 	}
 	ts, err := f.runStore(t, runID).ReadTask(ctx)

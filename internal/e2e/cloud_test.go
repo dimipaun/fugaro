@@ -257,7 +257,7 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 		"bucket_url: '" + r.bucket + "'\nuser: someone@example.com\n" + r.budget.ConfigBlock() +
 		"credentials_service:\n  url: " + r.svc.URL + "\n" +
 		"endpoints:\n  run: '" + r.run.URL + "/'\n  logging: '" + r.logging.URL + "/'\n  iam_credentials: '" + r.iam.URL + "/'\n  no_auth: true\n" +
-		"repos:\n  acme/app: { provider: " + cloudProvider + ", base_branch: main, credentials_service_ready: true, workflows: [" + cloudWorkflow + "] }\n"
+		"repos:\n  acme/app: { provider: " + cloudProvider + ", base_branch: main, workflows: [" + cloudWorkflow + "] }\n"
 	if err := os.WriteFile(r.cfg, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}

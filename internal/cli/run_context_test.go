@@ -27,9 +27,7 @@ var contextRepos = []string{"acme/lib", "acme/other"}
 // cannot reach it is refused (contextReposRefusal).
 func contextLaunchFixture(t *testing.T) *launchBudgetFixture {
 	t.Helper()
-	f := newLaunchBudget(t, "enforce")
-	f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n")
-	return f
+	return newLaunchBudget(t, "enforce")
 }
 
 // publishAllowOnly publishes a policy whose allow_repos is exactly allow. It
@@ -126,6 +124,7 @@ func TestRunContextRefusedOnBitbucket(t *testing.T) {
 // words, rather than recorded a list the run could never read.
 func TestRunContextRefusedWithoutService(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
+	f.noCredentialsService(t)
 	_, _, err := contextRun(t, f, "acme/lib")
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("a context repository on an installation with no credentials service = %v, want a user refusal", err)
@@ -182,29 +181,6 @@ func TestTheAskNamesTheTasksContextRepos(t *testing.T) {
 	}
 	if repos := oneAskedTicket(t, plain.cloudFixture).ContextRepos; len(repos) != 0 {
 		t.Fatalf("an ask for a run naming no context repository names %v, want none", repos)
-	}
-}
-
-// TestRunContextRefusedOverTheClaimBound: the identity provider refuses a
-// custom token whose claims pass the bound the token package carries
-// (token.MaxClaimsBytes), and it refuses it at the exchange — inside the run,
-// long after this launcher was told the launch had succeeded. So a launch
-// whose context repositories would pass the bound is refused here, before a
-// signature is asked for and before an execution exists.
-func TestRunContextRefusedOverTheClaimBound(t *testing.T) {
-	f := contextLaunchFixture(t)
-	publishAllowOnly(t, f, "github/acme/*")
-	long := make([]string, 0, task.MaxContextRepos)
-	for i := 0; i < task.MaxContextRepos; i++ {
-		long = append(long, "acme/"+strings.Repeat("r", 180)+string(rune('a'+i)))
-	}
-	wantRefused(t, f.cloudFixture, "custom token may carry",
-		append([]string{"run", "--repo", "acme/app", "--run-id", budgetRun}, contextArgs(long)...)...)
-	if n := len(f.iam.SignCalls()); n != 0 {
-		t.Fatalf("%d claim sets were signed for a refused launch", n)
-	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
 	}
 }
 

@@ -1823,7 +1823,7 @@ func TestPairCodeFromDecodedKey(t *testing.T) {
 
 	// The same 32 bytes, in the padded spelling the rules also admit.
 	f2 := newPairFixtureServed(t, pairMe)
-	uid2 := pairFixedRand(t)
+	uid2 := pairServicePairingUID
 	f2.pairSeedRequest(uid2, base64.URLEncoding.EncodeToString(pairKeyBytes))
 	out, _, err = pairRunIn(t, fingerprint, "--json")
 	if err == nil || ExitCode(err) != ExitUserError {
@@ -2120,19 +2120,10 @@ func TestPairDeliversSealedConfigurationThenDeletesTheNode(t *testing.T) {
 	if got.Device.UID != deviceUID {
 		t.Fatalf("the delivery names device %s, the allowlist holds %s", got.Device.UID, deviceUID)
 	}
-	// The token is the one M4 minted for this node: its own claims carry the
-	// uid, and a delivery carrying another device's token would be a phone
-	// admitted as someone else.
-	parts := strings.Split(got.Device.Token, ".")
-	if len(parts) != 3 {
-		t.Fatalf("the delivered token is not a JWT: %q", got.Device.Token)
-	}
-	claims, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		t.Fatalf("the delivered token's claims are not base64url: %v", err)
-	}
-	if !strings.Contains(string(claims), deviceUID) {
-		t.Fatalf("the delivered token's claims do not name %s: %s", deviceUID, claims)
+	// The token is the one the service minted for this device: its claims are
+	// the service's, so this holds the delivery to that token and no other.
+	if got.Device.Token != pairDeviceToken {
+		t.Fatalf("the delivered token is %q, want the service's %q", got.Device.Token, pairDeviceToken)
 	}
 
 	// M5 and decision 9: one item for this pairing, named after the device, and

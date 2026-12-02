@@ -81,7 +81,7 @@ func publishBaseBranch(t *testing.T, db *gcpfake.RTDB, branch string) {
 // layer for every one of them.
 func addOtherRepo(t *testing.T, f *cloudFixture) {
 	t.Helper()
-	f.appendConfig(t, "  acme/other: { provider: github, workflows: [web], credentials_service_ready: true }\n")
+	f.appendConfig(t, "  acme/other: { provider: github, workflows: [web] }\n")
 	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "web"), "2", "4Gi")
 	// A launch asks the service for its run's ticket and signs nothing itself
 	// (LM18), so its job image is also judged by the identity gate: the record

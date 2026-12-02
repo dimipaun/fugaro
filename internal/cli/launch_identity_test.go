@@ -560,6 +560,7 @@ func TestLaunchWithATicketRefusesAnOlderImage(t *testing.T) {
 	// below identitySince, and not the node's own release, which is newer than
 	// the claim now the policy version moves with it (LM21).
 	r := servedTicketWorld(t, "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, identitySince, -1), ticketAnswers(time.Now().Add(30*time.Minute)))
+	strictIdentityGate(t)
 	executed, err := r.launch(t)
 	if err == nil {
 		t.Fatal("a launch holding a ticket was admitted on a runner that knows no claim: it would stop at bootstrap with no identity")

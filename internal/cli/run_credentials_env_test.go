@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,7 +85,13 @@ func launchWithCredentialsServiceMode(t *testing.T, yaml, url string, ready bool
 	if _, err := launchRun(context.Background(), env, appSlug, raceSpec(t, env), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	return withoutServicesStamp(t, rec.env), rec.secretEnv
+	plain = nil
+	for _, kv := range withoutServicesStamp(t, rec.env) {
+		if !strings.HasPrefix(kv, identitywire.TicketEnv+"=") {
+			plain = append(plain, kv)
+		}
+	}
+	return plain, rec.secretEnv
 }
 
 // withoutServicesStamp takes the services stamp out of a launch's plain Env,
@@ -104,6 +111,9 @@ func withoutServicesStamp(t *testing.T, plain []string) []string {
 	for _, kv := range plain {
 		if strings.HasPrefix(kv, backend.ServicesEnv+"=") {
 			stamps++
+			continue
+		}
+		if strings.HasPrefix(kv, identitywire.TicketEnv+"=") {
 			continue
 		}
 		out = append(out, kv)

@@ -95,7 +95,7 @@ func TestImageBuildOverCapWritesNoLayerCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const reposLine = "repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web], credentials_service_ready: true }\n"
+	const reposLine = "repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
 	updated := strings.Replace(string(data), reposLine, reposLine+`  acme/other: { provider: github, github_app_id: "12345" }`+"\n", 1)
 	if updated == string(data) {
 		t.Fatal("the fixture config's repos: line has changed")

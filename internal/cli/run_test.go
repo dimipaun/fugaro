@@ -2663,7 +2663,7 @@ func TestLaunchWithoutCheckoutInAnAgentSessionIsRefusedBeforeAnyRead(t *testing.
 // no-service line rather than the terminal-window one — and that line's way out,
 // the repository's own checkout, is one an agent can take.
 func TestLaunchWithoutCheckoutInAnAgentSessionWithoutAServiceNamesTheCheckout(t *testing.T) {
-	newProjectJobFixture(t)
+	newProjectJobFixture(t).cloudFixture.noCredentialsService(t)
 	isolateCache(t)
 	testutil.IsolateGit(t)
 	t.Chdir(t.TempDir())

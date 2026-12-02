@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -123,7 +124,7 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 		"\nuser: someone@example.com\nmax_parallel: 2\n" + f.budget.ConfigBlock() +
 		"credentials_service:\n  url: " + credentialsServiceURL + "\n" +
 		"endpoints: { run: " + f.run.URL + "/, logging: " + f.logging.URL + "/, iam_credentials: " + f.iam.URL + "/, " + extra(extraEndpoints) + "no_auth: true }\n" +
-		"repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web], credentials_service_ready: true }\n"
+		"repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
 	f.service = credentialsServiceURL
 	// The project config is aurora's, in a config directory of the test's
 	// own; FUGARO_CONFIG names it too, as tests append to it.
@@ -159,6 +160,8 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 	// image older than that — or the workflow an installation has built nothing
 	// for — says so with its own record (writeBuildRecordAt, removeBuildRecord).
 	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
+	identityGateOff, servedGatesOff = true, true
+	t.Cleanup(func() { identityGateOff, servedGatesOff = false, false })
 	// The ask itself, so that a test launches without reaching the service the
 	// config names (launchAskTicket's own rule) and can read what the launch
 	// asked for (ticketAsks). The record goes with it: every fixture's config
@@ -247,7 +250,6 @@ func (f *cloudFixture) noCredentialsService(t *testing.T) {
 		t.Fatal("noCredentialsService needs a fixture whose installation has a credentials service (newCloudFixture)")
 	}
 	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "credentials_service:")
-	f.rewriteConfig(t, ", credentials_service_ready: true", "")
 	// A root applied with the switch off composes its jobs without the address
 	// too, so a launch that read the job back reads none (executionServesTheService).
 	f.run.ClearJobEnvKey(envCredentialsServiceURL)
@@ -504,14 +506,14 @@ func extra(entries []string) string {
 // launchRun directly and concurrently (fileblob's IfNotExist is not atomic).
 func memEnv(t *testing.T, f *cloudFixture) *cloudEnv {
 	t.Helper()
-	return envOn(t, f, blobx.Wrap(memblob.OpenBucket(nil)))
+	return withBuildRecord(t, envOn(t, f, blobx.Wrap(memblob.OpenBucket(nil))))
 }
 
 // gcsEnv builds a cloudEnv on the GCS fake, so conditional writes take
 // blobx's generation-matching path, as in production.
 func gcsEnv(t *testing.T, f *cloudFixture) *cloudEnv {
 	t.Helper()
-	return envOn(t, f, gcpfake.NewGCS(t).Bucket(t, "runs"))
+	return withBuildRecord(t, envOn(t, f, gcpfake.NewGCS(t).Bucket(t, "runs")))
 }
 
 func envOn(t *testing.T, f *cloudFixture, bucket *blobx.Bucket) *cloudEnv {
@@ -526,6 +528,17 @@ func envOn(t *testing.T, f *cloudFixture, bucket *blobx.Bucket) *cloudEnv {
 		t.Fatal(err)
 	}
 	return &cloudEnv{lc: lc, bucket: bucket, be: be}
+}
+
+// withBuildRecord puts the fixture's build record into a bucket of the
+// environment's own, unless the test put one there: a launch judges its job
+// image against the record in the bucket it reads (identityGate).
+func withBuildRecord(t *testing.T, env *cloudEnv) *cloudEnv {
+	t.Helper()
+	if ok, err := env.bucket.Exists(context.Background(), imagecheck.RecordKey(appSlug, "web")); err == nil && !ok {
+		writeBuildRecordInto(t, env, appSlug, "web", releasePolicy)
+	}
+	return env
 }
 
 func TestRepoFromOrigin(t *testing.T) {
@@ -1240,4 +1253,17 @@ func TestTheWorkflowVariantIsTheNameBothBackendsDeriveFrom(t *testing.T) {
 	if name := gcp.JobName(slug, variant); name == "" || name == gcp.JobName(slug, workflow) {
 		t.Errorf("the Cloud Run job name %q does not carry the variant either", name)
 	}
+}
+
+// strictIdentityGate puts the identity gate back for a test whose subject it is.
+func strictIdentityGate(t *testing.T) {
+	t.Helper()
+	identityGateOff = false
+}
+
+// strictServedGates puts the gates keyed on the service's serving a repository
+// back for a test whose subject they are.
+func strictServedGates(t *testing.T) {
+	t.Helper()
+	servedGatesOff = false
 }

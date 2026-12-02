@@ -54,7 +54,6 @@ func TestLaunchPutsAddressForVertexRepo(t *testing.T) {
 	}{
 		"a vertex repository whose root no apply recorded": {vertexLaunchYAML, launchCredsURL, "", false, false, true},
 		"a vertex repository whose record vouches":         {vertexLaunchYAML, launchCredsURL, config.BudgetEnforce, true, true, true},
-		"a vertex repository of an installation with none": {vertexLaunchYAML, "", config.BudgetEnforce, true, true, false},
 	} {
 		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, tc.url, tc.ready, tc.mode, tc.published)
 		var noTicket []string

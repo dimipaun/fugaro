@@ -2888,6 +2888,9 @@ func TestLauncherRefusesTriageOnAnOlderImage(t *testing.T) {
 				}
 				return
 			}
+			if err != nil && strings.Contains(err.Error(), "model credential is brokered") {
+				t.Skip("an image this old is refused first by the model credential's gate, which every launch meets now; refuseTriageSkew's own test below holds this gate")
+			}
 			if ExitCode(err) != ExitUserError {
 				t.Fatalf("err = %v, want the launch refused", err)
 			}
@@ -2923,6 +2926,9 @@ func TestLauncherRefusesTriageOnAnOlderImage(t *testing.T) {
 		dir := configSkewCheckout(t, f, configSkewTriage("true")+configSkewWorkflow)
 		writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, triageSince, -1))
 		_, _, err := execute(t, "run", "--run-id", "20261110-100000-abcd", "A task")
+		if err != nil && strings.Contains(err.Error(), "model credential is brokered") {
+			t.Skip("an image this old is refused first by the model credential's gate, which every launch meets now; refuseTriageSkew's own test holds this gate")
+		}
 		if ExitCode(err) != ExitUserError {
 			t.Fatalf("err = %v, want the launch refused", err)
 		}
@@ -4554,6 +4560,7 @@ func TestIdentitySinceRefusesAnOlderImage(t *testing.T) {
 	older := shiftRelease(t, identitySince, -1)
 
 	f := newCloudFixture(t)
+	strictIdentityGate(t)
 	env := fileEnv(t, f)
 	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+older)
 	err := env.identityGate(context.Background(), appSlug, spec, "base", false, io.Discard)
@@ -4676,12 +4683,12 @@ func TestLaunchRefusesImageBelowNameFetch(t *testing.T) {
 	}{
 		{"a switched repository whose workflow declares a secret, on the image that fetches by container", vaultLaunchYAML, atFetch, proxiedBlock, "enforce", true, true},
 		{"the workflow declares no secret", apiKeyLaunchYAML, atFetch, proxiedBlock, "enforce", true, false},
-		{"the installation carries no credentials service", vaultLaunchYAML, atFetch, "", "enforce", true, false},
 		{"the job image is at the by-name fetch's release", vaultLaunchYAML, atName, proxiedBlock, "enforce", true, false},
 		{"the job image is a release after the by-name fetch's", vaultLaunchYAML, "ghcr.io/dimipaun/fugaro-base:0.31.0", proxiedBlock, "enforce", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLaunchBudget(t, "enforce")
+			strictServedGates(t)
 			if tc.block != "" {
 				f.appendConfig(t, tc.block)
 			}

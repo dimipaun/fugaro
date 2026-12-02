@@ -995,7 +995,7 @@ func addProxiedRepo(t *testing.T, f *launchBudgetFixture, base, block string, sw
 	if err != nil {
 		t.Fatal(err)
 	}
-	anchor := "  acme/app: { provider: github, base_branch: main, workflows: [web], credentials_service_ready: true }\n"
+	anchor := "  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
 	if !strings.Contains(string(data), anchor) {
 		t.Fatalf("the fixture's config no longer enrolls its own repository as this helper expects (%q is missing): the entry below would land outside the repos block", anchor)
 	}
@@ -1072,6 +1072,7 @@ func TestLaunchRefusesProxiedRunOnOldImage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLaunchBudget(t, "enforce")
+			strictServedGates(t)
 			addProxiedRepo(t, f, tc.base, tc.block, tc.switchOn)
 			publishPolicy(t, f, tc.policy)
 			_, _, err := execute(t, "run", "--repo", proxiedRepo, "--run-id", budgetRun, "Add a feature")
@@ -1131,6 +1132,7 @@ func TestLaunchRefusesProxiedRunOnBatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLaunchBudget(t, "enforce")
+			strictServedGates(t)
 			addProxiedRepo(t, f, current, proxiedBlock, true)
 			publishPolicy(t, f, tc.policy)
 			slug, spec := proxiedLaunchSpec()
@@ -1213,6 +1215,7 @@ func TestLaunchRefusesASwitchedAPIKeyRunOnAnOldImage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLaunchBudget(t, "enforce")
+			strictServedGates(t)
 			if tc.block != "" {
 				f.appendConfig(t, tc.block)
 			}
@@ -1456,6 +1459,7 @@ func TestLaunchRefusesAVaultRunOnAnOldImage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLaunchBudget(t, "enforce")
+			strictServedGates(t)
 			if tc.block != "" {
 				f.appendConfig(t, tc.block)
 			}

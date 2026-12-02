@@ -769,6 +769,9 @@ func (e *cloudEnv) batchBudgetPrecheck(ctx context.Context, slug, repo string, n
 // gate could not judge — one built from a base with no release tag — fails
 // there rather than silently doing nothing.
 func (e *cloudEnv) proxyGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if servedGatesOff {
+		return nil
+	}
 	if !e.proxiedRepo(ctx, slug, spec) {
 		return nil
 	}
@@ -812,6 +815,9 @@ func (e *cloudEnv) proxyGate(ctx context.Context, slug string, spec *task.Spec, 
 // `vertex` or `cascade` auth, a document this launcher cannot read — is not
 // judged at all.
 func (e *cloudEnv) serviceAuthGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if servedGatesOff {
+		return nil
+	}
 	auth := e.switchedServiceAuth(ctx, spec)
 	if auth == "" {
 		return nil
@@ -843,6 +849,9 @@ func (e *cloudEnv) serviceAuthGate(ctx context.Context, slug string, spec *task.
 // installation whose root was applied with the switch off — keeps every mount
 // and is judged by every gate it always was.
 func (e *cloudEnv) providerServedGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if servedGatesOff {
+		return nil
+	}
 	if !e.switchedProviderKeys(ctx, spec) {
 		return nil
 	}
@@ -959,6 +968,9 @@ func (e *cloudEnv) switchedServiceAuth(ctx context.Context, spec *task.Spec) str
 // switch is off, a repository whose workflow declares no secret at all, a
 // document this launcher cannot read — is not judged.
 func (e *cloudEnv) vaultGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if servedGatesOff {
+		return nil
+	}
 	if !e.switchedVaultSecrets(ctx, spec) {
 		return nil
 	}
@@ -986,6 +998,9 @@ func (e *cloudEnv) vaultGate(ctx context.Context, slug string, spec *task.Spec, 
 // this release — is judged here, so a runner that knows the fetch but not the
 // name meets this sentence and no other.
 func (e *cloudEnv) vaultNameGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if servedGatesOff {
+		return nil
+	}
 	if !e.switchedVaultSecrets(ctx, spec) {
 		return nil
 	}
