@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -68,9 +69,12 @@ const (
 	layerRoutingUnreadableWarn = "the project layer still writes %s: %s could not be read (%s)"
 	layerRoutingUnwrittenWarn  = "the project layer still writes %s: the rewrite does not validate (%s)"
 	layerRoutingWriteWarn      = "the project layer still writes %s: %s (%s)"
-	// And this machine's copy of it.
-	layerRoutingFileWarn = "the local layer file still writes %s: %s (%s)"
-	layerRoutingFileLine = "the local layer file %s no longer writes %s (the file this run replaced is at %s)"
+	// And this machine's copy of it. The two lines below name the objects they
+	// rewrote and never the word one of the converge's own stages is named by
+	// (planRowOf matches a step by any field of its line, init_report_test.go).
+	layerRoutingFileWarn   = "the local layer file still writes %s: %s (%s)"
+	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
+	layerRoutingFileLine   = "rewrote %s without %s (the file this run replaced is at %s)"
 )
 
 // retiredKeysRemoved is data without every retired key doc still writes, and the
@@ -217,16 +221,21 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	defer b.Close()
 	at := &layerAt{old: data, gen: gen, exists: true}
 	rec := layerRecord{path: policyConfigPath(lc), lc: lc}
-	if _, err := publishLayer(ctx, r.w, b, l, false, at, rec, nil); err != nil {
-		// publishLayer's own message says what it replaced or why it did not;
-		// the generation record it may have failed on is the one failure that
-		// comes after the bytes landed (errLayerWritten), and either way the
-		// run goes on (the HARD RULE).
+	// The publish's own account of what it replaces is held rather than printed:
+	// this rewrite says the one thing R14 asks it to say, and the held lines
+	// belong to the refusal that points at them ("shown above"), which is the
+	// only path they are read on.
+	var held bytes.Buffer
+	if _, err := publishLayer(ctx, &held, b, l, false, at, rec, nil); err != nil {
+		fmt.Fprint(r.w, held.String())
+		// The generation record is the one failure that comes after the bytes
+		// landed (errLayerWritten); either way the run goes on (the HARD RULE).
 		if !errors.Is(err, errLayerWritten) {
 			r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.LayerKey, safetext.FieldErr(err)))
 		}
 		return
 	}
+	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.LayerKey, names)
 	e.stripTheLocalLayerFile(names)
 }
 
