@@ -892,13 +892,12 @@ publishing the archive's SHA-256 (already done — `checksums.txt`) and telling
 the reader to unblock the file, and Scoop's `checkver`/`hash` flow, which
 records the hash in the manifest the user installs from. See D4.
 
-**F34 — the plugin is skills only, and that is the whole Windows answer for
+**F34 — the plugin is skills plus one fixed-text SessionStart hook (owner reversal of 2026-12-02), and that is the whole Windows answer for
 it.** Class: **Exists**. `plugin/` holds `.claude-plugin/plugin.json` and five
 skills (`parallelism`, `routing`, `setup`, `upgrade`, `working`) with their
-`reference/` documents. There is **no `hooks/` directory, no `.sh` file and no
-hook of any kind**;
-`grep -rn 'hooks' plugin/ --include='*.json' --include='*.md'` finds one hit,
-and it is `plugin/skills/setup/SKILL.md` describing `mise.toml`'s own
+`reference/` documents. There is **one `hooks/hooks.json` (a printed reminder), no `.sh` file and no
+other hook**; `grep -rn 'hooks' plugin/ --include='*.json' --include='*.md'` finds that file and one more hit,
+which is `plugin/skills/setup/SKILL.md` describing `mise.toml`'s own
 `[hooks]` table. What the CLI wires is `pluginwire`, which writes the
 *project's* `.claude/settings.json` (the marketplace entry and the plugin pin)
 and refuses the user's own `~/.claude` directory

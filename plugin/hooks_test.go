@@ -114,8 +114,37 @@ func TestSessionStartHookPrintsTheWorkingReminder(t *testing.T) {
 			t.Errorf("reminder line %d is %d bytes, want at most %d", i+1, len(l), maxLine)
 		}
 	}
+	if bad := unsafeReminder(lines); bad != "" {
+		t.Fatalf("reminder line %q could end the single-quoted printf argument", bad)
+	}
 	want := "printf '%s\\n' '" + strings.Join(lines, "' '") + "'"
 	if hook.Command != want {
 		t.Errorf("the SessionStart command does not print the working skill's reminder:\n got %q\nwant %q", hook.Command, want)
+	}
+}
+
+// unsafeReminder returns the first line that could end the hook's
+// single-quoted printf argument, or "" when none can.
+func unsafeReminder(lines []string) string {
+	for _, l := range lines {
+		if strings.ContainsAny(l, "'\\\n\r\x00") {
+			return l
+		}
+	}
+	return ""
+}
+
+// TestReminderRefusesALineThatEscapesTheQuotes: the command is the skill's
+// lines glued inside '...', so a line carrying a quote or backslash would run
+// as shell.
+func TestReminderRefusesALineThatEscapesTheQuotes(t *testing.T) {
+	lines := workingReminder(t)
+	if bad := unsafeReminder(lines); bad != "" {
+		t.Fatalf("the shipped reminder is unsafe: %q", bad)
+	}
+	for _, evil := range []string{"'; id; '", `a\`, "x\ny"} {
+		if unsafeReminder(append(append([]string{}, lines...), evil)) != evil {
+			t.Errorf("a reminder line %q is not refused", evil)
+		}
 	}
 }
