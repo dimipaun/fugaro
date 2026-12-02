@@ -9379,9 +9379,9 @@ that bounds nothing (limits_read true, an empty limits).
 
 --json prints {version, repo, run, status, outcome, pr, chain, run_count,
 enforced, limits_read, limits[], halt}: status is the run as runs ls judges
-it, outcome the record's ending and pr the pull request the run is on (both
-absent while the run is going, and pr absent when there is none), each limit
-a {dimension, limit, used, remaining, source} whose amounts are in the
+it, outcome the record's ending (absent while the run is going) and pr the
+pull request the run is on (absent when there is none), each limit a
+{dimension, limit, used, remaining, source} whose amounts are in the
 dimension's own unit: micro-dollars for the money — the unit the budget
 database and the rest of the CLI's documents count it in — whole tokens,
 seconds and a count.

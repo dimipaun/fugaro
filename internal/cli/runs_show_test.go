@@ -27,7 +27,9 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/runmsg"
@@ -1006,5 +1008,37 @@ func jsonKind(v any) string {
 		return "null"
 	default:
 		return fmt.Sprintf("%T", v)
+	}
+}
+
+// TestRunsShowDoesNotFollowTheExecutionBeforeTheRoleCheck: the run's status is
+// the backend's own answer about its execution (runview.Join), so following the
+// execution is a read of the backend, and runs_show.go keeps it after the role
+// check — a caller refused the run must not have reached the backend for it.
+//
+// The check is by the warning a follow leaves, not by a row: checkExecution
+// refuses to follow an execution that reports another run's FUGARO_RUN, and
+// says so on stderr. The out-of-scope fixture's execution is exactly that
+// shape, so a command that followed it before the role check would print the
+// line here; the refusal returns first and leaves stderr free of it
+// (TestAccessRunsShowIsReadInScope pins the refusal itself).
+func TestRunsShowDoesNotFollowTheExecutionBeforeTheRoleCheck(t *testing.T) {
+	noAgentSession(t)
+	const id = "20261112-120005-abd5"
+
+	f := newLaunchBudget(t, "off")
+	accessRunNode(t, f, userStored(t, accessViewer, accesslib.RoleViewer, accessRepoB))
+	accessRunAs(t, accessViewer)
+	// An execution whose FUGARO_RUN names another run — the one thing
+	// checkExecution refuses to follow.
+	exec := f.run.StartWithEnv(gcp.JobName(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/20261112-120006-abd6"})
+	seedSharedRun(t, f.cloudFixture, appSlug, "acme/app", id, exec)
+
+	_, errOut, err := execute(t, "runs", "show", id)
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("runs show out of scope: err = %v (exit %d), stderr %q", err, ExitCode(err), errOut)
+	}
+	if strings.Contains(errOut, "not following its execution") {
+		t.Errorf("the refused read followed the run's execution anyway: stderr %q", errOut)
 	}
 }

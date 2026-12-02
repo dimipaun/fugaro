@@ -394,9 +394,9 @@ func newRunsShowCmd() *cobra.Command {
 			"that bounds nothing (limits_read true, an empty limits).\n\n" +
 			"--json prints {version, repo, run, status, outcome, pr, chain, run_count,\n" +
 			"enforced, limits_read, limits[], halt}: status is the run as runs ls judges\n" +
-			"it, outcome the record's ending and pr the pull request the run is on (both\n" +
-			"absent while the run is going, and pr absent when there is none), each limit\n" +
-			"a {dimension, limit, used, remaining, source} whose amounts are in the\n" +
+			"it, outcome the record's ending (absent while the run is going) and pr the\n" +
+			"pull request the run is on (absent when there is none), each limit a\n" +
+			"{dimension, limit, used, remaining, source} whose amounts are in the\n" +
 			"dimension's own unit: micro-dollars for the money — the unit the budget\n" +
 			"database and the rest of the CLI's documents count it in — whole tokens,\n" +
 			"seconds and a count.",
