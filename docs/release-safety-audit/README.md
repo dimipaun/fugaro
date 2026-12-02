@@ -8,7 +8,7 @@ An audit of the paths where one mistake stops every user (release, update, the i
 | --- | --- |
 | [spec.md](spec.md) | The audit, as received; no typo fixed |
 | [reconciliation.md](reconciliation.md) | The capability map, assumptions A1–A4, findings F1–F35, decisions D3640–D3649 with the owner's answers (D3641, D3644 and D3646 amended after review), resolutions R1–R10, open items O1–O5, UNVERIFIED U1–U6. **Where it disagrees with spec.md, it wins** |
-| [implementation-plan.md](implementation-plan.md) | 22 tasks in eight slices and seven levels, one of them owner-run (SB0), plus owner-run Check 991 gating RF1; no contract (two were weighed and dropped). Nothing in it is approved |
+| [implementation-plan.md](implementation-plan.md) | 23 tasks in eight slices and seven levels, one of them owner-run (SB0), plus owner-run Check 991 gating RF1; no contract (two were weighed and dropped). Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
 **Numbers:** decisions D3640–D3649 (all used; D3650–D3659 reserved and unused); Checks 990–999 (Checks 990 and 991 used).

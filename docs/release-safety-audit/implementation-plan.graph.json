@@ -391,6 +391,21 @@
           "SECURITY.md"
         ]
       }
+    },
+    {
+      "id": "PL1",
+      "title": "update leaves the plugin alone for a binary outside the stable install path",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_plugin_stage.go",
+          "internal/cli/init_plugin_stage_test.go"
+        ]
+      }
     }
   ],
   "edges": [
@@ -488,6 +503,11 @@
       "task": "RF1d",
       "needs": "RF1",
       "reason": "the documents describe it"
+    },
+    {
+      "task": "CN1",
+      "needs": "PL1",
+      "reason": "the update it runs needs PL1's behaviour"
     }
   ],
   "decoupling": [],

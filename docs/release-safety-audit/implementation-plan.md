@@ -14,7 +14,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 ## Global constraints and review focus
 
 - The canary acts on the sandbox and nothing else: it names `--project` on every call, runs from a temporary directory (so no checkout selects a project or a branch), and refuses any project config whose `gcp_project` is not `fugaro-sandbox` (an allow-list, not `belong.sh`'s names) (CN1).
-- The canary's `fugaro update` runs with no terminal (stdin closed, no `--json`: `--json` turns the managed gate's stand-in off, `internal/initflow` `NobodyIsAtTheSession`); the unit stage refuses a binary under the temporary directory (`unitMayNameThisBinary`). The plugin stage still stops such an update when the plugin is a release behind (O3): until O3 is settled CN1 is red on that, never green.
+- The canary's `fugaro update` runs with no terminal (stdin closed, no `--json`: `--json` turns the managed gate's stand-in off, `internal/initflow` `NobodyIsAtTheSession`); the unit stage refuses a binary under the temporary directory (`unitMayNameThisBinary`). The plugin stage leaves the machine's plugin alone for a binary outside the stable install path (PL1, O3 as answered).
 - A canary is green only if its update exited 0 and the sandbox's version stamp reads `vX.Y.Z` afterwards, so it can never pass on the previous release's runner (CN1).
 - A canary run that dies at bootstrap ends the wait as red within its bound; it never hangs (RS1 reads through `runview`, CN1 bounds the wait).
 - A release that is not canaried says so, on the release and in `verify-release.sh`'s output (CN2).
@@ -65,6 +65,17 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Commit: `check 50: wait on the run by id, not the listing (D3648, R6)`
 - Reviewer tier: standard.
 
+#### PL1: `update` leaves the plugin alone for a binary outside the stable install path
+- Acceptance: when the running binary is not one `unitMayNameThisBinary` admits (a downloaded copy under a temporary directory), the plugin stage skips with one line saying why and stops no run; for the installed binary it behaves as today (O3, the owner's answer of 2026-12-02).
+- Files: `internal/cli/init_plugin_stage.go`, `internal/cli/init_plugin_stage_test.go`.
+- Interfaces: produces the unattended update CN1 runs.
+- Tests: `TestPluginStageSkipsForABinaryOutsideTheInstallPath`, `TestPluginStageStillRunsForTheInstalledBinary` (new).
+- Command: `go test ./internal/cli/ -run 'TestPluginStage' -count=1`
+- Red step: today a no-terminal update with a plugin a release behind stops at the plugin stage.
+- Depends on: none.
+- Commit: `update: the plugin stage leaves the machine's plugin alone for a binary outside the install path (O3)`
+- Reviewer tier: opus (the plugin is an agent's instructions).
+
 #### CN1: the release canary
 - Acceptance: `scripts/release-canary.sh vX.Y.Z` refuses unless `FUGARO_CANARY_PROJECT` (default `sandbox`) names a project config whose `gcp_project` is `fugaro-sandbox`; works in a fresh temporary directory; downloads `fugaro_<ver>_<os>_<arch>.tar.gz` and `checksums.txt` with `gh release download vX.Y.Z -R dimipaun/fugaro` and refuses an archive whose sha256 is not listed; runs that CLI's `fugaro update --project "$FUGARO_CANARY_PROJECT" </dev/null` and is red unless it exits 0 and `fugaro doctor --project … --json` then reads the installation at `vX.Y.Z`; writes a brief whose first line is `# Task: release canary vX.Y.Z` and launches `fugaro run --project … --repo dimipaun/fugaro-rehearsal` with it (no `--total-timeout`); waits on `fugaro runs show <id> --project … --repo dimipaun/fugaro-rehearsal --json` for at most `CANARY_TIMEOUT_MINUTES` (default 45), and `fugaro cancel`s the run when the bound passes; exits 0 only on outcome `ready`, and otherwise prints one line naming the run and its status; closes the run's pull request (`pr` from `runs show`) with `gh pr close -R dimipaun/fugaro-rehearsal --delete-branch` either way; writes a per-tag record (`$XDG_STATE_HOME/fugaro/release-canary/vX.Y.Z`) that a later call reuses when green; refuses no session.
 - Files: `scripts/release-canary.sh` (new), `scripts/release_canary_test.go` (new).
@@ -72,7 +83,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Tests: `TestCanaryRefusesAnyProjectButTheSandbox`, `TestCanaryNamesTheProjectOnEveryCall`, `TestCanaryUpdatesWithNoTerminalAndNoJSON`, `TestCanaryIsRedWhenTheUpdateFailsOrTheStampIsOld`, `TestCanaryCancelsATimedOutRun`, `TestCanaryRefusesAnArchiveNotInTheChecksums`, `TestCanaryIsGreenOnlyOnAReadyRun`, `TestCanaryEndsOnABootstrapDeath`, `TestCanaryTimesOut`, `TestCanaryPassesNoTotalTimeout`, `TestCanaryClosesItsPullRequest`, `TestCanaryReusesAGreenRecord` (new; fake `gh` and fake `fugaro`).
 - Command: `go test ./scripts/ -run TestCanary -count=1`
 - Red step: the tests fail before the script exists.
-- Depends on: RS1 (the fields it reads).
+- Depends on: RS1 (the fields it reads); PL1 (without it every unattended update stops at the plugin stage).
 - Commit: `release: a canary run of the released CLI on the sandbox (D3641, D3643)`
 - Reviewer tier: standard.
 
@@ -113,7 +124,7 @@ Holds exist only once UR2 lands, and UR2 lands only after every stage that must 
 - Reviewer tier: standard.
 
 #### UR4: the policy node carries a held repository's last entry
-- Acceptance: the policy stage (`init_policy_migrate.go`) and the image-map retirement (`repo_images_retire.go`), the two writers of per-repository entries in the policy node, run past a held repository and leave its entry and its image map unchanged; `accounts_add_converge_test.go`'s rule is amended for a held repository only, and a repository left for the user for any other reason still stops the publish. The rules stage and the version stamp are project-wide and hold no per-repository entry, and the credentials route is derived from the node, so they need no change.
+- Acceptance: the policy stage (`init_policy_migrate.go`) and the image-map retirement (`repo_images_retire.go`), the two writers of per-repository entries in the policy node, run past a held repository and leave its entry and its image map unchanged; `accounts_add_converge_test.go`'s rule is amended for a held repository only, and a repository left for the user for any other reason still stops the publish; the held repository's line says this release's policy has not reached it (O4, the owner's answer of 2026-12-02). The rules stage and the version stamp are project-wide and hold no per-repository entry, and the credentials route is derived from the node, so they need no change.
 - Files: `internal/cli/init_policy_migrate.go`, `internal/cli/repo_images_retire.go`, `internal/cli/accounts_add_converge_test.go`, `internal/cli/update_held_publish_test.go` (new).
 - Interfaces: consumes UR1's held set.
 - Tests: `TestAHeldRepositoryKeepsItsPolicyEntry`, `TestAHeldRepositoryKeepsItsImageMap` (new), `accounts_add_converge_test.go`.
@@ -311,6 +322,7 @@ The contract-first pass is on (`planning.decoupling` true; rigor `pro`). Edges t
 Kept for behaviour or one file:
 
 - UR2 → UR4, UR5, UR6: a hold must not exist before every stage honours it. UR3 → UR2: the end-to-end test.
+- CN1 → PL1: the update it runs needs PL1's behaviour.
 - CN2 → CN1, CN2 → SB0, CN3 → CN2: it calls the script; it needs the sandbox; the documents describe it.
 - RF1 → Check 991 (owner-run, not a graph node): no repository may lose a mount it still needs. RF1d → RF1: the documents describe it.
 - RF2 → RF1: the release carrying the pinned writer must ship first. RF3 → RF2: the documents describe the result.
@@ -320,7 +332,7 @@ Kept for behaviour or one file:
 
 | Level | Tasks |
 | --- | --- |
-| 0 | SB0 (owner), RS1, UR1, ET1, TF1, TF2, RF1 (after Check 991), ST1 |
+| 0 | SB0 (owner), RS1, PL1, UR1, ET1, TF1, TF2, RF1 (after Check 991), ST1 |
 | 1 | CK1, CN1, UR4, UR5, UR6, LB1, RF1d |
 | 2 | CN2, UR2 |
 | 3 | CN3, UR3 |
