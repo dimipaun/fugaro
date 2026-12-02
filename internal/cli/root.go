@@ -276,6 +276,7 @@ var managedExemptCommands = map[string]string{
 	"artifacts ls":               "it only reads: a listing of what a run's record says it delivered",
 	"backends":                   "a parent command: it prints its own help, and the reading is backends ls beside it",
 	"backends ls":                "it only reads: a listing of the backends this fugaro knows",
+	"backends opt-out":           "it writes this machine's project config and the installation's shared copy, and changes nothing the project's cloud holds",
 	"backends use":               "it writes this machine's project config, and nothing in the project",
 	"backlog index":              "it writes the checkout's docs/backlog tree, and nothing in the project",
 	"backlog list":               "it only reads: a listing of the project's backlog items",

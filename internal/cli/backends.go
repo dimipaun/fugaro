@@ -350,10 +350,10 @@ it, so every machine of the installation reads the withdrawal:
   - Only an operator can run it: the fact is the installation's, and an
     identity the lists do not place is refused.
   - It is refused, with the reason, while a Batch run of the installation is
-    in flight (a queued job included): the next fugaro update applies the
-    compute root with the Batch grants off, and those grants are what that
-    run claims with and is served by. The runs are read the way fugaro update
-    reads them, so no Batch API call is made.
+    in flight (a queued job included): a later fugaro update applies the
+    compute root with the Batch grants off, and without them a run cannot
+    claim or be served. The runs in flight are read the way the update reads
+    them, so no Batch API call is made.
   - Selecting cloud-run on a machine does NOT withdraw the fact: that is one
     machine's choice of where its own launches go, and the installation stays
     opted in. This command is the only writer of a withdrawal.
@@ -361,7 +361,7 @@ it, so every machine of the installation reads the withdrawal:
 After it, a launch on Cloud Batch is refused before anything is created,
 where this machine's block or the published copy says withdrawn; the fix is
 to opt in again with 'fugaro backends use cloud-batch'. A machine with a
-local config follows the published fact at its next 'fugaro update', which
+local config follows the published fact at its own 'fugaro update', which
 also takes the Batch grants off (R16, O19). The command asks nothing and
 confirms nothing.`,
 		Args: cobra.NoArgs,
@@ -394,13 +394,13 @@ func runBackendsOptOut(cmd *cobra.Command, o backendsUseOptions) error {
 	// lists do not place is told that, and not about the installation's runs
 	// (R16).
 	if !backendsUseOperator(cmd.Context(), lc) {
-		return userErr("refusing to opt out: only an operator of %s can withdraw its Cloud Batch opt-in, and this machine's identity is not on its operators list (R16); an operator runs 'fugaro backends opt-out' on theirs", lc.Name)
+		return userErr("refusing to opt out: only an operator of %s can withdraw its Cloud Batch opt-in (R16); this identity is on no operators list", lc.Name)
 	}
 	// A config with no batch block was never provisioned for Cloud Batch, and
 	// writing a fact into it would leave a block the config's own reader refuses
 	// (batch.image is required). There is nothing to withdraw.
 	if lc.Batch == nil {
-		return userErr("refusing to opt out: %s carries no batch block, so nothing on this machine was provisioned for Cloud Batch and there is no opt-in to withdraw; run 'fugaro setup --provision-batch' and 'fugaro backends use cloud-batch' first", lc.Name)
+		return userErr("refusing to opt out: %s carries no batch block, so there is no opt-in to withdraw; run fugaro setup --provision-batch first", lc.Name)
 	}
 	if err := backendsOptOutInFlightRefusal(cmd.Context(), lc); err != nil {
 		return err
@@ -446,7 +446,7 @@ func backendsOptOutInFlightRefusal(ctx context.Context, lc *localcfg.Config) err
 	n, read, why := batchRunsInFlight(ctx, lc)
 	switch {
 	case !read:
-		return userErr("refusing to opt out: the runs in flight could not be read (%s), so whether a Batch run is one of them is unknown; nothing was written, so retry or run fugaro doctor (R16)", why)
+		return userErr("refusing to opt out: the runs in flight could not be read (%s), so a Batch run among them is unknown; nothing was written (R16)", why)
 	case n > 0:
 		return userErr("refusing to opt out: %s in flight (queued jobs included) would lose what they claim with; nothing was written, so retry when none is (R16)", runsPhrase(n))
 	}
@@ -457,7 +457,7 @@ func backendsOptOutInFlightRefusal(ctx context.Context, lc *localcfg.Config) err
 // it lands in and what the withdrawal does, so an operator reading the diff
 // knows what changed.
 func backendsOptOutWhat(path, project string) string {
-	return fmt.Sprintf("withdraw %s's Cloud Batch opt-in in %s: launches on it are refused from the next fugaro update, which takes the Batch grants off", project, path)
+	return fmt.Sprintf("withdraw %s's Cloud Batch opt-in in %s: launches on it are refused until a fugaro update takes the Batch grants off", project, path)
 }
 
 // backendsOptOutAfter is what the operator reads once the fact is written and
@@ -465,7 +465,7 @@ func backendsOptOutWhat(path, project string) string {
 // local config does (R16, O19). It names opting in again as the fix, and the
 // command that does it.
 func backendsOptOutAfter(project string) string {
-	return fmt.Sprintf("opted out: Cloud Batch launches of %s are refused until an operator opts the installation in again ('fugaro backends use cloud-batch'); a machine with a local config follows the published fact at its next fugaro update, which takes the Batch grants off", project)
+	return fmt.Sprintf("opted out: Cloud Batch launches of %s are refused until an operator opts the installation in again ('fugaro backends use cloud-batch'); a machine with a local config follows the published fact at its own fugaro update", project)
 }
 
 // backendsUseUpdateNext is the one line an operator's selection of Cloud Batch
