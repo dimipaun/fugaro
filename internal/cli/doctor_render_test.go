@@ -620,7 +620,7 @@ func TestDoctorCatalogImageLineIsItsShortForm(t *testing.T) {
 			strings.Repeat("a", 12) + ", built from " + strings.Repeat("b", 12) + ")",
 		Fix: "the daily image check rebuilds it; to do it now: fugaro image build go"}
 	got := doctorItemLine(t, c)
-	const want = "warning image-catalog-app: its project image catalog entry has no build or smoke of what its jobs start on, or one of another definition or reference."
+	const want = "warning image-catalog-app: its project image catalog entry has no build or smoke of what its jobs start on, or one of another definition, base or reference."
 	if !strings.HasPrefix(got, want) {
 		t.Errorf("the catalog check is not printed in its short form:\n%s", got)
 	}

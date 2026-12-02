@@ -1053,15 +1053,16 @@ var doctorShortsByPrefix = []doctorPrefixShort{
 	// The fix stays the check's own either way — the entry's build, which
 	// names the entry the ID does not (the ID names the workflow).
 	//
-	// One prefix, four states (doctor_layer.go's catalogImageChecks and
+	// One prefix, five states (doctor_layer.go's catalogImageChecks and
 	// prebuiltSmokeChecks): an entry no build has built, one built from
-	// another definition than the runs bucket holds, a prebuilt entry whose
-	// reference no smoke has been recorded for, and one whose last smoke was
-	// of another reference. The sentence is true of each of them, which is
-	// what an ID-keyed line owes a check: an entry whose source is a prebuilt
-	// image is never built, so a line that offered only a build's states
-	// would name a problem the check cannot report for it at all.
-	{prefix: "image-catalog-", short: doctorShort{problem: "its project image catalog entry has no build or smoke of what its jobs start on, or one of another definition or reference."}},
+	// another definition than the runs bucket holds, one built FROM a base
+	// older than the installation's pin, a prebuilt entry whose reference no
+	// smoke has been recorded for, and one whose last smoke was of another
+	// reference. The sentence is true of each of them, which is what an
+	// ID-keyed line owes a check: an entry whose source is a prebuilt image is
+	// never built, so a line that offered only a build's states would name a
+	// problem the check cannot report for it at all.
+	{prefix: "image-catalog-", short: doctorShort{problem: "its project image catalog entry has no build or smoke of what its jobs start on, or one of another definition, base or reference."}},
 	// The per-token half of bitbucket-token-valid (T10): doctor emits one line
 	// per typed Bitbucket token, the ID carries the token's own name, and the
 	// sentence is the same for every one of them — refused, or a question

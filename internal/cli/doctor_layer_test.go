@@ -543,10 +543,19 @@ func doctorCatalogCheckout(t *testing.T, f *cloudFixture, repoYAML string) strin
 // definition def, and returns the sha256 the record carries.
 func writeCatalogRecordFrom(t *testing.T, f *cloudFixture, slug, entry, def string) {
 	t.Helper()
+	writeCatalogRecordFromBase(t, f, slug, entry, def, "")
+}
+
+// writeCatalogRecordFromBase is writeCatalogRecordFrom with the base image the
+// record says the build ran FROM (CatalogRecordState.BaseRef), the input
+// catalogBaseBehind compares with the installation's pin.
+func writeCatalogRecordFromBase(t *testing.T, f *cloudFixture, slug, entry, def, baseRef string) {
+	t.Helper()
 	sum := sha256.Sum256([]byte(def))
 	data, err := json.Marshal(imagecheck.CatalogRecordState{
 		Version: imagecheck.CatalogRecordVersion, Entry: entry,
 		DefinitionSHA256: hex.EncodeToString(sum[:]), ImageDigest: "sha256:" + strings.Repeat("a", 64),
+		BaseRef: baseRef,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -827,6 +836,44 @@ func TestDoctorCatalogImageNamesTheBuildCommand(t *testing.T) {
 		writeCatalogRecordFrom(t, f, slug, "go", def)
 		if c := layerCheck(doctorLayerChecks(ctx, lc, dir, rf), "image-catalog-app"); c != nil {
 			t.Fatalf("a built, current entry must say nothing: %+v", c)
+		}
+	})
+
+	// A base the installation has moved past is named even when the entry's
+	// definition did not move: `fugaro update` re-pins the base on every
+	// release, and an entry built from the old base runs its jobs on a base
+	// the installation has moved past — the 2026-12-01 incident, where this
+	// was silent. Mutation (run, restore): drop the catalogBaseBehind arm, and
+	// this subtest fails with no check at all.
+	t.Run("built from a base older than the pin", func(t *testing.T) {
+		f, dir, slug, ctx, lc, rf := build(t)
+		lc.BaseImages = map[string]string{config.BaseKind: "ghcr.io/dimipaun/fugaro-base:0.32.0"}
+		key, err := config.CatalogDockerfileKey("go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeBucketFile(t, f, key, def)
+		writeCatalogRecordFromBase(t, f, slug, "go", def, "ghcr.io/dimipaun/fugaro-base:0.31.0")
+		c := layerCheck(doctorLayerChecks(ctx, lc, dir, rf), "image-catalog-app")
+		if c == nil || c.Severity != "warning" || !strings.Contains(c.Problem, "0.31.0") || !strings.Contains(c.Problem, "0.32.0") {
+			t.Fatalf("check %+v", c)
+		}
+		if c.Fix != "the daily image check rebuilds it; to do it now: fugaro image build go" {
+			t.Errorf("fix = %q, want the entry's own build", c.Fix)
+		}
+	})
+
+	t.Run("built from the pin says nothing", func(t *testing.T) {
+		f, dir, slug, ctx, lc, rf := build(t)
+		lc.BaseImages = map[string]string{config.BaseKind: "ghcr.io/dimipaun/fugaro-base:0.32.0"}
+		key, err := config.CatalogDockerfileKey("go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeBucketFile(t, f, key, def)
+		writeCatalogRecordFromBase(t, f, slug, "go", def, "ghcr.io/dimipaun/fugaro-base:0.32.0")
+		if c := layerCheck(doctorLayerChecks(ctx, lc, dir, rf), "image-catalog-app"); c != nil {
+			t.Fatalf("an entry at the installation's base pin must say nothing: %+v", c)
 		}
 	})
 
