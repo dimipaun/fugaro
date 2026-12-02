@@ -237,84 +237,6 @@
       }
     },
     {
-      "id": "RF1",
-      "title": "release N: nothing reads the record, every writer writes true",
-      "run": null,
-      "version": null,
-      "tier": "medium",
-      "size": 2,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/infra/spec.go",
-          "internal/infra/chain_spec.go",
-          "internal/infra/readiness_switch_test.go",
-          "internal/localcfg/localcfg.go",
-          "internal/cli/init_credentials.go",
-          "internal/cli/init_credentials_test.go",
-          "internal/cli/update_switch_test.go",
-          "internal/settings/registry.go"
-        ]
-      }
-    },
-    {
-      "id": "RF2",
-      "title": "release N+1: the field and the key are gone",
-      "run": null,
-      "version": null,
-      "tier": "large",
-      "size": 3,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/infra/spec.go",
-          "internal/infra/projectjobs.go",
-          "internal/localcfg/localcfg.go",
-          "internal/localcfg/shared.go",
-          "internal/localcfg/localcfg_test.go",
-          "internal/settings/registry.go",
-          "internal/cli/init.go",
-          "internal/cli/init_credentials.go",
-          "internal/cli/init_firebase.go",
-          "internal/cli/budget_stops.go",
-          "internal/cli/launch_identity.go",
-          "internal/cli/run.go",
-          "internal/cli/validate.go",
-          "internal/cli/image.go",
-          "internal/cli/doctor_brokering.go",
-          "internal/cli/project_status.go",
-          "schemas/settings.schema.json",
-          "internal/cli/testdata/writer_gaps.golden",
-          "scripts/live-checks/check96.sh",
-          "scripts/live-checks/check96_test.sh",
-          "internal/infra/repo.go",
-          "internal/config/access_names.go",
-          "internal/config/provider_served.go",
-          "internal/cli/launch_budget.go",
-          "internal/cli/project_enroll_converge.go",
-          "internal/cli/settings_set.go",
-          "internal/cli/update_in_flight.go",
-          "internal/infra/chain_spec.go",
-          "internal/cli/init_install.go",
-          "internal/cli/init_repo_engine.go"
-        ]
-      }
-    },
-    {
-      "id": "RF3",
-      "title": "the remaining documents follow",
-      "run": null,
-      "version": null,
-      "tier": "small",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "docs/**/*.md"
-        ]
-      }
-    },
-    {
       "id": "SP1",
       "title": "split init.go by engine",
       "run": null,
@@ -374,21 +296,6 @@
           "internal/cli/init_checkout_upgrade.go",
           "internal/cli/update_lift.go",
           "internal/cli/update_held_skip_test.go"
-        ]
-      }
-    },
-    {
-      "id": "RF1d",
-      "title": "the switch's documents follow, in the same release",
-      "run": null,
-      "version": null,
-      "tier": "trivial",
-      "size": 0.5,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          ".claude/rules/credentials-service.md",
-          "SECURITY.md"
         ]
       }
     },
@@ -455,21 +362,6 @@
       "reason": "after the per-repository slice, whose init.go writer is UR2"
     },
     {
-      "task": "RF2",
-      "needs": "RF1",
-      "reason": "the release carrying the pinned writer must ship first"
-    },
-    {
-      "task": "RF2",
-      "needs": "SP1",
-      "reason": "one file: internal/cli/init.go"
-    },
-    {
-      "task": "RF3",
-      "needs": "RF2",
-      "reason": "the documents describe the result"
-    },
-    {
       "task": "UR6",
       "needs": "UR1",
       "reason": "it reads the held set UR1 adds; a contract would be most of UR1"
@@ -498,11 +390,6 @@
       "task": "CN2",
       "needs": "SB0",
       "reason": "until the sandbox exists every release would be marked uncanaried"
-    },
-    {
-      "task": "RF1d",
-      "needs": "RF1",
-      "reason": "the documents describe it"
     },
     {
       "task": "CN1",
