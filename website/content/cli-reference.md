@@ -9359,7 +9359,8 @@ Show the chain RUN (a run ID, <repo-slug>/<run-id>, or the last four or
 more characters of a run ID) belongs to: the run that began it, each
 dimension's limit, what the chain has used of it and what is left, the layer
 each limit's source names, and whether the chain is ENFORCED or UNENFORCED.
-When the run is halted, the halt is printed too.
+The run's own status, its outcome and the pull request it is on are printed
+too, and the halt of a halted run.
 
 A chain is the unit of work whose runs share one limit (D1045): the limit is the
 figure the run that began the chain was launched with, and what has been used is
@@ -9376,9 +9377,12 @@ root whose stored task is gone: the chain itself is still shown and its limit is
 reported as one that could not be read (limits_read false) rather than as a chain
 that bounds nothing (limits_read true, an empty limits).
 
---json prints {version, repo, run, chain, run_count, enforced, limits_read, limits[], halt},
-each limit a {dimension, limit, used, remaining, source} whose amounts are in
-the dimension's own unit: micro-dollars for the money — the unit the budget
+--json prints {version, repo, run, status, outcome, pr, chain, run_count,
+enforced, limits_read, limits[], halt}: status is the run as runs ls judges
+it, outcome the record's ending and pr the pull request the run is on (both
+absent while the run is going, and pr absent when there is none), each limit
+a {dimension, limit, used, remaining, source} whose amounts are in the
+dimension's own unit: micro-dollars for the money — the unit the budget
 database and the rest of the CLI's documents count it in — whole tokens,
 seconds and a count.
 
