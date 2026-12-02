@@ -481,7 +481,7 @@ resource "google_cloud_run_v2_service" "minter" {
   # be stated. There is nothing to guard the other way round — an answer that
   # leaves a field out is that field's zero value to its reader — so the pair is
   # ordered one way and not symmetrically.
-  depends_on = [google_cloud_run_v2_service.intake]
+  depends_on = [google_cloud_run_v2_service.api]
 }
 
 # The seed (P0.5, P2.2). `seed-operations <address>` — the API program's one
