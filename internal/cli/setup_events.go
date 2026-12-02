@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"sync"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
 )
@@ -16,7 +18,7 @@ import (
 // `setup --plan-only --answers-file - --events --json` and renders the lines as
 // they arrive).
 //
-// The six kinds are the console's own closed set (SETUP_EVENT_TYPES in the
+// The seven kinds are the console's own closed set (SETUP_EVENT_TYPES in the
 // console's copy of this contract, on the other side of the boundary this
 // module keeps: no Go file here names a path under the console), and the feed
 // is the --json document split
@@ -24,7 +26,8 @@ import (
 // settled, `left_for_you` is one thing only the user can do — with the step's
 // own line to run, because a surface reading this has no terminal to hand it
 // to — `notice` is one line the run reported outside its stages (the steps
-// after the stage loop, the admit patterns: R12, R19) — and the last line is
+// after the stage loop, the admit patterns: R12, R19), `heartbeat` is one a
+// minute for a step still in flight (D3436, D3453) — and the last line is
 // `done` with the run's own exit code, or `error` naming the stage the run
 // stopped at. A run that ends with steps left for the
 // user ends `done` with exit 1 and not `error`: it did not fail, the steps are
@@ -58,9 +61,15 @@ const (
 	setupEventStage      = "stage"
 	setupEventLeftForYou = "left_for_you"
 	setupEventNotice     = "notice"
+	setupEventHeartbeat  = "heartbeat"
 	setupEventDone       = "done"
 	setupEventError      = "error"
 )
+
+// heartbeatEventsInterval is how long a step in flight waits between the
+// heartbeats that say it is still running: the writer's own minute, moved by a
+// test so a hermetic step need not spend one.
+var heartbeatEventsInterval = time.Minute
 
 // setupStepEvent is the run reaching a stage and starting to work on it: the
 // moment a person watching sees a line go up for it, and the one fact a
@@ -76,6 +85,17 @@ type setupStepEvent struct {
 	Stage  string `json:"stage"`
 	Name   string `json:"name"`
 	Detail string `json:"detail"`
+}
+
+// setupHeartbeatEvent is the feed's own liveness: one line a minute while a
+// step is still in flight, so a surface driving the CLI tells a long step from
+// a stuck one without waiting for the `stage` line that will settle it (D3436,
+// D3453). It carries the kind and nothing else: the console accepts the line
+// and draws nothing for it, so a member here is one no consumer reads, and the
+// step's name and its elapsed time are the terminal's own "still …" line rather
+// than part of this contract.
+type setupHeartbeatEvent struct {
+	Type string `json:"type"`
 }
 
 // setupStageEvent is one stage the run settled: the same members the --json
@@ -151,8 +171,18 @@ type setupErrorEvent struct {
 // setupEvents writes one run's feed. It is built only for a run that was given
 // --events (init.go), and every method is nil-safe so the loop's hooks can be
 // set from a run that has none.
+//
+// The heartbeat writes from its own goroutine while the loop writes the step
+// and stage lines, so every line goes through the one mutex: two Encodes on one
+// encoder at once is a torn line, and a torn line is an interrupted read to a
+// consumer. stop and done are the goroutine's own handshake and are touched
+// only by the loop's goroutine (step, stage, finish), which is where a
+// heartbeat is started and stopped.
 type setupEvents struct {
-	enc *json.Encoder
+	enc  *json.Encoder
+	mu   sync.Mutex
+	stop chan struct{}
+	done chan struct{}
 }
 
 // newSetupEvents returns the feed w receives: stdout, because the feed is the
@@ -173,16 +203,65 @@ func (e *setupEvents) line(v any) {
 	if e == nil || e.enc == nil {
 		return
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	_ = e.enc.Encode(v)
 }
 
-// step is the loop's OnStep.
+// step is the loop's OnStep, and it starts the heartbeat the stage behind it
+// stops: the step is the run reaching the stage it is about to work on, which
+// is the moment there is a step in flight to report on.
 func (e *setupEvents) step(stage string) {
 	e.line(setupStepEvent{Type: setupEventStep, Stage: stage, Name: stage})
+	e.startHeartbeat()
+}
+
+// heartbeat is one liveness line, written by the ticker rather than by the
+// loop.
+func (e *setupEvents) heartbeat() {
+	e.line(setupHeartbeatEvent{Type: setupEventHeartbeat})
+}
+
+// startHeartbeat writes one heartbeat a minute for the step in flight, on its
+// own goroutine, until stopHeartbeat. A step that is already being reported on
+// is stopped first: a step line with no stage behind it would otherwise leave
+// its ticker running into the next one.
+func (e *setupEvents) startHeartbeat() {
+	if e == nil || e.enc == nil {
+		return
+	}
+	e.stopHeartbeat()
+	stop, done := make(chan struct{}), make(chan struct{})
+	e.stop, e.done = stop, done
+	go func() {
+		defer close(done)
+		t := time.NewTicker(heartbeatEventsInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				e.heartbeat()
+			}
+		}
+	}()
+}
+
+// stopHeartbeat takes the heartbeat down and waits for its goroutine to be
+// gone, so no line of it can land after the `stage` line that ended the step.
+func (e *setupEvents) stopHeartbeat() {
+	if e == nil || e.stop == nil {
+		return
+	}
+	close(e.stop)
+	<-e.done
+	e.stop, e.done = nil, nil
 }
 
 // stage is the loop's OnStage.
 func (e *setupEvents) stage(r initflow.StageResult) {
+	e.stopHeartbeat()
 	repos := r.Repos
 	if repos == nil {
 		repos = []initflow.RepoLine{}
@@ -236,6 +315,7 @@ func (e *setupEvents) finish(res *initResult, err error) {
 	if e == nil {
 		return
 	}
+	e.stopHeartbeat()
 	if res != nil {
 		// The lines the run reported outside its stages — the steps after the
 		// loop and the admit patterns (R12, R19) — go out before the line that
