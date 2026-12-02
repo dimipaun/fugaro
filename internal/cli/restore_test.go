@@ -2059,6 +2059,15 @@ func TestRestoreAReadWithNoAnswerRefuses(t *testing.T) {
 // TestRestoreAFailedAnchorSaysWhatWasLeft is LOW 5: past the verification the
 // config stays moved, and a failure of the checkout's edit says so.
 func TestRestoreAFailedAnchorSaysWhatWasLeft(t *testing.T) {
+	// The failure this test needs is the operating system refusing a write into
+	// a 0o500 directory, which a root test user is not refused.
+	if probe := t.TempDir(); os.Chmod(probe, 0o500) == nil {
+		t.Cleanup(func() { _ = os.Chmod(probe, 0o700) })
+		if f, err := os.Create(filepath.Join(probe, "probe")); err == nil {
+			f.Close()
+			t.Skip("the directory is writable despite its mode (running as root)")
+		}
+	}
 	r, _ := newRestoreRig(t)
 	restoreManagedOld(r)
 	calls := recordRestoreApply(t, r)
