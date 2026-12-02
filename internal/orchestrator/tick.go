@@ -118,6 +118,11 @@ type Tick struct {
 	// lander its pull request is merged by. Left unset the cycle follows nothing
 	// up, lands nothing and records no stop, which is the direction a seam that
 	// was never wired fails in.
+	//
+	// No production caller sets it yet: newTick builds every other seam and none
+	// of these, so a daemon follows nothing up until a task implements the three
+	// and wires them. The launcher is where that is not plumbing — the pull
+	// request an item's follow-up pushes forward is not a fact its Spec carries.
 	Stalled StalledSeams
 	// Decide is what this cycle reaches the decision agent through (O13): the
 	// agent itself and the log the fence is read from. Left unset the cycle

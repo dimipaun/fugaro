@@ -124,6 +124,12 @@ func (c *cycle) stalled(ctx context.Context) error {
 	if c.tick.Caps.KillSwitch || OverCap(c.state) || BreakerOpen(c.state, c.now) || c.paused {
 		return nil
 	}
+	// The step runs before carry, so the map an item another orchestrator holds
+	// is remembered in may not exist yet: carry makes it on first use, and this
+	// is one.
+	if c.held == nil {
+		c.held = map[string]bool{}
+	}
 	for _, w := range c.state.WorkItems {
 		if err := c.stalledItem(ctx, w.ID); err != nil {
 			return err
