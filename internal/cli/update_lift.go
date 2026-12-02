@@ -89,9 +89,20 @@ type liftStage struct {
 	// them is read once, and the lines are the one thing here that must not be
 	// said twice.
 	said bool
+
+	// held is the repositories the run held before this stage (initflow.Held,
+	// D3644): they are left as they are, so this run names nothing for one of
+	// them and the rest are named as usual (UR5).
+	held []string
 }
 
 func newLiftStage(e *initEngine) *liftStage { return &liftStage{e: e} }
+
+// Held is the repositories the run held before this stage (initflow.Held): the
+// stage names what a repository's default branch still writes, and a held
+// repository is left exactly as it is, so this run names nothing for it and
+// says so in its line (D3644, UR5).
+func (s *liftStage) Held(held []string) { s.held = held }
 
 func (liftStage) Name() string { return initflow.Lift }
 
@@ -126,7 +137,7 @@ type liftPlan struct {
 func (s *liftStage) plan(ctx context.Context) (*liftPlan, error) {
 	if !s.planned {
 		s.planned = true
-		s.p, s.err = liftPlanFor(ctx, s.e, s.e.lc)
+		s.p, s.err = liftPlanFor(ctx, s.e, s.e.lc, s.held)
 	}
 	return s.p, s.err
 }
@@ -136,7 +147,7 @@ func (s *liftStage) plan(ctx context.Context) (*liftPlan, error) {
 // as the skipped step it is, and the next update — or the launch, which reads
 // the same folder and the same file at the same ref — is where the repository
 // is met.
-func liftPlanFor(ctx context.Context, e *initEngine, lc *localcfg.Config) (*liftPlan, error) {
+func liftPlanFor(ctx context.Context, e *initEngine, lc *localcfg.Config, held []string) (*liftPlan, error) {
 	p := &liftPlan{}
 	if lc == nil {
 		p.skip = "no project is selected, so there is no repository to read"
@@ -176,6 +187,10 @@ func liftPlanFor(ctx context.Context, e *initEngine, lc *localcfg.Config) (*lift
 	p.nameUnlisted(patterns, repos)
 	for _, r := range repos {
 		if r.Unreadable != "" {
+			continue
+		}
+		if slices.Contains(held, r.Repo) {
+			p.lines = append(p.lines, r.Repo+": held for you in this run, so this run names nothing for it")
 			continue
 		}
 		p.nameRepo(r, store)
