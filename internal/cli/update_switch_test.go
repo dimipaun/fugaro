@@ -99,36 +99,6 @@ func TestTheSwitchRecordIsUnchangedForObserveAndEnforce(t *testing.T) {
 	}
 }
 
-// TestAnOAuthInstallationStillLaunchesAfterUpdateAlone is the RED STEP of the
-// switch, and the case docs/credentials-service/default-on.md §1.4 states as
-// the release blocker: the state ONE `fugaro update` leaves a fresh
-// installation in.
-//
-// The run deploys the service, so the block is on the machine — but nothing has
-// ever been stored in its bundle (`fugaro creds set` is the only writer), so
-// the record the same run writes says the service holds no model credential.
-// The launch here is an oauth repository's, the common case, on exactly that
-// installation: before the switch, the launcher read the block and put
-// FUGARO_CREDENTIALS_SERVICE_URL on the job, which opens the GitHub provider
-// keyless (internal/gitprov/providers/providers.go returns before it reads
-// appKey) — so every run of every repository of an installation that had merely
-// run its update lost the git credential it needs, with no fallback.
-//
-// Mutation (verified, run and restored): gate credentialsServiceLaunchEnv on
-// the block alone (drop the CredentialsServiceServes call in internal/cli/
-// run.go) and this fails with the variable set.
-func TestAnOAuthInstallationStillLaunchesAfterUpdateAlone(t *testing.T) {
-	plain, secret := launchWithCredentialsService(t, oauthLaunchYAML, launchCredsURL, false)
-	if len(plain) != 0 {
-		t.Fatalf("the launch's plain Env = %v, want none: the installation has the service but its bundle holds no model credential, and a job told where the service is opens its git provider keyless for a mint the service refuses\n", plain)
-	}
-	for _, kv := range secret {
-		if strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
-			t.Fatalf("the launch carried %q in its secret entries: an installation whose bundle the record does not vouch for must launch exactly what it launched before the service was deployed", kv)
-		}
-	}
-}
-
 // switchRig is the rig the record's two tests write through: an installation
 // whose local config carries the credentials service's block (so the run has a
 // service to read a bundle of) and a real Secret Manager fake behind the

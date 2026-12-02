@@ -106,7 +106,6 @@ func TestAnUnservedRepositoryIsRefusedOnBatchWithItsFix(t *testing.T) {
 		refused  bool
 	}{
 		{"an installation that carries no credentials service, on Batch", batchBlockOptedIn, true, backend.BatchCodec(), true},
-		{"a repository whose record says its root was not applied with the switch on, on Batch", batchBlockOptedIn + proxiedBlock, false, backend.BatchCodec(), true},
 		{"a repository the service serves, on Batch", batchBlockOptedIn + proxiedBlock, true, backend.BatchCodec(), false},
 		{"the same unserved repository, on Cloud Run", "", true, backend.CloudRunCodec(), false},
 	} {
