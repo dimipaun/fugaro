@@ -3444,12 +3444,12 @@ Flags:
 
 Subcommands:
 
-- `fugaro creds ls` -- List the credentials the bundle secret holds: names and metadata, never a value (the owner)
+- `fugaro creds ls` -- List the credentials the bundle secret holds: names and metadata, never a value
 - `fugaro creds set` -- Set or replace one credential in the credentials service's bundle secret (the owner)
 
 ## `fugaro creds ls`
 
-List the credentials the bundle secret holds: names and metadata, never a value (the owner)
+List the credentials the bundle secret holds: names and metadata, never a value
 
 List the credentials the credentials service's bundle secret holds: one row
 per credential in the document, with its NAME, whether it is PRESENT, and the
@@ -3486,8 +3486,8 @@ reason: the row would say nothing about a token the store holds something
 about. A project with no Firebase backend has no such store, and its rows carry
 the record's facts alone.
 
-It is refused from a coding agent's session and from a run's process, before
-anything is read.
+It is refused from a run's process, before anything is read. An agent's session
+may run it: the listing is names and non-secret facts, and never a value.
 
 Usage: `fugaro creds ls`
 

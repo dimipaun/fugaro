@@ -850,9 +850,9 @@ func TestCredsLsNeverEchoesAnArgument(t *testing.T) {
 	}
 }
 
-// Owner-run only, and the refusal comes first: before anything is read and
-// before the cloud is opened, in a coding agent's session and in a run's own
-// process. Nothing of the bundle — not even its existence — reaches either.
+// The writer is owner-run only, and the refusal comes first: before anything is
+// read and before the cloud is opened, in a coding agent's session. Nothing of
+// the bundle — not even its existence — reaches it.
 func TestCredsSetRefusedInAgentSession(t *testing.T) {
 	f := credsFixtureFor(t)
 	f.seed(t, []byte(config.ClaudeOAuthToken+": "+credsValue(t, "existing")+"\n"))
@@ -865,12 +865,39 @@ func TestCredsSetRefusedInAgentSession(t *testing.T) {
 	if !strings.Contains(err.Error(), "nothing was written") || !strings.Contains(err.Error(), "CLAUDECODE") {
 		t.Errorf("the refusal does not name the marker: %v", err)
 	}
-	_, _, err = execute(t, "creds", "ls")
-	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "nothing was read") {
-		t.Fatalf("creds ls in an agent's session = %v, want a refusal", err)
-	}
 	if n := len(f.Requests()); n != 0 {
 		t.Fatalf("%d request(s) were made from an agent's session", n)
+	}
+	if n := f.writes(); n != 0 {
+		t.Fatalf("%d version(s) were written from an agent's session", n)
+	}
+}
+
+// The reader is not owner-run only: an agent's session runs it — the owner's
+// ruling of 2026-12-02, so a 401 from the model provider can be diagnosed
+// against the credentials the service holds — while the listing stays names
+// and non-secret facts, never a value.
+func TestCredsLsRunsInAgentSession(t *testing.T) {
+	f := credsFixtureFor(t)
+	values := []string{credsValue(t, "oauth"), credsValue(t, "anthropic")}
+	f.seed(t, []byte(config.ClaudeOAuthToken+": "+values[0]+"\n"+
+		config.AnthropicSecret+": "+values[1]+"\n"))
+	t.Setenv("CLAUDECODE", "1")
+
+	for _, args := range [][]string{{"creds", "ls"}, {"creds", "ls", "--json"}} {
+		out, errOut, err := execute(t, args...)
+		if err != nil {
+			t.Fatalf("%v in an agent's session = %v (stderr %q)", args, err, errOut)
+		}
+		for _, want := range []string{config.ClaudeOAuthToken, config.AnthropicSecret} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v does not hold %q:\n%s", args, want, out)
+			}
+		}
+		assertNoValue(t, out+errOut, values...)
+	}
+	if n := f.reads(); n != 2 {
+		t.Fatalf("%d container read(s) from an agent's session, want 2", n)
 	}
 	if n := f.writes(); n != 0 {
 		t.Fatalf("%d version(s) were written from an agent's session", n)
