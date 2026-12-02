@@ -47,6 +47,7 @@ setup() {
   cp "$here/deploy-portal.sh" "$work/repo/scripts/"
   cp "$root/ee/portal/firebase.json" "$work/repo/ee/portal/firebase.json"
   cp "$root/ee/portal/firebase.staging.json" "$work/repo/ee/portal/firebase.staging.json"
+  cp "$root/ee/portal/.env.staging" "$work/repo/ee/portal/.env.staging"
   cp "$root/ee/keyservice/terraform/services/variables.tf" \
     "$work/repo/ee/keyservice/terraform/services/variables.tf"
   # A second configuration, naming another region: --region is only accepted
@@ -65,6 +66,15 @@ setup() {
   for tool in gcloud firebase node; do
     printf '#!/usr/bin/env bash\necho "%s $*" >>"%s"\n' "$tool" "$work/calls" >"$work/bin/$tool"
   done
+  # firebase also answers a web app's sdkconfig, which is where the script reads the
+  # web API key when the env file names the app and the key is not exported.
+  cat >"$work/bin/firebase" <<EOF2
+#!/usr/bin/env bash
+echo "firebase \$*" >>"$work/calls"
+if [[ "\$1 \$2" == "apps:sdkconfig WEB" ]]; then
+  echo '{ "projectId": "example", "apiKey": "key-from-firebase", "appId": "'"\$3"'" }'
+fi
+EOF2
   # git answers the two questions the script asks it: HEAD's sha, and whether the
   # tree is clean. STUB_DIRTY makes the second one say it is not.
   cat >"$work/bin/git" <<EOF
@@ -82,7 +92,7 @@ EOF
   cat >"$work/bin/npm" <<EOF
 #!/usr/bin/env bash
 echo "npm \$*" >>"$work/calls"
-if [[ "\$*" == "run build" && -z "\${STUB_EMPTY_DIST:-}" ]]; then
+if [[ "\$*" == "run build"* && -z "\${STUB_EMPTY_DIST:-}" ]]; then
   mkdir -p dist && echo '<!doctype html>' >dist/index.html
 fi
 EOF
@@ -266,6 +276,47 @@ for missing in "${BUNDLE_ENV[@]%%=*}"; do
   [[ $out == *"$missing"* ]] || fail "the refusal does not name $missing: $out"
   [[ ! -s $work/calls ]] || fail "a run without $missing ran tools first: $(cat "$work/calls")"
 done
+
+# 5a. The staging project builds from the committed ee/portal/.env.staging with
+#     nothing exported: the web API key is read from Firebase for the app the file
+#     names, and the build runs in the staging mode.
+setup
+set +e
+out=$(env "${CLEAR_MARKERS[@]}" PATH="$work/bin:/usr/bin:/bin" \
+  bash "$work/repo/scripts/deploy-portal.sh" --project fugaro-staging --dry-run 2>&1)
+status=$?
+set -e
+[[ $status -eq 0 ]] || fail "a staging dry run with no exports exited $status: $out"
+called "npm run build -- --mode staging" || fail "the staging build did not run in the staging mode: $(cat "$work/calls")"
+app_id=$(sed -n 's/^VITE_FIREBASE_APP_ID=//p' "$root/ee/portal/.env.staging")
+called "firebase apps:sdkconfig WEB $app_id --project fugaro-staging" ||
+  fail "the web API key was not read from the app the env file names: $(cat "$work/calls")"
+
+# 5b-. An exported web API key wins, and Firebase is not asked for it.
+setup
+set +e
+out=$(env "${CLEAR_MARKERS[@]}" VITE_FIREBASE_API_KEY=exported-key PATH="$work/bin:/usr/bin:/bin" \
+  bash "$work/repo/scripts/deploy-portal.sh" --project fugaro-staging --dry-run 2>&1)
+status=$?
+set -e
+[[ $status -eq 0 ]] || fail "a staging dry run with the key exported exited $status: $out"
+called "apps:sdkconfig" && fail "the script asked Firebase for a key that was exported: $(cat "$work/calls")"
+
+# 5b--. A value the env file lacks is still refused, naming it.
+setup
+perl -ni -e 'print unless /^VITE_FIREBASE_AUTH_DOMAIN=/' "$work/repo/ee/portal/.env.staging"
+set +e
+out=$(env "${CLEAR_MARKERS[@]}" PATH="$work/bin:/usr/bin:/bin" \
+  bash "$work/repo/scripts/deploy-portal.sh" --project fugaro-staging --dry-run 2>&1)
+status=$?
+set -e
+[[ $status -ne 0 && $out == *VITE_FIREBASE_AUTH_DOMAIN* ]] ||
+  fail "an env file without VITE_FIREBASE_AUTH_DOMAIN was accepted or the refusal does not name it ($status): $out"
+
+# The env file holds nothing a secret scanner would take for a credential: the web
+# API key is read from Firebase instead.
+grep -qE 'AIza|sk-ant-|ghp_|github_pat_' "$root/ee/portal/.env.staging" &&
+  fail "ee/portal/.env.staging holds a credential-shaped value"
 
 # 5b. P1.7's files are refused when they are missing, before anything is built:
 #     the build definition and the two programs are that task's, none of them is
