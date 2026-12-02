@@ -16,7 +16,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repourl"
@@ -176,7 +175,6 @@ func profileJobRun(t *testing.T, profile, entry, cfg, mode, capUSD, policy strin
 	job := projectJob{profile: profile, entry: entry, provider: "github", slugRepo: "acme/app"}
 	b := projectRunCfg(t, job, cfg, mode, capUSD, policy)
 	b.deps.Local, b.deps.Project, b.deps.GatewayUpstream = false, "aurora", ""
-	b.deps.Env = append(b.deps.Env, providers.EnvCredentialsServiceURL+"="+proxyServiceEnv)
 	return b
 }
 

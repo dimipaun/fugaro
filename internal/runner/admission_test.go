@@ -16,7 +16,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -361,7 +360,6 @@ func TestProxiedRunRefusesAStaleEndpointOrigin(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := admissionRun(t, "bitbucket", "acme/app", "off", "", policy)
-			b.deps.Env = append(b.deps.Env, providers.EnvCredentialsServiceURL+"="+proxyServiceEnv)
 			// The launcher's own remote: what this run would fetch from if the
 			// checkout did not carry an endpoint. The checkout does.
 			b.deps.Remote = "https://bitbucket.org/acme/app.git"
