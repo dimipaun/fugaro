@@ -2590,6 +2590,7 @@ func runGateEnv(t *testing.T, r *releaseRepo, g *ghState, sha, tag string, extra
 		"GITHUB_REPOSITORY="+repoSlug(r.bare),
 		"GATE_WAIT_SECONDS=0",
 		"GATE_POLL_SECONDS=1",
+		"GATE_LISTING_SECONDS=0",
 	)
 	cmd.Env = append(cmd.Env, g.env...)
 	cmd.Env = append(cmd.Env, extra...)
@@ -2667,6 +2668,26 @@ func TestGateDispatchesARunNobodyStarted(t *testing.T) {
 	}
 	if lines := workflowRunLines(t, g); len(lines) != 1 {
 		t.Errorf("the gate dispatched %v, want exactly one run", lines)
+	}
+}
+
+// TestGateDoesNotDispatchAgainForARunTheCallerJustStarted: the hotfix release
+// dispatches its own full run and then runs this gate seconds later, and the
+// commit's runs list that run a little after the run list shows it. A gate that
+// dispatched on its first empty read started a second full run on the same
+// commit, 23 minutes of runner for nothing (2026-12-02, release/0.32).
+func TestGateDoesNotDispatchAgainForARunTheCallerJustStarted(t *testing.T) {
+	r := newReleaseRepo(t)
+	sha := tagCommit(t, r)
+	g := newGHState(t, r, greenChecks())
+	ciRuns(t, g)
+	late := time.AfterFunc(1500*time.Millisecond, func() { ciRuns(t, g, sha+"\tci (full)\t"+sha) })
+	defer late.Stop()
+
+	res := runGateEnv(t, r, g, sha, "v0.12.0", "GATE_WAIT_SECONDS=30", "GATE_POLL_SECONDS=1", "GATE_LISTING_SECONDS=1")
+	res.requireSuccess(t)
+	if lines := workflowRunLines(t, g); len(lines) != 0 {
+		t.Errorf("the gate dispatched %v for a commit whose run appeared a moment later, want none", lines)
 	}
 }
 
