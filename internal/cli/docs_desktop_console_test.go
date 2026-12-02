@@ -7435,6 +7435,7 @@ func (h *gateHarness) run(t *testing.T, extra ...string) (bool, string) {
 		// running check fails on the first pass rather than after a poll.
 		"GATE_WAIT_SECONDS=0",
 		"GATE_POLL_SECONDS=1",
+		"GATE_LISTING_SECONDS=1",
 		"FAKE_GH_LOG="+filepath.Join(h.root, "gh.log"),
 		"FAKE_GH_ORIGIN="+h.origin,
 		"FAKE_GH_STATE="+filepath.Join(h.root, "target.tsv"),
