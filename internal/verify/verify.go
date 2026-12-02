@@ -249,7 +249,9 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	}
 	// What the command is told to measure (D3501). A build, a lint and a test
 	// rerun make no selection of their own: they are handed neither variable
-	// and record no scope, which leaves them exactly as they were.
+	// and record no scope, which leaves them exactly as they were — and an
+	// outer verify's selection is taken out of the environment rather than
+	// inherited, so such a command is handed neither whatever started it.
 	scope := Scope("")
 	if o.Kind == KindTest && !o.Rerun {
 		base := ""
@@ -260,6 +262,8 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			return Record{}, err
 		}
 		env = envWithSelection(env, base, scope)
+	} else {
+		env = envWithoutSelection(env)
 	}
 
 	var command string
@@ -549,20 +553,25 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 	return "", nil
 }
 
-// envWithSelection is env with EnvBase and EnvScope set — base may be empty,
-// which says the command measures from the base branch. An entry the
-// environment already carries is replaced rather than left beside the new one:
-// a command must see the value this verify computed, never one an outer verify
-// left behind. Nothing is written through to env.
+// envWithSelection is env without the two selection variables, plus the two
+// this verify computed — base may be empty, which says the command measures
+// from the base branch. Nothing is written through to env.
 func envWithSelection(env []string, base string, scope Scope) []string {
-	out := make([]string, 0, len(env)+2)
+	return append(envWithoutSelection(env), EnvBase+"="+base, EnvScope+"="+string(scope))
+}
+
+// envWithoutSelection is env with EnvBase and EnvScope removed: a build, a
+// lint and a test rerun are handed neither, so an outer verify's selection
+// must not reach them (docs/design/v1.md).
+func envWithoutSelection(env []string) []string {
+	out := make([]string, 0, len(env))
 	for _, e := range env {
 		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
 			continue
 		}
 		out = append(out, e)
 	}
-	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
+	return out
 }
 
 func lastTest(stateDir string) (*Record, error) {
