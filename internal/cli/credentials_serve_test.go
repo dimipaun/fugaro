@@ -1495,7 +1495,7 @@ func TestCredentialsServiceEnvIsTheDeploymentsOwn(t *testing.T) {
 		inModule[m[1]] = true
 	}
 	pending := infraTF.CredentialsServiceEnvAwaitingTheModule()
-	read := append(slices.Clone(credentialsServiceEnvNames), envVerifierAccounts, envPersonAccounts, envLauncherAccounts, envCoordinatorAccount, envReviewJobAccounts, envSharedJobAccounts, envBuildAccounts, envRunsBucket, envOrchestratorAccounts, envSignerAccount, envRosterServiceAccounts, envImplicitAdmins)
+	read := append(slices.Clone(credentialsServiceEnvNames), envVerifierAccounts, envPersonAccounts, envLauncherAccounts, envCoordinatorAccount, envReviewJobAccounts, envSharedJobAccounts, envBuildAccounts, envRunsBucket, envOrchestratorAccounts, envSignerAccount, envRosterServiceAccounts, envImplicitAdmins, envBatchEnabled)
 	for _, n := range read {
 		if slices.Contains(pending, n) {
 			if inModule[n] {

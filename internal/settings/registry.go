@@ -387,13 +387,17 @@ var yamlMeta = map[string]Row{
 	"followup.trusted":      {Default: unset("nobody")},
 	"followup.allow_public": {Default: unset("false")},
 
-	// A repository's A/B opt-out (D556, F18). The block is the project layer's
-	// and rate is the one leaf a repository may write, only downward to 0
-	// (validateRepoAB reads a repository's ab: block and refuses every other
-	// key), so the row is the block's own family's: `models` names the command
-	// that decides sampling, as the five `layer.ab.*` rows beside it do, and the
-	// write refuses the key in that family's name rather than offering a
-	// generic edit at a rate the project's own ceiling decides.
+	// A repository's A/B opt-out (D556, F18), which B9 (D3237) lifted in
+	// release B (XB3): the block is the project layer's and rate was its one
+	// repository-writable leaf, only downward to 0, until release B refused a
+	// repository's ab: block entirely. The row is the block's own family's:
+	// `models` names the command that decides sampling, as the five
+	// `layer.ab.*` rows beside it do, and the write refuses the key in that
+	// family's name rather than offering a generic edit at a rate the project's
+	// own ceiling decides. The row admits no layer of this table, because the
+	// path it names is the repository's own and what replaced it —
+	// `ab.repos.<owner/name>` in the layer file's own ab: block — is a path the
+	// scope table does not govern (config.Scopes marks the key InNoLayer).
 	"ab.rate": {Owner: "models", Default: unset("the project layer's ab.rate, or 0: no run is a challenger"), Doc: docModels},
 
 	// The tags a job of a repository's workflow needs (D1155, spec

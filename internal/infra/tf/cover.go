@@ -2340,6 +2340,13 @@ var credentialsServiceEnv = []string{
 	"FUGARO_SIGNER_ACCOUNT",
 	"FUGARO_ROSTER_SERVICE_ACCOUNTS",
 	"FUGARO_IMPLICIT_ADMINS",
+	// ... and the Batch opt-in fact (R17, D3112, BR22), which is the
+	// installation's own statement about a backend and no credential at all:
+	// credentials.tf renders it as a literal where the block says the
+	// installation has opted in, and renders nothing where it has not, which is
+	// how the process reads it as off (credsvc's BatchEnabledEnv and
+	// BatchOnValue; internal/cli's credentials_serve.go is the reader).
+	"FUGARO_BATCH_ON",
 }
 
 // intakeServiceArgs and intakeServiceEnv are the argv and the environment

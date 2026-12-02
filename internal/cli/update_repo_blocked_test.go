@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -106,61 +107,41 @@ func TestUpdateConvergesPastAnInvalidCheckoutFugaroYAML(t *testing.T) {
 }
 
 // TestUpdateDoesNotBuildFromACheckoutFileTheRunDidNotOnboard (#1836, review):
-// the checkout runs past the repository stage's needs-you for the pin and the
-// plugin, which read this machine's own files, and its cloud step builds the
-// repository's job images from a fugaro.yaml no cloud run of the project reads
-// yet, billable Cloud Builds included. A working tree whose file is valid but
-// not the default branch's (an edit not merged yet) is exactly what the
-// repository stage refuses to onboard, so the run must not build for it: the
-// tolerance is for the local half, and an image from a config no cloud run of
-// the project reads is the other half.
+// a working tree whose fugaro.yaml is valid but not the default branch's (an
+// edit not merged yet) is never what an update builds from. The walk reads
+// every repository at its own default branch, so such a checkout no longer
+// stops the repository stage or the stages behind it (0.32.1: it left a whole
+// installation's job images on the previous base); the repository is onboarded
+// from the default branch's file, the run succeeds, and no job image is built
+// from the working tree's edit.
 //
 // The fixture is that drift: the default branch holds refreshYAML and the
-// working tree holds the same file with one workflow's build command changed,
-// which resolves and names this project. The checkout stage reads no working
-// tree of its own (U4, R10) — the file it builds from is the repository's
-// default branch — so what drops the step here is the repository stage's own
-// stop, which this run is at (PastStops, repositoryStopped).
+// working tree holds the same file with one workflow's build command changed.
 //
-// Mutation (run, restore): drop the repositoryStopped arm from placeFor
-// (init_checkout_upgrade.go) and this test fails — the checkout stage's own row
-// no longer says the cloud step was skipped, and the build reaches Cloud Build.
+// Mutation (run, restore): make the walk read the working tree's file instead
+// of the default branch's and the edit reaches Cloud Build, so the last check
+// fails.
 func TestUpdateDoesNotBuildFromACheckoutFileTheRunDidNotOnboard(t *testing.T) {
 	r := newConvergeRigYAML(t, v7Node(), refreshYAML)
 	currentRelease(t)
 	skillWarned.Store(false)
 	t.Cleanup(func() { skillWarned.Store(false) })
-	// One unmerged edit to the checkout's file: valid, this project's, and not
-	// the default branch's, so the repository stage stops over it.
 	checkoutFile(t, filepath.Join(r.root, "fugaro.yaml"), strings.Replace(refreshYAML, "build: sh build.sh", "build: sh build2.sh", 1))
 
 	fakeTerminal(t)
 	out, _, err := executeStdin(t, "", "update")
-	if err == nil {
-		t.Fatalf("the run reported success while the checkout's fugaro.yaml is not the default branch's:\n%s", out)
+	if err != nil {
+		t.Fatalf("the run failed over a checkout whose fugaro.yaml is not the default branch's, which the walk never reads: %v\n%s", err, out)
 	}
 	rows := stageRows(out + newestLog(t, "update"))
-	if got := rows[initflow.Repository].word; got != "left for you" {
-		t.Fatalf("the repository stage is %q, want left for you: the working tree's fugaro.yaml is not the default branch's\n%s", got, out)
+	if got := rows[initflow.Repository].word; got == "left for you" {
+		t.Fatalf("the repository stage is %q: a checkout on another file must not hold it back\n%s", got, out)
 	}
-
-	// The run's own account of what it ran for the project: its one step, the
-	// cloud build, dropped for a repository this run did not onboard — its job
-	// images are that repository's, and a build from a config no cloud run of
-	// the project reads is the half the tolerance is not for. The stage's line
-	// carries the lines' summary (U13: "1 repository: 1 skipped") and the
-	// stage's own sentence about the step it did not run: the summary counts the
-	// repository and never names the step that was dropped for it (U4).
-	if row := rows[initflow.Checkout].line; !strings.Contains(row, "1 skipped") || !strings.Contains(row, "skipped here: acme/app: cloud (") {
-		t.Errorf("the checkout stage's line is %q, want the repository's line counted in it and the cloud step dropped for a repository the repository stage did not onboard\n%s", row, out)
-	}
-	if n := len(r.builder.specs); n != 0 {
-		t.Errorf("%d job image(s) reached Cloud Build from a fugaro.yaml the repository stage did not onboard: %+v\n%s", n, r.builder.specs, out)
-	}
-	// And the parity with the other fixtures still holds: the tolerated half is
-	// the one the user's stuck line is about, and it moved.
 	if got := claudeListVersion(t, r); got != convergeRelease {
-		t.Errorf("Claude Code lists the plugin as %q after the run, want %q: the pin and the plugin are what this stage's tolerance is for\n%s", got, convergeRelease, out)
+		t.Errorf("Claude Code lists the plugin as %q after the run, want %q\n%s", got, convergeRelease, out)
+	}
+	if built := fmt.Sprintf("%+v", r.builder.specs); strings.Contains(built, "build2.sh") {
+		t.Errorf("a job image was built from the working tree's unmerged edit: %s\n%s", built, out)
 	}
 }
 

@@ -286,9 +286,7 @@ flag	accounts add	value		--repos
 flag	accounts add	value		--type
 flag	accounts alias	bool	-h	--help
 flag	accounts alias	bool	-v	--verbose
-flag	accounts alias rm	bool		--yes
 flag	accounts alias rm	bool	-h	--help
-flag	accounts alias set	bool		--yes
 flag	accounts alias set	bool	-h	--help
 flag	accounts allow	bool	-h	--help
 flag	accounts cascade	bool	-h	--help
@@ -380,7 +378,6 @@ flag	accounts rm	bool		--no-apply
 flag	accounts rm	bool	-h	--help
 flag	accounts rm	value		--profile
 flag	accounts switch	bool		--dry-run
-flag	accounts switch	bool		--yes
 flag	accounts switch	bool	-h	--help
 flag	apply	bool		--json
 flag	apply	bool		--status
@@ -1435,7 +1432,6 @@ flag	settings unset	value		--config
 flag	settings unset	value		--layer
 flag	settings unset	value		--project
 flag	settings unset	value		--repo
-flag	setup	bool		--allow-job-delete
 flag	setup	bool		--ask
 flag	setup	bool		--bake-repos
 flag	setup	bool		--check
@@ -1446,14 +1442,12 @@ flag	setup	bool		--create-project
 flag	setup	bool		--events
 flag	setup	bool		--forget
 flag	setup	bool		--json
-flag	setup	bool		--no-build
 flag	setup	bool		--no-log-isolation
 flag	setup	bool		--plan-only
 flag	setup	bool		--print-vars
 flag	setup	bool		--provision-batch
 flag	setup	bool		--publish-config
 flag	setup	bool		--repo
-flag	setup	bool		--retire
 flag	setup	bool	-h	--help
 flag	setup	value		--admin
 flag	setup	value		--alert-email
@@ -1508,7 +1502,6 @@ flag	troubleshoot	bool		--json
 flag	troubleshoot	bool	-h	--help
 flag	troubleshoot	value		--max-budget-usd
 flag	troubleshoot	value		--max-turns
-flag	update	bool		--allow-job-delete
 flag	update	bool		--ask
 flag	update	bool		--bake-repos
 flag	update	bool		--check
@@ -1519,14 +1512,12 @@ flag	update	bool		--create-project
 flag	update	bool		--events
 flag	update	bool		--forget
 flag	update	bool		--json
-flag	update	bool		--no-build
 flag	update	bool		--no-log-isolation
 flag	update	bool		--plan-only
 flag	update	bool		--print-vars
 flag	update	bool		--provision-batch
 flag	update	bool		--publish-config
 flag	update	bool		--repo
-flag	update	bool		--retire
 flag	update	bool	-h	--help
 flag	update	value		--admin
 flag	update	value		--alert-email

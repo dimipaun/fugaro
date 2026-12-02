@@ -72,6 +72,7 @@
 import { validateArguments } from './ipc'
 import type { ValidatedArguments } from './ipc'
 import type { LaunchConfirmer, SettingsConfirmView } from './launch'
+import { answerQueue } from './answers'
 import type { SettingsEntryDefault, SettingsEntryMeta, SettingsEntryRow, SettingsEntryView, SettingsView } from './settingsview'
 import { settingsDryRun, settingsEntryView, settingsView } from './settingsview'
 import type { SettingsEditPhase } from './spawn'
@@ -622,14 +623,16 @@ export const DECLINING_SETTINGS_EDITOR: SettingsEditRunner = Object.freeze({
  * with, and it is the flow's own type rather than the window's envelope
  * (`src/preload/confirm.ts`'s `ConfirmAnswer`): that one is the renderer's
  * message off the channel, and this one is what the main-process window delivers
- * once it has checked it. There are exactly four, and each is an **answer** the
+ * once it has checked it. There are exactly five, and each is an **answer** the
  * main-process window delivers -- the entry form's value or reset, the diff's
  * confirmation, the licence editor's kept key, and the operator's way out of any
  * of them (D2902, rule 12).
  *
  * `submitted` carries the value the operator typed, or `null` for "Reset to
  * default": the reset writes no value at all (`settings unset`, A4), so the two
- * are told apart here rather than by a spelling of the empty string. `confirmed`
+ * are told apart here rather than by a spelling of the empty string.
+ * `submitted-fields` is the Manage write's entry form's answer (ED3), one value
+ * per field the write declared. `confirmed`
  * carries no tick: a widening's tick is the **window's** gate, checked in the
  * main process before a yes is delivered (`CONFIRM_TICK_NEEDED`), so a flow can
  * never see a confirmation that skipped it.
@@ -643,6 +646,7 @@ export const DECLINING_SETTINGS_EDITOR: SettingsEditRunner = Object.freeze({
 export type SettingsEditorAnswer =
   | { readonly kind: 'declined' }
   | { readonly kind: 'submitted'; readonly value: string | null }
+  | { readonly kind: 'submitted-fields'; readonly values: Readonly<Record<string, string>> }
   | { readonly kind: 'confirmed' }
   | { readonly kind: 'kept'; readonly sentence: string }
 
@@ -687,38 +691,6 @@ export type SettingsEditorDeps = Omit<SettingsEditDeps, 'confirmer'> & {
 export interface SettingsEditorRunner {
   open(args: ValidatedArguments): Promise<SettingsEditOutcome>
   cancelFor(project: string): void
-}
-
-/** Answers is one edit's queue of window answers, and it exists because a
- * window answers **twice**: the entry form's submit and the diff's confirmation
- * are delivered by the same `decide`, and the two can arrive in either order
- * relative to the flow's own awaits -- a `close(id)` from an installation that
- * moved delivers a decline while the flow is still running the dry run. The
- * queue holds one until the flow asks for it, so no answer is dropped and none
- * is delivered twice. */
-interface Answers {
-  next(): Promise<SettingsEditorAnswer>
-  deliver(answer: SettingsEditorAnswer): void
-}
-
-/** answerQueue builds one edit's queue. */
-function answerQueue(): Answers {
-  const queued: SettingsEditorAnswer[] = []
-  const waiting: ((answer: SettingsEditorAnswer) => void)[] = []
-  return {
-    next(): Promise<SettingsEditorAnswer> {
-      return new Promise<SettingsEditorAnswer>((resolve) => {
-        const held = queued.shift()
-        if (held === undefined) waiting.push(resolve)
-        else resolve(held)
-      })
-    },
-    deliver(answer: SettingsEditorAnswer): void {
-      const waiter = waiting.shift()
-      if (waiter === undefined) queued.push(answer)
-      else waiter(answer)
-    },
-  }
 }
 
 /**

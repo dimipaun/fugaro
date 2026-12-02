@@ -37,6 +37,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -1128,6 +1129,19 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	} else {
 		step.Done(launchWhat(res))
 	}
+	// The run a person asked for registers as a work item of the project's
+	// orchestrator (SF3, D3620), after it is going and before the document is
+	// printed: the daemon behind the project then folds the run's outcome,
+	// counts it and follows it up when it stalls, exactly as it does one it
+	// launched itself. It is the one shape that starts NEW work — a --pr,
+	// --retry, --continues or review launch continues a run that is already an
+	// item's, and a batch launches through runAttempts above — and it is
+	// written after the start rather than before it, so a crash in between
+	// leaves a run the daemon's own adoption still takes over (D2702) instead
+	// of an item whose run never started.
+	if firstRun && o.continues == "" && res.Status == "launched" {
+		registerLaunchItem(ctx, o, spec, cmd.ErrOrStderr())
+	}
 	if o.asJSON {
 		// One document, and the step above went to stderr with it (G2). The
 		// log keeps a copy beside the screen's: the document is this
@@ -1139,6 +1153,86 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	}
 	rep.Summary()
 	return err
+}
+
+// registerLaunchItem records the run this launch started as a work item of the
+// project's own orchestrator, with the implicit approval the launch is (SF3,
+// D3620): a person who runs a task has approved the work by asking for it, so
+// the item carries the approval and the attempt the launch itself is, and the
+// daemon finds the run in the state it plans over (F63's gap).
+//
+// The write is the CLI's own, and the CLI holds no lease (D1241): what fences
+// it is the node's conditional write alone, so a node that moved under this
+// launch is a registration that did not land. Every failure here is a WARNING
+// and not a refusal — the run is already going and its money is already spent,
+// so what a failure costs is the follow-up and not the run, and the daemon's
+// adoption of the runs already in flight is what folds the run in at its next
+// start (D2702).
+func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, warn io.Writer) {
+	if warn == nil {
+		warn = io.Discard
+	}
+	failed := func(err error) {
+		fmt.Fprintf(warn, "fugaro: warning: the run was not recorded as a work item, so nothing follows it up: %s\n",
+			oneLine(strings.TrimSpace(err.Error())))
+	}
+	t, err := openOrchestratorShard(ctx, o.cloud, orchestrator.LaunchShard(spec.PlanTask), "")
+	if err != nil {
+		failed(err)
+		return
+	}
+	// The node is in the budget database, so this writer asks the one ownership
+	// question every writer into it asks, before it writes anything: a database
+	// that is not this installation's is not one a launch records into
+	// (budgetDBUnadopted).
+	if err := requireOwnBudgetDB(ctx, t.lc, t.db, "nothing was recorded"); err != nil {
+		failed(err)
+		return
+	}
+	state, etag, err := t.node.Load(ctx)
+	if err != nil {
+		failed(err)
+		return
+	}
+	// The stamp is the database's own clock (D1230): a stamp under this subtree
+	// is one the caps and the lease read, and this machine's is not one.
+	now, ok := t.db.ServerNow()
+	if !ok {
+		failed(userErr("the database answered with no clock of its own, and every stamp in the document is read from it (D1230)"))
+		return
+	}
+	// The two fields the state model requires of every item and a launch can
+	// leave empty: a task that resolved no recipe (no --recipe and no checkout
+	// of the repository) is recorded under the default one, and a launch that
+	// named no --tier is recorded as medium — the reading the plan's own import
+	// makes of a task the planner did not size (D2722), a tier being an
+	// expectation and never a cap.
+	recipeName := recipe.DefaultName
+	if spec.Recipe != nil {
+		recipeName = spec.Recipe.Name
+	}
+	tierName := string(spec.Tier)
+	if !tier.Known(spec.Tier) {
+		tierName = string(tier.Medium)
+	}
+	item := orchestrator.LaunchItem{
+		RunID: spec.RunID, Title: spec.TitleLine(), Repo: spec.Repo, Brief: spec.Task,
+		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: spec.RequestedBy,
+	}
+	next, _, err := orchestrator.RegisterLaunch(state, item, now)
+	if err != nil {
+		failed(err)
+		return
+	}
+	if next.Rev == state.Rev {
+		// The run is already an item of this node: a repeated launch, or one
+		// the daemon itself started or adopted. Nothing changed and nothing is
+		// written, so the ETag nobody's write moved stays where it is.
+		return
+	}
+	if err := t.node.Save(ctx, next, etag); err != nil {
+		failed(err)
+	}
 }
 
 // finishLaunch is everything a launch does once its spec is built, however
@@ -2423,6 +2517,12 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 		if err := checkCloneL8Image(ctx, env, spec, warn); err != nil {
 			return config.Inputs{}, err
 		}
+		// And release B's own refusal of that same file and folder, after
+		// the image gate that owes an older image the same two triggers:
+		// see releaseBRefusal.
+		if err := releaseBRefusal(ctx, env, spec, warn); err != nil {
+			return config.Inputs{}, err
+		}
 	} else {
 		if needsRecipeImage(spec, agentRecipe) {
 			if err := checkRecipeImage(ctx, env, slug, spec, kind, warn); err != nil {
@@ -2644,6 +2744,11 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 		}
 		// The same gate as the clone branch's above: see checkL8Image.
 		if err := checkL8Image(ctx, env, slug, spec, kind, warn); err != nil {
+			return config.Inputs{}, err
+		}
+		// And the same refusal as the clone branch's above: see
+		// releaseBRefusal.
+		if err := releaseBRefusal(ctx, env, spec, warn); err != nil {
 			return config.Inputs{}, err
 		}
 		// The digest drift, and the only image read of this branch that
@@ -4956,6 +5061,69 @@ func launchRecipeCleanupLines(ctx context.Context, env *cloudEnv, provider, repo
 		out = append(out, p.Path+" "+p.Message)
 	}
 	return out
+}
+
+// releaseBRefusal refuses a launch of a repository that has not moved what
+// release B refuses (XB2, XB1, XB3, B16): its default branch's fugaro.yaml may
+// write no lifted key and may not be left with an empty rigor: block, and
+// .fugaro/recipes/ may not be on that branch at all. It is the file and the
+// folder the runner itself would stop on — the key's own sentence is the one
+// the run ends with (baseRigor) — refused here, before the task, the token, the
+// claim and the execution, the way the image gates beside it are: a launch
+// release B stops is not one that is paid for first.
+//
+// Everything is read from the default branch of the checkout (R16,
+// defaultBranchParse, defaultBranchRef) and nothing at all for a launch with no
+// checkout of the repository, which is the pattern every other config-key gate
+// follows: a launch from outside the repository is judged on what the task
+// carries rather than refused for a read this CLI cannot make. The ref the run
+// checks out decides nothing here — a repository fixes its default branch, and
+// the branch under review may go on writing what the project owns (R2).
+//
+// The two keys L13 killed are not a trigger, for the gate's own reason (DK2,
+// R11): a runner older than release A already dropped them, so
+// deadGradeModelsRefusal refuses them whatever the image and whatever this
+// release is. The empty rigor: block is a trigger here as it is there: the
+// block is what release B refuses to resolve (XB1), and the sentence is
+// rigor.default's own, read from the list (config.RigorEmptyWhy).
+//
+// The folder's refusal prints PR5's lines first — one per file, and the removal
+// only where the store holds every one of them (refRecipesCleanupLines) — so a
+// person reads what to do with each file before the sentence that refuses the
+// launch, and a folder that cannot be removed whole is named file by file
+// rather than offered as a deletion that would lose one. An installation whose
+// runs bucket is not the one project recipes live in prints no line at all
+// (projectRecipesNote): the store would be read from a bucket that does not
+// hold it, and every file would be told it has no copy.
+func releaseBRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec, warn io.Writer) error {
+	root := checkoutRoot(ctx, spec.Repo)
+	if root == "" {
+		return nil
+	}
+	repo := pluginwire.Printable(spec.Repo)
+	db := defaultBranchParse(ctx, root)
+	if !db.read {
+		return nil
+	}
+	notes := config.LiftedKeyNotes(db.data)
+	notes = slices.DeleteFunc(notes, func(n config.RetiredKeyNote) bool { return deadGradeModelPath(n.Path) })
+	if len(notes) > 0 {
+		return userErr("%s (the default branch of %s)", notes[0].Why, repo)
+	}
+	if emptyRigorBlock(db.cfg) {
+		return userErr("%s (the default branch of %s)", config.RigorEmptyWhy(), repo)
+	}
+	files, known := refRecipeFiles(ctx, root, db.ref)
+	if !known || len(files) == 0 {
+		return nil
+	}
+	if projectRecipesNote(env.lc) == "" {
+		provider := env.repoProvider(spec.Repo, db.cfg)
+		for _, p := range recipesCleanupDiff(files, recipesStoreFor(ctx, env, provider, spec.Repo, files)) {
+			io.WriteString(warn, noteLine(p.Path+" "+p.Message))
+		}
+	}
+	return userErr("the default branch of %s still holds %s/: a run resolves this repository's recipes from the project store now", repo, recipe.RepoDir)
 }
 
 // printRecipeNote prints rr's note when the user chose the recipe by name

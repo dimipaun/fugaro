@@ -435,6 +435,53 @@ func TestTheLaunchNamesTheServicesReason(t *testing.T) {
 	}
 }
 
+// TestTheLaunchPrintsTheServicesReasonAndFix is BR22's CLI half (R17, D3112):
+// where the installation's credentials service was deployed without the Batch
+// opt-in, it refuses a ticket ask that names a job with identity_refused — the
+// same code its run-record refusals carry — and the sentence this launch
+// prints has to name THAT cause and its fix anyway, because the fix is not the
+// run's: an operator opts the installation in and runs `fugaro update`, which
+// deploys the service with the input on.
+//
+// It can reach a person only from here: what the service says beside the code
+// is another writer's text and is never repeated (TestTheLaunchNamesTheServicesReason),
+// and the code alone cannot tell an installation that is not opted in from a
+// run whose record names an identity this ask cannot take. The second half is
+// what keeps the two told apart: a launch whose ask names NO job never met the
+// opt-in — a Cloud Run launch does not name one — so its sentence carries the
+// run's own causes and not the operator's.
+func TestTheLaunchPrintsTheServicesReasonAndFix(t *testing.T) {
+	w := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(30*time.Minute), identitywire.TicketPath, ticketRefused))
+	_, err := w.launch(t)
+	if err == nil {
+		t.Fatal("a Batch launch whose ticket the service refused was admitted: the run it would start holds no identity (R18)")
+	}
+	said := err.Error()
+	if !strings.Contains(said, identitywire.RefusalIdentityRefused) {
+		t.Errorf("the refusal does not print the reason the service gave (%s): %v", identitywire.RefusalIdentityRefused, err)
+	}
+	if !strings.Contains(said, "Batch opt-in") || !strings.Contains(said, "backends use cloud-batch") {
+		t.Errorf("the refusal of an ask that names a job does not name the cause and the fix an operator acts on: %v", err)
+	}
+	if !strings.Contains(said, selfCommand()+" update") {
+		t.Errorf("the refusal names no update to run: %v", err)
+	}
+	if n := len(w.bf.Creates()); n != 0 {
+		t.Errorf("a refused launch created %d job(s): the refusal is before the create", n)
+	}
+
+	// The ask that names no job is answered in the run's own terms and never
+	// sent to an operator's fact: identity_refused there is the run's record.
+	cloudRun := launchTicketRefusal(identitywire.TicketRequest{Slug: "acme", Run: "20261201-090000-ab12"}, http.StatusForbidden,
+		[]byte(`{"error":"`+identitywire.RefusalIdentityRefused+`"}`))
+	if cloudRun == nil {
+		t.Fatal("a refusal the service made was answered as success")
+	}
+	if strings.Contains(cloudRun.Error(), "Batch opt-in") {
+		t.Errorf("a launch that names no job is refused with the opt-in's cause: %v", cloudRun)
+	}
+}
+
 // TestAFailedTicketCreatesNothing is BR1's ordering at its hardest (R17, O15):
 // a Batch launch whose ticket cannot be obtained is refused before ANYTHING is
 // created -- no job on the backend, no execution, no stored task, and no budget

@@ -121,8 +121,10 @@ func TestMemberAreaOutranksRigorRepos(t *testing.T) {
 // repository to another must flip the answer.
 //
 // The last tier is the repository's own file, which release A drops (S1): its
-// default and its own path areas, and the empty rigor: block, which stays an
-// opt-in until release B retires it (XB3).
+// default and its own path areas are the project's now, so what opts this
+// repository in is the level the file itself still names (the scalar shorthand)
+// and nothing else. An empty rigor: block names no level and stays no opt-in:
+// release B retires it (XB3).
 func TestConfiguredPerRepository(t *testing.T) {
 	app := Area{Name: "ui", Members: []Member{{Repo: "acme/app", Paths: []string{"ui/**"}}}, Level: POC}
 	web := Area{Name: "web", Members: []Member{{Repo: "acme/web"}}, Level: POC}
@@ -146,12 +148,44 @@ func TestConfiguredPerRepository(t *testing.T) {
 		{"a project-wide area", Config{ProjectAreas: []Area{wide}}, "acme/app", true},
 		{"a project-wide area, no repository named", Config{ProjectAreas: []Area{wide}}, "", true},
 		{"a project-wide area, another repository's run", Config{ProjectAreas: []Area{wide}}, "acme/web", true},
-		{"the repository's own block, empty", Config{RepoBlock: true}, "acme/app", true},
+		{"the repository's own block, empty", Config{RepoBlock: true}, "acme/app", false},
+		{"the repository's own block, empty, another repository named", Config{RepoBlock: true}, "acme/web", false},
 		{"the repository's own default", Config{Repo: Pro}, "acme/app", true},
 		{"the repository's own areas", Config{RepoAreas: []Area{app}}, "acme/app", true},
 	} {
 		if got := c.cfg.Configured(c.repo); got != c.want {
 			t.Errorf("%s: Configured(%q) = %v; want %v", c.name, c.repo, got, c.want)
+		}
+	}
+}
+
+// TestEmptyRigorBlockOptsInNoLonger: an empty rigor: block stops being a
+// repository's opt-in in release B (spec §5.4 "Opt-in gap", R2, XB3), because
+// RG2 moved every block that set nothing into the project layer as a
+// defaults.rigor.repos entry. The block is still refused on the default branch
+// and still dropped and named on an older ref (internal/config's
+// TestEmptyRigorBlockRefusedOnTheDefaultBranch); what it no longer does is
+// enrol the repository for backlog filing and for the mode's findings table,
+// and a project that wants a repository enrolled says so by naming it.
+//
+// The level the file itself still names is the other half and is untouched: the
+// scalar shorthand `rigor: <level>` writes a level, so it opts the repository
+// in exactly as it did before, and the two answers are read from the same
+// field pair (RepoBlock, Repo) the file leaves behind.
+func TestEmptyRigorBlockOptsInNoLonger(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		cfg  Config
+		want bool
+	}{
+		{"the empty block and nothing else", Config{RepoBlock: true}, false},
+		{"the empty block beside a project answer", Config{RepoBlock: true, Project: Pro}, true},
+		{"the empty block beside this repository's entry", Config{RepoBlock: true, ProjectRepos: map[string]Rigor{"acme/app": Pro}}, true},
+		{"the scalar shorthand the file may still write", Config{Repo: Pro}, true},
+		{"no block at all", Config{}, false},
+	} {
+		if got := c.cfg.Configured("acme/app"); got != c.want {
+			t.Errorf("%s: Configured(acme/app) = %v; want %v", c.name, got, c.want)
 		}
 	}
 }

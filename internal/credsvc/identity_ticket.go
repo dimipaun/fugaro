@@ -167,6 +167,18 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 			requestRefused+"the ask is not one JSON object of this route's fields: "+err.Error())
 		return
 	}
+	if req.Job != "" && !s.cfg.Identity.BatchEnabled {
+		// R17 (D3112): a job is named by a Batch launch and by nothing else,
+		// and this installation serves Batch only where its deploy input says
+		// so. The refusal is here — before the record is read, and long before
+		// the job the ask names exists — because it says there is nothing to
+		// create: a run launched on an installation whose service is not opted
+		// in could never be served the identity this ask would write, and a
+		// launch that failed at its claim would have been paid for.
+		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
+			requestRefused+batchNotOptedIn)
+		return
+	}
 	// The ask's own shape, before anything of the installation is read. Two of
 	// the checks are the launcher's own (mintBudgetToken refuses a slug or a run
 	// id the database would have to escape, and a slug that is not one printable

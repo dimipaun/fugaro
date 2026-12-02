@@ -2835,6 +2835,15 @@ export class GraphScreen {
     return this.document
   }
 
+  /** windowInHand is `planInHand`'s twin for the other document (GW3,
+   * I-WINDOW): the window the drawing on screen was made from, or `null` when
+   * the screen holds none. A console whose first paint was a window holds no
+   * plan document and is holding a canvas all the same, so the entry asks both
+   * when it decides whether the picture on screen is one to decorate. */
+  get windowInHand(): PlanWindowDocument | null {
+    return this.window
+  }
+
   /** load takes a plan document, the console's run list and the sentence a
    * refused scope is answered with, and answers the next drawing -- or `null`
    * when a later ask has already superseded this one.
@@ -2866,13 +2875,20 @@ export class GraphScreen {
    * answer came from. What the window has is the plan scope's whole picture -- one
    * column per plan, one "N done" card, one "+N more" per cut point -- and what it
    * has not is everything the chrome is drawn from: the streams, the release boxes
-   * and chips, the estimates and the run list. Those stay the full document's
-   * (C-WINDOW, "What the document does not carry"), which the entry reads behind
-   * this one (I-WINDOW).
+   * and chips, the estimates and the run list. Those are the full document's
+   * (C-WINDOW, "What the document does not carry"), and nothing reads it behind
+   * this one: above `PLAN_STATUS_WINDOW_CLI_FLOOR` every plan read the entry makes
+   * is the window's own or one of its pages, so a drawing made from a window has
+   * no stream tab, no release chip and no estimate (I-WINDOW).
    *
-   * **The pages already expanded go with the window they were read for.** A read
-   * that answers with a different window is a new picture, and a page of the old
-   * one is a node of a graph the reader is no longer looking at.
+   * **A page stays with a window that still carries its plan** (I-WINDOW): the
+   * cadence re-reads the window every minute (`GRAPH_REFRESH_MS`) and coming back
+   * to the tab redraws it, and both are the same picture with newer figures, so a
+   * page the reader opened must not go a minute after their press. A plan the
+   * window no longer carries takes its page with it -- a node of a plan that is
+   * not on screen is nothing to draw -- which is what this door did with every
+   * page before. What a kept page adds is its **nodes**: the figures a card wears
+   * are the fresh window's own.
    *
    * The **tab** is deliberately not reset: the window has no streams to narrow to
    * and the model ignores it, and a reader who switches back to the full document
@@ -2881,7 +2897,8 @@ export class GraphScreen {
   async loadWindow(window: PlanWindowDocument, notice: string | null = null): Promise<ScreenElement | null> {
     this.state = { ...this.state, scope: GRAPH_SCOPE_PLAN }
     this.window = window
-    this.pages = []
+    const carried = new Set(window.plans.map((plan) => plan.plan))
+    this.pages = this.pages.filter((page) => carried.has(page.plan))
     this.document = null
     this.feed = []
     this.drawnStages = ''
@@ -2927,9 +2944,19 @@ export class GraphScreen {
    * A page for a plan this window does not carry answers the drawing in hand
    * rather than nothing: the ask was about a picture the reader has replaced, and
    * the picture in hand is still the one to draw.
+   *
+   * **The notice is the caller's, as it is on every door that answers**: a page
+   * that answers is a read that answered, so the sentence a refused page read drew
+   * over the canvas goes with it (`loadWindow`'s own rule) -- a reader whose second
+   * press worked is not shown the sentence of the first.
    */
-  async loadPage(request: WindowExpand, page: PlanWindowDocument): Promise<ScreenElement | null> {
+  async loadPage(
+    request: WindowExpand,
+    page: PlanWindowDocument,
+    notice: string | null = null,
+  ): Promise<ScreenElement | null> {
     if (this.window === null) return null
+    this.notice = notice
     const answered = page.plans.find((plan) => plan.plan === request.expand)
     if (answered === undefined) return this.redraw()
     this.pages = [...this.pages, { plan: request.expand, node: request.node ?? null, page: answered }]

@@ -3505,6 +3505,10 @@ fugaro run "$TASK" --workflow <the sandbox's workflow> --ref master --json --pro
 
 ## Check 50: a Claude senior through a provider route, and whether its cache markers survive (installation fugaro only, never belong; run by you; NOT RUN)
 
+### Run of 2026-12-01: FAIL (script defects), NOT PASSED (`fugaro-dev`, `fugaro` 0.32.0; owner-run, no agent ran any step of it)
+
+**FAILED on three rows, all in the script, and the number was not recorded.** `switch`: after `fugaro project routing set claude --via openrouter --models claude-sonnet-5-5`, `fugaro budget prices` printed only its catalog header where the row looks for `anthropic/claude-sonnet-5.5`. `direct-run`: the direct arm publishes `via: direct`, and the launch is refused (`the cascade cannot run here: this project's published policy does not turn the cascade on`) because the repository's own config asks for the cascade; there is no direct arm on this release. After the restore the last step polled `fugaro runs ls` for its run while the update's reindex hid the new run, so it waited the hour and the owner ended it with Ctrl-C (exit 130); that run (`6636`) had halted at bootstrap, its identity claim refused. The restore itself passed (config put back byte for byte, scratch removed). The repair of the three rows is filed; rerun after it merges.
+
 **The number this check records is ONE figure: the routed run's own `cache_read`.** Everything else on the line is what that figure is read against. The check runs the same committing task twice on a Claude senior — once through the Anthropic path, once down a provider route — and reads the `model call` lines of each run's reviewer stage out of Cloud Logging: `cache_read`, `cache_write_5m`, the token counts, `serving_model`, `priced_as` and `route`, with each run's `cost.model_usd` and `cost.reported_usd` beside them. A routed Claude that never reports a cache read is charged the full input rate for every token it re-sends — over a long senior review, the difference between list price and several times list price. That comparison is the design's §6.2 open question, and what `fugaro doctor --all`'s `routing-cache-markers` check reports as unmeasured (`docs/multi-model.md`) until this check runs.
 
 **The script is how you run it, and no agent runs any step of it.** `scripts/live-checks/check50.sh` does every read, write and run below; its test, `scripts/live-checks/check50_test.sh`, drives every step of it against fake tools and is run by `go test ./scripts`. You run it at your own terminal, on the **installation `fugaro`** (GCP project `fugaro-dev`) and in the **sandbox repository only** (`edgeappinc/fugarosandbox`). **Never `belong`**: the account, the region and the checkout are all checked before anything runs, and the region and the GCP project are refused by name when they are not this check's.
@@ -10591,12 +10595,20 @@ fugaro backends use cloud-batch --project fugaro
 **FACT:** the whole output and the exit code. **expected output:** `point <path> at cloud-batch: its
 runs are launched on cloud-batch from the next run on`, then `every run of fugaro is launched on Cloud
 Batch from now on: one VM per run, with a Docker daemon, and that VM and its job are the reaper's to
-sweep (fugaro backends use cloud-run moves it back to Cloud Run)`, and `exit: 0`. It asks nothing
+sweep (fugaro backends use cloud-run moves it back to Cloud Run)`, then, because the operator's
+selection is what opts the installation in and the root that follows it has not been applied yet,
+`fugaro update is the next step: it applies the compute root this selection calls for, and every
+launch is refused until it has run`, and `exit: 0`. It asks nothing
 (the no-prompt policy) and it keeps every other byte of the project config. **FACT:** the two
 refusals, read before the write is accepted. **expected output:** on an installation whose config
 carries no `batch:` block, `refusing to select cloud-batch: this installation's config carries no
 batch block …`; on one whose Batch checks do not pass, `refusing to select cloud-batch: N of fugaro
-doctor's Batch checks do not pass for this installation -- …` with the first three checks named. Run
+doctor's Batch checks do not pass for this installation -- …` with the first three checks named — and
+the checks whose fix is `fugaro update` alone (R14: the run accounts' roles and `actAs`, the link's
+two reads) are never among them, because the selection is what triggers that update. Run it as a
+person who is not an operator as well: their selection lands on their own machine and reads `this
+selection is local to this machine: an operator must opt the installation in` instead of the update
+line, and writes nothing into the published block. Run
 it in a coding agent's session as well: the write is refused there (it is a widening — a run's job
 gets a VM with a Docker daemon on it, design §1 — the same class as the provisioning step's own
 refusal), and `fugaro backends use cloud-run` is never refused. **FACT:** that `backend:` is not
@@ -16429,7 +16441,11 @@ that was already in flight — the run's review stage served by an account its o
 returns to the owner as a decision rather than as a task, because the alternative is a resolver that reads
 the block again per stage, which is a different design and not a fix.
 
-## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; NOT RUN)
+## Check 410: the failure line, and a diagnosis with no setup (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defects, #4602 and #4606); rerun owed)
+
+### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
+
+**FAILED, twice, on the script.** The first run's probe ran inside a checkout (fixed, #4602). The rerun's diagnosis row failed (`troubleshoot` exited 2, the cause not yet read) and its scratch row failed (a late write left the directory; #4606 retries the removal once and puts `troubleshoot`'s stderr in the row). Rerun after pulling `main` at #4606.
 
 **NOT RUN.** Written by task **T-DG10** of
 [diagnose-agent/implementation-plan.md](diagnose-agent/implementation-plan.md) — its "Checks (410–419
@@ -16490,7 +16506,11 @@ the probe never finishing inside its timeout, or a row it could not read. A key 
 **What waits on it.** Nothing gates on it and it gates nothing: it is the owner's reading of T-DG9's
 sentence and of the command end to end on a machine that is not the author's.
 
-## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; NOT RUN)
+## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); rerun owed)
+
+### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
+
+**Not read.** The run's probe ran inside a checkout (fixed, #4602); the scratch removal retries once and the diagnosis row carries stderr (#4606). Rerun after pulling `main` at #4606.
 
 **NOT RUN.** Written by task **T-DG10** of
 [diagnose-agent/implementation-plan.md](diagnose-agent/implementation-plan.md) and **run by you**: the
@@ -18646,7 +18666,11 @@ build's own transcript's last line is in the block.
 **Paste back:** the whole `CHECK 381 RESULT` block and nothing else — it carries the caps before and after, the
 sentence the refusal printed and the row that says the caps are back.
 
-## Check 382: a coding agent's `budget set` raise is refused, and the refusal carries the command its owner can run (a sandbox repository checkout only, never `belong`; one script you run; NOT RUN)
+## Check 382: a coding agent's `budget set` raise is refused, and the refusal carries the command its owner can run (a sandbox repository checkout only, never `belong`; one script you run; RUN 2026-12-01: PASS)
+
+### Run of 2026-12-01 (`fugaro-dev`, `fugaro` 0.32.0; owner-run, no agent ran any step of it)
+
+**PASSED, exit 0, and a defect the row did not see.** The refusal named the owner's own step and applied nothing, but its command line ended with the change's own description (`... --project=fugaro config/caps/repos/<slug>: caps of <repo> daily: not set -> $0.01`), so pasting it fails at once on a stray argument. The command row passed because it matched flags only; the refusal's line and the row are filed as a fix (the printed command alone on its line, the row failing on a stray word).
 
 **NOT RUN.** Written by task **T14** of
 [docs/no-prompt-policy/implementation-plan.md](no-prompt-policy/implementation-plan.md) — its "Checks 380–382"

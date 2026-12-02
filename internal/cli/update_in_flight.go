@@ -413,10 +413,6 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 		steps = append(steps, inFlightStep{
 			line: "policy: a cascade project's runs pick up the new policy at their next model call"})
 	}
-	if e.liftLowersCaps(ctx, db) {
-		steps = append(steps, inFlightStep{
-			line: "caps: a repository cap above the project's ceiling is lowered in place, and a lease compares against the lower figure from then on"})
-	}
 	if e.credentialsWindowOpens(ctx, db) {
 		steps = append(steps, inFlightStep{
 			line: "credentials service: a call between the node's raise and its move is refused"})
@@ -547,76 +543,6 @@ func (e *initEngine) managedProjectRead(ctx context.Context) bool {
 	}
 	managed, err := r.managedProject(ctx, e.c)
 	return err == nil && managed
-}
-
-// liftLowersCaps is whether this run's lift stage can lower a repository cap
-// that a run in flight is compared against (B18): a repository node whose cap
-// stands above the project's ceiling is lowered in place, and from then on a
-// lease of that repository compares against the lower figure. The ceiling is
-// the global cap where one is set and the default for repositories with no node
-// of their own otherwise, which is the figure budget.Evaluate takes for the
-// repository — so a project with a global cap set has nothing to lower here,
-// because its runs already meet the lower figure.
-//
-// Like budgetModeBindsRuns it errs towards naming a step that may end up doing
-// nothing: the cap planner is registered by RC4, and a run whose planner cannot
-// read the repositories leaves the nodes alone.
-func (e *initEngine) liftLowersCaps(ctx context.Context, db *rtdb.Client) bool {
-	caps, err := readLiftCaps(ctx, db)
-	if err != nil {
-		return false
-	}
-	perRun := capsCeiling(
-		perRunOf(caps.Global), perRunOfDefaults(caps.Defaults))
-	daily := capsCeiling(
-		dailyOf(caps.Global), dailyOfDefaults(caps.Defaults))
-	for _, rc := range caps.Repos {
-		if rc.PerRunMicros != nil && perRun != nil && *rc.PerRunMicros > *perRun {
-			return true
-		}
-		if rc.DailyMicros != nil && daily != nil && *rc.DailyMicros > *daily {
-			return true
-		}
-	}
-	return false
-}
-
-// capsCeiling is the figure a repository's cap is judged against: the global
-// one where it is set, the default otherwise, and neither when neither is set —
-// a project with no ceiling has nothing above it to lower.
-func capsCeiling(globalBudget, fallback *budget.Micros) *budget.Micros {
-	if globalBudget != nil {
-		return globalBudget
-	}
-	return fallback
-}
-
-func perRunOf(g *budget.GlobalCaps) *budget.Micros {
-	if g == nil {
-		return nil
-	}
-	return g.PerRunMicros
-}
-
-func dailyOf(g *budget.GlobalCaps) *budget.Micros {
-	if g == nil {
-		return nil
-	}
-	return g.DailyMicros
-}
-
-func perRunOfDefaults(d *budget.DefaultCaps) *budget.Micros {
-	if d == nil {
-		return nil
-	}
-	return d.RepoPerRunMicros
-}
-
-func dailyOfDefaults(d *budget.DefaultCaps) *budget.Micros {
-	if d == nil {
-		return nil
-	}
-	return d.RepoDailyMicros
 }
 
 // budgetModeBindsRuns is whether this run's budget-mode step can put the
@@ -1057,24 +983,23 @@ func (e *initEngine) markerConverges(ctx context.Context) bool {
 	return err == nil && f.Managed && f.Version == managed.MarkerVersionBuilds
 }
 
-// retireTakesExecutions is whether this run can retire at all: the two ways one
-// is reached, `--retire` and a managed project's own retirement (retireManaged,
-// issue #1794), which a plain `fugaro update` runs with no flag at all and
-// behind the gate rather than behind a typed confirmation.
+// retireTakesExecutions is whether this run can retire at all: a managed
+// project's own retirement (retireManaged, issue #1794), which a plain
+// `fugaro update` makes with no flag at all and behind the gate rather than
+// behind a typed confirmation, and the retirement a run at a terminal makes
+// for a project nothing flags (UO4a, D3421: the flag that used to ask for it
+// is gone). Retirement has no flag any more, so those two are the whole of the
+// question.
 //
-// The second half is asked of the project's mark and not of the retirement the
-// repository stage has yet to read: whether this config change stops producing
-// an address is a fact of the stage's plan, which has not run when the door
-// speaks, so a managed update names the retirement whether or not this one will
-// delete anything. A run executing on a job the config no longer produces is
-// exactly the run this clause is for, and the alternative — silence over a
-// deletion that then happens — is the direction that leaves a person surprised.
+// It is asked of the project's mark and not of the retirement the repository
+// stage has yet to read: whether this config change stops producing an address
+// is a fact of the stage's plan, which has not run when the door speaks, so a
+// managed update names the retirement whether or not this one will delete
+// anything. A run executing on a job the config no longer produces is exactly
+// the run this clause is for, and the alternative — silence over a deletion
+// that then happens — is the direction that leaves a person surprised.
 func (e *initEngine) retireTakesExecutions(managed bool) bool {
-	o := e.r.o
-	if o.retire {
-		return true
-	}
-	return managed
+	return managed || e.r.retireByItself()
 }
 
 // sharedRootRetires is M2's own retirement: whether this update can take a

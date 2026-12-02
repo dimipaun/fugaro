@@ -420,10 +420,12 @@ func layerCheckout(t *testing.T, f *cloudFixture, repoYAML string) string {
 // back as it was.
 func publishFilePinsHere(t *testing.T, body string) string {
 	t.Helper()
-	if pins := pinsLayer(body); pins != "" {
-		cacheLayerNow(t, "aurora", pins)
+	rest, pins := testutil.TakeFilePins(body, config.LiftedKeyPaths())
+	if pins == "" {
+		return anchoredText(body)
 	}
-	return anchoredText(body)
+	cacheLayerNow(t, "aurora", pins)
+	return anchoredText(rest)
 }
 
 // publishFilePins publishes a repository file's own lifted keys as the fixture's
@@ -434,9 +436,10 @@ func publishFilePinsHere(t *testing.T, body string) string {
 // still has the last word.
 func publishFilePins(t *testing.T, f *cloudFixture, body string) string {
 	t.Helper()
-	if pinsLayer(body) == "" {
+	rest, pins := testutil.TakeFilePins(body, config.LiftedKeyPaths())
+	if pins == "" {
 		return body
 	}
 	publishedLayer(t, f, layerPins(body))
-	return anchoredText(body)
+	return anchoredText(rest)
 }

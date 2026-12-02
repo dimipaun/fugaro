@@ -104,6 +104,9 @@ init_policy_publish.go	run of the project fails on it until someone removes it. 
 init_policy_publish.go	then fugaro update
 init_policy_publish.go	then publish it with fugaro project policy publish
 init_project.go	run fugaro update
+init_retire.go	Rerun at a terminal: fugaro update
+init_retire.go	Then rerun fugaro update
+init_retire.go	rerun fugaro update
 init_retire.go	then rerun fugaro update
 init_review.go	run by fugaro update
 init_stages.go	run fugaro update

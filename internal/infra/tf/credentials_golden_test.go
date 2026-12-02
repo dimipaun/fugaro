@@ -318,6 +318,12 @@ func TestGoldenCredentialsServiceCarriesItsNames(t *testing.T) {
 		"FUGARO_SIGNER_ACCOUNT",
 		"FUGARO_ROSTER_SERVICE_ACCOUNTS",
 		"FUGARO_IMPLICIT_ADMINS",
+		// ... and the Batch opt-in fact (BR22, R17): credentials.tf renders it
+		// where the block's `batch_on` is true, and no fixture here opts an
+		// installation in — the goldens are installations that never chose
+		// Batch, which is the same state as the identity three above and the
+		// state the input is off in.
+		"FUGARO_BATCH_ON",
 	} {
 		if slices.Contains(names, n) {
 			// A fixture renders it now, so it is an ordinary name above and

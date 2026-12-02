@@ -59,9 +59,16 @@ const updateBatchReleasePin = "us-east5-docker.pkg.dev/" + initProject + "/" + i
 // second half is about.
 func updateBatchRig(t *testing.T) *initRig {
 	t.Helper()
+	return updateBatchRigFacts(t, localcfg.BatchOptInOn)
+}
+
+// updateBatchRigFacts is updateBatchRig on an installation whose fact is the
+// caller's: the opt-in, or the withdrawal R16's opt-out writes (BR21).
+func updateBatchRigFacts(t *testing.T, optIn string) *initRig {
+	t.Helper()
 	r := updateRig(t)
 	computeReadyWith(t, r, computeOwnPin)
-	r.appendConfig(t, "batch:\n  image: "+computeOwnPin+"\n  opt_in: "+localcfg.BatchOptInOn+"\n")
+	r.appendConfig(t, "batch:\n  image: "+computeOwnPin+"\n  opt_in: "+optIn+"\n")
 	updateBatchOperatorOn(t, r)
 	return r
 }
@@ -147,6 +154,11 @@ func TestUpdateAppliesTheComputeRootWhereTheInstallationOptedIn(t *testing.T) {
 // Batch — is an installation `fugaro update` does not touch, and the stage is
 // not registered at all rather than skipped: a door cannot leave alone what it
 // never reaches.
+//
+// A WITHDRAWN fact is not one of these cases and is not "nobody opted in"
+// (C1: it is a written state of its own, told apart from an absent one for
+// exactly this). It reaches the stage, with the grants off — R16's opt-out, and
+// its own tests (BR21, update_batch_optout_test.go).
 func TestUpdateLeavesAnInstallationNobodyOptedInAlone(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -154,7 +166,6 @@ func TestUpdateLeavesAnInstallationNobodyOptedInAlone(t *testing.T) {
 	}{
 		{"no batch block at all", ""},
 		{"a block with no opt-in fact", "batch:\n  image: " + computeOwnPin + "\n"},
-		{"a block whose opt-in was withdrawn", "batch:\n  image: " + computeOwnPin + "\n  opt_in: " + localcfg.BatchOptInWithdrawn + "\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := updateRig(t)
@@ -206,10 +217,10 @@ func TestTheUpdatingMachinesOwnBackendDoesNotDecide(t *testing.T) {
 			t.Errorf("a machine selecting %s left the root an installation opted in to unapplied: %q\n%s", backend.CloudRun, calls, out)
 		}
 	})
-	t.Run("the machine selects Batch on an installation that opted out", func(t *testing.T) {
+	t.Run("the machine selects Batch on an installation nobody opted in", func(t *testing.T) {
 		r := updateRig(t)
 		computeReadyWith(t, r, computeOwnPin)
-		r.appendConfig(t, "batch:\n  image: "+computeOwnPin+"\n  opt_in: "+localcfg.BatchOptInWithdrawn+"\nbackend: "+backend.CloudBatch+"\n")
+		r.appendConfig(t, "batch:\n  image: "+computeOwnPin+"\nbackend: "+backend.CloudBatch+"\n")
 		updateBatchOperatorOn(t, r)
 		computeProvisioned(t, r)
 		computePlans(t, r, launcherGrantChange(updateBatchOperator))

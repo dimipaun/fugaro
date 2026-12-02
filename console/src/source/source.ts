@@ -1153,8 +1153,13 @@ export type CliBackedHandlers = Omit<
   | 'setup.plan'
   | 'setup.apply'
   | 'settings.editor.open'
+  // The two Manage windows (ED3, D3536) are omitted for `settings.editor.open`'s
+  // own reason: each needs the confirmation window the two writes below are
+  // driven through, and `src/main/handlers.ts` joins them over this surface.
+  | 'models.add.open'
   | 'models.add.plan'
   | 'models.add'
+  | 'image.add.open'
   | 'image.add.plan'
   | 'image.add'
   // The fleet halt (the console-fixes plan's RH, D3530) is omitted for the

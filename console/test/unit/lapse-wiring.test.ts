@@ -42,6 +42,7 @@ import { LAPSE_REFUSAL } from '../../src/main/licence-state'
 import type { ChildSpawner, SpawnedChildLike } from '../../src/main/spawn'
 import { IMAGE_ADD_COMMAND } from '../../src/main/imagesview'
 import type { ConfirmSubject, LaunchConfirmer } from '../../src/main/launch'
+import type { ManageAddConfirmer } from '../../src/main/confirm'
 import type { BoundInstallation } from '../../src/source/cli'
 import { itHostRoute } from '../support/hostRoute'
 
@@ -163,13 +164,21 @@ interface Confirmed {
 
 /** aConfirmer records the windows the flows open and hands the case their own
  * `decide`, which is the path no IPC handler is on. */
-function aConfirmer(): { readonly confirmer: LaunchConfirmer; readonly opened: Confirmed[] } {
+function aConfirmer(): {
+  readonly confirmer: LaunchConfirmer & ManageAddConfirmer
+  readonly opened: Confirmed[]
+} {
   const opened: Confirmed[] = []
-  const confirmer: LaunchConfirmer = {
+  const confirmer: LaunchConfirmer & ManageAddConfirmer = {
     open: (subject, decide) => {
       opened.push({ subject, decide })
     },
     close: () => undefined,
+    // No Manage window opens here: the flows under test reach the window through
+    // their own `.plan` operations, and a subject handed to this confirmer is
+    // declined at once rather than left waiting.
+    askAdd: (_subject, decide) => decide({ kind: 'declined' }),
+    settleAdd: () => false,
   }
   return { confirmer, opened }
 }

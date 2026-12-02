@@ -2319,16 +2319,16 @@ func TestNoServiceRunsAsADefaultAccount(t *testing.T) {
 func TestTheIntakeIsTheRevisionThatLandsFirst(t *testing.T) {
 	minter := tfRootBlock(t, servicesRoot, `resource "google_cloud_run_v2_service" "minter"`)
 	got, ok := tfAttr(minter, "depends_on")
-	if !ok || tfCompact(got) != "[google_cloud_run_v2_service.intake]" {
+	if !ok || tfCompact(got) != "[google_cloud_run_v2_service.api]" {
 		if got == "" {
 			got = "nothing"
 		}
-		t.Errorf("the minter service in %s depends on %s, want [google_cloud_run_v2_service.intake]: a minter revision that lands before the intake's fails every mint for the length of the deploy, since the answer it writes carries a field the released intake refuses the whole answer over", servicesRoot, got)
+		t.Errorf("the minter service in %s depends on %s, want [google_cloud_run_v2_service.api]: a minter revision that lands before the intake's fails every mint for the length of the deploy, since the answer it writes carries a field the released intake refuses the whole answer over", servicesRoot, got)
 	}
 
-	intake := tfRootBlock(t, servicesRoot, `resource "google_cloud_run_v2_service" "intake"`)
+	intake := tfRootBlock(t, servicesRoot, `resource "google_cloud_run_v2_service" "api"`)
 	if strings.Contains(tfCompact(intake), "google_cloud_run_v2_service.minter") {
-		t.Errorf("the intake service in %s names the minter's service:\n%s\nthe intake is the revision that lands first, so anything it writes about the minter is either the reverse edge — a cycle, and one Terraform will not apply — or a reach the intake does not have", servicesRoot, strings.TrimSpace(intake))
+		t.Errorf("the api service in %s names the minter's service:\n%s\nthe intake is the revision that lands first, so anything it writes about the minter is either the reverse edge — a cycle, and one Terraform will not apply — or a reach the intake does not have", servicesRoot, strings.TrimSpace(intake))
 	}
 }
 

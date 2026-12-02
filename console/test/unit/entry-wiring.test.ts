@@ -157,6 +157,7 @@ import {
   GRAPH_ESTIMATE_COST_HIDDEN_WORD,
   GRAPH_ESTIMATE_MINUTES,
   GRAPH_ESTIMATE_READY,
+  GRAPH_REFRESH_MS,
   GRAPH_SCOPE_ALL,
   GRAPH_SCOPE_PLAN,
 } from '../../src/renderer/screens/graph'
@@ -219,11 +220,9 @@ import {
   CREDENTIALS_SERVICE_TITLE,
 } from '../../src/renderer/screens/credentialsservice'
 import {
-  LICENCE_BOX_CLASS,
   LICENCE_BUSY,
-  LICENCE_HINT,
-  LICENCE_SAVED_WORD,
-  LICENCE_SUBMIT_CLASS,
+  LICENCE_EDIT_CLASS,
+  LICENCE_EDIT_WORD,
   LICENCE_TITLE,
 } from '../../src/renderer/screens/licence'
 import { MANAGED_BUSY, MANAGED_TITLE } from '../../src/renderer/screens/managed'
@@ -275,7 +274,12 @@ import {
  * read, above its version floor`); with `floor` unset the mock is a pass-through
  * and nothing here behaves differently.
  */
-const floor = vi.hoisted(() => ({ value: null as string | null, merges: null as string | null, whoami: null as string | null }))
+const floor = vi.hoisted(() => ({
+  value: null as string | null,
+  merges: null as string | null,
+  window: null as string | null,
+  whoami: null as string | null,
+}))
 
 vi.mock('../../src/shared/version', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/shared/version')>()
@@ -294,6 +298,14 @@ vi.mock('../../src/shared/version', async (importOriginal) => {
     // cases that set it are `the Graph canvas read before its merge state`.
     planStatusNoMergesSupported: (version: string, at: string | null = floor.merges) =>
       real.planStatusNoMergesSupported(version, at),
+    // And the window's, on the same terms (I-WINDOW):
+    // `PLAN_STATUS_WINDOW_CLI_FLOOR` is `null` on this tree -- the read is in
+    // the tree and in no release -- so `planStatusWindowSupported` answers false
+    // for every installation and the Graph tab reads the plain `--all`
+    // document. The branch the released floor takes is the cases at the bottom
+    // of this file (`the Graph window read`).
+    planStatusWindowSupported: (version: string, at: string | null = floor.window) =>
+      real.planStatusWindowSupported(version, at),
     // `WHOAMI_CLI_FLOOR` is `null` on this tree, so the gate reads no role and
     // allows every control; a case that sets `floor.whoami` is the one that
     // drives a role-refused control through the booted window.
@@ -346,6 +358,7 @@ const COORDINATOR_MAP = {
 afterEach(() => {
   floor.value = null
   floor.merges = null
+  floor.window = null
   floor.whoami = null
 })
 
@@ -3623,6 +3636,14 @@ const PLAN_STATUS: unknown = JSON.parse(
   readFileSync(join(CONSOLE_ROOT, 'test', 'fixtures', 'plan-status.json'), 'utf8'),
 )
 
+/** PLAN_WINDOW is the other document the same command answers with, as the wire
+ * has it (C-WINDOW's fixture): the same checkout cut to its open work, one done
+ * count per plan and one cut per chain. A window read is a `plan.status` read
+ * like any other, so it arrives in `planStatusReply`'s own envelope. */
+const PLAN_WINDOW: unknown = JSON.parse(
+  readFileSync(join(CONSOLE_ROOT, 'test', 'fixtures', 'plan-window.json'), 'utf8'),
+)
+
 /** GRAPH_RUNS is the console's run list, ending with the suffixes the fixture's
  * tasks were joined to: the join that gives a node a door. */
 const GRAPH_RUNS: readonly string[] = [
@@ -4374,11 +4395,6 @@ function operationOf(document: FakeDocument): string | null {
 /** holdsText is whether any node under a root draws exactly this text. */
 function holdsText(root: FakeNode, text: string): boolean {
   return everyNode(root).some((node) => node.textContent === text)
-}
-
-/** typeValue writes what an operator would type into one control. */
-function typeValue(box: FakeNode, value: string): void {
-  ;(box as unknown as { value: string }).value = value
 }
 
 /** valueUnderPencil is the value cell of the row whose pencil the section drew,
@@ -6292,13 +6308,9 @@ const A_LICENCE_REPLY: Readonly<Record<string, unknown>> = Object.freeze({
 })
 
 /** LICENCE_REFUSAL is the verifier's own sentence for a key that does not
- * verify, which `licence.save` answers a refused paste with. */
+ * verify, which the confirmation window draws under its field when the store
+ * refuses a paste. */
 const LICENCE_REFUSAL = 'the licence key’s signature does not verify'
-
-/** PASTED_KEY is what the operator types into the box. It is deliberately a
- * sentence and not a key: the section never draws what was pasted and no answer
- * carries it, so no case here needs a key-shaped string to say so. */
-const PASTED_KEY = 'the key the operator pasted'
 
 /** A_SEATS_REPLY is one `seats.read` answer (S4.2; `fugaro seats --json`): five
  * people over the licence's own four seats, which is what makes the section
@@ -7008,24 +7020,23 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
     expect(calls.filter((call) => call.name === 'readSettings')).toHaveLength(reads)
   })
 
-  it('draws the verifier’s own state for the key this installation holds, and re-reads the section on a paste', async () => {
+  it('draws the verifier’s own state for the key this installation holds, and re-reads the section when a paste is kept', async () => {
     // S2.7, the whole of the console's half. The read's answer is the verifier's
     // -- a state word and a claim set -- and it arrives as the reply itself
     // rather than as a `Snapshot` around a CLI document, because `licence.read`
     // spawns no child: the console keeps the key in its own store.
     //
-    // What leaves the renderer on a paste is **one member, the text the box
-    // held**. The operation takes no path, no installation and no flag
-    // (`licenceKey`, `src/main/ipc.ts`), and the key is never in an argv: the
-    // store keeps it and the child's environment is the one door out
-    // (`licenceKeyFor`, `src/main/index.ts`) -- the other half of that claim is
-    // `licence-store.test.ts`'s argv case, one layer down.
+    // The section's one control is **Edit** (D3536): pressing it opens the window
+    // a renewed key is pasted into (`licence.editor.open`), whose secret field
+    // travels from that window's own top frame to the store (D3549). The renderer
+    // sends nothing -- the operation takes no argument -- and there is no key
+    // text here at all.
     //
-    // And a save that worked **re-reads the section**: what an operator is left
-    // looking at is the verifier's answer about the key that was just kept, not
-    // the form's own claim about it. The case holds the second read open so both
+    // And a window that kept a key **re-reads the section**: what an operator is
+    // left looking at is the verifier's answer about the key that was just kept,
+    // not the window's claim about it. The case holds the second read open so both
     // states are asserted rather than raced.
-    const sent: unknown[] = []
+    const opened: unknown[] = []
     const second = holding()
     let reads = 0
     const { bridge, calls } = fakeBridge({
@@ -7040,9 +7051,9 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
         },
       },
     })
-    bridge['saveLicence'] = (args: unknown): unknown => {
-      sent.push(args)
-      return { ok: true, data: A_LICENCE_REPLY }
+    bridge['openLicenceEditor'] = (args: unknown): unknown => {
+      opened.push(args)
+      return { ok: true, data: { ok: true, sentence: 'the key was kept and the licence is valid' } }
     }
     const document = await boot(bridge, new FakeDocument())
     buttonFor(document, 'projects').click()
@@ -7056,41 +7067,32 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
     expect(holdsText(panel, 'in grace')).toBe(true)
     expect(holdsText(panel, 'acme.example')).toBe(true)
     expect(holdsText(panel, 'team')).toBe(true)
-    expect(holdsText(panel, LICENCE_HINT)).toBe(true)
+    expect(holdsText(panel, LICENCE_EDIT_WORD)).toBe(true)
     expect(busyLabels(document)).toEqual([])
 
-    typeValue(classed(panel, LICENCE_BOX_CLASS)[0] as FakeNode, PASTED_KEY)
-    ;(classed(panel, LICENCE_SUBMIT_CLASS)[0] as FakeNode).click()
+    ;(classed(panel, LICENCE_EDIT_CLASS)[0] as FakeNode).click()
     await flush()
 
-    expect(sent).toEqual([{ key: PASTED_KEY }])
-    // The write answered and the section is reading again: the sentence about
-    // the write is drawn while the verifier's answer to it is still out, and the
-    // mark is the section's own.
+    // The operation was asked once, with no argument -- the key never crosses
+    // the renderer's IPC -- and the kept key re-reads the section.
+    expect(opened).toEqual([{}])
     expect(reads).toBe(2)
     expect(busyLabels(document)).toEqual([LICENCE_BUSY])
-    expect(holdsText(panel, LICENCE_SAVED_WORD)).toBe(true)
-    // The box is emptied: what it held is kept now, and a credential left in a
-    // text field is a credential on screen for as long as the tab is open.
-    expect((classed(panel, LICENCE_BOX_CLASS)[0] as unknown as { value: string }).value).toBe('')
-    expect(holdsText(panelOf(document), PASTED_KEY), 'the pasted key is on screen').toBe(false)
 
     second.release({ ok: true, data: { ...A_LICENCE_REPLY, state: 'valid' } })
     await flush()
     const repainted = classed(panelOf(document), PROJECTS_LICENCE_CLASS)[0] as FakeNode
     expect(holdsText(repainted, 'valid')).toBe(true)
     expect(busyLabels(document)).toEqual([])
-    expect(classed(repainted, LICENCE_SUBMIT_CLASS), 'the box did not come back').toHaveLength(1)
+    expect(classed(repainted, LICENCE_EDIT_CLASS), 'the Edit control did not come back').toHaveLength(1)
     expect(calls.filter((call) => call.name === 'readLicence')).toHaveLength(2)
   })
 
-  it('draws the verifier’s own sentence for a paste it refuses, and keeps the text the operator typed', async () => {
-    // A key that does not verify is refused and written nowhere (S2.7's store,
-    // and its own case), and the sentence the operator reads is the verifier's
-    // own: a refusal is the remedy, and a paraphrase would take it away.
-    // Nothing is re-read -- nothing was kept -- and the box keeps what was
-    // typed, so a mistyped paste is corrected rather than typed again.
-    const sent: unknown[] = []
+  it('leaves the section unchanged when the window keeps nothing', async () => {
+    // A key that does not verify is refused in the window and written nowhere
+    // (S2.7's store, and its own case): the window stays open on the verdict, and
+    // the section behind it is not re-read, because nothing was kept.
+    const opened: unknown[] = []
     const { bridge, calls } = fakeBridge({
       replies: {
         subscribeLive: () => snapshotReply(liveFrame()),
@@ -7100,27 +7102,28 @@ describe('the frame a tab answers in, and the read it does not wait for', () => 
         readLicence: () => ({ ok: true, data: { state: 'none' } }),
       },
     })
-    bridge['saveLicence'] = (args: unknown): unknown => {
-      sent.push(args)
-      return { ok: false, reason: LICENCE_REFUSAL }
+    bridge['openLicenceEditor'] = (args: unknown): unknown => {
+      opened.push(args)
+      return { ok: true, data: { ok: false, sentence: LICENCE_REFUSAL } }
     }
     const document = await boot(bridge, new FakeDocument())
     buttonFor(document, 'projects').click()
     await flush()
 
     const panel = classed(panelOf(document), PROJECTS_LICENCE_CLASS)[0] as FakeNode
-    // An installation with no key is a state and not an error, and the box is
-    // the way out of it -- the section is never gated, which is what makes a
-    // lapse something an operator can walk out of.
+    // An installation with no key is a state and not an error, and Edit is the
+    // way out of it -- the section is never gated, which is what makes a lapse
+    // something an operator can walk out of.
     expect(holdsText(panel, 'no key')).toBe(true)
-    const box = classed(panel, LICENCE_BOX_CLASS)[0] as FakeNode
-    typeValue(box, PASTED_KEY)
-    ;(classed(panel, LICENCE_SUBMIT_CLASS)[0] as FakeNode).click()
+    ;(classed(panel, LICENCE_EDIT_CLASS)[0] as FakeNode).click()
     await flush()
 
-    expect(sent).toEqual([{ key: PASTED_KEY }])
-    expect(holdsText(panel, LICENCE_REFUSAL)).toBe(true)
-    expect((box as unknown as { value: string }).value).toBe(PASTED_KEY)
+    // The window was opened once, and nothing was kept, so the section is not
+    // re-read and the verdict stays in the window where the operator typed.
+    expect(opened).toEqual([{}])
+    expect(holdsText(panel, LICENCE_REFUSAL), 'the window’s verdict was drawn in the section').toBe(
+      false,
+    )
     // The mark is down and the control is offered again: a refusal is something
     // to act on, and one read was made because nothing was kept.
     expect(busyLabels(document)).toEqual([])
@@ -8730,6 +8733,239 @@ describe('the Graph canvas read before its merge state', () => {
     expect(plainReads).toBe(2)
     expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
     expect(mergeMarkOf(document, 'task-one')).toBe('')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The Graph window read (I-WINDOW; D3533, D3534, D3545).
+//
+// The window is `plan status --window`, and it is a read of the same command the
+// canvas already reads -- which is why these cases are about the entry's argv and
+// not about a drawing: GW3's `graph-window.test.ts` is the picture. Three claims:
+//
+//   1. **Above the window's floor the canvas is the window, and the read that
+//      follows it is the window with merges** -- `{window: true, noMerges: true}`
+//      and then `{window: true}` -- so the full document is never asked for and
+//      `--all` is never a word of this tab.
+//   2. **Below the floor nothing changes**: the single `--all` read of the IR4
+//      cases, and no window word in any argv.
+//   3. **A window card is a control**: a press on the "N done" card reads one
+//      page through the bridge's expand shape and the page's nodes are drawn in
+//      the picture already on screen.
+// ---------------------------------------------------------------------------
+
+/** WINDOW_FLOOR is a release that carries `plan status --window` and
+ * WINDOW_VERSION the installation's own line: one patch above it, so the window
+ * is admitted. Spelled rather than imported, on `MERGES_FLOOR`'s terms -- the
+ * claim is about the comparison, not about a constant's value, and the constant
+ * is `null` on this tree. */
+const WINDOW_FLOOR = '0.35.0'
+const WINDOW_VERSION = '0.35.1'
+
+/** WINDOW_PLAN is the fixture window's first plan id, which is the word the
+ * paged read names. */
+const WINDOW_PLAN = 'console-fixes-late-nov'
+
+/** DONE_PAGE is one `--expand` answer: the first page behind the first plan's
+ * "N done" card, with one closed task the window itself does not draw. */
+const DONE_PAGE: unknown = {
+  plans: [
+    {
+      plan: WINDOW_PLAN,
+      nodes: [{ id: 'GW0a', state: 'done', title: 'A per-plan index query' }],
+      edges: [],
+      done_count: 7,
+      more: [],
+    },
+  ],
+  warnings: [],
+}
+
+describe('the Graph window read', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** windowGraphBridge is `graphBridge` for an installation above the window's
+   * floor: every `plan.status` read is answered with the window fixture unless
+   * the case says otherwise. The merge floor is set too, because an installation
+   * at the window's release is far above `--no-merges`'s (0.28.0): a first paint
+   * here is the window without merge lookups and the read that follows it is the
+   * same window with them. */
+  function windowGraphBridge(replies: Readonly<Record<string, AReply>> = {}): FakeBridge {
+    floor.window = WINDOW_FLOOR
+    floor.merges = MERGES_FLOOR
+    return graphBridge(
+      { planStatus: () => planStatusReply(PLAN_WINDOW), ...replies },
+      FakeWorker,
+      { ...anOkCompatibility(), cliVersion: WINDOW_VERSION },
+    )
+  }
+
+  it('asks for the window above the floor, and for the window with merges behind it', async () => {
+    // **The two reads are the window's own.** The first paint is the window with
+    // no merge lookups (`--window --no-merges`), and the read that follows it is
+    // the same window with them (`--window`): the full document is never the
+    // canvas under a window, because the full document is the picture that never
+    // finished loading -- the whole reason the read exists (spec §2).
+    const { bridge, calls } = windowGraphBridge()
+    const document = await openGraph(bridge)
+
+    const reads = calls.filter((call) => call.name === 'planStatus').map((call) => call.args)
+    expect(reads.filter((args) => (args as { noMerges?: boolean }).noMerges === true).length).toBeGreaterThan(0)
+    expect(reads.every((args) => (args as { window?: boolean }).window === true)).toBe(true)
+    expect(reads.every((args) => (args as { all?: boolean }).all === undefined)).toBe(true)
+    // The merge read is the window without the flag, and the first paints carry
+    // it: the plain read is never a plain read here.
+    expect(reads.at(-1)).toEqual({ window: true })
+    expect(reads.slice(0, -1).every((args) => (args as { noMerges?: boolean }).noMerges === true)).toBe(true)
+    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+  })
+
+  it('asks for the whole document below the floor, and never for the window', async () => {
+    // Below the floor the tab is what it was: one `--all` read of the full
+    // document per paint, and no window word -- an older binary answers `unknown
+    // flag: --window` and fails the whole read, so the word must not be asked
+    // for at all (RW's `NO_PLAN_WINDOW` is the source's own half of this).
+    const { bridge, calls } = graphBridge({ planStatus: () => planStatusReply() })
+    const document = await openGraph(bridge)
+
+    const reads = calls.filter((call) => call.name === 'planStatus').map((call) => call.args)
+    expect(reads.every((args) => (args as { window?: boolean }).window === undefined)).toBe(true)
+    expect(reads.every((args) => (args as { expand?: string }).expand === undefined)).toBe(true)
+    expect(reads.some((args) => (args as { all?: boolean }).all === true)).toBe(true)
+    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+  })
+
+  it('reads one page when a window card is pressed, and draws it in the picture already on screen', async () => {
+    // **A card is a control and never a task** (GW3's `data-page`): its one
+    // gesture is the page behind it, and the page is the bridge's expand shape --
+    // `{expand: <plan>}` for the done card, and the same with `node` for a cut.
+    // The answer is drawn into the window on screen (`loadPage`), so the card and
+    // the plan's open work stay where they were.
+    const { bridge, calls } = windowGraphBridge({
+      planStatus: (args) =>
+        (args as { expand?: string }).expand === undefined ? planStatusReply(PLAN_WINDOW) : planStatusReply(DONE_PAGE),
+    })
+    const document = await openGraph(bridge)
+    const doneKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:#done`
+    expect(nodeNamed(document, doneKey)).toBeDefined()
+    expect(nodeNamed(document, `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:GW0a`)).toBeUndefined()
+
+    const before = calls.filter((call) => call.name === 'planStatus').length
+    const card = nodeNamed(document, doneKey)
+    if (card === undefined) throw new Error('the window drew no done card')
+    card.click()
+    await flush()
+
+    expect(calls.filter((call) => call.name === 'planStatus').slice(before).map((call) => call.args)).toEqual([
+      { expand: WINDOW_PLAN },
+    ])
+    // The page's node is in the drawing, and the window's own cards are still
+    // there: expanding adds to the picture rather than replacing it.
+    expect(nodeNamed(document, `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:GW0a`)).toBeDefined()
+    expect(nodeNamed(document, doneKey)).toBeDefined()
+    expect(nodeNamed(document, `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:C-WINDOW`)).toBeDefined()
+  })
+
+  it('takes down the sentence a refused page left, when a page answers', async () => {
+    // **A page that answers is a read that answered** (`refuseInPlace`'s own rule,
+    // the one `decorateMerges`'s arm keeps): the sentence a refused page read drew
+    // over the canvas goes when the press after it lands -- in the picture in hand
+    // and on the visit the window is served from memory to, where nothing re-reads
+    // the page and the sentence would otherwise come back with the window.
+    let pages = 0
+    const { bridge } = windowGraphBridge({
+      planStatus: (args) => {
+        if ((args as { expand?: string }).expand === undefined) return planStatusReply(PLAN_WINDOW)
+        pages += 1
+        return pages === 1 ? ({ ok: false, reason: GRAPH_REFUSAL } as const) : planStatusReply(DONE_PAGE)
+      },
+    })
+    const document = await openGraph(bridge)
+    const doneKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:#done`
+    const pageKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:GW0a`
+
+    const refused = nodeNamed(document, doneKey)
+    if (refused === undefined) throw new Error('the window drew no done card')
+    refused.click()
+    await flush()
+
+    // The refusal is the sentence in the drawing and never a refusal screen: the
+    // canvas and the card that asked are both still there, and no page was drawn.
+    expect(classed(panelOf(document), 'graph-scope-notice').map((each) => each.textContent)).toEqual([GRAPH_REFUSAL])
+    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+    expect(nodeNamed(document, pageKey)).toBeUndefined()
+
+    // The press again, and this page answers: the sentence goes with the answer.
+    const answered = nodeNamed(document, doneKey)
+    if (answered === undefined) throw new Error('the refused read took the card that asked with it')
+    answered.click()
+    await flush()
+
+    expect(pages).toBe(2)
+    expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
+    expect(nodeNamed(document, pageKey)).toBeDefined()
+
+    // And a visit served from memory draws the window without it: the sentence is
+    // the read's and not the picture's (`inPlaceNotice`), so a window the cache
+    // answered with carries none of the reads before it.
+    buttonFor(document, 'live').click()
+    await flush()
+    buttonFor(document, 'graph').click()
+    await flush()
+    expect(classed(panelOf(document), 'graph-scope-notice')).toEqual([])
+    expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+  })
+
+  it('keeps an expanded page across the cadence and across a visit served from memory', async () => {
+    // **The page is the reader's, not the read's** (I-WINDOW): the window is
+    // re-read on its own cadence (`GRAPH_REFRESH_MS`) and again on the way back to
+    // the tab, and both land on the same picture with newer figures -- so the
+    // nodes a press expanded must still be drawn. A page that went with the
+    // re-read would take the reader's expansion away within a minute of their
+    // press, which is what `loadWindow` did with every page before this case.
+    vi.useFakeTimers()
+    try {
+      const { bridge, calls } = windowGraphBridge({
+        subscribeLive: () => snapshotReply(frameWithStage('aa02', 'review')),
+        planStatus: (args) =>
+          (args as { expand?: string }).expand === undefined ? planStatusReply(PLAN_WINDOW) : planStatusReply(DONE_PAGE),
+      })
+      const document = await openGraph(bridge)
+      const doneKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:#done`
+      const pageKey = `${String(WINDOW_PLAN.length)}:${WINDOW_PLAN}:GW0a`
+
+      const card = nodeNamed(document, doneKey)
+      if (card === undefined) throw new Error('the window drew no done card')
+      card.click()
+      await flush()
+      expect(nodeNamed(document, pageKey)).toBeDefined()
+
+      // The cadence. The read is asserted to have happened -- a case that passed
+      // because nothing re-read the window would prove nothing -- and the page is
+      // asserted to have survived it.
+      const before = calls.filter((call) => call.name === 'planStatus').length
+      await vi.advanceTimersByTimeAsync(GRAPH_REFRESH_MS + LIVE_POLL_MS)
+      await flush()
+      expect(
+        calls.filter((call) => call.name === 'planStatus').length,
+        'the cadence never re-read the window',
+      ).toBeGreaterThan(before)
+      expect(nodeNamed(document, pageKey), 'the re-read dropped the page the operator opened').toBeDefined()
+      expect(nodeNamed(document, doneKey)).toBeDefined()
+
+      // And the visit served from the session cache, which draws the window
+      // through the same door.
+      buttonFor(document, 'live').click()
+      await flush()
+      buttonFor(document, 'graph').click()
+      await flush()
+      expect(nodeNamed(document, pageKey), 'coming back to the tab dropped the page').toBeDefined()
+      expect(classed(panelOf(document), 'graph-canvas').length).toBeGreaterThan(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

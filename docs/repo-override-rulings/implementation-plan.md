@@ -327,8 +327,8 @@ costs nothing; console and mobile tags are not affected.
   (`recipeCopySince`, D3302), each with `fugaro update` as the fix.
 - Files: `internal/cli/recipes_skew.go`, `internal/cli/l8_skew_test.go` (new).
 - Interfaces: Consumes C1, AB1's `Layer.SetsABRepos`, PR0's `IsCopyName`. Produces the gate XB4 extends.
-- Tests: `TestL8GateRefusesAnOlderImage` (one case per trigger), `TestLaunchNamesLiftedKeys`.
-- Command: `go test ./internal/cli/ -run 'TestL8GateRefusesAnOlderImage|TestLaunchNamesLiftedKeys' -count=1`
+- Tests: `TestL8GateRefusesAnOlderImage` (one case per trigger), `TestLaunchRefusesLiftedKeysAndNamesNone`.
+- Command: `go test ./internal/cli/ -run 'TestL8GateRefusesAnOlderImage|TestLaunchRefusesLiftedKeysAndNamesNone' -count=1`
 - Red step: `TestL8GateRefusesAnOlderImage/recipes-folder` fails: the launch goes through.
 - Depends on: C1; AB1 (kept: the field); PR0 (kept: the function). Release gate.
 - Commit: `repo-override-rulings S5: the release-A launch gate`

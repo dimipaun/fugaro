@@ -84,8 +84,9 @@ type Config struct {
 	// RepoAreas is fugaro.yaml's rigor.areas; nil sets none.
 	RepoAreas []Area
 	// RepoBlock is whether fugaro.yaml wrote a rigor: block at all, even
-	// one that sets nothing: the block is a repository's opt-in, which
-	// Configured reads.
+	// one that sets nothing. It is not an opt-in any more: release B
+	// retires the empty block (XB3), and the opt-in is the project layer's
+	// defaults.rigor.repos entry beside the repository's own level.
 	RepoBlock bool
 }
 
@@ -115,9 +116,12 @@ type Config struct {
 // opt-in and the resolved level disagree.
 //
 // The last tier is the repository's own file, which release A drops (S1): its
-// rigor.default and its own path areas, and the empty rigor: block, which sets
-// no level and is still the repository's own opt-in until release B retires it
-// (XB3).
+// rigor.default and its own path areas are the project's now, so what is left
+// is the scalar shorthand `rigor: <level>`, which names a level and opts the
+// repository in. An empty rigor: block names none and opts nobody in: release B
+// retires it (XB3), and the project says the level is this repository's with a
+// defaults.rigor.repos entry. RepoBlock is carried for the refusal that reads
+// it and decides nothing here.
 func (c Config) Configured(repo string) bool {
 	if c.Project != "" || projectWideAmong(c.ProjectAreas) {
 		return true
@@ -132,7 +136,7 @@ func (c Config) Configured(repo string) bool {
 			}
 		}
 	}
-	return c.RepoBlock || c.Repo != "" || len(c.RepoAreas) > 0
+	return c.Repo != "" || len(c.RepoAreas) > 0
 }
 
 // Areas is every rule in effect, the project layer's first. It is the list a

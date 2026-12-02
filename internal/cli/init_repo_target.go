@@ -101,10 +101,12 @@ func gitRead(ctx context.Context, dir string, args ...string) (string, error) {
 // takes options.
 func quoteWord(s string) string { return shellword.Quote(s) }
 
+const switchLeftPrefix = "git switch -- "
+
 // switchLeft is the one line that puts the checkout on the default branch:
 // the branch after "--", so a name that begins with a dash is not an option.
 func switchLeft(branch string) initflow.Left {
-	return initflow.Left{Stage: initflow.Repository, Kind: initflow.LeftCommand, Text: "git switch -- " + quoteWord(branch)}
+	return initflow.Left{Stage: initflow.Repository, Kind: initflow.LeftCommand, Text: switchLeftPrefix + quoteWord(branch)}
 }
 
 // promptLeft is a Left for a step only a person at their own terminal can

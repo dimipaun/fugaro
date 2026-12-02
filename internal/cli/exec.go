@@ -189,7 +189,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 	} else {
 		bucket, claimed, err = runner.OpenRunBucket(ctx, runner.RunBucketConfig{
 			URL: o.bucket, Slug: slug, RunID: runID,
-			Backend: be, Env: env, Execution: execName, Log: log,
+			Backend: be, Env: env, Execution: execName, Log: log, Claimed: &claimed,
 		})
 	}
 	if err != nil {
@@ -252,9 +252,8 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		Store: store, OpenProvider: openProvider, ProviderKind: providerKind, Agent: agent.Claude{Bin: o.claudeBin},
 		WorkDir: workDir, Remote: o.remote, StateDir: stateDir, Env: env,
 		PathPrepend: pathPrepend(claude.Dir, filepath.Dir(exe)), Log: log, CancelPoll: o.cancelPoll,
-		Bucket: bucket, Execution: execName, BaseImage: os.Getenv("FUGARO_BASE_IMAGE"),
+		Bucket: bucket, Execution: execName, BaseImage: os.Getenv("FUGARO_BASE_IMAGE"), ClaimedToken: claimed,
 		Prices: prices, Spend: spend, SpendErr: spendErr, Providers: providers, Backend: be, BackendErr: beErr,
-		ClaimedIdentity: claimed,
 		GatewayUpstream: o.gatewayUpstream, ManagedSettingsPath: o.managedSettings,
 		// What a self-upgrade left, when this process is the one that
 		// re-execed it: the runner re-checks the install before every later

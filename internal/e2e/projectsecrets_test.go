@@ -781,7 +781,7 @@ func (r *psRig) converge(t *testing.T) cliResult {
 	t.Helper()
 	// At a terminal, with nothing typed: the confirmation of a step is the
 	// person being there (T7, docs/no-prompt-policy).
-	res := r.fugaroInitTyped(t, "", "--repo", r.checkout, "--no-build", "--onboard-repo", psRepoName)
+	res := r.fugaroInitTyped(t, "", "--repo", r.checkout, "--onboard-repo", psRepoName)
 	if res.code != 0 {
 		t.Fatalf("update --repo exited %d:\n%s\n%s", res.code, res.stdout, res.stderr)
 	}

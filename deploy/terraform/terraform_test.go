@@ -8081,6 +8081,12 @@ func TestBuildServedClassesMatchTheModule(t *testing.T) {
 // read exactly what they read before this module knew about a served class —
 // that is the inertness the release before the flip plans, and the reason this
 // module may be applied before the flip's second commit (D147).
+//
+// The guard describes both job families (J2c): the shared job above, which has
+// mounts and is the family the flip reaches, and the job model's own profile
+// job (modules/profilejob, J2b), which has none — there is no mount for a class
+// list to drop and no account accessor to go with one, so the module names
+// neither the list nor an arm of it.
 func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 	const path = "gcp/modules/project/sa.tf"
 	b, err := fs.ReadFile(FS, path)
@@ -8179,6 +8185,32 @@ func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 	}
 	if !strings.Contains(stripComments(string(jb)), "for_each = local.job_mounts") {
 		t.Error("gcp/modules/project/job.tf: the job's secret mounts do not read local.job_mounts: a switched profile's job would mount a model credential its account keeps no accessor on, and Cloud Run refuses to create such a job (B5.7, C2.3)")
+	}
+
+	// The second job family is the job model's own (modules/profilejob, J2b):
+	// one job per (profile, catalog entry), on the installation's one account,
+	// holding nothing at all. There is nothing for the flip to drop there, so
+	// the module names neither the class list nor any of its three arms — a
+	// copy of one would be a second answer to a question the module has
+	// already answered by mounting nothing.
+	pj, err := fs.Glob(FS, "gcp/modules/profilejob/*.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pj) == 0 {
+		t.Fatal("gcp/modules/profilejob declares no file: the job model's jobs are the second family (J2b), and this guard describes both")
+	}
+	for _, f := range pj {
+		b, err := fs.ReadFile(FS, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pc := stripComments(string(b))
+		for _, name := range []string{"shared_job_served_secret_classes", "model_secret_env_names", "provider_key_env_prefix", "var.secrets", "secret_env"} {
+			if strings.Contains(pc, name) {
+				t.Errorf("%s names %q: a profile job holds nothing, so the served-class flip can reach nothing there (F18, spec items 2 and 5)", f, name)
+			}
+		}
 	}
 }
 

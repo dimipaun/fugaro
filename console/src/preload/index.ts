@@ -605,6 +605,11 @@ export const EXPOSED_OPERATIONS = Object.freeze([
   // (`src/main/handlers.ts`). No flag either row carries is a caller's:
   // `--no-apply`, `--dry-run` and `--json` are fixed words of the rows' command
   // paths (`src/main/spawn.ts`).
+  // **The models write's window** (the console-fixes-late-nov plan's ED3,
+  // D3536): the Manage tab's add control. It takes no argument -- the four
+  // values are typed into the window -- and it is appended here for the rows'
+  // own reason: the operation and its member are one diff.
+  ['models.add.open', 'openModelsAdd'],
   ['models.add.plan', 'planModelsAdd'],
   ['models.add', 'addModel'],
   // **The image write** (the console improvements plan's MW2, D2903), the two
@@ -617,6 +622,9 @@ export const EXPOSED_OPERATIONS = Object.freeze([
   // floor (`src/main/handlers.ts`). No flag either row carries is a caller's:
   // `--no-apply`, `--dry-run` and `--json` are fixed words of the rows' command
   // paths (`src/main/spawn.ts`).
+  // **The image write's window** (ED3, D3536), `models.add.open`'s shape one
+  // command over.
+  ['image.add.open', 'openImageAdd'],
   ['image.add.plan', 'planImageAdd'],
   ['image.add', 'addImage'],
   // **The fleet halt** (the console-fixes plan's RH, D3530), the More menu's one
@@ -630,7 +638,7 @@ export const EXPOSED_OPERATIONS = Object.freeze([
 
 /**
  * ExposedName is the closed union of the operation names this file exposes --
- * forty-one string literals, not `string`. It is the type of the `operations`
+ * forty-three string literals, not `string`. It is the type of the `operations`
  * list a screen switches on, so the closure is what lets a screen be exhaustive.
  */
 export type ExposedName = (typeof EXPOSED_OPERATIONS)[number][0]

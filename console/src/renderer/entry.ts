@@ -193,13 +193,7 @@ import {
   buildCredentialsService,
   fillCredentialsService,
 } from './screens/credentialsservice'
-import {
-  LICENCE_BUSY,
-  buildLicence,
-  fillLicence,
-  licenceSaveOutcomeOf,
-  renderLicenceOutcome,
-} from './screens/licence'
+import { LICENCE_BUSY, buildLicence, fillLicence } from './screens/licence'
 import type { LicenceDrawn } from './screens/licence'
 import { SEATS_BUSY, buildSeats, fillSeats } from './screens/seats'
 import { MANAGED_BUSY, buildManagedModel, fillManaged } from './screens/managed'
@@ -250,7 +244,7 @@ import {
   tabOf,
 } from './screens/graph'
 import type { GraphScreen, GraphScope } from './screens/graph'
-import type { GraphTab } from './graph/model'
+import type { GraphTab, WindowExpand } from './graph/model'
 import {
   MOVE_CANCEL_CLASS,
   MOVE_CONFIRM_CLASS,
@@ -270,6 +264,7 @@ import {
   modelsListSupported,
   orchestratorMapSupported,
   planStatusNoMergesSupported,
+  planStatusWindowSupported,
   runsListPageSupported,
   runsSummarySupported,
   seatsSupported,
@@ -277,6 +272,8 @@ import {
 import type { ReducedView, SkewElement, SkewFactory, SkewTheme } from '../shared/version'
 import { NOTICE_HIDE_DETAILS, NOTICE_SHOW_DETAILS } from '../shared/notice'
 import type { DrawnNotice } from '../shared/notice'
+import { decodePlanWindow } from '../shared/planwindow'
+import type { PlanWindowDocument } from '../shared/planwindow'
 import { FLEET_HALT_METHOD, HALT_OUTCOME_KINDS } from '../shared/halt'
 import type { HaltOutcome, HaltOutcomeKind } from '../shared/halt'
 
@@ -686,33 +683,47 @@ export function haltBridgeFrom(fugaro: unknown): HaltBridge {
 }
 
 /**
- * LicenceBridge is the Project tab's second write: `licence.save`, the paste
- * that keeps the licence key this installation runs under (the subscriptions
- * plan's S2.7). It is a bridge of its own rather than a member of `ReadBridge`
- * for `LaunchBridge`'s reason: that interface is the reads a screen is drawn
- * from, and this one writes a credential to disk.
+ * LicenceBridge is the Project tab's second write: `licence.editor.open`, the
+ * window a renewed licence key is pasted into (the subscriptions plan's S2.7,
+ * D3549). It is a bridge of its own rather than a member of `ReadBridge` for
+ * `LaunchBridge`'s reason: that interface is the reads a screen is drawn from,
+ * and this one opens a window whose store writes a credential to disk.
  *
- * **It carries the key and nothing else.** The object it is handed is the one
- * argument the operation declares -- the pasted text, in this console's own
- * `licenceKey` kind (`ipc.ts`), checked for length and for invisible characters
- * before it is dispatched -- and never a path, a project or a flag: which
- * installation's store the key lands in is the main process's own active
- * installation (`main/index.ts`), so a renderer cannot name one the rail did not
- * choose.
+ * **It carries no key at all.** The operation takes no argument, and the text
+ * the operator types never crosses the renderer's IPC: it travels from the
+ * confirmation window's own top frame to the store (D3549). The member names no
+ * path, project or flag either: which installation's store a paste lands in is
+ * the main process's own active installation (`main/index.ts`), so a renderer
+ * cannot name one the rail did not choose.
  *
  * It is answered the way the other bridges are: a member that is missing or
- * fails to answer is `null`, and the press draws a sentence it could not read
- * rather than claiming a write. A reply that arrived is the same licence state
- * the read answers -- which carries no key text -- so nothing this bridge returns
- * is the key that was pasted.
+ * fails to answer is `null`, and the press draws nothing rather than claiming a
+ * write. A reply that arrived is the window's own outcome, which carries only a
+ * sentence and whether the key was kept -- never the key that was pasted.
  */
 export interface LicenceBridge {
-  saveLicence(args: Readonly<Record<string, unknown>>): Promise<unknown>
+  openLicenceEditor(): Promise<unknown>
 }
 
 export function licenceBridgeFrom(fugaro: unknown): LicenceBridge {
   const ask = (name: string, args: Readonly<Record<string, unknown>>): Promise<unknown> => askMember(fugaro, name, args)
-  return { saveLicence: (args) => ask('saveLicence', args) }
+  return { openLicenceEditor: () => ask('openLicenceEditor', {}) }
+}
+
+/**
+ * licenceEditorKept is the one fact the section acts on after the window closes:
+ * whether the store kept the key the operator pasted. The window draws the
+ * verdict itself, under its own field (`licenceedit.ts`, `LicenceEditorOutcome`),
+ * so this reads only that flag -- `{ok, sentence}` out of the operation's answer
+ * -- and a window that was closed, refused or never opened all answer `false`,
+ * which is exactly what the section does nothing for.
+ */
+function licenceEditorKept(reply: unknown): boolean {
+  const answer = replyData(reply)
+  if (!answer.ok) return false
+  const outcome = answer.data
+  if (outcome === null || typeof outcome !== 'object') return false
+  return (outcome as Record<string, unknown>)['ok'] === true
 }
 
 /**
@@ -4155,14 +4166,16 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
      * moved on in the meantime has bumped it, and the kept read is then stale
      * and draws nothing. */
     mergeQueued: number | null
-    /** mergeNotice is the sentence the merge read was refused with, kept apart
-     * from `notice` because the two are different states of this tab: `notice`
-     * is a **scope**'s refusal, drawn with the figures of the scope that
-     * answered, and this one is about the merge state of the plan scope's own
-     * canvas. A successful canvas read clears it (the merge read follows and
-     * says its own sentence, or none), and a successful merge read clears it
-     * too -- while the scope's sentence is not this read's to take down. */
-    mergeNotice: string | null
+    /** inPlaceNotice is the sentence a read **of the canvas's own document** --
+     * the merge state of the picture in hand, or a window card's page -- was
+     * refused with, kept apart from `notice` because the two are different
+     * states of this tab: `notice` is a **scope**'s refusal, drawn with the
+     * figures of the scope that answered, and this one is about the document of
+     * the plan scope's own canvas. A successful canvas read clears it (the merge
+     * read follows and says its own sentence, or none), and a successful read of
+     * the canvas's own document clears it too -- while the scope's sentence is
+     * not these reads' to take down. */
+    inPlaceNotice: string | null
     /** watching is whether the console has a graph feed it must stop: it is set
      * at the subscribe and cleared when the stop is sent, so a tab that is left
      * does not send one stop per tick -- and, more to the point, so a feed that
@@ -4211,7 +4224,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     decorating: false,
     merging: false,
     mergeQueued: null,
-    mergeNotice: null,
+    inPlaceNotice: null,
     watching: false,
     feedInFlight: false,
     scope: GRAPH_SCOPE_PLAN,
@@ -4221,9 +4234,17 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   }
 
   /** GraphHeld is what the Graph's session cache keeps per installation: the
-   * plan document, the run list the last read answered, and whether that
-   * document carries its merge state. It is memory and nothing else, and
-   * `forgetLive` empties it.
+   * document the canvas was read from, the run list the last read answered, and
+   * whether that document carries its merge state. It is memory and nothing
+   * else, and `forgetLive` empties it.
+   *
+   * **`kind` is which read the canvas came from** (I-WINDOW): above
+   * `PLAN_STATUS_WINDOW_CLI_FLOOR` the first paint is the plan window and below
+   * it the whole `plan status --json --all`, and the two documents are not one
+   * shape -- a cached window is drawn by `loadWindow` and a cached plan by
+   * `load`, so the entry has to know which of the two it is holding. The tag
+   * rides beside the document rather than being tested for, because both are
+   * objects and neither carries a member the other's absence could be read from.
    *
    * **`merged` is what makes a later read not a first paint** (IR4 of the
    * console-fixes plan): a plan already read with its merges is a canvas whose
@@ -4231,12 +4252,11 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * would put every one of them back to `done` with the `merge unknown` mark --
    * for the merge section to draw them merged again a moment later. The cache is
    * the one place that knows which document a session has for an installation,
-   * so the fact is kept beside the document it is about. */
-  interface GraphHeld {
-    readonly document: PlanStatusView
-    readonly runs: readonly string[]
-    readonly merged: boolean
-  }
+   * so the fact is kept beside the document it is about -- and it is the same
+   * fact for a window, whose merge read is the window with its merge state. */
+  type GraphHeld =
+    | { readonly kind: 'plan'; readonly document: PlanStatusView; readonly runs: readonly string[]; readonly merged: boolean }
+    | { readonly kind: 'window'; readonly document: PlanWindowDocument; readonly runs: readonly string[]; readonly merged: boolean }
 
   const graphViews = resultCache<GraphHeld>(CACHE_LIMIT)
 
@@ -4512,10 +4532,25 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * read it has always made, and the canvas is the same graph: `--all` lists the
    * same tasks either way, and what `--no-merges` changes is the merge state of
    * a task whose run recorded a ready pull request.
+   *
+   * **Above the window floor the canvas is the window** (I-WINDOW, D3534): the
+   * same read, asking the CLI to cut it to the present and the near future
+   * rather than shipping a project's whole history for the renderer to filter
+   * (spec §2). The window floor is the newer of the two, so an installation that
+   * may be asked for `--window` may be asked for `--no-merges` as well, and the
+   * first paint is both words: the cheaper document *and* no forge lookup. Below
+   * it the canvas is `--all`, which is the drawing this console has always made.
+   * `windowed` is what tells the two documents apart where they are decoded.
    */
-  const canvasRead = (): { readonly args: Readonly<Record<string, unknown>>; readonly mergesFollow: boolean } => {
+  const canvasRead = (): {
+    readonly args: Readonly<Record<string, unknown>>
+    readonly mergesFollow: boolean
+    readonly windowed: boolean
+  } => {
     const alone = mergesWanted() && !mergesInHand()
-    return { args: alone ? { all: true, noMerges: true } : { all: true }, mergesFollow: alone }
+    const windowed = windowWanted()
+    const base = windowed ? { window: true } : { all: true }
+    return { args: alone ? { ...base, noMerges: true } : base, mergesFollow: alone, windowed }
   }
 
   /** mergesWanted is whether this installation's CLI may be asked for the plan
@@ -4525,15 +4560,48 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
   const mergesWanted = (): boolean =>
     planStatusNoMergesSupported(gate.compatibility.cliVersion ?? '')
 
+  /** windowWanted is whether this installation's CLI may be asked for the plan
+   * **window** -- the read the canvas is made of once a release carries it, and
+   * the one the merge section is the window's own read of. It is a floor of its
+   * own and not a fact about the other: `--window` is the newer flag, so a CLI
+   * can be above `--no-merges` and below the window, and the two readings of the
+   * canvas are then the plain document's. */
+  const windowWanted = (): boolean =>
+    planStatusWindowSupported(gate.compatibility.cliVersion ?? '')
+
   /** mergesInHand is whether the canvas this session holds for this installation
    * already carries its merge state: the document the session cache has, and a
    * drawing made from it. **Both halves are asked**, because the read they
    * decide is about a picture: a document cached for an installation whose
    * canvas a refusal has since taken down is a read that would spawn the
    * lookups on a first paint, and a document is not in hand until the screen
-   * holds it. */
+   * holds it.
+   *
+   * **The drawing on screen is asked through `canvasInHand`**, which knows both
+   * documents: a console whose first paint was a window holds no plan document
+   * at all, and asking only for one would make every read of it a first paint. */
   const mergesInHand = (): boolean =>
-    graphViews.get(graphKey())?.value.merged === true && graph.screen?.planInHand != null
+    graphViews.get(graphKey())?.value.merged === true && canvasInHand() !== null
+
+  /** canvasInHand is the document the drawing on screen was made from, as the
+   * entry would cache it: the screen's plan document or its window, with the run
+   * list the entry holds and the merge fact the session cache stands for.
+   *
+   * **It is the screen that answers which document is drawn**, because the two
+   * reads that put one there (`load`, `loadWindow`) and the two that replace it
+   * (`decorateMerges`, `loadPage`) all leave the newest one in the screen, and
+   * the cache can be a moment behind: a decoration that lands while another read
+   * is out must not put the older document back. `null` is a console with no
+   * canvas -- a card, a refusal, or a tab that was never read. */
+  const canvasInHand = (): GraphHeld | null => {
+    const screen = graph.screen
+    if (screen === null) return null
+    const merged = graphViews.get(graphKey())?.value.merged === true
+    const runs = graph.runs
+    if (screen.windowInHand !== null) return { kind: 'window', document: screen.windowInHand, runs, merged }
+    if (screen.planInHand !== null) return { kind: 'plan', document: screen.planInHand, runs, merged }
+    return null
+  }
 
   /**
    * readGraph makes one `plan.status` read and draws it.
@@ -4609,11 +4677,6 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
         refuseGraph(plan.sentence)
         return
       }
-      const decoded = decodePlanStatus(plan.data, 'plan.status')
-      if (!decoded.ok) {
-        refuseGraph(decoded.skew.because)
-        return
-      }
       // **The canvas is drawn from the plan alone.** The plan is the graph, and
       // `runs ls` is the decoration a node's door comes from: a screen that
       // waited for both before drawing anything took the sum of the two reads
@@ -4625,19 +4688,42 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // which read the console cannot make (`graph.read`), and the plan scope's
       // own figures are what it is drawn over.
       //
-      // **A merge refusal goes with the canvas that replaces it**: the sentence
-      // was about the merge state of the document this read has just replaced,
-      // and the merge read below says its own.
-      graph.mergeNotice = null
-      const drawn = await graphScreenNow().load(decoded.value, graph.runs, graph.notice)
+      // **An in-place refusal goes with the canvas that replaces it**: the
+      // sentence was about the document this read has just replaced, and the
+      // reads below say their own.
+      //
+      // **The document is decoded through the door its own read names**
+      // (I-WINDOW): the window and the plan are two shapes, and the argv this
+      // read went out with is the one thing that says which of them came back.
+      graph.inPlaceNotice = null
+      let held: GraphHeld
+      if (read.windowed) {
+        const decoded = decodePlanWindow(plan.data, 'plan.status')
+        if (!decoded.ok) {
+          refuseGraph(decoded.skew.because)
+          return
+        }
+        held = { kind: 'window', document: decoded.value, runs: graph.runs, merged: !read.mergesFollow }
+      } else {
+        const decoded = decodePlanStatus(plan.data, 'plan.status')
+        if (!decoded.ok) {
+          refuseGraph(decoded.skew.because)
+          return
+        }
+        held = { kind: 'plan', document: decoded.value, runs: graph.runs, merged: !read.mergesFollow }
+      }
+      const drawn =
+        held.kind === 'window'
+          ? await graphScreenNow().loadWindow(held.document, graph.notice)
+          : await graphScreenNow().load(held.document, held.runs, graph.notice)
       if (stale(mine) || drawn === null) return
       // A read names no gesture: the keyboard stays where it was, and a reader
       // who is not in the graph is not pulled into it.
       graph.scope = GRAPH_SCOPE_PLAN
       graph.fellBack = false
       redraw(drawn, stopNow())
-      graphViews.put(graphKey(), { document: decoded.value, runs: graph.runs, merged: !read.mergesFollow }, Date.now())
-      void decorateRuns(mine, decoded.value)
+      graphViews.put(graphKey(), held, Date.now())
+      void decorateRuns(mine, held)
       // **And the merge state follows the canvas** (IR4, D3217 as amended) --
       // for the one read that left it out. It is a separate read of the same
       // command without `--no-merges`, started **after** the canvas has painted
@@ -4865,7 +4951,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * stays, and a console that never read one draws nodes with no door and the
    * sentence saying so (`GRAPH_NO_RUN_LISTED`).
    */
-  const decorateRuns = async (mine: number, document: PlanStatusView): Promise<void> => {
+  const decorateRuns = async (mine: number, held: GraphHeld): Promise<void> => {
     if (graph.decorating) return
     graph.decorating = true
     try {
@@ -4880,18 +4966,15 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       if (stale(mine) || drawn === null) return
       graph.runs = runs
       redraw(drawn, stopNow())
-      // The document cached is the one the drawing really holds, which is not
-      // necessarily the one this read was handed: the merge section may have
-      // replaced it while this read was out, and caching the canvas document
-      // back over the merge-inclusive one would make the next visit's first
-      // paint the older of the two. **The merge fact is carried forward with it**
-      // for the same reason: it is about the document in hand, and the entry is
-      // the only place that knows which read put that document there.
-      graphViews.put(
-        graphKey(),
-        { document: screen.planInHand ?? document, runs, merged: graphViews.get(graphKey())?.value.merged === true },
-        Date.now(),
-      )
+      // **The run list is the only thing this read changes.** The document and
+      // its merge fact are the cache's own, which is what makes a decoration
+      // that lands after the merge read keep the merge document rather than
+      // caching the canvas read's older one back over it: the cache holds
+      // whichever of the two landed last, and this write carries it forward with
+      // the fresh list. A console whose cache a refusal emptied falls back to
+      // the entry this read was handed.
+      const entry = canvasInHand() ?? graphViews.get(graphKey())?.value ?? held
+      graphViews.put(graphKey(), { ...entry, runs }, Date.now())
     } catch {
       // As above: a bridge that threw where it should not have leaves the
       // doors as they were, which is the same drawing a refused read makes.
@@ -4902,26 +4985,26 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
 
   /**
    * decorateMerges reads the plan **again, with its merge state** -- the plain
-   * `plan status --json --all`, which is the same canvas and up to thirty-two
-   * forge lookups more -- and attaches what it says to the picture on screen
-   * (IR4 of the console-fixes plan, D3217 as amended).
+   * `plan status --json --all`, or the window with its merge state where the
+   * canvas is a window -- which is the same canvas and up to thirty-two forge
+   * lookups more, and attaches what it says to the picture on screen (IR4 of the
+   * console-fixes plan, D3217 as amended; I-WINDOW for the window).
    *
    * **It is the canvas's own section read the same way `decorateRuns` is the
    * canvas's own runs read**: a read of its own, with its own busy state
    * (`graph.merging`) and its own refusal, started after the canvas has painted
    * and awaited by nothing. The canvas is drawn from the read that spawns no
-   * `gh` (`graphCanvasArgs`), so the first paint costs no forge lookup at all;
-   * this read is what turns a merged task's `done`/`merge unknown` into the
-   * merged state the plain read knows, and a node changes colour in the drawing
-   * the operator is already reading rather than arriving late as a second
-   * picture.
+   * `gh`, so the first paint costs no forge lookup at all; this read is what
+   * turns a merged task's `done`/`merge unknown` into the merged state the read
+   * with merges knows, and a node changes colour in the drawing the operator is
+   * already reading rather than arriving late as a second picture.
    *
    * **Its refusal is a sentence in the drawing and never a refusal screen.** The
    * canvas on screen is true -- it is the plan, read without merge state -- and
    * taking it down because the merge lookups failed would throw away a graph the
    * operator can read for a fact about a colour. `noticed` keeps the figures and
    * writes the sentence into them, which is the same door a refused scope uses,
-   * and `graph.mergeNotice` is what keeps the sentence across a redraw (a tab, a
+   * and `graph.inPlaceNotice` is what keeps the sentence across a redraw (a tab, a
    * selection, a zoom) until a read answers. The document on screen is
    * unchanged: the read that did not answer is not a read that said the canvas
    * is wrong.
@@ -4942,18 +5025,43 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     }
     graph.merging = true
     try {
-      const plan = documentOf(await bridge.planStatus({ all: true }))
+      // **The read asks for the canvas's own document** (I-WINDOW): above the
+      // window floor that is `plan status --window`, the window with its merge
+      // state -- never the full `--all` document, which is the whole history this
+      // canvas exists to avoid shipping. Below the floor it is the plain read it
+      // has always been.
+      const windowed = windowWanted()
+      const plan = documentOf(await bridge.planStatus(windowed ? { window: true } : { all: true }))
       // The generation is checked after the read, on `decorateRuns`'s terms: a
       // decoration nobody is waiting for must not replace a view the operator
       // has moved to.
       if (stale(mine)) return
       if (!plan.ok) {
-        refuseMerges(plan.sentence)
+        refuseInPlace(plan.sentence)
+        return
+      }
+      if (windowed) {
+        const decoded = decodePlanWindow(plan.data, 'plan.status')
+        if (!decoded.ok) {
+          refuseInPlace(decoded.skew.because)
+          return
+        }
+        // **A window's merge state is a new window**, not a colour on the same
+        // picture: the read's merge lookups are what decide which tasks are
+        // closed, so the node set itself can move (a task whose pull request
+        // merged leaves the window for the "N done" count). `loadWindow` is
+        // therefore the door, and a page already expanded from the window in
+        // hand goes with the window it was read for.
+        const drawn = await graphScreenNow().loadWindow(decoded.value, graph.notice)
+        if (stale(mine) || drawn === null) return
+        graph.inPlaceNotice = null
+        redraw(drawn, stopNow())
+        graphViews.put(graphKey(), { kind: 'window', document: decoded.value, runs: graph.runs, merged: true }, Date.now())
         return
       }
       const decoded = decodePlanStatus(plan.data, 'plan.status')
       if (!decoded.ok) {
-        refuseMerges(decoded.skew.because)
+        refuseInPlace(decoded.skew.because)
         return
       }
       // **The scope's own sentence goes back in with the document**: a canvas
@@ -4963,13 +5071,13 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // that has since been made.
       const drawn = await graphScreenNow().decorateMerges(decoded.value, graph.notice)
       if (stale(mine) || drawn === null) return
-      graph.mergeNotice = null
+      graph.inPlaceNotice = null
       redraw(drawn, stopNow())
       // The cache holds the **merge-inclusive** document from here on, which is
       // a strict gain for the next visit's first paint: the same canvas with more
       // of it known -- and `merged`, which is what tells that visit the merge
       // state is already in hand and no first paint without it is due.
-      graphViews.put(graphKey(), { document: decoded.value, runs: graph.runs, merged: true }, Date.now())
+      graphViews.put(graphKey(), { kind: 'plan', document: decoded.value, runs: graph.runs, merged: true }, Date.now())
     } catch {
       // As `decorateRuns`: a bridge that threw where it should not have leaves
       // the canvas as it was.
@@ -4984,14 +5092,69 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     }
   }
 
-  /** refuseMerges is the merge section's refusal: the sentence, in the drawing,
-   * over the canvas that answered. It is drawn only where there is a drawing to
-   * put it in -- a console with none is showing a refusal or a card, and those
-   * already say what is wrong. */
-  const refuseMerges = (sentence: string): void => {
-    graph.mergeNotice = sentence
+  /** refuseInPlace is the canvas's own refusal: the sentence, in the drawing,
+   * over the canvas that answered. It is what a merge read and a window card's
+   * page read answer a refusal with, both of them being reads of the document
+   * already on screen rather than first paints. It is drawn only where there is
+   * a drawing to put it in -- a console with none is showing a refusal or a
+   * card, and those already say what is wrong. */
+  const refuseInPlace = (sentence: string): void => {
+    graph.inPlaceNotice = sentence
     const drawn = graph.screen?.noticed(sentence) ?? null
     if (drawn !== null) redraw(drawn, stopNow())
+  }
+
+  /**
+   * readPage reads the page behind one window card and draws the picture with it
+   * (I-WINDOW, D3545): the `plan status --expand <plan> [--node <node>] [--page
+   * <token>]` read GW2b answers, asked with the card's own request.
+   *
+   * **It is a read of the section and not of the canvas.** The window on screen
+   * is true and stays; what arrives is the same picture with more of one plan in
+   * it -- `loadPage` is the screen's door for it -- so the press takes the
+   * section's token and its mark exactly as `chooseTab` does, and an answer whose
+   * token is no longer the newest is dropped rather than drawn over a picture the
+   * operator has moved to. The layout cache is what makes the expansion cheap:
+   * the expanded plan's column hash changed and every other plan's did not.
+   *
+   * **A second press needs no claim held here.** The source holds its own cadence
+   * per argv (`PLAN_STATUS_MIN_INTERVAL_MS`, keyed by the four window words), so
+   * two presses on one card share the read the first started rather than
+   * spawning a second child -- and two cards' pages are two documents, which is
+   * why they are two reads rather than one queued behind the other.
+   *
+   * **Its refusal is a sentence in the drawing and never a refusal screen**: the
+   * window on screen is a canvas the operator can read, and a page that could not
+   * be read is a fact about one card. **A page that answers takes that sentence
+   * down**, in the picture in hand and in the cache the next visit is served from
+   * (`inPlaceNotice`, on `decorateMerges`'s own rule): a read that answered is not
+   * a read that was refused, and a sentence left up over the window would be about
+   * the press before this one.
+   */
+  const readPage = async (mine: number, request: WindowExpand): Promise<void> => {
+    const token = graphRead.start()
+    markGraph(token, GRAPH_BUSY)
+    try {
+      const page = documentOf(await bridge.planStatus({ ...request }))
+      if (!graphRead.settle(token)) return
+      if (stale(mine)) return
+      if (!page.ok) {
+        refuseInPlace(page.sentence)
+        return
+      }
+      const decoded = decodePlanWindow(page.data, 'plan.status')
+      if (!decoded.ok) {
+        refuseInPlace(decoded.skew.because)
+        return
+      }
+      const drawn = await graphScreenNow().loadPage(request, decoded.value, graph.notice)
+      if (stale(mine) || drawn === null) return
+      graph.inPlaceNotice = null
+      redraw(drawn, stopNow())
+    } catch {
+      // As `decorateRuns`: a bridge that threw where it should not have leaves
+      // the canvas as it was, and the card's page is still there to ask again.
+    }
   }
 
   /** refuseGraph is the refusal screen and the forgetting together: a plan the
@@ -5168,7 +5331,16 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
       // without a message to the worker. It is stamped `as of HH:MM` with the
       // door to read it again, and a view older than `CACHE_FRESH_MS` is read
       // again at once **as well** -- never served silently.
-      const drawn = await graphScreenNow().load(held.value.document, held.value.runs, graph.mergeNotice ?? graph.notice)
+      //
+      // **Which door it is drawn through is the entry's own tag** (I-WINDOW):
+      // `loadWindow` for a cached window and `load` for a cached plan, because
+      // the two documents are two shapes and only the read that put one there
+      // knows which it is.
+      const screen = graphScreenNow()
+      const drawn =
+        held.value.kind === 'window'
+          ? await screen.loadWindow(held.value.document, graph.inPlaceNotice ?? graph.notice)
+          : await screen.load(held.value.document, held.value.runs, graph.inPlaceNotice ?? graph.notice)
       if (stale(mine) || drawn === null) return
       graph.runs = held.value.runs
       redraw(drawn, stopNow())
@@ -5504,6 +5676,21 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     }
 
     /**
+     * openPage reads the page behind one window card (I-WINDOW): the "N done"
+     * card a plan's closed work is drawn as, and the "+N more" card that stands
+     * for the work beyond a cut point (GW3). **The request is the screen's own**
+     * (`expandRequest`), which is the value the model wrote into the card and the
+     * shape the contract admits, and `null` is a card whose every page has been
+     * read: the count and the cut are the plan's own facts, so the card keeps
+     * being drawn and stops being a control.
+     */
+    const openPage = (key: string): void => {
+      const request = screen.expandRequest(key)
+      if (request === null) return
+      void readPage(claim(), request)
+    }
+
+    /**
      * chooseTask selects one task, from the picture and from the inspector alike.
      *
      * **The card it names may not be in the tree this draws.** A task of a shut
@@ -5530,8 +5717,17 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     for (const door of doors) {
       const key = door.getAttribute('data-key') ?? ''
       const run = door.getAttribute('data-run-id')
+      // **A window card is a control and never a task** (GW3's `data-page`): it
+      // holds no task to select and no run to open, and its one gesture is the
+      // page behind it -- which is why the press reads rather than selects, in
+      // the first click as well as in the keyboard's own.
+      const expandable = door.getAttribute('data-page') !== null && door.getAttribute('data-expand') === 'true'
       const node = surface.nodeOf(door)
       node.addEventListener('click', () => {
+        if (expandable) {
+          openPage(key)
+          return
+        }
         // The first click selects -- which is what highlights the edges that
         // touch the task, and what opens the inspector beside the canvas -- and a
         // second click on the task already selected is the gesture that opens it.
@@ -5551,6 +5747,10 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
         }
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
+          if (expandable) {
+            openPage(key)
+            return
+          }
           // Enter opens the card's run where it has one and **selects** it where
           // it has none: the keyboard's own way into the inspector, which a card
           // with no run would otherwise not have at all.
@@ -6736,11 +6936,12 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     let licenceOut = false
     let licenceToken = 0
     let licenceAttempt = 0
-    /** licenceDrawn is the panel the box is in, or null when the section holds
-     * no form -- a read that did not answer offers none, and an answer to a save
-     * is drawn only while the panel that sent it is still the one on screen: a
-     * box whose panel was redrawn while the save was out is a box that is gone,
-     * and its answer belongs to a section nobody is looking at. */
+    /** licenceDrawn is the panel the Edit control is in, or null when the
+     * section holds no control -- a read that did not answer offers none, and an
+     * answer to a window is acted on only while the panel that opened it is
+     * still the one on screen: a control whose panel was redrawn while the
+     * window was open is a control that is gone, and its answer belongs to a
+     * section nobody is looking at. */
     let licenceDrawn: LicenceDrawn | null = null
     /** seats, seatsSentence, seatsOut and seatsAttempt are the seat estimate's
      * own read (`seats.read`, the subscriptions plan's S4.2): the document
@@ -7210,67 +7411,46 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     }
 
     /**
-     * wireLicence binds the paste: the one control of this section that writes
-     * anything.
+     * wireLicence binds the section's one control: the Edit button that opens
+     * the window a renewed key is pasted into (`licence.editor.open`, D3536).
      *
-     * **The whole save is one press and one sentence.** The box's text goes to
-     * `licence.save` as it was pasted -- trimming and the shape checks belong to
-     * the surface's own argument check (`ipc.ts`'s `licenceKey` kind) and to the
-     * verifier, not to an event handler -- and what comes back is drawn in the
-     * form's outcome region. The key is never echoed into that region, into the
-     * log or into the panel: the answer carries a state, and a sentence when the
-     * save was refused.
-     *
-     * **A save that worked re-reads the section**, rather than drawing a second
-     * answer of its own: the state and the claim set the next read draws are the
-     * verifier's word on the key that was just kept, and the box is emptied --
-     * what it held is kept now, and a credential left in a text field is a
-     * credential on screen for as long as the tab is open.
+     * **The whole paste is one window and one sentence.** The key is typed into
+     * the confirmation window's own secret field and reaches the store from that
+     * window's top frame (D3549) -- never a renderer argument, and never this
+     * module -- and the verdict is drawn under that field, so this handler has
+     * no text to read and nothing to send. What it does with the answer is the
+     * one thing the section needs: **a key that was kept re-reads the section**,
+     * so the state and the claim set an operator is left looking at are the
+     * verifier's word on the key just kept, and not the window's claim about it.
      */
     const wireLicence = (painted: LicenceDrawn): void => {
-      const { box, submit, outcome } = painted
-      if (box === null || submit === null) return
+      const { edit } = painted
+      if (edit === null) return
       let busy = false
-      /** busyNow says a save is in flight: the box and the control that sends it
-       * are disabled and the section says it is busy, so a double press cannot
-       * be two writes of one paste. */
+      /** busyNow says a window is open: the Edit control is disabled and the
+       * section says it is busy, so a second press cannot be a second window for
+       * one installation (`LICENCE_EDITOR_BUSY`). */
       const busyNow = (now: boolean): void => {
         busy = now
-        ;(surface.nodeOf(box) as unknown as { disabled: boolean }).disabled = now
-        ;(surface.nodeOf(submit) as unknown as { disabled: boolean }).disabled = now
+        ;(surface.nodeOf(edit) as unknown as { disabled: boolean }).disabled = now
         painted.root.setAttribute('aria-busy', now ? 'true' : 'false')
       }
-      const send = async (): Promise<void> => {
+      const open = async (): Promise<void> => {
         if (busy) return
-        const key = valueOf(surface, box)
-        // An empty box is not a paste: the surface checks the same fact one
-        // layer down (`licenceKey` requires a string of at least one character),
-        // and a press that sent nothing would be answered with a sentence about
-        // an empty string.
-        if (key.trim() === '') return
         busyNow(true)
         let reply: unknown = null
         try {
-          reply = await licenceBridge.saveLicence({ key })
+          reply = await licenceBridge.openLicenceEditor()
         } finally {
           if (licenceDrawn === painted) busyNow(false)
         }
         // An answer that landed after the section was drawn again is an answer
-        // about a box that is gone, for `licenceDrawn`'s reason.
+        // about a control that is gone, for `licenceDrawn`'s reason.
         if (licenceDrawn !== painted) return
-        const read = licenceSaveOutcomeOf(reply)
-        if (outcome !== null) {
-          surface
-            .nodeOf(outcome)
-            .replaceChildren(surface.nodeOf(renderLicenceOutcome(factory, read)))
-        }
-        if (read.saved) {
-          setValueOf(surface, box, '')
-          beginLicence()
-        }
+        if (licenceEditorKept(reply)) beginLicence()
       }
-      surface.nodeOf(submit).addEventListener('click', () => {
-        void send()
+      surface.nodeOf(edit).addEventListener('click', () => {
+        void open()
       })
     }
 
@@ -8783,16 +8963,23 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
     const read = canvasRead()
     const plan = documentOf(await bridge.planStatus(read.args))
     if (!plan.ok) return
-    const decoded = decodePlanStatus(plan.data, 'plan.status')
-    if (!decoded.ok) return
+    // The warm cache holds whichever document the visit's own read would make,
+    // decoded through the door that read names (I-WINDOW): a window above the
+    // window floor, the full plan below it.
+    let held: GraphHeld
+    if (read.windowed) {
+      const decoded = decodePlanWindow(plan.data, 'plan.status')
+      if (!decoded.ok) return
+      held = { kind: 'window', document: decoded.value, runs: [], merged: !read.mergesFollow }
+    } else {
+      const decoded = decodePlanStatus(plan.data, 'plan.status')
+      if (!decoded.ok) return
+      held = { kind: 'plan', document: decoded.value, runs: [], merged: !read.mergesFollow }
+    }
     const listed = documentOf(await bridge.listRuns({ since: RUNS_SINCE }))
     if (!listed.ok) return
     if (!still()) return
-    graphViews.put(
-      graphKey(),
-      { document: decoded.value, runs: runIdsIn(listed.data), merged: !read.mergesFollow },
-      Date.now(),
-    )
+    graphViews.put(graphKey(), { ...held, runs: runIdsIn(listed.data) }, Date.now())
     // **The cadence is stamped too**, and it is not the cache's own age: the age
     // says what the *view* is worth, and `graph.readAt` is what
     // `maybeRefreshGraph` measures the next read from. A cached Graph whose
