@@ -139,7 +139,7 @@ func TestUpdateSwitchesJobs(t *testing.T) {
 	if !h.s.e.jobModelSwitch(t.Context()) {
 		t.Fatalf("the gate skipped the switch with every piece recorded and the entry built:\n%s", h.out.String())
 	}
-	want := "job switch: launches move to the profile jobs, on 1 mapped catalog entries; runs in flight are untouched, and the old jobs and their accounts stay"
+	want := "job switch: launches move to the profile jobs (1 mapped entries); the old jobs and accounts stay and runs in flight are untouched"
 	if out := h.out.String(); !strings.Contains(out, want) {
 		t.Errorf("the switch's line is not %q:\n%s", want, out)
 	}

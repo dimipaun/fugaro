@@ -106,7 +106,7 @@ func (e *initEngine) jobModelSwitch(ctx context.Context) bool {
 		return false
 	}
 	e.jobModelSwitched = true
-	fmt.Fprintf(e.r.w, "job switch: launches move to the profile jobs, on %d mapped catalog entries; runs in flight are untouched, and the old jobs and their accounts stay\n",
+	fmt.Fprintf(e.r.w, "job switch: launches move to the profile jobs (%d mapped entries); the old jobs and accounts stay and runs in flight are untouched\n",
 		len(e.lc.WorkflowImages))
 	return true
 }
