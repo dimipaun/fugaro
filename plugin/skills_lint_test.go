@@ -575,12 +575,13 @@ var (
 // It refuses a coding agent's session itself, at the terminal it needs, and
 // this list is the other half of that: a skill never tells an agent to run it.
 //
-// creds set and creds ls (C1.25, Q6) are the owner's for a sharper reason than
-// any of the above: the credentials service's whole credential set is ONE
-// Secret Manager secret, and the only way to write one entry is to read the
-// document that holds them all. A skill that told an agent to run either would
-// be telling it to read every model credential the service issues.
-var ownerCommands = []string{"fugaro budget set", "fugaro budget kill", "fugaro budget resume", "fugaro secrets set", "fugaro secrets allow", "fugaro secrets deny", "fugaro project policy publish", "fugaro managed flag", "fugaro creds set", "fugaro creds ls"}
+// creds set (C1.25, Q6) is the owner's for a sharper reason than any of the
+// above: the credentials service's whole credential set is ONE Secret Manager
+// secret, and the only way to write one entry is to read the document that
+// holds them all. A skill that told an agent to run it would be telling it to
+// read every model credential the service issues. creds ls prints names only
+// and an agent may run it (the owner's ruling of 2026-12-02).
+var ownerCommands = []string{"fugaro budget set", "fugaro budget kill", "fugaro budget resume", "fugaro secrets set", "fugaro secrets allow", "fugaro secrets deny", "fugaro project policy publish", "fugaro managed flag", "fugaro creds set"}
 
 // userRunsAllowed is every command a user-runs block may hold.
 // `fugaro upgrade` left this list with the command (U4 of
@@ -1500,15 +1501,13 @@ func TestLintRejectsBudgetOutsideUserRuns(t *testing.T) {
 	expectViolation(t, demoTree(t, "Run `fugaro --project p managed flag my-proj-123`.\n"), "an owner's command")
 }
 
-// TestLintRejectsCredsOutsideUserRuns: C1.25's two commands are the owner's on
-// the same terms as the budget ones and for a sharper reason — the credentials
+// TestLintRejectsCredsOutsideUserRuns: C1.25's writer is the owner's on the
+// same terms as the budget ones and for a sharper reason — the credentials
 // service's credentials are one bundle secret, so writing one entry means
 // reading them all — and the value goes in on stdin, never as an argument.
 func TestLintRejectsCredsOutsideUserRuns(t *testing.T) {
 	for _, c := range []string{
 		"fugaro creds set claude-oauth-token",
-		"fugaro creds ls",
-		"fugaro --project p creds ls",
 		"fugaro creds set claude-oauth-token < token-file",
 	} {
 		expectViolation(t, demoTree(t, "Run `"+c+"`.\n"), "an owner's command")

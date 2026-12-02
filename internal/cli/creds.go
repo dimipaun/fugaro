@@ -54,13 +54,17 @@ import (
 //
 //   - The document is written by the owner and by nothing else. `fugaro
 //     secrets set` refuses the container's name outright
-//     (credentialsBundleRefusal), no workflow may declare it, and these two
-//     commands refuse to run from a coding agent's session (agentMarker) and
-//     from a run's own process (managedFlagRunMarker) before anything is read
-//     and before the cloud is opened, exactly as `fugaro allow-delete` and
-//     every other owner-only command does. That refusal is the accepted cost
-//     of the ruling: the bundle is read to be written, so only the owner runs
-//     it. This command adds NO operator IAM grant on the container — a
+//     (credentialsBundleRefusal), no workflow may declare it, and `creds set`
+//     refuses to run from a coding agent's session (agentMarker) and from a
+//     run's own process (managedFlagRunMarker) before anything is read and
+//     before the cloud is opened, exactly as `fugaro allow-delete` and every
+//     other owner-only command does. That refusal is the accepted cost of the
+//     ruling: the bundle is read to be written, so only the owner runs it.
+//     `creds ls` prints names and non-secret facts and never a value, so it is
+//     the one of the two an agent's session may run (the owner's ruling of
+//     2026-12-02, so an agent diagnosing a provider 401 can see which
+//     credentials the service holds) — a run's own process is still refused.
+//     This command adds NO operator IAM grant on the container — a
 //     secretVersionAdder on it is the ability to read every credential in the
 //     bundle at once, which is the boundary Q6 and D145 keep ("operators add,
 //     never read"); the owner's own project IAM is the whole of the reach.
@@ -107,8 +111,8 @@ func (o *credsOptions) addFlags(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print machine-readable output")
 }
 
-// credsOwnerOnly is the refusal both commands make, in the order the plan
-// names it, and all three before anything is read and before the cloud is
+// credsOwnerOnly is the refusal `fugaro creds set` makes, in the order the
+// plan names it, and all three before anything is read and before the cloud is
 // opened: a coding agent's session, a run's own process, and the GODEBUG
 // http2debug leak (refuseHTTP2Debug — this command opens the owner's own
 // credentials, and GODEBUG is read before main runs, so it cannot be unset in
@@ -120,13 +124,26 @@ func (o *credsOptions) addFlags(cmd *cobra.Command) {
 // and run this command, or write the container directly with gcloud. What the
 // refusal buys is that no agent goes through the program by accident, and that
 // no run's process — whose environment the platform sets, not the agent — can
-// reach the document at all.
+// reach the document at all. It stays on `set` alone: writing the bundle is
+// reading it, while `ls` prints names and non-secret facts and never a value,
+// so an agent's session may run it (the owner's ruling of 2026-12-02).
 func credsOwnerOnly(getenv func(string) string, did string) error {
 	if m := agentMarker(getenv, processTerminal()); m != "" {
 		return userErr("nothing was %s: fugaro creds works on the credentials service's one bundle secret, which holds every model credential the service issues, with the operator's own identity, so it is run by a person at their own terminal: %s", did, initflow.AgentRefusal(m))
 	}
+	return credsRunProcessOnly(getenv, did)
+}
+
+// credsRunProcessOnly is the refusal `fugaro creds ls` makes, and it is
+// credsOwnerOnly's two checks with the agent one left out: a run's own process
+// (managedFlagRunMarker) and the GODEBUG http2debug leak, both before anything
+// is read and before the cloud is opened. An agent's session is deliberately
+// not refused — `ls` lists names and the non-secret facts recorded about them
+// and never a value, so an agent diagnosing a 401 from the model provider may
+// see which credentials the service holds (the owner's ruling of 2026-12-02).
+func credsRunProcessOnly(getenv func(string) string, did string) error {
 	if m := managedFlagRunMarker(getenv); m != "" {
-		return userErr("nothing was %s: fugaro creds is run by a person at their own terminal, and this process is a Fugaro run's (%s is set)", did, m)
+		return userErr("nothing was %s: fugaro creds is an operator command, and this process is a Fugaro run's (%s is set)", did, m)
 	}
 	return refuseHTTP2Debug(getenv)
 }
@@ -296,7 +313,7 @@ func newCredsLsCmd() *cobra.Command {
 	var o credsOptions
 	cmd := &cobra.Command{
 		Use:   "ls",
-		Short: "List the credentials the bundle secret holds: names and metadata, never a value (the owner)",
+		Short: "List the credentials the bundle secret holds: names and metadata, never a value",
 		Long: `List the credentials the credentials service's bundle secret holds: one row
 per credential in the document, with its NAME, whether it is PRESENT, and the
 document's last-changed time (the container's newest version metadata).
@@ -332,8 +349,8 @@ reason: the row would say nothing about a token the store holds something
 about. A project with no Firebase backend has no such store, and its rows carry
 the record's facts alone.
 
-It is refused from a coding agent's session and from a run's process, before
-anything is read.`,
+It is refused from a run's process, before anything is read. An agent's session
+may run it: the listing is names and non-secret facts, and never a value.`,
 		// cobra.NoArgs answers `fugaro creds ls <value>` with `unknown command
 		// "<value>" for "fugaro creds ls"` — the argument quoted back, which is
 		// the one thing this command may not do. The argument position is one a
@@ -2000,7 +2017,7 @@ func marshalBundle(doc *yaml.Node) ([]byte, error) {
 // version metadata, and never anything of a value.
 func credsLs(cmd *cobra.Command, o credsOptions) error {
 	ctx := cmd.Context()
-	if err := credsOwnerOnly(os.Getenv, "read"); err != nil {
+	if err := credsRunProcessOnly(os.Getenv, "read"); err != nil {
 		return err
 	}
 	_, lc, err := selectProject(ctx, o.cloud)
