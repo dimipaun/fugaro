@@ -7457,6 +7457,7 @@
         "*.md",
         ".agents/LICENSE",
         ".agents/skills/golang-swagger/references/swag-cli.md",
+        ".claude-plugin/marketplace.json",
         ".claude/rules/**",
         ".claude/rules/credentials-service.md",
         ".claude/rules/ee.md",
