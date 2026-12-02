@@ -80,6 +80,11 @@ func newModelsAddCmd() *cobra.Command {
 			"--price-in and --price-out (dollars per million tokens), which write a\n" +
 			"model_prices entry. When budget.allowed_models is set the ID is appended to\n" +
 			"it; when it is absent it stays absent.\n\n" +
+			"A model the built-in catalog prices, in a project with no route of its own\n" +
+			"for it and no openrouter entry, gets the OpenRouter route written as well:\n" +
+			"providers.openrouter, open to every repository, its key stored under\n" +
+			"openrouter-api-key (fugaro secrets set openrouter-api-key). --route\n" +
+			"turns that off.\n\n" +
 			"Only the keys it changes are rewritten: every comment and every other key of\n" +
 			"the file is kept.\n\n" +
 			"The change reaches a run when the policy node is published, which this command\n" +
@@ -141,21 +146,38 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	if err := modelsAddRefuseID(id); err != nil {
 		return err
 	}
-	table, _, err := priceTable(lc, budgetNow())
-	if err != nil {
-		return err
-	}
-	route, err := modelsAddRoute(lc, id, o.route)
-	if err != nil {
-		return err
-	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
 	if err != nil {
 		return err
 	}
-
 	next := old
+	// A model only the built-in catalog knows, in a project with no OpenRouter
+	// route yet, gets that route here: the catalog is OpenRouter's, so every
+	// leaf but the key's value is a fact about OpenRouter, not a choice.
+	newRoute, err := modelsAddOpenRouterRoute(sel.Path, lc, id, o.route, &next)
+	if err != nil {
+		return err
+	}
+	route := newRoute
+	if route == "" {
+		if route, err = modelsAddRoute(lc, id, o.route); err != nil {
+			return err
+		}
+	}
+
 	claim, err := modelsAddClaim(sel.Path, lc, route, id, &next)
+	if err != nil {
+		return err
+	}
+	// The catalog prices a model only on a route that claims it, so a new
+	// route's price is read from the config as this write leaves it.
+	priceCfg := lc
+	if newRoute != "" {
+		if priceCfg, err = localcfg.Parse(next); err != nil {
+			return userErr("providers.%s: the route this command would add does not read back: %v", newRoute, err)
+		}
+	}
+	table, _, err := priceTable(priceCfg, budgetNow())
 	if err != nil {
 		return err
 	}
@@ -183,6 +205,9 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	// returned is empty) widens nothing.
 	claimAppended, allowAppended := claim.by == "", allowed.summary != ""
 	what := modelsAddWhat(id, route, claim, price, allowed)
+	if newRoute != "" {
+		what = "add the OpenRouter route " + newRoute + " (" + modelsOpenRouterBaseURL + ", key " + modelsOpenRouterSecret + ", every repository) and " + what
+	}
 	edit := settingsEdit{
 		Old:     old,
 		New:     next,
@@ -192,6 +217,9 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	}
 	if claimAppended || allowAppended {
 		edit.Typed, edit.TypedWhy = true, modelsAddTypedWhy(claimAppended, allowAppended)
+	}
+	if newRoute != "" {
+		edit.TypedWhy = "this sends code to a new place: every repository of this project may then have its code sent to OpenRouter; " + edit.TypedWhy
 	}
 	if err := modelsEditLocal(cmd, lc, sel, edit); err != nil {
 		return err
@@ -205,6 +233,9 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	}
 	if lc.Budget == nil || len(lc.Budget.AllowedModels) == 0 {
 		fmt.Fprintln(out, "budget.allowed_models is not set, so it stays absent: every model the routes open is allowed")
+	}
+	if newRoute != "" {
+		fmt.Fprintf(out, "store the OpenRouter key: fugaro secrets set %s\n", modelsOpenRouterSecret)
 	}
 	if err := modelsAddHandoff(cmd, lc, id); err != nil {
 		return err
@@ -224,6 +255,58 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	// publish for the same reason: the price and the allow-list entry are the
 	// node's.
 	return chainApply(cmd.Context(), cmd, lc, sel, modelsAddDoor, modelsAddChanges, *o.noApply)
+}
+
+// The OpenRouter route `models add` writes when the built-in catalog, which is
+// OpenRouter's, is the only thing that knows the model. 5.5% is OpenRouter's
+// fee on credit purchases, which every call on the route carries.
+const (
+	modelsOpenRouterRoute   = "openrouter"
+	modelsOpenRouterBaseURL = "https://openrouter.ai/api"
+	modelsOpenRouterSecret  = "openrouter-api-key"
+	modelsOpenRouterFeePct  = "5.5"
+)
+
+// modelsAddOpenRouterRoute writes providers.openrouter into next and returns
+// its name when the model is in the built-in catalog, no --route was given, no
+// route claims it and the project has no entry of that name; it returns "" and
+// writes nothing otherwise. The route is open to every repository (the owner's
+// answer of 2026-12-02), and the write is the owner's typed step like every
+// other widening of this command.
+func modelsAddOpenRouterRoute(path string, lc *localcfg.Config, id, flag string, next *[]byte) (string, error) {
+	if flag != "" {
+		return "", nil
+	}
+	if _, _, ok := config.ProviderFor(lc.Providers, id); ok {
+		return "", nil
+	}
+	if _, ok := lc.Providers[modelsOpenRouterRoute]; ok {
+		return "", nil
+	}
+	cat, err := loadCatalog()
+	if err != nil {
+		return "", err
+	}
+	if _, ok := cat.Models[id]; !ok {
+		return "", nil
+	}
+	out := *next
+	for _, leaf := range []struct{ key, value string }{
+		{"kind", "anthropic-compat"},
+		{"base_url", modelsOpenRouterBaseURL},
+		{"auth", "bearer"},
+		{"secret", modelsOpenRouterSecret},
+		{"route_fee_pct", modelsOpenRouterFeePct},
+	} {
+		if out, err = modelsProviderSplice(path, modelsOpenRouterRoute, leaf.key, leaf.value, out, lc); err != nil {
+			return "", err
+		}
+	}
+	if out, err = modelsProviderSplice(path, modelsOpenRouterRoute, "allow_data_to", "*", out, lc); err != nil {
+		return "", err
+	}
+	*next = out
+	return modelsOpenRouterRoute, nil
 }
 
 // modelsAddNote is one sentence a write produces: the full text the owner
