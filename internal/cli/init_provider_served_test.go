@@ -367,3 +367,107 @@ func TestProviderEntriesSinceIsTheLoaderThisTreeBuilds(t *testing.T) {
 // D3009). It is spelled once, here, and every arm below asks the vocabulary
 // about it rather than comparing to a literal.
 const providerServedOffWord = "off"
+
+// TestTheFactIsRecordedWhenEveryProviderEntryIsThere is R12's first fact at the
+// writer, and the RED STEP of KS19: a repository whose bundle holds an entry
+// for every provider credential its config names is recorded as served — the
+// value the repository root's plan hands to its jobs — while the same run over
+// a bundle that holds none records that it is not.
+//
+// The switch is asserted on both arms, and since KS13 the two do NOT answer the
+// same value: the bundle missing the provider entry is not ready, so this
+// repository is held off the switch and keeps every mount it has — which is
+// R10's whole point, a job whose routed call the service would refuse has to
+// keep the key its gateway falls back on. The fact is what the run's call
+// travels on where the switch IS on (F30, F31), and the release that widened
+// `ready` is why the two arms come apart.
+func TestTheFactIsRecordedWhenEveryProviderEntryIsThere(t *testing.T) {
+	entry := providerEntry(t, providerServedProvider)
+	r := providerServedRig(t, "", providerServedProviders, providerServedBundle(t, entry))
+
+	// The same bundle in THIS tree's own state first, before the release that
+	// reads the family lands: the loader has no arm for the family
+	// (providerEntriesLoaderShipped, tied to the loader by
+	// TestProviderEntriesSinceIsTheLoaderThisTreeBuilds), so the document is
+	// refused WHOLE and the entry keeps the records the person's last run left
+	// on it — an entry no update has judged, which is what it reads as
+	// (localcfg.Repo's pointers). A switch recorded from this bundle would be a
+	// plan that drops the job's model mounts while the service the same run
+	// deploys answers every call of the installation with the loader's refusal.
+	theLoaderDoesNotReadProviderEntries(t)
+	e, refused := providerServedRun(t, r.initRig, providerServedPolicy(), config.BudgetObserve)
+	if refused.ProviderKeysServed != nil || refused.StageAccountServed != nil {
+		t.Errorf("a bundle this tree's loader refuses whole (%+v) wrote a record: nothing was read from it, and the switch it would carry decides whether every job of this repository keeps the model credential it mounts", refused)
+	}
+	if w := strings.Join(e.r.res.Warnings, "\n"); !strings.Contains(w, credsvc.RepoCredentialPrefix) {
+		t.Errorf("the run wrote nothing from a bundle holding a key of C1's family and said nothing about it: a person reading its output cannot tell a bundle the release cannot read from one no update has judged, and the warning is where the refusal speaks (it said:\n%s)", w)
+	}
+
+	// And the world the release that ships the fact leaves: the loader knows the
+	// family, the same bundle is a reading, and the fact is recorded from it —
+	// the value the repository root's plan hands to its jobs.
+	theLoaderReadsProviderEntries(t)
+	with := providerServedRecord(t, r.initRig, providerServedPolicy(), config.BudgetObserve)
+	if !with.ProviderKeysServedOn() {
+		t.Errorf("the bundle holds %s, the entry for the one provider %s names, and the record says the repository's provider keys are not served: the run then keeps a provider call on the key its job mounts while the service holds one for it, and the fact KS5 reads at the gateway is never on anywhere (R12, F31)", entry, providerServedRepo)
+	}
+
+	without := providerServedRecord(t, providerServedRig(t, "", providerServedProviders,
+		providerServedBundle(t)).initRig, providerServedPolicy(), config.BudgetObserve)
+	if without.ProviderKeysServedOn() {
+		t.Errorf("the bundle holds no entry for %s, and the record says this repository's provider keys are served: the run's gateway would send a routed call to a service that answers the loader's refusal for the entry it does not hold (R12, F32)", providerServedProvider)
+	}
+	if without.StageAccountServedOn() {
+		t.Errorf("the record says this repository's stage account is served while the switch is off for it: a fact is planned into a job only where the switch is on, and this one would name a service the run has no accessor for (KS19, F44)")
+	}
+
+	// And the universal's empty case, which is a reading of R12 and not an
+	// accident: the fact is "the bundle holds an entry for every provider
+	// credential the repository's config names", a repository naming none owes
+	// no entry, and the contract states three conditions and no fourth
+	// (docs/keys-through-service/contract-provider.md, F32). It changes nothing
+	// a run does — a repository with no provider named has no routed call to
+	// send — and it is recorded rather than left absent, so the run that first
+	// names a provider finds the value of the last reading here instead of
+	// nothing.
+	noProvider := providerServedRecord(t, providerServedRig(t, "", "",
+		providerServedBundle(t)).initRig, providerServedPolicy(), config.BudgetObserve)
+	if !noProvider.ProviderKeysServedOn() {
+		t.Errorf("a repository whose config names no provider credential is recorded as not served: R12's first condition is a universal over the credentials the config names, and its empty case holds — the fact is what a provider call would travel on, and there is none (F32)")
+	}
+}
+
+// TestTheStageFactNeedsAServiceThatServesOne is R12's second fact at the
+// writer: the mixed variant's second account is served only where the record
+// names a stage account at all AND the deployed service is at or after the
+// release that selects one — a service older than that refuses the account's
+// calls, and KS10's runner would then hold no token for an account it has to
+// use (F44, R9).
+//
+// The three arms are the three states, and the middle one is the release
+// condition on the same installation otherwise: the image an update of that
+// release left is what the fact is read against, and an installation that has
+// not been re-applied is exactly the state the condition exists for.
+func TestTheStageFactNeedsAServiceThatServesOne(t *testing.T) {
+	bundle := providerServedBundle(t)
+	serving := providerServedRig(t, "", providerServedStageAccount, bundle)
+	got := providerServedRecord(t, serving.initRig, providerServedPolicy(), config.BudgetObserve)
+	if !got.StageAccountServedOn() {
+		t.Errorf("an api-key repository mixing one stage account (%+v), on a service at this release's image with a bundle the switch is on for, is recorded as not served: KS10's runner then holds a token for an account the service selects, which is the second credential the run has to stop keeping", got)
+	}
+
+	// The same installation with a service the release before this one left: the
+	// records have not moved, and the fact may not say the account is served
+	// until the service that selects one is deployed.
+	older := providerServedRig(t, oldCredentialsRef("0.26.1"), providerServedStageAccount, bundle)
+	if got := providerServedRecord(t, older.initRig, providerServedPolicy(), config.BudgetObserve); got.StageAccountServedOn() {
+		t.Errorf("the fact is on for an installation whose credentials service is the release before the one that serves a stage account: that service refuses the account's calls, and the runner would stop holding the token it has to use (F44)")
+	}
+
+	// And a repository that mixes nothing: there is no stage account for the
+	// service to serve, whatever the service is.
+	plain := providerServedRig(t, "", providerServedProviders, bundle)
+	if got := providerServedRecord(t, plain.initRig, providerServedPolicy(), config.BudgetObserve); got.StageAccountServedOn() {
+		t.Errorf("a repository with no stage account of its own is recorded as served one: infra.MixedStageAccounts is the set the repository's jobs are built from, and it is empty here — the runner holds nothing for an account that has no job (F44)")
+	}
+}

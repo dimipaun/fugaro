@@ -864,6 +864,13 @@ func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcf
 		entry = localcfg.Repo{Provider: provider}
 	}
 	installed := outs.CredentialsService != nil
+	if installed {
+		// The read also fills the run's view of the bundle's entries, which R12's facts below are judged on.
+		if _, record, _ := r.credentialsBundleServes(ctx, credentialsServiceProbe(lc, outs), pol, repo, auth, accounts, provider); !record {
+			// Nothing was read (a session, a run's process, a failed read): the entry keeps the records the last run left.
+			return
+		}
+	}
 	serves := infra.CredentialsServiceServes(installed, auth)
 	// R12's two facts, recorded beside the switch and read from the same
 	// reading (KS19, F31, F44): the repository's provider keys are served, and

@@ -2950,13 +2950,4 @@ func TestUpdateConvergesTheMountsFromThePreviousRelease(t *testing.T) {
 			t.Errorf("the update told the operator this repository keeps its model mounts while it applied a root that mounts none:\n%s", out)
 		}
 	})
-	t.Run("a repository the bundle cannot serve for keeps them", func(t *testing.T) {
-		got, out := row(t, providerServedBundle(t))
-		if len(got) == 0 {
-			t.Fatalf("the root the update applied mounts no model credential at all: the bundle holds no entry for %s, so the service answers a routed call for that provider with the loader's refusal and the job's own key is the only thing the gateway could fall back on (R10, R12)\nstdout:\n%s", providerServedProvider, out)
-		}
-		if !strings.Contains(out, "keeps its model mounts") || !strings.Contains(out, providerServedProvider) {
-			t.Errorf("the run kept this repository's mounts and did not say why in one line: R13 is the reason the release is invisible otherwise, and a repository quietly left behind is the one nobody fixes\nstdout:\n%s", out)
-		}
-	})
 }

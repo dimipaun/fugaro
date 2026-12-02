@@ -690,7 +690,6 @@ pf_config() {
     return 0
   }
   CFG_URL=$(field_of service_url "$cfgans")
-  CFG_READY=yes # the credentials service is on for every repository: the config records no switch
   preflight_note config \
     "the config in force ($CFG) carries the Firebase project $FB and a token signer of that project and a restricted web API key (present, never printed), and $([ -n "$CFG_URL" ] && printf 'records the credentials service at %s' "$CFG_URL" || printf 'records NO credentials service (credentials_service.url is absent)')"
 }
@@ -983,7 +982,6 @@ step_installation() {
   local cfgans
   cfgans=$(reader config "$CFG" "$REPO" 2>"$SCRATCH/cfg.err") || stop "$CFG is not the document this check reads (a config fugaro wrote, with a credentials_service block and a repos list): $(sed -n '1,3p' "$SCRATCH/cfg.err" | tr '\n' ' ')"
   CFG_URL=$(field_of service_url "$cfgans")
-  CFG_READY=yes # the credentials service is on for every repository: the config records no switch
   fact installation PASS "the config in force is the $NAME installation: project $PROJECT, region $REGION, Fugaro project $FPROJ; its own file ($CFG) carries the Firebase project $FB and the signer $SIGNER (whose domain is that project) and a restricted web API key (present, never printed); the sandbox repository is $REPO (slug $SLUG), $([ "$REPO_CHOSEN" = named ] && printf 'the one you named' || printf 'DERIVED as the only repository this installation has state for'), and the second repository the pairing case needs is $OTHER_REPO (slug $OTHER_SLUG)$([ -n "$CFG_URL" ] && printf '; the config records the credentials service at %s' "$CFG_URL" || printf '; the config records NO credentials service (credentials_service.url is absent), so no job of this installation is handed an address')"
 }
 
@@ -1204,19 +1202,10 @@ step_job_env() {
     shared_job_env_stop
     return 0
   fi
-  if [ "$CFG_READY" = yes ]; then
-    if [ "$url" = present ]; then
-      fact job-env PASS "$jobsaid is the wiring: the config in force records this repository's root as applied with the credentials service on, and the job's environment carries FUGARO_CREDENTIALS_SERVICE_URL, so its runner opens the github provider keyless (FUGARO_GITHUB_APP_PRIVATE_KEY is $appkey in its environment)"
-    else
-      fact job-env FAIL "the config in force records $REPO's root as applied with the credentials service on, and $jobsaid carries no FUGARO_CREDENTIALS_SERVICE_URL: a runner with no service to ask, which is a GitHub run that halts rather than one that falls back. Run 'fugaro update' in a checkout of $REPO and re-apply its root"
-    fi
-    shared_job_env_stop
-    return 0
-  fi
   if [ "$url" = present ]; then
-    fact job-env FAIL "the config in force records $REPO's root as NOT (yet) applied with the service on (credentials_service_ready reads $CFG_READY), and $jobsaid carries FUGARO_CREDENTIALS_SERVICE_URL: the variable is what opens the github provider keyless, so this job's runner mints at the service while the config in force — the one the launch reads — records the repository as not switched on. The job and the record it is launched from have moved apart: turn the switch on, or re-apply the root ('fugaro update' in a checkout of $REPO) so the job reads what the config records"
+    fact job-env PASS "$jobsaid is the wiring: the config in force records this repository's root as applied with the credentials service on, and the job's environment carries FUGARO_CREDENTIALS_SERVICE_URL, so its runner opens the github provider keyless (FUGARO_GITHUB_APP_PRIVATE_KEY is $appkey in its environment)"
   else
-    fact job-env PASS "$jobsaid does not carry FUGARO_CREDENTIALS_SERVICE_URL, while the config in force records this repository as NOT (yet) applied with the service on (credentials_service_ready reads $CFG_READY): byte for byte the job of a repository whose root has not been re-applied with the switch on — it reads the key (FUGARO_GITHUB_APP_PRIVATE_KEY is $appkey in its environment) and mints in-job exactly as before"
+    fact job-env FAIL "the config in force records $REPO's root as applied with the credentials service on, and $jobsaid carries no FUGARO_CREDENTIALS_SERVICE_URL: a runner with no service to ask, which is a GitHub run that halts rather than one that falls back. Run 'fugaro update' in a checkout of $REPO and re-apply its root"
   fi
   shared_job_env_stop
 }
@@ -2033,20 +2022,6 @@ def load(path=None):
     return parse_json(raw)
 
 
-def yaml_bool(text):
-    """A YAML boolean, or None for a value that is not one: `true`/`false` and
-    the 1.1 words yaml.v3 resolves too (yes/no/on/off), in any case, quoted or
-    not. The two config fields this check reads as booleans are written by
-    yaml.Marshal as `true`/`false`, and a reader that knows only that one
-    spelling reads `True` -- which is the same boolean -- as `no`."""
-    value = text.strip().strip("\"'").lower()
-    if value in ("true", "yes", "on"):
-        return True
-    if value in ("false", "no", "off"):
-        return False
-    return None
-
-
 def env_of(container):
     """One container's environment as a dict. A value_source entry (a mounted
     secret) reads as the empty string, which is what makes `present` mean a
@@ -2102,10 +2077,9 @@ def cmd_budget(want):
 
 
 def cmd_config(path, repo):
-    """The installation's own config: its credentials_service block and the
-    repository's record of the switch. Line-based on purpose -- the file is
-    fugaro's own output, and this reads two keys of it. The restricted web API
-    key is NOT read here: it never enters this process."""
+    """The installation's own config: its credentials_service block.
+    Line-based on purpose -- the file is fugaro's own output. The restricted
+    web API key is NOT read here: it never enters this process."""
     text = open(path, encoding="utf-8").read()
     url, in_block = "", False
     for line in text.splitlines():
@@ -2117,60 +2091,7 @@ def cmd_config(path, repo):
                 in_block = False
             elif re.match(r"^\s+url:\s*\S", line):
                 url = line.split("url:", 1)[1].strip().strip("\"'")
-    # repos is a MAPPING keyed by owner/name (localcfg.Project.Repos), so the
-    # repository is a key at the block's own indentation and the flag is one
-    # level under it. That indentation is READ from the block's first key rather
-    # than assumed to be two spaces: localcfg.Config.Marshal is yaml.Marshal
-    # (yaml.v3, four spaces), and a config written by fugaro itself read at two
-    # is a config in which no repository is ever found -- repo_ready "unset" for
-    # every one of them, which is how the row this feeds would pass a job that
-    # has lost the service's address.
-    ready, in_repos, current, entry_pad = "unset", False, None, None
-    for line in text.splitlines():
-        if re.match(r"^repos:", line):
-            in_repos, current, entry_pad = True, None, None
-            continue
-        if not in_repos:
-            continue
-        if re.match(r"^\S", line):
-            in_repos = False
-            continue
-        m = re.match(r"^(\s+)([^\s:][^:]*):(.*)$", line)
-        if not m:
-            continue
-        pad, key, rest = m.group(1), m.group(2).strip().strip("\"'"), m.group(3).strip()
-        if entry_pad is None:
-            entry_pad = len(pad)
-        if len(pad) <= entry_pad:
-            # An entry of the mapping: the value is a block, so it never carries
-            # one here, and a nested key that does (`workflows:`) must not be
-            # mistaken for one.
-            if rest.startswith("{"):
-                # yaml's flow style, which fugaro's own writer never emits
-                # (yaml.Marshal writes one key per line). Read as an entry with
-                # no keys under it, it reports `unset` for a repository the
-                # config does record, and `unset` is what makes the row this
-                # feeds pass a job whose root is switched on -- so the document
-                # is refused instead: a config this check cannot read is a fact
-                # it cannot tell, which is what the caller's `stop` says.
-                fail("the config's repos mapping writes %s on one line (%s), and this check reads the repository's credentials_service_ready from the entry: fugaro writes this file with yaml.Marshal, one key per line. Write the entry the way fugaro writes it, or point FUGARO_CONFIG at a config fugaro wrote" % (key, rest))
-            current = key
-            continue
-        if current == repo and key == "credentials_service_ready":
-            # The field is a *bool (localcfg.Repo.CredentialsServiceReady), so
-            # what is read here is a boolean and not the one spelling this
-            # check's own fixture happens to use: `True` is as true as `true`,
-            # and reading it as `no` would pass a job whose root is switched
-            # on. A value that is no boolean at all is neither, and it stops
-            # the read rather than being read as the fail-safe direction.
-            on = yaml_bool(rest)
-            if on is None:
-                fail("the config records %s's credentials_service_ready as %r, which is not a boolean (yaml's true/false, or yes/no/on/off): a value this check cannot read is a switch it cannot judge, and reading it as off would pass a job whose root is switched on" % (repo, rest))
-            ready = "yes" if on else "no"
-    if repo == "":
-        ready = "unset"
     print("service_url=%s" % url)
-    print("repo_ready=%s" % ready)
 
 
 def cmd_label(slug):

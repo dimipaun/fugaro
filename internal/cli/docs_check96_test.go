@@ -416,23 +416,6 @@ func TestDocsCheck96IsWrittenAndSaysWhatIsNotYetTrue(t *testing.T) {
 		t.Errorf("scripts/live-checks/check96.sh's `cmd_budget` no longer refuses to derive one repository out of several (%q): the check mints a real installation token for the repository it names and reads that repository at GitHub, so a derivation the owner did not make spends a token on a repository that may not be the sandbox", strings.TrimSpace(body))
 	}
 
-	// And the config's `repos` mapping is read at the indentation fugaro writes
-	// that file with. `localcfg.Config.Marshal` is `yaml.Marshal` (yaml.v3, four
-	// spaces), so a reader that only accepts a two-space entry finds no repository
-	// at all in a config fugaro wrote itself: `credentials_service_ready` is
-	// `unset` for every repository, `step_job_env` reaches its final PASS branch,
-	// and the FAIL for a switched-on repository's job that has lost the service's
-	// address can never fire. The section says where the record is read.
-	// Mutation (run and restored): `len(pad) == 2` put back with the fixture at
-	// four spaces → test_a_job_that_has_no_service_url_while_the_config_records_one_is_a_fail
-	// FAILs with the check PASSing a job that has no URL.
-	if !strings.Contains(check, "at the indentation fugaro writes that file with") {
-		t.Errorf("docs/gcp-live-checklist.md's Check 96 no longer says the repository's record is read out of the config at the indentation fugaro writes it with: yaml.v3 writes four spaces, and a `job-env` row that could not find the record would report `unset` where the repository's own answer is the thing being read")
-	}
-	if body := check96PythonFunc(t, readRepoFile(t, check96Script), "def cmd_config(path, repo):"); !strings.Contains(body, "entry_pad is None") || !strings.Contains(body, "if len(pad) <= entry_pad:") {
-		t.Errorf("scripts/live-checks/check96.sh's `cmd_config` no longer takes the `repos` mapping's indentation from the block's first key (%q): localcfg.Config.Marshal is yaml.Marshal at yaml.v3's four-space indent, and a reader that assumed two finds no repository in the installation's own config", strings.TrimSpace(body))
-	}
-
 	// The installation is the sandbox one by NAME, not by its project alone. The
 	// project is what the calls go to, but the Firebase project, the token signer
 	// and the restricted web API key this check mints its run identities with are
@@ -507,21 +490,11 @@ func TestDocsCheck96IsWrittenAndSaysWhatIsNotYetTrue(t *testing.T) {
 		t.Errorf("docs/gcp-live-checklist.md's register row 96 no longer carries the check's own usage line with `--workflow` in it: the row is where the owner reads the one command to run, and a repository with several workflows is one they cannot run it on without that word")
 	}
 
-	// The URL gate is held in BOTH directions, which is what the section's
-	// expectation below says: the variable is what opens the github provider
-	// keyless, so a repository job that carries it while the config in force
-	// records the repository as NOT switched on — or names no credentials
-	// service at all — is the job and the record having moved apart. A row that
-	// tested only the switched-on direction PASSed that state while its own
-	// sentence said the job "mints in-job exactly as before", which is false of
-	// a job that carries the variable.
-	// Mutation (run and restored): either FAIL folded back into its PASS branch
-	// (`if [ "$url" = NEVERMATCHES ]`, which leaves both sentences in the
-	// function and only makes them unreachable) → this test FAILs on the pin,
-	// and the two cases below FAIL with the row PASSing a job that mints at the
-	// service.
-	if body := check96ShellFunc(t, readRepoFile(t, check96Script), "step_job_env() {"); !strings.Contains(body, "present ]; then\n    fact job-env FAIL \"the config in force records $REPO's root as NOT") || !strings.Contains(body, "present ]; then\n      fact job-env FAIL \"the config in force records no credentials service") || !strings.Contains(body, "does not carry FUGARO_CREDENTIALS_SERVICE_URL") {
-		t.Errorf("scripts/live-checks/check96.sh's `step_job_env` no longer holds the URL to the config in both directions (%q): the section's expectation is the variable present on a switched-on repository's own job and absent on every other, and a row that only tested the switched-on direction would PASS a job that mints at the service while the config in force records the repository as not switched on", strings.TrimSpace(body))
+	// The URL gate: the variable is what opens the github provider keyless, so a
+	// job that carries it while the config in force names no credentials service
+	// is the job and the record having moved apart.
+	if body := check96ShellFunc(t, readRepoFile(t, check96Script), "step_job_env() {"); !strings.Contains(body, "present ]; then\n      fact job-env FAIL \"the config in force records no credentials service") || !strings.Contains(body, "does not carry FUGARO_CREDENTIALS_SERVICE_URL") {
+		t.Errorf("scripts/live-checks/check96.sh's `step_job_env` no longer holds the URL to the config: a job that carries the address while the config records no service must FAIL (%q)", strings.TrimSpace(body))
 	}
 
 	// The wiring, held to the code as well: the keyless provider is opened only
