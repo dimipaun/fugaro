@@ -7848,44 +7848,7 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 		next.Repos = map[string]localcfg.Repo{}
 	}
 	key := repoConfigKey(lc, spec.Name)
-	// The repository's own account list is carried over:
-	// and it is the one other field of the entry this write is not the author
-	// of: repos.<owner/name>.claude_accounts is the operator's statement about
-	// this repository's runs (localcfg.Repo.ClaudeAccounts), written by no
-	// command of this binary and read by no spec — infra.RepoSpec is built
-	// from the checkout's fugaro.yaml and the installation's outputs, and the
-	// entry below is rebuilt from the spec — so an update that did not carry
-	// it would drop it, erasing in silence the only admission a
-	// per-repository job can state (a Bitbucket repository, or any repository
-	// no workflow sends to a shared job, has no profile to name one in). The
-	// runs would then be answered 503 no_candidate_credentials by the
-	// credentials service while the node this publish writes still carries the
-	// admission, which is the state this key exists to end.
-	// The same care extends to R12's two facts, which the same door wrote on
-	// the same entry a moment ago (recordCredentialsServiceReady, KS19): this
-	// write is the one `fugaro update` publishes for the installation, so a
-	// fact it did not carry over would be erased from the record of the very
-	// run that judged it — which is every run, the repository door writing this
-	// entry each time it converges. They travel with the switch, nil included,
-	// and for the same reason: an entry no update has judged must stay
-	// unjudged, and only the reading that judged it writes one.
-	var providerKeysServed, stageAccountServed *bool
-	var accounts []string
-	if entry, ok := lc.Repos[key]; ok {
-		providerKeysServed = entry.ProviderKeysServed
-		stageAccountServed = entry.StageAccountServed
-		accounts = entry.ClaudeAccounts
-	}
-	next.Repos[key] = localcfg.Repo{
-		Provider:           spec.Provider,
-		BaseBranch:         spec.BaseBranch,
-		Workflows:          slices.Sorted(maps.Keys(cfg.Workflows)),
-		GitHubAppID:        spec.GitHubAppID,
-		Vertex:             spec.UsesVertex(),
-		ProviderKeysServed: providerKeysServed,
-		StageAccountServed: stageAccountServed,
-		ClaudeAccounts:     accounts,
-	}
+	next.Repos[key] = repoEntryFrom(spec, cfg, lc.Repos[key])
 	if spec.UsesVertex() && !lc.UsesVertex() {
 		// The installation enables the API from the recorded repositories,
 		// and this is the first.
@@ -7898,6 +7861,46 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 		r.publishSharedConfig(ctx, &next)
 	}
 	return nil
+}
+
+// repoEntryFrom is the local config's repos entry for spec, built from the spec
+// and the repository's own fugaro.yaml. The checkout's door (writeRepoConfig)
+// and a plain update's per-repository pass (convergeEnrolledRecords) are this
+// one function, so the two doors cannot disagree about an entry.
+//
+// The repository's own account list is carried over, and it is the one other
+// field of the entry this write is not the author of:
+// repos.<owner/name>.claude_accounts is the operator's statement about this
+// repository's runs (localcfg.Repo.ClaudeAccounts), written by no command of
+// this binary and read by no spec — infra.RepoSpec is built from the
+// repository's fugaro.yaml and the installation's outputs, and the entry below
+// is rebuilt from the spec — so an update that did not carry it would drop it,
+// erasing in silence the only admission a per-repository job can state (a
+// Bitbucket repository, or any repository no workflow sends to a shared job,
+// has no profile to name one in). The runs would then be answered 503
+// no_candidate_credentials by the credentials service while the node this
+// publish writes still carries the admission, which is the state this key
+// exists to end.
+//
+// The same care extends to R12's two facts, which the checkout's door wrote on
+// the same entry a moment ago (recordCredentialsServiceReady, KS19): this write
+// is the one `fugaro update` publishes for the installation, so a fact it did
+// not carry over would be erased from the record of the very run that judged it
+// — which is every run, the repository door writing this entry each time it
+// converges. They travel with the switch, nil included, and for the same
+// reason: an entry no update has judged must stay unjudged, and only the
+// reading that judged it writes one.
+func repoEntryFrom(spec infra.RepoSpec, cfg *config.Config, existing localcfg.Repo) localcfg.Repo {
+	return localcfg.Repo{
+		Provider:           spec.Provider,
+		BaseBranch:         spec.BaseBranch,
+		Workflows:          slices.Sorted(maps.Keys(cfg.Workflows)),
+		GitHubAppID:        spec.GitHubAppID,
+		Vertex:             spec.UsesVertex(),
+		ProviderKeysServed: existing.ProviderKeysServed,
+		StageAccountServed: existing.StageAccountServed,
+		ClaudeAccounts:     existing.ClaudeAccounts,
+	}
 }
 
 // repoConfigKey is the key repo holds in the local config's repos: the entry

@@ -1809,12 +1809,16 @@ type servedRepo struct {
 // Two facts decide whether a repository is retired here, and both are about it
 // having somewhere to run once its own root is gone:
 //
-//   - a shared-job profile admits it (infra.SharedRepo, read over the policy
-//     this update is about to publish: every default-named profile is held to
-//     the enrolment, admitEnrolledProfiles, which is how a repository enrolled
-//     after the profile was written is admitted). A repository no profile
-//     serves keeps its root, and one line names it and the profile to add
-//     (D3458).
+//   - a shared-job profile admits it (infra.SharedRepo, over the published
+//     policy: a default-named profile's own list is the enrolment it was
+//     written with and the project's allow_repos is what it admits through,
+//     DerivedProfileScope, so a repository the project's list names is admitted
+//     however the profile was written). A repository no profile serves keeps
+//     its root, and one line names it and the profile to add (D3458).
+//     A repository this machine's config records no provider for is recorded by
+//     the pass before this loop (convergeEnrolledRecords), so the provider the
+//     admission is read with is the repository's own file's and not a second
+//     command's.
 //   - its workflows can run on the project's shared job (infra.RepoSpec's
 //     Shared, M6): a repository whose workflows need its own image keeps its
 //     root until the shared job carries them.
@@ -1837,6 +1841,34 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 		return nil
 	}
 	policy := repoPolicyInput(lc, p, found, err)
+	inst, err := installSpec(r.o, lc, r.withheld)
+	if err != nil {
+		return err
+	}
+	c, err := newInitClients(ctx, lc)
+	if err != nil {
+		return err
+	}
+	if err := r.resourceManager(ctx, c); err != nil {
+		return err
+	}
+	switch exists, err := infra.CheckStateBucket(ctx, c, lc.GCPProject, inst.StateBucket); {
+	case err != nil:
+		return initErr(err)
+	case !exists:
+		return noInstallationRefusal(inst.StateBucket)
+	}
+	outs, err := r.installationOutputs(ctx, lc, e.bin, inst.StateBucket)
+	if err != nil {
+		return err
+	}
+	// The records first, and before the admission below: the entry this pass
+	// writes is what records a repository's provider, which is the fact the
+	// admission is read with (infra.SharedRepo) and the policy stage writes a
+	// default profile from (createDefaultProfiles) — so a repository this
+	// machine had never recorded is admitted by the same plain update that
+	// records it, with no second command.
+	r.convergeEnrolledRecords(ctx, e, views, policy, outs)
 	var served []servedRepo
 	for _, v := range canonicalViews(views) {
 		if !v.Read() {
@@ -1858,27 +1890,6 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 	if len(served) == 0 {
 		r.enrolmentNote = fmt.Sprintf("none of the project's %d enrolled %s keeps a root of its own: every one of them is on the project's shared jobs", len(views), plural(len(views), "repository", "repositories"))
 		return nil
-	}
-	inst, err := installSpec(r.o, lc, r.withheld)
-	if err != nil {
-		return err
-	}
-	c, err := newInitClients(ctx, lc)
-	if err != nil {
-		return err
-	}
-	if err := r.resourceManager(ctx, c); err != nil {
-		return err
-	}
-	switch exists, err := infra.CheckStateBucket(ctx, c, lc.GCPProject, inst.StateBucket); {
-	case err != nil:
-		return initErr(err)
-	case !exists:
-		return noInstallationRefusal(inst.StateBucket)
-	}
-	outs, err := r.installationOutputs(ctx, lc, e.bin, inst.StateBucket)
-	if err != nil {
-		return err
 	}
 	retired, holds := 0, 0
 	var rets []infra.Retirement
