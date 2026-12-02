@@ -699,9 +699,6 @@ func mergeRepoRecords(published, local map[string]Repo) map[string]Repo {
 		if !ok {
 			continue
 		}
-		if l.CredentialsServiceReady == nil {
-			l.CredentialsServiceReady = p.CredentialsServiceReady
-		}
 		if l.ProviderKeysServed == nil {
 			l.ProviderKeysServed = p.ProviderKeysServed
 		}
@@ -738,7 +735,7 @@ func withoutUnwrittenRecord(local, published any) any {
 		return published
 	}
 	out := maps.Clone(pe)
-	for _, key := range []string{"credentials_service_ready", "provider_keys_served", "stage_account_served"} {
+	for _, key := range []string{"provider_keys_served", "stage_account_served"} {
 		if _, ok := le[key]; ok {
 			continue
 		}

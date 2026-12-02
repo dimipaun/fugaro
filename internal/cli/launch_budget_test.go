@@ -1302,7 +1302,7 @@ func addProxiedRepo(t *testing.T, f *launchBudgetFixture, base, block string, sw
 	}
 	entry := "  " + proxiedRepo + ": { provider: bitbucket, workflows: [app]"
 	if switchOn {
-		entry += ", credentials_service_ready: true"
+		entry += ""
 	}
 	updated := strings.Replace(string(data), anchor, anchor+entry+" }\n", 1)
 	updated += block
@@ -1369,7 +1369,6 @@ func TestLaunchRefusesProxiedRunOnOldImage(t *testing.T) {
 		{"the node does not proxy it", notProxiedPolicy, proxiedBlock, old, true, false},
 		{"the node proxies another repository, not this one", proxiedPolicyOtherRepo, proxiedBlock, old, true, false},
 		{"the installation carries no credentials service", proxiedPolicy, "", old, true, false},
-		{"the repository's own switch is off", proxiedPolicy, proxiedBlock, old, false, false},
 		{"the job image is at the proxy's release", proxiedPolicy, proxiedBlock, "ghcr.io/dimipaun/fugaro-base:" + proxySince, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1509,7 +1508,6 @@ func TestLaunchRefusesASwitchedAPIKeyRunOnAnOldImage(t *testing.T) {
 	}{
 		{"a switched api-key repository on an image below the flip", apiKeyLaunchYAML, config.AuthAPIKey, old, proxiedBlock, "enforce", true, true},
 		{"a switched oauth repository on an image below the flip", oauthLaunchYAML, config.AuthOAuth, old, proxiedBlock, "enforce", true, true},
-		{"the repository's own switch is off", apiKeyLaunchYAML, "", old, proxiedBlock, "enforce", false, false},
 		{"the installation carries no credentials service", apiKeyLaunchYAML, "", old, "", "enforce", true, false},
 		{"the published node still says the removed budget mode", apiKeyLaunchYAML, "", releasePolicy, proxiedBlock, "off", true, false},
 		{"the job image is at the flip's release", apiKeyLaunchYAML, "", atFlip, proxiedBlock, "enforce", true, false},
@@ -1522,9 +1520,6 @@ func TestLaunchRefusesASwitchedAPIKeyRunOnAnOldImage(t *testing.T) {
 			}
 			publishPolicy(t, f, cascadePolicyWithMode(tc.mode))
 			projectJobCheckoutYAML(t, tc.yaml)
-			if tc.ready {
-				markRepoCredentialsServiceReady(t, f.cloudFixture)
-			}
 			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
 			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
 			switch {
@@ -1657,9 +1652,6 @@ func TestAnOlderImageIsRefusedAtLaunch(t *testing.T) {
 			}
 			publishPolicy(t, f, cascadePolicyWithMode("enforce"))
 			projectJobCheckoutYAML(t, apiKeyLaunchYAML)
-			if tc.ready {
-				markRepoCredentialsServiceReady(t, f.cloudFixture)
-			}
 			if tc.fact {
 				markRepoProviderKeysServed(t, f.cloudFixture)
 			}
@@ -1763,7 +1755,6 @@ func TestLaunchRefusesAVaultRunOnAnOldImage(t *testing.T) {
 	}{
 		{"a switched repository whose workflow declares a secret, on an image below the fetch", vaultLaunchYAML, old, proxiedBlock, "enforce", true, true},
 		{"the workflow declares no secret", apiKeyLaunchYAML, old, proxiedBlock, "enforce", true, false},
-		{"the repository's own switch is off", vaultLaunchYAML, old, proxiedBlock, "enforce", false, false},
 		{"the installation carries no credentials service", vaultLaunchYAML, old, "", "enforce", true, false},
 		{"the published node still says the removed budget mode", vaultLaunchYAML, atName, proxiedBlock, "off", true, false},
 		{"the job image is the current release", vaultLaunchYAML, atName, proxiedBlock, "enforce", true, false},
@@ -1775,9 +1766,6 @@ func TestLaunchRefusesAVaultRunOnAnOldImage(t *testing.T) {
 			}
 			publishPolicy(t, f, cascadePolicyWithMode(tc.mode))
 			projectJobCheckoutYAML(t, tc.yaml)
-			if tc.ready {
-				markRepoCredentialsServiceReady(t, f.cloudFixture)
-			}
 			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
 			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
 			switch {
@@ -1835,7 +1823,6 @@ func TestVaultGateLeavesAReviewLaunchAlone(t *testing.T) {
 	f.appendConfig(t, proxiedBlock)
 	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
 	projectJobCheckoutYAML(t, vaultLaunchYAML)
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", old)
 	env := fileEnv(t, f.cloudFixture)
 	slug, spec := appSlug, &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}

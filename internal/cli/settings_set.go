@@ -297,9 +297,9 @@ var settingsGenericKeys = map[string]bool{
 	// The four members of a repository's entry a person writes (G10, D1173):
 	// a map of scalars and one list, which is the shape §2 reaches, so they are
 	// this path's rather than `fugaro project repos set`'s. The two members of
-	// that entry `fugaro update` records — vertex and
-	// credentials_service_ready — are NOT here and keep the `project` owner in
-	// the registry: a person writes no record of what a run applied.
+	// that entry `fugaro update` records — vertex and the served facts — are NOT
+	// here and keep the `project` owner in the registry: a person writes no
+	// record of what a run applied.
 	"repos.*.provider":      true,
 	"repos.*.base_branch":   true,
 	"repos.*.workflows":     true,
@@ -837,7 +837,7 @@ func settingsWriteLayerSpellings(row settings.Row) []string {
 // The registry's other wildcard rows — the models family's `providers.*.*` and
 // `model_prices.*.*`, the rigor family's `layer.defaults.rigor.areas.*.*`, the
 // accounts family's `claude_accounts.*.allow_data_to` and a run's own records
-// (`repos.*.vertex`, `repos.*.credentials_service_ready`) — are other paths'
+// (`repos.*.vertex`) — are other paths'
 // keys: matching one would hand back a row this command does not write, and the
 // refusal a person gets should be about the name, not a row never theirs.
 func settingsWriteLookup(key string) (settings.Row, string, bool) {

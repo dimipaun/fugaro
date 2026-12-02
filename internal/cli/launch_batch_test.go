@@ -273,7 +273,6 @@ func newBatchLaunchWorld(t *testing.T, answers map[string]ticketAnswer) *batchLa
 	// repository's own record says its root was applied with the switch on.
 	svc := newLaunchService(t, answers)
 	f.appendConfig(t, batchBlockOptedIn+"credentials_service:\n  url: "+svc.serviceURL()+"\n")
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 
 	env := fileEnv(t, f.cloudFixture)
 	be, err := backend.Open(context.Background(), backend.CloudBatch, cloudOpeners(env.lc, gcp.Options{}))

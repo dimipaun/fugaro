@@ -151,8 +151,8 @@ func ChainsNameVertex(lc *localcfg.Config) bool {
 // all, which has no credential to hand over and is told about the service only
 // because its chain names Vertex, the service calling Vertex on its own
 // identity (D3174).
-func CredentialsServiceServesChains(installed, ready bool, plan ChainPlan) bool {
-	return installed && ready && plan.Serves
+func CredentialsServiceServesChains(installed bool, plan ChainPlan) bool {
+	return installed && plan.Serves
 }
 
 // VertexGrantForJob reports whether a job's account is planned the Vertex

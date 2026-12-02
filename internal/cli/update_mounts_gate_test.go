@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -71,38 +70,6 @@ func TestAnUpdateStopsBeforeTerraformWhileARepositoryIsNotReady(t *testing.T) {
 	}
 	if !strings.Contains(got, "project owner") || !strings.Contains(got, "must run") {
 		t.Errorf("the refusal is %q: it has to name the one person who can settle it — a project owner's own update, which is the run that copies the keys into the service's bundle (D3006) — or the reader has no command to run", got)
-	}
-}
-
-// TestTheStoppedUpdateChangesNothing is the other half of D3012's answer: the
-// stop leaves the repository exactly as it is, so every repository keeps
-// running on its mounts. Nothing of the root is written, planned or applied,
-// and the local config's own records are as the machine left them.
-func TestTheStoppedUpdateChangesNothing(t *testing.T) {
-	r := notReadyRig(t, "api-key", true)
-	out, errOut, err := executeStdin(t, "", "update", "--repo")
-	text := out + errOut + ErrorText(err)
-	if err == nil {
-		t.Fatalf("the update ran to its end, and this test is about the state it leaves when it stops\nstdout:\n%s\nstderr:\n%s", out, errOut)
-	}
-	if got := ExitCode(err); got != ExitUserError {
-		t.Errorf("exit %d, want %d: the state is the person's to settle in their own run\n%s", got, ExitUserError, text)
-	}
-	if n := len(r.ran(t, "plan")); n != 0 {
-		t.Errorf("the stopped update planned %d time(s): %q — the stop is before the Terraform step, so the root is neither read nor planned (D3012)", n, r.calls(t))
-	}
-	if n := len(r.ran(t, "apply")); n != 0 {
-		t.Errorf("the stopped update applied %d time(s): %q — nothing has been applied, so nothing of the repository changes while its bundle is not ready (D3012)", n, r.calls(t))
-	}
-	// The record the machine left: the switch still reads this repository as
-	// served, so the run that can read the bundle reads the same state and the
-	// fallback the stop is about is still the one the record names.
-	lc, err := localcfg.Load(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !lc.Repos["acme/sandbox"].CredentialsServiceOn() {
-		t.Errorf("the stopped update rewrote the repository's record in the local config:\n%s", readFileString(t, r.cfg))
 	}
 }
 

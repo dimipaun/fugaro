@@ -375,7 +375,7 @@ func markRepoSwitchOn(t *testing.T, r *initRig) {
 	if !strings.Contains(string(b), switchRepos) {
 		t.Fatalf("the rig's local config no longer holds %q:\n%s", switchRepos, b)
 	}
-	on := strings.Replace(switchRepos, "workflows: [web] }", "workflows: [web], credentials_service_ready: true }", 1)
+	on := strings.Replace(switchRepos, "workflows: [web] }", "workflows: [web] }", 1)
 	if err := os.WriteFile(r.cfg, []byte(strings.Replace(string(b), switchRepos, on, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}

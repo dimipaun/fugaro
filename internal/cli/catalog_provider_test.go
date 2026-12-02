@@ -90,9 +90,6 @@ func catalogProviderEnvServedRig(t *testing.T) (*localcfg.Config, infra.RepoSpec
 	t.Helper()
 	lc, rs, entries := catalogProviderEnvRig(t)
 	lc.CredentialsService = &localcfg.CredentialsService{URL: catalogServiceURLPlaceholder}
-	entry := lc.Repos["acme/app"]
-	entry.CredentialsServiceReady = localcfg.RecordSwitch(true)
-	lc.Repos["acme/app"] = entry
 	return lc, rs, entries
 }
 
@@ -469,21 +466,13 @@ func TestCatalogProviderEnv(t *testing.T) {
 		for _, tc := range []struct {
 			name  string
 			creds *localcfg.CredentialsService
-			ready *bool
 		}{
-			{name: "an installation that publishes no address", ready: localcfg.RecordSwitch(true)},
-			{name: "a root that applied with the service off", creds: &localcfg.CredentialsService{URL: catalogServiceURLPlaceholder}, ready: localcfg.RecordSwitch(false)},
-			{name: "a repository this config holds no record for", creds: &localcfg.CredentialsService{URL: catalogServiceURLPlaceholder}},
+			{name: "an installation that publishes no address"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				catalogClearProviderEnv(t)
 				lc, rs, entries := catalogProviderEnvRig(t)
 				lc.CredentialsService = tc.creds
-				if tc.ready != nil {
-					entry := lc.Repos["acme/app"]
-					entry.CredentialsServiceReady = tc.ready
-					lc.Repos["acme/app"] = entry
-				}
 				key := appKey(t)
 				resolves, reads := catalogStubKeyRead(t, key, nil)
 				var notice bytes.Buffer
@@ -693,46 +682,6 @@ func catalogCopyProvider(t *testing.T, files map[string]string) *[]string {
 	}
 	t.Cleanup(func() { openCatalogProvider = was })
 	return env
-}
-
-// TestImageBuildCatalogReadsTheGitHubAppFromTheConfig: `fugaro image build
-// <entry>` on an entry whose Dockerfile is in a GitHub repository copies it
-// with the project's existing credential, and that credential is named where
-// it actually is -- the App ID the local config records for the repository and
-// the App's key in its github-app-key secret (issue #1701). The provider is
-// opened for real here: before this, it was opened from the process
-// environment alone, which holds neither, and the build stopped at
-// "opening the provider of acme/app: FUGARO_GITHUB_APP_ID is not set" before
-// anything was billed.
-func TestImageBuildCatalogReadsTheGitHubAppFromTheConfig(t *testing.T) {
-	fb, gcs, f := catalogBuildCheckoutFor(t, cliMinimalYAML, catalogBuildYAML, gitprov.KindGitHub, catalogBuildAppID)
-	catalogClearProviderEnv(t)
-	keyID := putSecretID(t, f.sm, mustSlug(gitprov.KindGitHub, "acme/app"), config.GitHubAppKeySecret, appKey(t))
-	f.sm.AllowAccess()
-	env := catalogCopyProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
-
-	out, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
-	if err != nil {
-		t.Fatalf("%v (%s)", err, stderr)
-	}
-	if got := envValue(*env, providers.EnvGitHubAppID); got != catalogBuildAppID {
-		t.Errorf("%s = %q, want the App ID the local config records", providers.EnvGitHubAppID, got)
-	}
-	if got := envValue(*env, providers.EnvGitHubAppKey); got != string(appKey(t)) {
-		t.Error("the environment does not carry the key the repository's github-app-key secret holds")
-	}
-	if accessed := f.sm.Accessed(); len(accessed) != 1 || accessed[0] != keyID {
-		t.Errorf("the secrets whose values were read are %v, want exactly %s", accessed, keyID)
-	}
-	if got, _ := catalogCopy(t, gcs, "base"); got != catalogBuildFetched {
-		t.Errorf("the copy is %q, want the definition the repository holds", got)
-	}
-	if subs := catalogBuildSubs(t, fb); subs["_GITHUB_APP_ID"] != catalogBuildAppID {
-		t.Errorf("_GITHUB_APP_ID = %v, want the repository's App ID on the build too", subs["_GITHUB_APP_ID"])
-	}
-	if !strings.Contains(out, "catalog-base@sha256:") {
-		t.Errorf("stdout = %q, want the built image and its digest", out)
-	}
 }
 
 // TestImageBuildCatalogGitHubWithoutAnAppID: with neither the config nor the

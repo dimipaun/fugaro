@@ -487,12 +487,7 @@ func (e *initEngine) mountsDropReachesPausedRuns(paused int) bool {
 	if paused == 0 || e.lc == nil {
 		return false
 	}
-	for _, entry := range e.lc.Repos {
-		if entry.CredentialsServiceOn() {
-			return true
-		}
-	}
-	return false
+	return len(e.lc.Repos) > 0
 }
 
 // oldModelSecretsGo is whether this update can delete an old model container
@@ -520,12 +515,7 @@ func (e *initEngine) oldModelSecretsGo(isManaged bool) bool {
 	if !isManaged || e.lc == nil {
 		return false
 	}
-	for _, entry := range e.lc.Repos {
-		if entry.CredentialsServiceOn() {
-			return true
-		}
-	}
-	return false
+	return len(e.lc.Repos) > 0
 }
 
 // managedProjectRead is r.gateUnderway's answer, or the read the gate's own line

@@ -288,7 +288,7 @@ func modelMoveRig(t *testing.T, mode, doc string) (*initEngine, budgetStopFacts)
 	t.Helper()
 	noAgentSession(t)
 	r := newInitRig(t)
-	r.appendConfig(t, "  acme/app: { provider: github, credentials_service_ready: false, workflows: [app, api] }\n")
+	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app, api] }\n")
 	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
 	db := gcpfake.NewRTDB(t)
 	r.appendConfig(t, budgetBlock(db))
@@ -302,9 +302,7 @@ func modelMoveRig(t *testing.T, mode, doc string) (*initEngine, budgetStopFacts)
 	}
 	t.Chdir(repoCheckout(t, githubOrigin, refreshYAML))
 	e := rigEngine(t, r, &initOptions{door: updateDoor.name})
-	if e.lc.Repos["acme/app"].CredentialsServiceOn() {
-		t.Fatalf("the fixture is not the state this line is about: the record says the service is ready for a repository the switch held off, and a line read from that record would fire for the wrong reason")
-	}
+
 	return e, e.budgetStopFacts(context.Background())
 }
 

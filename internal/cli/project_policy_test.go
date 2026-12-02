@@ -908,7 +908,7 @@ func TestPublishingTheOldWordIsRefused(t *testing.T) {
 	const plain = "  acme/app: { provider: github, workflows: [web] }\n"
 	// The switch's own fact on the repository: the record `fugaro update`
 	// writes when it applies a root with the service on.
-	const switched = "  acme/app: { provider: github, workflows: [web], credentials_service_ready: true }\n"
+	const switched = "  acme/app: { provider: github, workflows: [web] }\n"
 	replaceRepo := func(s, entry string) string {
 		return strings.Replace(s, "  acme/app: { provider: github, workflows: [web] }\n", entry, 1)
 	}

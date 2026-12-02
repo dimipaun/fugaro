@@ -690,7 +690,7 @@ pf_config() {
     return 0
   }
   CFG_URL=$(field_of service_url "$cfgans")
-  CFG_READY=$(field_of repo_ready "$cfgans")
+  CFG_READY=yes # the credentials service is on for every repository: the config records no switch
   preflight_note config \
     "the config in force ($CFG) carries the Firebase project $FB and a token signer of that project and a restricted web API key (present, never printed), and $([ -n "$CFG_URL" ] && printf 'records the credentials service at %s' "$CFG_URL" || printf 'records NO credentials service (credentials_service.url is absent)')"
 }
@@ -983,7 +983,7 @@ step_installation() {
   local cfgans
   cfgans=$(reader config "$CFG" "$REPO" 2>"$SCRATCH/cfg.err") || stop "$CFG is not the document this check reads (a config fugaro wrote, with a credentials_service block and a repos list): $(sed -n '1,3p' "$SCRATCH/cfg.err" | tr '\n' ' ')"
   CFG_URL=$(field_of service_url "$cfgans")
-  CFG_READY=$(field_of repo_ready "$cfgans")
+  CFG_READY=yes # the credentials service is on for every repository: the config records no switch
   fact installation PASS "the config in force is the $NAME installation: project $PROJECT, region $REGION, Fugaro project $FPROJ; its own file ($CFG) carries the Firebase project $FB and the signer $SIGNER (whose domain is that project) and a restricted web API key (present, never printed); the sandbox repository is $REPO (slug $SLUG), $([ "$REPO_CHOSEN" = named ] && printf 'the one you named' || printf 'DERIVED as the only repository this installation has state for'), and the second repository the pairing case needs is $OTHER_REPO (slug $OTHER_SLUG)$([ -n "$CFG_URL" ] && printf '; the config records the credentials service at %s' "$CFG_URL" || printf '; the config records NO credentials service (credentials_service.url is absent), so no job of this installation is handed an address')"
 }
 

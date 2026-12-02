@@ -95,12 +95,10 @@ func repoModelSecretsServed(lc *localcfg.Config, cfg *config.Config, repo string
 	if lc == nil || cfg == nil {
 		return false
 	}
-	entry, _ := lc.RepoFor(repo)
 	installed := lc.CredentialsService != nil
-	ready := entry.CredentialsServiceOn()
 	plan := infra.ChainPlanFor(lc, repo)
-	return infra.CredentialsServiceServes(installed, ready, cfg.Agent.Auth) ||
-		infra.CredentialsServiceServesChains(installed, ready, plan)
+	return infra.CredentialsServiceServes(installed, cfg.Agent.Auth) ||
+		infra.CredentialsServiceServesChains(installed, plan)
 }
 
 // accountServedStages are the mix stages of this configuration that a Claude OAuth

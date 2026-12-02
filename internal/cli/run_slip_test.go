@@ -77,7 +77,6 @@ func newSlipLaunchRigOver(t *testing.T, setup func(*testing.T, *launchBudgetFixt
 	f := newLaunchBudget(t, "enforce")
 	f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n")
 	setup(t, f)
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 	env := memEnv(t, f.cloudFixture)
 	rec := &envRecorder{Backend: env.be}
 	env.be = rec
