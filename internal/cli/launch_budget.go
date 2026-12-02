@@ -786,12 +786,51 @@ func (e *cloudEnv) proxyGate(ctx context.Context, slug string, spec *task.Spec, 
 	return checkImageSince(ctx, e, slug, spec, kind, proxySince, subject, knows, "", warn)
 }
 
+// tableServedGate refuses a launch of a repository the project's routing table
+// serves (X1, release 2) on a job image whose runner predates the table
+// (tableServedSince, release 1): from release 1's flips on, the job of such a
+// repository mounts no model credential of its own at all
+// (infra.CredentialsServiceServesChains, the switch dropModelMounts reads), so
+// a runner that knows neither the table nor the service that serves its chain
+// makes every call on a key and a token that are not there.
+//
+// The condition is the launch's own, read from the document the launch itself
+// reads and not from a copy of it: the installation carries the service, and
+// the table names a source that admits this repository (infra.ChainPlanFor's
+// Serves, through infra.CredentialsServiceServesChains). It is the same answer
+// chainRoutingGate reads, and the same one infra's own resolve reads before it
+// drops the mounts, so the gate cannot disagree with the job it judges; a
+// repository the table does not serve is on the release-1 bridge, keeps every
+// mount it had, and is judged by every gate it always was (R25).
+//
+// It is judged with serviceAuthGate — the two are one question, "does this
+// job hold a model credential of its own?", asked of the bridge's document and
+// of the table — and therefore before the claim and the task like every gate in
+// this file.
+func (e *cloudEnv) tableServedGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if servedGatesOff {
+		return nil
+	}
+	if e.lc == nil || !infra.CredentialsServiceServesChains(e.lc.CredentialsService != nil, infra.ChainPlanFor(e.lc, spec.Repo)) {
+		return nil
+	}
+	if clone {
+		return checkCloneImageSince(e.lc, spec, tableServedSince, tableServedSubject, tableServedKnows, "", warn)
+	}
+	return checkImageSince(ctx, e, slug, spec, kind, tableServedSince, tableServedSubject, tableServedKnows, "", warn)
+}
+
 // serviceAuthGate refuses a launch of a repository whose model credential the
 // credentials service serves (B2.7's flip) on a job image whose runner predates
 // the service as that credential's source (serviceAuthSince): the job such a
 // root deploys mounts neither the Anthropic key nor the Claude OAuth token, so
 // a runner that does not know to call the service has no model credential at
 // all.
+//
+// The table's own arm of the same question is judged here first
+// (tableServedGate): a repository the project's routing table serves holds no
+// model credential of its own either, and the image it may be launched on is
+// judged by the release that carries the table.
 //
 // The condition is the launch's own, asked of the function that answers it for
 // the launch and not of a copy of its clauses, exactly as proxiedRepo asks it:
@@ -815,6 +854,9 @@ func (e *cloudEnv) proxyGate(ctx context.Context, slug string, spec *task.Spec, 
 // `vertex` or `cascade` auth, a document this launcher cannot read — is not
 // judged at all.
 func (e *cloudEnv) serviceAuthGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if err := e.tableServedGate(ctx, slug, spec, kind, clone, warn); err != nil {
+		return err
+	}
 	if servedGatesOff {
 		return nil
 	}
