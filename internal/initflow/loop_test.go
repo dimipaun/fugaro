@@ -2628,3 +2628,38 @@ func TestAHeldRepositoryStillFailsTheUpdate(t *testing.T) {
 		t.Errorf("the run exited 0, want non-zero: a held repository is a step the owner still owes")
 	}
 }
+
+// TestAHeldRepositoryThatAlsoFailsStillBlocksLaterStages: only the stop a
+// stage's own check leaves over held repositories alone is not a stop
+// (heldStop, heldOnly). A stage that held a repository and then failed, or
+// blocked, for a reason of its own is the stop it always was, and every later
+// stage waits behind it — the held lines on its result exempt nothing.
+func TestAHeldRepositoryThatAlsoFailsStillBlocksLaterStages(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mk   func(*fake)
+	}{
+		{"fails", func(f *fake) { f.applyErr = errors.New("the bucket is gone") }},
+		{"blocks", func(f *fake) { f.status = Status{State: Blocked, Detail: "waits for the account"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log []string
+			ledger := &Ledger{}
+			ledger.Hold("acme/app", "the job listing answered 403")
+			f := &fake{name: Repository, log: &log}
+			tc.mk(f)
+			repo := &holding{fake: f, Ledger: ledger}
+			later := &heldReader{fake: &fake{name: Rules, log: &log}}
+			res, err := Run(context.Background(), []Stage{repo, later}, yesOpts())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := states(res)[Rules]; got != Blocked {
+				t.Errorf("the stage behind one that held a repository and %s is %s, want blocked: a held repository does not exempt a stop of the stage's own", tc.name, got)
+			}
+			if slices.Contains(log, "apply "+Rules) {
+				t.Errorf("the later stage applied behind one that held a repository and %s: a held repository does not exempt a stop of the stage's own\nlog: %v", tc.name, log)
+			}
+		})
+	}
+}

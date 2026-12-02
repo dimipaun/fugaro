@@ -631,7 +631,7 @@ func (l *loop) preview(ctx context.Context, stages []Stage) error {
 			if waiting == "" {
 				waiting = name
 			}
-			stops = append(stops, l.stopAt(name, false, s))
+			stops = append(stops, l.stopAt(name, false))
 		case NeedsYou, BillingPending:
 			lf := s.Left()
 			if st.Left != nil {
@@ -649,7 +649,7 @@ func (l *loop) preview(ctx context.Context, stages []Stage) error {
 			if waiting == "" {
 				waiting = name
 			}
-			stops = append(stops, l.stopAt(name, true, s))
+			stops = append(stops, l.heldStop(name, s))
 		default:
 			r.State = Todo
 			if b := blocker(name, stops); b != nil {
@@ -749,18 +749,27 @@ type stop struct {
 	held bool
 }
 
-// stopAt is the stop a stage that just settled makes, with the held-repository
-// exception read off the stage itself (heldOnly): a stage whose failures are
-// all repositories it held stops nothing, while a stage that stopped over
-// anything else is the stop it always was.
-func (l *loop) stopAt(name string, yours bool, s Stage) stop {
-	return stop{name: name, yours: yours, held: heldOnly(s)}
+// stopAt is the stop a stage that just settled makes: yours is whether the step
+// is the user's to give (NeedsYou).
+func (l *loop) stopAt(name string, yours bool) stop {
+	return stop{name: name, yours: yours}
 }
 
-// heldOnly is whether a stage that stopped did so over held repositories
-// alone: it held at least one repository, and every repository it left short
-// is one of them (HeldReporter, D3644). Such a stage stops only the
-// repositories it held, and blocker reads it as no stop.
+// heldStop is the stop a stage's own check leaves when the only reason it
+// stopped is the repositories it held (HeldReporter, heldOnly): one repository
+// rather than the project, so it is not a stop at all and every later stage
+// runs past it (D3644). It is read at the check alone — a stage that held a
+// repository and then failed, blocked, or needed the user for a reason of its
+// own is the stop it always was, however many held lines its result carries.
+func (l *loop) heldStop(name string, s Stage) stop {
+	return stop{name: name, yours: true, held: heldOnly(s)}
+}
+
+// heldOnly is whether a stage stopped over held repositories alone: it held at
+// least one repository, and every repository it left short is one of them
+// (HeldReporter, D3644). A held repository is left in the needs-you state, so
+// this is read for the stop a stage's own check leaves alone, and blocker reads
+// such a stop as no stop.
 func heldOnly(s Stage) bool {
 	h, ok := s.(HeldReporter)
 	if !ok {
@@ -933,7 +942,7 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		if l.o.StageGate != nil {
 			if err := l.o.StageGate(ctx, name); err != nil {
 				l.fail(name, err)
-				stops = append(stops, l.stopAt(name, false, s))
+				stops = append(stops, l.stopAt(name, false))
 				continue
 			}
 		}
@@ -943,7 +952,7 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		st, err := checkStage(ctx, s)
 		if err != nil {
 			l.fail(name, err)
-			stops = append(stops, l.stopAt(name, false, s))
+			stops = append(stops, l.stopAt(name, false))
 			continue
 		}
 		detail := l.redact(oneLine(st.Detail))
@@ -953,7 +962,7 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 			continue
 		case Blocked:
 			l.record(StageResult{Name: name, State: Blocked, Detail: detail})
-			stops = append(stops, l.stopAt(name, false, s))
+			stops = append(stops, l.stopAt(name, false))
 			continue
 		case NeedsYou:
 			lf := s.Left()
@@ -961,7 +970,7 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 				lf = *st.Left
 			}
 			l.needsYou(name, detail, lf)
-			stops = append(stops, l.stopAt(name, true, s))
+			stops = append(stops, l.heldStop(name, s))
 			continue
 		case BillingPending:
 			lf := s.Left()
@@ -977,12 +986,12 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		if l.o.Agent != "" {
 			if done, err := l.agentStage(ctx, s); err != nil {
 				l.fail(name, err)
-				stops = append(stops, l.stopAt(name, false, s))
+				stops = append(stops, l.stopAt(name, false))
 				continue
 			} else if done {
 				continue
 			}
-			stops = append(stops, l.stopAt(name, true, s))
+			stops = append(stops, l.stopAt(name, true))
 			continue
 		}
 		// The managed project's gate, for the owner at their own terminal:
@@ -1003,18 +1012,18 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		if l.interactive && !l.o.JSON && l.o.ManagedGate != nil && l.o.ManagedGate(name) {
 			if done, err := l.gatedStage(ctx, s); err != nil {
 				l.fail(name, err)
-				stops = append(stops, l.stopAt(name, false, s))
+				stops = append(stops, l.stopAt(name, false))
 				continue
 			} else if done {
 				continue
 			}
-			stops = append(stops, l.stopAt(name, true, s))
+			stops = append(stops, l.stopAt(name, true))
 			continue
 		}
 		if !YesCovers(name) && (!l.interactive || l.o.JSON) {
 			// Never auto-confirmed, never prompted: left for the user.
 			l.needsYou(name, "needs your own confirmation, which no flag gives", s.Left())
-			stops = append(stops, l.stopAt(name, true, s))
+			stops = append(stops, l.stopAt(name, true))
 			continue
 		}
 		if _, self := s.(SelfConfirming); !l.o.Yes && !l.interactive && !(self && YesCovers(name)) {
@@ -1032,12 +1041,12 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		}
 		if errors.As(err, &ag) {
 			l.needsYou(name, ag.Error(), s.Left())
-			stops = append(stops, l.stopAt(name, true, s))
+			stops = append(stops, l.stopAt(name, true))
 			continue
 		}
 		if errors.As(err, &ny) {
 			l.needsYou(name, "", ny.Left)
-			stops = append(stops, l.stopAt(name, true, s))
+			stops = append(stops, l.stopAt(name, true))
 			continue
 		}
 		if err == nil {
@@ -1045,7 +1054,7 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		}
 		if err != nil {
 			l.fail(name, err)
-			stops = append(stops, l.stopAt(name, false, s))
+			stops = append(stops, l.stopAt(name, false))
 			continue
 		}
 		l.applied(name, out)
