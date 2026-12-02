@@ -1154,6 +1154,7 @@ type initRun struct {
 	retireNotes   []infra.Retirement
 	retired       bool     // the flow was entered (a later plan must not re-enter it)
 	retireLooked  bool     // the read saw the state and the labels: an empty set is "nothing to retire" (see readRetirements)
+	retireSkipped bool     // the read could not see the labels, so this run retires nothing (readRetirements)
 	retireNone    bool     // the read found nothing to retire: recorded when this run's own plan is through (recordRetiredNothing)
 	retireApplied bool     // it applied: the jobs it removed from state still need deleting
 	retireRemoved []string // what the state removal took out: what a stop before the API delete owes (M-B)

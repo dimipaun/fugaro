@@ -2298,15 +2298,16 @@ func TestInitRepoRetireSaysWhenThereIsNothingToRetire(t *testing.T) {
 	}
 }
 
-// M-4: a label call that did not answer stops the run that retires, and the
-// refusal names the call. §3.1a's degradation is for the ordinary run; here the set drives
-// state removals, and without the labels a live container of the repository
-// that no job mounts is called KEPT -- and Kept is what Removals takes out of
-// the state, so the container would silently lose Terraform's management while
-// keeping its value and its labels. That is the false positive §3.1a forbids,
-// so the run refuses before it computes anything, removes nothing, deletes
-// nothing and confirms nothing -- and does not reach a prompt.
-func TestInitRepoRetireRefusesAFailedLabelCall(t *testing.T) {
+// M-4: a label call that did not answer makes the run retire nothing, and the
+// warning names the call. §3.1a's degradation is for the ordinary run; here the
+// set drives state removals, and without the labels a live container of the
+// repository that no job mounts is called KEPT -- and Kept is what Removals
+// takes out of the state, so the container would silently lose Terraform's
+// management while keeping its value and its labels. That is the false positive
+// §3.1a forbids, so the run removes nothing, deletes nothing and confirms
+// nothing, says so once, and goes on: one listing a permission denies is not a
+// reason to stop the upgrade (the owner's ruling of 2026-12-01).
+func TestInitRepoRetireSkipsAFailedLabelCall(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
 		fail       func(r *retireRig)
@@ -2317,32 +2318,20 @@ func TestInitRepoRetireRefusesAFailedLabelCall(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRetireRig(t, retireOpts{protection: false, keptAsNote: true})
 			tc.fail(r)
-			// No typed confirmation is fed in: a refusal that reached the
-			// first prompt would fail on EOF instead of on the message.
-			out, errOut, err := executeStdin(t, "", "setup", "--repo")
-			if ExitCode(err) != ExitRemoteError {
-				t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
-			}
-			msg := err.Error()
-			for _, want := range []string{
-				tc.want,
-				"it will not run on a retirement set read without the labels",
-				"the removal would release the live one from Terraform's management",
-				"Nothing was removed from the state, nothing was deleted and nothing was confirmed.",
-				"Rerun when the call named above answers to read the plan and the summary as they are",
-			} {
-				if !strings.Contains(msg, want) {
-					t.Errorf("the refusal does not say %q:\n%v", want, err)
+			// No typed confirmation is fed in: a run that reached the first
+			// prompt would fail on EOF instead of carrying on.
+			out, errOut, _ := executeStdin(t, "", "setup", "--repo")
+			text := out + errOut
+			for _, want := range []string{tc.want, "retires nothing this run"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("the run does not say %q:\n%s", want, text)
 				}
+			}
+			if strings.Contains(text, "will not run on a retirement set read without the labels") {
+				t.Errorf("the run still refuses on a retirement set read without the labels:\n%s", text)
 			}
 			if calls := r.ran(t, "state rm"); len(calls) != 0 {
 				t.Errorf("state rm ran: %v", calls)
-			}
-			if got := r.ran(t, "plan"); len(got) != 0 {
-				t.Errorf("the run planned anyway: %v", got)
-			}
-			if got := r.applies(t); len(got) != 0 {
-				t.Errorf("the run applied anyway: %v", got)
 			}
 		})
 	}
