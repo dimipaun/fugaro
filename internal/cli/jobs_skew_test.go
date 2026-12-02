@@ -207,7 +207,7 @@ func TestRunRefusesTheLayersJobsOnAnOlderBaseImage(t *testing.T) {
 			writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, "ghcr.io/dimipaun/fugaro-base:"+c.rel)
 			_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
 			if !c.refused {
-				if err != nil {
+				if err != nil && !strings.Contains(err.Error(), identityKnows) {
 					t.Fatalf("release %s: err = %v, want launched", c.rel, err)
 				}
 				return

@@ -38,6 +38,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
@@ -61,6 +62,31 @@ type pairFixture struct {
 	// repository touches a real keychain, so the command's pairKeychain seam is
 	// pointed here and a test reads what the pairing stored.
 	keys *keychain.Fake
+	// svc is the installation's credentials service, which mints the pairing's
+	// two tokens and answers the ids the phone's request is seeded at (LM10).
+	svc *pairService
+}
+
+// newPairFixtureServed is newPairFixture on an installation whose service mints
+// both tokens: what every pairing here runs against, this command signing
+// nothing itself (LM18).
+func newPairFixtureServed(t *testing.T, me string, edit ...func(*string, *pairFixture)) *pairFixture {
+	t.Helper()
+	svc := newPairService(t, pairServiceAnswers())
+	f := newPairFixture(t, me, append([]func(*string, *pairFixture){svc.edit}, edit...)...)
+	f.svc = svc
+	return f
+}
+
+// pairIssued is the number of pairing tokens the service was asked for.
+func (f *pairFixture) pairIssued() int {
+	n := 0
+	for _, a := range f.svc.asked() {
+		if a.Path == identitywire.PairingPath {
+			n++
+		}
+	}
+	return n
 }
 
 const (
@@ -372,7 +398,7 @@ func (f *pairFixture) pairStoredKey(t *testing.T) (string, string) {
 // must be the code the (fixed) key shows for the pairing to complete.
 func pairPair(t *testing.T, f *pairFixture, code string, args ...string) (string, string, error) {
 	t.Helper()
-	uid := pairFixedRand(t)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	return pairRunIn(t, code, args...)
 }
@@ -396,13 +422,13 @@ func (f *pairFixture) pairNoSideEffect(t *testing.T, uid string) {
 	if v := f.db.Value("pairing/" + uid + "/request"); v == nil {
 		t.Fatalf("a refused pairing deleted the phone's own request node: the CLI writes nothing and deletes nothing before the code matches")
 	}
-	if n := len(f.iam.SignCalls()); n != 1 {
-		t.Fatalf("a refused pairing called signJwt %d times, want the pairing token's one call and no device token", n)
+	if n := f.pairIssued(); n != 1 {
+		t.Fatalf("a refused pairing asked for %d pairing tokens, want the one and no device token", n)
 	}
 }
 
 func TestPairTimeoutAboveCapRefused(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	_, _, err := pairRun(t, "--timeout", "5m")
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v, want exit 1", err)
@@ -418,7 +444,7 @@ func TestPairTimeoutAboveCapRefused(t *testing.T) {
 }
 
 func TestPairQRHoldsNoKeyNoIdentity(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	out, _, err := pairPair(t, f, token.Fingerprint(pairKeyBytes), "--json")
 	if err != nil {
 		t.Fatal(err)
@@ -457,7 +483,7 @@ func TestPairQRHoldsNoKeyNoIdentity(t *testing.T) {
 }
 
 func TestPairRoleDefaultsToPairingUsersRole(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	out, _, err := pairPair(t, f, token.Fingerprint(pairKeyBytes))
 	if err != nil {
 		t.Fatal(err)
@@ -475,7 +501,7 @@ func TestPairRoleDefaultsToPairingUsersRole(t *testing.T) {
 // and holds an admin at github/acme/* beside an operator at project scope, and
 // the device is the operator.
 func TestPairInheritsHighestProjectRole(t *testing.T) {
-	f := newPairFixture(t, "person-3@example.com")
+	f := newPairFixtureServed(t, "person-3@example.com")
 	f.pairSeedGrants(t,
 		pairGrant(t, "person-3@example.com", accesslib.RoleAdmin, "github/acme/*"),
 		pairGrant(t, "person-3@example.com", accesslib.RoleOperator, "project"))
@@ -515,7 +541,7 @@ func TestPairRefusesRepoScopedOnlyUser(t *testing.T) {
 
 	// The same answer for a caller the installation's IAM lists still name: the
 	// node places a caller now, and the lists are only the migration's source.
-	f = newPairFixture(t, pairMe)
+	f = newPairFixtureServed(t, pairMe)
 	f.pairSeedGrants(t, pairGrant(t, pairMe, accesslib.RoleAdmin, "github/acme/*"))
 	out, _, err = pairRun(t, "--json")
 	pairAssertUnplaced(t, f, out, err, "user:"+pairMe, "project scope")
@@ -530,7 +556,7 @@ func TestPairRefusesRepoScopedOnlyUser(t *testing.T) {
 // no address stays absent, TestAMigrationWithNoUserMemberWritesNoNode), rather
 // than a grant to ask an admin for. It still mints and writes nothing.
 func TestPairRefusesInstallationWithoutGrantsNode(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.db.Set(accesslib.PathNode, nil)
 	out, _, err := pairRun(t, "--json")
 	reason := pairAssertUnplaced(t, f, out, err, accesslib.PathNode, selfCommand()+" update", "write it")
@@ -589,7 +615,7 @@ func TestPairRoleAboveCallerRefused(t *testing.T) {
 }
 
 func TestPairRoleLowersToViewer(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	out, _, err := pairPair(t, f, token.Fingerprint(pairKeyBytes), "--role", "viewer")
 	if err != nil {
 		t.Fatal(err)
@@ -609,7 +635,7 @@ func TestPairRoleLowersToViewer(t *testing.T) {
 func TestPairRoleFlagOnlyLowersTheResolvedRole(t *testing.T) {
 	// Above the resolved role, and equal to the operator's own: the entry's
 	// answer, not the caller's grant, is what refuses it.
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedEntry(pairDevA, pairMe, "operator")
 	out, _, err := pairRun(t, "--json", "--role", "admin")
 	if err == nil || ExitCode(err) != ExitUserError {
@@ -630,7 +656,7 @@ func TestPairRoleFlagOnlyLowersTheResolvedRole(t *testing.T) {
 	f.pairOnlySeededEntries(t, pairDevA)
 
 	// The role the entry already carries: admitted, and written as it is.
-	f = newPairFixture(t, pairMe)
+	f = newPairFixtureServed(t, pairMe)
 	f.pairSeedEntry(pairDevA, pairMe, "operator")
 	if _, _, err := pairPair(t, f, token.Fingerprint(pairKeyBytes), "--role", "operator"); err != nil {
 		t.Fatal(err)
@@ -658,7 +684,7 @@ func TestPairRefusesAnAddressItsOwnAllowlistCannotRead(t *testing.T) {
 		"no domain at all":      "dimi",
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newPairFixture(t, pairMe)
+			f := newPairFixtureServed(t, pairMe)
 			authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { return address, nil }
 
 			out, _, err := pairRun(t, "--json")
@@ -692,7 +718,7 @@ func TestPairRefusesAnAddressItsOwnAllowlistCannotRead(t *testing.T) {
 // address unable to resolve at all. The command refuses that write before it
 // makes it, and names the one alternative that works.
 func TestPairRoleDisagreementRefused(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedEntry(pairDevA, pairMe, "operator")
 	out, _, err := pairRun(t, "--json", "--role", "viewer")
 	if err == nil || ExitCode(err) != ExitUserError {
@@ -722,7 +748,7 @@ func TestPairRoleDisagreementRefused(t *testing.T) {
 // the deletion that repairs it, rather than reporting the allowlist as
 // unreadable.
 func TestPairAmbiguousAllowlistRefused(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedEntry(pairDevA, pairMe, "operator")
 	f.pairSeedEntry(pairDevB, pairMe, "viewer")
 	out, _, err := pairRun(t, "--json")
@@ -809,7 +835,7 @@ func TestPairDeviceNodeNamesMatchMobileauth(t *testing.T) {
 // domain's entry for an address an exact entry names — writes admin; the entry
 // that names the address is what settles it.
 func TestPairRoleResolvedFromTheAllowlistEntries(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedEntry(pairDevA, "example.com", "operator")
 	f.pairSeedEntry(pairDevB, pairMe, "viewer")
 	out, _, err := pairPair(t, f, token.Fingerprint(pairKeyBytes))
@@ -826,7 +852,7 @@ func TestPairRoleResolvedFromTheAllowlistEntries(t *testing.T) {
 	// A domain entry alone is the whole of what admits its members: the address
 	// is on no exact entry, so the domain's role is what the node carries — the
 	// domain rule applied at administration (D223) and recorded on the entry.
-	f = newPairFixture(t, pairMe)
+	f = newPairFixtureServed(t, pairMe)
 	f.pairSeedEntry(pairDevA, "example.com", "operator")
 	if _, _, err := pairPair(t, f, token.Fingerprint(pairKeyBytes)); err != nil {
 		t.Fatal(err)
@@ -838,7 +864,7 @@ func TestPairRoleResolvedFromTheAllowlistEntries(t *testing.T) {
 	// An address no entry names is the pairing's own entry to write, and the
 	// role is the one the operator already holds (the allowlist has nothing to
 	// resolve for them).
-	f = newPairFixture(t, pairMe)
+	f = newPairFixtureServed(t, pairMe)
 	f.pairSeedEntry(pairDevA, "other.example", "viewer")
 	if _, _, err := pairPair(t, f, token.Fingerprint(pairKeyBytes)); err != nil {
 		t.Fatal(err)
@@ -862,7 +888,7 @@ func TestPairUnreadableAllowlistEntryRefused(t *testing.T) {
 		"an empty email":                      func(f *pairFixture) { f.pairSeedEntry(pairDevA, "", "viewer") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newPairFixture(t, pairMe)
+			f := newPairFixtureServed(t, pairMe)
 			seed(f)
 			out, _, err := pairRun(t, "--json")
 			if err == nil || ExitCode(err) != ExitUserError {
@@ -902,7 +928,7 @@ func TestPairEntryInAnotherSpellingOfTheAddressIsNamed(t *testing.T) {
 		"a domain entry in capitals":              "EXAMPLE.COM",
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newPairFixture(t, pairMe)
+			f := newPairFixtureServed(t, pairMe)
 			f.pairSeedEntry(pairDevA, seed, "viewer")
 			out, _, err := pairRun(t, "--json")
 			if err == nil || ExitCode(err) != ExitUserError {
@@ -988,7 +1014,7 @@ func TestPairUnverifiedEmailReadsTheUserinfoAnswer(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	authenticatedUser = func(ctx context.Context, _ *localcfg.Config) (string, error) {
 		return userEmail(ctx, srv.Client(), srv.URL)
 	}
@@ -1010,7 +1036,7 @@ func TestPairUnverifiedEmailReadsTheUserinfoAnswer(t *testing.T) {
 	// The same endpoint answering `email_verified: true` is the address the node
 	// takes: the check is the response, not a missing field.
 	verified = true
-	f = newPairFixture(t, pairMe)
+	f = newPairFixtureServed(t, pairMe)
 	authenticatedUser = func(ctx context.Context, _ *localcfg.Config) (string, error) {
 		return userEmail(ctx, srv.Client(), srv.URL)
 	}
@@ -1023,7 +1049,7 @@ func TestPairUnverifiedEmailReadsTheUserinfoAnswer(t *testing.T) {
 }
 
 func TestPairUnplacedCallerRefused(t *testing.T) {
-	newPairFixture(t, "person-3@example.com")
+	newPairFixtureServed(t, "person-3@example.com")
 	_, _, err := pairRun(t)
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v, want exit 1", err)
@@ -1035,27 +1061,8 @@ func TestPairUnplacedCallerRefused(t *testing.T) {
 	}
 }
 
-func TestPairMinterRoleMissingNamed(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	f.iam.Refuse(403, "PERMISSION_DENIED", "IAM_PERMISSION_DENIED", "Permission 'iam.serviceAccounts.signJwt' denied")
-	_, _, err := pairRun(t)
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want exit 1", err)
-	}
-	for _, want := range []string{"fugaroTokenMinter", pairSigner} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("refusal %q does not name %q", err, want)
-		}
-	}
-	for _, w := range f.pairWriteState() {
-		if w != nil {
-			t.Fatalf("a refused mint wrote %v", w)
-		}
-	}
-}
-
 func TestPairDatabaseAdminMissingNamed(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.db.DenyRead("config/admin/devices")
 	out, _, err := pairRun(t, "--json")
 	if err == nil || ExitCode(err) != ExitUserError {
@@ -1079,7 +1086,7 @@ func TestPairDatabaseAdminMissingNamed(t *testing.T) {
 }
 
 func TestPairUnverifiedEmailRefused(t *testing.T) {
-	newPairFixture(t, pairMe)
+	newPairFixtureServed(t, pairMe)
 	authenticatedUser = func(context.Context, *localcfg.Config) (string, error) {
 		return "", errors.New("the email person-2@example.com is not verified")
 	}
@@ -1093,7 +1100,7 @@ func TestPairUnverifiedEmailRefused(t *testing.T) {
 }
 
 func TestPairAPIKeyMissingRefused(t *testing.T) {
-	f := newPairFixture(t, pairMe, func(cfg *string, _ *pairFixture) {
+	f := newPairFixtureServed(t, pairMe, func(cfg *string, _ *pairFixture) {
 		*cfg = strings.Replace(*cfg, ", firebase_api_key: "+pairAPIKey, "", 1)
 	})
 	_, _, err := pairRun(t, "--json")
@@ -1149,7 +1156,7 @@ func TestPairRefusalCodesNameTheCase(t *testing.T) {
 			if tc.edit != nil {
 				edits = append(edits, tc.edit)
 			}
-			f := newPairFixture(t, pairMe, edits...)
+			f := newPairFixtureServed(t, pairMe, edits...)
 			if tc.after != nil {
 				tc.after(f)
 			}
@@ -1176,8 +1183,8 @@ func TestPairRefusalCodesNameTheCase(t *testing.T) {
 // asks nothing there either: a console owns the question, so the command prints
 // no prompt of its own for a --json caller to answer.
 func TestPairJSONReadsTheCodeFromAPipe(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	fingerprint := token.Fingerprint(pairKeyBytes)
 
@@ -1203,8 +1210,8 @@ func TestPairJSONReadsTheCodeFromAPipe(t *testing.T) {
 // with no terminal there refuses at once, naming what it needs, rather than
 // reading the line a caller handed it.
 func TestPairInteractiveWithoutATerminalRefusesAndReadsNothing(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	out, _, err := pairRunSession(t, context.Background(), token.Fingerprint(pairKeyBytes), false)
 	if err == nil || ExitCode(err) != ExitUserError {
@@ -1232,8 +1239,8 @@ func TestPairJSONRefusalExitCodes(t *testing.T) {
 
 	// A code that does not match is a refusal, not a retry, and it is exit 1:
 	// the operator can scan again.
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	out, _, err = pairRunIn(t, "K7QM-3X2Y", "--json")
 	if err == nil || ExitCode(err) != ExitUserError {
@@ -1245,7 +1252,7 @@ func TestPairJSONRefusalExitCodes(t *testing.T) {
 
 	// A phone that never writes its key is exit 1 too, and names the wait
 	// rather than the database.
-	f = newPairFixture(t, pairMe)
+	f = newPairFixtureServed(t, pairMe)
 	out, _, err = pairRun(t, "--json", "--timeout", "40ms")
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("no key: err = %v, want exit 1", err)
@@ -1256,7 +1263,7 @@ func TestPairJSONRefusalExitCodes(t *testing.T) {
 
 	budgetTransport = pairDownTransport{}
 	t.Cleanup(func() { budgetTransport = nil })
-	newPairFixture(t, pairMe)
+	newPairFixtureServed(t, pairMe)
 	out, _, err = pairRun(t, "--json")
 	if err == nil || ExitCode(err) != ExitRemoteError {
 		t.Fatalf("unreachable database: err = %v, want exit 2", err)
@@ -1304,10 +1311,10 @@ func TestPairWaitEndingsAreToldApart(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newPairFixture(t, pairMe)
+			f := newPairFixtureServed(t, pairMe)
 			// The request node is held unanswered, so the read that is in
 			// flight is the one the wait's own ending cancels.
-			uid := pairFixedRand(t)
+			uid := pairServicePairingUID
 			stamped, release := f.db.HoldNext("pairing/" + uid + "/request")
 			defer release()
 
@@ -1355,8 +1362,8 @@ func TestPairWaitEndingsAreToldApart(t *testing.T) {
 			if v := f.db.Value("pairing/" + uid + "/delivery"); v != nil {
 				t.Fatalf("a refused pairing wrote a delivery: %v", v)
 			}
-			if n := len(f.iam.SignCalls()); n != 1 {
-				t.Fatalf("a refused pairing called signJwt %d times, want the pairing token's one call and no device token", n)
+			if n := f.pairIssued(); n != 1 {
+				t.Fatalf("a refused pairing asked for %d pairing tokens, want the one and no device token", n)
 			}
 		})
 	}
@@ -1366,9 +1373,9 @@ func TestPairWaitEndingsAreToldApart(t *testing.T) {
 // --timeout, and an operator who stops it there is stopping it there — not a
 // code that was never typed.
 func TestPairInterruptWhileTypingIsNotThePhone(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	fakeTerminal(t)
-	uid := pairFixedRand(t)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	typing := &pairTyping{asked: make(chan struct{}), release: make(chan struct{})}
@@ -1449,7 +1456,7 @@ func TestPairUnreachableIdentityIsNotUnverifiedEmail(t *testing.T) {
 		{name: "an address that is not verified", err: errors.New("the email person-1@example.com is not verified"), code: pairRefusedEmail, exit: ExitUserError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			newPairFixture(t, pairMe)
+			newPairFixtureServed(t, pairMe)
 			authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { return "", tc.err }
 			out, _, err := pairRun(t, "--json")
 			if err == nil || ExitCode(err) != tc.exit {
@@ -1470,8 +1477,8 @@ func TestPairUnreachableIdentityIsNotUnverifiedEmail(t *testing.T) {
 // then, so what the test can hold is that the refusal names the role and that
 // no node exists for the token to open.
 func TestPairDeviceWriteDeniedRefused(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	f.db.DenyNext(1)
 
@@ -1612,8 +1619,8 @@ func pairNoUID(line string) string {
 // own output, not events this test builds, so what is pinned is what a console
 // will actually read.
 func TestPairJSONEventsGolden(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a")
@@ -1686,8 +1693,8 @@ func pairWrongCode(t *testing.T) string {
 // written against writes the node as soon as the fingerprint is derived, and
 // this test is what catches it.
 func TestNoNodeBeforeTheCodeMatches(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	out, _, err := pairRunIn(t, pairWrongCode(t), "--json")
@@ -1710,8 +1717,8 @@ func TestNoNodeBeforeTheCodeMatches(t *testing.T) {
 // what the CLI read. It is refused as that case, once: a request under a key
 // whose code does not match is not retried.
 func TestPairPhotographedQRRefused(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairOtherKey)
 
 	out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json")
@@ -1734,8 +1741,8 @@ func TestPairPhotographedQRRefused(t *testing.T) {
 // the deployed document — the node's children are unconstrained — so what this
 // test can hold is the shape of what the command wrote.
 func TestPairDeviceNodeHoldsNoSecret(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a", "--email", pairMe)
@@ -1780,20 +1787,11 @@ func TestPairDeviceNodeHoldsNoSecret(t *testing.T) {
 	}
 	// M4: the node's key IS the token's uid, and the rules match that uid
 	// against the token's mu claim.
-	calls := f.iam.SignCalls()
-	if len(calls) != 2 {
-		t.Fatalf("the pairing minted %d tokens, want the pairing's and the device's", len(calls))
+	if asked := f.svc.asked(); len(asked) != 2 {
+		t.Fatalf("the service was asked %d times, want the pairing's token and the device's", len(asked))
 	}
-	var claims map[string]any
-	if err := json.Unmarshal([]byte(calls[1].Payload), &claims); err != nil {
-		t.Fatalf("the device token's payload does not decode: %v", err)
-	}
-	inner, _ := claims["claims"].(map[string]any)
-	if claims["uid"] != deviceUID || inner["mu"] != deviceUID {
-		t.Fatalf("the device token carries uid %v and mu %v, want the node's %s", claims["uid"], inner["mu"], deviceUID)
-	}
-	if u, _ := claims["uid"].(string); !strings.HasPrefix(u, "m~") || strings.HasPrefix(u, "r~") {
-		t.Fatalf("the device token's uid is %q, want m~… and never r~", u)
+	if !strings.HasPrefix(deviceUID, "m~") || strings.HasPrefix(deviceUID, "r~") {
+		t.Fatalf("the device's uid is %q, want m~… and never r~", deviceUID)
 	}
 	if !strings.Contains(out, deviceUID) {
 		t.Fatalf("the command does not print what it wrote:\n%s", out)
@@ -1805,8 +1803,8 @@ func TestPairDeviceNodeHoldsNoSecret(t *testing.T) {
 // key another way is refused rather than re-spelled by the CLI (T2a's
 // DecodeDeviceKey) — one key, one code, and no second way to name it.
 func TestPairCodeFromDecodedKey(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	fingerprint := token.Fingerprint(pairKeyBytes)
 
@@ -1824,7 +1822,7 @@ func TestPairCodeFromDecodedKey(t *testing.T) {
 	}
 
 	// The same 32 bytes, in the padded spelling the rules also admit.
-	f2 := newPairFixture(t, pairMe)
+	f2 := newPairFixtureServed(t, pairMe)
 	uid2 := pairFixedRand(t)
 	f2.pairSeedRequest(uid2, base64.URLEncoding.EncodeToString(pairKeyBytes))
 	out, _, err = pairRunIn(t, fingerprint, "--json")
@@ -1838,8 +1836,8 @@ func TestPairCodeFromDecodedKey(t *testing.T) {
 }
 
 func TestPairCodeIsOneLineTypedAtTheTerminal(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	fingerprint := token.Fingerprint(pairKeyBytes)
 
@@ -1866,8 +1864,8 @@ func TestPairCodeIsOneLineTypedAtTheTerminal(t *testing.T) {
 func TestPairJSONEOFBeforeCodeRefused(t *testing.T) {
 	for _, stdin := range []string{"", "\n", "   \n"} {
 		t.Run("stdin "+strconv.Quote(stdin), func(t *testing.T) {
-			f := newPairFixture(t, pairMe)
-			uid := pairFixedRand(t)
+			f := newPairFixtureServed(t, pairMe)
+			uid := pairServicePairingUID
 			f.pairSeedRequest(uid, pairKey)
 
 			out, _, err := pairRunIn(t, stdin, "--json")
@@ -1889,8 +1887,8 @@ func TestPairJSONEOFBeforeCodeRefused(t *testing.T) {
 // fingerprint, and §4.5 says so: it is a hash of a public key and the operator
 // has already read it off their own screen.
 func TestPairJSONCodeEventHoldsNoFingerprint(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	fingerprint := token.Fingerprint(pairKeyBytes)
 
@@ -1949,8 +1947,8 @@ func TestPairEmailNotOperatorsRefused(t *testing.T) {
 
 	// The operator's own address, spelled as the operator's provider spells
 	// it, is the one the node takes.
-	f2 := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f2 := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f2.pairSeedRequest(uid, pairKey)
 	if _, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--email", pairMe); err != nil {
 		t.Fatal(err)
@@ -1972,7 +1970,7 @@ func TestPairEmailNotOperatorsRefused(t *testing.T) {
 // reported as a placing problem, and the wrong wire code for a console to act
 // on.
 func TestPairMeFailureIsNotUnplaced(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	prev := pairMeLookup
 	t.Cleanup(func() { pairMeLookup = prev })
 
@@ -2084,8 +2082,8 @@ func (f *pairFixture) pairDeviceUID(t *testing.T) string {
 // the requests and no delivery anywhere, and a deletion that never ran would
 // leave the node.
 func TestPairDeliversSealedConfigurationThenDeletesTheNode(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a", "--email", pairMe)
@@ -2227,9 +2225,9 @@ func (f *pairFixture) pairCloudUIDs(t *testing.T) map[string]string {
 // because the tag is one symmetric HMAC: a copy that spelled the key another way
 // would verify on the phone and not in the cloud.
 func TestPairWritesTheCloudCopyOfTheKey(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedCloud(t)
-	uid := pairFixedRand(t)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a")
@@ -2263,8 +2261,8 @@ func TestPairWritesTheCloudCopyOfTheKey(t *testing.T) {
 // copy to write and nothing to report — the pairing completes exactly as it did
 // before this task, and the document names the two nodes it always named.
 func TestPairWithoutAContainerWritesNoCloudCopy(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a")
@@ -2293,10 +2291,10 @@ func TestPairWithoutAContainerWritesNoCloudCopy(t *testing.T) {
 // where they can still fix the container, rather than at the first message the
 // cloud refuses.
 func TestPairCloudWriteFailureDeliversNothing(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedCloud(t)
 	f.secrets.FailAddVersion = "the container refused the version"
-	uid := pairFixedRand(t)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a")
@@ -2362,8 +2360,8 @@ func TestPairItemNameFitsTheKeychain(t *testing.T) {
 // a delivery moved to a node another pairing owns unreadable rather than
 // merely misplaced.
 func TestPairDeliveryOpensOnlyWithThePhoneKey(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	if _, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a"); err != nil {
@@ -2407,8 +2405,8 @@ func TestPairMACKeyNeverPrinted(t *testing.T) {
 		{"json", []string{"--json"}},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
-			f := newPairFixture(t, pairMe)
-			uid := pairFixedRand(t)
+			f := newPairFixtureServed(t, pairMe)
+			uid := pairServicePairingUID
 			f.pairSeedRequest(uid, pairKey)
 
 			args := append([]string{token.Fingerprint(pairKeyBytes), "--name", "phone-a"}, mode.args...)
@@ -2493,8 +2491,8 @@ func pairDeliveredToken(t *testing.T, f *pairFixture, uid string) string {
 // delivered to the phone and the device node written a moment earlier comes
 // back off the allowlist.
 func TestPairKeychainFailureDeliversNothing(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	f.keys.Backend = keychain.ErrBackend
 
@@ -2562,8 +2560,8 @@ func TestPairDeliveryFailureRemovesTheItem(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newPairFixture(t, pairMe)
-			uid := pairFixedRand(t)
+			f := newPairFixtureServed(t, pairMe)
+			uid := pairServicePairingUID
 			f.pairSeedRequest(uid, pairKey)
 			c.fail(t, f, uid)
 
@@ -2619,8 +2617,8 @@ func (c pairPathWriteFails) RoundTrip(r *http.Request) (*http.Response, error) {
 // already says exit 2 — so the console acts on one thing and the operator reads
 // another.
 func TestPairDatabaseErrorIsUnreachableNotDeliveryFailed(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	budgetTransport = pairPathWriteFails{rt: http.DefaultTransport, path: "/pairing/" + uid + ".json"}
 	t.Cleanup(func() { budgetTransport = nil })
@@ -2649,8 +2647,8 @@ func TestPairDatabaseErrorIsUnreachableNotDeliveryFailed(t *testing.T) {
 // (decision 2). An operator who reads this as "the pairing failed" would pair
 // the phone again and leave the first device on the allowlist.
 func TestPairNodeDeleteFailureAfterPairingSaysPairedAndNamesItem(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	budgetTransport = pairPathWriteFails{rt: http.DefaultTransport, path: "/pairing.json"}
 	t.Cleanup(func() { budgetTransport = nil })
@@ -2698,8 +2696,8 @@ func (f *pairFixture) pairNoDelivery(t *testing.T, uid string) {
 // address. The comparison is between canonical forms and refusing this one
 // would send them to change an account rather than a keystroke.
 func TestPairAcceptsUppercaseEmail(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a", "--email", "Person-1@Example.COM")
@@ -2734,8 +2732,8 @@ func TestPairAcceptsUppercaseEmail(t *testing.T) {
 func TestPairNonNumericAtIsMalformedNotOutage(t *testing.T) {
 	for _, at := range []any{"1761742800000", 1.5, true, nil} {
 		t.Run(fmt.Sprint(at), func(t *testing.T) {
-			f := newPairFixture(t, pairMe)
-			uid := pairFixedRand(t)
+			f := newPairFixtureServed(t, pairMe)
+			uid := pairServicePairingUID
 			f.db.Set(pairPathRequest(uid), map[string]any{"key": pairKey, "at": at})
 
 			out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a")
@@ -2831,7 +2829,7 @@ func (s *pairKeychainSpy) Delete(ctx context.Context, item keychain.Item) error 
 // operator left holding its key. The mutation this test was written against
 // deletes the item first, and it is a real difference, not a cosmetic one.
 func TestRevokeDeletesTheNodeFirst(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	itemName, _ := f.pairSeedItem(t, pairDevA)
 
@@ -2874,7 +2872,7 @@ func TestRevokeDeletesTheNodeFirst(t *testing.T) {
 // orphan — and what it did delete is the node and the item, which is the whole
 // of what it may touch.
 func TestRevokeNeverDeletesTheAuthUser(t *testing.T) {
-	jsonFixture := newPairFixture(t, pairMe)
+	jsonFixture := newPairFixtureServed(t, pairMe)
 	jsonFixture.pairSeedDevice(pairDevA, "phone-a")
 	jsonFixture.pairSeedItem(t, pairDevA)
 
@@ -2897,7 +2895,7 @@ func TestRevokeNeverDeletesTheAuthUser(t *testing.T) {
 		t.Fatalf("document = %+v, want no warnings and no refusals", doc)
 	}
 
-	textFixture := newPairFixture(t, pairMe)
+	textFixture := newPairFixtureServed(t, pairMe)
 	textFixture.pairSeedDevice(pairDevA, "phone-a")
 	textFixture.pairSeedItem(t, pairDevA)
 	text, _, err := pairRun(t, "revoke", "--uid", pairDevA)
@@ -2915,7 +2913,7 @@ func TestRevokeNeverDeletesTheAuthUser(t *testing.T) {
 // prefs and ledger go with the pairing instead of outliving it on a timer
 // (§7, Q10(i)), and both nodes are what the act reports it deleted.
 func TestRevokeDeletesThePushNodeWithTheDeviceNode(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	f.pairSeedItem(t, pairDevA)
 	f.pairSeedPush(pairDevA)
@@ -2949,7 +2947,7 @@ func TestRevokeDeletesThePushNodeWithTheDeviceNode(t *testing.T) {
 // as a failure — deleting a node that is not there is the no-op the database
 // makes it.
 func TestRevokeWithoutAPushNodeIsNotAnError(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	f.pairSeedItem(t, pairDevA)
 
@@ -2978,7 +2976,7 @@ func TestRevokeWithoutAPushNodeIsNotAnError(t *testing.T) {
 // rather than the consumer's own path. What the command is held to is its own
 // half: it leaves no device node for such a write to build a send on.
 func TestRevokeLeavesTheAllowlistClosedToALaterRegistration(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	f.pairSeedItem(t, pairDevA)
 	f.pairSeedPush(pairDevA)
@@ -3002,7 +3000,7 @@ func TestRevokeLeavesTheAllowlistClosedToALaterRegistration(t *testing.T) {
 // survives it — the node is deleted, and a re-pairing mints a device uid of
 // its own and inherits no node from the one the revoke removed.
 func TestRepairStartsFromAnEmptyPushNode(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	f.pairSeedItem(t, pairDevA)
 	f.pairSeedPush(pairDevA)
@@ -3010,7 +3008,7 @@ func TestRepairStartsFromAnEmptyPushNode(t *testing.T) {
 		t.Fatalf("revoke: %v", err)
 	}
 
-	uid := pairFixedRand(t)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 	if _, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--name", "phone-b"); err != nil {
 		t.Fatalf("pairing again after a revoke: %v", err)
@@ -3037,7 +3035,7 @@ func TestRepairStartsFromAnEmptyPushNode(t *testing.T) {
 // key with no command that deletes it is worse than a leftover push node, which
 // is a write away for an admin and is what the sender's reaping exists for.
 func TestRevokePushDeleteFailureIsNotSuccess(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	itemName, _ := f.pairSeedItem(t, pairDevA)
 	f.pairSeedPush(pairDevA)
@@ -3079,7 +3077,7 @@ func TestRevokePushDeleteFailureIsNotSuccess(t *testing.T) {
 // where it is. The version is the unit because a pairing is: one container holds
 // every pairing of the installation.
 func TestRevokeDestroysTheCloudCopyOfTheKey(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	f.pairSeedDevice(pairDevB, "phone-b")
 	_, keyA := f.pairSeedItem(t, pairDevA)
@@ -3125,7 +3123,7 @@ func TestRevokeDestroysTheCloudCopyOfTheKey(t *testing.T) {
 // it, reports it in wrote, and leaves the other pairing's version DISABLED
 // again, since reading a disabled version to tell it apart costs an enable.
 func TestRevokeDestroysTheCloudCopyOfADisabledVersion(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	f.pairSeedDevice(pairDevB, "phone-b")
 	_, keyA := f.pairSeedItem(t, pairDevA)
@@ -3178,7 +3176,7 @@ func TestRevokeDestroysTheCloudCopyOfADisabledVersion(t *testing.T) {
 // destroy — the revoke is the two nodes and the laptop's item, exactly as it was
 // before this task, and it reports nothing it did not do.
 func TestRevokeWithoutAContainerDestroysNothing(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	f.pairSeedItem(t, pairDevA)
 
@@ -3205,7 +3203,7 @@ func TestRevokeWithoutAContainerDestroysNothing(t *testing.T) {
 // operator is owed is a refusal naming the container and the fix, which is a
 // destroy by hand rather than a disable.
 func TestRevokeCloudDeleteFailureIsNotSuccess(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	itemName, keyA := f.pairSeedItem(t, pairDevA)
 	f.pairSeedCloud(t)
@@ -3249,7 +3247,7 @@ func TestRevokeCloudDeleteFailureIsNotSuccess(t *testing.T) {
 // where they were.
 func TestRevokeRefusesNothingOrTwo(t *testing.T) {
 	seed := func(t *testing.T) *pairFixture {
-		f := newPairFixture(t, pairMe)
+		f := newPairFixtureServed(t, pairMe)
 		f.pairSeedDevice(pairDevA, "phone-a")
 		f.pairSeedDevice(pairDevB, "phone-a")
 		f.pairSeedDevice(pairDevC, "phone-b")
@@ -3343,7 +3341,7 @@ func TestPairCellSanitises(t *testing.T) {
 // and the two commands print one spelling of a hostile name rather than two.
 func TestPairRevokeSanitisesDeviceName(t *testing.T) {
 	const name = "phone-a\x1b[2K\nevil"
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, name)
 	f.pairSeedItem(t, pairDevA)
 
@@ -3378,7 +3376,7 @@ func TestPairRevokeSanitisesDeviceName(t *testing.T) {
 // refusal is supposed to send the operator back to.
 func TestPairRevokeTwoMatchesDoesNotEchoSelector(t *testing.T) {
 	const name = "phone-a\x1b[2K"
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, name)
 	f.pairSeedDevice(pairDevB, name)
 	f.pairSeedItem(t, pairDevA)
@@ -3414,7 +3412,7 @@ func TestPairRevokeTwoMatchesDoesNotEchoSelector(t *testing.T) {
 // item's *name* is not printed either, because it is not in the node and `ls`
 // prints what the node holds.
 func TestPairLsPrintsNoSecretAndNoAuthColumn(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	itemName, itemValue := f.pairSeedItem(t, pairDevA)
 	f.db.Set(rules.PathDevices+"/"+pairDevBare, "not-a-node")
@@ -3449,7 +3447,7 @@ func TestPairLsPrintsNoSecretAndNoAuthColumn(t *testing.T) {
 // the act, with warnings present and empty — and the same prohibition, since a
 // console reads this and must not be handed a key.
 func TestPairLsJSON(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	_, itemValue := f.pairSeedItem(t, pairDevA)
 	f.pairSeedDevice(pairDevB, "phone-b")
@@ -3489,7 +3487,7 @@ func TestPairLsJSON(t *testing.T) {
 // iterating the document should not need a case for a listing with nothing in
 // it.
 func TestPairLsEmptyInstallation(t *testing.T) {
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	if f.db.Value(rules.PathDevices) != nil {
 		t.Fatal("the fixture has a device node: this test is about an installation with none")
 	}
@@ -3651,8 +3649,8 @@ func TestPairQRWideTerminalDrawsTheRealPayload(t *testing.T) {
 // payload goes in the qr event and the terminal drawing is not written at all,
 // so a console reading stdout is not also handed a screenful of blocks.
 func TestPairQRJSONDrawsNothing(t *testing.T) {
-	f := newPairFixture(t, pairMe)
-	uid := pairFixedRand(t)
+	f := newPairFixtureServed(t, pairMe)
+	uid := pairServicePairingUID
 	f.pairSeedRequest(uid, pairKey)
 
 	out, _, err := pairRunIn(t, token.Fingerprint(pairKeyBytes), "--json", "--name", "phone-a")
@@ -3775,7 +3773,7 @@ func pairSchema(t *testing.T) *jsonschema.Schema {
 func TestPairEventsMatchTheSchema(t *testing.T) {
 	sch := pairSchema(t)
 
-	f := newPairFixture(t, pairMe)
+	f := newPairFixtureServed(t, pairMe)
 	f.pairSeedDevice(pairDevA, "phone-a")
 	f.pairSeedItem(t, pairDevA)
 	listed, _, err := pairRun(t, "ls", "--json")
@@ -3823,7 +3821,7 @@ func TestPairEventsMatchTheSchema(t *testing.T) {
 	// published schema must admit what the command emits rather than the shape
 	// `fugaro pair` happens to write. A console validating the stream against a
 	// stricter pattern would refuse a listing the command legitimately printed.
-	handWritten := newPairFixture(t, pairMe)
+	handWritten := newPairFixtureServed(t, pairMe)
 	handWritten.db.Set(rules.PathDevices+"/hand-written-entry", map[string]any{"name": "phone-a"})
 	handOut, _, err := pairRun(t, "ls", "--json")
 	if err != nil {

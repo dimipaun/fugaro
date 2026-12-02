@@ -183,15 +183,16 @@ func (s *claimStandIn) claims() []identitywire.ClaimRequest {
 	return append([]identitywire.ClaimRequest(nil), s.asks...)
 }
 
-// fakeGcloud puts a gcloud first on PATH that answers the one command a launch
-// mints its own identity with (internal/cli's personIdentity, `gcloud auth
-// print-identity-token`): a launch of a rig presents a Google ID token to the
+// fakeGcloud puts a gcloud first on PATH that answers the two commands a launch
+// mints its own identity with (internal/cli's personIdentity: the account
+// listing, then `gcloud auth print-identity-token`): a launch of a rig presents a Google ID token to the
 // stand-in, and no test may run the real gcloud or hold a credential.
 func fakeGcloud(t *testing.T) {
 	t.Helper()
 	testutil.FakeCommand(t, "gcloud", `case "$1 $2" in
   "auth print-identity-token") echo "id-token-from-the-fake-gcloud-launcher" ;;
-  *) echo "the fake gcloud answers one command" >&2; exit 1 ;;
+  "config list") echo '{"core":{"account":"operator@example.invalid"}}' ;;
+  *) echo "the fake gcloud answers the account listing and the token" >&2; exit 1 ;;
 esac
 `)
 }

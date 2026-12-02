@@ -346,21 +346,17 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 // written. reason is the service's own answer where it gave one and never its
 // free text (launchTicketRefusal's rule).
 func noTicketRefusal(bridge, reason string, spec *task.Spec) error {
-	fix := "'" + selfCommand() + " update' converges the whole installation -- the CLI, the service it runs and the policy the service reads -- and launch again"
 	said := ""
 	if reason != "" {
 		said = " The service answered " + safetext.Field(reason) + "."
 	}
 	switch bridge {
 	case bridgeNoService:
-		return userErr("a run of %s cannot be launched: this run is handed no credentials service address, and a run's identity is a ticket only that service issues -- this fugaro signs nothing itself. A repository whose root was applied with the credentials service off keeps every mount it had and cannot be given an identity: apply its root with the switch on ('%s update --repo' in its checkout), then launch again",
-			spec.Repo, selfCommand())
+		return userErr("a run of %s is handed no credentials service address, and only the service issues its identity: run '%s update --repo'", spec.Repo, selfCommand())
 	case bridgeNotServed:
-		return userErr("a run of %s cannot be launched: this installation's credentials service is deployed and its revision holds no issuer, so it would issue no ticket, and this fugaro signs nothing itself.%s "+fix+" (if the refusal stays, '%s doctor' reads the service the installation runs)",
-			spec.Repo, said, selfCommand())
+		return userErr("a run of %s cannot be launched: the credentials service holds no issuer.%s Run '%s update', then launch again", spec.Repo, said, selfCommand())
 	default:
-		return userErr("a run of %s cannot be launched: this installation's credentials service is a release behind and does not serve the ticket route, so it would issue no ticket, and this fugaro signs nothing itself.%s "+fix,
-			spec.Repo, said)
+		return userErr("a run of %s cannot be launched: the credentials service is a release behind, no ticket route.%s Run '%s update'", spec.Repo, said, selfCommand())
 	}
 }
 

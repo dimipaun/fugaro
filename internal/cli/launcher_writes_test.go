@@ -49,7 +49,7 @@ func TestLauncherGrantsCoverEveryLauncherWrite(t *testing.T) {
 	if err := s.RequestCancel(ctx); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}
-	if _, err := runmsg.Put(ctx, b, slug, run, runmsg.Message{Text: "hello"}); err != nil {
+	if _, err := runmsg.Put(ctx, b, slug, run, runmsg.Message{Version: runmsg.Format, Text: "hello"}); err != nil {
 		t.Fatalf("a message: %v", err)
 	}
 	_, gen, _ = b.Read(ctx, s.ClaimKey())

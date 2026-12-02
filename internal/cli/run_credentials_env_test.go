@@ -107,6 +107,7 @@ func launchWithCredentialsServiceMode(t *testing.T, yaml, url string, ready bool
 		markRepoCredentialsServiceReady(t, f.cloudFixture)
 	}
 	env := memEnv(t, f.cloudFixture)
+	writeBuildRecordInto(t, env, appSlug, "web", releasePolicy)
 	rec := &envRecorder{Backend: env.be}
 	env.be = rec
 	if _, err := launchRun(context.Background(), env, appSlug, raceSpec(t, env), time.Now()); err != nil {

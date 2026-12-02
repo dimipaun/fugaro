@@ -635,11 +635,11 @@ func TestRunLauncherGatesAReIssueOnTheStoredProjectLayer(t *testing.T) {
 	// the default one, and publishing again is a second write of the layer key.
 	writeBucketFile(t, f.cloudFixture, config.LayerKey, withNone)
 
-	if _, err := l.Launch(ctx, spec, runID); err != nil {
-		t.Fatalf("the re-issue of an attempt whose stored task carries the layer the image reads: %v", err)
-	}
-	if execs := f.run.Executions(); len(execs) != 1 {
-		t.Fatalf("the re-issue started %d execution(s), want the one it finishes: %v", len(execs), execs)
+	// The image is below noneModelSince, so it is also below the identity
+	// gate's release: the re-issue ends at that last gate (LM18), which every
+	// gate before it, the none-model one included, has passed on the stored layer.
+	if _, err := l.Launch(ctx, spec, runID); err == nil || !strings.Contains(err.Error(), identityKnows) {
+		t.Fatalf("the re-issue of an attempt whose stored task carries the layer the image reads: err = %v, want the identity gate's refusal, the last gate", err)
 	}
 	after, err := f.runStore(t, runID).ReadTask(ctx)
 	if err != nil {

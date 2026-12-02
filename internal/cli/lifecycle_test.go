@@ -68,6 +68,7 @@ func TestLostRunIsInfraErrorEverywhere(t *testing.T) {
 func TestLaunchRechecksCancelAfterTakingTheClaim(t *testing.T) {
 	f := newCloudFixture(t)
 	env := memEnv(t, f)
+	writeBuildRecordInto(t, env, appSlug, "web", releasePolicy)
 	spec := raceSpec(t, env)
 	s := runstore.Open(env.bucket.Bucket, appSlug, spec.RunID)
 	setHooks(t, nil, nil, func() { _ = s.RequestCancel(context.Background()) })

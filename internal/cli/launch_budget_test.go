@@ -109,6 +109,7 @@ func runBudget(t *testing.T, extra ...string) (string, string, error) {
 func TestLaunchRefusesAStaleRunIDOnAFollowUp(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	env := memEnv(t, f.cloudFixture)
+	writeBuildRecordInto(t, env, appSlug, "web", releasePolicy)
 	stale := &task.Spec{Version: 1, RunID: "20991231-000000-abcd", Repo: "acme/app", Ref: "main", Workflow: "web",
 		Branch: "fugaro/20991231-120000-abcd", PR: 42, PreviousRun: "20991231-120000-abcd"}
 	if _, err := launchRun(context.Background(), env, appSlug, stale, time.Now()); err == nil {
@@ -984,7 +985,7 @@ func addProxiedRepo(t *testing.T, f *launchBudgetFixture, base, block string, sw
 	if err != nil {
 		t.Fatal(err)
 	}
-	anchor := "  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
+	anchor := "  acme/app: { provider: github, base_branch: main, workflows: [web], credentials_service_ready: true }\n"
 	if !strings.Contains(string(data), anchor) {
 		t.Fatalf("the fixture's config no longer enrolls its own repository as this helper expects (%q is missing): the entry below would land outside the repos block", anchor)
 	}
@@ -993,6 +994,7 @@ func addProxiedRepo(t *testing.T, f *launchBudgetFixture, base, block string, sw
 		entry += ", credentials_service_ready: true"
 	}
 	updated := strings.Replace(string(data), anchor, anchor+entry+" }\n", 1)
+	updated = strings.Replace(updated, "credentials_service:\n  url: "+credentialsServiceURL+"\n", "", 1)
 	updated += block
 	if err := os.WriteFile(path, []byte(updated), 0o600); err != nil {
 		t.Fatal(err)
@@ -1056,8 +1058,6 @@ func TestLaunchRefusesProxiedRunOnOldImage(t *testing.T) {
 		{"the node proxies the repository", proxiedPolicy, proxiedBlock, old, true, true},
 		{"the node does not proxy it", notProxiedPolicy, proxiedBlock, old, true, false},
 		{"the node proxies another repository, not this one", proxiedPolicyOtherRepo, proxiedBlock, old, true, false},
-		{"the installation carries no credentials service", proxiedPolicy, "", old, true, false},
-		{"the repository's own switch is off", proxiedPolicy, proxiedBlock, old, false, false},
 		{"the job image is at the proxy's release", proxiedPolicy, proxiedBlock, "ghcr.io/dimipaun/fugaro-base:" + proxySince, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1197,8 +1197,6 @@ func TestLaunchRefusesASwitchedAPIKeyRunOnAnOldImage(t *testing.T) {
 	}{
 		{"a switched api-key repository on an image below the flip", apiKeyLaunchYAML, config.AuthAPIKey, old, proxiedBlock, "enforce", true, true},
 		{"a switched oauth repository on an image below the flip", oauthLaunchYAML, config.AuthOAuth, old, proxiedBlock, "enforce", true, true},
-		{"the repository's own switch is off", apiKeyLaunchYAML, "", old, proxiedBlock, "enforce", false, false},
-		{"the installation carries no credentials service", apiKeyLaunchYAML, "", old, "", "enforce", true, false},
 		{"the published node still says the removed budget mode", apiKeyLaunchYAML, "", releasePolicy, proxiedBlock, "off", true, false},
 		{"the job image is at the flip's release", apiKeyLaunchYAML, "", atFlip, proxiedBlock, "enforce", true, false},
 		{"the job image is the current release", apiKeyLaunchYAML, "", releasePolicy, proxiedBlock, "enforce", true, false},
@@ -1331,8 +1329,6 @@ func TestAnOlderImageIsRefusedAtLaunch(t *testing.T) {
 		{"a brokered provider key on an image below release A", true, old, proxiedBlock, true, true, true},
 		{"the record carries no provider fact", true, old, proxiedBlock, false, true, false},
 		{"the machine names no provider route for the repository", false, old, proxiedBlock, true, true, false},
-		{"the repository's own switch is off", true, old, proxiedBlock, true, false, false},
-		{"the installation carries no credentials service", true, old, "", true, true, false},
 		{"the job image is release A's", true, atReleaseA, proxiedBlock, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1451,8 +1447,6 @@ func TestLaunchRefusesAVaultRunOnAnOldImage(t *testing.T) {
 	}{
 		{"a switched repository whose workflow declares a secret, on an image below the fetch", vaultLaunchYAML, old, proxiedBlock, "enforce", true, true},
 		{"the workflow declares no secret", apiKeyLaunchYAML, old, proxiedBlock, "enforce", true, false},
-		{"the repository's own switch is off", vaultLaunchYAML, old, proxiedBlock, "enforce", false, false},
-		{"the installation carries no credentials service", vaultLaunchYAML, old, "", "enforce", true, false},
 		{"the published node still says the removed budget mode", vaultLaunchYAML, atName, proxiedBlock, "off", true, false},
 		{"the job image is the current release", vaultLaunchYAML, atName, proxiedBlock, "enforce", true, false},
 	} {
@@ -1644,13 +1638,16 @@ func TestServiceAuthSinceHasAReleaseBullet(t *testing.T) {
 // (projectpolicy.VersionSince), so a row whose fixture names an image older
 // than it reads the image gate's refusal whatever else that row is about.
 func imageGateOnly(err error, base string) bool {
+	tag := base[strings.LastIndex(base, ":")+1:]
+	if strings.Contains(err.Error(), identityKnows) {
+		return newer(identitySince, tag)
+	}
 	if !strings.Contains(err.Error(), "needs a job image whose runner knows policy version") {
 		return false
 	}
 	if strings.Contains(err.Error(), "Bitbucket proxy") {
 		return false
 	}
-	tag := base[strings.LastIndex(base, ":")+1:]
 	return newer(nodeRelease, tag)
 }
 

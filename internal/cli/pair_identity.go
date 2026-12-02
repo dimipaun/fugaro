@@ -117,7 +117,7 @@ type pairIssuer struct {
 // signing — so a pairing on an installation whose service does not answer it
 // mints nothing, and why is the clause naming which of the three it was.
 func pairIssuerAbsentRefusal(why string) error {
-	return userErr("%w: %s, and this fugaro signs no pairing token itself: a pairing's two tokens are minted by the installation's own credentials service, so run '%s update', which deploys it and converges the CLI, the service and the policy together", errPairIssuerAbsent, why, selfCommand())
+	return userErr("%w: %s. The installation's credentials service mints a pairing's tokens: run '%s update'", errPairIssuerAbsent, why, selfCommand())
 }
 
 func newPairIssuer(lc *localcfg.Config, now time.Time, timeout time.Duration) *pairIssuer {

@@ -250,12 +250,20 @@ func (r *ticketLaunchRig) launch(t *testing.T) (map[string]string, error) {
 	return atLaunch, err
 }
 
-// bucketObjects is every object in the fixture's runs bucket: what a launch
+// bucketObjects is every object in the fixture's runs bucket but the ones its
+// setup seeds (the build record, the project layer, the run's task): what a launch
 // writes there is the run's own records, and nothing else — the sealed token
 // object went with the local mint (LM18).
 func bucketObjects(t *testing.T, f *cloudFixture) []string {
 	t.Helper()
-	return bucketTree(t, filepath.Join(f.dir, "runs"))
+	var objs []string
+	for _, o := range bucketTree(t, filepath.Join(f.dir, "runs")) {
+		if strings.HasPrefix(o, "/builds/") || o == "/fugaro/project.json" || strings.HasSuffix(o, "/task.json") || strings.HasSuffix(o, "/launching") {
+			continue
+		}
+		objs = append(objs, o)
+	}
+	return objs
 }
 
 // ticketLaunchRecord is the run's launch record and whether one exists, which
