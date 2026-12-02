@@ -426,6 +426,31 @@ func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
 	}
 }
 
+// TestVerifyRerunIsHandedNoInheritedSelection: a rerun makes no selection of
+// its own, so the pair an outer verify left in the environment -- which is how
+// every `fugaro verify test` of this repository runs its own package tests --
+// must not reach its command and be read as this rerun's.
+func TestVerifyRerunIsHandedNoInheritedSelection(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	run(t, f, KindTest, false)
+	out := filepath.Join(t.TempDir(), "selection")
+	rerunWith(t, f, "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindTest, Rerun: true, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), EnvBase+"=0123456789012345678901234567890123456789", EnvScope+"="+string(ScopeSince)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, scope := readSelection(t, out); base != "" || scope != "" {
+		t.Fatalf("the rerun command saw base=%q scope=%q, want neither", base, scope)
+	}
+	if rec.Scope != "" {
+		t.Fatalf("rerun record scope = %q, want none", rec.Scope)
+	}
+}
+
 // TestVerifySelectionSurvivesAnInheritedOne: a verify an outer verify started
 // must hand its command its own base and scope, never the ones the outer one
 // left in the environment.
