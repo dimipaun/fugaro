@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"io"
 	"strings"
 	"testing"
 
@@ -166,9 +167,19 @@ func TestUpdateConvergesTheModelFlipOnAProjectThatIsNotManaged(t *testing.T) {
 //     holds a repository off the flip. The delete there is the operator's own,
 //     and the guard refuses it as irreplaceable.
 func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
+	// Where a person is at the terminal the delete is the retirement's own two
+	// confirmations (UO4a, D3421); it is refused where nobody can be asked, which
+	// is the case both rows pin.
+	noTerminal := func(t *testing.T) {
+		t.Helper()
+		old := stdinIsTerminal
+		stdinIsTerminal = func(io.Reader) bool { return false }
+		t.Cleanup(func() { stdinIsTerminal = old })
+	}
 	t.Run("an accessor this spec still produces is refused", func(t *testing.T) {
 		other := modelAccessorAddr(config.BitbucketSecret)
 		r := modelFlipRig(t, config.AuthAPIKey, config.AnthropicSecret, config.BudgetEnforce, true, other)
+		noTerminal(t)
 		out, errOut, err := executeStdin(t, "", "update", "--repo")
 		text := out + errOut + ErrorText(err)
 		if err == nil {
@@ -184,6 +195,7 @@ func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 	t.Run("the repository the installation serves nothing is refused", func(t *testing.T) {
 		addr := modelAccessorAddr(config.AnthropicSecret)
 		r := modelFlipRig(t, config.AuthAPIKey, config.AnthropicSecret, config.BudgetObserve, false, addr)
+		noTerminal(t)
 		out, errOut, err := executeStdin(t, "", "update", "--repo")
 		text := out + errOut + ErrorText(err)
 		if err == nil {
