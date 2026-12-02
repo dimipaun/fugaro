@@ -38,10 +38,10 @@ func newBackendsCmd() *cobra.Command {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return userErr("unknown backends subcommand; want ls or use (see fugaro backends --help)")
+			return userErr("unknown backends subcommand; want ls, use or opt-out (see fugaro backends --help)")
 		},
 	}
-	cmd.AddCommand(newBackendsLsCmd(), newBackendsUseCmd())
+	cmd.AddCommand(newBackendsLsCmd(), newBackendsUseCmd(), newBackendsOptOutCmd())
 	return cmd
 }
 
@@ -313,6 +313,161 @@ func runBackendsUse(cmd *cobra.Command, name string, o backendsUseOptions) error
 	return nil
 }
 
+// newBackendsOptOutCmd is `fugaro backends opt-out`: the explicit command R16
+// gives an operator to withdraw the installation's Cloud Batch opt-in fact
+// (D3111). Its name is this task's to settle (R16), and it is `opt-out` beside
+// `use`, because the two are the two writers of the one fact: selecting the
+// backend is the opt-in when an operator makes the selection, and this is the
+// opt-out.
+//
+// Why a command of its own and not a second name of `use`:
+//
+//   - **Selecting cloud-run is a machine's own choice and nothing more.** A
+//     person may run their own launches on Cloud Run without touching the
+//     installation's fact (R16), and an installation may be opted in while a
+//     machine of it runs on the other backend. If the selection withdrew the
+//     fact, a teammate's local `backends use cloud-run` would opt the whole
+//     installation out, and every other machine with it.
+//   - **Withdrawing is an operator's own answer**, like opting in, and it is
+//     refused to anyone the lists do not place.
+//   - **It is refused while a Batch run is in flight**, queued jobs included,
+//     because the update the withdrawal calls down applies the compute root with
+//     the grants off (BR21, R16) and those grants are what that run claims with
+//     and is served by.
+//
+// It asks nothing (the no-prompt policy): the write is one key of one file and
+// the operator's own explicit command, and the fences are what stands in place
+// of a confirmation.
+func newBackendsOptOutCmd() *cobra.Command {
+	var o backendsUseOptions
+	cmd := &cobra.Command{
+		Use:   "opt-out",
+		Short: "Withdraw this installation's Cloud Batch opt-in (an operator's)",
+		Long: `Withdraw the installation's Cloud Batch opt-in fact, by writing
+batch.opt_in: withdrawn in the selected project's own config and publishing
+it, so every machine of the installation reads the withdrawal:
+
+  - Only an operator can run it: the fact is the installation's, and an
+    identity the lists do not place is refused.
+  - It is refused, with the reason, while a Batch run of the installation is
+    in flight (a queued job included): the next fugaro update applies the
+    compute root with the Batch grants off, and those grants are what that
+    run claims with and is served by. The runs are read the way fugaro update
+    reads them, so no Batch API call is made.
+  - Selecting cloud-run on a machine does NOT withdraw the fact: that is one
+    machine's choice of where its own launches go, and the installation stays
+    opted in. This command is the only writer of a withdrawal.
+
+After it, a launch on Cloud Batch is refused before anything is created,
+where this machine's block or the published copy says withdrawn; the fix is
+to opt in again with 'fugaro backends use cloud-batch'. A machine with a
+local config follows the published fact at its next 'fugaro update', which
+also takes the Batch grants off (R16, O19). The command asks nothing and
+confirms nothing.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runBackendsOptOut(cmd, o)
+		},
+	}
+	// The same two aiming flags as the selection, and no others: nothing here
+	// reads a region or a GCP project from the command line.
+	settingsAimFlags(cmd, &o.project, &o.config)
+	return cmd
+}
+
+// runBackendsOptOut is the command itself, in the order its fences are read:
+// who is asking, whether there is a fact to withdraw, and whether a Batch run of
+// the installation is in flight. Nothing is written until all three pass, so a
+// refused opt-out leaves the file and the runs bucket exactly as they were.
+//
+// It is a narrowing and never a widening: an installation with Batch off runs
+// nothing it could not run before, so the write carries no typed mark and the
+// coding agent's fence that guards `backends use cloud-batch` does not guard
+// this. What stands in front of it is the operator's own identity and the run in
+// flight.
+func runBackendsOptOut(cmd *cobra.Command, o backendsUseOptions) error {
+	sel, lc, err := settingsAimedLocalFile(settingsWriteOptions{project: o.project, config: o.config}, "fugaro backends opt-out")
+	if err != nil {
+		return err
+	}
+	// The operator first, before any read the refusal would need: a person the
+	// lists do not place is told that, and not about the installation's runs
+	// (R16).
+	if !backendsUseOperator(cmd.Context(), lc) {
+		return userErr("refusing to opt out: only an operator of %s can withdraw its Cloud Batch opt-in, and this machine's identity is not on its operators list (R16); an operator runs 'fugaro backends opt-out' on theirs", lc.Name)
+	}
+	// A config with no batch block was never provisioned for Cloud Batch, and
+	// writing a fact into it would leave a block the config's own reader refuses
+	// (batch.image is required). There is nothing to withdraw.
+	if lc.Batch == nil {
+		return userErr("refusing to opt out: %s carries no batch block, so nothing on this machine was provisioned for Cloud Batch and there is no opt-in to withdraw; run 'fugaro setup --provision-batch' and 'fugaro backends use cloud-batch' first", lc.Name)
+	}
+	if err := backendsOptOutInFlightRefusal(cmd.Context(), lc); err != nil {
+		return err
+	}
+	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
+	if err != nil {
+		return err
+	}
+	// The fact's third state, written and never removed (C1, D3111): an
+	// installation that opted out is told apart from one that never opted in,
+	// and the box that holds the block is this machine's own file, the same file
+	// the selection writes.
+	next, err := yamledit.SetScalar(old, []string{"batch", "opt_in"}, localcfg.BatchOptInWithdrawn)
+	if next, err = workspaceEditResult(sel.Path, next, err); err != nil {
+		return err
+	}
+	e := settingsEdit{
+		Old:     old,
+		New:     next,
+		What:    backendsOptOutWhat(sel.Path, lc.Name),
+		Command: "fugaro backends opt-out",
+	}
+	if err := projectConfigEditLocal(cmd, lc, sel, e); err != nil {
+		return err
+	}
+	backendsPublishOptIn(cmd, next, localcfg.BatchOptInWithdrawn, "opt-out")
+	fmt.Fprintf(cmd.OutOrStdout(), "%s\n", backendsOptOutAfter(lc.Name))
+	return nil
+}
+
+// backendsOptOutInFlightRefusal is R16's in-flight fence: a Batch run of the
+// installation that is in flight — a queued job is one, its VM not yet built —
+// makes the withdrawal wait, because the update it calls down takes away the
+// grants that run claims with and is served by.
+//
+// It reads the runs the way the retiring update reads them (batchRunsInFlight,
+// internal/cli/init_compute.go): the registry the update's own note reads, plus
+// the runs bucket's launch records, narrowed to the runs whose launch record
+// names Cloud Batch — no Batch API call, so no new permission (R16, U9). Both
+// halves of the answer refuse: a count that could not be read is not an empty
+// one, and the withdrawal is the write that calls the removal down.
+func backendsOptOutInFlightRefusal(ctx context.Context, lc *localcfg.Config) error {
+	n, read, why := batchRunsInFlight(ctx, lc)
+	switch {
+	case !read:
+		return userErr("refusing to opt out: the runs in flight could not be read (%s), so whether a Batch run is one of them is unknown; nothing was written, so retry or run fugaro doctor (R16)", why)
+	case n > 0:
+		return userErr("refusing to opt out: %s in flight (queued jobs included) would lose what they claim with; nothing was written, so retry when none is (R16)", runsPhrase(n))
+	}
+	return nil
+}
+
+// backendsOptOutWhat is the sentence the write prints before it writes: the file
+// it lands in and what the withdrawal does, so an operator reading the diff
+// knows what changed.
+func backendsOptOutWhat(path, project string) string {
+	return fmt.Sprintf("withdraw %s's Cloud Batch opt-in in %s: launches on it are refused from the next fugaro update, which takes the Batch grants off", project, path)
+}
+
+// backendsOptOutAfter is what the operator reads once the fact is written and
+// published: whose launches are refused and until when, and what a machine with a
+// local config does (R16, O19). It names opting in again as the fix, and the
+// command that does it.
+func backendsOptOutAfter(project string) string {
+	return fmt.Sprintf("opted out: Cloud Batch launches of %s are refused until an operator opts the installation in again ('fugaro backends use cloud-batch'); a machine with a local config follows the published fact at its next fugaro update, which takes the Batch grants off", project)
+}
+
 // backendsUseUpdateNext is the one line an operator's selection of Cloud Batch
 // ends with: the fact is written and published, and what is left is the update
 // that applies the compute root the fact calls for (R2, R6). It is a fixed
@@ -343,21 +498,29 @@ func backendsUseOperator(ctx context.Context, lc *localcfg.Config) bool {
 	return operatorMember(meMember(me), lc.Terraform.Operators)
 }
 
-// backendsUsePublishOptIn publishes the opt-in fact an operator's selection has
-// just written (R2, R15): the block is the installation's, and a machine's own
-// file is not where a teammate's launch reads the fact -- the published copy is
-// (R3). The write of the file has already landed and is the person's own
+// backendsUsePublishOptIn is backendsPublishOptIn for the selection's own fact.
+func backendsUsePublishOptIn(cmd *cobra.Command, next []byte) {
+	backendsPublishOptIn(cmd, next, localcfg.BatchOptInOn, "opt-in")
+}
+
+// backendsPublishOptIn publishes the opt-in fact an operator's write has just
+// left in the machine's own file (R2, R15, R16): the block is the
+// installation's, and a machine's own file is not where a teammate's launch
+// reads the fact -- the published copy is (R3). fact is the value the writer
+// wrote -- localcfg.BatchOptInOn for a selection and
+// localcfg.BatchOptInWithdrawn for the opt-out -- and what names it in the
+// warning. The write of the file has already landed and is the person's own
 // choice, so nothing here fails the command: a publish that cannot be made is a
 // line, and what the person reads beside it is the update that comes next.
-func backendsUsePublishOptIn(cmd *cobra.Command, next []byte) {
+func backendsPublishOptIn(cmd *cobra.Command, next []byte, fact, what string) {
 	warn := func(m string) { fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", m) }
 	after, err := localcfg.Parse(next)
 	if err != nil {
 		warn("the shared config was not published: the file this write left does not read back: " + err.Error())
 		return
 	}
-	if _, _, err := publishSharedOptIn(cmd.Context(), after, localcfg.BatchOptInOn, warn); err != nil {
-		warn("the opt-in fact was not published, so no machine of the installation reads it yet: " + err.Error())
+	if _, _, err := publishSharedOptIn(cmd.Context(), after, fact, warn); err != nil {
+		warn("the " + what + " was not published, so no machine of the installation reads it yet: " + err.Error())
 	}
 }
 
