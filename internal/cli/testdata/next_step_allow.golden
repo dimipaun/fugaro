@@ -203,7 +203,7 @@ user_grant.go	run fugaro update
 user_ls.go	next fugaro update
 validate.go	rerun fugaro update
 validate.go	run fugaro update
-validate.go	run. Fix those in %s and run fugaro project policy publish
+validate.go	run. Fix that in %s and run fugaro project policy publish
 validate.go	then run fugaro update
 workflow.go	next: fugaro update
 workspace.go	fugaro update publishes it
