@@ -256,7 +256,7 @@ func (c Claude) Run(ctx context.Context, req Request) (Result, error) {
 	}
 
 	code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
-		Name: bin, Args: Args(req), Fence: req.Fence, Dir: req.Dir, Env: req.Env,
+		Name: bin, Args: Args(req), Fence: req.Fence, Dir: req.Dir, Env: fencedEnv(req.Env, req.Fence),
 		Stdin: strings.NewReader(req.Prompt), Stdout: stdout, Stderr: errW, Grace: c.Grace,
 	})
 	pw.Close()
@@ -305,4 +305,15 @@ func NewSessionID() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// fencedEnv tells Claude Code that its session is sandboxed when it runs in a
+// fence: the fence's user namespace maps the child to uid 0, and Claude Code
+// refuses --dangerously-skip-permissions as root unless IS_SANDBOX=1 says the
+// root is a sandbox's.
+func fencedEnv(env, fence []string) []string {
+	if len(fence) == 0 {
+		return env
+	}
+	return append(append([]string{}, env...), "IS_SANDBOX=1")
 }
