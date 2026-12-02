@@ -789,10 +789,13 @@ func (f *fileScanner) funcLit(lit *ast.FuncLit) {
 // so a demand its body raises cannot be answered from the calls the scan can
 // name, and the package keeps `any` (R4).
 //
-// The names are recorded per directory rather than marked here: a file that
-// hands a helper on need not be the file that declares it, and this pass sees
-// one file. Which of the recorded names are the package's own functions is
-// settled in scanGo, once every file of the package has been read.
+// A name of this file's own package is recorded for the directory, not marked
+// here: the file that hands a helper on need not be the file that declares it,
+// and this pass sees one file. Which of the recorded names are the package's
+// own functions is settled in scanGo, once every file of the package has been
+// read. A name qualified by an import — `pkg.Fn` — belongs to another
+// directory, which this pass never reads, so it is marked where it is seen, by
+// the key of the directory that declares it.
 func (f *fileScanner) indirect(file *ast.File, dir string) {
 	uses := f.scan.valueUse[dir]
 	if uses == nil {
@@ -806,19 +809,62 @@ func (f *fileScanner) indirect(file *ast.File, dir string) {
 			return true
 		}
 		if id, ok := n.(*ast.Ident); ok && id.Name != "_" && !declared(stack, id) {
-			called := false
-			if len(stack) > 0 {
-				if call, ok := stack[len(stack)-1].(*ast.CallExpr); ok && call.Fun == id {
-					called = true
+			if sel, key, ok := f.qualified(stack, id); ok {
+				// `pkg.Fn`: only the call written right here, `pkg.Fn(...)`, is
+				// a site the scan records. Handed on, stored in a variable, or
+				// instantiated — `pkg.Fn[T](x)`, which callee does not read as
+				// a call either — it is called where the scan cannot see, and
+				// the helper keeps `any` (R4).
+				if !funOfCall(stack[:len(stack)-1], sel) {
+					f.scan.indirect[key] = true
 				}
-			}
-			if !called {
+			} else if !funOfCall(stack, id) {
 				uses[id.Name] = true
 			}
 		}
 		stack = append(stack, n)
 		return true
 	})
+}
+
+// qualified resolves `pkg.Fn` — an identifier that is the selected name of a
+// repository package's import — to the selector that holds it and to the key of
+// the function it names: the directory that declares it and its own name. The
+// scan records the call sites of such a name under that key, so a use of it
+// that is not a call is a mark on the same key and not on the using file's
+// package.
+func (f *fileScanner) qualified(stack []ast.Node, id *ast.Ident) (*ast.SelectorExpr, string, bool) {
+	sel, ok := ancestor(stack, 1).(*ast.SelectorExpr)
+	if !ok || sel.Sel != id {
+		return nil, "", false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return nil, "", false
+	}
+	dir, ok := f.imports[pkg.Name]
+	if !ok {
+		return nil, "", false
+	}
+	return sel, dir + "." + id.Name, true
+}
+
+// funOfCall reports whether an expression is the function the call around it
+// runs: the node's own ancestors are given, nearest last. It is the one use of
+// a function's name that is a call site the scan records.
+func funOfCall(ancestors []ast.Node, e ast.Expr) bool {
+	call, ok := ancestor(ancestors, 1).(*ast.CallExpr)
+	return ok && call.Fun == e
+}
+
+// ancestor is the node `up` steps above the last one of a walk's stack: 1 is a
+// node's parent and 2 its grandparent, since the stack holds the enclosing
+// nodes with the nearest last.
+func ancestor(stack []ast.Node, up int) ast.Node {
+	if len(stack) < up {
+		return nil
+	}
+	return stack[len(stack)-up]
 }
 
 // markIndirect names the functions the package's value uses reach: a name used

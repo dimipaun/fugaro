@@ -379,6 +379,96 @@ func use(f func(string)) {}
 	}
 }
 
+func TestScanKeepsAHelperUsedAsAValueInAnotherPackageAny(t *testing.T) {
+	// The same guard across packages: `h.WalkAll` handed on in another
+	// package's test is a call the scan cannot see, so the call it can name —
+	// the one written beside it — does not bound what the helper walks. The
+	// name belongs to the directory that declares it, and the using file's
+	// package is not that directory, so a mark kept by the using package's own
+	// name list would miss it.
+	m := scanTree(t, map[string]string{
+		"go.mod":    goMod,
+		"docs/a.md": "a\n",
+		"internal/h/helper_test.go": `package h
+
+import (
+	"io/fs"
+	"path/filepath"
+)
+
+// WalkAll walks the directory its caller names.
+func WalkAll(root string) {
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error { return nil })
+}
+`,
+		"internal/u/u_test.go": `package u
+
+import (
+	"testing"
+
+	"example.com/m/internal/h"
+)
+
+func TestHandsTheHelperOn(t *testing.T) {
+	h.WalkAll("../../docs")
+	invoke(h.WalkAll)
+}
+
+func invoke(f func(string)) {}
+`,
+	})
+
+	p := entry(t, m, "./internal/h")
+	if !p.Any {
+		t.Errorf("./internal/h reads %v and is not any, want any: WalkAll is handed to invoke in another package's test, so the call the scan can name does not bound what it walks", p.Reads)
+	}
+}
+
+func TestScanKeepsAnInstantiatedHelperAny(t *testing.T) {
+	// A generic helper called by a plain name — its type argument inferred —
+	// has a call site the scan records, and the same helper instantiated by
+	// name, `h.WalkAll[int](…)`, is one it does not read as a call at all. The
+	// instantiation is therefore an invisible site: with the recorded call
+	// alone answering, the package narrows to what that one call passes and
+	// drops what the instantiated one walks (R4).
+	m := scanTree(t, map[string]string{
+		"go.mod":       goMod,
+		"docs/a.md":    "a\n",
+		"schemas/s.md": "s\n",
+		"internal/h/helper_test.go": `package h
+
+import (
+	"io/fs"
+	"path/filepath"
+)
+
+// WalkAll walks the directory its caller names. The second parameter is what
+// the caller's type argument is inferred from.
+func WalkAll[T any](root string, _ T) {
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error { return nil })
+}
+`,
+		"internal/u/u_test.go": `package u
+
+import (
+	"testing"
+
+	"example.com/m/internal/h"
+)
+
+func TestWalks(t *testing.T) {
+	h.WalkAll("../../docs", 0)
+	h.WalkAll[int]("../../schemas", 0)
+}
+`,
+	})
+
+	p := entry(t, m, "./internal/h")
+	if !p.Any {
+		t.Errorf("./internal/h reads %v and is not any, want any: WalkAll is also instantiated by name, a call the scan does not read, so the call it can name does not bound what it walks", p.Reads)
+	}
+}
+
 func TestScanFollowsABuildByImportPath(t *testing.T) {
 	// The built package sorts after the package that builds it, so a closure
 	// taken while the tree is still being read would miss the dependency: the
