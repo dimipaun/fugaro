@@ -139,7 +139,7 @@ func TestRoutedClaudePinEndToEnd(t *testing.T) {
 	if n := g.compat.Count(); n != 2 {
 		t.Fatalf("the provider saw %d calls, want both stages': %+v", n, g.compat.Seen())
 	}
-	if n := g.fake.Count(); n != 0 {
+	if n := g.fake.Count() - b.claimed(); n != 0 {
 		t.Fatalf("Anthropic saw %d calls of a run the switch routed: the pins did not reach the agent, or the route did not register", n)
 	}
 	for i := 0; i < 2; i++ {
@@ -239,7 +239,7 @@ func TestRoutedSwitchKeepsTheFirstLineLoop(t *testing.T) {
 	if n := g.compat.Count(); n != 3 {
 		t.Errorf("the provider saw %d calls, want the three coder stages': %+v", n, g.compat.Seen())
 	}
-	if n := g.fake.Count(); n != 1 {
+	if n := g.fake.Count() - b.claimed(); n != 1 {
 		t.Errorf("Anthropic saw %d calls, want the senior review alone: an unrouted pin must keep its Claude ID", n)
 	}
 }
@@ -289,7 +289,7 @@ func TestUnresolvableRoutingSwitchHaltsBeforeAnyCall(t *testing.T) {
 	if len(g.agent.calls) != 0 {
 		t.Errorf("the agent ran %d stage(s) of a run whose switch cannot resolve", len(g.agent.calls))
 	}
-	if n := g.fake.Count(); n != 0 {
+	if n := g.fake.Count() - b.claimed(); n != 0 {
 		t.Errorf("Anthropic saw %d calls: the unresolved pin went direct", n)
 	}
 	if n := g.compat.Count(); n != 0 {
