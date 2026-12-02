@@ -452,6 +452,17 @@ while :; do
       exit 0
     fi
     if [ "$dispatched_for" != "$GITHUB_SHA" ]; then
+      # A run the caller dispatched seconds ago (the release script's own) is
+      # listed for the commit a little later than the run list shows it: look
+      # again before starting a second full run that costs a runner for nothing.
+      tries=6
+      [ "$wait_seconds" = 0 ] && tries=0
+      while [ "$tries" -gt 0 ] && no_run_in "$rows"; do
+        sleep "${GATE_LISTING_SECONDS:-10}"
+        rows=$(ci_run_rows "$GITHUB_SHA")
+        tries=$((tries - 1))
+      done
+      no_run_in "$rows" || continue
       if ! dispatch_err=$(gh workflow run ci --ref "$dispatch_ref" -f full=true 2>&1); then
         printf '%s\n' "$dispatch_err" >&2
         echo "::error::this gate could not dispatch a ci run on $GITHUB_SHA (\"$full_run_command\"), and no run will appear on its own: dispatch it by hand and re-run this job" >&2
