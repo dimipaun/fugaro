@@ -91,3 +91,4 @@ summaries:
   v0.31.0: A run's repository code can no longer take the job's token, no model key is mounted where the credentials service serves a repository, fugaro update judges what it deletes and does less on a repeat run, and an installation on profile jobs serves each run only its own repository's access.
   v0.32.0: A project now has a routing table that says where each model's calls go out — one ordered chain of credential sources, the first that may serve a repository winning — with pools that carry the rule they are walked by, a model no entry matches refused rather than guessed at, and a run whose credentials are all spent pausing until they reset instead of failing.
   v0.32.1: Runs start again: a run claims its identity once, and fugaro update rebuilds the job images even when one checkout is on another branch.
+  v0.32.2: Cloud runs start again: the agent no longer refuses to run inside the run sandbox, so every stage of a run can begin.
