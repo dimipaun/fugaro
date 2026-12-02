@@ -1043,15 +1043,14 @@ func paidCommandUnder(path string) string {
 // makes the plugin do anything.
 var manifestKeys = []string{"name", "version", "description", "author", "repository", "license", "homepage", "keywords"}
 
-// lintPluginLayout: a plugin is code that runs with the user's rights, so it
-// carries skills and one hook, and nothing else (design §4.6 test 7, §9). The
-// one hook is the session-start reminder: a plain command that prints the
-// working skill's reporting rules, reads nothing and runs no Fugaro command
-// (hooks_test.go holds the text to the skill). Everything is by allowlist:
-// the plugin directory holds skills/, .claude-plugin/ and hooks/ (and Go tests
-// and fixtures, which are not part of what is loaded); hooks/ holds only
-// hooks.json; a skill holds SKILL.md and reference/*.md; the manifest
-// directory holds the manifest; the manifest has only metadata keys.
+// lintPluginLayout: a plugin is code that runs with the user's rights, so
+// everything it ships is by allowlist: skills/ (SKILL.md and reference/*.md),
+// .claude-plugin/ (the manifest) and, since the session-start reminder, the
+// one hooks/hooks.json — a plain command that prints the working skill's
+// reporting rules, reads nothing and runs no Fugaro command (hooks_test.go
+// holds its text to the skill). Go tests and fixtures are not part of what is
+// loaded. This is design §4.6 test 7 widened by exactly the one hook the
+// reminder needs: nothing else under hooks/, and no other hook anywhere.
 func lintPluginLayout(root string) []string {
 	var out []string
 	bad := func(rel, why string) {
