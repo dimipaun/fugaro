@@ -2307,28 +2307,26 @@ func TestNoServiceRunsAsADefaultAccount(t *testing.T) {
 	}
 }
 
-// TestTheIntakeIsTheRevisionThatLandsFirst: the intake reads the minter's answer
-// strictly (§3.2, minterclient.go), so a record field a newer minter answers with
-// is a whole answer a released intake refuses and every mint fails until that
-// intake is the one serving. The one apply that changes both images is where that
-// is decided, so the order is written as a dependency and asserted here rather
-// than left to whoever runs the deploy: the minter waits for the intake, and the
-// intake names nothing of the minter's — which is what makes the pair acyclic as
-// well as correctly ordered, since the reverse edge is a graph Terraform refuses
-// to apply rather than a deploy that goes the wrong way.
-func TestTheIntakeIsTheRevisionThatLandsFirst(t *testing.T) {
+// TestTheMinterHasNoEdgeToTheAPI: the api reads the minter's URL
+// (local.api_env), so the api depends on the minter and the minter must name
+// nothing of the api's, or the root is a cycle Terraform refuses to plan. The
+// order a minter revision lands in relative to the api's is therefore not
+// something a depends_on can state; the minter's answer only gains fields a
+// released api's reader tolerates.
+func TestTheMinterHasNoEdgeToTheAPI(t *testing.T) {
 	minter := tfRootBlock(t, servicesRoot, `resource "google_cloud_run_v2_service" "minter"`)
-	got, ok := tfAttr(minter, "depends_on")
-	if !ok || tfCompact(got) != "[google_cloud_run_v2_service.api]" {
-		if got == "" {
-			got = "nothing"
-		}
-		t.Errorf("the minter service in %s depends on %s, want [google_cloud_run_v2_service.api]: a minter revision that lands before the intake's fails every mint for the length of the deploy, since the answer it writes carries a field the released intake refuses the whole answer over", servicesRoot, got)
+	if strings.Contains(tfCompact(minter), "google_cloud_run_v2_service.api") {
+		t.Errorf("the minter service in %s names the api service:\n%s\nthe api reads the minter's URL, so this edge is a cycle and the root cannot be planned", servicesRoot, strings.TrimSpace(minter))
 	}
-
-	intake := tfRootBlock(t, servicesRoot, `resource "google_cloud_run_v2_service" "api"`)
-	if strings.Contains(tfCompact(intake), "google_cloud_run_v2_service.minter") {
-		t.Errorf("the api service in %s names the minter's service:\n%s\nthe intake is the revision that lands first, so anything it writes about the minter is either the reverse edge — a cycle, and one Terraform will not apply — or a reach the intake does not have", servicesRoot, strings.TrimSpace(intake))
+	if got, ok := tfAttr(minter, "depends_on"); ok {
+		t.Errorf("the minter service in %s has depends_on %s: nothing orders it after the api, which already waits for it", servicesRoot, got)
+	}
+	var all strings.Builder
+	for _, rel := range tfRootFiles(t, servicesRoot) {
+		all.WriteString(tfSource(t, filepath.Join(servicesRoot, rel)))
+	}
+	if !strings.Contains(tfCompact(all.String()), "FUGARO_MINTER_URL=google_cloud_run_v2_service.minter.uri") {
+		t.Errorf("the api's environment in %s no longer reads the minter's URL: the edge this test relies on is gone, so revisit the ordering note in main.tf", servicesRoot)
 	}
 }
 

@@ -473,15 +473,12 @@ resource "google_cloud_run_v2_service" "minter" {
     ignore_changes = [client, client_version]
   }
 
-  # The intake reads this service's answer as strictly as this service reads the
-  # intake's request, so a field a newer minter adds to the record is a whole
-  # answer a released intake refuses and every mint fails for as long as that
-  # intake is the one serving: this service is the revision that has to land
-  # second, and the one apply that changes both is the only place the order can
-  # be stated. There is nothing to guard the other way round — an answer that
-  # leaves a field out is that field's zero value to its reader — so the pair is
-  # ordered one way and not symmetrically.
-  depends_on = [google_cloud_run_v2_service.api]
+  # No depends_on on the api service: the api reads this service's URL
+  # (local.api_env, FUGARO_MINTER_URL), so the api waits for this service and the
+  # reverse edge is a cycle Terraform refuses. A record field a newer minter adds
+  # is refused whole by a released api for as long as that api is the one serving,
+  # so new fields are added to the minter's answer only where the api's reader
+  # tolerates them, and the api's reader is never made stricter in the same apply.
 }
 
 # The seed (P0.5, P2.2). `seed-operations <address>` — the API program's one
