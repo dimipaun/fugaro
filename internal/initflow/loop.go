@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/dimipaun/fugaro/internal/report"
@@ -117,6 +118,24 @@ type Options struct {
 	// the same command, and no step runs outside the loop that the line must
 	// wait for — only the blocks the run owes.
 	DeferClosingLine bool
+	// SharedState says the caller's stages drive one machine's state — one
+	// engine, one writer, one workdir — and so may not run together even
+	// where the graph leaves them free of each other. A wave's stages are
+	// then run one at a time, in the canonical order, except that a stage
+	// which waived a need of another stage of the same wave goes ahead of the
+	// one it waived: not waiting for that stage is the whole of what its
+	// Early answer said, and a serial run says it as the order rather than as
+	// a race. `fugaro update` sets it.
+	//
+	// The gate is positional for such a caller and the declared needs for a
+	// caller whose stages stand apart (converge): the order a shared machine
+	// needs is the canonical order itself, and a hand-off the sequential loop
+	// enforced by position alone is one the sparse needs table does not name.
+	// What a caller gets either way is the same account and the same lines;
+	// what it gives up is the wall clock. It is a caller's statement about its
+	// own stages and not a switch on the scheduler: a caller whose stages are
+	// independent leaves it false.
+	SharedState bool
 	// Program is the command the run's own lines name: the front door the
 	// caller is running ("fugaro setup", "fugaro update"). The loop is
 	// behind both and cannot know which one it is, so it never names a
@@ -321,12 +340,12 @@ type loop struct {
 	// rows (preview) are the review screen, and print as the one block they
 	// always were.
 	executing bool
-	// step is the line in flight for the stage the run is on, opened when the
-	// loop reaches it (openStep) and ended by the result it records (record):
-	// what a person watches through a stage's minutes. stepStage is the stage
-	// it belongs to. Both are nil when no reporter is drawing one.
-	step      *report.Step
-	stepStage string
+	// open is the line in flight of every stage the run is on, by stage name:
+	// opened when the wave the stage is in starts (openStep) and ended by the
+	// result it records. A wave runs every ready stage at once (D3475), so
+	// there is more than one of these at a time and the screen shows them all
+	// with their own elapsed time; a run with no reporter draws none.
+	open map[string]*report.Step
 	// waits holds the stages that wait for a stop, in the order the loop
 	// reached them: the run's end prints one line per thing waited for, with
 	// the count (flushWaits). A run that stopped at a stage leaves every stage
@@ -789,155 +808,378 @@ func (l *loop) pastStops(s Stage, name string, stops []stop) {
 	x.PastStops(out)
 }
 
-// converge applies, in order, each stage that is not done, re-checking it
-// right before and verifying it right after, and stops at the first stage
-// that needs the user or fails: nothing after it runs, except the stages that
-// run past that stop (RunsPastStop).
+// converge runs the graph: every stage the stages it is given say it needs
+// have settled is ready, every ready stage runs at once, and each wave's
+// outcome is settled in the canonical order. It stops the run at a stage that
+// needs the user or fails — nothing that needs it runs, except the stages that
+// run past that stop (RunsPastStop) — and a stage that paused for billing
+// holds back what needs billing (NeedsBilling).
+//
+// The order is the loop's own and not the scheduler's: a wave's results are
+// recorded, printed and counted in the canonical order whatever order the
+// stages finished in, so one run's account reads as the next one's.
 func (l *loop) converge(ctx context.Context, stages []Stage) error {
 	l.res.Stages, l.res.Left, l.res.Failed, l.res.Cause = nil, []Left{}, nil, nil
 	l.stageFix = ""
 	l.executing = true
-	var stops []stop // the stages the run stopped at: what everything after waits for
-	paused := ""     // the stage that paused for billing: what needs billing waits for it
+	registered := map[string]bool{}
 	for _, s := range stages {
-		name := s.Name()
-		l.settling = s
-		l.ranPast = nil
-		if b := blocker(name, stops); b != nil {
-			l.record(StageResult{Name: name, State: Blocked, Detail: "waits for " + b.name})
+		registered[s.Name()] = true
+	}
+	needs := make([][]string, len(stages))
+	for i, s := range stages {
+		if l.o.SharedState {
+			// The stages share one machine's state, so they run in the
+			// canonical order and a stage waits for every stage this run
+			// registered ahead of it — not only for the needs its row declares.
+			// The declared table says why a stage waits and is the whole of the
+			// gate for a caller whose stages stand apart; here it is not
+			// enough, because a hand-off the sequential loop enforced by
+			// position alone (the workspace record after the workspace
+			// project, say) is one no row names, and a stage that ran without
+			// it would settle on state the stage it follows had not written
+			// yet. Every stage is in the order already (Validate), so position
+			// is the whole relation, and the Early waiver is the one edge that
+			// still lets a stage go first (D3475).
+			for _, p := range stages[:i] {
+				needs[i] = append(needs[i], p.Name())
+			}
 			continue
 		}
-		l.ranPast = ranPastStop(name, stops)
-		if paused != "" && NeedsBilling(name) {
-			l.record(StageResult{Name: name, State: WaitingForBilling, Detail: "waiting for billing"})
-			continue
+		needs[i] = requires(s.Name(), registered)
+	}
+	settled := map[string]bool{}
+	var stops []stop // the stages the run stopped at: what everything needing them waits for
+	paused := ""     // the stage that paused for billing: what needs billing waits for it
+	for {
+		// The graph has already decided what may not run at all: a stage
+		// behind a stop, and one waiting for the billing pause. They are
+		// settled before the wave and in the canonical order, so a stopped run
+		// counts the stages it never reached the same way every time.
+		for i, s := range stages {
+			name := s.Name()
+			if settled[name] {
+				continue
+			}
+			if b := l.stopBefore(name, needs[i], stops); b != nil {
+				l.settle(s, stops, turn{kind: turnState, state: Blocked, detail: "waits for " + b.name})
+				settled[name] = true
+				continue
+			}
+			if paused != "" && NeedsBilling(name) {
+				l.settle(s, stops, turn{kind: turnState, state: WaitingForBilling, detail: "waiting for billing"})
+				settled[name] = true
+			}
 		}
-		l.pastStops(s, name, stops)
-		// The line in flight goes up before the stage is looked at: its check
-		// and its plan are seconds, and the apply behind them is minutes.
-		l.stepUp(name)
-		l.openStep(name)
-		if l.o.StageGate != nil {
-			if err := l.o.StageGate(ctx, name); err != nil {
-				l.fail(name, err)
+		var wave []Stage
+		for i, s := range stages {
+			if !settled[s.Name()] && l.ready(ctx, s, needs[i], settled) {
+				wave = append(wave, s)
+			}
+		}
+		if len(wave) == 0 {
+			break
+		}
+		if l.o.SharedState {
+			// One stage at a time, and the waiving stage first: see
+			// Options.SharedState. Everything else about the wave — the lines
+			// that go up, the stops it reads, the order its turns settle in —
+			// is the concurrent run's.
+			sortWave(ctx, wave, needs, stages)
+		}
+		turns := make([]turn, len(wave))
+		var wg sync.WaitGroup
+		for i, s := range wave {
+			if l.o.SharedState {
+				turns[i] = l.turnOf(ctx, s, stops)
+				continue
+			}
+			// The line in flight goes up before the stage is looked at — its
+			// check and its plan are seconds, and the apply behind them is
+			// minutes — and it goes up here rather than in the stage's own
+			// goroutine: what a caller is told about the run (OnStep) and the
+			// order the screen opens its lines in are the loop's, and neither
+			// may depend on which stage the scheduler reached first.
+			l.stepUp(s.Name())
+			l.openStep(s.Name())
+			// The stops are the wave's own reading: a stage in flight cannot
+			// stop another one in flight, because none of them needs it.
+			wg.Add(1)
+			go func(i int, s Stage) {
+				defer wg.Done()
+				turns[i] = l.turnOf(ctx, s, stops)
+			}(i, s)
+		}
+		wg.Wait()
+		var refusal error
+		for i, s := range wave {
+			name, t := s.Name(), turns[i]
+			l.settle(s, stops, t)
+			settled[name] = true
+			switch {
+			case t.kind == turnFailed, t.kind == turnState && t.state == Blocked:
 				stops = append(stops, stop{name: name})
-				continue
+			case t.kind == turnNeedsYou:
+				stops = append(stops, stop{name: name, yours: true})
+			case t.kind == turnBillingPending:
+				paused = name
+			case t.kind == turnRefused && refusal == nil:
+				refusal = t.err
 			}
 		}
-		if l.cancelled(ctx, name) {
-			return nil
-		}
-		st, err := checkStage(ctx, s)
-		if err != nil {
-			l.fail(name, err)
-			stops = append(stops, stop{name: name})
-			continue
-		}
-		detail := l.redact(oneLine(st.Detail))
-		switch st.State {
-		case Done, Skipped:
-			l.record(StageResult{Name: name, State: st.State, Detail: detail, Undone: st.Undone})
-			continue
-		case Blocked:
-			l.record(StageResult{Name: name, State: Blocked, Detail: detail})
-			stops = append(stops, stop{name: name})
-			continue
-		case NeedsYou:
-			lf := s.Left()
-			if st.Left != nil {
-				lf = *st.Left
-			}
-			l.needsYou(name, detail, lf)
-			stops = append(stops, stop{name: name, yours: true})
-			continue
-		case BillingPending:
-			lf := s.Left()
-			if st.Left != nil {
-				lf = *st.Left
-			}
-			l.billingPending(name, detail, lf)
-			paused = name
-			continue
-		}
-
-		// Something to apply.
-		if l.o.Agent != "" {
-			if done, err := l.agentStage(ctx, s); err != nil {
-				l.fail(name, err)
-				stops = append(stops, stop{name: name})
-				continue
-			} else if done {
-				continue
-			}
-			stops = append(stops, stop{name: name, yours: true})
-			continue
-		}
-		// The managed project's gate, for the owner at their own terminal:
-		// the same path the agent's session takes below, and the reason it is
-		// asked here and not only there is the owner's ruling of 2026-11-01 —
-		// a managed project is one Fugaro converges on their behalf, with no
-		// prompt, whoever started the run. The stage's own steps judge their
-		// own documents at the point of each write, so what this opens is the
-		// run, not the write; a step the gate did not admit comes back as a
-		// GatedError and stops the stage in the gate's own sentence.
-		//
-		// A run nobody is at is not this case: interactive is a real terminal
-		// with no --non-interactive, and --json is asked for here because a
-		// document a person reads is what the gate stands in for. A pipe
-		// without --yes keeps its refusal (NoTerminalError below), which is
-		// the one thing a managed project must never lose: an unattended run
-		// that applies because a mark is present.
-		if l.interactive && !l.o.JSON && l.o.ManagedGate != nil && l.o.ManagedGate(name) {
-			if done, err := l.gatedStage(ctx, s); err != nil {
-				l.fail(name, err)
-				stops = append(stops, stop{name: name})
-				continue
-			} else if done {
-				continue
-			}
-			stops = append(stops, stop{name: name, yours: true})
-			continue
-		}
-		if !YesCovers(name) && (!l.interactive || l.o.JSON) {
-			// Never auto-confirmed, never prompted: left for the user.
-			l.needsYou(name, "needs your own confirmation, which no flag gives", s.Left())
-			stops = append(stops, stop{name: name, yours: true})
-			continue
-		}
-		if _, self := s.(SelfConfirming); !l.o.Yes && !l.interactive && !(self && YesCovers(name)) {
+		if refusal != nil {
+			// Nothing more settles: the run may not apply a stage at all, and
+			// its own exit code is the caller's rather than the account's.
 			l.refused = true
-			return &NoTerminalError{Stage: name, Agent: l.o.Agent}
+			return refusal
 		}
-		out, err := applyStage(ctx, s, l.env(name))
-		var ny *NeedsYouError
-		var ag *AgentError
-		var bp *BillingPausedError
-		if errors.As(err, &bp) {
-			l.billingPending(name, bp.Detail, bp.Left)
-			paused = name
-			continue
-		}
-		if errors.As(err, &ag) {
-			l.needsYou(name, ag.Error(), s.Left())
-			stops = append(stops, stop{name: name, yours: true})
-			continue
-		}
-		if errors.As(err, &ny) {
-			l.needsYou(name, "", ny.Left)
-			stops = append(stops, stop{name: name, yours: true})
-			continue
-		}
-		if err == nil {
-			err = verifyStage(ctx, s)
-		}
-		if err != nil {
-			l.fail(name, err)
-			stops = append(stops, stop{name: name})
-			continue
-		}
-		l.applied(name, out)
 	}
 	return nil
+}
+
+// stopBefore is the first stop of stops that name may not run past, nil when it
+// runs past every one of them. It is blocker's rule read off the graph instead
+// of off the order: the stops that hold name back are the ones on the stages it
+// needs — a stop on a branch beside it is not its business (D3475) — save for
+// the two exceptions a stage carries itself, the tolerance pastStops states
+// (RunsPastStop) and a stage that is only this machine's (MachineLocal).
+func (l *loop) stopBefore(name string, needs []string, stops []stop) *stop {
+	if MachineLocal(name) {
+		return nil
+	}
+	for i := range stops {
+		if !slices.Contains(needs, stops[i].name) {
+			continue
+		}
+		if !stops[i].yours || !RunsPastStop(name, stops[i].name) {
+			return &stops[i]
+		}
+	}
+	return nil
+}
+
+// ready is whether every stage name needs has settled, or the stage itself can
+// answer that the need is met (Early): the image builds read the installation's
+// outputs off a record a converged run left, so on a repeat update they start
+// beside the root rather than after it (D3475).
+func (l *loop) ready(ctx context.Context, s Stage, needs []string, settled map[string]bool) bool {
+	e, early := s.(Early)
+	for _, need := range needs {
+		if settled[need] {
+			continue
+		}
+		if !early || !e.RunsBefore(ctx, need) {
+			return false
+		}
+	}
+	return true
+}
+
+// sortWave puts a wave of a serial run in the order it runs: the canonical
+// order it was built in, except that a stage which answered its own Early
+// question about another stage of the same wave goes ahead of it. The answer
+// is asked here and not in ready, because here it is the two of them that are
+// both ready and what it decides is which goes first. A stable sort, so
+// everything the waiver says nothing about keeps the order it came in.
+func sortWave(ctx context.Context, wave []Stage, needs [][]string, stages []Stage) {
+	needsOf := make(map[string][]string, len(stages))
+	for i, s := range stages {
+		needsOf[s.Name()] = needs[i]
+	}
+	ahead := make([][]bool, len(wave))
+	for i, a := range wave {
+		ahead[i] = make([]bool, len(wave))
+		e, ok := a.(Early)
+		if !ok {
+			continue
+		}
+		for j, b := range wave {
+			if i != j && slices.Contains(needsOf[a.Name()], b.Name()) && e.RunsBefore(ctx, b.Name()) {
+				ahead[i][j] = true
+			}
+		}
+	}
+	at := make([]int, len(wave))
+	for i := range at {
+		at[i] = i
+	}
+	slices.SortStableFunc(at, func(x, y int) int {
+		switch {
+		case ahead[x][y]:
+			return -1
+		case ahead[y][x]:
+			return 1
+		}
+		return 0
+	})
+	sorted := make([]Stage, len(wave))
+	for i, k := range at {
+		sorted[i] = wave[k]
+	}
+	copy(wave, sorted)
+}
+
+// turn is what one stage's own goroutine did, made where it ran and settled by
+// the loop afterwards: a wave runs its stages at once, so what the run records
+// — the result, the lefts, the failure, the step line — is built from these in
+// the canonical order, and what a person reads does not depend on which stage
+// the scheduler finished first.
+type turn struct {
+	kind turnKind
+	// state, detail and undone are a stage's own result where it reached one
+	// without applying anything (done, skipped, blocked).
+	state  State
+	detail string
+	undone bool
+	// out is an apply's own outcome.
+	out *Outcome
+	// left is the step the user still owes, with detail as the line above it.
+	left *Left
+	// err is the stage's failure, or the refusal that stops the run before the
+	// stage is applied at all.
+	err error
+	// rec is a result the stage's own path built rather than the loop: a coding
+	// agent's session, whose stage plans read-only and says "No changes".
+	rec *StageResult
+}
+
+type turnKind int
+
+const (
+	turnRecorded turnKind = iota
+	turnState
+	turnApplied
+	turnNeedsYou
+	turnBillingPending
+	turnFailed
+	turnRefused
+)
+
+// turnOf is one stage's whole turn: the gate, the check, the plan, the apply
+// and the verify, and nothing of the run's own state — what it answers is a
+// value the loop settles. Everything here touches the stage and the world, so
+// two of them run at once.
+func (l *loop) turnOf(ctx context.Context, s Stage, stops []stop) turn {
+	name := s.Name()
+	l.pastStops(s, name, stops)
+	if l.o.StageGate != nil {
+		if err := l.o.StageGate(ctx, name); err != nil {
+			return turn{kind: turnFailed, err: err}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return turn{kind: turnFailed,
+			err: &StageError{Err: fmt.Errorf("cancelled: %w", err), Fix: "rerun " + l.program() + ": it resumes at " + name}}
+	}
+	st, err := checkStage(ctx, s)
+	if err != nil {
+		return turn{kind: turnFailed, err: err}
+	}
+	detail := l.redact(oneLine(st.Detail))
+	switch st.State {
+	case Done, Skipped:
+		return turn{kind: turnState, state: st.State, detail: detail, undone: st.Undone}
+	case Blocked:
+		return turn{kind: turnState, state: Blocked, detail: detail}
+	case NeedsYou, BillingPending:
+		lf := s.Left()
+		if st.Left != nil {
+			lf = *st.Left
+		}
+		kind := turnNeedsYou
+		if st.State == BillingPending {
+			kind = turnBillingPending
+		}
+		return turn{kind: kind, detail: detail, left: &lf}
+	}
+
+	if l.o.Agent != "" {
+		return l.agentStage(ctx, s)
+	}
+	// The managed project's gate, for the owner at their own terminal:
+	// the same path the agent's session takes below, and the reason it is
+	// asked here and not only there is the owner's ruling of 2026-11-01 —
+	// a managed project is one Fugaro converges on their behalf, with no
+	// prompt, whoever started the run. The stage's own steps judge their
+	// own documents at the point of each write, so what this opens is the
+	// run, not the write; a step the gate did not admit comes back as a
+	// GatedError and stops the stage in the gate's own sentence.
+	//
+	// A run nobody is at is not this case: interactive is a real terminal
+	// with no --non-interactive, and --json is asked for here because a
+	// document a person reads is what the gate stands in for. A pipe
+	// without --yes keeps its refusal (NoTerminalError below), which is
+	// the one thing a managed project must never lose: an unattended run
+	// that applies because a mark is present.
+	if l.interactive && !l.o.JSON && l.o.ManagedGate != nil && l.o.ManagedGate(name) {
+		return l.gatedStage(ctx, s)
+	}
+	if !YesCovers(name) && (!l.interactive || l.o.JSON) {
+		// Never auto-confirmed, never prompted: left for the user.
+		lf := s.Left()
+		return turn{kind: turnNeedsYou, detail: "needs your own confirmation, which no flag gives", left: &lf}
+	}
+	if _, self := s.(SelfConfirming); !l.o.Yes && !l.interactive && !(self && YesCovers(name)) {
+		return turn{kind: turnRefused, err: &NoTerminalError{Stage: name, Agent: l.o.Agent}}
+	}
+	out, err := applyStage(ctx, s, l.env(name))
+	var ny *NeedsYouError
+	var ag *AgentError
+	var bp *BillingPausedError
+	switch {
+	case errors.As(err, &bp):
+		return turn{kind: turnBillingPending, detail: bp.Detail, left: &bp.Left}
+	case errors.As(err, &ag):
+		lf := s.Left()
+		return turn{kind: turnNeedsYou, detail: ag.Error(), left: &lf}
+	case errors.As(err, &ny):
+		return turn{kind: turnNeedsYou, left: &ny.Left}
+	}
+	if err == nil {
+		err = verifyStage(ctx, s)
+	}
+	if err != nil {
+		return turn{kind: turnFailed, err: err}
+	}
+	return turn{kind: turnApplied, out: &out}
+}
+
+// settle records one stage's turn, in the canonical order and with the run's
+// own state under it: this is the one place a wave's outcomes become the run's
+// account.
+func (l *loop) settle(s Stage, stops []stop, t turn) {
+	name := s.Name()
+	l.settling = s
+	// The stop the stage ran past is read here and not where it ran: a wave
+	// settles in the canonical order, and a stage only this machine's
+	// (MachineLocal) may have run beside the stage that stopped rather than
+	// after it — what its line says is that it ran although the run stopped,
+	// which is the same fact either way.
+	l.ranPast = ranPastStop(s.Name(), stops)
+	switch t.kind {
+	case turnRecorded:
+		l.record(*t.rec)
+	case turnState:
+		l.record(StageResult{Name: name, State: t.state, Detail: t.detail, Undone: t.undone})
+	case turnApplied:
+		l.applied(name, *t.out)
+	case turnNeedsYou:
+		l.needsYou(name, t.detail, stageLeft(s, t.left))
+	case turnBillingPending:
+		l.billingPending(name, t.detail, stageLeft(s, t.left))
+	case turnFailed:
+		l.fail(name, t.err)
+	case turnRefused:
+	}
+}
+
+// stageLeft is the left-for-you a turn recorded, or the stage's own where the
+// turn had none (a coding agent's session leaves what the stage says it owes).
+func stageLeft(s Stage, lf *Left) Left {
+	if lf != nil {
+		return *lf
+	}
+	return s.Left()
 }
 
 // applied records a stage's line after its apply, and the Left beside it when
@@ -969,7 +1211,7 @@ func (l *loop) applied(stage string, out Outcome) {
 // nothing. A stage that can only say what it would do by planning (an engine)
 // plans, read-only: an empty plan is done, anything else is the user's. done
 // is true when the stage needs nothing and the loop goes on.
-func (l *loop) agentStage(ctx context.Context, s Stage) (done bool, err error) {
+func (l *loop) agentStage(ctx context.Context, s Stage) turn {
 	name := s.Name()
 	if _, local := s.(LocalUnderAgent); local {
 		return l.localStage(ctx, s)
@@ -990,21 +1232,20 @@ func (l *loop) agentStage(ctx context.Context, s Stage) (done bool, err error) {
 		switch {
 		case errors.As(perr, &ag):
 		case errors.As(perr, &ny):
-			l.needsYou(name, "", ny.Left)
-			return false, nil
+			return turn{kind: turnNeedsYou, left: &ny.Left}
 		case perr != nil:
-			return false, perr
+			return turn{kind: turnFailed, err: perr}
 		case p.NothingToDo:
 			d := oneLine(p.Detail)
 			if d == "" {
 				d = "No changes"
 			}
-			l.record(StageResult{Name: name, State: Done, Detail: l.redact(d)})
-			return true, nil
+			r := StageResult{Name: name, State: Done, Detail: l.redact(d)}
+			return turn{kind: turnRecorded, rec: &r}
 		}
 	}
-	l.needsYou(name, AgentRefusal(l.o.Agent), s.Left())
-	return false, nil
+	lf := s.Left()
+	return turn{kind: turnNeedsYou, detail: AgentRefusal(l.o.Agent), left: &lf}
 }
 
 // localStage is a LocalUnderAgent stage's turn in a coding agent's session.
@@ -1012,7 +1253,7 @@ func (l *loop) agentStage(ctx context.Context, s Stage) (done bool, err error) {
 // the loop applies it and leaves the confirmations to the stage: an AgentError
 // it returns is the same needs-you it is in the ordinary path, and it is what
 // keeps whatever the stage would have done outside the machine undone.
-func (l *loop) localStage(ctx context.Context, s Stage) (done bool, err error) {
+func (l *loop) localStage(ctx context.Context, s Stage) turn {
 	return l.agentApplied(ctx, s)
 }
 
@@ -1025,7 +1266,7 @@ func (l *loop) localStage(ctx context.Context, s Stage) (done bool, err error) {
 // comes back is one function: a step the gate refused is a GatedError, and it
 // is the user's to do in the gate's own sentence, which names the document
 // rather than the session.
-func (l *loop) gatedStage(ctx context.Context, s Stage) (done bool, err error) {
+func (l *loop) gatedStage(ctx context.Context, s Stage) turn {
 	return l.agentApplied(ctx, s)
 }
 
@@ -1033,7 +1274,7 @@ func (l *loop) gatedStage(ctx context.Context, s Stage) (done bool, err error) {
 // returned by who the step is for: the session's own refusal, a step left to
 // the user, and the gate's refusal are all the user's (needs-you, and the
 // stage stops without failing the run), and anything else is a failure.
-func (l *loop) agentApplied(ctx context.Context, s Stage) (done bool, err error) {
+func (l *loop) agentApplied(ctx context.Context, s Stage) turn {
 	name := s.Name()
 	out, err := applyStage(ctx, s, l.env(name))
 	var ag *AgentError
@@ -1041,8 +1282,8 @@ func (l *loop) agentApplied(ctx context.Context, s Stage) (done bool, err error)
 	var ge *GatedError
 	switch {
 	case errors.As(err, &ag):
-		l.needsYou(name, ag.Error(), s.Left())
-		return false, nil
+		lf := s.Left()
+		return turn{kind: turnNeedsYou, detail: ag.Error(), left: &lf}
 	case errors.As(err, &ge):
 		// The gate's sentence is the detail, and what stands beside it is the
 		// refusal's own answer about who this step is for: the stage's Left
@@ -1050,19 +1291,17 @@ func (l *loop) agentApplied(ctx context.Context, s Stage) (done bool, err error)
 		// commandless refusal otherwise — a plan the cover would not admit is
 		// nobody's to type past (CV1), and the stage's own prompt asks this
 		// reader to do the one thing the gate exists to make impossible.
-		l.needsYou(name, ge.Error(), ge.Left(s.Left()))
-		return false, nil
+		lf := ge.Left(s.Left())
+		return turn{kind: turnNeedsYou, detail: ge.Error(), left: &lf}
 	case errors.As(err, &ny):
-		l.needsYou(name, "", ny.Left)
-		return false, nil
+		return turn{kind: turnNeedsYou, left: &ny.Left}
 	case err != nil:
-		return false, err
+		return turn{kind: turnFailed, err: err}
 	}
 	if err := verifyStage(ctx, s); err != nil {
-		return false, err
+		return turn{kind: turnFailed, err: err}
 	}
-	l.applied(name, out)
-	return true, nil
+	return turn{kind: turnApplied, out: &out}
 }
 
 // billingPending records a stage that paused for billing: its Left is the
@@ -1174,7 +1413,10 @@ func (l *loop) openStep(name string) {
 	if l.o.Report == nil || !l.executing {
 		return
 	}
-	l.step, l.stepStage = l.newStep(name), name
+	if l.open == nil {
+		l.open = map[string]*report.Step{}
+	}
+	l.open[name] = l.newStep(name)
 }
 
 // newStep opens one stage's step on the reporter: the ID is the name the log
@@ -1184,16 +1426,15 @@ func (l *loop) newStep(name string) *report.Step {
 	return l.o.Report.StepShown(name, DisplayName(name))
 }
 
-// closeStep takes down a line in flight that no result ended: a refusal stops
-// the run before the stage it was started for has one, and a line in flight
-// must not outlive the run that drew it. It prints nothing and counts
+// closeStep takes down every line in flight that no result ended: a refusal
+// stops the run before the wave it was started for has one, and a line in
+// flight must not outlive the run that drew it. It prints nothing and counts
 // nothing, so a refused run's account is what it was.
 func (l *loop) closeStep() {
-	if l.step == nil {
-		return
+	for name, s := range l.open {
+		s.Abandon()
+		delete(l.open, name)
 	}
-	l.step.Abandon()
-	l.step, l.stepStage = nil, ""
 }
 
 // stateLabel is the word each state prints in the plan view. "waiting" is
@@ -1319,13 +1560,13 @@ func (l *loop) row(r StageResult, detail string, plain bool) string {
 // the stage's detail as the screen has it, which is the result's own except
 // for a machine-local stage that ran past a stop (record).
 func (l *loop) endStep(r StageResult, shown string) {
-	s := l.step
-	if s == nil || l.stepStage != r.Name {
-		// A stage nothing was opened for: one that waits for a stage before
-		// it. Its whole line prints at once, the moment the loop reaches it.
+	s := l.open[r.Name]
+	delete(l.open, r.Name)
+	if s == nil {
+		// A stage nothing was opened for: one that never ran. Its whole line
+		// prints at once, the moment the loop settles it.
 		s = l.newStep(r.Name)
 	}
-	l.step, l.stepStage = nil, ""
 	switch r.State {
 	case Changed:
 		if l.leftFor(r.Name) != nil {
