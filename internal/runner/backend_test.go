@@ -127,7 +127,7 @@ func attachBackend(t *testing.T, g *gw, mode string) *bk {
 	// address is the one thing its auth is handed (D3326) -- the claim then
 	// travels that harness's own route to the fake, which is where these
 	// answers are scripted.
-	if g.up == "" {
+	if g.up == "" && envValue(g.deps.Env, runner.CredentialsServiceURLEnv) == "" {
 		t.Fatal("attachBackend needs a harness whose run goes through the gateway to a fake upstream (newGW): the address this run claims its identity at is that upstream's")
 	}
 	g.deps.Local = false
