@@ -1,0 +1,148 @@
+{
+  "schema_version": 3,
+  "plan": "docs/one-provider-key/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "PK1",
+      "title": "the service reads the project entry",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/provider_project_wire.go",
+          "internal/credsvc/bundle.go",
+          "internal/credsvc/provider_wire_bundle.go",
+          "schemas/creds-bundle.schema.json",
+          "internal/credsvc/bundle_project_provider_test.go",
+          "docs/one-provider-key/contract-project-entry.md"
+        ]
+      }
+    },
+    {
+      "id": "PK2",
+      "title": "the writers write the one entry",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/creds.go",
+          "internal/cli/init_credentials.go",
+          "internal/cli/recipes_skew.go",
+          "internal/cli/creds_project_provider_test.go"
+        ]
+      }
+    },
+    {
+      "id": "PK3",
+      "title": "update converges the bundle",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_keys.go",
+          "internal/cli/update_delete_keys.go",
+          "internal/cli/update_project_provider_test.go"
+        ]
+      }
+    },
+    {
+      "id": "PK4",
+      "title": "the documents say the new rule",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "website/content/security.md",
+          "docs/keys-through-service/contract-provider.md",
+          "docs/keys-through-service/reconciliation.md"
+        ]
+      }
+    },
+    {
+      "id": "PK5",
+      "title": "the allow-list guarantees, pinned",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/forward_project_provider_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "end to end",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/one_provider_key_end_to_end_test.go"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "PK2",
+      "needs": "PK1",
+      "reason": "the entry's name rule and the loader the writer's document must pass"
+    },
+    {
+      "task": "PK4",
+      "needs": "PK1",
+      "reason": "the contract document PK1 writes"
+    },
+    {
+      "task": "PK5",
+      "needs": "PK1",
+      "reason": "it pins PK1's behaviour"
+    },
+    {
+      "task": "PK3",
+      "needs": "PK1",
+      "reason": "the service must read the entry before update deletes another"
+    },
+    {
+      "task": "PK3",
+      "needs": "PK2",
+      "reason": "the writer"
+    },
+    {
+      "task": "E1",
+      "needs": "PK3",
+      "reason": "the convergence it proves"
+    },
+    {
+      "task": "E1",
+      "needs": "PK4",
+      "reason": "the documents' pinned wording"
+    },
+    {
+      "task": "E1",
+      "needs": "PK5",
+      "reason": "the guarantees"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
