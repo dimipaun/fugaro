@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -1260,5 +1261,64 @@ func TestUpdateCheckoutPlanLineIsTheUpdateDoorsOwnWords(t *testing.T) {
 	}
 	if !strings.Contains(plan.Detail, "cloud") {
 		t.Errorf("the plan's line does not name the step it runs: %q", plan.Detail)
+	}
+}
+
+// TestUpdateRefreshesEveryRepositoryButTheRefusedOne is R1's unit half: one
+// repository's onboarding refused leaves that repository's job images where
+// they are and moves every other repository's with the run. The checkout
+// stage's cloud step is dropped for the one repository the repository stage
+// stopped on (initEngine.repoStopRepo) and no other, so a project of two
+// repositories whose run stopped on one of them no longer keeps the whole
+// project on its old base image (the incident of 2026-12-01: the go image
+// stayed on the previous release's base and every cloud run crashed at
+// bootstrap).
+func TestUpdateRefreshesEveryRepositoryButTheRefusedOne(t *testing.T) {
+	cfg, problems := config.Parse([]byte(refreshYAML))
+	if len(problems) != 0 {
+		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
+	}
+	stubEnrolledRepos(t, func(context.Context, enrolledIn) ([]repoView, []string) {
+		view := repoView{Provider: "github", Branch: "main", Head: "abc", YAML: []byte(refreshYAML), Cfg: cfg}
+		app, sandbox := view, view
+		app.Repo, sandbox.Repo = "acme/app", "acme/sandbox"
+		return []repoView{app, sandbox}, nil
+	})
+	currentRelease(t)
+	convergeEnv(t, convergeRelease)
+	e, _ := checkoutEngine(t, &initOptions{yes: true})
+	e.lc.Repos["acme/sandbox"] = localcfg.Repo{Provider: "github"}
+	e.repoStopRepo = "acme/app"
+
+	st, ok := checkoutStageOf(t, e).(*checkoutStage)
+	if !ok {
+		t.Fatalf("the checkout stage is not a *checkoutStage: %T", checkoutStageOf(t, e))
+	}
+	st.PastStops([]string{initflow.Repository})
+
+	places, why := st.plan(t.Context())
+	if why != "" {
+		t.Fatalf("the stage planned nothing: %s", why)
+	}
+	skip := map[string]string{}
+	for _, p := range places {
+		skip[p.repo()] = p.skip
+	}
+	if skip["acme/app"] == "" {
+		t.Errorf("the refused repository's job images are refreshed anyway: %+v", places)
+	}
+	if s := skip["acme/sandbox"]; s != "" {
+		t.Errorf("the other repository's job images are not refreshed: %q", s)
+	}
+
+	// A stop that names no repository the run could read drops the step for
+	// every repository: the run cannot tell which one the stop is about, and
+	// building none is the direction that never builds over the refused one.
+	e.repoStopRepo = ""
+	places, _ = st.plan(t.Context())
+	for _, p := range places {
+		if p.skip == "" {
+			t.Errorf("%s's job images are refreshed although the stop names no repository", p.repo())
+		}
 	}
 }

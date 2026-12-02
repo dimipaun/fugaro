@@ -100,6 +100,14 @@ func (s *repositoryStage) wrongBranch() bool {
 func (s *repositoryStage) resolve(ctx context.Context) {
 	if s.tg == nil && s.st == (initflow.Status{}) {
 		s.tg, s.st = resolveRepoTarget(ctx, s.e.lc.Name)
+		if s.tg == nil && s.st.State == initflow.NeedsYou {
+			// The checkout stage drops its cloud step for this one repository
+			// (initEngine.repoStopRepo): resolveRepoTarget returns no target for a
+			// refusal, so the checkout's own origin is what names it.
+			if repo, err := checkoutRepo(ctx, "."); err == nil {
+				s.e.repoStopRepo = repo
+			}
+		}
 		if s.tg == nil && s.e.r.o.githubAppID != "" && !s.warned && !(s.walks() && s.covers()) {
 			s.warned = true
 			s.e.r.warn("--github-app-id is not used: the repository stage is " + string(s.st.State) + " (" + oneLineCLI(s.st.Detail) + ")")
@@ -160,9 +168,11 @@ func (s *repositoryStage) Check(ctx context.Context) (initflow.Status, error) {
 		// A door that does not enrol leaves one line naming the door that
 		// does, and never the typed question: there is nothing for this run to
 		// type (D5).
+		s.e.repoStopRepo = s.tg.repo
 		lf := enrolLeft(s.e.r.o.doorName())
 		return initflow.Status{State: initflow.NeedsYou, Detail: unknownDetailNotEnrolled(s.e.lc.Name, s.tg.origin, s.e.r.o.doorName()), Left: &lf}, nil
 	case a == authNeeded:
+		s.e.repoStopRepo = s.tg.repo
 		lf := onboardLeft(s.tg.origin, s.e.r.o.doorName())
 		return initflow.Status{State: initflow.NeedsYou, Detail: unknownDetail(s.e.lc.Name, s.tg.origin, convergeOptIn(s.e.lc, s.tg.origin)), Left: &lf}, nil
 	}
