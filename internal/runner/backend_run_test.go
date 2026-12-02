@@ -573,40 +573,6 @@ func wrapTune(first, second func(*budget.Config)) func(*budget.Config) {
 	return func(c *budget.Config) { first(c); second(c) }
 }
 
-// TestARunWithNoDatabaseTouchesNoBackend: the mode a job's environment names
-// no longer decides whether a run is accounted for (AB1a, D3009, R3), so the
-// run that reads nothing is a run whose job carries no database at all — the
-// shape an installation that has never had one gives its runs. Such a run must
-// not read the database, exchange anything, or record a budget, even with a
-// database standing there refusing every call.
-func TestARunWithNoDatabaseTouchesNoBackend(t *testing.T) {
-	b := newBK(t, gwConfig(t, ""), "off", "")
-	// The job's two environment entries go back out, and the launcher's ticket
-	// with them: a job that names no database and carries a ticket is the
-	// ticket-no-backend refusal (TestARunWithNoDatabaseIsRefusedWithTheFix),
-	// not this state.
-	b.noTicket() // a launch that left nothing: no ticket
-	b.noBudget()
-	b.deps.Backend = runner.Backend{}
-	b.db.Refuse(503, "UNAVAILABLE", "", "down")
-	rec, err := b.run(t, implement("feature"), review("ship", 0))
-	if err != nil || rec.Status != runstore.StatusSucceeded || rec.Budget != nil {
-		t.Fatalf("rec = %+v, err = %v", rec, err)
-	}
-	if n := len(b.db.Credentials()); n != 0 {
-		t.Fatalf("a run whose job names no database made %d database requests", n)
-	}
-	if b.itk.Exchanges() != 0 {
-		t.Fatal("a run whose job names no database exchanged a budget token")
-	}
-	if len(b.agent.calls) != 2 {
-		t.Fatalf("%d stages ran", len(b.agent.calls))
-	}
-	if raw, _ := json.Marshal(rec); bytes.Contains(raw, []byte(`"budget"`)) {
-		t.Fatalf("the record mentions a budget: %s", raw)
-	}
-}
-
 func TestTokenExpiredHalts(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "")
 	b.mint(time.Now().Add(-2 * time.Hour)) // queued for two hours

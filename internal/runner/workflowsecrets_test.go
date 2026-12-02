@@ -867,11 +867,20 @@ func TestServiceDownHaltsTheRunBeforeTheAgent(t *testing.T) {
 					runner.CredentialsServiceURLEnv+"="+tc.url)
 			}
 			failed, err := b.run(t, implement("feature"), review("ship", 0))
-			if err == nil || !strings.Contains(err.Error(), tc.wantInErr) {
-				t.Fatalf("err = %v, want a refusal naming %q", err, tc.wantInErr)
-			}
-			if !strings.Contains(err.Error(), secretEnvVar) {
-				t.Errorf("the refusal does not name the variable it was fetching: %v", err)
+			if tc.url != "" {
+				// The run claims its identity at this same service first, so a
+				// service nobody listens at stops the run at the claim, with a
+				// halt in the record, before there is a secret to fetch.
+				if failed == nil || !strings.Contains(failed.Reason, tc.wantInErr) {
+					t.Fatalf("rec = %+v, err = %v, want a halt naming %q", failed, err, tc.wantInErr)
+				}
+			} else {
+				if err == nil || !strings.Contains(err.Error(), tc.wantInErr) {
+					t.Fatalf("err = %v, want a refusal naming %q", err, tc.wantInErr)
+				}
+				if !strings.Contains(err.Error(), secretEnvVar) {
+					t.Errorf("the refusal does not name the variable it was fetching: %v", err)
+				}
 			}
 			if len(b.agent.calls) != 0 {
 				t.Fatalf("the agent was called %d times, want none: the run stops before its environment is built", len(b.agent.calls))
@@ -887,8 +896,12 @@ func TestServiceDownHaltsTheRunBeforeTheAgent(t *testing.T) {
 			if got := len(svc.callsOf()); got > 1 {
 				t.Errorf("the service was called %d times, want at most one", got)
 			}
-			if failed == nil || failed.Status != runstore.StatusInfraError || failed.Outcome != runstore.OutcomeNone {
-				t.Fatalf("record = %+v, want an infra error with no outcome", failed)
+			wantStatus := runstore.StatusInfraError
+			if tc.url != "" {
+				wantStatus = runstore.StatusHalted
+			}
+			if failed == nil || failed.Status != wantStatus || failed.Outcome != runstore.OutcomeNone {
+				t.Fatalf("record = %+v, want %s with no outcome", failed, wantStatus)
 			}
 		})
 	}
