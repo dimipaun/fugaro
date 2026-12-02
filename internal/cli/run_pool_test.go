@@ -109,7 +109,7 @@ func TestTokenFlagIsRejectedWithTheFix(t *testing.T) {
 		// image moves first.
 		f.rewriteConfig(t, "fugaro-base/fugaro-base:"+nodeRelease, "fugaro-base/fugaro-base:"+liftRefusalSince)
 		f.appendConfig(t, poolEveryModelTableYAML)
-		projectJobCheckoutYAML(t, chainLaunchYAML)
+		chainCheckout(t, f.cloudFixture, chainLaunchYAML)
 		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261126-090000-c512",
 			"--token", config.AnthropicKeyAccount, "Add a feature")
 		if ExitCode(err) != ExitUserError {
