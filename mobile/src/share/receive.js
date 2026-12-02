@@ -11,8 +11,9 @@
 // owner still reads it before sending. `expo-share-intent` -- the package M0
 // names and the owner approved (2026-12-01) -- hands this module the payload at
 // runtime; this module is the part with no device in it, so `receive.test.js`
-// can drive it with a fake payload, and `mobile/index.js` is where the plugin's
-// hook is wired to it.
+// can drive it with a fake payload. `mobile/index.js` is where the plugin's
+// `useShareIntent` hook is wired to it, over the composer the text screen
+// (`src/text/`) draws.
 //
 // **It never sends.** The composer is X2's store and holds the draft; the send
 // is `src/mailbox`'s client (the app's one write path, D113), and this module

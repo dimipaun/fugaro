@@ -180,6 +180,22 @@ test('the tree is built from the primitives it was given', () => {
   assert.deepEqual(tree.children.map((child) => child.props.type), [SHELL.TITLE, SHELL.BODY, SHELL.NOTICE]);
 });
 
+test('the composer screen is drawn in the body when the entry supplies one (X3)', () => {
+  const { screens } = stubScreens();
+  const TextBody = function TextBody() {};
+  screens.text = TextBody;
+
+  const body = nodesOfType(shellFor({ screens }), SHELL.BODY);
+  assert.equal(body.length, 1);
+  assert.equal(body[0].children.some((child) => child.type === TextBody), true, 'the composer view is in the body');
+
+  // The demo has no session to start, so it is the one screen the composer is
+  // left off -- and a root with no composer (every case above) draws none.
+  const demoBody = nodesOfType(shellFor({ screens, state: { active: true } }), SHELL.BODY);
+  assert.deepEqual(demoBody[0].children.some((child) => child.type === TextBody), false);
+  assert.deepEqual(nodesOfType(shellFor(), SHELL.BODY)[0].children.length, 2, 'first screen and the account line');
+});
+
 test('the shell says what the app reports, and draws no control', () => {
   const tree = shellFor()();
   const shown = render(() => tree);
@@ -268,6 +284,12 @@ test('a root built without its pieces is refused, not defaulted', () => {
   // a banner over nothing.
   assert.throws(() => createRoot({ ...ok, ...rest, useDemo: undefined }), /subscription/);
   assert.throws(() => createRoot({ ...ok, ...rest, screens: { first: rest.screens.first } }), /two screens/);
+  // The composer screen is optional (a root with no composer draws none), but a
+  // value that is not a component is a body that cannot be rendered.
+  assert.throws(
+    () => createRoot({ ...ok, ...rest, screens: { ...rest.screens, text: 'not a component' } }),
+    /composer screen/,
+  );
   assert.throws(() => createRoot({ ...ok, ...rest, onLeaveDemo: undefined }), /leaving/);
 });
 

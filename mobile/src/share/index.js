@@ -3,8 +3,9 @@
 // The share target's one door (mobile identity and pairing plan, Task X3;
 // D2788; M0's U7).
 //
-// A screen -- and `mobile/index.js`, where `expo-share-intent`'s hook is wired
-// -- imports `src/share/index.js` and nothing under it. The vocabulary is
+// A screen imports `src/share/index.js` and nothing under it, and
+// `mobile/index.js` imports only this door when it wires `expo-share-intent`'s
+// hook to the receiver. The vocabulary is
 // `receive.js`'s: the prefix, the kinds, the refusal codes, the one pure draft
 // builder and the receiver factory. There is deliberately no send and no
 // mailbox here: the shared bytes wait in X2's composer until the owner presses
