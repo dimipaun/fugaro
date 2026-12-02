@@ -260,6 +260,12 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			return Record{}, err
 		}
 		env = envWithSelection(env, base, scope)
+	} else {
+		// A command that makes no selection is handed neither variable, so the
+		// ones an outer verify left in the environment go too: a verify an agent
+		// runs inside a since-verify would otherwise hand its rerun that outer
+		// choice, which is not the rerun's to make.
+		env = envWithoutSelection(env)
 	}
 
 	var command string
@@ -549,20 +555,27 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 	return "", nil
 }
 
-// envWithSelection is env with EnvBase and EnvScope set — base may be empty,
-// which says the command measures from the base branch. An entry the
-// environment already carries is replaced rather than left beside the new one:
-// a command must see the value this verify computed, never one an outer verify
-// left behind. Nothing is written through to env.
-func envWithSelection(env []string, base string, scope Scope) []string {
-	out := make([]string, 0, len(env)+2)
+// envWithoutSelection is env with both selection variables dropped: what a
+// command that makes no selection of its own is handed, so an outer verify's
+// choice never reaches it. Nothing is written through to env.
+func envWithoutSelection(env []string) []string {
+	out := make([]string, 0, len(env))
 	for _, e := range env {
 		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
 			continue
 		}
 		out = append(out, e)
 	}
-	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
+	return out
+}
+
+// envWithSelection is envWithoutSelection with EnvBase and EnvScope set — base
+// may be empty, which says the command measures from the base branch. An entry
+// the environment already carries is replaced rather than left beside the new
+// one: a command must see the value this verify computed, never one an outer
+// verify left behind. Nothing is written through to env.
+func envWithSelection(env []string, base string, scope Scope) []string {
+	return append(envWithoutSelection(env), EnvBase+"="+base, EnvScope+"="+string(scope))
 }
 
 func lastTest(stateDir string) (*Record, error) {
