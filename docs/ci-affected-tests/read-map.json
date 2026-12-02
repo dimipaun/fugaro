@@ -7461,6 +7461,7 @@
         ".claude/rules/credentials-service.md",
         ".claude/rules/ee.md",
         ".claude/rules/terraform.md",
+        ".claude/settings.json",
         ".claude/skills/new-release/SKILL.md",
         ".fugaro/**",
         ".github/ISSUE_TEMPLATE/skill_learning.yml",
@@ -8404,7 +8405,6 @@
         "plugin/skills/*/reference/*.md",
         "plugin/skills/landing/SKILL.md",
         "plugin/skills/parallelism/SKILL.md",
-        "plugin/skills/setup/**",
         "plugin/skills/setup/SKILL.md",
         "plugin/skills/setup/reference/decisions.md",
         "plugin/skills/setup/reference/managed.md",
@@ -10289,6 +10289,7 @@
       "package": "./internal/e2e",
       "reads": [
         "*-*.json",
+        ".claude/settings.json",
         ".fugaro/review.md",
         "README.md",
         "cmd/fugaro/**",
@@ -17737,6 +17738,7 @@
       "package": "./internal/repofiles",
       "reads": [
         "*",
+        ".claude/settings.json",
         "cmd/fugaro/**",
         "deploy/terraform/**",
         "docs/backlog/**",
@@ -19043,6 +19045,7 @@
       "reads": [
         "*",
         "***",
+        ".claude/settings.json",
         ".github/workflows/**",
         ".github/workflows/ci.yml",
         ".github/workflows/console-release.yml",
