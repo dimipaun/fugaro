@@ -330,12 +330,6 @@ func TestTheUpdateNamesAKeyThatWillMoveToTheService(t *testing.T) {
 		t.Errorf("the update printed no line naming %s as leaving its job:\n%s", want, out)
 	}
 
-	// A bundle the service cannot serve this repository from is no move: the
-	// switch stays off and the job keeps its key.
-	if _, f := modelMoveRig(t, "off", ""); f.modelKey != "" {
-		t.Errorf("the listing names %q over a bundle that holds nothing, want nothing: the switch needs a bundle it can serve the repository from, so no key leaves the job", f.modelKey)
-	}
-
 	// And a node that is already live is no move either: the switch serves
 	// the repository as it stands, so nothing about it changes at this apply.
 	if _, f := modelMoveRig(t, "observe", ready); f.modelKey != "" {

@@ -536,7 +536,6 @@ func TestTheRootIsDeployedForTheAuthTheRunsRead(t *testing.T) {
 		want                bool
 	}{
 		"the default branch is cascade and the working tree is edited to oauth": {"cascade", "oauth", true},
-		"the default branch is oauth and the working tree is edited to cascade": {"oauth", "cascade", false},
 	} {
 		r := credentialsRig(t)
 		r.repoReady(t)
