@@ -196,7 +196,7 @@ func (e *policyMigrationNotOurs) Error() string { return e.reason }
 // to gcp_project, its own database and its own mark) asks a read it already had
 // to make anyway.
 func policyMigrationFor(ctx context.Context, lc *localcfg.Config) (m *policyMigration, published bool, err error) {
-	return policyMigrationForIn(ctx, lc, policyConfigPath(lc))
+	return policyMigrationForIn(ctx, lc, policyConfigPath(lc), nil)
 }
 
 // policyMigrationForIn is policyMigrationFor with the local config file named by
@@ -205,7 +205,11 @@ func policyMigrationFor(ctx context.Context, lc *localcfg.Config) (m *policyMigr
 // another file that holds the same project (the one a --config run did not
 // read). The publish records the generation it wrote in that file (D854) and the
 // re-seed writes it, so the file has to be the one the plan was built from.
-func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string) (m *policyMigration, published bool, err error) {
+//
+// held is the set of repositories the run holds (D3644 as amended): this stage
+// publishes for every other repository and leaves a held one's entry exactly as
+// the node carries it (O4).
+func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string, held []string) (m *policyMigration, published bool, err error) {
 	lc, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
 		return nil, false, err
@@ -316,6 +320,13 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		pub.ImageMap = lc.ImageMap
 		lc, m.lc, m.next, m.dropped, m.migratedMap = &pub, &pub, next, dropped, true
 	}
+	// A held repository keeps the entry the node already carries (O4, D3644 as
+	// amended): the publish reaches every other repository and leaves this one
+	// exactly as it was, so a release that moves the map does not reach a
+	// repository the run could not finish. The pin is on the config the publish
+	// is built from and never on m.next, which is this machine's own file.
+	lc = carryHeldRepoImages(lc, old, held)
+	m.lc = lc
 	m.importCloneURLs = cloneURLsToImport(lc, old, configPath)
 	m.drift = policyConfigDrift(lc, old, identities)
 	if len(m.drift) > 0 {
@@ -357,6 +368,61 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		return nil, true, nil
 	}
 	return m, true, nil
+}
+
+// carryHeldRepoImages is the config this run publishes from with every held
+// repository's repo_images entry left as the published node carries it (O4,
+// D3644 as amended): the repository the run could not finish keeps the entry it
+// is admitted by, so a release that moves the map does not reach it while it
+// stays held. A held repository the node does not map is taken out of the
+// config's map rather than published for the first time — the run does not
+// decide the held repository's entry in either direction.
+//
+// A config that states no repo_images is returned as it is: the publish's own
+// keep rule then hands the node's map back whole (repoImagesForPublish), so the
+// held repository's entry is already the node's.
+//
+// A key belongs to the held repository when its canonical name is the slug or
+// ends in "/<slug>" (RepoImages keys carry the provider in front, slugs do not).
+func carryHeldRepoImages(lc *localcfg.Config, node *projectpolicy.Policy, held []string) *localcfg.Config {
+	if len(held) == 0 || node == nil || lc.RepoImages == nil {
+		return lc
+	}
+	out := *lc
+	out.RepoImages = make(map[string]string, len(lc.RepoImages)+len(held))
+	for key, entry := range lc.RepoImages {
+		if _, ok := node.RepoImages[key]; ok || !heldRepoKey(key, held) {
+			out.RepoImages[key] = entry
+		}
+	}
+	for key, entry := range node.RepoImages {
+		if heldRepoKey(key, held) {
+			out.RepoImages[key] = entry
+		}
+	}
+	return &out
+}
+
+// heldRepoKey is whether a repo_images key — the canonical provider/owner/name —
+// is one of the held repositories, which are named by their own owner/name.
+func heldRepoKey(key string, held []string) bool {
+	for _, slug := range held {
+		if key == slug || strings.HasSuffix(key, "/"+slug) {
+			return true
+		}
+	}
+	return false
+}
+
+// heldRepoLines is what a publishing stage reports about each repository the run
+// holds: the step did not reach it, so the entry the node carries stays as it is
+// (O4).
+func heldRepoLines(slugs []string) []initflow.RepoLine {
+	out := make([]initflow.RepoLine, 0, len(slugs))
+	for _, slug := range slugs {
+		out = append(out, newRepoLine(slug, initflow.RepoNeedsYou, "this release's policy has not reached it"))
+	}
+	return out
 }
 
 // migratedImageMapConfig is this machine's local config as an `update` writes
@@ -1585,6 +1651,11 @@ type policyMigrateStage struct {
 	// person told once that they hold no token for the workspace does not need
 	// it again from the next pass of the same update.
 	swSaid bool
+
+	// heldRepos is the repositories the run held before this stage (Held, D3644
+	// as amended): the publish leaves each of their entries as the node carries
+	// them (carryHeldRepoImages) and says so in its own line (RepoLines).
+	heldRepos []string
 }
 
 // policyNoneDetail is what both doors say for a project that has a budget
@@ -1600,6 +1671,20 @@ func newPolicyMigrateStage(e *initEngine) *policyMigrateStage { return &policyMi
 
 func (policyMigrateStage) Name() string    { return initflow.Policy }
 func (policyMigrateStage) SelfConfirming() {}
+
+// Held takes the set of repositories the run held before this stage (D3644).
+func (s *policyMigrateStage) Held(held []string) { s.heldRepos = held }
+
+// RepoLines is the stage's line for each repository the run holds: the publish
+// reached every other one, so this release's policy has not reached that one
+// (O4). A run that holds nothing, and a stage with no node to write, reports
+// none.
+func (s *policyMigrateStage) RepoLines() []initflow.RepoLine {
+	if s.m == nil || !s.m.writesNode() {
+		return nil
+	}
+	return heldRepoLines(s.heldRepos)
+}
 
 func (policyMigrateStage) Left() initflow.Left {
 	return initflow.Left{Stage: initflow.Policy, Kind: initflow.LeftCommand, Text: selfCommand() + " update"}
@@ -1636,7 +1721,7 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// migrates (ChainPlanFor reads it). The copy is built once per run and
 		// the run's own config is left as it is.
 		lc = s.e.r.routingForPublish(lc)
-		m, published, err := policyMigrationForIn(ctx, lc, s.e.path)
+		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos)
 		if sw != nil && err == nil && m != nil && m.generations != nil {
 			// The node has moved past the generation this machine's config was
 			// written from, so this run is D854's re-seed: the file is written
@@ -1659,7 +1744,7 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 			s.proxySwitchSays("this update leaves the Bitbucket proxy switch off: the published policy node has moved past the generation this machine's local config was written from, and this run re-seeds the config from it — the next update turns the switch on")
 			sw = nil
 			lc = s.e.lc
-			m, published, err = policyMigrationForIn(ctx, lc, s.e.path)
+			m, published, err = policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos)
 		}
 		s.sw = sw
 		s.m, s.published, s.err = m, published, err
