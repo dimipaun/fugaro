@@ -157,6 +157,15 @@ func TestErrorTextStripsTerminalControls(t *testing.T) {
 	}
 }
 
+// ErrorText(nil) is "": a test that passes an unchecked error when a
+// refusal was expected then fails on its own assertion, instead of
+// panicking and hiding every test after it in the package.
+func TestErrorTextOfNilIsEmpty(t *testing.T) {
+	if got := ErrorText(nil); got != "" {
+		t.Fatalf("ErrorText(nil) = %q, want %q", got, "")
+	}
+}
+
 // TestSafeTextMarksBidiAndZeroWidth: bidi controls and zero-width
 // characters can't rewrite the screen, but they make a PR URL or a reason
 // read differently from what it is, so they print as "?".
