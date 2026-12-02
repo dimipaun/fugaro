@@ -904,6 +904,48 @@ func TestCredsLsRunsInAgentSession(t *testing.T) {
 	}
 }
 
+// An agent's session that also leaks GODEBUG http2debug is refused: ls opens
+// the owner's credentials, and GODEBUG is read before main, so it cannot be
+// unset in-process. Nothing reaches the service.
+func TestCredsLsRefusesHTTP2DebugInAgentSession(t *testing.T) {
+	f := credsFixtureFor(t)
+	f.seed(t, []byte(config.ClaudeOAuthToken+": "+credsValue(t, "oauth")+"\n"))
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("GODEBUG", "http2debug=2")
+
+	_, _, err := execute(t, "creds", "ls")
+	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "http2debug") {
+		t.Fatalf("creds ls with GODEBUG http2debug = %v, want a refusal naming it", err)
+	}
+	if n := len(f.Requests()); n != 0 {
+		t.Fatalf("%d request(s) were made past the refusal", n)
+	}
+}
+
+// The text listing (an agent's session is handed JSON, so this path is the
+// person's own) holds no 4-byte window of any value: a shorter leaked prefix
+// than assertNoValue's chunk would pass that scan.
+func TestCredsLsTextHoldsNoValueWindow(t *testing.T) {
+	f := credsFixtureFor(t)
+	values := []string{credsValue(t, "oauth"), credsValue(t, "anthropic")}
+	f.seed(t, []byte(config.ClaudeOAuthToken+": "+values[0]+"\n"+config.AnthropicSecret+": "+values[1]+"\n"))
+
+	out, errOut, err := execute(t, "creds", "ls")
+	if err != nil {
+		t.Fatalf("%v (stderr %q)", err, errOut)
+	}
+	if !strings.Contains(out, "NAME") || !strings.Contains(out, config.ClaudeOAuthToken) {
+		t.Fatalf("not the text listing:\n%s", out)
+	}
+	for _, v := range values {
+		for i := 0; i+4 <= len(v); i++ {
+			if w := v[i : i+4]; strings.Contains(out+errOut, w) {
+				t.Fatalf("a 4-byte window %q of a value reached the text listing:\n%s", w, out)
+			}
+		}
+	}
+}
+
 func TestCredsSetRefusedInRunProcess(t *testing.T) {
 	f := credsFixtureFor(t)
 	f.seed(t, []byte(config.ClaudeOAuthToken+": "+credsValue(t, "existing")+"\n"))
