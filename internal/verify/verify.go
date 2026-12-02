@@ -249,7 +249,11 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	}
 	// What the command is told to measure (D3501). A build, a lint and a test
 	// rerun make no selection of their own: they are handed neither variable
-	// and record no scope, which leaves them exactly as they were.
+	// and record no scope. An outer verify's own selection is stripped rather
+	// than left in place: this process may be the verify step's own test run,
+	// whose environment carries EnvBase/EnvScope, and a repository's
+	// commands.test narrows on that pair, so inheriting it would make a rerun
+	// or a build measure an outer run's scope.
 	scope := Scope("")
 	if o.Kind == KindTest && !o.Rerun {
 		base := ""
@@ -260,6 +264,8 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			return Record{}, err
 		}
 		env = envWithSelection(env, base, scope)
+	} else {
+		env = withoutSelection(env)
 	}
 
 	var command string
@@ -555,14 +561,22 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 // a command must see the value this verify computed, never one an outer verify
 // left behind. Nothing is written through to env.
 func envWithSelection(env []string, base string, scope Scope) []string {
-	out := make([]string, 0, len(env)+2)
+	return append(withoutSelection(env), EnvBase+"="+base, EnvScope+"="+string(scope))
+}
+
+// withoutSelection is env with EnvBase and EnvScope removed: a command that
+// makes no selection of its own is handed neither variable, never the pair an
+// outer verify left in this process's environment. Nothing is written through
+// to env.
+func withoutSelection(env []string) []string {
+	out := make([]string, 0, len(env))
 	for _, e := range env {
 		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
 			continue
 		}
 		out = append(out, e)
 	}
-	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
+	return out
 }
 
 func lastTest(stateDir string) (*Record, error) {

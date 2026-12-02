@@ -414,7 +414,16 @@ func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
 	run(t, f, KindTest, false)
 	out := filepath.Join(t.TempDir(), "selection")
 	rerunWith(t, f, "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
-	rec := run(t, f, KindTest, true)
+	// The environment carries the pair an outer verify left, which is the
+	// environment this process has when the verify step's own test run is what
+	// started this test: the rerun must still be handed neither.
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindTest, Rerun: true, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), inheritedSelection...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !rec.Rerun {
 		t.Fatalf("record = %+v, want a rerun", rec)
 	}
@@ -423,6 +432,43 @@ func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
 	}
 	if rec.Scope != "" {
 		t.Fatalf("rerun record scope = %q, want none", rec.Scope)
+	}
+}
+
+// inheritedSelection is what an outer verify leaves in a command's
+// environment: a base commit and a scope. A command that makes no selection of
+// its own must never see either.
+var inheritedSelection = []string{
+	EnvBase + "=0123456789012345678901234567890123456789",
+	EnvScope + "=" + string(ScopeRun),
+}
+
+// TestVerifyBuildMakesNoSelectionOfItsOwn: a build chooses nothing, so the
+// pair an outer verify left in the environment reaches neither its command nor
+// its record.
+func TestVerifyBuildMakesNoSelectionOfItsOwn(t *testing.T) {
+	f := setup(t)
+	out := filepath.Join(t.TempDir(), "selection")
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Build = scriptFile(t, "build.sh", "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindBuild, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), inheritedSelection...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, scope := readSelection(t, out); base != "" || scope != "" {
+		t.Fatalf("the build command saw base=%q scope=%q, want neither", base, scope)
+	}
+	if rec.Scope != "" {
+		t.Fatalf("build record scope = %q, want none", rec.Scope)
 	}
 }
 
