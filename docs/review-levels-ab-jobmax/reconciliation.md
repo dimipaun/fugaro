@@ -33,7 +33,7 @@ graph both edit the console stylesheets that the in-flight Papaya redesign is ed
 | Effort per level | nothing; provider routes force thinking off | Gap (F6) |
 | A/B testing "not implemented" | A1.1 (#1310), A1.2 (#1316) and A2.1 (#1337) are on `main` | Wrong (F15) |
 | Job max, planning for parallel work | the `parallelism` skill with the plan graph format, `fugaro plan graph` and `fugaro plan status` | Exists in part (F21) |
-| `/jobmax` | no plugin commands at all; skills only | Gap (F22) |
+| `/jobmax` | no plugin commands at all; skills and one fixed-text hook | Gap (F22) |
 | Mobile Crashlytics | P7.1a on `main` (#1326), always on by D255, with a scan that refuses the opt-out call | Rule (F27) |
 | Console and CLI crash reports | none; the console's D5 says no telemetry of any kind | Rule (F29) |
 | `elk.direction: DOWN`, `viewBox`, `width: 100%; height: auto` | all three already built | Exists (F36) |
@@ -89,7 +89,7 @@ graph both edit the console stylesheets that the in-flight Papaya redesign is ed
 
 **F21 — Exists, and it answers the spec's open item.** The earlier plan to make the skills favour parallel chunks **was built**: desktop console v2, task V2.8.1, landed 2026-10-23 (`docs/desktop-console-v2/implementation-plan.md`, `docs/desktop-console-v2/spec.md` F31, F32 and D36). `plugin/skills/parallelism/SKILL.md` covers going wide or staying narrow, "one owner for each file", "settle shared decisions (names, an interface, a schema) first", the plan's `*.graph.json` (nodes, `needs` edges with reasons, footprints, stream), `fugaro plan graph`, `max_parallel`, `fugaro budget show`, and batch consent. `fugaro plan status` (`internal/cli/plan_status.go`) joins a plan's graph to its runs. F32 records that "cut dependencies with small contracts" is already how this repository plans, by hand. Three things the spec asks for are **not** in the skill: the term "job max", "stubs and fakes so neither side waits", and "make the graph as wide and shallow as possible". *Consequence:* section 3 extends `parallelism` and does not need a new planning skill.
 
-**F22 — Gap.** The plugin ships skills only (`plugin/skills/{parallelism,routing,setup,upgrade,working}`), with no `commands/` directory. `plugin/` tests check every command and flag a skill names against the CLI, and `plugin/skills_lint_test.go` enforces size and frontmatter rules. *Consequence:* `/jobmax` is either a new user-invocable skill (`/fugaro:jobmax`) or a CLI command. Either way it is tested by the plugin's checks (D729).
+**F22 — Gap.** The plugin ships skills and one fixed-text SessionStart hook (owner reversal of 2026-12-02) (`plugin/skills/{parallelism,routing,setup,upgrade,working}`), with no `commands/` directory. `plugin/` tests check every command and flag a skill names against the CLI, and `plugin/skills_lint_test.go` enforces size and frontmatter rules. *Consequence:* `/jobmax` is either a new user-invocable skill (`/fugaro:jobmax`) or a CLI command. Either way it is tested by the plugin's checks (D729).
 
 **F23 — Rule.** The `parallelism` skill says: "Tell the user the number of runs and the worst-case cost before launching a batch, and get their yes for the whole batch", and for ordered work, "launch the first, have the user merge it, and launch the next". The spec's "launches as many as the caps allow" and "launches each job as soon as its dependencies are done" do not ask. *Consequence:* `/jobmax` either keeps the one consent per batch or changes the skill's rule (D730).
 
