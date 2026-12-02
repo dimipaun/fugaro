@@ -293,10 +293,13 @@ was dropped with D3424's amendment.
   still need `roots/repo` and `modules/repo`. Deleting them fails `fugaro update` at once with
   `terraform version: chdir .../gcp/roots/repo: no such file or directory` (the HARD RULE), and it also
   breaks `TestABakedRepoIsNotMarkedSharedUntilTheSharedJobCarriesItsTools`, which pins today's answer.
-  The flip is `shared-jobs-default` S10, gated on owner Check 580, with M7 the change that applies no
-  root. UO6 lands after S10's release. The Files list is also short of two writers the deletion touches:
-  `internal/cli/init.go` and `internal/cli/init_retire.go` themselves, and
-  `internal/cli/docs_repo_image_removal_test.go`, which pins `modules/repo/registry.tf`.
+- **The unlanded gate is the `infra.SharedJobBaked` flip itself, and no task names it.** It is `false`
+  on `main`, and nothing flipped it: `shared-jobs-default` is 32/32 merged — S10 (#3186, 2026-11-18),
+  which its doc comment says flips it, did not, and M7 (#3183) with it — and the gate was added later
+  (#3699, 2026-11-23) carrying that stale comment. UO6 waits on any change that makes `spec.Shared` true
+  for every admitted repository. The Files list is also short of three writers the deletion touches:
+  `internal/cli/init.go`, `internal/cli/init_retire.go`, and
+  `internal/cli/docs_repo_image_removal_test.go` (which pins `modules/repo/registry.tf`).
 - Commit: `ground-rules UO6: the per-repository Terraform goes (D3451)`
 - Reviewer tier: opus (Terraform).
 ### CV1: the versioned loader
