@@ -11,6 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/claudeplugin"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // The plugin stage (stage 8): the plugin installed, or updated, in the user's
@@ -120,7 +121,13 @@ func (s *pluginStage) status(ctx context.Context) (initflow.Status, error) {
 	switch {
 	case inst.state == stepStale:
 		// The plugin in Claude Code is a release behind what this fugaro
-		// installs: something to do (#1836c).
+		// installs: something to do (#1836c) — unless this run is a fugaro a
+		// release installed nowhere near this machine, which would stop an
+		// unattended update over a plugin it is not here to maintain (PL1 of
+		// docs/release-safety-audit, O3, F35).
+		if st, left, err := s.leavesThisMachinesPluginAlone(); err != nil || left {
+			return st, err
+		}
 		s.installStep = true
 		return initflow.Status{State: initflow.Todo, Detail: behindLine(inst)}, nil
 	case !s.installs():
@@ -132,10 +139,23 @@ func (s *pluginStage) status(ctx context.Context) (initflow.Status, error) {
 		// compare — neither reads as current, which is what --check's own
 		// answer words as a skip because it is about the plugin the machine
 		// already has, where this stage has the install itself to make.
+		if st, left, err := s.leavesThisMachinesPluginAlone(); err != nil || left {
+			return st, err
+		}
 		s.installStep = true
 		return initflow.Status{State: initflow.Todo, Detail: "installs the plugin in Claude Code: " + inst.reason}, nil
 	}
 	return initflow.Status{State: initflow.Done, Detail: "No changes: " + inst.reason}, nil
+}
+
+// pluginLeavesTheMachineAlone is the stage's line when this run is not a fugaro
+// a release installed — a downloaded copy in a temporary directory, as the
+// release canary runs (PL1 of docs/release-safety-audit, O3). The plugin this
+// stage maintains is the machine's own, so nothing is written, and the command
+// that installs it deliberately is named with it.
+func pluginLeavesTheMachineAlone(binary string) string {
+	return "leaves this machine's plugin in Claude Code alone: this run is " + safetext.Field(binary) +
+		" — a binary in a temporary directory, not a fugaro a release installed: nothing was installed or updated here, and `" + selfCommand() + " update-skills` installs it deliberately"
 }
 
 // behindLine is the stage's line when Claude Code's own record of the installed
@@ -154,6 +174,41 @@ func behindLine(inst stepResult) string {
 func (s *pluginStage) installs() bool {
 	_, err := pluginwire.Tag(Version)
 	return err == nil
+}
+
+// stopsWithoutAConfirmation is whether this run would stop at the plugin stage
+// for want of a confirmation: no --yes, no terminal to answer at, and no coding
+// agent's session (where the loop applies this stage itself, LocalUnderAgent).
+// A plan-only run stops at nothing and is never one. It is the loop's own
+// condition for this stage (internal/initflow/loop.go, the NoTerminalError
+// arm), read here because the plugin stage is where an unattended update from a
+// fugaro nobody installed must not stop — the release canary's run (PL1 of
+// docs/release-safety-audit, O3, F35).
+func (s *pluginStage) stopsWithoutAConfirmation() bool {
+	o, c := s.e.r.o, s.e.r.conditions()
+	return !o.planOnly && !o.yes && c.Agent == "" && !(c.Terminal && !c.NonInteractive)
+}
+
+// leavesThisMachinesPluginAlone is the install's own first question, asked
+// wherever this stage would write the machine's plugin: may this run touch it
+// at all? A run nobody is at, from a fugaro a release installed nowhere near
+// this machine — the download the release canary runs (PL1 of
+// docs/release-safety-audit, O3, F35) — may not, and its answer is the stage's
+// skip: this plugin is the machine's own, so an unattended update leaves it
+// where it is rather than dying over it. Every other run answers no and the
+// stage goes on with today's behaviour, the installed binary included.
+func (s *pluginStage) leavesThisMachinesPluginAlone() (initflow.Status, bool, error) {
+	if !s.stopsWithoutAConfirmation() {
+		return initflow.Status{}, false, nil
+	}
+	binary, err := orchestratorBinaryPath()
+	if err != nil {
+		return initflow.Status{}, false, err
+	}
+	if unitMayNameThisBinary(binary) {
+		return initflow.Status{}, false, nil
+	}
+	return initflow.Status{State: initflow.Skipped, Detail: pluginLeavesTheMachineAlone(binary)}, true, nil
 }
 
 // pluginTag is this release's plugin tag, or "" for a build that has none
