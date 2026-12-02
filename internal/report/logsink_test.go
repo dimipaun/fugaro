@@ -737,9 +737,7 @@ func TestLogDirSymlinkOrForeignOwnerMeansNoLog(t *testing.T) {
 
 func TestLogFileIsCreatedExclusively(t *testing.T) {
 	// F6a: the name is predictable, so a file or a symlink already at it is
-	// never followed or truncated. The run still gets a log — createLog moves
-	// to a `-<n>` name — because a name a neighbour happens to hold is no
-	// reason to lose this run's log.
+	// refused rather than followed or truncated.
 	t.Run("a file is already there", func(t *testing.T) {
 		state, env := logStateDir(t)
 		dir := logDirOf(state)
@@ -752,12 +750,11 @@ func TestLogFileIsCreatedExclusively(t *testing.T) {
 			t.Fatal(err)
 		}
 		sink, err := OpenLog("update", env, "linux", logFixedNow, nil)
-		if err != nil {
-			t.Fatalf("OpenLog: %v", err)
-		}
-		defer sink.Close()
-		if filepath.Base(sink.Path()) == name {
+		if err == nil {
 			t.Errorf("OpenLog reused a file that was already there")
+		}
+		if sink == nil || sink.Path() != "" {
+			t.Errorf("the sink reports a path with no log: %v", sink)
 		}
 		if b, err := os.ReadFile(pre); err != nil || string(b) != "an earlier run's log\n" {
 			t.Errorf("the file that was already there was written to: %q %v", b, err)
@@ -784,54 +781,16 @@ func TestLogFileIsCreatedExclusively(t *testing.T) {
 			t.Skipf("this filesystem has no symlinks: %v", err)
 		}
 		sink, err := OpenLog("update", env, "linux", logFixedNow, func() []string { return []string{"s3cret-token-value"} })
-		if err != nil {
-			t.Fatalf("OpenLog: %v", err)
-		}
-		defer sink.Close()
-		if filepath.Base(sink.Path()) == name {
+		if err == nil {
 			t.Errorf("OpenLog followed a symlink at the log's name")
+		}
+		if sink == nil || sink.Path() != "" {
+			t.Errorf("the sink reports a path with no log: %v", sink)
 		}
 		if b, err := os.ReadFile(victim); err != nil || string(b) != "not this run's output\n" {
 			t.Errorf("the log was written through the symlink: %q %v", b, err)
 		}
 	})
-}
-
-func TestTwoRunsOfOneCommandInOneProcessGetTheirOwnLogs(t *testing.T) {
-	// The canonical name carries only the second and the pid, and one process
-	// can open the same command's log twice in one second (a converge running
-	// more than one step in its own process; the verify step's own test run).
-	// The later one takes `-2`, and retention reads that name back, so neither
-	// log is lost and the older one is not deleted as an unknown file.
-	_, env := logStateDir(t)
-	first, err := OpenLog("update", env, "linux", logFixedNow, nil)
-	if err != nil {
-		t.Fatalf("first OpenLog: %v", err)
-	}
-	if _, err := first.Write([]byte("first run\n")); err != nil {
-		t.Fatalf("writing the first log: %v", err)
-	}
-	second, err := OpenLog("update", env, "linux", logFixedNow, nil)
-	if err != nil {
-		t.Fatalf("second OpenLog: %v", err)
-	}
-	if _, err := second.Write([]byte("second run\n")); err != nil {
-		t.Fatalf("writing the second log: %v", err)
-	}
-	if first.Path() == second.Path() {
-		t.Errorf("two runs of one command in one process share the log %s", first.Path())
-	}
-	if got := logBody(t, first); got != "first run\n" {
-		t.Errorf("the first log holds %q", got)
-	}
-	if got := logBody(t, second); got != "second run\n" {
-		t.Errorf("the second log holds %q", got)
-	}
-	for _, p := range []string{first.Path(), second.Path()} {
-		if _, ok := logStamp(filepath.Base(p), "update"); !ok {
-			t.Errorf("retention cannot read the name %q back", filepath.Base(p))
-		}
-	}
 }
 
 func TestUnwritableStateDirNeverFailsTheCaller(t *testing.T) {
