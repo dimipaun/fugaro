@@ -172,11 +172,11 @@ func repoCloudCheck(lc *localcfg.Config, lcPath, repo string, cfg *config.Config
 // (jobConfigCopyNote): --check makes no cloud call, so, unlike a real cloud
 // step, it can never tell whether the deployed job's copy of the local
 // project config is stale in either direction (docs/multi-model.md "Then run
-// fugaro update --repo"). It is printed whenever a real cloud step would run
+// `fugaro update`"). It is printed whenever a real cloud step would run
 // (cloudStep), whatever the local config currently holds: an owner who just
 // removed every provider locally still needs to know the job might still
 // carry the old ones, which --check cannot see either.
-const checkJobCopyCaveat = "fugaro update --check makes no cloud call, so it cannot tell whether the deployed job's copy of this local project config (providers, model_prices, budget settings, the region's compute price override and the GitHub App ID) still matches, or is stale, in either direction; run fugaro update --repo . in your own terminal to find out, and to refresh it (never run automatically)"
+const checkJobCopyCaveat = "fugaro update --check makes no cloud call, so it cannot tell whether a deployed job's copy of the local project config is stale; fugaro update converges it"
 
 // jobConfigCopyTimeout bounds the cloud work jobConfigCopyNote does (opening
 // the runs bucket to check the project's name, then reading each existing
@@ -188,12 +188,13 @@ var jobConfigCopyTimeout = 30 * time.Second
 // jobConfigCopyNote is the cloud step's extra report, after a real refresh:
 // whether any of the repository's deployed workflow jobs carries a copy of
 // the local project config that no longer matches what this local config
-// would write now. A version upgrade never refreshes that copy; only
-// fugaro update --repo does, and the cloud step never runs it itself (its
-// Terraform confirmations stay the operator's). It compares every env var
+// would write now. A version upgrade never refreshes that copy by itself,
+// and the cloud step never runs a converge (its Terraform confirmations stay
+// the operator's): a plain fugaro update is what does, by converging the
+// repository onto the project's shared job. It compares every env var
 // infra.Workflow sets from the local config (spec.Env, minus
 // infra.PlatformEnv's installation-identity keys, which legitimately vary by
-// deploy and are not what fugaro update --repo refreshes from an edited local
+// deploy and are not what an update refreshes from an edited local
 // config): providers and model_prices (compared by field, since they carry
 // JSON, decoded and reflect.DeepEqual'd so key order or "0.14" vs "0.140" is
 // never a false difference) and every other key by exact match (the budget
@@ -217,9 +218,9 @@ var jobConfigCopyTimeout = 30 * time.Second
 // Only each workflow's default-account job: infra.Workflow always builds
 // the config.DefaultClaudeAccount variant (a repository may also deploy a
 // named-account job per docs/named-oauth-tokens/spec.md, a separate job
-// this does not read). The same fugaro update --repo that refreshes the
-// default one also refreshes every named-account job, so running it fixes
-// both; this note just never checks the named ones itself.
+// this does not read). The same fugaro update that moves the default one
+// onto the project's shared job also moves every named-account job, so
+// running it settles both; this note just never checks the named ones itself.
 //
 // "" is nothing to say: no workflow has a job yet, resolveCloudRepo finds
 // nothing to check here at all (no fugaro.yaml, a teammate checkout, a
@@ -367,25 +368,26 @@ func jobConfigCopyNoteFor(ctx context.Context, lc *localcfg.Config, repo string,
 	if p := jobConfigCopyPolicyNote(cctx, lc); p != "" {
 		return jobConfigCopyStaleLine, full + p + joinClause(mount) + joinClause(creds)
 	}
-	tail := fmt.Sprintf("; runs on %s use the old copy until you run fugaro update --repo . in your own terminal (never run automatically)",
-		pluginwire.Printable(repo))
+	tail := fmt.Sprintf("; runs on %s use the old copy until the next fugaro update", pluginwire.Printable(repo))
 	return jobConfigCopyStaleLine, full + tail + joinClause(mount) + joinClause(creds)
 }
 
-// The one line the drift note puts on a terminal, one per shape of drift. Each
-// names the one command that clears it, which is the same command in all three
-// shapes; what differs is only what a person is being told is wrong.
+// The one line the drift note puts on a terminal, one per shape of drift. A
+// per-repository job is what D3458 retires, so each names the one thing left to
+// do about it — fugaro update moving the repository onto the project's shared
+// job (D3458) — and never a second command. What differs is only what a person
+// is being told is wrong.
 const (
 	// jobConfigCopyStaleLine: the deployed job's copy of the local project
 	// config differs from the one this checkout computes.
-	jobConfigCopyStaleLine = "the deployed job's config copy is stale: run fugaro update --repo . in your own terminal to refresh it"
+	jobConfigCopyStaleLine = "the deployed job's config copy is stale: fugaro update moves this repository onto the project's shared job"
 	// jobConfigCopyMountLine: the copy matches, but the mounts (which no env
 	// diff can see) may have moved with a project secret created or deleted
-	// since the last update --repo.
-	jobConfigCopyMountLine = "the deployed job's mounts are not in its config copy: run fugaro update --repo . in your own terminal"
-	// jobConfigCopyCascadeLine: agent.auth is cascade and its owner-run deploy
-	// step has not been taken for this repository yet.
-	jobConfigCopyCascadeLine = "this repository's cascade auth is not deployed yet: run fugaro update --repo . in your own terminal"
+	// since the job was deployed.
+	jobConfigCopyMountLine = "the deployed job's mounts are not in its config copy: fugaro update settles them with the project's shared job"
+	// jobConfigCopyCascadeLine: agent.auth is cascade and its deploy step has
+	// not been taken for this repository yet.
+	jobConfigCopyCascadeLine = "this repository's cascade auth is not deployed yet: fugaro update deploys it on the project's shared job"
 )
 
 // printJobConfigCopyNote puts the note's one line on the terminal and its whole
@@ -416,7 +418,7 @@ func joinClause(s string) string {
 // step 2): after D2 a name stored at project scope changes what a job
 // mounts when the project's copy is created or deleted, so the mounts are
 // the half of the job's configuration the policy does not carry and the
-// note has to keep sending the operator to update --repo for. Phase 3 moves
+// note has to keep sending the operator to an update for. Phase 3 moves
 // the mounts to a shared profile, which is the release that removes the
 // step, and saying so here is what keeps this note from reading as a
 // permanent tax.
@@ -425,7 +427,7 @@ func joinClause(s string) string {
 // project's container (infra.ProjectSecretCandidate), sorted, and it is the
 // only thing the clause is about: with none of them, no project secret can
 // change a mount of this repository's job, so there is no reason to send
-// anybody to update --repo for it and the clause is "" (the note is silent in
+// anybody to an update for it and the clause is "" (the note is silent in
 // the mount-only case then). The caller joins it with "; " after the STALE
 // sentence, or prints it alone.
 //
@@ -438,7 +440,7 @@ func jobConfigCopyMountNote(names []string) string {
 	if len(names) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("what a job mounts is still decided here: a project secret created or deleted after the last `fugaro update --repo .` changes what this repository's job mounts (`fugaro secrets set NAME`, D2's default), and for this repository those names are %s — that is what a re-run is for, while a new version of one of them or a rotated value needs no re-run, because the job mounts the container and not a copy of the value; a run picks a mount change up on the next `fugaro update --repo .` in your own terminal, until phase 3 gives the mounts to a shared profile",
+	return fmt.Sprintf("what a job mounts is still decided here: a project secret created or deleted after the last `fugaro update` changes what this repository's job mounts (`fugaro secrets set NAME`, D2's default), and for this repository those names are %s — that is what a re-run is for, while a new version of one of them or a rotated value needs no re-run, because the job mounts the container and not a copy of the value; a run picks a mount change up at the next `fugaro update`, until the mounts move to a shared profile",
 		strings.Join(names, ", "))
 }
 
@@ -454,8 +456,8 @@ func jobConfigCopyMountNote(names []string) string {
 // deploys the service on the installation (it is every installation's now) and
 // re-applies the root of the checkout it runs in, which is what drops that
 // repository's jobs' model-secret accessors and grants their accounts an
-// invoker on the service, and every other repository of the project needs its
-// own `fugaro update --repo .`. Until that has run for a repository, its file
+// invoker on the service, and one `fugaro update` of the project reaches every
+// other repository of it. Until that has run for a repository, its file
 // says `cascade` while its jobs are unchanged, exactly the half-state this
 // note exists to name. A `fugaro update` is where the
 // operator learns it: the step names both, in the order they have to run.
@@ -476,7 +478,7 @@ func jobConfigCopyCredentialsNote(cfg *config.Config) string {
 	// --firebase-project is a string flag with no default, so the note names
 	// its value; the repository's own file is the only place this side can
 	// read one from, and a checkout that records none says what to type.
-	return fmt.Sprintf("this repository's workflows run with agent.auth: %s, and that mode's credential comes from the installation's credentials service at call time: a job that is `cascade` must mount no model credential at all, and the step that makes it so is owner-run. An ordinary `fugaro update` in this checkout deploys the installation's credentials service — it needs the installation's Firebase backend, which `fugaro update --firebase-project %s` supplies — and re-applies this repository's root, which is what drops its jobs' model-secret accessors and grants their accounts an invoker on the service. Every OTHER repository of the project needs the same `fugaro update --repo .` in its own checkout. Until that has run for a repository, a %s run of it is refused at launch and the deployed job still mounts the credential it should not", config.AuthCascade, firebaseProjectIDWord(cfg.GCPProject), config.AuthCascade)
+	return fmt.Sprintf("this repository's workflows run with agent.auth: %s, and that mode's credential comes from the installation's credentials service at call time: a job that is `cascade` must mount no model credential at all, and the step that makes it so is owner-run. An ordinary `fugaro update` deploys the installation's credentials service — it needs the installation's Firebase backend, which `fugaro update --firebase-project %s` supplies — and settles this repository's own root, which is what drops its jobs' model-secret accessors and grants their accounts an invoker on the service. One `fugaro update` of the project reaches every other repository of it. Until that has run for a repository, a %s run of it is refused at launch and the deployed job still mounts the credential it should not", config.AuthCascade, firebaseProjectIDWord(cfg.GCPProject), config.AuthCascade)
 }
 
 // jobConfigCopyPolicyNote is the drift note's policy clause: what a
@@ -485,11 +487,11 @@ func jobConfigCopyCredentialsNote(cfg *config.Config) string {
 // database to read one from, or a read that failed: the note is advisory,
 // and the STALE sentence it would qualify stands on its own.
 //
-// The keys named as still needing update --repo are the ones a run cannot do
+// The keys named as still needing an update are the ones a run cannot do
 // without and does not read from the node: `providers`, which the node carries
 // and a run routes by the job's own copy of (the one cut to this repository's
 // allow_data_to, whose key name is the mounted secret — so a provider change
-// still reaches every repository through update --repo, and the routing switch
+// still reaches every repository through fugaro update, and the routing switch
 // resolves against the copy the job has), the pointer that makes the policy
 // reachable at all (RTDBURLEnv, FirebaseAPIKeyEnv — task 1.4), the mounts
 // (a workflow's committed secrets and agent.auth, which come from the
@@ -500,7 +502,7 @@ func jobConfigCopyPolicyNote(ctx context.Context, lc *localcfg.Config) string {
 	if err != nil || !found {
 		return ""
 	}
-	return fmt.Sprintf("; the policy published at %s now governs model_prices, the budget mode, the per-run ceiling, the allowed models, the token limit, the allow-list and the routing switch, and runs read those from the node: drift in them is not a reason to re-run fugaro update --repo. The providers block is the part the node carries that a run does not read from it — a run routes by the copy in its own job's environment, cut to this repository with the key's mount, so a changed provider (its base URL, models, allow_data_to or route_fee_pct) is still a reason to re-run it, as are the keys the policy does not carry (%s and %s, without which a run never finds the policy; the repository's mounted secrets and agent.auth; the region's compute price and the GitHub App ID)",
+	return fmt.Sprintf("; the policy published at %s now governs model_prices, the budget mode, the per-run ceiling, the allowed models, the token limit, the allow-list and the routing switch, and runs read those from the node: drift in them is not a reason to re-run fugaro update. The providers block is the part the node carries that a run does not read from it — a run routes by the copy in its own job's environment, cut to this repository with the key's mount, so a changed provider (its base URL, models, allow_data_to or route_fee_pct) is still a reason to re-run fugaro update, as are the keys the policy does not carry (%s and %s, without which a run never finds the policy; the repository's mounted secrets and agent.auth; the region's compute price and the GitHub App ID)",
 		projectpolicy.PathShared(), infra.RTDBURLEnv, infra.FirebaseAPIKeyEnv)
 }
 
@@ -552,7 +554,7 @@ func scalarConfigDiff(job, now map[string]string) string {
 // a job's or a spec's env. SecretEnvsVar is a derived list of mounted variable
 // NAMES, not a local-config value in its own right: it also reflects the
 // repository's own fugaro.yaml (its workflow's committed secrets, its
-// agent.auth), which fugaro update --repo refreshes from the checkout, not from
+// agent.auth), which an update refreshes from the repository, not from
 // an edited local project config, so comparing it here would flag drift this
 // note is not about. IgnoredSecretsVar is the second list of the same kind
 // (D2313): the repository-level secret NAMES the plan that deployed the job

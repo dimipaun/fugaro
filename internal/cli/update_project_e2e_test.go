@@ -324,15 +324,11 @@ func TestOneUpdateCoversEveryRepository(t *testing.T) {
 		t.Errorf("the update submitted %v, want each stale entry once, %v", got, want)
 	}
 	// The one command is one command: nothing in the run's account asks the
-	// person to run a per-repository update for the project's work.
-	//
-	// The per-repository root's own stale-config-copy note is the one thing
-	// taken out by name, and it is not this acceptance's: this release still
-	// keeps a root per repository (ground-rules UO2 retires them, and PU2 waits
-	// on it), and that note is the root's alone. Any other line naming --repo
-	// still fails here, so the day that note goes the assertion only tightens.
-	if rest := strings.ReplaceAll(first, "note: "+jobConfigCopyStaleLine, ""); strings.Contains(rest, "--repo") {
-		t.Errorf("the update names --repo, so the project still takes a command per repository:\n%s", rest)
+	// person to run a per-repository update for the project's work. The
+	// stale-config-copy note no longer names --repo either (it says what the
+	// next update does about the per-repository job), so no line does.
+	if strings.Contains(first, "--repo") {
+		t.Errorf("the update names --repo, so the project still takes a command per repository:\n%s", first)
 	}
 
 	// And a second update of the same project touches nothing but its own lease.
