@@ -102,11 +102,14 @@ func MarshalReadMap(m ReadMap) ([]byte, error) {
 // a run opens. CS2b's trace refines it with what the tests really opened.
 func Scan(root string) (ReadMap, error) {
 	s := &scanner{
-		root:      root,
-		files:     map[string]bool{},
-		dirs:      map[string]bool{".": true},
-		pkgs:      map[string]*pkgReads{},
-		globCache: map[string]bool{},
+		root:       root,
+		files:      map[string]bool{},
+		dirs:       map[string]bool{".": true},
+		pkgs:       map[string]*pkgReads{},
+		globCache:  map[string]bool{},
+		funcParams: map[string][]string{},
+		calls:      map[string][]callSite{},
+		indirect:   map[string]bool{},
 	}
 	if err := s.index(); err != nil {
 		return ReadMap{}, err
@@ -135,6 +138,49 @@ type scanner struct {
 	// globCache remembers a pattern's answer: the same pattern is written in
 	// many test files, and what it matches cannot change under them.
 	globCache map[string]bool
+	// funcParams is the parameter names, in order, of every top-level function
+	// of every package, keyed by directory and name. A demand a helper raises —
+	// "I walk, read or build whatever my caller passes" — is answered from
+	// calls, and this is how the demand's parameter finds its argument.
+	funcParams map[string][]string
+	// calls is every call to a repository function, by the same key, with the
+	// arguments as the scan read them at the call site. A helper's demand is
+	// resolved by re-reading each site's argument in the site's own directory,
+	// where a relative literal was written.
+	calls map[string][]callSite
+	// indirect is a function whose name is used as a value and not only called.
+	// A call through a variable is one the scan cannot see, so a helper that is
+	// used that way keeps `any` rather than be resolved from the calls it can
+	// name.
+	indirect map[string]bool
+}
+
+// callSite is one call to a repository function: the directory it was written
+// in — a relative argument resolves there — and the arguments as the scan read
+// them at that point.
+type callSite struct {
+	dir  string
+	args []value
+}
+
+// demand is a helper's request for its caller's argument: the function walks,
+// reads or builds the path or package named by one of its parameters, so what
+// it reaches is what every call site passes, and not `any` unless a site cannot
+// be read. It is raised while the helper's body is scanned and answered once
+// every file's calls are known.
+type demand struct {
+	fn    string
+	param string
+	kind  string // "read", "walk" or "build"
+	dir   string // the directory the declaration was read in
+	// strict is whether the reading this demand replaces was `any`: a demand no
+	// call site can answer leaves the package `any` only where the walk, read or
+	// build of the parameter was one. A read of a parameter that named nothing
+	// before names nothing when it cannot be answered.
+	strict bool
+	// ignores are the paths the walk states it skips, which narrow an answer of
+	// `any` and mean nothing to a finite one (R4).
+	ignores map[string]bool
 }
 
 // pkgReads is what one directory contributes. A read of a _test.go file belongs
@@ -297,6 +343,12 @@ func (s *scanner) scanGo() error {
 			return err
 		}
 		files = append(files, file{dir: path.Dir(rel), test: strings.HasSuffix(rel, "_test.go"), got: got})
+	}
+	// A helper's demands are answered now that every file's calls are known: a
+	// walk, read or build of a parameter is the union of what its call sites
+	// pass, and only a demand no site can answer leaves the file `any` (R4).
+	for i := range files {
+		s.resolveDemands(&files[i].got)
 	}
 	// Two passes: every import edge is known before any closure is taken, so a
 	// package that follows the file naming it in the tree counts like any other.
@@ -471,6 +523,7 @@ type fileScan struct {
 	embeds  []string // the repository files the file's //go:embed directives name
 	builds  []string // the package directories the file builds with the go command
 	spread  bool     // the file opens, walks or builds something of the repository
+	demands []demand // helpers that read, walk or build a parameter, resolved from calls
 }
 
 // scanGoFile parses rel and reports what it reads and which repository
@@ -488,17 +541,27 @@ func (s *scanner) scanGoFile(rel string) (fileScan, error) {
 		return fileScan{}, err
 	}
 	fs := &fileScan{reads: newReads()}
-	fsm := &fileScanner{scan: s, dir: path.Dir(rel), test: strings.HasSuffix(rel, "_test.go"), out: fs, values: map[string]value{}}
+	fsm := &fileScanner{scan: s, dir: path.Dir(rel), test: strings.HasSuffix(rel, "_test.go"), out: fs, values: map[string]value{}, imports: map[string]string{}}
 	for _, imp := range f.Imports {
 		p, err := strconv.Unquote(imp.Path.Value)
 		if err != nil {
 			continue
 		}
-		if dir, ok := s.dirOf(p); ok {
-			fs.imports = append(fs.imports, dir)
+		dir, ok := s.dirOf(p)
+		if !ok {
+			continue
+		}
+		fs.imports = append(fs.imports, dir)
+		name := path.Base(p)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name != "_" && name != "." {
+			fsm.imports[name] = dir
 		}
 	}
 	fs.embeds = s.embeds(rel, f)
+	fsm.indirect(f, path.Dir(rel))
 	fsm.file(f)
 	return *fs, nil
 }
@@ -564,6 +627,12 @@ type value struct {
 	known   bool
 	rooted  bool
 	notRepo bool // the scan can see the path is not the repository's
+	// param is the name of a function parameter this value came from, when the
+	// scan cannot read it. It is what lets a helper that walks, reads or builds
+	// a path handed to it be resolved from its call sites (F2's build-by-import
+	// -path case generalized to a helper's parameter): the demand it raises is
+	// answered by what every caller passes, instead of `any`.
+	param string
 	// prefix is the leading literal text of a text that is not known in full:
 	// "docs/" in `"docs/" + name`. It is what the read names even when the name
 	// is built at run time, and it is empty when the text does not begin with a
@@ -605,7 +674,14 @@ type fileScanner struct {
 	scan *scanner
 	dir  string
 	test bool
-	out  *fileScan
+	// fn is the top-level function being read, empty between them. A demand a
+	// helper raises is named by it.
+	fn string
+	// imports maps a package name as this file writes it — the last segment of
+	// the import path, or its alias — to the repository directory, so a call
+	// like testutil.Build is tied to the function it names.
+	imports map[string]string
+	out     *fileScan
 	// values are the file's own bindings: what its top-level declarations hold,
 	// which every function of the file can see.
 	values map[string]value
@@ -649,21 +725,300 @@ func (f *fileScanner) file(file *ast.File) {
 func (f *fileScanner) decl(d *ast.FuncDecl) {
 	f.push()
 	defer f.pop()
+	// A demand is named by the top-level function that raises it, and only a
+	// plain function can be: a method's receiver makes its call sites a guess
+	// the scan does not take, so a method's parameters stay `any` (R4).
+	if d.Recv == nil {
+		f.fn = d.Name.Name
+		f.scan.funcParams[f.dir+"."+d.Name.Name] = paramNames(d.Type.Params)
+		defer func() { f.fn = "" }()
+	}
 	f.declares(d.Recv)
 	f.declares(d.Type.Params)
 	f.declares(d.Type.Results)
 	f.body(d.Body)
 }
 
+// paramNames is a signature's parameter names in order, which is how a demand's
+// parameter finds its argument at a call site. A grouped parameter — `pkg, dir
+// string` — names each of its names at its own position.
+func paramNames(fields *ast.FieldList) []string {
+	if fields == nil {
+		return nil
+	}
+	var out []string
+	for _, field := range fields.List {
+		for _, name := range field.Names {
+			out = append(out, name.Name)
+		}
+	}
+	return out
+}
+
 // funcLit reads one function literal. It inherits the bindings around it, since
 // that is what a closure closes over, and the names it declares itself are its
-// own.
+// own. Its parameters are not a top-level function's, so no demand is raised
+// inside it: what a caller of the enclosing function passes says nothing about
+// what the closure is handed.
 func (f *fileScanner) funcLit(lit *ast.FuncLit) {
+	outer := f.fn
+	f.fn = ""
 	f.push()
 	defer f.pop()
+	defer func() { f.fn = outer }()
 	f.declares(lit.Type.Params)
 	f.declares(lit.Type.Results)
 	f.body(lit.Body)
+}
+
+// indirect marks the top-level functions of a file whose name is used as a
+// value and not only called. A function handed to another function is called
+// somewhere the scan cannot see, so a demand its body raises cannot be answered
+// from the calls the scan can name, and the package keeps `any` (R4).
+func (f *fileScanner) indirect(file *ast.File, dir string) {
+	names := map[string]bool{}
+	for _, d := range file.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil {
+			names[fd.Name.Name] = true
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	var stack []ast.Node
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		if id, ok := n.(*ast.Ident); ok && names[id.Name] && !declared(stack, id) {
+			called := false
+			if len(stack) > 0 {
+				if call, ok := stack[len(stack)-1].(*ast.CallExpr); ok && call.Fun == id {
+					called = true
+				}
+			}
+			if !called {
+				f.scan.indirect[dir+"."+id.Name] = true
+			}
+		}
+		stack = append(stack, n)
+		return true
+	})
+}
+
+// declared reports whether an identifier is the name a function declaration is
+// giving itself, and not a use of it.
+func declared(stack []ast.Node, id *ast.Ident) bool {
+	if len(stack) == 0 {
+		return false
+	}
+	fd, ok := stack[len(stack)-1].(*ast.FuncDecl)
+	return ok && fd.Name == id
+}
+
+// recordCall remembers a call to a repository function: the directory it was
+// written in — a relative argument resolves there — and its arguments as the
+// scan read them at that point. A helper's demand is answered from these.
+func (f *fileScanner) recordCall(c *ast.CallExpr) {
+	dir, name, ok := f.callee(c.Fun)
+	if !ok {
+		return
+	}
+	args := make([]value, 0, len(c.Args))
+	for _, a := range c.Args {
+		args = append(args, f.eval(a))
+	}
+	key := dir + "." + name
+	f.scan.calls[key] = append(f.scan.calls[key], callSite{dir: f.dir, args: args})
+}
+
+// callee resolves a call's target to the repository directory and function it
+// names: a bare name is this file's own package, and a qualified name is the
+// imported package its selector writes. A call through anything else — a
+// variable, a method, a package the module does not hold — names no function of
+// this repository.
+func (f *fileScanner) callee(e ast.Expr) (dir, name string, ok bool) {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return f.dir, e.Name, true
+	case *ast.SelectorExpr:
+		pkg, ok := e.X.(*ast.Ident)
+		if !ok {
+			return "", "", false
+		}
+		dir, ok := f.imports[pkg.Name]
+		if !ok {
+			return "", "", false
+		}
+		return dir, e.Sel.Name, true
+	}
+	return "", "", false
+}
+
+// demand records that the top-level function being read walks, reads or builds
+// the parameter a value came from, and reports whether it did: what such a
+// helper reaches is what its call sites pass, and not `any` (F2's
+// build-by-import-path case, generalized to a parameter). strict is whether the
+// reading this replaces was `any`, and ignores the paths a walk states it
+// skips.
+func (f *fileScanner) demand(v value, kind string, strict bool, ignores map[string]bool) bool {
+	if v.param == "" || v.known || f.fn == "" {
+		return false
+	}
+	f.out.demands = append(f.out.demands, demand{
+		fn: f.fn, param: v.param, kind: kind, dir: f.dir, strict: strict, ignores: ignores,
+	})
+	return true
+}
+
+// resolveDemands answers a file's demands from its call sites, once every file
+// has been read. An answer that is `any` — a caller passing the repository root
+// — or a demand no site can answer, where the reading it replaces was `any`,
+// leaves the file reading the whole tree (R4).
+func (s *scanner) resolveDemands(fs *fileScan) {
+	for _, d := range fs.demands {
+		got, ok := s.answerDemand(d)
+		fs.reads.merge(got)
+		if len(got.files) > 0 || got.any {
+			fs.spread = true
+		}
+		if !ok && d.strict {
+			fs.reads.any = true
+			fs.spread = true
+		}
+		if got.any {
+			for name := range d.ignores {
+				fs.reads.ignores[name] = true
+			}
+		}
+	}
+}
+
+// answerDemand is what every call site of one helper's parameter reaches, and
+// whether the scan could answer for all of them. A function used as a value, a
+// call from outside this checkout and an argument that names no file of this
+// repository are all the same answer: the scan does not know.
+func (s *scanner) answerDemand(d demand) (reads, bool) {
+	out := newReads()
+	key := d.dir + "." + d.fn
+	if s.indirect[key] {
+		return out, false
+	}
+	sites := s.calls[key]
+	if len(sites) == 0 {
+		return out, false
+	}
+	idx := slices.Index(s.funcParams[key], d.param)
+	if idx < 0 {
+		return out, false
+	}
+	for _, site := range sites {
+		if idx >= len(site.args) {
+			return out, false
+		}
+		var (
+			got reads
+			ok  bool
+		)
+		switch d.kind {
+		case "build":
+			got, ok = s.buildAnswer(site.dir, site.args[idx])
+		case "walk":
+			got, ok = s.walkAnswer(site.dir, site.args[idx])
+		default:
+			got, ok = s.readAnswer(site.dir, site.args[idx])
+		}
+		if !ok {
+			return out, false
+		}
+		out.merge(got)
+	}
+	return out, true
+}
+
+// walkAnswer is what one walk site's argument reaches: the paths a directory it
+// names holds, `any` for the repository root itself, and nothing for a scratch
+// directory of the test's own. An argument the scan cannot read is not an
+// answer.
+func (s *scanner) walkAnswer(dir string, v value) (reads, bool) {
+	out := newReads()
+	switch {
+	case v.notRepo:
+		return out, true
+	case !v.known:
+		return out, false
+	}
+	if s.treeRoot(v.text, dir) {
+		out.any = true
+		return out, true
+	}
+	for _, p := range s.resolve(dir, v.text) {
+		out.add(p)
+	}
+	return out, true
+}
+
+// readAnswer is what one read site's argument reaches: the paths it names, and
+// nothing for a scratch path of the test's own. An argument the scan cannot
+// read, or one only rooted in the repository, is not an answer.
+func (s *scanner) readAnswer(dir string, v value) (reads, bool) {
+	out := newReads()
+	switch {
+	case v.notRepo:
+		return out, true
+	case v.known:
+		for _, p := range s.resolve(dir, v.text) {
+			out.add(p)
+		}
+		return out, true
+	case v.prefix != "":
+		for _, p := range s.resolve(dir, v.prefix) {
+			out.add(p)
+		}
+		return out, true
+	}
+	return out, false
+}
+
+// buildAnswer is what one go-command site's argument builds: the closure of the
+// package it names. An argument that names no package of this repository is not
+// an answer, the way an unreadable one is not (R4).
+func (s *scanner) buildAnswer(dir string, v value) (reads, bool) {
+	out := newReads()
+	switch {
+	case v.notRepo:
+		return out, true
+	case v.known:
+		return s.buildText(dir, v.text)
+	}
+	if len(v.alts) == 0 {
+		return out, false
+	}
+	for _, alt := range v.alts {
+		got, ok := s.buildText(dir, alt)
+		if !ok {
+			return out, false
+		}
+		out.merge(got)
+	}
+	return out, true
+}
+
+// buildText is what one package argument builds: the closure of the directory
+// it names, and `any` for a pattern that names every package under it.
+func (s *scanner) buildText(dir, text string) (reads, bool) {
+	out := newReads()
+	if strings.Contains(text, "...") {
+		out.any = true
+		return out, true
+	}
+	d, ok := s.packageDir(dir, text)
+	if !ok {
+		return out, false
+	}
+	out.merge(s.builds([]string{d}))
+	return out, true
 }
 
 // declares marks the names a signature declares as holding nothing the scan can
@@ -719,7 +1074,7 @@ func (f *fileScanner) lookup(name string) value {
 			return v
 		}
 		if f.locals[i].unknown[name] {
-			return value{}
+			return value{param: name}
 		}
 	}
 	return f.values[name]
@@ -852,6 +1207,11 @@ func (f *fileScanner) bind(name string, v value) {
 			v.notRepo = false
 		}
 		v.alts = mergeAlts(old.alts, v.alts)
+		// A parameter stays the parameter through an assignment the scan cannot
+		// read: `p := path` is still what the caller passed.
+		if v.param == "" && !v.known {
+			v.param = old.param
+		}
 	}
 	bindings[name] = v
 }
@@ -1063,6 +1423,7 @@ func (f *fileScanner) literal(lit *ast.BasicLit) {
 // repository root, makes the package `any`: the test reaches a repository file
 // that no literal names (R4).
 func (f *fileScanner) call(c *ast.CallExpr) {
+	f.recordCall(c)
 	name := callName(c.Fun)
 	lower := strings.ToLower(calleeBase(c.Fun))
 	switch {
@@ -1099,6 +1460,13 @@ func (f *fileScanner) walk(c *ast.CallExpr) {
 	if len(c.Args) > 0 {
 		root = f.eval(c.Args[0])
 	}
+	// A walk of a helper's parameter reaches what its callers pass, so the
+	// demand carries the reading and the answer is a list — or `any` where a
+	// caller walks the root. A caller the scan cannot read leaves the package
+	// as the rule below would have left it (R4).
+	if f.demand(root, "walk", walkAny(root, f.test), f.walkIgnores(c)) {
+		return
+	}
 	reads := false
 	switch {
 	case root.known && !root.notRepo:
@@ -1132,6 +1500,15 @@ func (f *fileScanner) walk(c *ast.CallExpr) {
 	for name := range f.walkIgnores(c) {
 		f.out.reads.ignores[name] = true
 	}
+}
+
+// walkAny is whether a walk root the scan cannot read is a walk of the
+// repository: a value rooted in it, and — in a test file, which runs in its
+// package's directory — any root the scan cannot place. The rule is the one the
+// walk itself applies, so a demand the scan cannot answer leaves the package the
+// way a walk of the parameter would have (R4).
+func walkAny(root value, test bool) bool {
+	return root.rooted || test
 }
 
 // namesChild reports whether a bare name — "testdata", a word with no separator
@@ -1172,6 +1549,12 @@ func (f *fileScanner) readCall(c *ast.CallExpr) {
 		}
 		v := f.eval(a)
 		if !v.known {
+			// A read of a helper's parameter reaches what its callers pass: the
+			// demand carries the reading, and a caller whose argument the scan
+			// cannot read keeps the `any` this rule would have written (R4).
+			if f.demand(v, "read", v.rooted && !v.notRepo, nil) {
+				continue
+			}
 			if v.rooted && !v.notRepo {
 				f.out.reads.any = true
 				f.out.spread = true
@@ -1263,6 +1646,12 @@ func (f *fileScanner) goTool(c *ast.CallExpr) {
 				}
 				continue
 			}
+			// A helper that builds the package its caller names builds whatever
+			// any call site passes, and one whose argument names no package of
+			// this repository leaves the package `any`, the safe reading (R4).
+			if f.demand(v, "build", true, nil) {
+				continue
+			}
 			if !v.notRepo {
 				f.out.reads.any = true
 				f.out.spread = true
@@ -1281,7 +1670,7 @@ func (f *fileScanner) build(text string) {
 		f.out.spread = true
 		return
 	}
-	dir, ok := f.packageDir(text)
+	dir, ok := f.scan.packageDir(f.dir, text)
 	if !ok {
 		return
 	}
@@ -1289,15 +1678,16 @@ func (f *fileScanner) build(text string) {
 	f.out.spread = true
 }
 
-// packageDir resolves a package argument — an import path, or a path relative to
-// the test's own directory — to the repository directory it names.
-func (f *fileScanner) packageDir(text string) (string, bool) {
-	if dir, ok := f.scan.dirOf(text); ok {
-		return dir, true
+// packageDir resolves a package argument — an import path, or a path relative
+// to dir, the directory the argument was written in — to the repository
+// directory it names.
+func (s *scanner) packageDir(dir, text string) (string, bool) {
+	if d, ok := s.dirOf(text); ok {
+		return d, true
 	}
 	if strings.HasPrefix(text, ".") {
-		cand := path.Clean(path.Join(f.dir, text))
-		if !strings.HasPrefix(cand, "..") && f.scan.dirs[cand] {
+		cand := path.Clean(path.Join(dir, text))
+		if !strings.HasPrefix(cand, "..") && s.dirs[cand] {
 			return cand, true
 		}
 	}
