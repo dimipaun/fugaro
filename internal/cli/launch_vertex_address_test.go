@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -33,11 +34,11 @@ var vertexLaunchYAML = strings.Replace(oauthLaunchYAML, "auth: oauth", "auth: ve
 // row below is ON and not off, and it is what the acceptance means by
 // `whenever the installation has a service`.
 //
-// The held-off rows are the other half of F17: the address is what opens a
-// repository's git provider keyless (providers.FromEnv) and what makes it
-// proxied (proxiedRepo), so it reaches the one auth D3326 names and no other
-// repository the switch holds off — no api-key or oauth repository whose own
-// apply has not recorded it on the switch, and none of an installation whose
+// Every launch is handed the address since LM18: the run claims its identity
+// ticket there, so there is no held-off row any more — an api-key or oauth
+// repository whose apply recorded nothing, as any other, gets it. The row of
+// an installation with no service is gone with the bridge: that launch is
+// refused at the ask. The text that followed named none of an installation whose
 // block is not there at all. The published mode is carried through the rows
 // and decides nothing: it is not a condition of the switch any more (AB15,
 // D3009).
@@ -53,9 +54,15 @@ func TestLaunchPutsAddressForVertexRepo(t *testing.T) {
 	}{
 		"a vertex repository whose root no apply recorded": {vertexLaunchYAML, launchCredsURL, "", false, false, true},
 		"a vertex repository whose record vouches":         {vertexLaunchYAML, launchCredsURL, config.BudgetEnforce, true, true, true},
-		"a vertex repository of an installation with none": {vertexLaunchYAML, "", config.BudgetEnforce, true, true, false},
 	} {
 		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, tc.url, tc.ready, tc.mode, tc.published)
+		var noTicket []string
+		for _, kv := range plain {
+			if !strings.HasPrefix(kv, identitywire.TicketEnv+"=") {
+				noTicket = append(noTicket, kv)
+			}
+		}
+		plain = noTicket
 		for _, kv := range secret {
 			if strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
 				t.Errorf("%s: the launch carried %q in its secret entries: the address is the service's public address and the audience every ID token is minted for, and Batch refuses a secret entry outright (backend.LaunchSpec.SecretEnv)", name, kv)

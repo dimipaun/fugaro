@@ -120,7 +120,7 @@ func newCascade(t *testing.T, cfg string, svc *cascadeService) *bk {
 	h.deps.Local = false
 	h.deps.Project = "aurora"
 	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, gcp.WorkflowVariant("app", "")))
-	g := &gw{harness: h, fake: fake, logs: logs}
+	g := &gw{harness: h, fake: fake, up: up.URL, logs: logs}
 	// The switch is what makes the calls go through the service at all (O2):
 	// without it the run does not start.
 	b := publishPolicy(t, g, fmt.Sprintf(`{"version":%d,"allow_repos":["*"],"routing":{"claude":{"via":"cascade"}},"budget":{"mode":"enforce","allowed_models":["claude-haiku-4-5","claude-sonnet-5-5"]}}`, projectpolicy.Version))
@@ -261,8 +261,8 @@ func TestCascadeMixedStageSplitsMoneyFromNotional(t *testing.T) {
 	}
 	// Every call went to the service, and the job held no credential to make
 	// one with: the tier-A answer's whole point (D143).
-	if svc.count() != 2 || b.fake.Count() != 2 {
-		t.Fatalf("the service answered %d calls of the upstream's %d", svc.count(), b.fake.Count())
+	if modelCalls := b.fake.Count() - b.claimed(); svc.count() != 2 || modelCalls != 2 {
+		t.Fatalf("the service answered %d calls of the upstream's %d", svc.count(), modelCalls)
 	}
 }
 

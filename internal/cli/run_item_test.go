@@ -242,7 +242,7 @@ func TestARunLaunchRecordsAnItemInThePlansOwnNode(t *testing.T) {
 func TestARunLaunchRecordsAnItemOnlyIntoItsOwnDatabase(t *testing.T) {
 	f := newCloudFixture(t)
 	const runID = "20261201-120000-a1b2"
-	writeBuildRecord(t, f, appSlug, "web", releaseSeal)
+	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--run-id", runID, "Fix the flaky test")
 	if err != nil {
 		t.Fatalf("a registration that may not be written refused the launch: %v\n%s", err, errOut)

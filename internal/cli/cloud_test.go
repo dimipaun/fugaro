@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +22,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -77,6 +80,14 @@ type cloudFixture struct {
 	// every run's budget identity with it (AB4, F7), so a fixture whose
 	// launches are not refused has one, as a real installation reaches Google's.
 	iam *gcpfake.IAMCredentials
+	// service is the credentials service address the fixture's config carries
+	// and its repository's record says its root was applied with: a launch asks
+	// it for the run's ticket and its identity is that service's (LM18, R7), so
+	// every fixture that launches has one, as the installation of a release that
+	// deployed the service does. A test that means an installation without one
+	// takes it away (noCredentialsService), and one that means a service of its
+	// own stands its own server there (ticketWorld).
+	service string
 }
 
 // newCloudFixture writes a local config whose endpoints point at the Run and
@@ -111,8 +122,10 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 	f.iam.AddSigner(testutil.BudgetSigner)
 	cfg := "version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nruns_bucket: unused-bucket\nbucket_url: " + f.bucket +
 		"\nuser: someone@example.com\nmax_parallel: 2\n" + f.budget.ConfigBlock() +
+		"credentials_service:\n  url: " + credentialsServiceURL + "\n" +
 		"endpoints: { run: " + f.run.URL + "/, logging: " + f.logging.URL + "/, iam_credentials: " + f.iam.URL + "/, " + extra(extraEndpoints) + "no_auth: true }\n" +
 		"repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
+	f.service = credentialsServiceURL
 	// The project config is aurora's, in a config directory of the test's
 	// own; FUGARO_CONFIG names it too, as tests append to it.
 	path := isolateProjects(t, f.dir)
@@ -126,20 +139,121 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 	// back, and a job that carries no database address is one deployed by an
 	// update from before the installation had one (R6) — a test that means that
 	// world makes such a job itself.
-	f.run.SetDefaultJobEnv(jobEnvOf(f.budget))
+	//
+	// They carry the credentials service's address too, which is the other half
+	// of what a launch reads back (executionServesTheService, LM18): a review
+	// launch is handed no address of its own and reads the job's, and so does a
+	// launch of a repository the launcher's own write does not serve. A test
+	// that means an installation whose root was applied with the switch OFF
+	// takes the entry back out (noCredentialsService), which is the world a job
+	// recomposed without it is deployed in.
+	f.run.SetDefaultJobEnv(jobEnvOf(f.budget, f.service))
 	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
 	// The installation names its project in the runs bucket, as its
 	// Terraform does; every cloud command checks it.
 	f.writeMarker(t, "aurora", "proj-1234")
 	// And the build record of its repository's web workflow: the job image the
-	// launch starts was built from a base image whose runner reads the sealed
-	// budget token (releaseSeal and later). Every launch of this installation
-	// is judged against that record from AB4 on, because every launch mints
-	// (sealGate); a test whose subject is an image older than that — or the
-	// workflow an installation has built nothing for — says so with its own
-	// record (writeBuildRecordAt, removeBuildRecord).
+	// launch starts was built from a base image whose runner knows the identity
+	// claim (releaseIdentity and later). Every launch of this installation is
+	// judged against that record (identityGate), because every launch asks the
+	// service for its run's ticket and holds one; a test whose subject is an
+	// image older than that — or the workflow an installation has built nothing
+	// for — says so with its own record (writeBuildRecordAt, removeBuildRecord).
 	writeBuildRecord(t, f, appSlug, "web", releasePolicy)
+	identityGateOff, servedGatesOff = true, true
+	t.Cleanup(func() { identityGateOff, servedGatesOff = false, false })
+	// The ask itself, so that a test launches without reaching the service the
+	// config names (launchAskTicket's own rule) and can read what the launch
+	// asked for (ticketAsks). The record goes with it: every fixture's config
+	// names the same address, so a fixture that did not clear it would show the
+	// test that made it the asks of every launch of every test before it.
+	serveTickets(t)
+	forgetTicketAsks(f.service)
 	return f
+}
+
+// serveTickets answers the ticket route for the fixture in place: the launch
+// asks as it always does, and this stands where the installation's service
+// stands, answering the ticket the service would mint and recording the ask.
+//
+// It is a package variable's stub for the reason launchAskTicket is one: no
+// test may reach a service or mint an identity. A test that means the service's
+// own answer — its refusals, a release behind, a revision that serves nothing —
+// stands a server of its own there instead (ticketWorld, newLaunchService).
+func serveTickets(t *testing.T) {
+	t.Helper()
+	prevAsk, prevIdentity := launchAskTicket, launchIdentity
+	launchAskTicket = func(_ context.Context, i *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
+		recordTicketAsk(i.service, req)
+		return identitywire.TicketResponse{Ticket: ticketValue, ExpiresAt: i.now.Add(time.Hour)}, nil
+	}
+	launchIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: ticketIdentity}, nil }
+	t.Cleanup(func() { launchAskTicket, launchIdentity = prevAsk, prevIdentity })
+}
+
+// ticketAsks is what the fixture's launches asked the service at url for, in
+// the order they asked. It is keyed by the address the ask was made to, so the
+// asks of one installation are never read out of another's — a test that stands
+// its own server there reads that server's own record instead
+// (launchService.asked).
+//
+// A fixture clears its own address's record (newCloudFixture), because the
+// address is one constant shared by every fixture of this package: without the
+// clear, a test that reads the asks of its launches reads those of every launch
+// this test binary made before it.
+var (
+	ticketAskMu sync.Mutex
+	ticketAsks  = map[string][]identitywire.TicketRequest{}
+)
+
+// forgetTicketAsks drops what was recorded for one address, so a fixture is
+// read for its own launches and no earlier test's.
+func forgetTicketAsks(service string) {
+	ticketAskMu.Lock()
+	defer ticketAskMu.Unlock()
+	delete(ticketAsks, service)
+}
+
+func recordTicketAsk(service string, req identitywire.TicketRequest) {
+	ticketAskMu.Lock()
+	defer ticketAskMu.Unlock()
+	ticketAsks[service] = append(ticketAsks[service], req)
+}
+
+// askedTickets is every ask the launches of the installation serving at url
+// made of it.
+func askedTickets(t *testing.T, url string) []identitywire.TicketRequest {
+	t.Helper()
+	ticketAskMu.Lock()
+	defer ticketAskMu.Unlock()
+	return append([]identitywire.TicketRequest(nil), ticketAsks[url]...)
+}
+
+// oneAskedTicket is the one ask a launch made, for a test whose subject is that
+// single ask.
+func oneAskedTicket(t *testing.T, f *cloudFixture) identitywire.TicketRequest {
+	t.Helper()
+	asks := askedTickets(t, f.service)
+	if len(asks) != 1 {
+		t.Fatalf("the launch asked the credentials service %d times, want once", len(asks))
+	}
+	return asks[0]
+}
+
+// noCredentialsService takes the service back out of a fixture: the
+// installation whose config names none and whose repository's record holds no
+// root applied with the switch on, which is R7's first answer and now a
+// refusal of the launch (noTicketRefusal).
+func (f *cloudFixture) noCredentialsService(t *testing.T) {
+	t.Helper()
+	if f.service == "" {
+		t.Fatal("noCredentialsService needs a fixture whose installation has a credentials service (newCloudFixture)")
+	}
+	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "credentials_service:")
+	// A root applied with the switch off composes its jobs without the address
+	// too, so a launch that read the job back reads none (executionServesTheService).
+	f.run.ClearJobEnvKey(envCredentialsServiceURL)
+	f.service = ""
 }
 
 // seedLaunchCaps is the cap state a launch of this installation is pre-checked
@@ -162,18 +276,25 @@ func (f *cloudFixture) markerPath() string {
 }
 
 // jobEnvOf is a budget's environment entries as the map a fake job's container
-// carries, and nil for a null budget: what a fixture gives the jobs of an
-// installation whose deploy wrote the database into each of them.
-func jobEnvOf(b *testutil.Budget) map[string]string {
-	entries := b.Env()
-	if len(entries) == 0 {
-		return nil
+// carries, and nil for a null budget with no service: what a fixture gives the
+// jobs of an installation whose deploy wrote the database into each of them, and
+// the credentials service's address where the installation has one.
+func jobEnvOf(b *testutil.Budget, service string) map[string]string {
+	var entries []string
+	if b != nil {
+		entries = b.Env()
 	}
-	env := make(map[string]string, len(entries))
+	env := make(map[string]string, len(entries)+1)
 	for _, kv := range entries {
 		if k, v, ok := strings.Cut(kv, "="); ok {
 			env[k] = v
 		}
+	}
+	if service != "" {
+		env[envCredentialsServiceURL] = service
+	}
+	if len(env) == 0 {
+		return nil
 	}
 	return env
 }
@@ -301,12 +422,47 @@ func (f *cloudFixture) appendConfig(t *testing.T, yaml string) {
 		f.rewriteConfig(t, f.budget.ConfigBlock(), "")
 		f.budget = nil
 	}
+	// The credentials service is the harness's own block for the same reason
+	// the budget block is: localcfg's strict decode refuses a config with the
+	// key twice, so a test that names a service of its own REPLACES the
+	// installation's (appendConfig's own note).
+	if f.service != "" && (strings.HasPrefix(yaml, "credentials_service:") || strings.Contains(yaml, "\ncredentials_service:")) {
+		dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "credentials_service:")
+		f.service = ""
+	}
 	path := os.Getenv("FUGARO_CONFIG")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, append(data, []byte(yaml)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// dropConfigBlock takes a top-level block out of the local config: the line
+// that opens key, and every line under it that is indented (its own block), up
+// to the next line that starts in the first column.
+func dropConfigBlock(t *testing.T, path, key string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(data), "\n")
+	out := make([]string, 0, len(lines))
+	dropping := false
+	for _, l := range lines {
+		switch {
+		case strings.HasPrefix(l, key):
+			dropping = true
+		case dropping && (l == "" || l[0] == ' ' || l[0] == '\t'):
+		default:
+			dropping = false
+			out = append(out, l)
+		}
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(out, "\n")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -350,14 +506,14 @@ func extra(entries []string) string {
 // launchRun directly and concurrently (fileblob's IfNotExist is not atomic).
 func memEnv(t *testing.T, f *cloudFixture) *cloudEnv {
 	t.Helper()
-	return envOn(t, f, blobx.Wrap(memblob.OpenBucket(nil)))
+	return withBuildRecord(t, envOn(t, f, blobx.Wrap(memblob.OpenBucket(nil))))
 }
 
 // gcsEnv builds a cloudEnv on the GCS fake, so conditional writes take
 // blobx's generation-matching path, as in production.
 func gcsEnv(t *testing.T, f *cloudFixture) *cloudEnv {
 	t.Helper()
-	return envOn(t, f, gcpfake.NewGCS(t).Bucket(t, "runs"))
+	return withBuildRecord(t, envOn(t, f, gcpfake.NewGCS(t).Bucket(t, "runs")))
 }
 
 func envOn(t *testing.T, f *cloudFixture, bucket *blobx.Bucket) *cloudEnv {
@@ -372,6 +528,17 @@ func envOn(t *testing.T, f *cloudFixture, bucket *blobx.Bucket) *cloudEnv {
 		t.Fatal(err)
 	}
 	return &cloudEnv{lc: lc, bucket: bucket, be: be}
+}
+
+// withBuildRecord puts the fixture's build record into a bucket of the
+// environment's own, unless the test put one there: a launch judges its job
+// image against the record in the bucket it reads (identityGate).
+func withBuildRecord(t *testing.T, env *cloudEnv) *cloudEnv {
+	t.Helper()
+	if ok, err := env.bucket.Exists(context.Background(), imagecheck.RecordKey(appSlug, "web")); err == nil && !ok {
+		writeBuildRecordInto(t, env, appSlug, "web", releasePolicy)
+	}
+	return env
 }
 
 func TestRepoFromOrigin(t *testing.T) {
@@ -1086,4 +1253,17 @@ func TestTheWorkflowVariantIsTheNameBothBackendsDeriveFrom(t *testing.T) {
 	if name := gcp.JobName(slug, variant); name == "" || name == gcp.JobName(slug, workflow) {
 		t.Errorf("the Cloud Run job name %q does not carry the variant either", name)
 	}
+}
+
+// strictIdentityGate puts the identity gate back for a test whose subject it is.
+func strictIdentityGate(t *testing.T) {
+	t.Helper()
+	identityGateOff = false
+}
+
+// strictServedGates puts the gates keyed on the service's serving a repository
+// back for a test whose subject they are.
+func strictServedGates(t *testing.T) {
+	t.Helper()
+	servedGatesOff = false
 }

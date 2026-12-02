@@ -24,16 +24,20 @@ import (
 
 	"gocloud.dev/blob"
 	_ "gocloud.dev/blob/fileblob"
+	"golang.org/x/oauth2"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/followup"
+	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/pricing"
@@ -60,6 +64,11 @@ const (
 	// part of its slug. The runner uses the fake provider (--provider fake);
 	// it never derives the slug, which arrives whole in FUGARO_RUN.
 	cloudProvider = "github"
+	// credentialsServiceURLEnv is the one name the credentials service's
+	// address is written under: the launch puts it on the execution, and the
+	// runner and the keyless provider path read it from there
+	// (internal/cli's envCredentialsServiceURL, internal/runner's).
+	credentialsServiceURLEnv = "FUGARO_CREDENTIALS_SERVICE_URL"
 )
 
 // cloudSecret is the runner's ANTHROPIC_API_KEY, which the agent prints
@@ -95,23 +104,33 @@ type cloudRig struct {
 	// budget mode and the per-run cap (empty for none) the jobs are given.
 	// cap changes between runs, under mu.
 	gatewayUpstream, budgetMode, budgetCap string
+	// svc is the installation's credentials service, as this rig's launches
+	// and runs meet it: the CLI's launches ask it for each run's ticket and
+	// the runs claim them there, and — the repository being on the switch,
+	// which every launch of this release needs — it is also where their
+	// model calls go, the calls proxied to the fake upstream (svc.next).
+	svc *claimStandIn
+	// meta is the metadata stand-in a run mints its Google ID token at
+	// (host:port, the form GCE_METADATA_HOST takes).
+	meta string
+	// cert is the file holding svc's certificate, which the CLI and the
+	// executions read the service over https with (SSL_CERT_FILE).
+	cert string
 	// budget is the installation's budget database, which its local config
-	// names unless the test asked for none (noBudget). The jobs a launch
-	// starts are given it by the launcher, never by this rig: a container's
-	// own environment is Cloud Run's, and a database on a loopback address
-	// is refused there (internal/runner's BackendFromEnv). So every execution
-	// in this file is a job that carries no database address at all, and from
-	// AB1a on that is a run with no budget session — the shape these
-	// end-to-end tests run the container's entry point with on purpose. Such
-	// a run runs on; one the launcher marked as minted a token is refused
-	// instead (internal/runner's strayTokenNoBackend), and AB4 refuses that
-	// launch before it starts.
+	// names unless the test asked for none (noBudget) and which its jobs
+	// carry in their environment. An execution here is given the same
+	// entries the job it lands on has, so the run is admitted by the
+	// database and holds the identity its model calls are verified by —
+	// which a switched run cannot go without (internal/runner's
+	// serviceUpstream): the launcher asks the service for a ticket only
+	// when the project has a budget or a policy to read, and a job that
+	// carries one and no database to read it with is refused
+	// (internal/runner's ticketNoBackend).
 	budget *testutil.Budget
 
 	mu      sync.Mutex
 	calls   []gcpfake.RunCall
 	outputs map[string]string // every CLI and exec output by source, for the secret scan
-	seals   map[string]string // run -> the seal key the launcher put in its execution's environment
 	execs   sync.WaitGroup    // the executions OnRun started
 }
 
@@ -147,6 +166,31 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 	r.claude = testutil.FakeClaude(t, claudeScript)
 	dir := t.TempDir()
 	r.dir = dir
+	r.iam = gcpfake.NewIAMCredentials(t)
+	r.iam.AddSigner(testutil.BudgetSigner)
+	r.itk = gcpfake.NewIdentityToolkit(t, r.iam, testutil.BudgetAPIKey, "aurora-fp")
+	// The installation's credentials service: the host its launches ask for a
+	// run's ticket and its runs claim at, and — this repository being on the
+	// switch — the host their model calls go to. It mints the identity a claim
+	// is answered with, as the real service does, through the fake IAM
+	// Credentials API this installation's signer account is reached at. Until a
+	// test scripts an upstream (gatewayRig), a model call is a test error:
+	// these runs are not meant to make one.
+	r.svc = newClaimStandIn(t)
+	r.svc.next = idleUpstream(t)
+	r.meta = newMetadataStandIn(t)
+	r.cert = r.svc.certFile(t, dir)
+	// The launch mints its own Google ID token with gcloud, and presents it to
+	// the service on the ask (launch_identity's presentedIdentity).
+	fakeGcloud(t)
+	signer, err := token.NewIAMSigner(testutil.BudgetSigner, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.launcher"}), token.WithIAMEndpoint(r.iam.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.svc.mint = func(slug, run string) (string, error) {
+		return token.MintAt(context.Background(), signer, token.Claims{Slug: slug, Run: run,
+			FX: token.ExpiryFX(time.Now(), time.Hour), FP: cloudProjectName, RB: "someone@example.com"}, time.Now())
+	}
 	for _, o := range opts {
 		o(r)
 	}
@@ -158,9 +202,6 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 		r.budget.DB.Set(budget.PathCapsDefaults, map[string]any{"repoDailyMicros": 50_000_000, "repoPerRunMicros": 5_000_000})
 		r.budget.DB.Set(budget.PathLimits, map[string]any{"maxReserveMicros": 5_000_000})
 	}
-	r.iam = gcpfake.NewIAMCredentials(t)
-	r.iam.AddSigner(testutil.BudgetSigner)
-	r.itk = gcpfake.NewIdentityToolkit(t, r.iam, testutil.BudgetAPIKey, "aurora-fp")
 	bucket := filepath.Join(dir, "runs")
 	if err := os.MkdirAll(bucket, 0o755); err != nil {
 		t.Fatal(err)
@@ -208,8 +249,13 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 	if err := os.MkdirAll(filepath.Dir(r.cfg), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// The credentials service is the installation's own (credentials_service),
+	// and this repository's record says its root was applied with the switch on
+	// (credentials_service_ready): a launch judges the two together and refuses
+	// a repository it cannot hand an identity its run could claim (LM18, R7).
 	cfg := "version: 1\nname: " + cloudProjectName + "\ngcp_project: " + cloudProject + "\nregion: " + cloudRegion + "\nruns_bucket: fugaro-runs-" + cloudProject + "\n" +
 		"bucket_url: '" + r.bucket + "'\nuser: someone@example.com\n" + r.budget.ConfigBlock() +
+		"credentials_service:\n  url: " + r.svc.URL + "\n" +
 		"endpoints:\n  run: '" + r.run.URL + "/'\n  logging: '" + r.logging.URL + "/'\n  iam_credentials: '" + r.iam.URL + "/'\n  no_auth: true\n" +
 		"repos:\n  acme/app: { provider: " + cloudProvider + ", base_branch: main, workflows: [" + cloudWorkflow + "] }\n"
 	if err := os.WriteFile(r.cfg, []byte(cfg), 0o600); err != nil {
@@ -245,17 +291,11 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 		// Under r.mu, so that wait sees the Add happen first.
 		r.mu.Lock()
 		r.calls = append(r.calls, c)
-		if m := c.Env["FUGARO_BUDGET_TOKEN"]; m != "" {
-			if r.seals == nil {
-				r.seals = map[string]string{}
-			}
-			r.seals[c.Env["FUGARO_RUN"]] = m
-		}
 		r.execs.Add(1)
 		r.mu.Unlock()
 		go func() {
 			defer r.execs.Done()
-			r.execute(full, c.Env["FUGARO_RUN"], tmp)
+			r.execute(full, c, tmp)
 		}()
 	})
 	return r
@@ -275,9 +315,15 @@ func (r *cloudRig) fullName(short string) string {
 }
 
 // execute runs `fugaro exec` as execution full (already running in the
-// fake) of run, as Cloud Run would, and returns its exit code. A hard
-// cancel through the fake kills it, as Cloud Run stops the container.
-func (r *cloudRig) execute(full, run, tmp string) int {
+// fake) of the launch call, as Cloud Run would, and returns its exit code. A
+// hard cancel through the fake kills it, as Cloud Run stops the container.
+//
+// The execution's environment is the job's own (this installation's database)
+// plus what the launch put in the override — the run's name, its ticket and
+// the address of the service it claims at — exactly as Cloud Run gives a
+// container the job's environment under the execution's overrides.
+func (r *cloudRig) execute(full string, c gcpfake.RunCall, tmp string) int {
+	run := c.Env["FUGARO_RUN"]
 	id, _ := backend.ParseExecution(full)
 	ctx, cancel := context.WithTimeout(context.Background(), childTimeout)
 	defer cancel()
@@ -301,12 +347,11 @@ func (r *cloudRig) execute(full, run, tmp string) int {
 		r.t.Errorf("creating the managed settings directory: %v", err)
 		return -1
 	}
+	// The managed settings are relocated, which the loopback credentials
+	// service address on this execution is what lets a run do (checkTestHooks):
+	// the service is this run's upstream, so the test upstream the flag used to
+	// need is not a thing a switched run may name at all.
 	args = append(args, "--managed-settings", filepath.Join(managed, "managed-settings.json"))
-	upstream := r.gatewayUpstream
-	if upstream == "" {
-		upstream = idleUpstream(r.t)
-	}
-	args = append(args, "--gateway-upstream", upstream)
 	if r.gatewayUpstream != "" {
 		r.mu.Lock()
 		budgetEnv = []string{"FUGARO_BUDGET_MODE=" + r.budgetMode}
@@ -321,16 +366,25 @@ func (r *cloudRig) execute(full, run, tmp string) int {
 		r.t.Errorf("writing the fails file: %v", err)
 		return -1
 	}
-	cmd.Env = append(withoutEnv(os.Environ(), "ANTHROPIC_API_KEY", "FUGARO_RUN", "FUGARO_BUCKET", "FUGARO_BUDGET_MODE", "FUGARO_MAX_RUN_USD", "FUGARO_MODEL_PRICES", "FUGARO_MANAGED_SETTINGS"),
+	cmd.Env = append(withoutEnv(os.Environ(), "ANTHROPIC_API_KEY", "FUGARO_RUN", "FUGARO_BUCKET", "FUGARO_BUDGET_MODE", "FUGARO_MAX_RUN_USD", "FUGARO_MODEL_PRICES", "FUGARO_MANAGED_SETTINGS",
+		identitywire.TicketEnv, credentialsServiceURLEnv),
 		"CLOUD_RUN_EXECUTION="+id.Name, "CLOUD_RUN_JOB="+id.Job,
 		"FUGARO_BACKEND=cloud-run", "FUGARO_GCP_PROJECT="+cloudProject, "FUGARO_PROJECT="+cloudProjectName, "FUGARO_REGION="+cloudRegion,
 		"ANTHROPIC_API_KEY="+cloudSecret, "FIXTURE_FAILS_FILE="+failsFile, "HOME="+tmp)
-	r.mu.Lock()
-	if m := r.seals[run]; m != "" {
-		budgetEnv = append(budgetEnv, "FUGARO_BUDGET_TOKEN="+m)
+	// What the launch put on this execution — the run's name, the ticket it was
+	// issued and the address of the service it claims at — is what Cloud Run
+	// gives the container on top of the job's own environment, and the rig's
+	// own mode and cap follow it, as the test's answer about this run.
+	launchEnv := make([]string, 0, len(c.Env))
+	for k, v := range c.Env {
+		launchEnv = append(launchEnv, k+"="+v)
 	}
-	r.mu.Unlock()
-	cmd.Env = hermeticEnv(append(append(cmd.Env, r.budget.Env()...), budgetEnv...))
+	cmd.Env = hermeticEnv(append(append(append(cmd.Env, r.budget.Env()...), launchEnv...), budgetEnv...))
+	// After hermeticEnv, which points every process at a metadata server that
+	// answers nothing: this run mints the Google ID token it identifies itself
+	// to the credentials service with (internal/runner's serviceIdentities), so
+	// the stand-in is what answers that read.
+	cmd.Env = append(cmd.Env, "GCE_METADATA_HOST="+r.meta, "SSL_CERT_FILE="+r.cert)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGQUIT) } // a hang leaves a goroutine dump
 	cmd.WaitDelay = 5 * time.Second
 	var stdout bytes.Buffer
@@ -419,7 +473,10 @@ func (r *cloudRig) cli(args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, r.fugaro, args...)
 	cmd.Env = append(withoutEnv(os.Environ(), "ANTHROPIC_API_KEY", "FUGARO_CONFIG", "FUGARO_PROJECT", "FUGARO_GCP_PROJECT", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"),
 		"XDG_CONFIG_HOME="+r.xdgConfig, "XDG_CACHE_HOME="+filepath.Join(r.dir, "xdg-cache"))
-	cmd.Env = hermeticEnv(cmd.Env)
+	// The launch presents its own machine's identity to the service, minted at
+	// the metadata server (launch_identity's presentedIdentity), so the CLI is
+	// pointed at the stand-in too.
+	cmd.Env = append(hermeticEnv(cmd.Env), "SSL_CERT_FILE="+r.cert, "GCE_METADATA_HOST="+r.meta)
 	cmd.Dir = r.t.TempDir() // not a checkout
 	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
@@ -536,14 +593,16 @@ func (r *cloudRig) runCalls() []gcpfake.RunCall {
 }
 
 // duplicate starts a second execution of run as Cloud Run might (a retried
-// task, or a double launch that slipped through) and waits for it.
+// task, or a double launch that slipped through) and waits for it. It carries
+// the run's name and nothing else: Cloud Run replays the job's own
+// environment, and the overrides the first launch wrote are that execution's.
 func (r *cloudRig) duplicate(run string) (full string, code int) {
 	r.t.Helper()
 	full = r.run.Start(r.job)
 	r.run.SetState(full, backend.StateRunning)
 	r.execs.Add(1)
 	defer r.execs.Done()
-	return full, r.execute(full, run, r.t.TempDir())
+	return full, r.execute(full, gcpfake.RunCall{Env: map[string]string{"FUGARO_RUN": run}}, r.t.TempDir())
 }
 
 // checkNoSecret fails if any form of cloudSecret appears in the output of
@@ -1212,11 +1271,14 @@ func pricedFixtureFiles(t *testing.T) map[string]string {
 }
 
 // gatewayRig makes the rig's jobs run an api-key workflow through the
-// budget gateway, against the fake upstream at upstream: the repository
-// pins priced models, and each job gets mode and, when not empty, cap.
+// budget gateway, against the fake model API at upstream: the repository
+// pins priced models, and each job gets mode and, when not empty, cap. The
+// calls reach that fake through the installation's credentials service, which
+// is this run's upstream (svc proxies to it), as a switched repository's do.
 func gatewayRig(upstream, mode, capUSD string) rigOption {
 	return func(r *cloudRig) {
 		r.gatewayUpstream, r.budgetMode, r.budgetCap = upstream, mode, capUSD
+		r.svc.next = upstream
 		r.seedRemote(pricedFixtureFiles(r.t))
 	}
 }
@@ -1234,12 +1296,15 @@ func criticalRigor(r *cloudRig) {
 }
 
 // pricedUpstream is a fake model upstream that answers every call as a small
-// priced sonnet message, so the gateway has a cost to record.
+// priced sonnet message, so the gateway has a cost to record. Every answer is
+// the credentials service's (e2eServed): the calls reach this fake through the
+// service, which is what tells the gateway whose credential paid for the call
+// and so what it costs.
 func pricedUpstream(t *testing.T) string {
 	t.Helper()
 	upstream, srv := anthropicfake.New(t)
 	upstream.Func = func(*http.Request, []byte) anthropicfake.Reply {
-		return anthropicfake.MessageOK("claude-sonnet-5-5", pricing.Usage{Input: 1000, Output: 500})
+		return e2eServed("api-key", anthropicfake.MessageOK("claude-sonnet-5-5", pricing.Usage{Input: 1000, Output: 500}))
 	}
 	return srv.URL
 }
@@ -1294,7 +1359,7 @@ func implementCalling(t *testing.T, n int) string {
 func TestCloudGatewayRunSecretScan(t *testing.T) {
 	upstream, srv := anthropicfake.New(t)
 	upstream.Func = func(*http.Request, []byte) anthropicfake.Reply {
-		return anthropicfake.MessageOK("claude-sonnet-5-5", pricing.Usage{Input: 100, Output: 50})
+		return e2eServed("api-key", anthropicfake.MessageOK("claude-sonnet-5-5", pricing.Usage{Input: 100, Output: 50}))
 	}
 	script := `{"calls":[` + implementCalling(t, 1) + `,` + reviewShip + `]}`
 	r := newCloudRig(t, script, 100*time.Millisecond, gatewayRig(srv.URL, "enforce", "5"), fixedWorkdir)
@@ -1321,8 +1386,16 @@ func TestCloudGatewayRunSecretScan(t *testing.T) {
 			}
 		}
 	}
-	if seen := upstream.Seen(); len(seen) != 1 || seen[0].Header.Get("x-api-key") != cloudSecret {
-		t.Fatalf("the upstream saw %d calls; the real key must be in x-api-key", len(seen))
+	// This repository's runs reach the model through the installation's
+	// credentials service (F30), so the call the fake upstream sees is the
+	// service's own: the job's key is nowhere on it — the service adds the
+	// credential it holds — and what the gateway puts there instead is its
+	// service call's two identities (serviceUpstream), which is what the
+	// stand-in in front of the fake proxies through.
+	if seen := upstream.Seen(); len(seen) != 1 || seen[0].Header.Get("x-api-key") == cloudSecret ||
+		seen[0].Header.Get(gateway.HeaderRunIdentity) == "" || seen[0].Header.Get(gateway.HeaderRunJob) == "" ||
+		!strings.HasPrefix(seen[0].Header.Get("Authorization"), "Bearer ") {
+		t.Fatalf("the upstream saw %d calls: %+v; want one carrying the run's own identity and no key of the job's", len(seen), seen)
 	}
 
 	// A cap below one call: the call is refused, the run halts, the draft stays.
@@ -1395,7 +1468,7 @@ func (r *cloudRig) pushBranch(branch, extra string) {
 func TestCloudBranchRaisesCapIsClamped(t *testing.T) {
 	upstream, srv := anthropicfake.New(t)
 	upstream.Func = func(*http.Request, []byte) anthropicfake.Reply {
-		return anthropicfake.MessageOK("claude-sonnet-5-5", pricing.Usage{Output: 600000}) // $6
+		return e2eServed("api-key", anthropicfake.MessageOK("claude-sonnet-5-5", pricing.Usage{Output: 600000})) // $6
 	}
 	script := `{"calls":[` + implementCalling(t, 2) + `,` + reviewShip + `]}`
 	r := newCloudRig(t, script, 100*time.Millisecond, gatewayRig(srv.URL, "enforce", "5"), criticalRigor, fixedWorkdir)

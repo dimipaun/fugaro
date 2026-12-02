@@ -3,12 +3,12 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
@@ -27,9 +27,7 @@ var contextRepos = []string{"acme/lib", "acme/other"}
 // cannot reach it is refused (contextReposRefusal).
 func contextLaunchFixture(t *testing.T) *launchBudgetFixture {
 	t.Helper()
-	f := newLaunchBudget(t, "enforce")
-	f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n")
-	return f
+	return newLaunchBudget(t, "enforce")
 }
 
 // publishAllowOnly publishes a policy whose allow_repos is exactly allow. It
@@ -126,6 +124,7 @@ func TestRunContextRefusedOnBitbucket(t *testing.T) {
 // words, rather than recorded a list the run could never read.
 func TestRunContextRefusedWithoutService(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
+	f.noCredentialsService(t)
 	_, _, err := contextRun(t, f, "acme/lib")
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("a context repository on an installation with no credentials service = %v, want a user refusal", err)
@@ -150,16 +149,14 @@ func TestRunContextRefusedWithoutService(t *testing.T) {
 	}
 }
 
-// TestTokenContextClaimMatchesTask: the list a launch records on the task and
+// TestTheAskNamesTheTasksContextRepos: the list a launch records on the task and
 // the list it mints into the run's identity are the same list (D613). The
 // runner reads the task and the credentials service can read nothing but the
 // claim, so a pair that disagreed would let a run read a repository its
 // identity does not name — or name one it was never admitted for.
-func TestTokenContextClaimMatchesTask(t *testing.T) {
+func TestTheAskNamesTheTasksContextRepos(t *testing.T) {
 	f := contextLaunchFixture(t)
 	publishAllowOnly(t, f, "github/acme/*")
-	var env map[string]string
-	f.run.OnRun = func(c gcpfake.RunCall) { env = c.Env }
 	if _, _, err := contextRun(t, f, contextRepos...); err != nil {
 		t.Fatal(err)
 	}
@@ -172,51 +169,18 @@ func TestTokenContextClaimMatchesTask(t *testing.T) {
 			t.Fatalf("the stored task names %v, want %v", spec.ContextRepos, contextRepos)
 		}
 	}
-	claims := claimsOf(t, f, unsealed(t, markerKey(t, env), []byte(readToken(t, f.cloudFixture, budgetRun)), budgetRun))
-	repos, ok := claims[token.ClaimContextRepos].([]any)
-	if !ok || len(repos) != len(spec.ContextRepos) {
-		t.Fatalf("the identity's %s = %v, want the task's %v", token.ClaimContextRepos, claims[token.ClaimContextRepos], spec.ContextRepos)
+	ask := oneAskedTicket(t, f.cloudFixture)
+	if !slices.Equal(ask.ContextRepos, spec.ContextRepos) {
+		t.Fatalf("the ask names the context repositories %v, want the task's %v: the run's identity carries what the run is allowed to read", ask.ContextRepos, spec.ContextRepos)
 	}
-	for i, want := range spec.ContextRepos {
-		if repos[i] != want {
-			t.Fatalf("the identity's %s = %v, want the task's %v", token.ClaimContextRepos, claims[token.ClaimContextRepos], spec.ContextRepos)
-		}
-	}
-	// A launch that names none mints exactly the claim set every earlier
-	// release minted: the claim is written only when the run has it.
+	// A launch that names none asks for a run with no context repository.
 	plain := contextLaunchFixture(t)
 	publishAllowOnly(t, plain, "github/acme/*")
-	var plainEnv map[string]string
-	plain.run.OnRun = func(c gcpfake.RunCall) { plainEnv = c.Env }
 	if _, _, err := runBudget(t); err != nil {
 		t.Fatal(err)
 	}
-	without := claimsOf(t, plain, unsealed(t, markerKey(t, plainEnv), []byte(readToken(t, plain.cloudFixture, budgetRun)), budgetRun))
-	if v, ok := without[token.ClaimContextRepos]; ok {
-		t.Fatalf("a launch naming no context repository minted %s = %v", token.ClaimContextRepos, v)
-	}
-}
-
-// TestRunContextRefusedOverTheClaimBound: the identity provider refuses a
-// custom token whose claims pass the bound the token package carries
-// (token.MaxClaimsBytes), and it refuses it at the exchange — inside the run,
-// long after this launcher was told the launch had succeeded. So a launch
-// whose context repositories would pass the bound is refused here, before a
-// signature is asked for and before an execution exists.
-func TestRunContextRefusedOverTheClaimBound(t *testing.T) {
-	f := contextLaunchFixture(t)
-	publishAllowOnly(t, f, "github/acme/*")
-	long := make([]string, 0, task.MaxContextRepos)
-	for i := 0; i < task.MaxContextRepos; i++ {
-		long = append(long, "acme/"+strings.Repeat("r", 180)+string(rune('a'+i)))
-	}
-	wantRefused(t, f.cloudFixture, "custom token may carry",
-		append([]string{"run", "--repo", "acme/app", "--run-id", budgetRun}, contextArgs(long)...)...)
-	if n := len(f.iam.SignCalls()); n != 0 {
-		t.Fatalf("%d claim sets were signed for a refused launch", n)
-	}
-	if tok := readToken(t, f.cloudFixture, budgetRun); tok != "" {
-		t.Error("the refused launch left a budget token in the bucket")
+	if repos := oneAskedTicket(t, plain.cloudFixture).ContextRepos; len(repos) != 0 {
+		t.Fatalf("an ask for a run naming no context repository names %v, want none", repos)
 	}
 }
 
@@ -343,8 +307,6 @@ func TestRunContextRefusedWithNoPolicy(t *testing.T) {
 func TestRunContextReposAreStoredCanonical(t *testing.T) {
 	f := contextLaunchFixture(t)
 	publishAllowOnly(t, f, "github/acme/*")
-	var env map[string]string
-	f.run.OnRun = func(c gcpfake.RunCall) { env = c.Env }
 	if _, _, err := contextRun(t, f, "Acme/Lib.git"); err != nil {
 		t.Fatal(err)
 	}
@@ -352,10 +314,8 @@ func TestRunContextReposAreStoredCanonical(t *testing.T) {
 	if len(spec.ContextRepos) != 1 || spec.ContextRepos[0] != "acme/lib" {
 		t.Fatalf("the stored task names %v, want [acme/lib]", spec.ContextRepos)
 	}
-	claims := claimsOf(t, f, unsealed(t, markerKey(t, env), []byte(readToken(t, f.cloudFixture, budgetRun)), budgetRun))
-	repos, ok := claims[token.ClaimContextRepos].([]any)
-	if !ok || len(repos) != 1 || repos[0] != "acme/lib" {
-		t.Fatalf("the identity's %s = %v, want [acme/lib]", token.ClaimContextRepos, claims[token.ClaimContextRepos])
+	if repos := oneAskedTicket(t, f.cloudFixture).ContextRepos; len(repos) != 1 || repos[0] != "acme/lib" {
+		t.Fatalf("the ask names the context repositories %v, want [acme/lib]", repos)
 	}
 }
 
@@ -420,8 +380,8 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 	if _, _, err := contextRun(t, own, "acme/lib"); err != nil {
 		t.Fatalf("--context on a launch that runs on the repository's own job: %v", err)
 	}
-	if got := launchedEnv[envCredentialsServiceURL]; got != launchCredsURL {
-		t.Fatalf("the launch passed the gate and the execution was handed %q, want %s: the gate and the execution disagree about the address", got, launchCredsURL)
+	if got := launchedEnv[envCredentialsServiceURL]; got != credentialsServiceURL {
+		t.Fatalf("the launch passed the gate and the execution was handed %q, want %s: the gate and the execution disagree about the address", got, credentialsServiceURL)
 	}
 
 	// The same repository and the same switch, on a document that selects a
@@ -430,7 +390,7 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 		f := newProjectJobFixtureMode(t, "enforce")
 		publishPolicy(t, f.launchBudgetFixture, contextCascadeSharedPolicy())
 		f.db.Set(rules.PathCredsRulesMarker(), rules.CredsRulesVersion)
-		f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n")
+		f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceURL+"\n")
 		if recorded {
 		}
 		projectJobCheckoutYAML(t, projectJobCascadeRepoYAML)
@@ -444,8 +404,8 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 	if _, _, err := runBudget(t, "--context", "acme/lib"); err != nil {
 		t.Fatalf("--context on a launch on a switched shared project job %s: %v", switched.job, err)
 	}
-	if got := sharedEnv[envCredentialsServiceURL]; got != launchCredsURL {
-		t.Fatalf("the launch passed the gate and the shared job's execution was handed %q, want %s", got, launchCredsURL)
+	if got := sharedEnv[envCredentialsServiceURL]; got != credentialsServiceURL {
+		t.Fatalf("the launch passed the gate and the shared job's execution was handed %q, want %s", got, credentialsServiceURL)
 	}
 	// And the pair the gate judges with agrees: the switched repository's own
 	// job and the shared job it runs on are both handed the address.

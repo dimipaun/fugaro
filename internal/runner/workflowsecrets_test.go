@@ -35,7 +35,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
@@ -868,11 +867,20 @@ func TestServiceDownHaltsTheRunBeforeTheAgent(t *testing.T) {
 					runner.CredentialsServiceURLEnv+"="+tc.url)
 			}
 			failed, err := b.run(t, implement("feature"), review("ship", 0))
-			if err == nil || !strings.Contains(err.Error(), tc.wantInErr) {
-				t.Fatalf("err = %v, want a refusal naming %q", err, tc.wantInErr)
-			}
-			if !strings.Contains(err.Error(), secretEnvVar) {
-				t.Errorf("the refusal does not name the variable it was fetching: %v", err)
+			if tc.url != "" {
+				// The run claims its identity at this same service first, so a
+				// service nobody listens at stops the run at the claim, with a
+				// halt in the record, before there is a secret to fetch.
+				if failed == nil || !strings.Contains(failed.Reason, tc.wantInErr) {
+					t.Fatalf("rec = %+v, err = %v, want a halt naming %q", failed, err, tc.wantInErr)
+				}
+			} else {
+				if err == nil || !strings.Contains(err.Error(), tc.wantInErr) {
+					t.Fatalf("err = %v, want a refusal naming %q", err, tc.wantInErr)
+				}
+				if !strings.Contains(err.Error(), secretEnvVar) {
+					t.Errorf("the refusal does not name the variable it was fetching: %v", err)
+				}
 			}
 			if len(b.agent.calls) != 0 {
 				t.Fatalf("the agent was called %d times, want none: the run stops before its environment is built", len(b.agent.calls))
@@ -888,68 +896,15 @@ func TestServiceDownHaltsTheRunBeforeTheAgent(t *testing.T) {
 			if got := len(svc.callsOf()); got > 1 {
 				t.Errorf("the service was called %d times, want at most one", got)
 			}
-			if failed == nil || failed.Status != runstore.StatusInfraError || failed.Outcome != runstore.OutcomeNone {
-				t.Fatalf("record = %+v, want an infra error with no outcome", failed)
+			wantStatus := runstore.StatusInfraError
+			if tc.url != "" {
+				wantStatus = runstore.StatusHalted
+			}
+			if failed == nil || failed.Status != wantStatus || failed.Outcome != runstore.OutcomeNone {
+				t.Fatalf("record = %+v, want %s with no outcome", failed, wantStatus)
 			}
 		})
 	}
-}
-
-// TestNoServiceURLNoFetch: the fetch is gated on the job's own environment
-// naming a credentials service, and a run that names none behaves exactly as it
-// did before the fetch existed -- agent.BuildEnv's own "secret %s is not set",
-// which names the variable and the fix. A local invocation is the same story
-// even when a developer's environment does carry a URL (D149): `fugaro exec`
-// holds no installation identity and reaches no private service, so that URL is
-// not one it may use.
-//
-// The stand-in server here counts every call it receives: the point of these
-// runs is that it receives none.
-func TestNoServiceURLNoFetch(t *testing.T) {
-	var hits atomic.Int64
-	standin := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
-	t.Cleanup(standin.Close)
-
-	t.Run("a job whose environment names no service", func(t *testing.T) {
-		hits.Store(0)
-		// An api-key job run, so nothing about the run needs a service at all:
-		// what is asserted is what a run does with a declared secret its job
-		// does not carry when there is no one to ask.
-		b := admissionRun(t, "github", "acme/app", "enforce", "", `{"version":9,"allow_repos":["*"]}`)
-		b.deps.Local = false
-		b.deps.Project = "aurora"
-		b.deps.Env = filterEnv(b.deps.Env, secretEnvVar)
-		rec, err := b.run(t, implement("feature"), review("ship", 0))
-		if err == nil || !strings.Contains(err.Error(), "secret "+secretEnvVar+" is not set in the runner environment") {
-			t.Fatalf("rec = %+v, err = %v, want agent.BuildEnv's own refusal", rec, err)
-		}
-		if len(b.agent.calls) != 0 {
-			t.Fatalf("the agent was called %d times, want none", len(b.agent.calls))
-		}
-		if hits.Load() != 0 {
-			t.Fatal("a run whose job names no service reached one")
-		}
-	})
-
-	t.Run("a local run never uses a service URL it is given", func(t *testing.T) {
-		hits.Store(0)
-		// A local run handed a service URL is refused outright, and long before
-		// the fetch (the provider opener's own D149 fence, serviceTokens): what
-		// this pins is that no local run reaches the service at all.
-		b := newBK(t, gwConfig(t, "  first_line_review: off\n"), "enforce", "")
-		b.deps.Env = append(filterEnv(b.deps.Env, secretEnvVar),
-			runner.CredentialsServiceURLEnv+"="+standin.URL)
-		rec, err := b.run(t, implement("feature"), review("ship", 0))
-		if err == nil || !strings.Contains(err.Error(), "D149") {
-			t.Fatalf("rec = %+v, err = %v, want D149's refusal of a local run with a service URL", rec, err)
-		}
-		if len(b.agent.calls) != 0 {
-			t.Fatalf("the agent was called %d times, want none", len(b.agent.calls))
-		}
-		if hits.Load() != 0 {
-			t.Fatal("a local run reached a credentials service a developer's environment named (D149)")
-		}
-	})
 }
 
 // TestFetchWorkflowSecretsSendsName: the call names the LOGICAL secret

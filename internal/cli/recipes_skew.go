@@ -9,7 +9,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -224,10 +223,10 @@ const (
 // direction the gate wants, since a run holding a ticket on an older runner
 // cannot work at all.
 //
-// It is asked for a launch that holds a ticket and NOT for one on the bridge
-// (R7, LM6's call site): a launch the service does not serve signs locally as
-// before and its execution carries the old seal marker, which a runner of an
-// older release still opens, so nothing about it is judged here.
+// LM18 removed the bridge that this gate's own subject was fenced against: a
+// launch the installation's service does not serve is refused at the ask now
+// (launch_identity.go), so every run that is launched holds a ticket and this
+// gate judges every one of them.
 //
 // It names 0.29.0, the earliest release that can carry the claim, and not
 // either of the two numbers a reader of this tree might expect instead: 0.27.0
@@ -256,18 +255,33 @@ const (
 	identityKnows   = "the identity claim (the ticket its execution carries, presented to the service with the job's own ID token and exchanged for the run's identity)"
 )
 
+// identityGateOff is a test seam: a fixture whose subject is another *Since
+// gate's boundary launches on the images that gate names, which predate the
+// identity claim, so it switches this one off; the tests of this gate switch it
+// back on (strictIdentityGate).
+var identityGateOff bool
+
+// servedGatesOff is identityGateOff's twin for the gates whose condition is
+// that the credentials service serves the repository (proxy, model credential,
+// provider keys, workflow secrets): every launch holds a service now, so a
+// fixture whose subject is another gate's boundary switches them off, and the
+// tests of those gates switch them back on (strictServedGates).
+var servedGatesOff bool
+
 // identityGate refuses a launch that holds a ticket for its run's identity on
 // a job image whose runner cannot claim it (identitySince): such a run's
-// execution carries the ticket and no sealed object, so a runner that does not
-// know the claim stops at bootstrap with no identity at all.
+// execution carries the ticket, so a runner that does not know the claim stops
+// at bootstrap with no identity at all.
 //
-// It is judged beside the seal's, the proxy's, the model credential's and the
-// workflow secrets' gates, from the same build record and the same local
-// config — but by its caller and not by a condition of its own: LM6 asks it
-// where the launch really holds a ticket, and never where the service answered
-// "not served" and the launch fell back to signing locally (R7). A launch on
-// the bridge is judged by every gate it always was and nothing here.
+// It is judged beside the proxy's, the model credential's and the workflow
+// secrets' gates, from the same build record and the same local config — but by
+// its caller and not by a condition of its own: LM6 asks it where the launch
+// really holds a ticket, and the ask refuses every launch the service will not
+// answer, so no launch passes it unjudged (R7, LM18).
 func (e *cloudEnv) identityGate(ctx context.Context, slug string, spec *task.Spec, kind string, clone bool, warn io.Writer) error {
+	if identityGateOff {
+		return nil
+	}
 	if clone {
 		return checkCloneImageSince(e.lc, spec, identitySince, identitySubject, identityKnows, "", warn)
 	}
@@ -1129,38 +1143,6 @@ const gitSecretIDSince = "0.7.5"
 // older build record, the same way checkImageSince already gates
 // recipesSince and layeredSince.
 const namedTokensSince = "0.6.5"
-
-// sealSince is the first fugaro release whose runner reads a sealed budget
-// token (docs/budget-token-channel/spec.md §7.1): the marker's value is the
-// launch's seal key, parsed strictly and never echoed, the key is registered
-// with the run's redactor before anything can print it, and the token object
-// is read from tokens/, never from runs/ and never as plaintext. A runner
-// before it does none of that — an image built before the seal's runner half
-// formats a marker value it cannot parse into its bootstrap error, so the
-// launch's key would land in the run's record (§7.4, D19) — so a launch that
-// mints a budget token is refused against a job image older than this, before
-// the claim, the mint or the object (sealGate). It is D19's "runner and image
-// first, launcher second" as a gate rather than as an ordering of
-// deployments, which the owner accepted as the alternative. It names the
-// release the seal ships in (0.9.0, the design's "Which release" paragraph);
-// docs/release.md's ("Before you tag") checklist verifies it the way it does
-// for the other *Since constants.
-const sealSince = "0.9.0"
-
-// sealRunnerIntroduced is when the seal's runner half (#417, Slice A) reached
-// the integration branch (its merge into next-0.9, 2026-10-17 17:45:33 UTC).
-// A job image whose base is not a release has no version to compare with
-// sealSince. Its build record is rendered by the base's own fugaro, which
-// says so when it reads the sealed token (Record.SealedBudgetToken, a pass);
-// failing that, the record's built_at is the job image's build time, and a
-// job image built before this cannot hold a runner that reads the sealed
-// token, so the seal gate refuses it (the owner's answer of 2026-10-17: a
-// development image that predates the seal is refused, one that cannot be
-// shown either way is warned about). A job image built after it, with no
-// such statement, may have been built FROM an older base, which the record
-// cannot show (built_at is not the base's build time): that one is only
-// warned about.
-var sealRunnerIntroduced = time.Date(2026, 10, 17, 17, 45, 33, 0, time.UTC)
 
 // titlesSince is the first fugaro release whose runner reads a task's title
 // (task.Spec.Title, fugaro run --title): an older runner refuses the field

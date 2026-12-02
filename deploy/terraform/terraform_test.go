@@ -4283,14 +4283,13 @@ func TestComputeBaseImageIsInTheInstallationsRegistry(t *testing.T) {
 	}
 }
 
-// The signer's own IAM is the launchers' and operators' minter grant on the
-// signer account, and nothing else: no role on the project names it, and no
-// other service account IAM resource grants on it.
-// Every grant on the runs' signer is the token-minter role: the two rows the
-// account may carry — the people's, `local.people` behind LM11's switch, and
-// the issuer's own (LM11; D3121) — and no project-level role reaches it at
-// all. The people's row's own exclusions (a viewer is never among them, and
-// neither is the signer itself) are asserted in
+// The signer's own IAM is the issuer's minter grant on the signer account, and
+// nothing else: no role on the project names it, and no other service account
+// IAM resource grants on it. Every grant on the runs' signer is the
+// token-minter role — the issuer's row is the one the account carries since
+// LM18 took the people's away — and no project-level role reaches it at all.
+// The people's row's own exclusions (a viewer was never among them, and neither
+// was the signer itself) are asserted in
 // roots/firebase/tests/firebase.tftest.hcl, where the plan can read them.
 func TestSignerIAMIsMinterOnly(t *testing.T) {
 	grants := 0
@@ -4300,8 +4299,8 @@ func TestSignerIAMIsMinterOnly(t *testing.T) {
 				continue
 			}
 			grants++
-			if blk.name != "google_service_account_iam_member.minter" && blk.name != "google_service_account_iam_member.issuer_minter" {
-				t.Errorf("%s: %s grants on the signer and is neither of its two rows: the people's minter (`local.people`) or the issuer's (LM11's issuer_minter, the credentials service's own account)", path, blk.name)
+			if blk.name != "google_service_account_iam_member.issuer_minter" {
+				t.Errorf("%s: %s grants on the signer, and the issuer's own row (LM11's issuer_minter, the credentials service's own account) is the only one it carries", path, blk.name)
 			}
 			if sq := squash(blk.body); !strings.Contains(sq, "google_project_iam_custom_role.token_minter.name") && !strings.Contains(sq, `role = "projects/${var.project}/roles/fugaroTokenMinter"`) {
 				t.Errorf("%s: %s grants on the signer something other than the minter role", path, blk.name)
@@ -4313,8 +4312,8 @@ func TestSignerIAMIsMinterOnly(t *testing.T) {
 			}
 		}
 	})
-	if grants != 2 {
-		t.Errorf("want two grants on the signer (the people's minter and the issuer's), got %d", grants)
+	if grants != 1 {
+		t.Errorf("want one grant on the signer (the issuer's), got %d", grants)
 	}
 }
 
@@ -4409,38 +4408,35 @@ func TestIssuerMinterIsOneSpelling(t *testing.T) {
 	}
 }
 
-// TestPeopleMinterIsBehindTheSwitch (launcher-does-not-mint plan task LM11;
-// D3121): the row that lets a launcher or an operator sign a run's identity is
-// behind one switch, the switch is ON at its default, and both the switch and
-// the issuer's account reach the module from the root — an input the root
-// drops is a switch nothing can turn and a row nobody can enable, which no
-// root run can see (a run's assertions cannot reach into a child module, the
-// same reason TestFirebaseRootPassesTheWorkspacePinToTheModule exists).
+// TestPeopleMinterRowAndSwitchAreGone (launcher-does-not-mint plan tasks LM11
+// and LM18; D3121): the row that let a launcher or an operator sign a run's
+// identity, and the switch LM14 turned it off with, are out of the Firebase
+// module and out of its root — a launcher of this release mints nothing and
+// asks the credentials service for the run's ticket, so the grant is gone
+// rather than switched off. What is left is the issuer's own account, which the
+// root still declares and passes (a root input the module does not read is a
+// grant nothing can make).
 //
-// Why the default is the load-bearing half: with it off, the first `fugaro
-// update` carrying this change would remove every launcher's and every
-// operator's way to mint while the issuer's row is not yet in the installation
-// — every launch of an installation that had not been told to update would
-// fail. The switch is what makes the row's removal a step the update takes in
-// the one plan that has the issuer answering (LM14, R8), and not a
-// consequence of taking the release.
-func TestPeopleMinterIsBehindTheSwitch(t *testing.T) {
+// The row's removal is a delete an installation whose state still holds the
+// instances plans, and it is admitted by name (infra.IdentityAllowDelete reads
+// the addresses, and both callers keep a test of their own): this test is about
+// the module and the root, so it reads the files.
+func TestPeopleMinterRowAndSwitchAreGone(t *testing.T) {
 	const path = "gcp/modules/firebase/iam.tf"
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := ""
 	for _, blk := range resourceBlocks(t, path, b, "google_service_account_iam_member") {
 		if blk.name == "google_service_account_iam_member.minter" {
-			row = squash(blk.body)
+			t.Errorf("%s declares google_service_account_iam_member.minter again: LM18 removed the people's row, and a row that comes back is a launcher that can sign an identity for anyone in the project", path)
 		}
 	}
-	if row == "" {
-		t.Fatalf("%s declares no google_service_account_iam_member.minter: it is the people's row this switch gates", path)
-	}
-	if !strings.Contains(row, "for_each = var.people_minter ? local.people : toset([])") {
-		t.Errorf("%s: the people's minter is not gated by var.people_minter, so `fugaro update` has no switch to turn off in the plan that moves the grant (LM14):\n%s", path, row)
+	// local.people stays, and that is not an oversight: the viewers' list is
+	// built from it (local.readers), and the launchers and operators of the
+	// installation still read the database.
+	if !strings.Contains(string(b), "local.people") {
+		t.Errorf("%s no longer builds the readers' list out of local.people: the launchers and operators still read the database", path)
 	}
 
 	vb, err := os.ReadFile("gcp/modules/firebase/variables.tf")
@@ -4448,26 +4444,25 @@ func TestPeopleMinterIsBehindTheSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	vars := stripComments(string(vb))
-	if !regexp.MustCompile(`(?s)variable\s+"people_minter"\s*\{[^}]*default\s*=\s*true`).MatchString(vars) {
-		t.Error("gcp/modules/firebase/variables.tf does not declare people_minter with default = true: a switch that is off at its default removes the people's row the moment the release carrying it is taken, before the issuer answers")
-	}
-	if !regexp.MustCompile(`(?s)variable\s+"people_minter"\s*\{[^}]*nullable\s*=\s*false`).MatchString(vars) {
-		t.Error("gcp/modules/firebase/variables.tf does not hold people_minter non-nullable: a null would make the ternary above an error at plan time rather than a switch")
+	if regexp.MustCompile(`(?m)^variable\s+"people_minter"\s*\{`).MatchString(vars) {
+		t.Error("gcp/modules/firebase/variables.tf still declares people_minter: LM18 removed the switch with the row it gated")
 	}
 	if !regexp.MustCompile(`(?s)variable\s+"issuer_account"\s*\{[^}]*default\s*=\s*""`).MatchString(vars) {
 		t.Error("gcp/modules/firebase/variables.tf does not default issuer_account to empty: with any other default the first update carrying this change plans a row for an account nobody named")
 	}
 
-	// The root's half: both variables declared, both passed to the module.
+	// The root's half: the issuer's account declared and passed, the switch
+	// neither declared nor passed.
 	rvb, err := os.ReadFile("gcp/roots/firebase/variables.tf")
 	if err != nil {
 		t.Fatal(err)
 	}
 	rvars := stripComments(string(rvb))
-	for _, name := range []string{"issuer_account", "people_minter"} {
-		if !regexp.MustCompile(`(?m)^variable\s+"` + name + `"\s*\{`).MatchString(rvars) {
-			t.Errorf("gcp/roots/firebase/variables.tf does not declare %s, which roots/firebase/main.tf passes to the module", name)
-		}
+	if !regexp.MustCompile(`(?m)^variable\s+"issuer_account"\s*\{`).MatchString(rvars) {
+		t.Error("gcp/roots/firebase/variables.tf does not declare issuer_account, which roots/firebase/main.tf passes to the module")
+	}
+	if regexp.MustCompile(`(?m)^variable\s+"people_minter"\s*\{`).MatchString(rvars) {
+		t.Error("gcp/roots/firebase/variables.tf still declares people_minter: a root variable whose module input is gone is a setting nothing reads")
 	}
 	rm, err := os.ReadFile("gcp/roots/firebase/main.tf")
 	if err != nil {
@@ -4477,10 +4472,11 @@ func TestPeopleMinterIsBehindTheSwitch(t *testing.T) {
 	if !ok {
 		t.Fatal("gcp/roots/firebase/main.tf: no module \"firebase\" block")
 	}
-	for _, pass := range []string{"issuer_account = var.issuer_account", "people_minter = var.people_minter"} {
-		if !strings.Contains(squash(body), pass) {
-			t.Errorf("gcp/roots/firebase/main.tf: the module \"firebase\" block does not pass %q: the root's own variables would be inputs nothing reads", strings.SplitN(pass, "=", 2)[0])
-		}
+	if !strings.Contains(squash(body), "issuer_account = var.issuer_account") {
+		t.Error("gcp/roots/firebase/main.tf: the module \"firebase\" block does not pass issuer_account: the root's own variable would be an input nothing reads")
+	}
+	if strings.Contains(squash(body), "people_minter") {
+		t.Error("gcp/roots/firebase/main.tf still passes people_minter to the module: Terraform refuses an argument the module does not declare")
 	}
 }
 

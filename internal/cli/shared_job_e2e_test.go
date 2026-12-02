@@ -32,7 +32,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"math/rand"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -59,6 +58,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -99,6 +99,11 @@ const (
 	// reachable host: the Bitbucket case replaces it with the stand-in beside
 	// it on loopback, exactly as a platform supplies the real one.
 	sharedJobE2EServiceURL = "https://fugaro-credentials-123456789012." + sharedJobE2ERegion + ".run.app"
+	// sharedJobE2ETicket is the ticket the launch asked the installation's
+	// credentials service for and handed this run's execution: the whole of the
+	// identity a launch of this release leaves behind (LM6, LM18). It is a
+	// fixture's value shaped like one, never a credential.
+	sharedJobE2ETicket = "fixture-ticket-5a1b2c3d-not-a-credential"
 )
 
 // sharedJobE2EConfig is the installation the fixture deploys from: two
@@ -192,11 +197,17 @@ type sharedJobE2E struct {
 	managedDir string
 	logs       *lockedSlogBuf
 	policy     string
-	sealKey    []byte
-	db         *gcpfake.RTDB
-	iam        *gcpfake.IAMCredentials
-	itk        *gcpfake.IdentityToolkit
-	agentCall  []agent.Request
+	// custom is the custom token the installation's credentials service holds
+	// for this run: what its claim route answers the ticket with (LM2), which
+	// is the identity the run then lives on. identity is the stand-in service a
+	// GitHub run climbs to it through (a Bitbucket run reaches the fixture's
+	// own, beside its git and API route).
+	custom    string
+	identity  *sharedJobE2EIdentity
+	db        *gcpfake.RTDB
+	iam       *gcpfake.IAMCredentials
+	itk       *gcpfake.IdentityToolkit
+	agentCall []agent.Request
 }
 
 // sharedJobE2EUp brings one installation up: it parses the fixture's local
@@ -278,9 +289,11 @@ func (e *sharedJobE2E) publishPolicy(t *testing.T, policy string) {
 }
 
 // mintRun writes the run the launch left ready: the task in the runs bucket and
-// the launcher's budget token sealed under its own key, which is what a job
-// whose project has published a policy is started with, plus the branch claim a
-// coding run's identity carries (G6: the credentials service admits a push only
+// the identity the installation's credentials service holds for it — the custom
+// token its claim route answers with, and the ticket the execution carries
+// (LM6, LM18): the launcher signs nothing itself, so the two are the whole of
+// what a run's identity travels on, and the token carries the branch claim a
+// coding run's identity needs (G6: the credentials service admits a push only
 // for the branch the identity names).
 func (e *sharedJobE2E) mintRun(t *testing.T, ctx context.Context) {
 	t.Helper()
@@ -294,22 +307,17 @@ func (e *sharedJobE2E) mintRun(t *testing.T, ctx context.Context) {
 	if err := e.store.WriteTask(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	e.sealKey = make([]byte, token.KeySize)
-	rand.New(rand.NewSource(0x5a)).Read(e.sealKey)
 	signer, err := token.NewIAMSigner(sharedJobE2ESigner,
 		oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.launcher"}), token.WithIAMEndpoint(e.iam.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	custom, err := token.MintAt(ctx, signer, token.Claims{
+	e.custom, err = token.MintAt(ctx, signer, token.Claims{
 		Slug: e.slug, Run: sharedJobE2ERunID, FX: token.ExpiryFX(now, 3*time.Hour),
 		FP: "aurora", RB: sharedJobE2EOwner, Branch: "fugaro/" + sharedJobE2ERunID,
 	}, now)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := token.PutObject(ctx, e.bucket, e.slug, sharedJobE2ERunID, custom, e.sealKey); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -349,15 +357,27 @@ func (e *sharedJobE2E) runEnv(t *testing.T) []string {
 		"HOME="+t.TempDir(),
 		"ANTHROPIC_API_KEY=test-key",
 	)
+	env = append(env, identitywire.TicketEnv+"="+sharedJobE2ETicket)
 	if e.provider == gitprov.KindBitbucket {
 		if e.service == nil {
-			e.service = newSharedJobE2EService(t, e.Job, e.remote)
+			e.service = newSharedJobE2EService(t, e.Job, e.remote, e.custom)
 		}
 		e.meta = sharedJobE2EMetadata(t)
 		env = append(env,
 			providers.EnvCredentialsServiceURL+"="+e.service.srv.URL,
 			"GCE_METADATA_HOST="+strings.TrimPrefix(e.meta.URL, "http://"),
 		)
+	} else {
+		// A GitHub run's traffic reaches no service: the claim is the one route
+		// its identity needs of the installation's.
+		if e.identity == nil {
+			e.identity = newSharedJobE2EIdentity(t, e.custom)
+		}
+		env = append(env, providers.EnvCredentialsServiceURL+"="+e.identity.srv.URL)
+		// The claim presents the job's own ID token, which the metadata server
+		// answers for every run now, a GitHub one included.
+		e.meta = sharedJobE2EMetadata(t)
+		env = append(env, "GCE_METADATA_HOST="+strings.TrimPrefix(e.meta.URL, "http://"))
 	}
 	e.env = env
 	return env
@@ -389,7 +409,7 @@ func (e *sharedJobE2E) deps(t *testing.T) runner.Deps {
 		Project: "aurora", Bucket: e.bucket,
 		Backend: runner.Backend{
 			RTDBURL: e.db.URL, APIKey: sharedJobE2EAPIKey,
-			TokenMarked: true, TokenKey: e.sealKey,
+			Ticket: sharedJobE2ETicket,
 			Tune: func(c *budget.Config) {
 				c.IdentityURL, c.SecureTokenURL = e.itk.URL, e.itk.URL
 				c.HeartbeatEvery, c.RetryEvery, c.CapRetryWait = 30*time.Millisecond, 20*time.Millisecond, 30*time.Millisecond
@@ -936,6 +956,11 @@ type sharedJobE2EService struct {
 	root    string
 	backend *cgi.Handler
 	srv     *httptest.Server
+	// ticket and custom are the identity the installation holds for this run:
+	// the ticket the execution carries and the custom token the claim answers
+	// with.
+	ticket string
+	custom string
 
 	mu       sync.Mutex
 	gitCalls []sharedJobE2EServiceCall
@@ -948,11 +973,12 @@ type sharedJobE2EServiceCall struct {
 	method, path, auth, run, job string
 }
 
-func newSharedJobE2EService(t *testing.T, job, bare string) *sharedJobE2EService {
+func newSharedJobE2EService(t *testing.T, job, bare, custom string) *sharedJobE2EService {
 	t.Helper()
 	testutil.Git(t, bare, "config", "http.receivepack", "true")
 	s := &sharedJobE2EService{
 		t: t, job: job, bare: bare, root: filepath.Dir(bare),
+		ticket: sharedJobE2ETicket, custom: custom,
 		backend: &cgi.Handler{
 			Path: filepath.Join(testutil.Git(t, bare, "--exec-path"), "git-http-backend"),
 		},
@@ -963,6 +989,13 @@ func newSharedJobE2EService(t *testing.T, job, bare string) *sharedJobE2EService
 }
 
 func (s *sharedJobE2EService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The claim is the one route of the service that is not the run's git or
+	// API traffic: a Bitbucket run climbs to its identity here, exactly as a
+	// GitHub one does at its own stand-in (identitywire.ClaimPath).
+	if r.URL.Path == identitywire.ClaimPath {
+		sharedJobE2EAnswerClaim(s.t, s.custom, s.ticket, w, r, func(identitywire.ClaimRequest) {})
+		return
+	}
 	call := sharedJobE2EServiceCall{method: r.Method, path: r.URL.Path,
 		auth: r.Header.Get("Authorization"), run: r.Header.Get("X-Fugaro-Run-Identity"),
 		job: r.Header.Get("X-Fugaro-Run-Job")}
@@ -994,6 +1027,69 @@ func (s *sharedJobE2EService) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	s.gitCalls = append(s.gitCalls, call)
 	s.mu.Unlock()
 	s.serveGit(w, r)
+}
+
+// sharedJobE2EIdentity is the credentials service a GitHub run meets: the claim
+// route and nothing else, because a GitHub job's traffic — no git and no API —
+// never reaches the service (D2302's other side). It answers the ticket with the
+// custom token the installation holds for the run, which is what the run then
+// exchanges at the Identity Toolkit and lives on (LM2, LM6).
+type sharedJobE2EIdentity struct {
+	t      *testing.T
+	ticket string
+	custom string
+	srv    *httptest.Server
+
+	mu   sync.Mutex
+	asks []identitywire.ClaimRequest
+}
+
+func newSharedJobE2EIdentity(t *testing.T, custom string) *sharedJobE2EIdentity {
+	t.Helper()
+	s := &sharedJobE2EIdentity{t: t, ticket: sharedJobE2ETicket, custom: custom}
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != identitywire.ClaimPath {
+			s.t.Errorf("%s %s: a GitHub run asks the service nothing but the claim", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		sharedJobE2EAnswerClaim(s.t, s.custom, s.ticket, w, r, func(ask identitywire.ClaimRequest) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.asks = append(s.asks, ask)
+		})
+	}))
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+// claimed is what the run's claim carried, so a case can say the run presented
+// the ticket its launch asked for.
+func (s *sharedJobE2EIdentity) claimed() []identitywire.ClaimRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]identitywire.ClaimRequest(nil), s.asks...)
+}
+
+// sharedJobE2EAnswerClaim answers the claim route for both stand-ins: the
+// ticket must be the one this installation issued this run, the ask is recorded
+// where the stand-in keeps its asks, and the answer is the custom token the
+// installation's issuer drew.
+func sharedJobE2EAnswerClaim(t *testing.T, custom, ticket string, w http.ResponseWriter, r *http.Request, record func(identitywire.ClaimRequest)) {
+	t.Helper()
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	var ask identitywire.ClaimRequest
+	if err := json.Unmarshal(body, &ask); err != nil {
+		t.Errorf("the claim is not this contract's: %v (%q)", err, body)
+		http.Error(w, "bad claim", http.StatusBadRequest)
+		return
+	}
+	if ask.Ticket != ticket {
+		t.Errorf("the claim presented the ticket %q, want the one this installation issued (%q)", ask.Ticket, ticket)
+	}
+	record(ask)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(identitywire.ClaimResponse{Token: custom, ExpiresAt: time.Now().Add(time.Hour)})
 }
 
 // serveGit answers the git half of the route with git's own http-backend over

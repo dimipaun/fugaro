@@ -200,15 +200,14 @@ func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd 
 		}
 		r.planBlock(plan)
 		counts := infra.CountPlan(plan)
-		// The minter rows this root's own switch-off removes (LM14, F32): the
-		// people's rows in this root, named only when the plan itself says the
-		// launcher-does-not-mint switch is off, so the guard and the managed
-		// gate judge them exactly as they did before this list existed — with
-		// the switch on, the same delete is a member dropped from the roster,
-		// which is never this binary's own removal. It is computed here and not
-		// handed in: this is the root the rows live in, and its plan is the only
-		// one that can name them.
-		identity := infra.IdentityAllowDelete(plan, infra.PeopleMinter(plan))
+		// The people's minter rows this root's own plan removes (LM14, LM18,
+		// F32): this release's module declares neither them nor the switch that
+		// gated them, so a plan that carries a state still holding the instances
+		// destroys them, and that delete is this binary's own removal. The list
+		// is named with the switch read as off — the only reading this root has
+		// left — so the guard and the managed gate judge every other delete of
+		// this plan exactly as they always have.
+		identity := infra.IdentityAllowDelete(plan, false)
 		// The managed gate first, and the guard and the confirmation only when it
 		// does not admit this plan (D1016, update_managed.go).
 		gated, err := r.gateStep(ctx, t, imports, r.coverOfFirebase(), nil, identity, nil)
@@ -519,27 +518,21 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 
 // firebaseRootInputs is what the Firebase root's apply needs that its own
 // caller has already read: the project, the admins, the installation's outputs,
-// the credentials service's account, whether the Firestore database's existence
-// was read, and the launcher-does-not-mint switch when the caller is the run
-// that turns it off.
+// the credentials service's account, and whether the Firestore database's
+// existence was read.
 //
 // dbKnown is the caller saying its read of the database answered
 // (FirestoreStep.DatabaseKnown) and dbExists the answer it gave
 // (FirestoreStep.DatabaseExists). dbKnown false means the state decides the
 // root's run-index gate instead (runIndexIndexesManaged), which is the direction
 // that never plans an installation's indexes away.
-//
-// peopleMinter nil is "compose it as this root always has", and the carry below
-// is what fills it: the document the workdir held before this run rebuilt the
-// tree. LM14's stage is the one caller that passes it, and it passes false.
 type firebaseRootInputs struct {
-	fp           string
-	admins       []string
-	outs         infra.InstallationOutputs
-	issuer       string
-	dbExists     bool
-	dbKnown      bool
-	peopleMinter *bool
+	fp       string
+	admins   []string
+	outs     infra.InstallationOutputs
+	issuer   string
+	dbExists bool
+	dbKnown  bool
 }
 
 // applyFirebaseRoot builds the Firebase project's tfvars and applies the
@@ -565,7 +558,7 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 	if err != nil {
 		return fo, false, err
 	}
-	fspec, err := infra.Firebase(spec, infra.FirebaseInputs{FP: in.fp, Admins: in.admins, BudgetAdmins: r.budgetAdmins(lc), HistoryAccount: in.outs.HistoryServiceAccount, CoordinatorAccount: in.outs.CoordinatorServiceAccount, WorkspaceServiceAccount: lc.WorkspacePin.ServiceAccount, IssuerAccount: in.issuer, FirestoreDatabaseExists: in.dbExists, PeopleMinter: in.peopleMinter})
+	fspec, err := infra.Firebase(spec, infra.FirebaseInputs{FP: in.fp, Admins: in.admins, BudgetAdmins: r.budgetAdmins(lc), HistoryAccount: in.outs.HistoryServiceAccount, CoordinatorAccount: in.outs.CoordinatorServiceAccount, WorkspaceServiceAccount: lc.WorkspacePin.ServiceAccount, IssuerAccount: in.issuer, FirestoreDatabaseExists: in.dbExists})
 	if err != nil {
 		return fo, false, initErr(err)
 	}
@@ -612,18 +605,6 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 	vars, err := infra.FirebaseVars(fspec)
 	if err != nil {
 		return fo, false, err
-	}
-	// The launcher-does-not-mint switch, carried forward from the document the
-	// workdir held before this run rebuilt the tree: the one run that turns it
-	// off is LM14's own stage, and every later run of this root that lost the
-	// key would hand the module its default — on — and plan the people's rows
-	// back (infra.CarriedPeopleMinter's own note). The document read is
-	// PrevVars and not Vars(): PrepareWorkdir has already deleted the tree, so
-	// the workdir holds no tfvars at this point.
-	if fspec.PeopleMinter == nil {
-		if vars, err = infra.CarriedPeopleMinter(vars, fwd.PrevVars); err != nil {
-			return fo, false, userErr("reading the Firebase tfvars: %v", err)
-		}
 	}
 	if err := fwd.WriteVars(vars); err != nil {
 		return fo, false, userErr("writing the Firebase tfvars: %v", err)

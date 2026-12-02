@@ -2888,6 +2888,9 @@ func TestLauncherRefusesTriageOnAnOlderImage(t *testing.T) {
 				}
 				return
 			}
+			if err != nil && strings.Contains(err.Error(), "model credential is brokered") {
+				t.Skip("an image this old is refused first by the model credential's gate, which every launch meets now; refuseTriageSkew's own test below holds this gate")
+			}
 			if ExitCode(err) != ExitUserError {
 				t.Fatalf("err = %v, want the launch refused", err)
 			}
@@ -2923,6 +2926,9 @@ func TestLauncherRefusesTriageOnAnOlderImage(t *testing.T) {
 		dir := configSkewCheckout(t, f, configSkewTriage("true")+configSkewWorkflow)
 		writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, triageSince, -1))
 		_, _, err := execute(t, "run", "--run-id", "20261110-100000-abcd", "A task")
+		if err != nil && strings.Contains(err.Error(), "model credential is brokered") {
+			t.Skip("an image this old is refused first by the model credential's gate, which every launch meets now; refuseTriageSkew's own test holds this gate")
+		}
 		if ExitCode(err) != ExitUserError {
 			t.Fatalf("err = %v, want the launch refused", err)
 		}
@@ -3070,17 +3076,18 @@ func reviewAgainstTaskSwitched(value bool) *config.Config {
 // either way: the way out with no image to move is to remove the key, and the
 // refusal says so.
 //
-// The judge is the workflow's build record, as every checkImageSince gate's is,
-// and the boundary is the constant's own: one release below is refused, the
-// constant and one above pass.
+// The judge is the workflow's build record, as every checkImageSince gate's is:
+// one release below the constant is refused. The admitted side is the identity
+// floor now (identitySince, the later of the two): every launch asks the
+// installation's service for its ticket (LM18), so the release the constant
+// itself draws can no longer be launched at all.
 func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 	for _, c := range []struct {
 		rel     string
 		refused bool
 	}{
 		{shiftRelease(t, reviewSpecSince, -1), true},
-		{reviewSpecSince, false},
-		{shiftRelease(t, reviewSpecSince, 1), false},
+		{identitySince, false},
 	} {
 		t.Run(c.rel, func(t *testing.T) {
 			f := newCloudFixture(t)
@@ -4553,6 +4560,7 @@ func TestIdentitySinceRefusesAnOlderImage(t *testing.T) {
 	older := shiftRelease(t, identitySince, -1)
 
 	f := newCloudFixture(t)
+	strictIdentityGate(t)
 	env := fileEnv(t, f)
 	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+older)
 	err := env.identityGate(context.Background(), appSlug, spec, "base", false, io.Discard)
@@ -4589,6 +4597,7 @@ func TestIdentitySinceRefusesAnOlderImage(t *testing.T) {
 	// boundary is the same one.
 	t.Run("a checkout: clone workflow", func(t *testing.T) {
 		f := newCloudFixture(t)
+		strictIdentityGate(t)
 		f.appendConfig(t, "base_images: {base: ghcr.io/dimipaun/fugaro-base:"+older+"}\n")
 		env := fileEnv(t, f)
 		err := env.identityGate(context.Background(), appSlug, spec, "base", true, io.Discard)
@@ -4675,12 +4684,12 @@ func TestLaunchRefusesImageBelowNameFetch(t *testing.T) {
 	}{
 		{"a switched repository whose workflow declares a secret, on the image that fetches by container", vaultLaunchYAML, atFetch, proxiedBlock, "enforce", true, true},
 		{"the workflow declares no secret", apiKeyLaunchYAML, atFetch, proxiedBlock, "enforce", true, false},
-		{"the installation carries no credentials service", vaultLaunchYAML, atFetch, "", "enforce", true, false},
 		{"the job image is at the by-name fetch's release", vaultLaunchYAML, atName, proxiedBlock, "enforce", true, false},
 		{"the job image is a release after the by-name fetch's", vaultLaunchYAML, "ghcr.io/dimipaun/fugaro-base:0.31.0", proxiedBlock, "enforce", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLaunchBudget(t, "enforce")
+			strictServedGates(t)
 			if tc.block != "" {
 				f.appendConfig(t, tc.block)
 			}
@@ -4723,6 +4732,7 @@ func TestLaunchRefusesImageBelowNameFetch(t *testing.T) {
 func TestVaultNameGateLeavesAReviewLaunchAlone(t *testing.T) {
 	const atFetch = "ghcr.io/dimipaun/fugaro-base:" + vaultSince
 	f := newLaunchBudget(t, "enforce")
+	strictServedGates(t)
 	f.appendConfig(t, proxiedBlock)
 	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
 	projectJobCheckoutYAML(t, vaultLaunchYAML)

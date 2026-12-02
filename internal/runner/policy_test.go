@@ -567,7 +567,7 @@ func TestChainZeroRemainingRefusesAtLaunch(t *testing.T) {
 	if !strings.Contains(rec.Halt.Detail, runID) || !strings.Contains(rec.Halt.Detail, "dollar") {
 		t.Fatalf("the halt does not name the chain and the dimension: %q", rec.Halt.Detail)
 	}
-	if len(b.agent.calls) != 0 || b.fake.Count() != 0 {
+	if len(b.agent.calls) != 0 || b.upstream() != 0 {
 		t.Fatal("the agent or the gateway ran")
 	}
 }
@@ -656,7 +656,7 @@ func TestChainGapZeroRemainingRefusesAtLaunch(t *testing.T) {
 	if !strings.Contains(rec.Halt.Detail, "dollar") {
 		t.Fatalf("the halt does not name the dimension: %q", rec.Halt.Detail)
 	}
-	if len(b.agent.calls) != 0 || b.fake.Count() != 0 {
+	if len(b.agent.calls) != 0 || b.upstream() != 0 {
 		t.Fatal("the agent or the gateway ran")
 	}
 }

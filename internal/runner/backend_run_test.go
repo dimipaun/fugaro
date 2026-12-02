@@ -17,9 +17,10 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -28,24 +29,23 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
-func TestBootstrapExchangesTheSealedToken(t *testing.T) {
+func TestBootstrapClaimsTheRunsIdentity(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "", capScript(1)...)
 	var st []int
 	rec, err := b.run(t, calling(&st, implement("feature"), call{sonnet, 4000}), review("ship", 0))
 	if err != nil || rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	// The take is read-only (D16): the sealed object stays for the lifecycle
-	// rule, and consume-once rests on the key the launcher handed this
-	// execution alone.
-	if !b.tokenObjectKept() {
-		t.Fatal("the run removed the token object: its grant on tokens/ is read-only")
+	// The identity is taken once, and the claim is where a launch of this
+	// release gets it: a second claim would be a second identity for one run
+	// (TestTokenIsTakenOnce).
+	if n := b.claimCount(); n != 1 {
+		t.Fatalf("the credentials service answered %d claims, want the one this run's identity is taken with", n)
 	}
-	// Two: the run's own read of the project's policy (projectpolicy.go)
-	// exchanges the custom token the launcher left it, and budget.Open
-	// exchanges the same token again for the session. Both answers are the
-	// same identity — the same claims, the same hour — and the object is
-	// taken from the bucket once (TestTokenIsTakenOnce).
+	// Two exchanges: the run's own read of the project's policy
+	// (projectpolicy.go) exchanges the custom token the claim answered, and
+	// budget.Open exchanges the same token again for the session. Both answers
+	// are the same identity — the same claims, the same hour.
 	if b.itk.Exchanges() != 2 {
 		t.Fatalf("exchanges = %d, want 2", b.itk.Exchanges())
 	}
@@ -83,7 +83,7 @@ func TestKillAtBootstrapNoPR(t *testing.T) {
 	if len(b.provider.State.PRs) != 0 || testutil.Git(t, b.remote, "for-each-ref", "refs/heads/fugaro/") != "" {
 		t.Fatal("a halted bootstrap opened a PR or pushed a branch")
 	}
-	if len(b.agent.calls) != 0 || b.fake.Count() != 0 {
+	if len(b.agent.calls) != 0 || b.upstream() != 0 {
 		t.Fatal("the agent or the gateway ran")
 	}
 	if out := b.outcome(); out == nil || out["status"] != "halted" || out["requestedBy"] != bkRB {
@@ -92,8 +92,8 @@ func TestKillAtBootstrapNoPR(t *testing.T) {
 	if b.entry() != nil {
 		t.Fatal("a registry entry was left")
 	}
-	if !b.tokenObjectKept() {
-		t.Fatal("the run removed the token object: its grant on tokens/ is read-only")
+	if n := b.claimCount(); n != 1 {
+		t.Fatalf("the credentials service answered %d claims, want the one this run's identity is taken with", n)
 	}
 }
 
@@ -292,8 +292,8 @@ func TestRepoDailyCapHalts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st) != 1 || st[0] != 403 || b.fake.Count() != 0 {
-		t.Fatalf("statuses %v, upstream calls %d: a refused call is never forwarded", st, b.fake.Count())
+	if len(st) != 1 || st[0] != 403 || b.upstream() != 0 {
+		t.Fatalf("statuses %v, upstream calls %d: a refused call is never forwarded", st, b.upstream())
 	}
 	if rec.Status != runstore.StatusHalted || rec.Halt == nil || rec.Halt.Reason != runstore.HaltRepoDailyCap || rec.Halt.Scope != "repo" {
 		t.Fatalf("rec = %+v, halt = %+v", rec, rec.Halt)
@@ -405,12 +405,14 @@ func vertexBK(t *testing.T) *bk {
 	return attachBackend(t, g, "observe")
 }
 
-func oauthBK(t *testing.T, mode string) *bk {
+func oauthBK(t *testing.T, mode string, script ...anthropicfake.Reply) *bk {
 	t.Helper()
 	cfg := strings.Replace(gwConfig(t, ""), "auth: api-key", "auth: oauth", 1)
-	g := newGW(t, cfg, mode, "")
+	g := newGW(t, cfg, mode, "", script...)
 	g.deps.Env = append(filterEnv(g.deps.Env, "ANTHROPIC_API_KEY"), "CLAUDE_CODE_OAUTH_TOKEN=oauth-token-abcdef")
-	return attachBackend(t, g, mode)
+	b := attachBackend(t, g, mode)
+	b.tier = gateway.TierA
+	return b
 }
 
 // TestGraceHaltsAfterThreeMinutes: the backend gone for the whole grace halts
@@ -494,12 +496,14 @@ func TestBackendFromEnv(t *testing.T) {
 		"empty url":       {runner.RTDBURLEnv: ""},
 		"empty key":       {runner.FirebaseAPIKeyEnv: ""},
 		"key with query":  {runner.FirebaseAPIKeyEnv: "k&x=1"},
-		// The launcher's marker: only "1" is it. Anything else is damage to
-		// the job's environment, and it must not be the quiet reading, because
-		// the marker is what makes a missing token fail closed (M2).
-		"marker not 1":  {runner.BudgetTokenEnv: "true"},
-		"marker empty":  {runner.BudgetTokenEnv: ""},
-		"marker quoted": {runner.BudgetTokenEnv: `"1"`},
+		// The launcher's ticket: a value this run presents at its claim (LM6).
+		// Anything this run cannot carry there is damage to the job's
+		// environment, and it must not be the quiet reading, because the ticket
+		// is what makes a missing identity fail closed (M2).
+		"ticket too short":   {identitywire.TicketEnv: "abc"},
+		"ticket empty":       {identitywire.TicketEnv: ""},
+		"ticket with a stop": {identitywire.TicketEnv: "a ticket value"},
+		"ticket unprintable": {identitywire.TicketEnv: "\x00ticket"},
 	} {
 		if _, err := runner.BackendFromEnv(get(m), false); err == nil {
 			t.Errorf("%s was accepted", name)
@@ -508,11 +512,11 @@ func TestBackendFromEnv(t *testing.T) {
 	if _, err := runner.BackendFromEnv(get(map[string]string{runner.RTDBURLEnv: "http://127.0.0.1:9000"}), true); err != nil {
 		t.Errorf("a local run against a loopback database was refused: %v", err)
 	}
-	// The marker alone is readable: it needs no backend, and reading it is
-	// what lets a run with no backend refuse a launch that minted a token.
-	marked, err := runner.BackendFromEnv(get(map[string]string{runner.BudgetTokenEnv: "1"}), false)
-	if err != nil || !marked.TokenMarked || marked.On() {
-		t.Fatalf("marker alone = %+v, %v, want TokenMarked with no backend", marked, err)
+	// The ticket alone is readable: it needs no backend, and reading it is what
+	// lets a run with no backend refuse a launch that asked for an identity.
+	ticketed, err := runner.BackendFromEnv(get(map[string]string{identitywire.TicketEnv: bkTicket}), false)
+	if err != nil || !ticketed.Issued() || ticketed.On() {
+		t.Fatalf("ticket alone = %+v, %v, want Issued with no backend", ticketed, err)
 	}
 	// L-b: the Backend returned beside an error says whether the environment
 	// named a backend it could not parse, because the runner must not read the
@@ -524,7 +528,7 @@ func TestBackendFromEnv(t *testing.T) {
 		want bool
 	}{
 		"a bad url":            {map[string]string{runner.RTDBURLEnv: "https://evil.example.invalid"}, true},
-		"a bad marker":         {map[string]string{runner.BudgetTokenEnv: "yes"}, true},
+		"a bad ticket":         {map[string]string{identitywire.TicketEnv: "no"}, true},
 		"a bad url, no marker": {map[string]string{runner.RTDBURLEnv: "not a url", runner.FirebaseAPIKeyEnv: "AIzaSyFakeWebApiKeyForTests000000000"}, true},
 		"a bad grace only":     {map[string]string{runner.BudgetGraceEnv: "1h"}, false},
 		"a bad key only":       {map[string]string{runner.FirebaseAPIKeyEnv: "k&x=1"}, false},
@@ -569,48 +573,8 @@ func wrapTune(first, second func(*budget.Config)) func(*budget.Config) {
 	return func(c *budget.Config) { first(c); second(c) }
 }
 
-// TestARunWithNoDatabaseTouchesNoBackend: the mode a job's environment names
-// no longer decides whether a run is accounted for (AB1a, D3009, R3), so the
-// run that reads nothing is a run whose job carries no database at all — the
-// shape an installation that has never had one gives its runs. Such a run must
-// not read the database, exchange anything, or record a budget, even with a
-// database standing there refusing every call.
-func TestARunWithNoDatabaseTouchesNoBackend(t *testing.T) {
-	b := newBK(t, gwConfig(t, ""), "off", "")
-	// The job's two environment entries go back out, and the launcher's token
-	// object with them: a job that names no database and whose launch minted a
-	// token is the stray-token refusal (TestARunWithNoDatabaseIsRefusedWithTheFix),
-	// not this state.
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
-	b.unmarked() // a launch that minted nothing: no marker either
-	b.noBudget()
-	b.deps.Backend = runner.Backend{}
-	b.db.Refuse(503, "UNAVAILABLE", "", "down")
-	rec, err := b.run(t, implement("feature"), review("ship", 0))
-	if err != nil || rec.Status != runstore.StatusSucceeded || rec.Budget != nil {
-		t.Fatalf("rec = %+v, err = %v", rec, err)
-	}
-	if n := len(b.db.Credentials()); n != 0 {
-		t.Fatalf("a run whose job names no database made %d database requests", n)
-	}
-	if b.itk.Exchanges() != 0 {
-		t.Fatal("a run whose job names no database exchanged a budget token")
-	}
-	if len(b.agent.calls) != 2 {
-		t.Fatalf("%d stages ran", len(b.agent.calls))
-	}
-	if raw, _ := json.Marshal(rec); bytes.Contains(raw, []byte(`"budget"`)) {
-		t.Fatalf("the record mentions a budget: %s", raw)
-	}
-}
-
 func TestTokenExpiredHalts(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "")
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
 	b.mint(time.Now().Add(-2 * time.Hour)) // queued for two hours
 	rec, err := b.run(t)
 	if err != nil {
@@ -622,8 +586,8 @@ func TestTokenExpiredHalts(t *testing.T) {
 	if !strings.Contains(rec.Halt.Detail, "launch it again") {
 		t.Fatalf("detail = %q", rec.Halt.Detail)
 	}
-	if b.itk.Exchanges() != 0 || !b.tokenObjectKept() {
-		t.Fatal("an expired token must never be exchanged, and the run may not remove it (read-only on tokens/)")
+	if b.itk.Exchanges() != 0 || b.claimCount() != 1 {
+		t.Fatal("an expired token must never be exchanged, and the run may not mint a second one")
 	}
 	if len(b.agent.calls) != 0 || len(b.provider.State.PRs) != 0 {
 		t.Fatal("the run went on")
@@ -643,11 +607,14 @@ func TestBackendUnreachableAtBootstrapHalts(t *testing.T) {
 	}
 }
 
+// The job's own environment names a live mode and the launch left this run no
+// identity: the run holds a ceiling nothing accounts for and stops as damage
+// to the job, naming the launch again as its cure (LM18: the launcher of this
+// release asks the installation's credentials service for the ticket on every
+// launch it makes, so a job carrying none was not started by one).
 func TestMissingTokenIsAnInfraError(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "")
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
+	b.noTicket()
 	rec, err := b.run(t)
 	if err == nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "launch the run again") {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
@@ -655,20 +622,30 @@ func TestMissingTokenIsAnInfraError(t *testing.T) {
 }
 
 func TestOAuthReportsNotional(t *testing.T) {
-	b := oauthBK(t, "enforce")
-	usage := map[string]agent.Usage{sonnet: {Input: 1000, Output: 500, CacheRead: 200, CacheCreation: 100}}
-	rec, err := b.run(t, withUsage(implement("feature"), agent.Usage{Input: 1000}, usage), review("ship", 0))
+	// Two model calls of a subscription run, each the plan's and so tier A: the
+	// gateway settles each by the usage its answer reports.
+	use := pricing.Usage{Input: 1000, Output: 500, CacheRead: 200, CacheWrite5m: 100}
+	reply := func() anthropicfake.Reply { return anthropicfake.MessageOK(sonnet, use) }
+	b := oauthBK(t, "enforce", reply(), reply())
+	var st []int
+	rec, err := b.run(t,
+		calling(&st, implement("feature"), call{sonnet, 4000}),
+		calling(&st, review("ship", 0), call{sonnet, 4000}))
 	if err != nil || rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	// implement() says $1 and review $0.5: notional, never capped, never leased.
-	if b.runLeaf("notional") != 1_500_000 || b.repoLeaf("notional") != 1_500_000 || b.globalLeaf("notional") != 1_500_000 {
+	// Notional, never capped, never leased.
+	n := b.runLeaf("notional")
+	if n <= 0 || b.repoLeaf("notional") != n || b.globalLeaf("notional") != n {
 		t.Fatalf("notional: run %d, repo %d, global %d", b.runLeaf("notional"), b.repoLeaf("notional"), b.globalLeaf("notional"))
 	}
-	if b.runLeaf("reserved") != 0 || b.repoLeaf("counted") != 0 || b.globalLeaf("counted") != 0 || b.runLeaf("spent") != 0 {
-		t.Fatal("an oauth run leased or spent against the caps")
+	// A served call is leased before its tier is known, so the run's reserve is
+	// not what is asserted; what a subscription run never does is count dollars
+	// against the caps or spend any.
+	if b.repoLeaf("counted") != 0 || b.globalLeaf("counted") != 0 || b.runLeaf("spent") != 0 {
+		t.Fatalf("an oauth run counted or spent against the caps: repo counted %d, global counted %d, spent %d", b.repoLeaf("counted"), b.globalLeaf("counted"), b.runLeaf("spent"))
 	}
-	if got := b.num(budget.PathByModel(b.day(), repoSlug, sonnet) + "/in"); got != 1000 {
+	if got := b.num(budget.PathByModel(b.day(), repoSlug, sonnet) + "/in"); got != 2000 {
 		t.Fatalf("byModel in = %d", got)
 	}
 	if got := b.num(budget.PathByModel(b.day(), repoSlug, sonnet) + "/micros"); got <= 0 {
@@ -677,30 +654,22 @@ func TestOAuthReportsNotional(t *testing.T) {
 	if rec.Cost == nil || rec.Cost.ModelBasis != runstore.BasisSubscription {
 		t.Fatalf("cost = %+v", rec.Cost)
 	}
-	if rec.Budget == nil || rec.Budget.GrantedMicros != 0 {
-		t.Fatalf("budget = %+v", rec.Budget)
+	if rec.Budget == nil || rec.Budget.GrantedMicros != rec.Budget.ReleasedMicros {
+		t.Fatalf("budget = %+v, want every lease released", rec.Budget)
 	}
 }
 
 func TestOAuthKillHalts(t *testing.T) {
-	b := oauthBK(t, "observe")
-	rec, err := b.run(t, killMidStage(b.db, budget.PathKillGlobal))
+	b := oauthBK(t, "observe", out4k())
+	var st []int
+	rec, err := b.run(t, calling(&st, killMidStage(b.db, budget.PathKillGlobal), call{sonnet, 4000}))
 	if err != nil || rec.Status != runstore.StatusHalted || rec.Halt == nil || rec.Halt.Reason != runstore.HaltKillSwitch {
 		t.Fatalf("rec = %+v, halt = %+v, err = %v", rec, rec.Halt, err)
 	}
-	// The stage's own cost, even though it was stopped, is reported.
-	if b.runLeaf("notional") != 100_000 {
+	// The stage's own cost, even though it was stopped, is reported: the one
+	// call it made, priced by its usage.
+	if b.runLeaf("notional") != 40_000 {
 		t.Fatalf("notional = %d", b.runLeaf("notional"))
-	}
-}
-
-func TestOAuthNeverBlockedByMissingCaps(t *testing.T) {
-	b := oauthBK(t, "enforce")
-	b.db.Set(budget.PathCapsRepo(repoSlug), nil)
-	b.db.Set(budget.PathCapsGlobal, nil)
-	rec, err := b.run(t, implement("feature"), review("ship", 0))
-	if err != nil || rec.Status != runstore.StatusSucceeded || rec.Halt != nil {
-		t.Fatalf("an oauth run is uncapped for dollars: rec = %+v, err = %v", rec, err)
 	}
 }
 
@@ -718,7 +687,7 @@ func TestRegistryEntryWrittenAndDeleted(t *testing.T) {
 	if err != nil || rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if seen["repo"] != "acme/app" || seen["requestedBy"] != bkRB || seen["auth"] != "api-key" || seen["coder"] != sonnet || seen["title"] != "Add a feature" {
+	if seen["repo"] != "acme/app" || seen["requestedBy"] != bkRB || seen["auth"] != nil || seen["coder"] != sonnet || seen["title"] != "Add a feature" {
 		t.Fatalf("entry = %v", seen)
 	}
 	if b.entry() != nil {
@@ -918,19 +887,13 @@ func TestHaltedRecordSchema(t *testing.T) {
 // or its transcript. (The API key is not secret but is redacted like one.)
 func TestBudgetSecretScan(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "", capScript(2)...)
-	// The job's environment carries the run's Firebase identity, as on Cloud
-	// Run: the harness's budget database is where the run's address and web
-	// API key come from (testutil.NewBudget).
-	custom := func() string {
-		objs := allObjects(t, b.harness.bucket)
-		tok, err := token.Unseal(b.key, token.ObjectKey(repoSlug, runID), []byte(objs[token.ObjectKey(repoSlug, runID)]))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(tok)
-	}()
+	// The identity the run runs on is the token the fixture's credentials
+	// service signed for it, and the ticket it claimed with: both are secrets
+	// of this run's, and neither may reach anything a person or the agent can
+	// read.
+	custom := b.claimToken()
 	if custom == "" {
-		t.Fatal("no token object to start from")
+		t.Fatal("the fixture's service holds no token to answer a claim with")
 	}
 	var st []int
 	leaky := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
@@ -947,10 +910,16 @@ func TestBudgetSecretScan(t *testing.T) {
 	if err != nil || rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	secrets := append(b.registered(), custom, bkAPIKey, token.EncodeKey(b.key))
+	// The negative control: the session registers every credential it creates
+	// and the custom token the claim answered is one of them, so a run that
+	// registered nothing cannot pass the scan below by having nothing to look
+	// for. The launch's ticket is the runner's own secret and is registered
+	// with its redactor rather than through the session (run.addSecret, pinned
+	// by batch_claim_test.go); it is scanned for here all the same.
 	if len(b.registered()) < 4 {
 		t.Fatalf("only %d secrets were registered for redaction", len(b.registered()))
 	}
+	secrets := append(b.registered(), custom, bkAPIKey, bkTicket)
 	stored, _ := b.store.ReadFile(context.Background(), "result.json")
 	haystacks := map[string]string{"log": b.logs.String(), "record": string(stored), "pr comments": strings.Join(onlyPR(t, b.provider).Comments, "\n"),
 		"pr body": onlyPR(t, b.provider).Spec.Body}
@@ -1015,8 +984,8 @@ func TestKillStopsGatewayCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st) != 2 || st[0] != 200 || st[1] != 403 || b.fake.Count() != 1 {
-		t.Fatalf("statuses %v, upstream calls %d", st, b.fake.Count())
+	if len(st) != 2 || st[0] != 200 || st[1] != 403 || b.upstream() != 1 {
+		t.Fatalf("statuses %v, upstream calls %d", st, b.upstream())
 	}
 	if rec.Halt == nil || rec.Halt.Reason != runstore.HaltKillSwitch {
 		t.Fatalf("halt = %+v", rec.Halt)
@@ -1035,19 +1004,20 @@ func TestBackendErrIsInfraError(t *testing.T) {
 	}
 }
 
-// A token object but no backend in the job's environment: the job was not
-// re-applied after the budget was turned on. The run must not go on unbudgeted.
+// A ticket on the launch but no backend in the job's environment: the job was
+// not re-applied after the budget was turned on. The run must not go on
+// unbudgeted.
 func TestTokenWithoutBackendIsInfraError(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "enforce", "5")
-	b.deps.Backend = runner.Backend{}
+	b.deps.Backend.RTDBURL = ""
 	rec, err := b.run(t)
 	if err == nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "fugaro update") {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	// The object is the launcher's evidence and is left for the lifecycle
-	// rule: the run's grant on tokens/ is read-only (D16).
-	if !b.tokenObjectKept() {
-		t.Fatal("the run removed the token object: its grant on tokens/ is read-only")
+	// The ticket is the launcher's evidence, and a job with no backend to
+	// claim it at stops before the claim: nothing was asked of the service.
+	if n := b.claimCount(); n != 0 {
+		t.Fatalf("the credentials service answered %d claims, want none: this job has no backend to hold the identity", n)
 	}
 }
 

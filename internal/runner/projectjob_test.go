@@ -2,7 +2,6 @@ package runner_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,7 +16,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repourl"
@@ -152,7 +150,7 @@ func projectRunCfg(t *testing.T, job projectJob, cfg, mode, capUSD, policy strin
 	countAuths(b)
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	if policy != "" {
-		b.db.Set(projectpolicy.PathShared(), json.RawMessage(policy))
+		b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, policy))
 	}
 	return b
 }
@@ -177,7 +175,6 @@ func profileJobRun(t *testing.T, profile, entry, cfg, mode, capUSD, policy strin
 	job := projectJob{profile: profile, entry: entry, provider: "github", slugRepo: "acme/app"}
 	b := projectRunCfg(t, job, cfg, mode, capUSD, policy)
 	b.deps.Local, b.deps.Project, b.deps.GatewayUpstream = false, "aurora", ""
-	b.deps.Env = append(b.deps.Env, providers.EnvCredentialsServiceURL+"="+proxyServiceEnv)
 	return b
 }
 
@@ -781,7 +778,7 @@ func TestBakedCheckoutWithAPlantedHookNeverRunsIt(t *testing.T) {
 // checkProjectCheckoutOrigin, or the refuseForeignWorkDirCheckout call from the
 // adoption below it. Every row then works on another repository's checkout and
 // pushes the run's branch into it.
-func TestBakedCheckoutWithAnotherOriginHalts(t *testing.T) {
+func TestBakedCheckoutWithAnotherOriginIsDiscarded(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		plant func(t *testing.T, b *bk)
@@ -806,14 +803,15 @@ func TestBakedCheckoutWithAnotherOriginHalts(t *testing.T) {
 			b := projectRun(t, projectJobOf(), "off", "", projectPolicyFor(`["github/acme/*"]`, ""))
 			projectHost(t, b)
 			tc.plant(t, b)
-			rec, err := b.run(t)
-			refusedAdmission(t, b, rec, err, "is not this run's repository", "evil/other", "acme/app", "before any git credential")
+			rec, err := b.run(t, implement("feature"), review("ship", 0))
+			discardedAndRecloned(t, b, rec, err, "is not this run's repository", "evil/other", "acme/app")
 		})
 	}
 }
 
-// A baked .git this run cannot put into a fixed state halts the run, and the
-// halt names which shape it met (D2308): a .git that is a file naming a git
+// A baked .git this run cannot put into a fixed state is never worked on: a job
+// run discards it and clones its own repository (CF1, D3440), and the log line
+// of the discard names which shape it met (D2308): a .git that is a file naming a git
 // directory elsewhere, objects complemented by a store outside the checkout, a
 // commondir, a submodule's own configuration, hooks, commondir or alternates —
 // the file shapes being the checkout's own, one level in — a symbolic link
@@ -826,7 +824,7 @@ func TestBakedCheckoutWithAnotherOriginHalts(t *testing.T) {
 //
 // Mutation (run, restored): drop the shape refusals (refuseUnresettableBakedGit
 // returns nil). Every row then resets the checkout and runs.
-func TestBakedCheckoutWithAGitdirFileAlternatesOrSubmoduleHooksHalts(t *testing.T) {
+func TestBakedCheckoutWithAGitdirFileAlternatesOrSubmoduleHooksIsDiscarded(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		want  string
@@ -892,8 +890,8 @@ func TestBakedCheckoutWithAGitdirFileAlternatesOrSubmoduleHooksHalts(t *testing.
 			bakedProjectCheckout(t, b, computed, func(t *testing.T, dir string) {
 				tc.plant(t, b, dir)
 			})
-			rec, err := b.run(t)
-			refusedAdmission(t, b, rec, err, "cannot be reset", tc.want)
+			rec, err := b.run(t, implement("feature"), review("ship", 0))
+			discardedAndRecloned(t, b, rec, err, "cannot be reset", tc.want)
 		})
 	}
 }
@@ -1291,5 +1289,25 @@ func TestProjectJobDefaultProfileIsTheProvidersOwn(t *testing.T) {
 	}
 	if got := runner.ProjectJobDefaultProfile(nil, ""); got != "" {
 		t.Fatalf("a provider no repository is on resolves the default profile %q", got)
+	}
+}
+
+// discardedAndRecloned holds a job run to what it does with a baked tree it may
+// not work on: the run goes on, from a clone of its own repository, and the one
+// log line of the discard says why the tree went (CF1, D3440). A local
+// invocation refuses instead, which the tests of the local path pin.
+func discardedAndRecloned(t *testing.T, b *bk, rec *runstore.Record, err error, want ...string) {
+	t.Helper()
+	if err != nil || rec == nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("rec = %+v, err = %v: a run whose baked tree is not its own goes on from a clone of its own", rec, err)
+	}
+	logs := b.logs.String()
+	if !strings.Contains(logs, "the checkout the image holds is unusable; removing it and cloning this run's repository") {
+		t.Fatalf("the run did not log the discard of the baked tree:\n%s", logs)
+	}
+	for _, w := range want {
+		if !strings.Contains(logs, w) {
+			t.Errorf("the discard's log line does not say %q:\n%s", w, logs)
+		}
 	}
 }

@@ -130,14 +130,14 @@ func attachCheckout(t *testing.T, inputs string) {
 }
 
 // artifactAttachFixture is the common setup: the project's sizzle recipe and
-// a job image new enough for it. releaseSeal, not release080: every launch of
+// a job image new enough for it. releaseIdentity, not release080: every launch of
 // an installation with a database mints (AB4), so a launch that must succeed
 // meets the seal's gate and needs a job image at its release or later.
 func artifactAttachFixture(t *testing.T) *cloudFixture {
 	t.Helper()
 	f := newCloudFixture(t)
 	projectRecipesFixture(t, f, map[string]string{"sizzle": projectSizzle})
-	writeBuildRecord(t, f, appSlug, "web", releaseSeal)
+	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
 	return f
 }
 
@@ -256,7 +256,7 @@ func TestAttachRefusesAnExistingRunIdBeforeUploading(t *testing.T) {
 func TestARefusedLaunchLeavesNoInputsInTheBucket(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	projectRecipesFixture(t, f.cloudFixture, map[string]string{"sizzle": projectSizzle})
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseSeal) // past artifactsSince and the seal's gate
+	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity) // past artifactsSince and the seal's gate
 	f.db.Set("config/kill/global", map[string]any{"on": true})
 	id := "20261015-100000-abcd"
 	shot := attachShot(t, "shot.png", "png")

@@ -136,17 +136,19 @@ func TestTroubleshootPreflightRefusesWhatTheLaunchRefuses(t *testing.T) {
 			want: []string{"render step needs commands.render"},
 		},
 		{
-			name: "a job image that predates the seal",
+			name: "a job image that predates the identity claim",
 			mode: "enforce",
 			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
-				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.8.5")
+				strictIdentityGate(t)
+				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+shiftRelease(t, identitySince, -1))
 				return nil
 			},
-			want: []string{"needs a job image whose runner knows the sealed budget token", "fugaro " + sealSince + " or later"},
+			want: []string{"needs a job image whose runner knows the identity claim", "fugaro " + identitySince + " or later"},
 		},
 		{
 			name: "a job image that predates the proxy",
 			setup: func(t *testing.T, f *launchBudgetFixture) *task.Spec {
+				strictServedGates(t)
 				addProxiedRepo(t, f, "ghcr.io/dimipaun/fugaro-base:0.21.0", "", true)
 				publishPolicy(t, f, proxiedPolicy)
 				_, spec := proxiedLaunchSpec()
@@ -228,7 +230,9 @@ func TestTroubleshootPreflightRefusesWhatTheLaunchRefuses(t *testing.T) {
 				mode = "off"
 			}
 			f := preflightFixture(t, mode)
-			if !tc.noService {
+			if tc.noService {
+				f.noCredentialsService(t)
+			} else {
 				f.appendConfig(t, "credentials_service: { url: "+credentialsServiceFixtureURL+" }\n")
 			}
 			spec := preflightSpec()

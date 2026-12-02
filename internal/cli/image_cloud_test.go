@@ -246,6 +246,10 @@ func TestImageBuildCloudGitHub(t *testing.T) {
 	smsrv := gcpfake.NewSecrets(t)
 	f := newCloudFixture(t, "cloud_build: "+fb.URL+"/", "secret_manager: "+smsrv.URL+"/")
 	f.sm = smsrv
+	// A GitHub build with its App's key is the repository whose root was applied
+	// with the service OFF: a served one clones keyless and names no secret
+	// (TestImageBuildServedNamesNoSecret).
+	f.noCredentialsService(t)
 	buildBudgetWorld(t, f)
 	path := os.Getenv("FUGARO_CONFIG")
 	data, err := os.ReadFile(path)

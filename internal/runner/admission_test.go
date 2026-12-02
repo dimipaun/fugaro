@@ -16,7 +16,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -284,6 +283,9 @@ func TestRunnerRefusesARemoteOnAnotherRepositoryOfTheSameHost(t *testing.T) {
 // insteadOf rule rewrites the URL onto the fixture's bare remote.
 func TestRunnerAdmitsARemoteNamingItsOwnRepository(t *testing.T) {
 	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":9,"allow_repos":["github/acme/*"]}`)
+	asLocalRun(b)
+	// The run is about the remote its launcher set, over the fixture's own checkout.
+	b.deps.Local = true
 	guardProviderHostTo(t, "https://github.com/acme/app.git", "file://"+b.remote)
 	b.deps.Remote = "https://github.com/acme/app.git"
 	if rec, err := b.run(t, implement("feature"), review("ship", 0)); err != nil || rec.Status != runstore.StatusSucceeded {
@@ -359,7 +361,6 @@ func TestProxiedRunRefusesAStaleEndpointOrigin(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := admissionRun(t, "bitbucket", "acme/app", "off", "", policy)
-			b.deps.Env = append(b.deps.Env, providers.EnvCredentialsServiceURL+"="+proxyServiceEnv)
 			// The launcher's own remote: what this run would fetch from if the
 			// checkout did not carry an endpoint. The checkout does.
 			b.deps.Remote = "https://bitbucket.org/acme/app.git"
@@ -394,6 +395,9 @@ const proxyServiceEnv = "https://creds.example.invalid"
 func TestRunnerAdmitsTheSshSpellingOfItsOwnRemote(t *testing.T) {
 	const remote = "ssh://git@github.com/acme/app.git"
 	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":9,"allow_repos":["github/acme/*"]}`)
+	asLocalRun(b)
+	// The run is about the remote its launcher set, over the fixture's own checkout.
+	b.deps.Local = true
 	guardProviderHostTo(t, remote, "file://"+b.remote)
 	b.deps.Remote = remote
 	if rec, err := b.run(t, implement("feature"), review("ship", 0)); err != nil || rec.Status != runstore.StatusSucceeded {
@@ -951,6 +955,9 @@ func TestRunnerRefusesARemoteWhoseURLNamesNoHostItCanRead(t *testing.T) {
 func TestRunnerAdmitsTheScpLikeRemoteWhoseUserinfoHoldsTwoAts(t *testing.T) {
 	const remote = "a@b@github.com:acme/app.git"
 	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":9,"allow_repos":["github/acme/*"]}`)
+	asLocalRun(b)
+	// The run is about the remote its launcher set, over the fixture's own checkout.
+	b.deps.Local = true
 	guardProviderHostTo(t, remote, "file://"+b.remote)
 	t.Setenv("GIT_SSH_COMMAND", "false")
 	b.deps.Remote = remote
@@ -1038,4 +1045,15 @@ func TestRunnerRefusesAURLThatNamesNoRepository(t *testing.T) {
 			refusedAdmission(t, b, rec, err, "names no repository", "FUGARO_REMOTE", "before any git credential")
 		})
 	}
+}
+
+// asLocalRun makes the run a local invocation: these tests are about the remote
+// a launcher set, over a checkout git's insteadOf rewrites onto the fixture's
+// own remote, which a job run's checkout check reads as the rewritten URL. A
+// local run holds no identity, so it names no service and keeps no budget
+// backend.
+func asLocalRun(b *bk) {
+	b.deps.Local = true
+	b.deps.Env = filterEnv(filterEnv(b.deps.Env, runner.CredentialsServiceURLEnv), runner.MetadataHostEnv)
+	b.deps.Backend = runner.Backend{}
 }

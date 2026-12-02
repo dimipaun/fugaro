@@ -84,15 +84,12 @@ func answerClaim(t *testing.T, b *bk, answer func(n int, header http.Header, bod
 }
 
 // claimed is the fixture's run as a launch of this release leaves it: the
-// execution carries a ticket and the launcher minted nothing (LM6, R7). The
-// fixture's token object is removed and the old marker cleared, so the claim is
-// the only way this run can reach an identity at all.
+// execution carries a ticket and the launcher provisioned nothing else (LM6).
+// The claim is the only way this run can reach an identity at all: the sealed
+// object and the marker the release behind's launcher left are gone (LM18).
 func claimed(t *testing.T, b *bk) {
 	t.Helper()
-	b.unmarked()
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
+	b.noTicket()
 	b.deps.Env = append(filterEnv(b.deps.Env, identitywire.TicketEnv), identitywire.TicketEnv+"="+ticketFixture)
 	b.deps.Backend.Ticket = ticketFixture
 }
@@ -272,37 +269,12 @@ func TestRunnerRetriesThenHaltsWhenIssuerUnreachable(t *testing.T) {
 	}
 }
 
-// TestRunnerStillOpensASealedToken: the bridge's other arm (R7). An execution
-// that carries the old marker -- the launch of a release that signed the run's
-// identity itself and left it sealed -- opens the sealed object as before, and
-// never claims: there is no ticket on it, and a run that asked the issuer
-// anyway would be one whose identity came from somewhere it was not told to
-// look.
-func TestRunnerStillOpensASealedToken(t *testing.T) {
-	b := newCascade(t, cascadeConfig(t), &cascadeService{})
-	// A claim this run must never make. It is answered a failure, so a run
-	// that made one stops instead of quietly succeeding with an identity from
-	// the wrong place.
-	answerClaim(t, b, func(int, http.Header, []byte) anthropicfake.Reply {
-		return anthropicfake.Reply{Status: http.StatusInternalServerError, Header: jsonHeader(), Body: `{"error":"the run is not supposed to claim"}`}
-	})
-
-	// The fixture as it stands is the old launch: the marker with the seal key,
-	// and the run's token object sealed under it in the bucket.
-	rec, err := b.run(t, implement("feature"), review("ship", 0))
-	if err != nil || rec == nil || rec.Status != runstore.StatusSucceeded {
-		t.Fatalf("a marked launch must open its sealed object as before: rec = %+v, err = %v", rec, err)
-	}
-	if got := len(claimCalls(t, b.fake)); got != 0 {
-		t.Errorf("the run claimed its identity %d times with no ticket on its execution, want none: R7's other arm is the sealed object", got)
-	}
-}
-
 // TestTheTicketIsReadFromTheJobEnvironment: the ticket is a launch fact and
 // travels in the execution's environment (identitywire.TicketEnv, LM6), so this
 // is where the runner reads it -- and an environment value this run cannot use
-// stops it rather than leaving it to read as "no ticket", which is a launch the
-// sealed object would then be read for and never find (R7).
+// stops it rather than leaving it to read as "no ticket", which is a launch
+// this run would then run on with no identity at all (LM18: the seal the
+// release behind's launcher left is gone).
 func TestTheTicketIsReadFromTheJobEnvironment(t *testing.T) {
 	be, err := runner.BackendFromEnv(envOf(map[string]string{identitywire.TicketEnv: ticketFixture}), false)
 	if err != nil || be.Ticket != ticketFixture {
@@ -310,7 +282,7 @@ func TestTheTicketIsReadFromTheJobEnvironment(t *testing.T) {
 	}
 	// A value the run cannot present is damage to the job's environment, and it
 	// fails closed: the ticket it cannot use must not become a run that reads
-	// the sealed object of a launch that minted none.
+	// "no ticket" and goes on with nothing to claim.
 	// The last is longer than any ticket the service draws (crypto/rand, like
 	// the slip's claim secret): a job's environment is not a place to carry a
 	// secret this run would then put in a request.

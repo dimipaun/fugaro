@@ -2,36 +2,25 @@ package cli
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/runmsg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-// fakeBudgetToken builds a string token.PutObject accepts for slug/run:
-// token.checkNames only base64-decodes the middle segment as JSON and reads
-// uid/claims.fs/claims.fr, never verifying a signature, so a real mint
-// (which needs a signer) is not needed here.
-func fakeBudgetToken(slug, run string) string {
-	payload, _ := json.Marshal(map[string]any{
-		"uid":    token.UID(slug, run),
-		"claims": map[string]any{"fs": slug, "fr": run},
-	})
-	return "h." + base64.RawURLEncoding.EncodeToString(payload) + ".s"
-}
-
 // Every write a launcher makes is under runs/, tokens/ or issues/, so the
 // launchers' conditioned write (gcp.LauncherBucketCondition: runs/ and, since
-// the budget token moved out of runs/, tokens/ — docs/budget-token-channel/spec.md
-// §7.2 — and, since the shared issue store, issues/ — T-IS17) with
-// writes denied everywhere else leaves launching, the claim takeover and
-// release, cancelling, the sealed token object and its cleanup working
-// (bucket-iam.md §2.2).
+// the run message channel, tokens/ — docs/budget-token-channel/spec.md §7.2,
+// D2941 — and, since the shared issue store, issues/ — T-IS17) with writes
+// denied everywhere else leaves launching, the claim takeover and release,
+// cancelling and a message working (bucket-iam.md §2.2).
+//
+// The launcher writes no budget token object at all any more: LM18 removed the
+// seal, and a run's identity is a ticket the credentials service issues and the
+// run claims (internal/cli/launch_identity.go).
 func TestLauncherGrantsCoverEveryLauncherWrite(t *testing.T) {
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
@@ -60,15 +49,8 @@ func TestLauncherGrantsCoverEveryLauncherWrite(t *testing.T) {
 	if err := s.RequestCancel(ctx); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}
-	key, err := token.NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := token.PutObject(ctx, b, slug, run, fakeBudgetToken(slug, run), key); err != nil {
-		t.Fatalf("budget token: %v", err)
-	}
-	if err := token.DeleteObject(ctx, b, slug, run); err != nil {
-		t.Fatalf("token cleanup: %v", err)
+	if _, err := runmsg.Put(ctx, b, slug, run, runmsg.Message{Version: runmsg.Format, Text: "hello"}); err != nil {
+		t.Fatalf("a message: %v", err)
 	}
 	_, gen, _ = b.Read(ctx, s.ClaimKey())
 	if err := b.DeleteIf(ctx, s.ClaimKey(), gen, nil); err != nil {

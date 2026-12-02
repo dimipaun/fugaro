@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,12 +79,19 @@ func launchWithCredentialsServiceMode(t *testing.T, yaml, url string, ready bool
 	if ready {
 	}
 	env := memEnv(t, f.cloudFixture)
+	writeBuildRecordInto(t, env, appSlug, "web", releasePolicy)
 	rec := &envRecorder{Backend: env.be}
 	env.be = rec
 	if _, err := launchRun(context.Background(), env, appSlug, raceSpec(t, env), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	return withoutServicesStamp(t, rec.env), rec.secretEnv
+	plain = nil
+	for _, kv := range withoutServicesStamp(t, rec.env) {
+		if !strings.HasPrefix(kv, identitywire.TicketEnv+"=") {
+			plain = append(plain, kv)
+		}
+	}
+	return plain, rec.secretEnv
 }
 
 // withoutServicesStamp takes the services stamp out of a launch's plain Env,
@@ -103,6 +111,9 @@ func withoutServicesStamp(t *testing.T, plain []string) []string {
 	for _, kv := range plain {
 		if strings.HasPrefix(kv, backend.ServicesEnv+"=") {
 			stamps++
+			continue
+		}
+		if strings.HasPrefix(kv, identitywire.TicketEnv+"=") {
 			continue
 		}
 		out = append(out, kv)
@@ -220,28 +231,6 @@ func TestSwitchedAPIKeyGitHubRunMintsThroughTheService(t *testing.T) {
 	url, ok := credentialsServiceURLOf(plain)
 	if !ok || url != launchCredsURL {
 		t.Fatalf("the launch of a switched api-key GitHub repository put %v in the plain Env, want %s=%s: this entry is the whole of the keyless path (internal/gitprov/providers/providers.go gates it on this name), so without it the run mints with the App key mounted on its job instead of at the service", plain, envCredentialsServiceURL, launchCredsURL)
-	}
-}
-
-// TestAnInstallationWithoutTheServiceSetsNoCredentialsServiceVariable: the
-// absence of the block is the off position, and off is byte for byte what this
-// tree launched before the variable existed — no entry, no empty value, nothing
-// for a backend to merge into the job's environment. Every `fugaro update`
-// writes the block now (docs/credentials-service/default-on.md), so the
-// installations in this state are the ones a run could not deploy it on: a
-// build from a checkout, which has no released image to pin, and a config with
-// no Firebase backend for the service to read. A launcher that put an empty
-// value here would change those runs for no reason; a launcher that put a value
-// here would make every job believe it has a credentials service to call.
-func TestAnInstallationWithoutTheServiceSetsNoCredentialsServiceVariable(t *testing.T) {
-	plain, secret := launchWithCredentialsService(t, cascadeLaunchYAML, "", false)
-	if len(plain) != 0 {
-		t.Fatalf("an installation with no credentials service launched with the plain Env %v, want none: the block's presence is the opt-in, and an installation that has not opted in must launch exactly what it launched before this variable existed", plain)
-	}
-	for _, kv := range secret {
-		if strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
-			t.Fatalf("an installation with no credentials service launched with %q in its secret entries", kv)
-		}
 	}
 }
 

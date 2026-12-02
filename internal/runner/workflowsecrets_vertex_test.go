@@ -65,6 +65,11 @@ func vertexSecretsRun(t *testing.T, svc *secretsService) *bk {
 	g.deps.VertexTokens = oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.TEST", TokenType: "Bearer"})
 
 	svc.route = newSecretsRoute(t, svc)
+	// Everything this address is asked for that is not a workflow secret goes
+	// to the fixture's upstream, which is where the run's claim is answered
+	// (attachBackend): a run whose identity is provisioned by the launcher
+	// claims it from this address like any other (LM18).
+	svc.upstream = g.up
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == credsvc.WorkflowSecretsPath {
 			svc.serve(w, r)

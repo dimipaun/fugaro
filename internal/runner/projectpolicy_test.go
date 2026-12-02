@@ -1,18 +1,15 @@
 package runner_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
-	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -29,9 +26,38 @@ func policyRun(t *testing.T, cfg, mode, capUSD, policy string, script ...anthrop
 	b := newBK(t, cfg, mode, capUSD, script...)
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	if policy != "" {
-		b.db.Set(projectpolicy.PathShared(), json.RawMessage(policy))
+		b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, policy))
 	}
 	return b
+}
+
+// admittingTheFixture is the node policyRun publishes, with the fixture's own
+// repository admitted unless the caller's node says otherwise.
+//
+// A node this run reads is a node that decides whether the run may touch this
+// repository at all (projectpolicy.AdmitRepo, asked by internal/runner's
+// admission check), and a published node that is silent about allow_repos is
+// the deny-all case: it admits no repository. A policyRun is a job run of a
+// project that publishes a node — from LM18 on every such run is a switched
+// one, its identity coming from the credentials service, so it is a job and
+// not a local invocation — so a node that is silent about the list is a run
+// that stops before its lease, which is what the tests about the list pass
+// their own entries for (admission_test.go's fixtures, and the deny-all case
+// is a node that names an empty list).
+func admittingTheFixture(t *testing.T, policy string) json.RawMessage {
+	t.Helper()
+	var node map[string]any
+	if err := json.Unmarshal([]byte(policy), &node); err != nil {
+		t.Fatalf("the fixture's policy node is not an object: %v", err)
+	}
+	if _, ok := node["allow_repos"]; !ok {
+		node["allow_repos"] = []string{"github/acme/*"}
+	}
+	out, err := json.Marshal(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // sourceOf is where the run's result.json says one effective value came from.
@@ -142,28 +168,26 @@ func TestRunnerHaltsOnADeniedReadWhenTheMarkerExists(t *testing.T) {
 	}
 }
 
-// The path with nothing to read (B1, AB1a): a launch the launcher minted
-// nothing for opens no session and holds the environment ceiling. The mode used
-// to be what said so, and from AB1a on every run is accounted for (D3009, R3),
-// so what says it now is the launcher's own marker — evidence about this launch
-// rather than about the mode: the launcher mints a token whenever it can see a
-// shared budget or a published policy, so markless is an installation whose
-// mode is off or unset and which has published nothing, and such a run has
-// nothing to read. The three subtests below pin the shapes it takes.
+// The path with nothing to read (B1, AB1a): a launch that left this run no
+// ticket opens no session and holds the environment ceiling. The mode used to
+// be what said so, and from AB1a on every run is accounted for (D3009, R3), so
+// what says it now is the launcher's own evidence about this launch: a launcher
+// of this release asks the installation's credentials service for a ticket on
+// every launch it makes (LM6, LM18), so a job carrying none is one it did not
+// launch, and such a run has nothing to read. The three subtests below pin the
+// shapes it takes.
 //
-// "Minted nothing" is read from two facts, and both are needed: the launch
-// carries no marker, and the job's own environment names no live mode (a
-// launcher mints for what it can see, and internal/infra writes a mode into the
-// job only for an installation that mints). The other absences stay refusals: a
-// job that names a database and carries no web API key stops on the missing key
-// (the third subtest), a marked job's absent token stops (the fourth; the
-// marked form is TestRunnerWithTheMintedMarkerRefusesAMissingToken), and so
-// does a markless one whose job names a live mode
-// (TestTheMissingTokenRefusalWithoutTheMarkerReadsRight): a job launched with
-// its token's override dropped, which no launcher does and which must not run
-// unaccounted. The markless arm with no live mode is the one still standing,
-// and AB4 is what closes it, by making the launcher mint on every launch.
-func TestALaunchThatMintedNothingOpensNoSession(t *testing.T) {
+// "Nothing to read" is read from two facts, and both are needed: the launch
+// carries no ticket, and the job's own environment names no live mode (a
+// launcher asks for what it can see, and internal/infra writes a mode into the
+// job only for an installation whose runs are accounted for). The other
+// absences stay refusals: a job that names a database and carries no web API
+// key stops on the missing key (the third subtest), a job whose own mode is
+// live stops on the absent ticket (TestRunnerRefusesALiveModeJobWithNoTicket),
+// and a job the launcher
+// provisioned an identity for but with no database to be accounted in stops before
+// the clone (identity_claim_test.go's own two tests).
+func TestALaunchThatLeftNoTicketOpensNoSession(t *testing.T) {
 	t.Run("the job carries no backend", func(t *testing.T) {
 		g := newGW(t, gwConfig(t, ""), "off", "")
 		h := withBucket(g.harness)
@@ -174,36 +198,34 @@ func TestALaunchThatMintedNothingOpensNoSession(t *testing.T) {
 		if rec.Budget != nil {
 			t.Fatalf("a run with no database anywhere joined the shared budget: %+v", rec.Budget)
 		}
-		ok, err := h.Exists(context.Background(), token.ObjectKey(repoSlug, runID))
-		if err != nil || ok {
-			t.Fatalf("a token object was left in the bucket (exists = %v, err = %v)", ok, err)
+		for key := range allObjects(t, h.Bucket) {
+			if strings.HasSuffix(key, "/budget-token") {
+				t.Fatalf("a run with nothing to read left a budget token object: %s", key)
+			}
 		}
 	})
-	t.Run("the bucket holds no token", func(t *testing.T) {
-		// A database, its key, no marker — a launch the launcher minted nothing
-		// for — and no token object: the run cannot tell a bucket aged out from
-		// a launch that never minted one, so the marker is what it reads, and
-		// markless is "there was nothing here" (B1). This is the one arm AB1a
-		// left standing, and it is the deployment it exists for: the launcher
-		// mints nothing for an installation whose mode is off or unset which
-		// has published no policy, and the refusal that used to stand here
-		// named fugaro update as its fix, which cannot change what that
-		// launcher mints until AB4 makes every launch mint. The run holds the
-		// environment ceiling, as it did before AB1a.
+	t.Run("no ticket, no live mode", func(t *testing.T) {
+		// A database, its key, a job whose mode is not one its installation
+		// accounts for, and no ticket: a launch that left nothing, whether it
+		// was started by hand or by a launcher that was given no identity to
+		// pass on. Nothing to read, so the run holds the environment ceiling,
+		// as it did before AB1a. The job names no credentials service, which
+		// is the shape this arm is left for: a job that names one is a
+		// switched repository's, and its model calls are the service's, so it
+		// has no upstream to run on without the identity the session carried
+		// (gateway.go's serviceUpstream).
 		b := newBK(t, gwConfig(t, ""), "off", "")
-		b.unmarked()
-		if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-			t.Fatal(err)
-		}
+		b.noTicket()
+		b.unswitched()
 		rec, err := b.run(t, implement("feature"), review("ship", 0))
 		if err != nil || rec.Status != runstore.StatusSucceeded || rec.Budget != nil {
-			t.Fatalf("rec = %+v, err = %v: a markless launch with no token has nothing to read", rec, err)
+			t.Fatalf("rec = %+v, err = %v: a launch that left no ticket has nothing to read", rec, err)
 		}
 		if n := len(b.db.Credentials()); n != 0 {
 			t.Fatalf("a run with nothing to read made %d database requests", n)
 		}
-		if b.itk.Exchanges() != 0 {
-			t.Fatal("a run with nothing to read exchanged a token")
+		if b.itk.Exchanges() != 0 || b.claimCount() != 0 {
+			t.Fatal("a run with nothing to read claimed an identity or exchanged a token")
 		}
 	})
 	t.Run("the job carries no web API key", func(t *testing.T) {
@@ -213,10 +235,9 @@ func TestALaunchThatMintedNothingOpensNoSession(t *testing.T) {
 		// name a database and carry no way to exchange a token with it. The
 		// key is a credential: from AB1a on its absence is never the reading
 		// "there is nothing here to account for" (D3009, R3) — the run stops,
-		// naming the variable the deploy is missing, before it looks at the
-		// bucket at all.
+		// naming the variable the deploy is missing.
 		b := newBK(t, gwConfig(t, ""), "off", "")
-		b.unmarked()
+		b.noTicket()
 		b.deps.Backend.APIKey = ""
 		rec, err := b.run(t, implement("feature"), review("ship", 0))
 		if err == nil || rec.Status != runstore.StatusInfraError || rec.Budget != nil {
@@ -231,24 +252,20 @@ func TestALaunchThatMintedNothingOpensNoSession(t *testing.T) {
 		if b.itk.Exchanges() != 0 {
 			t.Fatal("a run with no key exchanged a token")
 		}
-		// The key is checked before the bucket read: the run did not even
-		// look at the token object.
-		if ok, err := b.bucket.Exists(context.Background(), token.ObjectKey(repoSlug, runID)); err != nil || !ok {
-			t.Fatalf("the run's token object is gone (exists = %v, err = %v)", ok, err)
+		if b.claimCount() != 0 {
+			t.Fatal("a run with no key claimed an identity")
 		}
 		if len(b.agent.calls) != 0 {
 			t.Fatal("a stage ran")
 		}
 	})
-	t.Run("the launcher's marker outranks a missing credential", func(t *testing.T) {
-		// The same job, launched by a launcher that minted: the launcher mints
-		// only when the project has a shared budget or a published policy
-		// (internal/cli's budgetMintOn), so the marker says a policy exists
-		// and this run cannot read it. The missing credential is then the
-		// refusal, exactly as a missing token object is (M2).
+	t.Run("the launcher's ticket outranks a missing credential", func(t *testing.T) {
+		// The same job, launched with a ticket: a launcher asks for one only
+		// when the project has a shared budget or a published policy, so the
+		// ticket says a policy exists and this run cannot read it. The missing
+		// credential is then the refusal (M2).
 		b := newBK(t, gwConfig(t, ""), "off", "")
 		b.deps.Backend.APIKey = ""
-		b.deps.Backend.TokenMarked = true
 		rec, err := b.run(t, implement("feature"))
 		if err == nil || !strings.Contains(err.Error(), runner.FirebaseAPIKeyEnv+" is not set") {
 			t.Fatalf("err = %v, want the missing-key refusal", err)
@@ -259,124 +276,38 @@ func TestALaunchThatMintedNothingOpensNoSession(t *testing.T) {
 	})
 }
 
-// M2's regression test (security review of PR #379): the launcher that minted
-// this run's token says so in the execution's environment, and the marker
-// outranks the job's own mode. A job whose token object cannot be read — gone,
-// or behind a grant the job account lacks — must not read that as "this project
-// has published no policy" and go on with the environment ceiling while the
-// launcher minted a token precisely because a policy exists. From AB1a on the
-// markless form of the same state reads the same way (the second subtest): no
-// mode is off any more (D3009, R3), so an absent token is never "nothing to
-// account for".
-func TestRunnerWithTheMintedMarkerRefusesAMissingToken(t *testing.T) {
-	const policy = `{"version":9,"budget":{"mode":"enforce","per_run_usd":0.09}}`
-	t.Run("mode off", func(t *testing.T) {
-		b := policyRun(t, gwConfig(t, ""), "off", "50", policy, capScript(3)...)
-		b.deps.Backend.TokenMarked = true
-		if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-			t.Fatal(err)
-		}
-		rec, err := b.run(t, implement("feature"))
-		if err == nil || !strings.Contains(err.Error(), "could not be read") {
-			t.Fatalf("err = %v, want the missing-token refusal", err)
-		}
-		// The take is read-only (D16), so "already taken" is never the
-		// cause; a job account not re-applied since the token moved to
-		// tokens/ is the likely one, and gocloud reports its 403 exactly as
-		// a missing object. The refusal names that cause and its cure.
-		for _, want := range []string{"tokens/", "read grant", "fugaro update", "start a new run (fugaro run with the same task)"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not say %q: %v", want, err)
-			}
-		}
-		// Substrings are not enough: the sentence interpolates one grant whose
-		// aside is a parenthetical, and an unbalanced one reads wrong while
-		// every substring above is still there (it did: the grant's "(" never
-		// closed, so the remedy and the second cause were swallowed into the
-		// aside). The parentheses are read here, not searched for.
-		assertBalancedParens(t, err.Error())
-		if strings.Contains(err.Error(), "already taken") {
-			t.Errorf("the refusal blames a take that no longer deletes: %v", err)
-		}
-		// The run has launched, so --retry would only report it.
-		if strings.Contains(err.Error(), "--retry") {
-			t.Errorf("the refusal names --retry, which never relaunches a launched run: %v", err)
-		}
-		if len(b.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded {
-			t.Fatalf("the run went on without its token: calls = %d, rec = %+v", len(b.agent.calls), rec)
-		}
-	})
-	t.Run("no marker", func(t *testing.T) {
-		// The marker is the launcher's, and without one the absent token is
-		// the launcher's own answer that it minted nothing for this launch:
-		// nothing to read, so the run holds the environment ceiling, as it did
-		// before AB1a. This is the arm AB1a left standing (budgetClient's
-		// markless ErrNoToken case), and AB4 closes it by making the launcher
-		// mint on every launch. The mode is not what says which arm this is any
-		// more (D3009, R3) — the marker is — so the job's own mode going away
-		// changed nothing here.
-		b := policyRun(t, gwConfig(t, ""), "off", "", policy)
-		b.unmarked()
-		if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-			t.Fatal(err)
-		}
-		rec, err := b.run(t, implement("feature"), review("ship", 0))
-		if err != nil || rec.Status != runstore.StatusSucceeded || rec.Budget != nil {
-			t.Fatalf("rec = %+v, err = %v: a markless launch with no token has nothing to read", rec, err)
-		}
-		if n := len(b.db.Credentials()); n != 0 {
-			t.Fatalf("a run with nothing to read made %d database requests", n)
-		}
-	})
-}
-
-// The other sentence of the same refusal: a job whose own environment names a
-// live mode — enforce here, and internal/infra writes the mode into a job only
-// when it is observe or enforce, so the launcher of this installation mints —
-// launched with no marker and with its token object gone. The run cannot tell a
-// bucket aged out from a launch that never carried one, and the mode is what
-// keeps this from being the markless arm that runs on (budgetClient's
-// !liveMode case): a job of an installation that mints nothing carries no mode.
-// It carries the same grant and the same remedy, and this is the sentence the
-// unbalanced parenthesis was in for the other case too — one constant, two
-// sentences, so a test of one of them pins the shape of both.
-func TestTheMissingTokenRefusalWithoutTheMarkerReadsRight(t *testing.T) {
-	const policy = `{"version":9,"budget":{"mode":"enforce","per_run_usd":0.09}}`
-	b := policyRun(t, gwConfig(t, ""), "enforce", "5", policy, capScript(3)...)
-	b.unmarked()
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
+// M2's own case, and the one sentence it now has: a job whose environment names
+// a live mode and whose launch left no ticket. A launcher of this release asks
+// the installation's credentials service for a ticket on every launch and has
+// nothing to fall back on (LM18), so a job carrying none is not one it started —
+// a direct execution of the job, or one whose override was dropped. Reading the
+// absence as "no policy here" would run a job of a policy-enforcing project
+// with no session, no cap and no kill switch.
+//
+// Mutation (run, restored): return nil from the ErrNoToken arm of budgetClient
+// whatever the mode — this test fails, the run goes on with 0 halted.
+func TestRunnerRefusesALiveModeJobWithNoTicket(t *testing.T) {
+	b := policyRun(t, gwConfig(t, ""), "enforce", "50", `{"version":9,"budget":{"mode":"enforce","per_run_usd":0.09}}`, capScript(3)...)
+	b.noTicket()
 	rec, err := b.run(t, implement("feature"))
 	if err == nil {
-		t.Fatalf("a budget-on run whose token cannot be read must stop: rec = %+v", rec)
+		t.Fatalf("a run whose launch left no ticket must stop: rec = %+v", rec)
 	}
-	msg := err.Error()
-	if !strings.Contains(msg, "was not launched with one") {
-		t.Fatalf("err = %v, want the refusal a launch with no marker gets", err)
-	}
-	for _, want := range []string{"tokens/", "read grant", "fugaro update", "start a new run (fugaro run with the same task)"} {
-		if !strings.Contains(msg, want) {
+	for _, want := range []string{identitywire.TicketEnv, "fugaro update", "launch the run again"} {
+		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
 	}
-	// The sentence carries two causes and two cures, and they are told apart
-	// rather than run together: the grant's cure (the operator's `fugaro update
-	// --repo`, inside the aside) and the new run that follows either cause.
-	// Reading it as a list — "…not launched with one, or <grant>, then start a
-	// new run…: … reports it; launch the run again" — left the reader to work
-	// out which cure belonged to which cause, and read as though the init were
-	// optional (review finding m5). The dashes are the shape, so they are what
-	// is pinned: an edit that flattens them back into commas fails here.
-	if !strings.Contains(msg, "— either way, start a new run") {
-		t.Errorf("the two causes and the two cures are not told apart: %v", err)
+	// The run may not be sent after a token object, a seal key or a grant that
+	// no longer exist: the sentence names the launch and its cure.
+	for _, unwanted := range []string{"tokens/", "read grant", "seal", "already taken", "--retry"} {
+		if strings.Contains(err.Error(), unwanted) {
+			t.Errorf("the refusal names %q, which is a mechanism this release does not have: %v", unwanted, err)
+		}
 	}
-	if !strings.Contains(msg, "reports it — and when the grant is the cause") {
-		t.Errorf("the refusal does not say what to do when the grant is the cause: %v", err)
-	}
-	assertBalancedParens(t, msg)
+	assertBalancedParens(t, err.Error())
 	if len(b.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded {
-		t.Fatalf("the run went on without its token: calls = %d, rec = %+v", len(b.agent.calls), rec)
+		t.Fatalf("the run went on without an identity: calls = %d, rec = %+v", len(b.agent.calls), rec)
 	}
 }
 
@@ -405,219 +336,6 @@ func assertBalancedParens(t *testing.T, s string) {
 	}
 }
 
-// The marker also closes the job that was never re-applied: the launcher
-// minted because the project has a shared budget or a published policy, and a
-// job whose environment carries no backend at all cannot read that policy. The
-// run stops instead of going on with the environment ceiling (refuseStrayToken
-// is the same refusal for a budget-on job, found by reading the bucket).
-func TestRunnerWithTheMarkerAndNoBackendRefuses(t *testing.T) {
-	g := newGW(t, gwConfig(t, ""), "off", "")
-	withBucket(g.harness)
-	g.deps.Backend = runner.Backend{TokenMarked: true}
-	rec, err := g.run(t, implement("feature"))
-	if err == nil {
-		t.Fatalf("a marked run with no backend in its job must stop: rec = %+v", rec)
-	}
-	for _, want := range []string{runner.RTDBURLEnv, "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if len(g.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded {
-		t.Fatalf("the run went on: calls = %d, rec = %+v", len(g.agent.calls), rec)
-	}
-}
-
-// TestRunnerWithNoBackendAndAnUnreadableBucketStops: the same state, with the
-// job's environment carrying no backend *and* no marker, so the run finds the
-// launcher's token only by looking in the runs bucket (refuseStrayToken). A
-// check that cannot be made must stop the run: a failed read read as "no token
-// is there" would let it go on with the environment ceiling while the bucket
-// holds exactly the evidence that the project has a budget this run cannot
-// read. The fake answers the presence check's request with a 400, a failure
-// that is neither "the object is not there" nor a permission — the two gocloud
-// folds into (false, nil) — which is what makes it an unreadable bucket rather
-// than a missing object.
-//
-// Mutation (run, restored): read ObjectPresent's error as "not present"
-// (return nil from the arm) — the run goes on and the test finds no refusal.
-func TestRunnerWithNoBackendAndAnUnreadableBucketStops(t *testing.T) {
-	b := policyRun(t, gwConfig(t, ""), "enforce", "50", "")
-	gcs := gcpfake.NewGCS(t)
-	nb := gcs.Bucket(t, "runs")
-	b.bucket, b.deps.Bucket = nb, nb
-	b.mint(time.Now())
-	// The job was never re-applied: no database, no API key, no marker.
-	b.deps.Backend = runner.Backend{}
-	// A read of an object of the runs bucket fails for a reason that is
-	// neither "the object is not there" nor a permission the caller may read
-	// as one, which is what makes it a check that cannot be made at all.
-	gcs.RefusePath("/storage/v1/b/runs/o/", 400, "INVALID_ARGUMENT", "", "injected read failure")
-	rec, err := b.run(t, implement("feature"))
-	if err == nil {
-		t.Fatalf("a run whose token check failed must stop: rec = %+v", rec)
-	}
-	if !strings.Contains(err.Error(), "checking for a budget token") {
-		t.Errorf("the refusal does not name the check that failed: %v", err)
-	}
-	if len(b.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded {
-		t.Fatalf("the run went on: calls = %d, rec = %+v", len(b.agent.calls), rec)
-	}
-}
-
-// noListBucket is the runs bucket as a job account sees it: its grant on
-// tokens/ is a conditioned objectViewer with no storage.objects.list, so GCS
-// answers its read of a missing token object with 403, not 404
-// (docs/bucket-iam/spec.md §2.3, live check 7).
-func noListBucket(t *testing.T) (*gcpfake.GCS, *blobx.Bucket) {
-	t.Helper()
-	gcs := gcpfake.NewGCS(t)
-	gcs.AddBucket("runs", 1, nil)
-	gcs.AnswerMissingAs403("runs", token.ObjectPrefix+"/")
-	return gcs, gcs.Bucket(t, "runs")
-}
-
-// budgetOnNoBackend is a budget-on run whose job carries no backend and no
-// marker: an installation without Firebase (M9a's static cap), or a job not
-// re-applied since the shared budget was turned on.
-func budgetOnNoBackend(t *testing.T, b *blobx.Bucket) *gw {
-	t.Helper()
-	g := newGW(t, gwConfig(t, ""), "enforce", "5") // budget on, M9a's static cap
-	g.deps.Bucket = b
-	g.deps.Backend = runner.Backend{} // no backend, no marker
-	return g
-}
-
-// The regression the 0.9.0 review found: a budget-on run on an installation
-// without Firebase has no token object, because no launcher minted one, and
-// the job account's read of that missing object answers 403 (no list
-// permission). That 403 is not evidence of a token: the run goes on with its
-// static cap, as it did before the presence check became strict.
-//
-// Mutation (run, restored): read ErrForbidden in refuseStrayToken as a refusal
-// again — this test fails with the "was refused" error and 0 agent calls.
-func TestRunnerWithNoBackendAndNoTokenObjectGoesOn(t *testing.T) {
-	_, b := noListBucket(t)
-	g := budgetOnNoBackend(t, b)
-	rec, err := g.run(t, implement("feature"), review("ship", 0))
-	if err != nil {
-		t.Fatalf("a budget-on run with no backend and no token object must go on: %v", err)
-	}
-	if len(g.agent.calls) == 0 || rec.Halt != nil || rec.Status != runstore.StatusSucceeded {
-		t.Fatalf("the agent never ran or the run did not succeed: calls = %d, rec = %+v", len(g.agent.calls), rec)
-	}
-}
-
-// A token object the job can read, with no backend and no marker in the job:
-// the launcher minted for this run and the job cannot use it. The run stops,
-// whatever the bucket answers for a missing object.
-//
-// Mutation (run, restored): return nil from refuseStrayToken when the object
-// is present — this test fails, the run goes on.
-func TestRunnerWithNoBackendAndAStrayTokenRefuses(t *testing.T) {
-	gcs, b := noListBucket(t)
-	gcs.Put("runs", token.ObjectKey(repoSlug, runID), []byte("sealed"))
-	g := budgetOnNoBackend(t, b)
-	rec, err := g.run(t, implement("feature"))
-	if err == nil {
-		t.Fatalf("a stray token object must stop the run: rec = %+v", rec)
-	}
-	for _, want := range []string{"launched with a budget token", runner.RTDBURLEnv, "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if len(g.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded {
-		t.Fatalf("the run went on: calls = %d, rec = %+v", len(g.agent.calls), rec)
-	}
-}
-
-// A present token object whose read is refused with a 403 — the job account
-// holds no grant on tokens/ — answers exactly what a missing object answers a
-// caller without list permission, so the bucket read cannot be the evidence
-// here (docs/budget-token-channel/spec.md §4 principle 3: the marker is).
-// Every launcher that writes under tokens/ seals the object and hands its key
-// to the execution as the marker (internal/cli's mintBudgetToken and
-// sealMarker), so the real form of this state carries the marker, and that run
-// stops before the bucket is read: the first subtest. The second pins the
-// marker-less form, which no launcher produces, as indistinguishable from the
-// Firebase-less installation and therefore not a refusal.
-func TestRunnerWithARefusedTokenRead(t *testing.T) {
-	t.Run("with the marker the run stops before any read", func(t *testing.T) {
-		gcs, b := noListBucket(t)
-		key := token.ObjectKey(repoSlug, runID)
-		gcs.Put("runs", key, []byte("sealed"))
-		gcs.FailObjectGetsAfter("runs", key, 0)
-		g := budgetOnNoBackend(t, b)
-		g.deps.Backend = runner.Backend{TokenMarked: true, TokenKey: sealKeyFor(0x5a)}
-		rec, err := g.run(t, implement("feature"))
-		if err == nil {
-			t.Fatalf("a marked run with no backend must stop: rec = %+v", rec)
-		}
-		for _, want := range []string{runner.RTDBURLEnv, "fugaro update"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not name %q: %v", want, err)
-			}
-		}
-		if len(g.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded {
-			t.Fatalf("the run went on: calls = %d, rec = %+v", len(g.agent.calls), rec)
-		}
-	})
-	t.Run("without the marker a 403 is a missing object's answer", func(t *testing.T) {
-		gcs, b := noListBucket(t)
-		key := token.ObjectKey(repoSlug, runID)
-		gcs.Put("runs", key, []byte("sealed"))
-		gcs.FailObjectGetsAfter("runs", key, 0)
-		g := budgetOnNoBackend(t, b)
-		rec, err := g.run(t, implement("feature"), review("ship", 0))
-		if err != nil || len(g.agent.calls) == 0 || rec.Halt != nil {
-			t.Fatalf("a 403 with no marker reads as the Firebase-less installation: err = %v, calls = %d, rec = %+v", err, len(g.agent.calls), rec)
-		}
-	})
-}
-
-// The same refusal, at the placement it has to have: the marker is proof that
-// a policy or a shared budget exists, and a job that carries no backend cannot
-// read either — so the run must stop at the *policy read*, before
-// admissionCheck and before the provider is opened. Stopping later (at
-// startBudgetBackend, which is where this state was first refused) is the
-// fail-open direction: the policy read answered "no policy", so the allow-list
-// was never consulted, a git credential was handed out and the repository was
-// cloned on a ceiling nobody had published, for a launch the launcher minted
-// precisely because something was published.
-//
-// The credential count is the observation: the fixture's provider counts the
-// git credentials it is asked for, and a refusal must be zero (admission_test's
-// refusedAdmission, whose comment says the same about the placement of the
-// admission check).
-//
-// Mutation (verified, run and restored): drop `!r.d.Backend.TokenMarked` from
-// projectPolicy's no-backend early return and the matching refusal from
-// budgetClient: this test fails on the credential count — "1 git credential
-// requests were made before the refusal" — and on nothing else.
-func TestRunnerWithTheMarkerAndNoBackendRefusesBeforeTheClone(t *testing.T) {
-	b := admissionRun(t, "github", "acme/app", "off", "", "")
-	b.deps.Backend = runner.Backend{TokenMarked: true}
-	rec, err := b.run(t, implement("feature"))
-	if err == nil {
-		t.Fatalf("a marked run with no backend in its job must stop: rec = %+v", rec)
-	}
-	for _, want := range []string{runner.RTDBURLEnv, "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if b.auths == nil {
-		t.Fatal("the fixture is not counting git credential requests")
-	}
-	if *b.auths != 0 {
-		t.Errorf("%d git credential requests were made before the refusal: the run read its job's missing backend as this project having published nothing, skipped admission and cloned", *b.auths)
-	}
-	if len(b.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeNone {
-		t.Fatalf("a stage ran or an outcome was written: calls = %d, rec = %+v", len(b.agent.calls), rec)
-	}
-}
-
 // B1's regression test: the job's environment says the budget is on but carries
 // no FUGARO_FIREBASE_API_KEY. That is the shipped refusal — never the mode-off
 // path, and never "no policy here": the run must not proceed on the environment
@@ -634,26 +352,8 @@ func TestRunnerWithTheModeOnAndNoCredentialHalts(t *testing.T) {
 	}
 }
 
-// B1's sibling: the credential is there, the token object is not. A budget-on
-// run never reads that as "no policy here" — a first take would have consumed
-// the token, so an empty bucket cannot be told from a launch that never minted
-// one, and the shipped refusal is the only safe answer.
-func TestRunnerWithTheModeOnAndNoTokenHalts(t *testing.T) {
-	b := policyRun(t, gwConfig(t, ""), "enforce", "50", "", capScript(3)...)
-	if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-		t.Fatal(err)
-	}
-	rec, err := b.run(t, implement("feature"))
-	if err == nil || !strings.Contains(err.Error(), "could not be read") || !strings.Contains(err.Error(), "fugaro update") || strings.Contains(err.Error(), "already taken") || strings.Contains(err.Error(), "--retry") {
-		t.Fatalf("err = %v, want the missing-token refusal naming the tokens/ grant", err)
-	}
-	if len(b.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded {
-		t.Fatalf("the run proceeded without its budget token: calls = %d, rec = %+v", len(b.agent.calls), rec)
-	}
-}
-
-// R2-3's regression test: with the URL, the key and a token object all present,
-// the exchange fails. The run halts the way the session's own bootstrap halts —
+// R2-3's regression test: with the URL, the key and a ticket all present, the
+// exchange fails. The run halts the way the session's own bootstrap halts —
 // it does not fall back to the environment ceiling, which on an installation
 // that has published a policy would be a run outside it.
 func TestRunnerHaltsWhenTheExchangeFails(t *testing.T) {
@@ -671,13 +371,10 @@ func TestRunnerHaltsWhenTheExchangeFails(t *testing.T) {
 			t.Fatalf("%d stages ran after a failed exchange", len(b.agent.calls))
 		}
 	})
-	t.Run("a token past its hour", func(t *testing.T) {
+	t.Run("an identity past its hour", func(t *testing.T) {
 		b := policyRun(t, gwConfig(t, ""), "enforce", "50", "", capScript(3)...)
-		// The launcher's own token, replaced by one minted two hours ago: a
-		// run that queued that long.
-		if err := token.DeleteObject(context.Background(), b.bucket, repoSlug, runID); err != nil {
-			t.Fatal(err)
-		}
+		// The record's token, minted two hours ago: a run that queued that
+		// long, whose claim is answered with an identity already expired.
 		b.mint(time.Now().Add(-2 * time.Hour))
 		rec, err := b.run(t, implement("feature"))
 		if err != nil {
@@ -915,8 +612,8 @@ func TestTokenIsTakenOnce(t *testing.T) {
 	if s := sourceOf(t, rec, "mode"); s != "policy" {
 		t.Fatalf("mode source = %q: the policy was not read", s)
 	}
-	if !b.tokenObjectKept() {
-		t.Fatal("the run removed the token object: its grant on tokens/ is read-only")
+	if n := b.claimCount(); n != 1 {
+		t.Fatalf("the credentials service answered %d claims, want the one this run's identity is taken with", n)
 	}
 	if n := b.itk.Exchanges(); n != 2 {
 		t.Fatalf("%d exchanges, want 2 (the policy read's and the session's)", n)

@@ -335,6 +335,7 @@ func TestReviewShowPrintsTheArtifactAndItsMarkdown(t *testing.T) {
 // what makes this the missing half alone.
 func TestReviewStillRefusesWhenTheCredentialsServiceIsOff(t *testing.T) {
 	f := newProjectJobServingFixture(t)
+	f.cloudFixture.noCredentialsService(t)
 	setBaseImage(t, nodeRelease)
 	projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
 
@@ -613,6 +614,7 @@ func reviewSlug(t *testing.T, provider, repo string) string {
 func TestReviewRefusesAnImplicitJobTheInstallationDoesNotDeploy(t *testing.T) {
 	t.Run("the credentials service is not published", func(t *testing.T) {
 		f := newProjectJobServingFixture(t)
+		f.cloudFixture.noCredentialsService(t)
 		projectJobCheckoutYAML(t, bakedOAuthRepoYAML(t))
 
 		wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
