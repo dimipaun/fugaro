@@ -244,6 +244,12 @@ func proxiedDropRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	// run with no change to make applies nothing, which is not the apply this
 	// file is about.
 	r.script["plan"] = map[string]any{"exit": 2}
+	// The address the credentials service answers at: update deploys the service
+	// itself and records it (UO4a), and this rig does not run that stage.
+	r.appendConfig(t, "credentials_service: { url: "+intakeTestCredentialsURL+" }\n")
+	// update builds the image the repository is missing itself (UO4a took the
+	// flag that skipped it away), through the builder seam.
+	useFakeBuilder(t)
 	r.save(t)
 	rewriteConfigLine(t, "fugaro-base:0.4.0", "fugaro-base:"+shiftRelease(t, cascadeSince, 1))
 	return r, db
