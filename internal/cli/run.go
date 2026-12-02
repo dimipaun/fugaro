@@ -1809,7 +1809,7 @@ func plannedRun(ctx context.Context, env *cloudEnv, o *runOptions, slug string, 
 		Providers:      mixRoutes(env, spec.Repo, cfg),
 		Prices:         prices,
 		ModelRouting:   table,
-		ServiceHeldKey: len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, auth, env.policyMode(ctx), false)) > 0,
+		ServiceHeldKey: serviceHoldsAppKey(env.lc, spec.Repo, len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, auth, env.policyMode(ctx), false)) > 0),
 	}
 	eff, _ := chainLimitPolicyOf(ctx, env, spec, cfg).merge(o.limits.layer())
 	run.Policy = eff
@@ -8184,4 +8184,12 @@ func gitUserName(ctx context.Context) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// serviceHoldsAppKey is whether the credentials service holds the repository's
+// GitHub App key, which is what keeps the job from signing one itself: the
+// service is handed to every launch for the run's ticket, but it holds an App
+// key only for a repository whose record names the App.
+func serviceHoldsAppKey(lc *localcfg.Config, repo string, handed bool) bool {
+	return handed && lc != nil && lc.Repos[repo].GitHubAppID != ""
 }

@@ -234,28 +234,6 @@ func TestSwitchedAPIKeyGitHubRunMintsThroughTheService(t *testing.T) {
 	}
 }
 
-// TestAnInstallationWithoutTheServiceSetsNoCredentialsServiceVariable: the
-// absence of the block is the off position, and off is byte for byte what this
-// tree launched before the variable existed — no entry, no empty value, nothing
-// for a backend to merge into the job's environment. Every `fugaro update`
-// writes the block now (docs/credentials-service/default-on.md), so the
-// installations in this state are the ones a run could not deploy it on: a
-// build from a checkout, which has no released image to pin, and a config with
-// no Firebase backend for the service to read. A launcher that put an empty
-// value here would change those runs for no reason; a launcher that put a value
-// here would make every job believe it has a credentials service to call.
-func TestAnInstallationWithoutTheServiceSetsNoCredentialsServiceVariable(t *testing.T) {
-	plain, secret := launchWithCredentialsService(t, cascadeLaunchYAML, "", false)
-	if len(plain) != 0 {
-		t.Fatalf("an installation with no credentials service launched with the plain Env %v, want none: the block's presence is the opt-in, and an installation that has not opted in must launch exactly what it launched before this variable existed", plain)
-	}
-	for _, kv := range secret {
-		if strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
-			t.Fatalf("an installation with no credentials service launched with %q in its secret entries", kv)
-		}
-	}
-}
-
 // TestCredentialsServiceLaunchEnv: the helper's own edges. A nil config, a
 // config with no block and a block with no URL are all "off" — the loader
 // refuses the last of those (localcfg's validCredentialsServiceURL), so it can

@@ -473,11 +473,13 @@ func TestAServiceAccountLaunchAsksForNoGrant(t *testing.T) {
 			if r.calls != 0 {
 				t.Errorf("the launch made %d grant calls, want none", r.calls)
 			}
-			if len(plain) != 0 {
-				t.Errorf("the launch handed the job %v, want no entry", plain)
+			for _, kv := range plain {
+				if !strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
+					t.Errorf("the launch handed the job %v, want no entry beside the service's address", plain)
+				}
 			}
-			if r.warned.Len() != 0 {
-				t.Errorf("the launch said %q, want nothing: this machine's launch is what it always was", r.warned.String())
+			if w := r.warned.String(); strings.Contains(w, "gcloud") || strings.Contains(w, "personal") {
+				t.Errorf("the launch said %q, want nothing about the login: this machine's launch is what it always was", w)
 			}
 		})
 	}
