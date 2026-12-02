@@ -808,7 +808,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// no state of it may fail an update (the HARD RULE) — and it is after the
 	// layer stage and the routing migration, so the documents it rewrites are
 	// the ones this run already converged.
-	e.tailStep("Retired routing keys", func() { e.rewriteLayerRouting(ctx) })
+	e.tailStep(layerRoutingStep, func() { e.rewriteLayerRouting(ctx) })
 	// And D1543's: the creation fact a release behind left at version 3 carries
 	// the image build count this one no longer bounds a build by, and a fact is
 	// migrated where it was written (update_marker_version.go). It converges
