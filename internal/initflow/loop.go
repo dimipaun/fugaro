@@ -890,10 +890,6 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 		turns := make([]turn, len(wave))
 		var wg sync.WaitGroup
 		for i, s := range wave {
-			if l.o.SharedState {
-				turns[i] = l.turnOf(ctx, s, stops)
-				continue
-			}
 			// The line in flight goes up before the stage is looked at — its
 			// check and its plan are seconds, and the apply behind them is
 			// minutes — and it goes up here rather than in the stage's own
@@ -902,6 +898,10 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 			// may depend on which stage the scheduler reached first.
 			l.stepUp(s.Name())
 			l.openStep(s.Name())
+			if l.o.SharedState {
+				turns[i] = l.turnOf(ctx, s, stops)
+				continue
+			}
 			// The stops are the wave's own reading: a stage in flight cannot
 			// stop another one in flight, because none of them needs it.
 			wg.Add(1)

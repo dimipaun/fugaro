@@ -30,8 +30,6 @@
 {"type":"stage","name":"images","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"installation-2","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"secrets","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
-{"type":"step","stage":"plugin","name":"plugin","detail":""}
-{"type":"stage","name":"plugin","state":"skipped","detail":"machine-local: ran although installation waits for you; a development build has no release plugin to install","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"repository","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"rules","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"model-prices","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
@@ -47,5 +45,7 @@
 {"type":"stage","name":"layer","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"checkout","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"unit","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
+{"type":"step","stage":"plugin","name":"plugin","detail":""}
+{"type":"stage","name":"plugin","state":"skipped","detail":"machine-local: ran although installation waits for you; a development build has no release plugin to install","after":"","undone":false,"repos":[]}
 {"type":"done","exit_code":1}
 {"type":"error","stage":"","error":"fugaro setup does not take --check: that is fugaro update's (it reports what a converge that has already run would do, and a first run has nothing to report: fugaro setup --check has no installation to read)","fix":"","exit_code":1}
