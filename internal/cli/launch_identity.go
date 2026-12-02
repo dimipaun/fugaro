@@ -388,8 +388,8 @@ func (e *cloudEnv) executionServesTheService(ctx context.Context, slug string, s
 	if job != nil {
 		jobProfile = job.Profile
 	}
-	auth, deployed := e.repoServiceAuth(ctx, spec, io.Discard)
-	if len(credentialsServiceLaunchEnv(e.serviceConfig(), jobProfile, spec.Repo, auth, e.policyMode(ctx), deployed, reviewJob)) > 0 {
+	auth := e.repoServiceAuth(ctx, spec)
+	if len(credentialsServiceLaunchEnv(e.serviceConfig(), jobProfile, spec.Repo, auth, e.policyMode(ctx), reviewJob)) > 0 {
 		return true, nil
 	}
 	be, ok := e.be.(jobBackendEnvReader)
@@ -444,9 +444,6 @@ func (e *cloudEnv) serviceConfig() *localcfg.Config {
 		repos[name] = r
 	}
 	for name, r := range lc.Repos {
-		if r.CredentialsServiceReady == nil {
-			r.CredentialsServiceReady = e.launchService.Repos[name].CredentialsServiceReady
-		}
 		repos[name] = r
 	}
 	lc.Repos = repos

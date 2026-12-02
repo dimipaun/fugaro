@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -28,7 +29,7 @@ func proxiedRepoRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	r := newInitRig(t)
 	r.repoReady(t)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
-		"credentials_service": map[string]any{"name": "fugaro-credentials", "region": "us-east5"},
+		"credentials_service": credentialsServiceOutput(),
 	})}
 	db := gcpfake.NewRTDB(t)
 	r.appendConfig(t, "budget: { mode: off, per_run_usd: 5, rtdb_url: "+db.URL+" }\n")
@@ -154,7 +155,7 @@ func proxiedConvergeRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	isolateGateCredentials(t)
 	r.repoReady(t)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
-		"credentials_service": map[string]any{"name": "fugaro-credentials", "region": "us-east5"},
+		"credentials_service": credentialsServiceOutput(),
 	})}
 	db := gcpfake.NewRTDB(t)
 	db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
@@ -162,6 +163,7 @@ func proxiedConvergeRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	db.Set(budget.PathMode, budget.ModeEnforce)
 	db.Set(budget.PathLimits, map[string]any{"maxReserveMicros": 5_000_000})
 	r.appendConfig(t, "budget: { mode: enforce, per_run_usd: 5, rtdb_url: "+db.URL+", firebase_project: \""+initProject+"\" }\n")
+	r.appendConfig(t, "credentials_service: { url: "+intakeTestCredentialsURL+" }\n")
 	r.save(t)
 	return r, db
 }
@@ -197,6 +199,7 @@ func TestUpdateConvergesAProxiedV4NodeInOneRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, db := proxiedConvergeRig(t)
+	putSwitchBundle(t, r, []byte(brokeringBundleDoc(t, credsValue(t, "token"))))
 	// The credentials the installation already holds: a converge reaches the
 	// repository stage only past the secrets stage, and this test is about the
 	// stages behind it.
@@ -244,6 +247,12 @@ func proxiedDropRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	// run with no change to make applies nothing, which is not the apply this
 	// file is about.
 	r.script["plan"] = map[string]any{"exit": 2}
+	// The address the credentials service answers at: update deploys the service
+	// itself and records it (UO4a), and this rig does not run that stage.
+	r.appendConfig(t, "credentials_service: { url: "+intakeTestCredentialsURL+" }\n")
+	// update builds the image the repository is missing itself (UO4a took the
+	// flag that skipped it away), through the builder seam.
+	useFakeBuilder(t)
 	r.save(t)
 	rewriteConfigLine(t, "fugaro-base:0.4.0", "fugaro-base:"+shiftRelease(t, cascadeSince, 1))
 	return r, db
@@ -330,7 +339,7 @@ func TestUpdateRefusesTheProxiedDropWithoutTheToken(t *testing.T) {
 func TestUpdateRefusesTheDropWhenTheBundleWasNotRead(t *testing.T) {
 	r, db := proxiedDropRig(t)
 	publishProxiedNode(t, db, true, proxiedRepoCanonical(t))
-	markRepoSwitchOn(t, r)
+	r.sm.Remove(credsvc.BundleSecretID(initProjectName))
 	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
 	t.Chdir(dir)
 	fakeTerminal(t)
@@ -353,25 +362,6 @@ func TestUpdateRefusesTheDropWhenTheBundleWasNotRead(t *testing.T) {
 	}
 	if n := len(r.ran(t, "apply")); n != 0 {
 		t.Errorf("the run refused the drop and applied anyway (%d time(s)): %q", n, r.calls(t))
-	}
-}
-
-// markRepoSwitchOn writes the switch's record on for the rig's acme/sandbox
-// entry, which is what a run that read the bundle leaves in the local config
-// (recordCredentialsServiceReady). A run whose read FAILS writes nothing, so
-// this is the only way the drop is planned in the test above.
-func markRepoSwitchOn(t *testing.T, r *initRig) {
-	t.Helper()
-	b, err := os.ReadFile(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), switchRepos) {
-		t.Fatalf("the rig's local config no longer holds %q:\n%s", switchRepos, b)
-	}
-	on := strings.Replace(switchRepos, "workflows: [web] }", "workflows: [web], credentials_service_ready: true }", 1)
-	if err := os.WriteFile(r.cfg, []byte(strings.Replace(string(b), switchRepos, on, 1)), 0o600); err != nil {
-		t.Fatal(err)
 	}
 }
 

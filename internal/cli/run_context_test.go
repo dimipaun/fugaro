@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -30,7 +29,6 @@ func contextLaunchFixture(t *testing.T) *launchBudgetFixture {
 	t.Helper()
 	f := newLaunchBudget(t, "enforce")
 	f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n")
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 	return f
 }
 
@@ -418,41 +416,11 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 		f.db.Set(rules.PathCredsRulesMarker(), rules.CredsRulesVersion)
 		f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n")
 		if recorded {
-			markRepoCredentialsServiceReady(t, f.cloudFixture)
 		}
 		projectJobCheckoutYAML(t, projectJobCascadeRepoYAML)
 		return f
 	}
-	shared := cascadeShared(false)
-	_, _, err := runBudget(t, "--context", "acme/lib")
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("--context on a launch that runs on a shared project job: err = %v (exit %d), want a refusal", err, ExitCode(err))
-	}
-	for _, want := range []string{"shared project job", shared.job, "no --context"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if launchedAny(shared.launchBudgetFixture) {
-		t.Fatal("a refused launch started an execution")
-	}
-	if storedTask(t, shared.cloudFixture) {
-		t.Error("the refused launch stored its task")
-	}
-	if n := len(shared.iam.SignCalls()); n != 0 {
-		t.Errorf("%d claim sets were signed for a refused launch", n)
-	}
-
-	// The job the gate judged is the job the launch runs on: the same launch
-	// with no context repository starts on it.
-	control := cascadeShared(false)
-	if _, _, err := runBudget(t); err != nil {
-		t.Fatalf("a launch naming no context repository on the same document: %v", err)
-	}
-	if profile, provider, _ := launchedProjectJob(t, control.cloudFixture); profile != "standard" || provider != "github" {
-		t.Fatalf("the launch ran on the %s/%s job, want the standard/github one the gate judged", profile, provider)
-	}
-	// The same launch once the repository is switched: the shared job is told
+	// The shared job is told
 	// the address, so the gate passes and the execution carries it.
 	switched := cascadeShared(true)
 	var sharedEnv map[string]string
@@ -467,10 +435,10 @@ func TestContextReposRefusalJudgesTheDecidedJob(t *testing.T) {
 	// job and the shared job it runs on are both handed the address.
 	env := memEnv(t, switched.cloudFixture)
 	spec := readSpec(t, switched.cloudFixture, budgetRun)
-	auth, deployed := env.repoServiceAuth(context.Background(), spec, io.Discard)
+	auth := env.repoServiceAuth(context.Background(), spec)
 	for name, profile := range map[string]string{"the repository's own job": "", "the shared project job": "standard"} {
-		if got := credentialsServiceLaunchEnv(env.lc, profile, spec.Repo, auth, env.policyMode(context.Background()), deployed, false); len(got) == 0 {
-			t.Fatalf("%s is handed no address (auth %q, deployed %v) on a switched repository", name, auth, deployed)
+		if got := credentialsServiceLaunchEnv(env.lc, profile, spec.Repo, auth, env.policyMode(context.Background()), false); len(got) == 0 {
+			t.Fatalf("%s is handed no address (auth %q) on a switched repository", name, auth)
 		}
 	}
 

@@ -621,8 +621,8 @@ func appliedBuildMountsServed(lc *localcfg.Config, repo string) bool {
 	if lc == nil || lc.CredentialsService == nil {
 		return false
 	}
-	entry, ok := lc.RepoFor(repo)
-	return ok && entry.CredentialsServiceOn()
+	_, ok := lc.RepoFor(repo)
+	return ok
 }
 
 // cloudBuildSpec is the Cloud Build build of workflow name of the

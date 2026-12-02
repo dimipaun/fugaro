@@ -290,7 +290,6 @@ func TestUpdateRepoKeepsTheRepositorysOwnAccountList(t *testing.T) {
 		Version: 1, Name: "aurora", GCPProject: initProject, Region: "us-east5", RunsBucket: initRunsBucket,
 		Repos: map[string]localcfg.Repo{"acme/app": {
 			Provider: "github", BaseBranch: "trunk", ClaudeAccounts: []string{"ops"},
-			CredentialsServiceReady: localcfg.RecordSwitch(true),
 		}},
 	}
 	cfg, problems := config.Parse([]byte(checkoutYAML("github", "oauth", "aurora", "")))
@@ -312,14 +311,10 @@ func TestUpdateRepoKeepsTheRepositorysOwnAccountList(t *testing.T) {
 	if got := entry.ClaudeAccounts; len(got) != 1 || got[0] != "ops" {
 		t.Fatalf("the entry's claude_accounts = %v, want [ops]: the write rebuilt the entry without the repository's own admission", got)
 	}
-	// Everything else is the spec's, as before: the account list and the
-	// switch record are the entry's two fields this write is not the author
-	// of (the record is the test above).
+	// Everything else is the spec's, as before: the account list is the
+	// entry's one field this write is not the author of.
 	if entry.Provider != "github" || entry.BaseBranch != "main" || entry.GitHubAppID != "12345" || len(entry.Workflows) == 0 {
 		t.Errorf("the entry is not the one the spec describes: %+v", entry)
-	}
-	if !entry.CredentialsServiceOn() {
-		t.Errorf("the switch record did not survive the write either: %+v", entry.CredentialsServiceReady)
 	}
 }
 
@@ -1344,7 +1339,7 @@ func TestARepoNoProfileAdmitsKeepsTheRepoRoot(t *testing.T) {
 		"agent: { auth: oauth }\n" +
 		"workflows:\n  app: { image_name: team, commands: { build: sh build.sh, test: sh test.sh } }\n"
 	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml))
-	e := rigEngine(t, r, &initOptions{yes: true})
+	e := rigEngine(t, r, &initOptions{})
 	fb := useFakeBuilder(t)
 	out := atTerminal(t, e, strings.Repeat(initProjectName+"\n", 4))
 	res, err := initflow.Run(t.Context(), []initflow.Stage{newRepositoryStage(e)}, e.options())

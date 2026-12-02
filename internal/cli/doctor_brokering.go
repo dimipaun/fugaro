@@ -134,7 +134,7 @@ func refuseBitbucketTokenReadInAgent(getenv func(string) string) error {
 // which one the fix has to be run for.
 func credentialsServiceDeploys(lc *localcfg.Config, repo string) map[string]bool {
 	r, ok := lc.Repos[repo]
-	if !ok || !r.CredentialsServiceOn() {
+	if !ok {
 		return nil
 	}
 	cfg := &config.Config{Agent: config.Agent{Auth: config.AuthCascade}}
@@ -1484,7 +1484,7 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 // installation's block, which the predicate takes first, is the caller's own
 // early return: a caller that reached the check at all holds it.
 func flipServes(lc *localcfg.Config, repo, auth string) bool {
-	return infra.CredentialsServiceServes(true, lc.Repos[repo].CredentialsServiceOn(), auth)
+	return infra.CredentialsServiceServes(true, auth)
 }
 
 // flipNotServed names the condition that holds the switch off, in the words of
@@ -1494,9 +1494,6 @@ func flipServes(lc *localcfg.Config, repo, auth string) bool {
 // `api-key` or `oauth` repository reaches this function only with its record
 // off, and the auth the service does not serve at all is the other state here.
 func flipNotServed(lc *localcfg.Config, repo, auth string) string {
-	if !lc.Repos[repo].CredentialsServiceOn() {
-		return "the local config records no apply of its root with the service on"
-	}
 	return fmt.Sprintf("its agent.auth is %q, and the service serves the %q, %q and %q ones", auth, config.AuthCascade, config.AuthAPIKey, config.AuthOAuth)
 }
 

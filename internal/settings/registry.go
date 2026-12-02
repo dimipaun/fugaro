@@ -1695,8 +1695,8 @@ var localRows = []Row{
 	// has the read print that file's sentence beside a key stated in neither.
 	// max_parallel above is the same row shape and carries the same token.
 	//
-	// vertex and credentials_service_ready below keep the `project` owner and
-	// are NOT in that allowlist: they are not a person's settings at all — a
+	// vertex below keeps the `project` owner and is NOT in that allowlist: it
+	// is not a person's setting at all — a
 	// run records what it read and applied (this file's row comments) — so the
 	// generic path's refusal is the right answer for them.
 	// The repository's own account list, beside the keys of the entry it sits
@@ -1715,17 +1715,7 @@ var localRows = []Row{
 	loc("repos.*.workflows", "every workflow the repository defines", "settings set", docSetup),
 	loc("repos.*.github_app_id", "none", "settings set", docSetup),
 	loc("repos.*.vertex", "false", "project", docSetup),
-	// The credentials service's switch, as `fugaro update` recorded it:
-	// written from the bundle it read AND the agent.auth the plan was built
-	// for, on the entry of the repository whose root the run applies, and
-	// read back by the switch to decide whether this repository's runs may go
-	// through the service (localcfg.Repo.CredentialsServiceReady,
-	// docs/credentials-service/default-on.md §3 DON8). It is a
-	// machine-written value like repos.*.vertex beside it, and a row here for
-	// the same reason: every key a config file can hold is one a settings
-	// read has to be able to name.
-	loc("repos.*.credentials_service_ready", "false: no update has applied this repository's root with the service on — its bundle holds no model credential, or its agent.auth is not the cascade", "project", docSetup),
-	// The two facts the same record carries beside the switch (R12, KS19):
+	// The two facts `fugaro update` records on the entry (R12, KS19):
 	// whether the bundle holds an entry for every provider credential this
 	// repository's config names — the fact a routed call is sent through the
 	// service for — and whether a stage account of this repository is one the

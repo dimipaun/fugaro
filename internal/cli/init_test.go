@@ -129,6 +129,10 @@ func newInitRig(t *testing.T) *initRig {
 	// (D3306) — and a test that wants a readable repository seeds the secret
 	// and stubs the provider.
 	r.sm.AllowAccess()
+	// The credentials service is on for every repository, so an update drops
+	// the model mounts and refuses unless the bundle it reads holds the credentials.
+	putSwitchBundle(t, r, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"+config.ClaudeOAuthToken+": "+credsValue(t, "oauth")+"\n"+
+		config.BitbucketSecret+": "+credsValue(t, "bb")+"\n"+config.GitHubAppKeySecret+": "+credsValue(t, "app")+"\n"))
 	r.crm.AddProject(initProject, initProjectNumber)
 	r.gcs.AddProject(initProject, initProjectNumber)
 	r.managedInstallation(t)

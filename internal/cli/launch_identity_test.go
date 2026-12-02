@@ -208,7 +208,6 @@ func ticketWorld(t *testing.T, base, url string, svc *launchService) *ticketLaun
 		f.noCredentialsService(t)
 	} else {
 		f.appendConfig(t, "credentials_service:\n  url: "+url+"\n")
-		markRepoCredentialsServiceReady(t, f.cloudFixture)
 	}
 	prevIdentity, prevSleep, prevSelf := launchIdentity, ticketSleep, selfCommand
 	prevAsk := launchAskTicket
@@ -630,7 +629,7 @@ func ticketMetadataServer(t *testing.T) *ticketMetadata {
 // with the runs bucket the anchor will look for: the fixture's config names one
 // that is no installation's (`unused-bucket`), because its bucket is a
 // directory and no build writes there.
-func publishTicketShared(t *testing.T, f *cloudFixture, url string, ready bool) {
+func publishTicketShared(t *testing.T, f *cloudFixture, url string) {
 	t.Helper()
 	lc, err := localcfg.Load(os.Getenv("FUGARO_CONFIG"))
 	if err != nil {
@@ -644,7 +643,7 @@ func publishTicketShared(t *testing.T, f *cloudFixture, url string, ready bool) 
 	if !strings.Contains(doc, entry) {
 		t.Fatal("the published document no longer carries the repository entry this test inserts beside")
 	}
-	record := "    acme/app: { provider: github, workflows: [web], credentials_service_ready: " + fmt.Sprintf("%t", ready) + " }\n"
+	record := "    acme/app: { provider: github, workflows: [web] }\n"
 	doc = strings.Replace(doc, entry, record+entry, 1)
 	doc += "credentials_service: { url: " + url + " }\n"
 	writeBucketFile(t, f, infra.SharedConfigObject, doc)
@@ -669,7 +668,7 @@ func TestResidentLauncherAsksTheIssuer(t *testing.T) {
 	f.noCredentialsService(t)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
 	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
-	publishTicketShared(t, f.cloudFixture, svc.serviceURL(), true)
+	publishTicketShared(t, f.cloudFixture, svc.serviceURL())
 	meta := ticketMetadataServer(t)
 	// The resident launcher presents its own account's token, which is the
 	// metadata server's: the person's mint a command uses is never reached, and
@@ -735,117 +734,6 @@ func TestResidentLauncherAsksTheIssuer(t *testing.T) {
 	}
 	if objs := bucketObjects(t, f.cloudFixture); len(objs) != 1 || !strings.HasSuffix(objs[0], "/launch.json") {
 		t.Fatalf("a resident launch that holds a ticket wrote %v, want the run's own launch record alone", objs)
-	}
-}
-
-// TestResidentLauncherRefusesWhereTheServiceDoesNotServeTheRun: the same
-// installation — its service is published, so the resident reads a URL — and
-// the published record says THIS repository's root was applied with the service
-// off, so its job kept every mount it had and the execution would be handed no
-// address to claim a ticket at. LM18 removed the local mint the resident used
-// to fall back on: the pass refuses the launch, in the same sentence a person's
-// launch of that repository meets, and asks the service nothing — this run is
-// not one it can serve.
-//
-// Mutation (run, restored): judge the published service by its URL alone — the
-// resident's own arm before this case existed — and the ask is reached: this
-// test fails on the refusal it does not make, and on the ask the service
-// records.
-func TestResidentLauncherRefusesWhereTheServiceDoesNotServeTheRun(t *testing.T) {
-	f := newLauncherFixture(t)
-	f.noCredentialsService(t)
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
-	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
-	publishTicketShared(t, f.cloudFixture, svc.serviceURL(), false)
-	prevAsk, prevSelf := launchAskTicket, selfCommand
-	launchAskTicket = func(ctx context.Context, i *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
-		return i.askRetry(ctx, req)
-	}
-	selfCommand = func() string { return "fugaro" }
-	t.Cleanup(func() { launchAskTicket, selfCommand = prevAsk, prevSelf })
-
-	const itemID = "p5-1d"
-	spec := orchestrator.Spec{ItemID: itemID, Title: "the launcher half", Repo: "acme/app",
-		Recipe: "standard", RigorTier: "medium", Brief: "Start the run the node recorded."}
-	seedResidentRun(t, f, ticketRun, spec, "dana@example.com")
-	state := orchestrator.State{Intents: []orchestrator.Intent{{
-		ID: orchestrator.IntentID(itemID, 1), RunID: ticketRun,
-	}}}
-	pass := residentPass{launch: f.resident(t), state: state}
-
-	_, err := pass.Launch(context.Background(), spec, ticketRun)
-	if err == nil {
-		t.Fatal("a resident launch of a repository the switch holds off went through: its run would have no identity at all")
-	}
-	if got := ExitCode(err); got != ExitUserError {
-		t.Fatalf("exit %d for %v, want %d: the fix is the repository's own root applied with the switch on", got, err, ExitUserError)
-	}
-	for _, want := range []string{"handed no credentials service address", "update --repo"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("the refusal %q does not name %q", err, want)
-		}
-	}
-	if asked := svc.asked(); len(asked) != 0 {
-		t.Fatalf("the service was asked %v, and this run is handed no address to claim a ticket at", asked)
-	}
-	if n := len(f.iam.SignCalls()); n != 0 {
-		t.Fatalf("a refused launch signed %d tokens locally, want none: this fugaro signs nothing itself", n)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("a refused launch started %d execution(s)", n)
-	}
-}
-
-// TestLaunchRefusesWhereTheServiceDoesNotServeTheRun: the installation carries
-// the service and the switch holds THIS repository off — its root was applied
-// with the service off, or its agent.auth is one the service cannot serve under
-// the node's mode — so the job kept every mount it had and the execution would
-// be handed no address to claim a ticket at. LM18 removed the local mint the
-// launch used to fall back on, so the launch refuses, naming the switch and the
-// one command that applies it, and asks the service nothing: this run is not
-// one that service serves.
-//
-// The config is built here rather than by ticketWorld, whose url switch turns
-// the repository on: the pair a launch is judged by is the block AND the
-// repository's own record.
-//
-// Mutation (run, restored): ask wherever the block exists — the gate this test
-// is for, which is what the launch did before it — and the service is asked.
-func TestLaunchRefusesWhereTheServiceDoesNotServeTheRun(t *testing.T) {
-	r := ticketWorld(t, releaseIdentity, "", nil)
-	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
-	r.svc = svc
-	// The block, and no switch-on record beside it, is the installation that
-	// serves other repositories and not this one.
-	r.f.appendConfig(t, "credentials_service:\n  url: "+svc.serviceURL()+"\n")
-	r.env = fileEnv(t, r.f.cloudFixture)
-
-	executed, err := r.launch(t)
-	if err == nil {
-		t.Fatal("a launch of a repository the switch holds off went through: its run would have no identity at all")
-	}
-	if got := ExitCode(err); got != ExitUserError {
-		t.Fatalf("exit %d for %v, want %d: the fix is the repository's own root applied with the switch on", got, err, ExitUserError)
-	}
-	for _, want := range []string{"handed no credentials service address", "update --repo"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("the refusal %q does not name %q", err, want)
-		}
-	}
-	if asked := r.svc.asked(); len(asked) != 0 {
-		t.Fatalf("the service was asked %v, and this run is handed no address to claim a ticket at", asked)
-	}
-	if n := len(r.f.iam.SignCalls()); n != 0 {
-		t.Fatalf("a refused launch signed %d tokens locally, want none: this fugaro signs nothing itself", n)
-	}
-	if n := len(r.f.run.Executions()); n != 0 {
-		t.Fatalf("a refused launch started %d execution(s)", n)
-	}
-	if executed != nil {
-		t.Fatalf("a refused launch handed an execution an environment: %v", executed)
-	}
-	if objs := bucketObjects(t, r.f.cloudFixture); len(objs) != 0 {
-		t.Fatalf("a refused launch wrote %v, want nothing of the run", objs)
 	}
 }
 

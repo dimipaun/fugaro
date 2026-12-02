@@ -85,10 +85,14 @@
 # already did. This script never reads, prints or takes a token or a key, and
 # passes none to any tool.
 #
-# The bundle's Firebase configuration comes from the environment: the four
-# VITE_FIREBASE_* values are read and refused when missing, because a bundle
-# without them is a portal nobody can sign into. VITE_SENTRY_DSN,
-# VITE_PORTAL_ENVIRONMENT and VITE_PORTAL_RELEASE are passed through when set.
+# The bundle's configuration is the committed ee/portal/.env.<mode> (staging for
+# fugaro-staging, production for every other project), which Vite reads for the
+# build's --mode, and the environment, which wins over it. The four
+# VITE_FIREBASE_* values are refused when neither names them, because a bundle
+# without them is a portal nobody can sign into. The file never holds the web API
+# key: when it names the web app and the key is not exported, the script reads the
+# key from Firebase. VITE_SENTRY_DSN, VITE_PORTAL_ENVIRONMENT and
+# VITE_PORTAL_RELEASE are passed through when set.
 set -euo pipefail
 
 DEFAULT_PROJECT=fugaro-prod
@@ -239,12 +243,39 @@ for tool in node npm gcloud firebase git; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed or not on PATH"
 done
 
+if [[ $project == "$STAGING_PROJECT" ]]; then
+  mode=staging
+else
+  mode=production
+fi
+env_file=ee/portal/.env.$mode
+
+# file_value NAME: the last NAME=value in the mode's env file, quotes dropped. Read
+# as text and never sourced: the file is data, and this script runs it nowhere.
+file_value() {
+  [[ -f $env_file ]] || return 0
+  sed -n "s/^$1=//p" "$env_file" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+}
+
+# The Firebase web API key is public, but it is credential-shaped, so the env file
+# never holds it: a file that names the web app is what lets this read it from
+# Firebase itself. Only that file opts in, so a project without one is refused
+# below exactly as before.
+if [[ -z ${VITE_FIREBASE_API_KEY:-} && -n $(file_value VITE_FIREBASE_APP_ID) ]]; then
+  app_id=${VITE_FIREBASE_APP_ID:-$(file_value VITE_FIREBASE_APP_ID)}
+  sdk_config=$(firebase apps:sdkconfig WEB "$app_id" --project "$project" 2>&1) ||
+    die "could not read the Firebase web app $app_id's configuration from $project: $sdk_config"
+  VITE_FIREBASE_API_KEY=$(sed -n 's/.*"apiKey"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$sdk_config" | head -n 1)
+  [[ -n $VITE_FIREBASE_API_KEY ]] || die "Firebase's answer for the web app $app_id names no apiKey"
+  export VITE_FIREBASE_API_KEY
+fi
+
 missing=()
 for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_APP_ID; do
-  [[ -n ${!name:-} ]] || missing+=("$name")
+  [[ -n ${!name:-} || -n $(file_value "$name") ]] || missing+=("$name")
 done
 if [[ ${#missing[@]} -gt 0 ]]; then
-  die "the bundle's Firebase configuration is missing: ${missing[*]}. A bundle without it is a portal nobody can sign into: export them and run again."
+  die "the bundle's Firebase configuration is missing: ${missing[*]}. A bundle without it is a portal nobody can sign into: put them in $env_file or export them, and run again."
 fi
 
 echo "deploy-portal: project $project, region $region, config $config"
@@ -270,7 +301,7 @@ echo "deploy-portal: building the SPA (ee/portal)"
     echo "deploy-portal: installing the pinned dependency tree (npm ci)"
     npm ci
   fi
-  npm run build
+  npm run build -- --mode "$mode"
 )
 [[ -n $(ls -A "$root/ee/portal/dist" 2>/dev/null) ]] || die "ee/portal/dist was not produced by the build"
 

@@ -332,7 +332,7 @@ func movedModelKey(installed, ready bool, auth, before string) string {
 	if !policy.Mode(before).Removed() {
 		return ""
 	}
-	if !infra.CredentialsServiceServes(installed, ready, auth) {
+	if !ready || !infra.CredentialsServiceServes(installed, auth) {
 		return ""
 	}
 	switch auth {

@@ -409,8 +409,8 @@ type VoiceService struct {
 // (resolve). This one keeps its meaning and its signature — it answers about
 // agent.auth, which is what a repository with no table is still served by
 // (O7: the flip list and this question are the owner's to retire, not CS11's).
-func CredentialsServiceServes(installed, ready bool, auth string) bool {
-	if !installed || !ready {
+func CredentialsServiceServes(installed bool, auth string) bool {
+	if !installed {
 		return false
 	}
 	return auth == config.AuthCascade || auth == config.AuthAPIKey || auth == config.AuthOAuth
@@ -451,8 +451,8 @@ func CredentialsServiceServes(installed, ready bool, auth string) bool {
 // here as it does there: one whose record says off is handed nothing, because
 // telling it where the service is would move its model path onto a service it
 // keeps its own mount instead of reading (F17, D2071).
-func CredentialsServiceAddress(installed, ready bool, auth string) bool {
-	if CredentialsServiceServes(installed, ready, auth) {
+func CredentialsServiceAddress(installed bool, auth string) bool {
+	if CredentialsServiceServes(installed, auth) {
 		return true
 	}
 	return installed && auth == authVertex
@@ -1120,19 +1120,19 @@ func resolve(in Inputs) (*repoCtx, error) {
 		c.budgetMode = in.Policy.Budget.Mode
 	}
 	c.chain = ChainPlanFor(lc, in.Repo)
-	installed, ready := c.inst.CredentialsService != nil, local.CredentialsServiceOn()
+	installed := c.inst.CredentialsService != nil
 	// Two arms, one answer: the release-1 bridge, which reads agent.auth, and
 	// the table, which does not (ChainPlanFor). A repository the table serves
 	// is on the service whatever its file names — and a repository the bridge
 	// would serve keeps its answer, so an installation whose table names no
 	// chain for it moves nothing (MG1's per-repository migration).
-	c.credentialsServiceOn = CredentialsServiceServes(installed, ready, in.Cfg.Agent.Auth) ||
-		CredentialsServiceServesChains(installed, ready, c.chain)
+	c.credentialsServiceOn = CredentialsServiceServes(installed, in.Cfg.Agent.Auth) ||
+		CredentialsServiceServesChains(installed, c.chain)
 	// The address is at least the switch: every repository the service serves
 	// is handed the block, and a `vertex` one is handed it without being served
 	// (D3326, F17).
 	c.credentialsServiceAddressed = c.credentialsServiceOn ||
-		CredentialsServiceAddress(installed, ready, in.Cfg.Agent.Auth)
+		CredentialsServiceAddress(installed, in.Cfg.Agent.Auth)
 	c.providerKeysServed = local.ProviderKeysServedOn()
 	c.stageAccountServed = local.StageAccountServedOn()
 	return c, nil

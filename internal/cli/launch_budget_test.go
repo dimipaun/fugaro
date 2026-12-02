@@ -1001,7 +1001,7 @@ func addProxiedRepo(t *testing.T, f *launchBudgetFixture, base, block string, sw
 	}
 	entry := "  " + proxiedRepo + ": { provider: bitbucket, workflows: [app]"
 	if switchOn {
-		entry += ", credentials_service_ready: true"
+		entry += ""
 	}
 	updated := strings.Replace(string(data), anchor, anchor+entry+" }\n", 1)
 	updated = strings.Replace(updated, "credentials_service:\n  url: "+credentialsServiceURL+"\n", "", 1)
@@ -1218,9 +1218,6 @@ func TestLaunchRefusesASwitchedAPIKeyRunOnAnOldImage(t *testing.T) {
 			}
 			publishPolicy(t, f, cascadePolicyWithMode(tc.mode))
 			projectJobCheckoutYAML(t, tc.yaml)
-			if tc.ready {
-				markRepoCredentialsServiceReady(t, f.cloudFixture)
-			}
 			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
 			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
 			switch {
@@ -1351,9 +1348,6 @@ func TestAnOlderImageIsRefusedAtLaunch(t *testing.T) {
 			}
 			publishPolicy(t, f, cascadePolicyWithMode("enforce"))
 			projectJobCheckoutYAML(t, apiKeyLaunchYAML)
-			if tc.ready {
-				markRepoCredentialsServiceReady(t, f.cloudFixture)
-			}
 			if tc.fact {
 				markRepoProviderKeysServed(t, f.cloudFixture)
 			}
@@ -1467,9 +1461,6 @@ func TestLaunchRefusesAVaultRunOnAnOldImage(t *testing.T) {
 			}
 			publishPolicy(t, f, cascadePolicyWithMode(tc.mode))
 			projectJobCheckoutYAML(t, tc.yaml)
-			if tc.ready {
-				markRepoCredentialsServiceReady(t, f.cloudFixture)
-			}
 			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
 			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
 			switch {
@@ -1527,7 +1518,6 @@ func TestVaultGateLeavesAReviewLaunchAlone(t *testing.T) {
 	f.appendConfig(t, proxiedBlock)
 	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
 	projectJobCheckoutYAML(t, vaultLaunchYAML)
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", old)
 	env := fileEnv(t, f.cloudFixture)
 	slug, spec := appSlug, &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}

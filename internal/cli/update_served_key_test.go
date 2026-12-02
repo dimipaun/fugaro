@@ -54,7 +54,15 @@ func TestUpdateAsksNoModelKeyOfARepositoryTheServiceServes(t *testing.T) {
 	if strings.Contains(text, config.AnthropicSecret+":") || strings.Contains(text, "secrets set "+config.AnthropicSecret) {
 		t.Errorf("the served repository is asked to store a key its own run reads from the service:\n%s", text)
 	}
-	if strings.Contains(text, config.AnthropicSecret) {
+	// The retirement's own listing of the accessors it deletes names addresses,
+	// a fact about what goes away and no step for the owner.
+	var shown []string
+	for _, l := range strings.Split(text, "\n") {
+		if !strings.Contains(l, "google_secret_manager_secret_iam_member") {
+			shown = append(shown, l)
+		}
+	}
+	if strings.Contains(strings.Join(shown, "\n"), config.AnthropicSecret) {
 		t.Errorf("the key of a served repository is on the screen, where the run has nothing for the owner to do about it:\n%s", text)
 	}
 	// The note is not lost, it moves: the container is still named, with its

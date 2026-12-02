@@ -20,8 +20,8 @@ import (
 func TestTheSwitchNoLongerReadsTheMode(t *testing.T) {
 	// The red step of the task: the function still has four parameters, the
 	// fourth the published node's budget mode.
-	if got := reflect.TypeOf(CredentialsServiceServes).NumIn(); got != 3 {
-		t.Fatalf("CredentialsServiceServes takes %d arguments, want 3 (installed, ready, auth): the budget mode is not a condition of the switch any more, and a caller that hands it one is a caller that still believes it is (AB15, D3009)", got)
+	if got := reflect.TypeOf(CredentialsServiceServes).NumIn(); got != 2 {
+		t.Fatalf("CredentialsServiceServes takes %d arguments, want 2 (installed, auth): the budget mode is not a condition of the switch any more, and a caller that hands it one is a caller that still believes it is (AB15, D3009)", got)
 	}
 
 	// The state the change is about, through the spec a repository root is
@@ -69,8 +69,8 @@ func TestTheSwitchNoLongerReadsTheMode(t *testing.T) {
 
 	// The auth no mode ever moved: a vertex repository's calls are the project's
 	// own GCP service and no credential of the service's.
-	if CredentialsServiceServes(true, true, "vertex") {
-		t.Error("CredentialsServiceServes(installed, ready, vertex) = true, want false: a vertex repository's calls are the project's own GCP service and no credential of the service's")
+	if CredentialsServiceServes(true, "vertex") {
+		t.Error("CredentialsServiceServes(installed, vertex) = true, want false: a vertex repository's calls are the project's own GCP service and no credential of the service's")
 	}
 
 	// The caller that read no node at all (fugaro image, fugaro doctor,

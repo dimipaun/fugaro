@@ -404,7 +404,7 @@ const (
 // migration writes, and no name in the allowlist and no prefix of it reaches
 // it.
 const (
-	cfmRegistryRows   = 546
+	cfmRegistryRows   = 545
 	cfmAllowlistNamed = 125
 )
 

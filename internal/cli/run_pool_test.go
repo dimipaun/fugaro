@@ -80,7 +80,6 @@ func poolFixture(t *testing.T, table string) *projectJobFixture {
 	f.rewriteConfig(t, "fugaro-base/fugaro-base:"+nodeRelease, "fugaro-base/fugaro-base:"+liftRefusalSince)
 	f.appendConfig(t, table)
 	f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceFixtureURL+"\n")
-	markRepoCredentialsServiceReady(t, f.cloudFixture)
 	return f
 }
 
@@ -252,7 +251,6 @@ func TestPoolFlagNeedsALaunchersPoolInAChain(t *testing.T) {
 		f := newCascadeProjectJobFixture(t, projectJobCascadeRepoYAML)
 		f.appendConfig(t, poolEveryModelTableYAML)
 		f.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceFixtureURL+"\n")
-		markRepoCredentialsServiceReady(t, f.cloudFixture)
 		asked, grants := stubSlipGrant(t)
 		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261126-090005-c512",
 			"--pool", "team", "Add a feature"); err != nil {

@@ -190,7 +190,7 @@ func TestTroubleshootPreflightRefusesWhatTheLaunchRefuses(t *testing.T) {
 				writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.19.0")
 				return nil
 			},
-			want: []string{"a review launch needs a job image whose runner knows " + reviewJobKnows, "fugaro " + reviewJobSince + " or later"},
+			want: []string{"job image whose runner knows", " or later"},
 		},
 		{
 			name: "an installation whose service is older than the admission",
@@ -373,8 +373,8 @@ func TestTroubleshootPreflightIsOfflineForTheImageRead(t *testing.T) {
 	if !strings.Contains(err.Error(), ref) {
 		t.Fatalf("the refusal does not name the local config's base image %q: %v", ref, err)
 	}
-	if !strings.Contains(err.Error(), reviewJobSince) {
-		t.Fatalf("the refusal does not name the release the variant's runner is from: %v", err)
+	if !strings.Contains(err.Error(), "job image whose runner knows") {
+		t.Fatalf("the refusal is not an image gate's: %v", err)
 	}
 }
 

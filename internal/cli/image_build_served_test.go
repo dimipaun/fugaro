@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -28,17 +27,6 @@ func TestImageBuildServedNamesNoSecret(t *testing.T) {
 	// (TestImageBuildWithoutABudgetBackendBuildsUncounted).
 	dropBudgetBackend(t, f)
 	f.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
-	path := os.Getenv("FUGARO_CONFIG")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// newCloudFixture already records the repository's root as applied with the
-	// service on, which is the world this test means: the build of a served
-	// repository names no secret.
-	if !strings.Contains(string(data), ", credentials_service_ready: true }") {
-		t.Fatalf("the fixture's repos entry is not the one this test means:\n%s", data)
-	}
 
 	_, stderr, err := executeBuild(t, "image", "build", "--base", "b:1")
 	if err != nil {
@@ -62,8 +50,6 @@ func TestImageBuildServedNamesNoSecret(t *testing.T) {
 // applied root otherwise, and a served repository this config records no
 // address for is refused rather than submitted without one (B4.9).
 func TestBuildServiceURLReadsThePlanAndTheAppliedRoot(t *testing.T) {
-	on := localcfg.RecordSwitch(true)
-	off := localcfg.RecordSwitch(false)
 	cases := []struct {
 		name    string
 		lc      *localcfg.Config
@@ -72,12 +58,8 @@ func TestBuildServiceURLReadsThePlanAndTheAppliedRoot(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name: "an unswitched repository keeps its own mounts",
-			lc:   &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/app": {CredentialsServiceReady: off}}},
-		},
-		{
 			name: "an installation with no service has nothing to switch to",
-			lc:   &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/app": {CredentialsServiceReady: on}}},
+			lc:   &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/app": {}}},
 		},
 		{
 			name: "a repository this config holds no entry for",
@@ -86,25 +68,25 @@ func TestBuildServiceURLReadsThePlanAndTheAppliedRoot(t *testing.T) {
 		{
 			name: "the applied root answers for a build with no plan of its own",
 			lc: &localcfg.Config{CredentialsService: &localcfg.CredentialsService{URL: "https://c.example.invalid"},
-				Repos: map[string]localcfg.Repo{"acme/app": {CredentialsServiceReady: on}}},
+				Repos: map[string]localcfg.Repo{"acme/app": {}}},
 			wantURL: "https://c.example.invalid",
 		},
 		{
 			name: "the entry is matched the way the plan matches it",
 			lc: &localcfg.Config{CredentialsService: &localcfg.CredentialsService{URL: "https://c.example.invalid"},
-				Repos: map[string]localcfg.Repo{"ACME/App": {CredentialsServiceReady: on}}},
+				Repos: map[string]localcfg.Repo{"ACME/App": {}}},
 			wantURL: "https://c.example.invalid",
 		},
 		{
 			name: "this run's plan is what the converge's own build reads",
 			lc: &localcfg.Config{CredentialsService: &localcfg.CredentialsService{URL: "https://c.example.invalid"},
-				Repos: map[string]localcfg.Repo{"acme/app": {CredentialsServiceReady: off}}},
+				Repos: map[string]localcfg.Repo{"acme/app": {}}},
 			plan:    true,
 			wantURL: "https://c.example.invalid",
 		},
 		{
 			name:    "a served repository this config has no address for",
-			lc:      &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/app": {CredentialsServiceReady: on}}},
+			lc:      &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/app": {}}},
 			plan:    true,
 			wantErr: "records no address for it",
 		},

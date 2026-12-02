@@ -1793,7 +1793,7 @@ func plannedRun(ctx context.Context, env *cloudEnv, o *runOptions, slug string, 
 	// service's address, asked of the one function that decides it
 	// (credentialsServiceLaunchEnv, proxiedRepo's last question too); its own
 	// warning is the launch's to word, later and once.
-	auth, deployed := env.repoServiceAuth(ctx, spec, io.Discard)
+	auth := env.repoServiceAuth(ctx, spec)
 	// The project's routing table where it publishes one (D3170): a planner
 	// judges a challenger by the chain that matches its model. An installation
 	// that has not migrated has none, and a machine with no local config at all
@@ -1809,7 +1809,7 @@ func plannedRun(ctx context.Context, env *cloudEnv, o *runOptions, slug string, 
 		Providers:      mixRoutes(env, spec.Repo, cfg),
 		Prices:         prices,
 		ModelRouting:   table,
-		ServiceHeldKey: len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, auth, env.policyMode(ctx), deployed, false)) > 0,
+		ServiceHeldKey: len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, auth, env.policyMode(ctx), false)) > 0,
 	}
 	eff, _ := chainLimitPolicyOf(ctx, env, spec, cfg).merge(o.limits.layer())
 	run.Policy = eff
@@ -5214,8 +5214,8 @@ func contextReposRefusal(ctx context.Context, env *cloudEnv, slug string, spec *
 	if job != nil && spec.Mode != recipe.ModeReview {
 		jobName, jobProfile = job.Name, job.Profile
 	}
-	auth, deployed := env.repoServiceAuth(ctx, spec, io.Discard)
-	if len(credentialsServiceLaunchEnv(env.lc, jobProfile, spec.Repo, auth, env.policyMode(ctx), deployed, false)) == 0 {
+	auth := env.repoServiceAuth(ctx, spec)
+	if len(credentialsServiceLaunchEnv(env.lc, jobProfile, spec.Repo, auth, env.policyMode(ctx), false)) == 0 {
 		if jobName != "" {
 			// A shared project job is told the address on its profile's
 			// switch (B5.2, and B5.7 for the drop), so the sentence below would
@@ -6954,8 +6954,8 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if job != nil {
 		jobProfile = job.Profile
 	}
-	svcAuth, deployed := env.repoServiceAuth(ctx, spec, launchWarn)
-	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, svcAuth, env.policyMode(ctx), deployed, reviewJob)
+	svcAuth := env.repoServiceAuth(ctx, spec)
+	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, svcAuth, env.policyMode(ctx), reviewJob)
 	// A launch on a shared project job writes no model environment: the job is
 	// shared by every repository of its profile, so the routes, the prices and
 	// the allow-list a run goes by are the owner's published policy node's, and
@@ -7143,19 +7143,11 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 // warn is where the one failure this read can report goes. The launch passes
 // the launch's own writer; the gate passes io.Discard, because it is the same
 // read of the same documents and the launch words the warning once.
-func (e *cloudEnv) repoServiceAuth(ctx context.Context, spec *task.Spec, warn io.Writer) (string, bool) {
+func (e *cloudEnv) repoServiceAuth(ctx context.Context, spec *task.Spec) string {
 	if e.lc == nil || e.lc.CredentialsService == nil {
-		return "", false
+		return ""
 	}
-	auth := checkoutAgentAuth(launchFileConfig(ctx, e, spec))
-	if auth != "" {
-		return auth, false
-	}
-	deployed, err := deployedRepoCredentialsService(e.lc, spec.Repo)
-	if err != nil {
-		fmt.Fprintf(warn, "warning: whether %s's repository root carries the credentials service could not be read from this machine's tfvars (%s): the launch decides from the repository's record alone\n", spec.Repo, oneLineCLI(err.Error()))
-	}
-	return "", deployed
+	return checkoutAgentAuth(launchFileConfig(ctx, e, spec))
 }
 
 // servicesLaunchEnv is the launch entry that stamps the services the job's
@@ -7331,7 +7323,7 @@ func servicesLaunchEnv(entry config.Entry) string {
 // review says this launch runs on a shared job's review-only variant
 // (spec.Mode's review mode), which the caller resolves before it calls this:
 // such a launch is told nothing, whatever the job and the config say.
-func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth, mode string, deployed, review bool) []string {
+func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth, mode string, review bool) []string {
 	if lc == nil || review {
 		return nil
 	}
@@ -7363,7 +7355,6 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth,
 		}
 		return []string{envCredentialsServiceURL + "=" + lc.CredentialsService.URL}
 	}
-	local, _ := lc.RepoFor(repo)
 	// Two arms, one answer, exactly as the repository root's plan reads them
 	// (internal/infra's resolve): the address, which is the release-1 bridge
 	// with the vertex arm beside it, and the table, which does not read
@@ -7371,35 +7362,12 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth,
 	// service whatever its file names — whose chain the service serves on its
 	// own identity (D3174) — and a repository the bridge would serve, or a
 	// `vertex` one of an installation that has the block, keeps its answer.
-	ready := local.CredentialsServiceOn()
-	serves := infra.CredentialsServiceAddress(installed, ready, auth) ||
-		infra.CredentialsServiceServesChains(installed, ready, infra.ChainPlanFor(lc, repo))
+	serves := infra.CredentialsServiceAddress(installed, auth) ||
+		infra.CredentialsServiceServesChains(installed, infra.ChainPlanFor(lc, repo))
 	if auth == "" && !serves {
-		if local.Vertex {
-			// The auth this launcher could not read, read off the repository's
-			// own record of it instead (localcfg.Repo.Vertex, which `fugaro
-			// update` writes from the very auth the spec builder decides the
-			// address with, infra's repoCtx): a vertex repository's address is
-			// the installation's own block and nothing else
-			// (CredentialsServiceAddress's vertex arm), so both stand-ins
-			// below describe the model switch, which is false for it by
-			// construction. Without this a console launch of a vertex
-			// repository — no document to read and no tfvars of its root on
-			// the machine that spawns it — was handed nothing while its root's
-			// own apply granted its account roles/run.invoker, and its run
-			// then fetched no workflow secret at all.
-			serves = installed
-		} else {
-			// No document this launcher could read, so the switch's third
-			// condition is judged on the two answers that do not need one: the
-			// repository's own record, and this machine's tfvars of the root it
-			// was applied from. Either one saying on is enough — both are written
-			// by an apply that dropped the job's mounts and granted its account
-			// roles/run.invoker, and a launch that withheld the address from a
-			// repository whose mounts are already gone would halt at the service's
-			// door (D143).
-			serves = installed && (ready || deployed)
-		}
+		// No document this launcher could read: the service is on wherever the
+		// installation has it, so the address goes out (D143).
+		serves = installed
 	}
 	if !serves {
 		return nil

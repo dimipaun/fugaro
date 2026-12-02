@@ -881,8 +881,8 @@ func (e *cloudEnv) switchedProviderKeys(ctx context.Context, spec *task.Spec) bo
 	if len(mixRoutes(e, spec.Repo, cfg)) == 0 {
 		return false
 	}
-	auth, deployed := e.repoServiceAuth(ctx, spec, io.Discard)
-	return len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), deployed, false)) > 0
+	auth := e.repoServiceAuth(ctx, spec)
+	return len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), false)) > 0
 }
 
 // chainRoutingGate refuses a launch of a repository whose project publishes a
@@ -932,11 +932,11 @@ func (e *cloudEnv) switchedServiceAuth(ctx context.Context, spec *task.Spec) str
 	if e.lc == nil || e.lc.CredentialsService == nil {
 		return ""
 	}
-	auth, deployed := e.repoServiceAuth(ctx, spec, io.Discard)
+	auth := e.repoServiceAuth(ctx, spec)
 	if !slices.Contains(config.ServiceServedAuths, auth) {
 		return ""
 	}
-	if len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), deployed, false)) == 0 {
+	if len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), false)) == 0 {
 		return ""
 	}
 	return auth
@@ -1047,8 +1047,8 @@ func (e *cloudEnv) switchedVaultSecrets(ctx context.Context, spec *task.Spec) bo
 	if spec.Mode == recipe.ModeReview {
 		return false
 	}
-	auth, deployed := e.repoServiceAuth(ctx, spec, io.Discard)
-	if len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), deployed, false)) == 0 {
+	auth := e.repoServiceAuth(ctx, spec)
+	if len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), false)) == 0 {
 		return false
 	}
 	cfg := launchFileConfig(ctx, e, spec)
@@ -1112,8 +1112,8 @@ func (e *cloudEnv) proxiedRepo(ctx context.Context, slug string, spec *task.Spec
 	// one, and credentialsServiceLaunchEnv is the only place that is decided.
 	// io.Discard because the launch reads the same two documents and words the
 	// one warning this read can report (repoServiceAuth).
-	auth, deployed := e.repoServiceAuth(ctx, spec, io.Discard)
-	return len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), deployed, false)) > 0
+	auth := e.repoServiceAuth(ctx, spec)
+	return len(credentialsServiceLaunchEnv(e.lc, "", spec.Repo, auth, e.policyMode(ctx), false)) > 0
 }
 
 // proxiedOnBatchMessage is the Batch arm of G14's launch check, built with the

@@ -75,16 +75,12 @@ func (r *initRun) refuseTheMountsDrop(ctx context.Context, lc *localcfg.Config, 
 	}
 	// The run's one reading of the bundle, the same one the switch's record was
 	// written from: a second one here could answer from another document.
-	ready, record, _ := r.credentialsBundleServes(ctx, credentialsServiceProbe(lc, outs), pol, repo, auth, accounts, provider)
-	if record && ready {
+	_, record, _ := r.credentialsBundleServes(ctx, credentialsServiceProbe(lc, outs), pol, repo, auth, accounts, provider)
+	if record {
 		return nil
 	}
 	// Both sentences stay inside the bound CLAUDE.md gives a message
 	// (TestMessagesAreLaconic); the long account of the state is the log's.
-	state := "the service does not serve it"
-	if !record {
-		state = "this run could not read the bundle"
-	}
-	return userErr("this update drops %s's model mounts %s while %s: nothing applied; a project owner must run %s once first",
-		spec.Name, strings.Join(dropped, ", "), state, selfCommand()+" update")
+	return userErr("this update drops %s's model mounts %s while this run could not read the bundle: nothing applied; a project owner must run %s once first",
+		spec.Name, strings.Join(dropped, ", "), selfCommand()+" update")
 }

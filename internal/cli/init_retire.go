@@ -72,7 +72,7 @@ var (
 // where retireManaged refused, and this is only what a project nothing flags
 // does in the gate's place (planRepo asks for it there).
 func (r *initRun) retireByItself() bool {
-	return !r.o.planOnly && r.canType()
+	return !r.o.planOnly && !r.retireSkipped && r.canType()
 }
 
 // readRetirements is the retirement set of design §3.1a, read before the
@@ -97,6 +97,7 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 	// keeps "nothing to retire" and "could not look" apart when the set comes
 	// back empty (design §3.1a), which is the one thing the record written
 	// from it may not confuse: see recordUpdate.
+	r.retireSkipped = false
 	r.retireLooked = true
 	st, err := t.ShowState(ctx)
 	if err != nil {
@@ -113,18 +114,21 @@ func (r *initRun) readRetirements(ctx context.Context, c *infra.Clients, t *tf.T
 		return nil, initErr(err)
 	}
 	// M-4: a run that acts on the set -- it removes protected addresses from
-	// Terraform's state -- may not run on a set read without the labels.
-	// §3.1a's degradation is for the ordinary run and does not extend here:
+	// Terraform's state -- may not act on a set read without the labels:
 	// without the answer, Retirements cannot tell a live container of this
 	// repository that no job mounts any more from one that is retired, so it
 	// calls it KEPT, and Kept is exactly what Removals takes out of the state
-	// (design §4.2a). The container would keep its value and its labels and
-	// lose Terraform's management, silently -- a false positive, the one
-	// outcome §3.1a forbids. So the run refuses and names the call it could
-	// not make, and the reader decides: fix the permission, or read the plan
-	// and the summary as they are.
+	// (design §4.2a). Releasing a live container from Terraform's management
+	// is the false positive §3.1a forbids. A refusal is not the answer either:
+	// one listing a permission denies would stop the whole upgrade. So this run
+	// retires nothing -- it removes nothing from the state, deletes nothing and
+	// confirms nothing -- says so once, and every other stage carries on; a later
+	// update that can read the labels retires.
 	if len(warnings) > 0 && r.retireByItself() {
-		return nil, remote(fmt.Errorf("this run retires what the configuration no longer produces, so it will not run on a retirement set read without the labels:\n  %s\nWithout the answer the run cannot tell a live container of this repository from a retired one, and the removal would release the live one from Terraform's management without deleting or saying anything else. Nothing was removed from the state, nothing was deleted and nothing was confirmed. Rerun when the call named above answers to read the plan and the summary as they are", strings.Join(warnings, "\n  ")))
+		r.retireSkipped = true
+		r.retireLooked = false
+		r.warn(fmt.Sprintf("%s: retires nothing this run, the labels could not be read (%s); an update that can read them retires", oneLineCLI(spec.Name), strings.Join(warnings, "; ")))
+		return nil, nil
 	}
 	if len(warnings) > 0 {
 		// A label call that did not answer is the same shape of hole: the

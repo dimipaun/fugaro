@@ -1154,6 +1154,7 @@ type initRun struct {
 	retireNotes   []infra.Retirement
 	retired       bool     // the flow was entered (a later plan must not re-enter it)
 	retireLooked  bool     // the read saw the state and the labels: an empty set is "nothing to retire" (see readRetirements)
+	retireSkipped bool     // the read could not see the labels, so this run retires nothing (readRetirements)
 	retireNone    bool     // the read found nothing to retire: recorded when this run's own plan is through (recordRetiredNothing)
 	retireApplied bool     // it applied: the jobs it removed from state still need deleting
 	retireRemoved []string // what the state removal took out: what a stop before the API delete owes (M-B)
@@ -4366,27 +4367,6 @@ func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *i
 	if err != nil || stop {
 		return err
 	}
-	// No credentials-service record is written here for a root this run does
-	// not apply, deliberately: the record says "THIS repository's root has been
-	// applied with the service on", and the grant that makes the service usable
-	// to a repository is made by that root's own apply (modules/workflow/sa.tf).
-	// A record written for a repository whose root has not been applied with
-	// the service on would tell a launch the service is ready while its job
-	// accounts hold no roles/run.invoker, and a `cascade` run has no credential
-	// of its own to fall back to (D143). The repository stage of this same run
-	// is the door that applies a root, and it records there
-	// (recordCredentialsServiceReady).
-	//
-	// The one write this door does make is the backfill an UPGRADE owes: a
-	// repository whose root a PREVIOUS release already applied with the service
-	// on carries no record, because the field did not exist then, and this
-	// release's launcher reads the record. The evidence is the installation's
-	// own state — the repository root's objects in the state bucket, which is
-	// the installation's one copy and not this machine's — so this vouches for
-	// a grant that was made and not for one this run's installation root never
-	// makes, and it holds for a root applied from another machine or another
-	// checkout, where this machine holds no tfvars at all.
-	r.backfillCredentialsServiceReady(ctx, c, spec.StateBucket, lc, outs)
 	// 8. The local config.
 	return r.writeConfig(ctx, lc, spec, outs, path, old, r.res.Applied)
 }
@@ -7868,41 +7848,7 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 		next.Repos = map[string]localcfg.Repo{}
 	}
 	key := repoConfigKey(lc, spec.Name)
-	// CredentialsServiceReady is the switch the SPEC below was built with:
-	// recordCredentialsServiceReady (init_credentials.go) refreshed this
-	// repository's entry a moment before infra.Repo read it, from this run's
-	// bundle reading AND the auth that plan is judged by, so this value IS
-	// what the plan, the launch and this write all see — true exactly when
-	// this root was applied to be served by the service.
-	//
-	// It is read back out of the entry and not from the bundle again here on
-	// purpose: the record means "this repository's root has been applied with
-	// the service on", and a fresh reading would let it say ready for a root
-	// whose plan was made held off — the state the switch exists to make
-	// impossible, since that job's account holds no roles/run.invoker and a
-	// `cascade` run has nothing of its own to fall back to (D143). A
-	// repository this config did not hold at all is not that case any more:
-	// recordCredentialsServiceReady makes its entry, with the provider, before
-	// infra.Repo reads it, so the run that onboards plans that root and records
-	// the switch the same way every later run does (the review of 2026-11-07's
-	// fourth round; before it, the first `fugaro update --repo` of a cascade
-	// repository deployed the held-off root and the run after it was the one
-	// that switched the service on).
-	//
-	// The value is written as false as well as true: a bundle that is later
-	// emptied switches the repository off again, which puts its mounts back,
-	// and that is the fail-safe direction.
-	//
-	// A NIL record is carried through as nil, deliberately, and it is the
-	// second half of the same care: the field tells "no machine has recorded
-	// this" from "a run recorded off" (localcfg.Repo.CredentialsServiceReady is
-	// a pointer, and MergeShared carries a published record over a missing one),
-	// so a run that read NOTHING — a coding agent's session, a run's own
-	// process, a bundle read that failed — must not turn another machine's
-	// record into a false one from here. recordCredentialsServiceReady leaves
-	// exactly those runs' entries alone, and this write owes the same.
-	//
-	// The repository's own account list is carried over for the same reason,
+	// The repository's own account list is carried over:
 	// and it is the one other field of the entry this write is not the author
 	// of: repos.<owner/name>.claude_accounts is the operator's statement about
 	// this repository's runs (localcfg.Repo.ClaudeAccounts), written by no
@@ -7923,24 +7869,22 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 	// entry each time it converges. They travel with the switch, nil included,
 	// and for the same reason: an entry no update has judged must stay
 	// unjudged, and only the reading that judged it writes one.
-	var ready, providerKeysServed, stageAccountServed *bool
+	var providerKeysServed, stageAccountServed *bool
 	var accounts []string
 	if entry, ok := lc.Repos[key]; ok {
-		ready = entry.CredentialsServiceReady
 		providerKeysServed = entry.ProviderKeysServed
 		stageAccountServed = entry.StageAccountServed
 		accounts = entry.ClaudeAccounts
 	}
 	next.Repos[key] = localcfg.Repo{
-		Provider:                spec.Provider,
-		BaseBranch:              spec.BaseBranch,
-		Workflows:               slices.Sorted(maps.Keys(cfg.Workflows)),
-		GitHubAppID:             spec.GitHubAppID,
-		Vertex:                  spec.UsesVertex(),
-		CredentialsServiceReady: ready,
-		ProviderKeysServed:      providerKeysServed,
-		StageAccountServed:      stageAccountServed,
-		ClaudeAccounts:          accounts,
+		Provider:           spec.Provider,
+		BaseBranch:         spec.BaseBranch,
+		Workflows:          slices.Sorted(maps.Keys(cfg.Workflows)),
+		GitHubAppID:        spec.GitHubAppID,
+		Vertex:             spec.UsesVertex(),
+		ProviderKeysServed: providerKeysServed,
+		StageAccountServed: stageAccountServed,
+		ClaudeAccounts:     accounts,
 	}
 	if spec.UsesVertex() && !lc.UsesVertex() {
 		// The installation enables the API from the recorded repositories,

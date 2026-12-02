@@ -19,34 +19,6 @@ import (
 // what localcfg's own validation admits.
 const launchCredsURL = "https://fugaro-credentials-abcde-uc.a.run.app"
 
-// markRepoCredentialsServiceReady writes the record `fugaro update` leaves on
-// a repository's local-config entry (init.go's writeRepoConfig) into the
-// fixture's config: the half of the switch that only an apply can answer
-// (infra.CredentialsServiceServes) — this repository's root was applied with
-// the service on — where the block and the live agent.auth are read where the
-// launch is. A fixture whose entry carries it already (newCloudFixture) is left
-// alone: the config is read strictly, and the key twice is a document no
-// program can read.
-func markRepoCredentialsServiceReady(t *testing.T, f *cloudFixture) {
-	t.Helper()
-	path := os.Getenv("FUGARO_CONFIG")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const repo = "  acme/app: { provider: github, base_branch: main, workflows: [web]"
-	if !strings.Contains(string(data), repo) {
-		t.Fatalf("the fixture's local config no longer holds %q:\n%s", repo, data)
-	}
-	if strings.Contains(string(data), repo+", credentials_service_ready:") {
-		return
-	}
-	ready := strings.Replace(string(data), repo, repo+", credentials_service_ready: true", 1)
-	if err := os.WriteFile(path, []byte(ready), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // oauthLaunchYAML is cascadeLaunchYAML's shape for a repository the service
 // cannot serve: the same workflow, git provider and project, with agent.auth
 // `oauth`. The auth, and nothing else about the repository, is what the switch
@@ -104,7 +76,6 @@ func launchWithCredentialsServiceMode(t *testing.T, yaml, url string, ready bool
 	}
 	projectJobCheckoutYAML(t, yaml)
 	if ready {
-		markRepoCredentialsServiceReady(t, f.cloudFixture)
 	}
 	env := memEnv(t, f.cloudFixture)
 	writeBuildRecordInto(t, env, appSlug, "web", releasePolicy)
@@ -212,7 +183,6 @@ func TestLaunchEnvCarriesTheURLForASwitchedAPIKeyRepository(t *testing.T) {
 		"an oauth repository where the budget is enforced":            {oauthLaunchYAML, config.BudgetEnforce, true, true, true},
 		"an api-key repository where the budget says the word":        {apiKeyLaunchYAML, "off", true, true, true},
 		"an api-key repository on a project that published no policy": {apiKeyLaunchYAML, "", false, true, true},
-		"an api-key repository whose root no apply switched on":       {apiKeyLaunchYAML, config.BudgetEnforce, true, false, false},
 	} {
 		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, launchCredsURL, tc.ready, tc.mode, tc.published)
 		for _, kv := range secret {
@@ -252,11 +222,6 @@ func TestSwitchedAPIKeyGitHubRunMintsThroughTheService(t *testing.T) {
 	if !ok || url != launchCredsURL {
 		t.Fatalf("the launch of a switched api-key GitHub repository put %v in the plain Env, want %s=%s: this entry is the whole of the keyless path (internal/gitprov/providers/providers.go gates it on this name), so without it the run mints with the App key mounted on its job instead of at the service", plain, envCredentialsServiceURL, launchCredsURL)
 	}
-
-	heldOff, _ := launchWithCredentialsServiceMode(t, apiKeyLaunchYAML, launchCredsURL, false, config.BudgetEnforce, true)
-	if len(heldOff) != 0 {
-		t.Errorf("a GitHub repository whose entry carries no record launched with %v: the record is written by the apply whose bundle held this provider's credential, so a launch that filled it in from what it can see would open the provider keyless on the strength of a bundle nobody checked", heldOff)
-	}
 }
 
 // TestAnInstallationWithoutTheServiceSetsNoCredentialsServiceVariable: the
@@ -277,33 +242,6 @@ func TestAnInstallationWithoutTheServiceSetsNoCredentialsServiceVariable(t *test
 	for _, kv := range secret {
 		if strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
 			t.Fatalf("an installation with no credentials service launched with %q in its secret entries", kv)
-		}
-	}
-}
-
-// TestACascadeRepositoryAppliedHeldOffIsNotHandedTheService is the launch's
-// half of the oauth→cascade direction (update_switch_test.go's
-// TestTheRecordFollowsTheAuthTheRunsRead is the record's), and it is the state
-// the record's writer left behind until the review of 2026-11-07: the block is
-// there, the checkout is a cascade one, and the entry carries NO record because
-// the only apply of that root was made while the document still said oauth —
-// the natural adoption order, the cascade committed afterwards.
-//
-// The launch reads the auth live (TestEditingTheAuthModeTakesEffectWithout-
-// AnotherUpdate pins that it must), so the record is the whole of what stands
-// between this launch and a job handed an address whose invoker grant no apply
-// ever made: the run's provider call opens GitHub keyless and the service
-// refuses the mint, and a `cascade` run has nothing of its own to fall back to
-// (D143). Nothing is handed until a run of its own applies the root with the
-// switch on, which is what records true.
-func TestACascadeRepositoryAppliedHeldOffIsNotHandedTheService(t *testing.T) {
-	plain, secret := launchWithCredentialsService(t, cascadeLaunchYAML, launchCredsURL, false)
-	if len(plain) != 0 {
-		t.Fatalf("a cascade repository whose entry carries no record launched with the plain Env %v, want none: the record is the half of the switch only an apply of that root can answer, so a launch that filled it in from what it can see would hand the job an address whose roles/run.invoker grant no apply made — the job opens its git provider keyless for a mint the service refuses\n", plain)
-	}
-	for _, kv := range secret {
-		if strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
-			t.Fatalf("the launch carried %q in its secret entries: an installation whose bundle no run has recorded must launch exactly what it launched before the service was deployed", kv)
 		}
 	}
 }
@@ -354,18 +292,18 @@ func TestACascadeRepositoryAppliedHeldOffIsNotHandedTheService(t *testing.T) {
 func TestCredentialsServiceLaunchEnv(t *testing.T) {
 	optedIn := &localcfg.Config{
 		CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL},
-		Repos:              map[string]localcfg.Repo{"acme/app": {CredentialsServiceReady: localcfg.RecordSwitch(true)}},
+		Repos:              map[string]localcfg.Repo{"acme/app": {}},
 	}
 	for name, lc := range map[string]*localcfg.Config{
 		"no config":       nil,
 		"no block":        {},
 		"a block, no url": {CredentialsService: &localcfg.CredentialsService{}},
 	} {
-		if got := credentialsServiceLaunchEnv(lc, "", "acme/app", config.AuthCascade, "", false, false); got != nil {
+		if got := credentialsServiceLaunchEnv(lc, "", "acme/app", config.AuthCascade, "", false); got != nil {
 			t.Errorf("%s: credentialsServiceLaunchEnv = %v, want nil", name, got)
 		}
 	}
-	got := credentialsServiceLaunchEnv(optedIn, "", "acme/app", config.AuthCascade, "", false, false)
+	got := credentialsServiceLaunchEnv(optedIn, "", "acme/app", config.AuthCascade, "", false)
 	if len(got) != 1 || got[0] != envCredentialsServiceURL+"="+launchCredsURL {
 		t.Errorf("credentialsServiceLaunchEnv = %v, want [%s=%s]", got, envCredentialsServiceURL, launchCredsURL)
 	}
@@ -379,58 +317,20 @@ func TestCredentialsServiceLaunchEnv(t *testing.T) {
 	// three served before B2.3.
 	for _, auth := range []string{config.AuthAPIKey, config.AuthOAuth} {
 		for _, mode := range []string{config.BudgetObserve, config.BudgetEnforce, "off", ""} {
-			got := credentialsServiceLaunchEnv(optedIn, "", "acme/app", auth, mode, false, false)
+			got := credentialsServiceLaunchEnv(optedIn, "", "acme/app", auth, mode, false)
 			if len(got) != 1 || got[0] != envCredentialsServiceURL+"="+launchCredsURL {
 				t.Errorf("credentialsServiceLaunchEnv(auth %s, mode %s) = %v, want [%s=%s]: this release switches such a repository on, whatever its job mounts and whatever its node says (config.ServiceServedAuths keys the mounts, not the address, and the mode is no condition of the switch any more)", auth, mode, got, envCredentialsServiceURL, launchCredsURL)
 			}
 		}
 	}
-	for name, tc := range map[string]struct {
-		lc       *localcfg.Config
-		auth     string
-		mode     string
-		deployed bool
-	}{
-		"no record yet": {
-			lc:   &localcfg.Config{CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL}},
-			auth: config.AuthCascade,
-			mode: config.BudgetEnforce,
-		},
-		"no document, and the root carries no service": {
-			lc:       &localcfg.Config{CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL}},
-			deployed: false,
-		},
-		"no service to hand": {lc: &localcfg.Config{}, deployed: true},
-	} {
-		if got := credentialsServiceLaunchEnv(tc.lc, "", "acme/app", tc.auth, tc.mode, tc.deployed, false); got != nil {
-			t.Errorf("%s: credentialsServiceLaunchEnv = %v, want nil: the switch is the plan's own predicate (infra.CredentialsServiceServes), and a job told where the service is opens its git provider keyless (internal/gitprov/providers/providers.go) for a credential the service cannot hand back", name, got)
-		}
+	if got := credentialsServiceLaunchEnv(&localcfg.Config{}, "", "acme/app", "", "", false); got != nil {
+		t.Errorf("no service to hand: credentialsServiceLaunchEnv = %v, want nil", got)
 	}
-	// Both stand-ins, from either side: with no document to read, a root whose
-	// tfvars carry the service hands the address — with the record empty, which
-	// is the upgrade's state, and with it already written, which is an ordinary
-	// launch from outside a checkout — and so does the record alone on a machine
-	// that holds no tfvars of the root, which is every console launch. The last
-	// of those is the regression this pins: it read only this machine's workdir
-	// before, so a teammate's console launch of a switched-on cascade
-	// repository got no address and its run halted at the service's door.
-	for name, tc := range map[string]struct {
-		lc       *localcfg.Config
-		deployed bool
-	}{
-		"a root applied with the service on, no record": {
-			lc:       &localcfg.Config{CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL}},
-			deployed: true,
-		},
-		"a root applied with the service on, and recorded": {lc: optedIn, deployed: true},
-		"the record alone, on a machine that never applied it": {
-			lc: optedIn,
-		},
-	} {
-		got := credentialsServiceLaunchEnv(tc.lc, "", "acme/app", "", "", tc.deployed, false)
-		if len(got) != 1 || got[0] != envCredentialsServiceURL+"="+launchCredsURL {
-			t.Errorf("%s: credentialsServiceLaunchEnv = %v, want [%s=%s]", name, got, envCredentialsServiceURL, launchCredsURL)
-		}
+	// With no document to read the service is on wherever the installation has
+	// it: a console launch from a private empty directory is handed the address
+	// (D143).
+	if got := credentialsServiceLaunchEnv(optedIn, "", "acme/app", "", "", false); len(got) != 1 || got[0] != envCredentialsServiceURL+"="+launchCredsURL {
+		t.Errorf("no document: credentialsServiceLaunchEnv = %v, want [%s=%s]", got, envCredentialsServiceURL, launchCredsURL)
 	}
 	// The shared job (B5.2): told on its PROFILE's answer, which is the one the
 	// drop was taken on (B5.7), and never on this machine's tfvars of a
@@ -446,49 +346,21 @@ func TestCredentialsServiceLaunchEnv(t *testing.T) {
 			Profiles:           map[string]config.JobProfile{"standard": {Provider: "github"}},
 		}
 	}
-	appOn := map[string]localcfg.Repo{"acme/app": {Provider: "github", CredentialsServiceReady: localcfg.RecordSwitch(true)}}
-	appOff := map[string]localcfg.Repo{"acme/app": {Provider: "github", CredentialsServiceReady: localcfg.RecordSwitch(false)}}
-	// The review's own state: the profile is served because ANOTHER repository
-	// of it is on, while the repository this launch works on has no record —
-	// and, before the profile's answer was read here, was handed nothing to
-	// make a model call with while its mount was already gone.
-	appOffLibOn := map[string]localcfg.Repo{
-		"acme/app": {Provider: "github", CredentialsServiceReady: localcfg.RecordSwitch(false)},
-		"acme/lib": {Provider: "github", CredentialsServiceReady: localcfg.RecordSwitch(true)},
-	}
+	appOn := map[string]localcfg.Repo{"acme/app": {Provider: "github"}}
 	for name, tc := range map[string]struct {
-		lc       *localcfg.Config
-		auth     string
-		deployed bool
-		want     bool
+		lc   *localcfg.Config
+		auth string
+		want bool
 	}{
 		"a served profile, the document read": {lc: sharedJob(appOn), auth: config.AuthCascade, want: true},
-		"a served profile, this repository's own record off": {
-			lc:   sharedJob(appOffLibOn),
-			auth: config.AuthAPIKey,
-			want: true,
-		},
-		"a served profile with no readable document": {
-			lc:       sharedJob(appOn),
-			deployed: true,
-			want:     true,
-		},
-		"a served profile with no readable document and nothing deployed here": {
-			lc:   sharedJob(appOn),
-			want: true,
-		},
 		"a served profile, an auth the service cannot serve": {
 			lc:   sharedJob(appOn),
 			auth: config.DefaultAgentAuth,
 		},
-		"a profile no repository of which is on the switch": {
-			lc:   sharedJob(appOff),
-			auth: config.AuthCascade,
-		},
 		"a profile this config does not declare": {lc: optedIn, auth: config.AuthCascade},
 		"no service to hand":                     {lc: &localcfg.Config{}, auth: config.AuthCascade},
 	} {
-		got := credentialsServiceLaunchEnv(tc.lc, "standard", "acme/app", tc.auth, "", tc.deployed, false)
+		got := credentialsServiceLaunchEnv(tc.lc, "standard", "acme/app", tc.auth, "", false)
 		if tc.want {
 			if len(got) != 1 || got[0] != envCredentialsServiceURL+"="+launchCredsURL {
 				t.Errorf("%s: a launch on a shared project job put %v in the execution's plain Env, want [%s=%s]: a profile the service serves reaches it from the account the module granted roles/run.invoker to (deploy/terraform/gcp/modules/project/sa.tf)", name, got, envCredentialsServiceURL, launchCredsURL)
@@ -503,32 +375,20 @@ func TestCredentialsServiceLaunchEnv(t *testing.T) {
 	// what the review-only variant is deployed with (internal/infra's
 	// reviewVariant), so a per-launch entry would be a value every execution
 	// object records and a slip asked for on a path that has never taken one.
-	if got := credentialsServiceLaunchEnv(optedIn, "standard", "acme/app", config.AuthCascade, "", false, true); got != nil {
+	if got := credentialsServiceLaunchEnv(optedIn, "standard", "acme/app", config.AuthCascade, "", true); got != nil {
 		t.Errorf("a review launch put %v in the execution's plain Env, want none: the variant carries the service's address from its deployment", got)
 	}
 }
 
-// seedRepoRootCredentialsService writes the repository root's tfvars — the
-// document the repository door leaves in this machine's workdir for it — the
-// way that door writes it for a root it deploys with the switch on:
-// installation.credentials_service present and not null. The URL is left out
-// deliberately, as the repository root's own copy leaves it
-// (infra.RepoCredentialsService), because nothing about the ROOT's answer
-// depends on it. update_switch_test.go's repoCredentialsServiceFact reads the
-// same file back out of a real `fugaro update --repo`.
-func seedRepoRootCredentialsService(t *testing.T, slug string) {
-	t.Helper()
-	seedRepoRootVars(t, slug, `{"installation":{"credentials_service":{"name":"fugaro-credentials","region":"us-east5"}}}`)
-}
+// The launch-level half of the shared job's switch is in
+// project_job_test.go: TestLaunchHandsTheServiceURLToASwitchedProjectJob and
+// TestLaunchKeepsAnUnswitchedProjectJobOffTheService. It moved there with B5.2,
+// which is the task that hands the address to a shared job a repository's own
+// job has been handed since C1.24 — the rule this file's helper table above
+// spells for the shared arm, and TestTheCredentialsServiceURLReachesTheJobEnv
+// spells for a repository's own job.
 
-// seedRepoRootVars writes a repository root's tfvars, verbatim, where the last
-// apply of that root left them, in THIS machine's workdir: what a launch
-// outside a checkout reads the deployed root's answer from
-// (deployedRepoCredentialsService), and a document the upgrade's backfill
-// deliberately does NOT read any more (the review of 2026-11-07's fourth
-// round: it asked about roots another machine applies, and those write no
-// document here — appliedRepoCredentialsService reads the installation's own
-// state instead).
+// seedRepoRootVars writes a repository root's tfvars, verbatim, where the last apply of that root left them, in THIS machine's workdir.
 func seedRepoRootVars(t *testing.T, slug, doc string) {
 	t.Helper()
 	dir, err := infra.RepoWorkdir(os.Getenv, initProject, slug)
@@ -543,87 +403,3 @@ func seedRepoRootVars(t *testing.T, slug, doc string) {
 		t.Fatal(err)
 	}
 }
-
-// TestALaunchOutsideACheckoutReadsTheRecordOrTheDeployedRoot is the launch's
-// half of the switch where the run's own DOCUMENT cannot be read at all — the
-// one state the auth cannot judge. `fugaro run --repo X` from a directory that
-// holds no checkout of X leaves launchFileConfig with nothing to read: no ref
-// in an object database, no working tree to fall back to, so agent.auth is ""
-// and the switch's third condition is unanswerable. Withholding the address
-// there starts a `cascade` run whose job mounts no model credential at all —
-// the mounts were dropped by the apply that switched it on — so the run halts
-// at the service's door (D143), which is what every such launch did before
-// this.
-//
-// Two answers stand in for the document, and either one is enough, because
-// both are written by an apply that dropped the job's mounts and granted the
-// job's account roles/run.invoker: the repository's own record, written by
-// that apply's machine or by the installation-wide backfill that read the
-// installation's state, and this machine's tfvars of the root it was applied
-// from (deployedRepoCredentialsService, over the file
-// seedRepoRootCredentialsService above writes and update_switch_test.go's rig
-// produces for real). Reading only the tfvars is what the console's launches
-// cannot survive: the desktop console spawns `fugaro run --repo` from a private
-// empty directory on every machine, so the record is the only answer a
-// teammate's machine has — and a switched-on cascade repository it withholds
-// the address from fails at bootstrap with no PR.
-//
-// The last case is the same launch with neither: no record and no tfvars of
-// that root on this machine, so nothing here says its root carries the service
-// and the job is handed nothing — the address is also what opens the git
-// provider keyless (internal/gitprov/providers/providers.go), and that is the
-// fail-closed direction the switch wants.
-//
-// Mutation (verified, run and restored): pass the record out of the empty-auth
-// branch of credentialsServiceLaunchEnv (serves = installed && deployed) and
-// the middle case fails with an empty plain list.
-func TestALaunchOutsideACheckoutReadsTheRecordOrTheDeployedRoot(t *testing.T) {
-	for name, tc := range map[string]struct {
-		rootSeeded bool
-		recorded   bool
-	}{
-		"the repository root's own tfvars carry the service": {rootSeeded: true, recorded: true},
-		"the record alone, with no tfvars of that root here": {recorded: true},
-		"neither the record nor this machine's tfvars":       {},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newLaunchBudget(t, "enforce")
-			f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n")
-			if tc.recorded {
-				markRepoCredentialsServiceReady(t, f.cloudFixture)
-			}
-			t.Setenv("XDG_STATE_HOME", t.TempDir())
-			// A directory that is no checkout of the repository: nothing for
-			// launchFileConfig to read the run's document from.
-			t.Chdir(t.TempDir())
-			if tc.rootSeeded {
-				seedRepoRootCredentialsService(t, appSlug)
-			}
-			env := memEnv(t, f.cloudFixture)
-			rec := &envRecorder{Backend: env.be}
-			env.be = rec
-			if _, err := launchRun(context.Background(), env, appSlug, raceSpec(t, env), time.Now()); err != nil {
-				t.Fatal(err)
-			}
-			plain := withoutServicesStamp(t, rec.env)
-			if !tc.recorded && !tc.rootSeeded {
-				if len(plain) != 0 {
-					t.Fatalf("a launch with no document, no record and no tfvars of the repository's root put %v in the plain Env, want none: nothing on this machine says that root was applied with the service on, and the address is what opens the git provider keyless for a mint a job account with no invoker grant is refused", plain)
-				}
-				return
-			}
-			want := envCredentialsServiceURL + "=" + launchCredsURL
-			if len(plain) != 1 || plain[0] != want {
-				t.Fatalf("the launch's plain Env = %v, want exactly [%s]: the run's document could not be read, and the repository's record and this machine's tfvars of its root are what stand in for it", plain, want)
-			}
-		})
-	}
-}
-
-// The launch-level half of the shared job's switch is in
-// project_job_test.go: TestLaunchHandsTheServiceURLToASwitchedProjectJob and
-// TestLaunchKeepsAnUnswitchedProjectJobOffTheService. It moved there with B5.2,
-// which is the task that hands the address to a shared job a repository's own
-// job has been handed since C1.24 — the rule this file's helper table above
-// spells for the shared arm, and TestTheCredentialsServiceURLReachesTheJobEnv
-// spells for a repository's own job.

@@ -662,10 +662,9 @@ func reposStatusRowAllowDataToOf(lc *localcfg.Config, row reposViewRepo) doctorC
 		Fix:     "add allow_data_to: [" + quoteWord(name) + "] to those providers in your local config, or leave them open to every repository on purpose"}
 }
 
-// reposStatusRowBrokerOf is credentials_service_ready (F13): the RECORDED fact,
-// read through localcfg's own reader (CredentialsServiceOn) rather than
-// re-derived from the bundle, because "no record" and "recorded false" are
-// different documents and the field is a pointer for exactly that reason.
+// reposStatusRowBrokerOf is whether the credentials service serves the
+// repository: it does wherever the installation has one and this machine
+// records the repository.
 func reposStatusRowBrokerOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
 	p := pluginwire.Printable(row.Canonical)
 	if row.Local.Key == "" {
@@ -673,22 +672,12 @@ func reposStatusRowBrokerOf(lc *localcfg.Config, row reposViewRepo) doctorCheck 
 			Problem: fmt.Sprintf("this machine records no entry for %s, so whether the credentials service serves it is not in this answer", p),
 			Fix:     selfCommand() + " project repos add " + quoteWord(row.Canonical)}
 	}
-	r := lc.Repos[row.Local.Key]
-	switch {
-	case lc.CredentialsService == nil:
+	if lc.CredentialsService == nil {
 		return doctorCheck{ID: reposStatusRowBroker, OK: true, Severity: "info",
 			Problem: fmt.Sprintf("the installation has no credentials service (%s), so nothing is brokered for %s and its runs hold their own model credential", infra.CredentialsServiceName, p)}
-	case r.CredentialsServiceReady == nil:
-		return doctorCheck{ID: reposStatusRowBroker, Severity: "warning",
-			Problem: fmt.Sprintf("the installation has the credentials service (%s) and nothing records whether %s is served by it: no apply has run at this repository's own root since the service was deployed", infra.CredentialsServiceName, p),
-			Fix:     selfCommand() + " update --repo in " + quoteWord(row.Canonical) + "'s checkout"}
-	case !r.CredentialsServiceOn():
-		return doctorCheck{ID: reposStatusRowBroker, Severity: "warning",
-			Problem: fmt.Sprintf("%s's own root recorded that the credentials service does NOT serve it: the service is deployed and this repository's runs hold their own credential, which is what an agent.auth other than cascade gives it", p),
-			Fix:     selfCommand() + " update --repo in " + quoteWord(row.Canonical) + "'s checkout re-applies it once its fugaro.yaml runs with agent.auth: cascade"}
 	}
 	return doctorCheck{ID: reposStatusRowBroker, OK: true, Severity: "info",
-		Problem: fmt.Sprintf("recorded: the credentials service serves %s", p)}
+		Problem: fmt.Sprintf("the credentials service serves %s", p)}
 }
 
 // reposStatusRowLayerCopyOf is the eighth row: this machine's project config

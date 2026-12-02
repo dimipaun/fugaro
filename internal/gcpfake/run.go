@@ -700,6 +700,9 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
+	case r.Method == http.MethodGet && strings.Contains(p, "/services/") && !strings.Contains(p, ":"):
+		// No service is deployed here: the answer a rig that never deployed the credentials service gets.
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Service not found.")
 	case r.Method == http.MethodPost && strings.HasSuffix(p, ":testIamPermissions"):
 		f.testJobPermissions(w, r, strings.TrimSuffix(p, ":testIamPermissions"), body)
 	case r.Method == http.MethodPost && strings.HasSuffix(p, ":run"):
