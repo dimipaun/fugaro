@@ -19,7 +19,7 @@
     },
     {
       "id": "RS1",
-      "title": "runs show prints the run's status and outcome",
+      "title": "runs show prints the run's status, outcome and pull request",
       "run": null,
       "version": null,
       "tier": "small",
@@ -67,7 +67,7 @@
     },
     {
       "id": "CN2",
-      "title": "every release runs the canary, and a skipped rehearsal says so",
+      "title": "every release runs the canary, and one that does not says so",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -137,7 +137,7 @@
     },
     {
       "id": "UR4",
-      "title": "the publishing stages carry a held repository's last entry",
+      "title": "policy and rules carry a held repository's last entry",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -145,8 +145,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/init_stages.go",
-          "internal/cli/init_policy_publish.go",
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/init_rules_stage.go",
           "internal/cli/accounts_add_converge_test.go",
           "internal/cli/update_held_publish_test.go"
         ]
@@ -192,6 +192,7 @@
         "prediction": true,
         "paths": [
           "ee/identitysvc/rootkey/terraform/.terraform.lock.hcl",
+          "ee/identitysvc/rootkey/terraform/.terraform.lock.hcl.license",
           "ee/identitysvc/terraform/*.tf",
           "ee/identitysvc/rootkey/terraform/*.tf",
           "ee/keyservice/terraform/keyring/*.tf",
@@ -212,7 +213,8 @@
         "paths": [
           "docs/pending-workflows/README.md",
           "internal/cli/docs_keyservice_terraform_ci_test.go",
-          "CONTRIBUTING.md"
+          "CONTRIBUTING.md",
+          ".claude/rules/terraform.md"
         ]
       }
     },
@@ -281,13 +283,20 @@
           "schemas/settings.schema.json",
           "internal/cli/testdata/writer_gaps.golden",
           "scripts/live-checks/check96.sh",
-          "scripts/live-checks/check96_test.sh"
+          "scripts/live-checks/check96_test.sh",
+          "internal/infra/repo.go",
+          "internal/config/access_names.go",
+          "internal/config/provider_served.go",
+          "internal/cli/launch_budget.go",
+          "internal/cli/project_enroll_converge.go",
+          "internal/cli/settings_set.go",
+          "internal/cli/update_in_flight.go"
         ]
       }
     },
     {
       "id": "RF3",
-      "title": "the documents follow",
+      "title": "the remaining documents follow",
       "run": null,
       "version": null,
       "tier": "small",
@@ -295,8 +304,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "SECURITY.md",
-          "docs/credentials-service/*.md"
+          "docs/credentials-service/*.md",
+          "docs/**/*.md"
         ]
       }
     },
@@ -329,6 +338,53 @@
         "paths": [
           "scripts/status-counts.sh",
           "scripts/status_counts_test.go"
+        ]
+      }
+    },
+    {
+      "id": "UR6",
+      "title": "the credentials service stage and the version stamp carry a held repository",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_stages.go",
+          "internal/cli/update_version_stamp.go",
+          "internal/cli/update_held_stamp_test.go"
+        ]
+      }
+    },
+    {
+      "id": "UR5",
+      "title": "checkout and lift skip a held repository",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_checkout_upgrade.go",
+          "internal/cli/update_lift.go",
+          "internal/cli/update_held_skip_test.go"
+        ]
+      }
+    },
+    {
+      "id": "RF1d",
+      "title": "the switch's documents follow, in the same release",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          ".claude/rules/credentials-service.md",
+          "SECURITY.md"
         ]
       }
     }
@@ -366,18 +422,8 @@
     },
     {
       "task": "UR3",
-      "needs": "UR1",
-      "reason": "the end-to-end test of all three"
-    },
-    {
-      "task": "UR3",
       "needs": "UR2",
-      "reason": "the end-to-end test of all three"
-    },
-    {
-      "task": "UR3",
-      "needs": "UR4",
-      "reason": "the end-to-end test of all three"
+      "reason": "the end-to-end test of the slice"
     },
     {
       "task": "LB1",
@@ -403,6 +449,41 @@
       "task": "RF3",
       "needs": "RF2",
       "reason": "the documents describe the result"
+    },
+    {
+      "task": "UR6",
+      "needs": "UR1",
+      "reason": "it reads the held set UR1 adds; a contract would be most of UR1"
+    },
+    {
+      "task": "UR5",
+      "needs": "UR1",
+      "reason": "it reads the held set UR1 adds; a contract would be most of UR1"
+    },
+    {
+      "task": "UR2",
+      "needs": "UR4",
+      "reason": "a hold must not exist before every stage honours it"
+    },
+    {
+      "task": "UR2",
+      "needs": "UR5",
+      "reason": "a hold must not exist before every stage honours it"
+    },
+    {
+      "task": "UR2",
+      "needs": "UR6",
+      "reason": "a hold must not exist before every stage honours it"
+    },
+    {
+      "task": "CN2",
+      "needs": "SB0",
+      "reason": "until the sandbox exists every release would be marked uncanaried"
+    },
+    {
+      "task": "RF1d",
+      "needs": "RF1",
+      "reason": "the documents describe it"
     }
   ],
   "decoupling": [],

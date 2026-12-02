@@ -1,6 +1,6 @@
 # Release safety audit: reconciliation
 
-Checked against `origin/main` at `19a991aff` on 2026-12-01, and re-checked at `8beac5ca5` after review round 1 (same day). **Where this document disagrees with [spec.md](spec.md), it wins.**
+Checked against `origin/main` at `19a991aff` on 2026-12-01, and re-checked at `8beac5ca5` after review rounds 1 and 2 (same day). **Where this document disagrees with [spec.md](spec.md), it wins.**
 
 ## Capability map (D3640)
 
@@ -35,7 +35,7 @@ The spec bundles ten independent fixes. Nine were approved as modules (D3640), i
 - **F3 (Gap).** No fake-model cloud run exists: `internal/agent/fakeclaude` and `fugaro exec --provider fake` are hermetic test seams. The only real sandbox run is `internal/e2e/live_gcp_test.go` `TestLiveSandboxRun` (`live` tag), which needs `FUGARO_LIVE_GCP_PROJECT`, `FUGARO_LIVE_REPO`, a git token and a model credential. It passes `--total-timeout 15m`; the rehearsal must not (CLAUDE.md): the sandbox repository's own `timeouts.total` bounds it.
 - **F4 (Wrong).** `docs/status.md` says `fugaro-sandbox` needs "its billing link". Read on 2026-12-01: the project is `ACTIVE` and billing is linked. It has no installation and this machine has no `projects/` config for it.
 - **F5 (Rule).** `--skip-rehearsal` (`scripts/release.sh`, the owner's word of 2026-11-21) has been used for 0.27.0, the 0.29.x line, 0.29.5 and 0.31.0 (`docs/status.md`, Released). A check that runs nowhere protects nothing: the sandbox setup is the plan's first step (D3642).
-- **F6 (Gap).** `scripts/release-rehearsal.sh` refuses no session (owner's ruling of 2026-11-19). The run it will launch is a live cloud action in the sandbox only; `scripts/belong.sh` keeps refusing the owner's installations. `scripts/agent-session.sh`'s header still claims the release refuses agents: stale.
+- **F6 (Gap).** `scripts/release-rehearsal.sh` refuses no session (owner's ruling of 2026-11-19). The run it will launch is a live cloud action in the sandbox only; `scripts/belong.sh` refuses `belong`, `edge-devel-dimi` and `edgeappinc` only: the owner's `fugaro` installation (`fugaro-dev`) passes it, so the canary refuses that id itself (CN1). `scripts/agent-session.sh`'s header still claims the release refuses agents: stale.
 
 ### run-status, check50-by-id
 
@@ -69,7 +69,7 @@ The spec bundles ten independent fixes. Nine were approved as modules (D3640), i
 
 ### drop-ready-flag
 
-- **F19 (Wrong, count; mechanism confirmed).** `credentials_service_ready` is in 68 files, not 35: 47 Go, 17 documents, `schemas/settings.schema.json`, `internal/cli/testdata/writer_gaps.golden`, `scripts/live-checks/check96.sh` and its test; no Terraform file. `infra.CredentialsServiceServes(installed, ready, auth)` and `CredentialsServiceAddress` (`internal/infra/spec.go`) turn a false record into a null `credentials_service`, and the workflow module's `google_cloud_run_v2_service_iam_member "credentials"` (`deploy/terraform/gcp/modules/workflow/sa.tf`, `count = var.credentials_service == null ? 0 : 1`) then drops `roles/run.invoker`. The spec's incident story holds.
+- **F19 (Count; mechanism confirmed).** The literal `credentials_service_ready` is in 33 files; with the identifier `CredentialsServiceReady` about 68; no Terraform file. `infra.CredentialsServiceServes(installed, ready, auth)` and `CredentialsServiceAddress` (`internal/infra/spec.go`) turn a false record into a null `credentials_service`, and the workflow module's `google_cloud_run_v2_service_iam_member "credentials"` (`deploy/terraform/gcp/modules/workflow/sa.tf`, `count = var.credentials_service == null ? 0 : 1`) then drops `roles/run.invoker`. The spec's incident story holds.
 - **F20 (Gap).** The local config decodes with `KnownFields(true)` (`internal/localcfg/localcfg.go`). Deleting the field makes a config that still carries the key fail to load unless it is folded out first, the way `foldLegacyMemberAccounts` folds. `MergeShared` (`internal/localcfg/shared.go`) reads it from the published shared config too.
 - **F21 (Rule).** `docs/update-from-anywhere/spec.md` (RC39) recommended moving the record to installation state. D3646 supersedes it.
 
@@ -89,9 +89,11 @@ The spec bundles ten independent fixes. Nine were approved as modules (D3640), i
 - **F27 (Gap).** `runs ls` derives `infra_error` from the backend's execution when no final record exists (`internal/runview/runview.go`); a runner that dies at bootstrap, as on 0.32.0, leaves the record `running` with no outcome. A wait on the record alone never ends: RS1 reads through `runview`, and every wait has a bound.
 - **F28 (Gap).** The hotfix path never rehearses (`scripts/release.sh`: "The hotfix path above does not run it"). 0.32.1 was such a release.
 - **F29 (Gap).** Staging a whole `ci.yml` moves the pending-workflow count the website pins (`website/test/readme.mjs`) and `images/cloudbuild_test.go`'s guard, and the README avoids whole-file staging because the snapshot drifts. `ee/identitysvc/rootkey/terraform` has no `.terraform.lock.hcl`, so CI's `-lockfile=readonly` would fail there.
-- **F30 (Gap).** `fugaro plan status` counts a task done only when a run launched with `--plan-task` has a merged pull request (`internal/cli/plan_status.go`): tasks landed locally or without a run are not counted, so its merged count is a lower bound.
+- **F30 (Gap).** `fugaro plan status` counts a task done only when a run launched with `--plan-task` has a merged pull request (`internal/cli/plan_status.go`), so tasks landed locally or without a run are not counted; and past `planMaxLookups` (32) per read, or without `gh`, a merge reads "unknown". Only the known merges are a lower bound, and only `--all` lists closed tasks.
 - **F31 (Gap).** `scripts/land-prs.sh` refuses an agent's session, while batch landings are often an agent's (`gh pr merge` directly). The batch check must stand alone and refuse no session. `internal/runner` needs `-timeout 40m` (CLAUDE.md).
-- **F32 (Exists).** `scripts/release-rehearsal.sh` writes `verdict=pass`/`fail`, not green/red; `check50.sh` has three `fugaro watch ${RUN_ID}` hints, not one; the enrol command is `fugaro project repos add`.
+- **F33 (Gap).** Project selection is `--project`, then the checkout's `fugaro.yaml`, then `$FUGARO_PROJECT` (`internal/localcfg/select.go`): run from a checkout of this repository, a canary would act on project `fugaro`. And `update`'s unit stage writes the machine's one login unit for the running binary (`internal/cli/orchestrator_install.go`), so a downloaded CLI's update at a terminal would repoint the owner's daemon. The canary names `--project`, runs in a temporary directory and updates with `--json` and no terminal.
+- **F34 (Gap).** The per-repository loops after `repository` are the checkout refresh (`init_checkout_upgrade.go`) and the lift (`update_lift.go`); `unit` is the machine's and `layer` publishes the project layer. The publishing stages are policy (`init_policy_migrate.go`), rules (`init_rules_stage.go`), the credentials service (`init_stages.go`) and the version stamp (`update_version_stamp.go`). A hold produced before they honour it would let them rewrite a held repository's entry, so the producer lands last.
+- **F32 (Exists).** `scripts/release-rehearsal.sh` writes `verdict=pass`/`fail`, not green/red; `check50.sh` has three `fugaro watch ${RUN_ID}` hints, not one; the enrol command is `fugaro project repos add <owner/name>`.
 
 ## Decisions
 
@@ -118,7 +120,8 @@ The spec bundles ten independent fixes. Nine were approved as modules (D3640), i
 - **R6.** Check 50's `fugaro watch ${RUN_ID}` hint is fixed in its task.
 - **R7.** Stale lines found here are fixed by the task that touches their file: `CONTRIBUTING.md` (F17) by TF2, `scripts/agent-session.sh`'s header (F6) by CN3.
 - **R8.** A canary that ends `draft` on a reviewer's finding is red: it runs after the tag and gates nothing, so the owner reads the run rather than a retry policy deciding.
-- **R9.** `status-counts` reports the totals and flags a row only where `docs/status.md` claims fewer merged tasks than `plan status` finds or a different total (F30). `docs/status.md`'s "billing link" (F4) is the next sweep's.
+- **R9.** `status-counts` reads `plan status --all`, counts only known merges, names the unknown ones, and flags a row only where `docs/status.md` claims fewer merged tasks than the known count or a different total (F30).
+- **R10.** A release that runs no canary (no sandbox config) says so on the release and in `verify-release.sh`'s output, which also warns "unrehearsed" (D3642). `docs/status.md`'s "billing link" (F4) is the next sweep's.
 
 ## Open tensions and open items
 
@@ -126,7 +129,8 @@ Open items, for the owner to confirm: the amended texts of D3641, D3644 and D364
 
 D3641 (amended) and D3648 depart from the recommendation and are followed through: `run-status` is a module both `release-canary` and `check50-by-id` consume.
 
-- **O1.** Whether any installation still relies on mounted model keys for a `cascade` repository (the owner's no-mounted-keys ruling, D2975, says none should). If one does, RF1's "serves whenever installed" drops those mounts at the next apply; RF1 checks `belong` and `fugaro` first and stops to report if so.
+- **O1.** "Served whenever installed" hands the address and drops the mounts of any cascade, api-key or oauth repository whose bundle lacks its credential. Check 991 (owner-run) gates RF1: every repository of `belong` and `fugaro` must already record `true`, so pinning changes nothing for them.
+- **O2.** A member that skips release N (from N-1 straight to N+1), or an N-1 member that publishes a `false` record during release N, still halts at the service's door (F25) until it upgrades. Accepted under D3646 as amended unless the owner says otherwise: the members are the owner's own machines.
 
 ## UNVERIFIED
 
