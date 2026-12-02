@@ -2734,13 +2734,19 @@ func TestAnUpdateThatCouldNotLookDoesNotRecordNothing(t *testing.T) {
 			r.save(t)
 			out, errOut, err := executeStdin(t, "aurora\n", "update", "--repo")
 			text := out + errOut
-			// A plain update retires what the configuration no longer produces
-			// (UO4a), so a run that could not look refuses instead of carrying on:
-			// it names what it could not read and leaves the record as it was.
-			if err == nil {
-				t.Fatalf("an update that could not look succeeded:\n%s", text)
+			// A state that cannot be read stops a run that retires (UO4a). A
+			// label call that did not answer does not: the run retires nothing,
+			// says so, and the upgrade goes on. Either way it names what it
+			// could not read and leaves the record as it was.
+			if tc.refused && err != nil {
+				t.Fatalf("a refused label call stopped the update: exit %d, err %v\n%s", ExitCode(err), err, text)
 			}
-			text += err.Error()
+			if !tc.refused && err == nil {
+				t.Fatalf("an update that could not read the state succeeded:\n%s", text)
+			}
+			if err != nil {
+				text += err.Error()
+			}
 			if !strings.Contains(text, tc.said) {
 				t.Errorf("the run did not say it could not look (%q):\n%s", tc.said, text)
 			}
