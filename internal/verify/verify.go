@@ -268,12 +268,15 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	// `run` is the run's last verify, the whole change against the base
 	// branch. `since` is the change since the newest passing record, empty
 	// when there is none, which the command reads as the whole change.
-	// `retry` follows a record that failed: the tests that failed run first,
-	// and then the change since that record's head. The retry is what keeps a
-	// fix from re-running the failing step's whole selection, and it covers
-	// the same change a `run` verify covers: the failures are the only tests
-	// that record left unpassed, and the change since it is everything that
-	// followed.
+	// `retry` follows a record that failed and a head it no longer is: the
+	// tests that failed run first, and then the change since that record's
+	// head. The retry is what keeps a fix from re-running the failing step's
+	// whole selection, and it covers the same change a `run` verify covers:
+	// the failures are the only tests that record left unpassed, and the
+	// change since it is everything that followed. With the failing record on
+	// this very commit there is no such change, so the second phase has
+	// nothing to measure and the verify makes no retry: it runs the selection
+	// it would have run before a failing step could hand it anything.
 	scope := Scope("")
 	base := ""
 	selection := ""
@@ -301,8 +304,8 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			switch {
 			case prev != nil:
 				scope, base = ScopeRetry, prev.HeadSHA
-				command = retryCommand(s, prev, sha)
-				selection = retrySelection(base, sha)
+				command = retryCommand(s, prev)
+				selection = retrySelection(base)
 			case o.Final:
 				scope = ScopeRun
 				selection = selectionWholeChange
@@ -448,10 +451,11 @@ func rerunCommand(stateDir string, s Settings, sha string, clean bool) (*Record,
 
 // retryAfterFailure is the record a plain test verify retries after: the
 // newest test record, when it failed and left failures, ran on a clean tree
-// and on a commit this HEAD still contains. A record that passed, a tree that
+// and on a commit this HEAD has moved past. A record that passed, a tree that
 // carried uncommitted changes when it ran -- nothing it passed then vouches
-// for its commit -- and a repository without commands.rerun_failed (which
-// cannot re-run a failure) are all no retry.
+// for its commit --, a record on this very commit (a retry measures the change
+// since one, and there is none) and a repository without commands.rerun_failed
+// (which cannot re-run a failure) are all no retry.
 func retryAfterFailure(ctx context.Context, repo *gitops.Repo, stateDir string, s Settings, head string) (*Record, []string, error) {
 	if s.RerunFailed == nil {
 		return nil, nil, nil
@@ -460,7 +464,7 @@ func retryAfterFailure(ctx context.Context, repo *gitops.Repo, stateDir string, 
 	if err != nil {
 		return nil, nil, err
 	}
-	if prev == nil || prev.Passed || !prev.CleanTree || prev.HeadSHA == "" || len(prev.Failed) == 0 {
+	if prev == nil || prev.Passed || !prev.CleanTree || prev.HeadSHA == "" || prev.HeadSHA == head || len(prev.Failed) == 0 {
 		return nil, nil, nil
 	}
 	on, err := repo.IsAncestor(ctx, prev.HeadSHA, head)
@@ -473,16 +477,14 @@ func retryAfterFailure(ctx context.Context, repo *gitops.Repo, stateDir string, 
 	return prev, prev.Failed, nil
 }
 
-// retryCommand is what a retry runs: the failed tests first, and then the
-// repository's own test command, which the engine has told to measure the
-// change since the failing record's head. Nothing is added when the failure is
-// on this very commit, whose change since is empty.
-func retryCommand(s Settings, prev *Record, head string) string {
-	command := RerunCommand(*s.RerunFailed, prev.Failed)
-	if prev.HeadSHA == head {
-		return command
-	}
-	return command + " && " + s.Test
+// retryCommand is what a retry runs: the failed tests first, and then, only
+// when those pass, the repository's own test command, which the engine has
+// told to measure the change since the failing record's head. What those
+// failures leave behind still stands -- the tests that did not run, and the
+// packages nothing re-ran -- so a retry whose failures still fail stops there
+// and costs one re-run of them rather than a second whole selection.
+func retryCommand(s Settings, prev *Record) string {
+	return RerunCommand(*s.RerunFailed, prev.Failed) + " && " + s.Test
 }
 
 // The words a record uses to say what a test verify measured.
@@ -501,11 +503,8 @@ func sinceSelection(base string) string {
 }
 
 // retrySelection names what a retry measured: the failures, and then the
-// change since the failing record's head where that head differs.
-func retrySelection(prevHead, head string) string {
-	if prevHead == head {
-		return selectionFailed
-	}
+// change since the failing record's head.
+func retrySelection(prevHead string) string {
 	return selectionFailed + ", then the change since " + shortSHA(prevHead)
 }
 
@@ -546,7 +545,11 @@ func summarize(cases []TestCase) (tests, skipped int, failed []string) {
 // (flaky) and those that still fail or did not run. Only a fresh, non-skipped
 // result proves a test re-ran, so a test that was skipped or is missing from
 // the rerun's reports (including a rerun that left no reports at all,
-// whatever its exit code) stays failed.
+// whatever its exit code) stays failed. A package-level result is the
+// exception: a run that produces no case at all for a package writes one
+// named "[build failed]" or "[no test results]" (gotestjunit, gotestsum), and
+// that ID can never reappear in a later report -- so it stands only while its
+// package's own cases say so, and a fresh case of that package clears it.
 func compareRerun(prevFailed []string, cases []TestCase) (flaky, failed []string) {
 	ran, failedNow := map[string]bool{}, map[string]bool{}
 	for _, c := range cases {
@@ -558,9 +561,14 @@ func compareRerun(prevFailed []string, cases []TestCase) (flaky, failed []string
 		}
 	}
 	for _, id := range prevFailed {
-		if ran[id] && !failedNow[id] {
+		switch {
+		case failedNow[id]:
+			failed = append(failed, id)
+		case packageResult(id) && packageRan(cases, packageOf(id)):
 			flaky = append(flaky, id)
-		} else {
+		case ran[id]:
+			flaky = append(flaky, id)
+		default:
 			failed = append(failed, id)
 		}
 	}
@@ -570,6 +578,32 @@ func compareRerun(prevFailed []string, cases []TestCase) (flaky, failed []string
 		}
 	}
 	return flaky, failed
+}
+
+// packageResult is whether id names a package's whole result rather than one
+// test: a run with no case at all for a package writes a bracketed name.
+func packageResult(id string) bool {
+	name := id[strings.LastIndex(id, ".")+1:]
+	return strings.HasPrefix(name, "[") && strings.HasSuffix(name, "]")
+}
+
+// packageOf is the package an ID belongs to: everything before its own name.
+func packageOf(id string) string {
+	if i := strings.LastIndex(id, "."); i >= 0 {
+		return id[:i]
+	}
+	return id
+}
+
+// packageRan is whether the report wrote a case of that package now, which is
+// what a package that built this time looks like.
+func packageRan(cases []TestCase, pkg string) bool {
+	for _, c := range cases {
+		if strings.HasPrefix(c.ID, pkg+".") {
+			return true
+		}
+	}
+	return false
 }
 
 func writeRecord(stateDir string, rec *Record) error {

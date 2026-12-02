@@ -171,9 +171,12 @@ workflows:
         # test verify passed on -- an ancestor of HEAD -- through FUGARO_VERIFY_BASE and the
         # scope `since`, the run's in-between verifies. A final verify is handed the scope
         # `run` and no base, because it measures the whole change the way a run that knows
-        # nothing of scopes always has -- unless the step before it failed, which hands it
-        # the scope `retry` and the failing record's head instead; the failed tests
-        # themselves are re-run by commands.rerun_failed before this command starts. So: the
+        # nothing of scopes always has -- unless the step before it failed and this commit
+        # has moved past it, which hands it the scope `retry` and the failing record's head
+        # instead; the failed tests themselves are re-run by commands.rerun_failed before
+        # this command starts. A failing record on this very commit makes no retry: there is
+        # no change since it to measure, so the verify runs the selection it would have run
+        # anyway. So: the
         # named commit where the scope arrives with it, the base branch otherwise, and a
         # command that reads neither variable behaves as it did before they existed. A
         # commit this checkout no longer carries is the selector's own doubt, and the whole

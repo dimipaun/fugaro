@@ -1805,12 +1805,14 @@ func (r *run) declaredSecrets(wf config.Workflow) []config.Secret {
 }
 
 // redactRecords returns records with the text the agent can influence
-// (test names from its reports, the warning quoting them) redacted.
+// (test names from its reports, the retried IDs and the previous record's
+// failed ones they copy, the warning quoting them) redacted.
 func (r *run) redactRecords(records []verify.Record) []verify.Record {
 	out := make([]verify.Record, len(records))
 	for i, v := range records {
 		v.Failed = r.redactAll(v.Failed)
 		v.Flaky = r.redactAll(v.Flaky)
+		v.Retried = r.redactAll(v.Retried)
 		v.Warning = r.redact(v.Warning)
 		out[i] = v
 	}

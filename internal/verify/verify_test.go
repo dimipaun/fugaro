@@ -159,6 +159,29 @@ func TestRerunMarksFlaky(t *testing.T) {
 	}
 }
 
+// TestRerunClearsAPackageResultItsPackageOutgrew: a package that produced no
+// case at all is recorded as one bracketed case -- gotestjunit's
+// "[build failed]" or "[no test results]" -- which no later report can name
+// again, so read by name alone it stayed failed for every rerun, a final
+// verify among them that follows a fix for that very build. The package's own
+// cases speak for it instead. A package that is broken again writes its
+// bracketed case afresh, and that one stands.
+func TestRerunClearsAPackageResultItsPackageOutgrew(t *testing.T) {
+	prev := []string{"pkg.[build failed]", "pkg.Suite.beta", "quiet.[no test results]", "boom.[build failed]"}
+	cases := []TestCase{
+		{ID: "pkg.Suite.alpha"},
+		{ID: "pkg.Suite.beta"},
+		{ID: "boom.[build failed]", Failed: true},
+	}
+	flaky, failed := compareRerun(prev, cases)
+	if want := []string{"pkg.[build failed]", "pkg.Suite.beta"}; !slices.Equal(flaky, want) {
+		t.Fatalf("flaky = %v, want %v", flaky, want)
+	}
+	if want := []string{"quiet.[no test results]", "boom.[build failed]"}; !slices.Equal(failed, want) {
+		t.Fatalf("failed = %v, want %v", failed, want)
+	}
+}
+
 func TestRerunStillFailing(t *testing.T) {
 	f := setup(t)
 	f.fails(t, "beta")
@@ -481,10 +504,13 @@ func TestVerifyRetriesAfterAFailure(t *testing.T) {
 	}
 }
 
-// TestVerifyRetryOnTheSameCommitRunsOnlyTheFailures: a failure on the current
-// commit has nothing committed since it, so the retry adds no second
-// invocation and runs the failing tests alone.
-func TestVerifyRetryOnTheSameCommitRunsOnlyTheFailures(t *testing.T) {
+// TestVerifyRetryNeedsAChangeSinceTheFailingRecord: a failure on the current
+// commit has nothing committed since it, so the second phase of a retry would
+// have nothing to measure. The verify then makes no retry: it runs the
+// repository's own test command, the selection it would have run before a
+// failing step could hand it anything, and re-runs the failures by name not at
+// all.
+func TestVerifyRetryNeedsAChangeSinceTheFailingRecord(t *testing.T) {
 	f := setup(t)
 	f.fails(t, "beta")
 	run(t, f, KindTest, false)
@@ -493,14 +519,38 @@ func TestVerifyRetryOnTheSameCommitRunsOnlyTheFailures(t *testing.T) {
 	f.fails(t, "")
 
 	rec := run(t, f, KindTest, false)
-	if rec.Scope != ScopeRetry || rec.Selection != selectionFailed {
-		t.Fatalf("record = %+v, want a retry of the failures alone", rec)
+	if rec.Scope != ScopeSince || len(rec.Retried) != 0 {
+		t.Fatalf("record = %+v, want no retry from a record on this commit", rec)
 	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("a second invocation ran although the failing record is on this commit")
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("the repository's own test command did not run")
 	}
-	if !rec.Passed || !slices.Equal(rec.Flaky, []string{"pkg.Suite.beta"}) {
-		t.Fatalf("record = %+v, want the failed test re-run and now passing", rec)
+}
+
+// TestVerifyFinalOnTheFailingRecordsCommitRunsTheWholeSelection: the same
+// holds for the run's last verify, which is the one the tests of
+// internal/runner's log tail read: with the failing record on the final commit
+// its command is the repository's own, so the tail in the draft report is the
+// suite's output rather than a re-run of the failures.
+func TestVerifyFinalOnTheFailingRecordsCommitRunsTheWholeSelection(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	run(t, f, KindTest, false)
+	marker := filepath.Join(t.TempDir(), "delta")
+	testWith(t, f, "touch "+shellQuote(marker)+"\n")
+	f.fails(t, "")
+
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindTest, Final: true, Stdout: io.Discard, Stderr: io.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Scope != ScopeRun || len(rec.Retried) != 0 {
+		t.Fatalf("record = %+v, want the whole change and no retry", rec)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("the repository's own test command did not run")
 	}
 }
 

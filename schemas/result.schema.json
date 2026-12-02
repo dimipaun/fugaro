@@ -82,7 +82,7 @@
           "n": { "type": "integer" },
           "kind": { "enum": ["build", "test"] },
           "rerun": { "type": "boolean" },
-          "scope": { "enum": ["since", "run", "retry"], "description": "How far back the test verify measured the change it ran (D3501, docs/in-run-targeted-verify): `since` is an in-between verify, which ran what changed since the commit it was handed in FUGARO_VERIFY_BASE; `run` is the verify before the run decides its outcome, which ran today's whole selection against the base branch; `retry` is the verify after one that failed, which re-ran that record's failed tests and then the change since its head. Absent on a build or lint record, neither of which makes a selection of its own, and in every record written before the field existed." },
+          "scope": { "enum": ["since", "run", "retry"], "description": "How far back the test verify measured the change it ran (D3501, docs/in-run-targeted-verify): `since` is an in-between verify, which ran what changed since the commit it was handed in FUGARO_VERIFY_BASE; `run` is the verify before the run decides its outcome, which ran today's whole selection against the base branch; `retry` is the verify after one that failed and whose head this one has moved past, which re-ran that record's failed tests and then the change since that head (a failing record on the current commit makes no retry, so that verify runs the whole selection as before). Absent on a build or lint record, neither of which makes a selection of its own, and in every record written before the field existed." },
           "head_sha": { "type": "string" },
           "clean_tree": { "type": "boolean" },
           "exit_code": { "type": "integer" },
