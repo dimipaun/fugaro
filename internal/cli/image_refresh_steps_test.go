@@ -781,7 +781,8 @@ func TestRefreshBuildsOverCapStopsTheLoop(t *testing.T) {
 // config's base_images.base in place, through the Cloud Run Admin API,
 // after its own confirmation, and no Cloud Build is ever submitted for it.
 // The test deploys the job the way `fugaro update --repo` does, with the
-// workflow's labels; the mover reads no checkout mark (CF2a, D3440).
+// workflow's labels and the FUGARO_REMOTE its run clones from; the mover
+// reads that remote, never a checkout mark (CF2a, D3440).
 //
 // Mutation (run, restore): set cloneShipped back to false in recipes_skew.go
 // — refreshCloneJobs then refuses before any cloud call and this test fails:
@@ -795,6 +796,7 @@ func TestRefreshMovesCloneJob(t *testing.T) {
 	oldRef, newRef := managedRef("base", "0.4.0"), managedRef("base", "0.5.1")
 	jobName := gcp.JobName(slug, "app")
 	r.run.SetJob(jobName, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app"}, oldRef)
+	r.run.SetJobEnv(jobName, map[string]string{infra.RemoteEnv: "https://github.com/acme/app.git"})
 	lc, err := localcfg.Load(r.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -853,7 +855,9 @@ func TestRefreshMovesEveryCloneVariantJob(t *testing.T) {
 	}
 	defJob, varJob := gcp.JobName(slug, "app"), gcp.JobName(slug, variant)
 	r.run.SetJob(defJob, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app"}, oldRef)
+	r.run.SetJobEnv(defJob, map[string]string{infra.RemoteEnv: "https://github.com/acme/app.git"})
 	r.run.SetJob(varJob, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: variant}, oldRef)
+	r.run.SetJobEnv(varJob, map[string]string{infra.RemoteEnv: "https://github.com/acme/app.git"})
 	lc, err := localcfg.Load(r.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -926,6 +930,7 @@ func TestRefreshCloneMoveDoesNotBlockBakedRebuilds(t *testing.T) {
 	}
 	jobName := gcp.JobName(slug, "app")
 	r.run.SetJob(jobName, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app"}, managedRef("base", "0.4.0"))
+	r.run.SetJobEnv(jobName, map[string]string{infra.RemoteEnv: "https://github.com/acme/app.git"})
 	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, Label: label, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
 		Workflows: map[string]infra.WorkflowSpec{"app": {Job: jobName}, "api": {}}}}
 	p := &refreshPlan{workflows: []string{"api", "app"}}
@@ -1451,6 +1456,7 @@ func TestImagesStageSkipsASharedRepo(t *testing.T) {
 	}
 	jobName := gcp.JobName(slug, "app")
 	r.run.SetJob(jobName, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app"}, managedRef("base", "0.4.0"))
+	r.run.SetJobEnv(jobName, map[string]string{infra.RemoteEnv: "https://github.com/acme/app.git"})
 	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, Label: label, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
 		Workflows: map[string]infra.WorkflowSpec{"app": {Job: jobName}, "api": {}}}}
 	p := &refreshPlan{workflows: []string{"api", "app"}}
@@ -1521,6 +1527,7 @@ func TestImagesStageSkipsASharedRepoBehind(t *testing.T) {
 			}
 			jobName := gcp.JobName(slug, "app")
 			r.run.SetJob(jobName, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app"}, managedRef("base", "0.4.0"))
+			r.run.SetJobEnv(jobName, map[string]string{infra.RemoteEnv: "https://github.com/acme/app.git"})
 			tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, Label: label, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
 				Workflows: map[string]infra.WorkflowSpec{"app": {Job: jobName}, "api": {}}}}
 			p := &refreshPlan{workflows: []string{"api", "app"}}

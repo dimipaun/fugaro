@@ -370,10 +370,12 @@ func (u *WorkflowJobUpdate) Changes() bool { return u != nil && u.oldImage != u.
 // whose image is set; anything else is ErrCheckJobShape (the same shape error
 // the check job's own plan uses: both name the same fix, fugaro update).
 //
-// No checkout mark is read: FUGARO_CHECKOUT is gone (CF2a, D3440), and a job
-// moved onto an image that holds no checkout of this repository is not a job
-// that cannot start — the run clones one, from the job's FUGARO_REMOTE or, for
-// a baked job that names none, the URL it computes from the task (CF1).
+// The move rewrites the container's image alone, so the job keeps the
+// environment it has: a job whose image may hold no checkout of this repository
+// must already carry FUGARO_REMOTE — the mark spec.go writes on a job whose run
+// fetches its own source — or be moved between catalog images, whose entry
+// baked the checkout into the image. FUGARO_CHECKOUT is gone (CF2a, D3440), so
+// the remote is what says a moved job can still start.
 func PlanWorkflowJob(ctx context.Context, c *Clients, gcpProject, region, job, workflow, newImage string, owner CheckJobOwner) (*WorkflowJobUpdate, error) {
 	if owner.Repo == "" || owner.Label == "" {
 		return nil, errors.New("planning the workflow job: no owner repository")
@@ -417,6 +419,14 @@ func PlanWorkflowJob(ctx context.Context, c *Clients, gcpProject, region, job, w
 	image, _ := ct["image"].(string)
 	if image == "" {
 		return nil, shape("has a container with no image")
+	}
+	// A job the move would leave with no checkout to read must already name a
+	// remote to fetch one — the move does not rewrite the environment — or be
+	// moved between catalog images, whose entry holds the checkout the build
+	// baked for it. The deployed environment is what is read: what the new
+	// image holds is the mover's to know only through the catalog's own name.
+	if !jobRemoteEnv(ct) && (!isCatalogImage(image) || !isCatalogImage(newImage)) {
+		return nil, shape("names no %s, so moving its image would leave a job with no checkout to read and no remote to fetch one", RemoteEnv)
 	}
 	u := &WorkflowJobUpdate{job: full, oldImage: image, newImage: newImage}
 	if !u.Changes() {
@@ -467,6 +477,27 @@ func isCatalogImage(image string) bool {
 // catalogImagePrefix is the spelling repoCtx.catalogImage gives every catalog
 // image's own name, beside the registry it lives in.
 const catalogImagePrefix = "catalog-"
+
+// jobRemoteEnv reports whether ct's environment carries the FUGARO_REMOTE mark
+// spec.go writes on a job whose run fetches its own source: a plain, non-empty
+// value. A variable set from a secret reference is not that mark, and a job
+// that names it twice is not one Fugaro wrote either way, so only the first
+// entry counts.
+func jobRemoteEnv(ct map[string]any) bool {
+	envs, _ := ct["env"].([]any)
+	for _, e := range envs {
+		m, ok := e.(map[string]any)
+		if !ok || m["name"] != RemoteEnv {
+			continue
+		}
+		v, plain := m["value"].(string)
+		if _, src := m["valueSource"]; !plain || src {
+			return false
+		}
+		return v != ""
+	}
+	return false
+}
 
 // ApplyWorkflowJob writes u: the job exactly as read, with only its
 // container's image changed. Same read-modify-write as ApplyCheckJob, for a

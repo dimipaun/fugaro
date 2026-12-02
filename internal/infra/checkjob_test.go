@@ -688,6 +688,15 @@ func TestPlanWorkflowJobRefusesAForeignOrMisshapenJob(t *testing.T) {
 			task["containers"] = append(task["containers"].([]any), map[string]any{"image": "sidecar:1"})
 		}, "2 containers"},
 		"no image": {func(j map[string]any) { container(j)["image"] = "" }, "no image"},
+		"no remote, moved onto an image with no checkout": {func(j map[string]any) {
+			delete(container(j), "env")
+		}, "names no " + RemoteEnv},
+		"a remote from a secret": {func(j map[string]any) {
+			container(j)["env"] = []any{map[string]any{
+				"name":        RemoteEnv,
+				"valueSource": map[string]any{"secretKeyRef": map[string]any{"name": "remote", "key": "latest"}},
+			}}
+		}, "names no " + RemoteEnv},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, _, ws, owner := workflowJobCloud(t, tc.edit)

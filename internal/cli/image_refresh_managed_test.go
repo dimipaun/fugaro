@@ -690,6 +690,7 @@ func TestImageRefreshManagedOwnerTerminalAsksNoCloneJobQuestion(t *testing.T) {
 			oldRef, newRef := managedRef("base", "0.4.0"), managedRef("base", "0.5.1")
 			jobName := gcp.JobName(slug, "app")
 			r.run.SetJob(jobName, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app"}, oldRef)
+			r.run.SetJobEnv(jobName, map[string]string{infra.RemoteEnv: "https://github.com/acme/app.git"})
 			r.tg.lc.BaseImages = map[string]string{config.BaseKind: newRef}
 			cfg, problems := config.Parse([]byte(cloneOnlyYAML))
 			if cfg == nil {

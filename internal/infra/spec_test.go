@@ -5699,10 +5699,10 @@ func TestCloneWorkflowAcceptsAPrebuiltCatalogEntry(t *testing.T) {
 
 // TestPlanWorkflowJobMovesACatalogJobsImage: a job whose image the project's
 // catalog chose has its image moved when the catalog moves which entry a
-// workflow runs (D1152, PIC5). No checkout mark decides it any more (CF2a,
-// D3440): the mover accepts any job carrying the workflow's labels, and a job
-// moved onto an image that holds no checkout of this repository clones one
-// rather than being refused.
+// workflow runs (D1152, PIC5). The mover reads FUGARO_REMOTE, never a checkout
+// mark (CF2a, D3440): a job that carries the marker its run clones from moves
+// anywhere, and one that carries none moves only between catalog images, whose
+// entry baked the checkout into the image.
 func TestPlanWorkflowJobMovesACatalogJobsImage(t *testing.T) {
 	shared := installationOutputs().RegistryHost + "/" + gcp.SharedRegistryRepoID() + "/catalog-"
 	old, next := shared+"standard:latest", shared+"universal:latest"
@@ -5720,14 +5720,25 @@ func TestPlanWorkflowJobMovesACatalogJobsImage(t *testing.T) {
 		t.Fatalf("image = %v, want %s left alone by a plan", img, old)
 	}
 
-	// The same job moves onto the installation's base image: an image with no
-	// bake is a run that clones, so the move is accepted and written.
+	// The same job moves onto the installation's base image: it carries
+	// FUGARO_REMOTE, so a run on an image with no bake clones one.
 	f, _, ws, owner = workflowJobCloud(t, func(j map[string]any) {
 		container(j)["image"] = old
 	})
 	u, err = PlanWorkflowJob(context.Background(), f.c, "proj-1234", "us-east5", ws.Job, ws.Name, oldBase, owner)
 	if err != nil || u == nil || u.NewImage() != oldBase {
 		t.Fatalf("base image: %v %+v, want the move accepted", err, u)
+	}
+
+	// A job with no remote moves between two catalog images: each holds the
+	// checkout the build baked for it, so the move keeps the job startable.
+	f, _, ws, owner = workflowJobCloud(t, func(j map[string]any) {
+		container(j)["image"] = old
+		delete(container(j), "env")
+	})
+	u, err = PlanWorkflowJob(context.Background(), f.c, "proj-1234", "us-east5", ws.Job, ws.Name, next, owner)
+	if err != nil || u == nil || u.NewImage() != next {
+		t.Fatalf("catalog to catalog: %v %+v, want the move accepted", err, u)
 	}
 }
 
