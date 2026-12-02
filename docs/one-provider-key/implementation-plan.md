@@ -2,7 +2,7 @@
 
 **Status: plan only. Nothing is implemented and no task is approved; each task needs the owner's explicit go by name.** It builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where the two disagree.
 
-The answers that shaped it (2026-12-02): any repository of the project may use the project entry, limited by the published policy, `allow_data_to` included (D3670, not the recommendation; amended by review round 1); the entry is `provider-key--<provider>` (D3671); a per-repository entry is kept only where its value differs, the reader prefers it and falls back to the project's, and `update` deletes only entries it proved equal (D3672); the Anthropic `--project` entries collapse into `anthropic-api-key` where equal (D3673); D3008 is amended (D3674). **D3676 is open** (what `update` writes when no project container holds the key and the repository entries differ): **PK3 is blocked on it.** D3675 is withdrawn.
+The answers that shaped it (2026-12-02): any repository of the project may use the project entry, limited by the published policy, `allow_data_to` included (D3670, not the recommendation; amended by review round 1); the entry is `provider-key--<provider>` (D3671); a per-repository entry is kept only where its value differs, the reader prefers it and falls back to the project's, and `update` deletes only entries it proved equal (D3672); the Anthropic `--project` entries collapse into `anthropic-api-key` where equal (D3673); D3008 is amended (D3674). D3676 (what `update` writes when no project container holds the key): the most common value per-repository entries hold, compared in memory and never printed; equal entries collapse, differing ones are kept as overrides and named in one line, and a tie writes nothing and says so (the owner's answer, not the recommendation; the tie rule is a resolution the owner may revisit). A repository whose key differs keeps its override, which the reader prefers. D3675 is withdrawn.
 
 ## 1. Conventions every task follows
 
@@ -16,7 +16,7 @@ Point, don't restate: `CLAUDE.md`; `.claude/rules/credentials-service.md` (every
 
 | Input or failure | Pinned by |
 | --- | --- |
-| A provider call is refused `provider_not_allowed` when no allow-list is published, the providers block names no such provider, the model is not in `provider.Models`, or `provider.AllowsData(<repository of id.Slug>)` does not hold (and the same for `claude_accounts.<n>.allow_data_to`), each before the bundle read, one audit line, no value (F14, F15) | PK5 |
+| A provider call is refused `provider_not_allowed` when no allow-list is published, the providers block names no such provider, the model is not in `provider.Models`, or `provider.AllowsData(<repository of id.Slug>)` does not hold, each before the bundle read, one audit line, no value (F14, F15) | PK5 |
 | A repository entry overrides the project's; absent, the project's serves; neither: `provider_not_served` | PK1 |
 | A provider named `project` is refused by the name rule | PK1 |
 | An old service reading a document with the new family refuses it whole, so no writer writes it before the service that reads it is deployed: `projectProviderEntrySince` and the `bundleReaderRequirement` list (F6, F18) | PK2, PK3 |
@@ -27,7 +27,7 @@ Point, don't restate: `CLAUDE.md`; `.claude/rules/credentials-service.md` (every
 
 ## 3. Slices and tasks
 
-**Slice A: the service.** PK1. **Slice B: the writers, the readers, the documents and the route**, side by side once PK1 has merged: PK2, PK4, PK5, PK6. **Slice C: the convergence** PK3 (blocked on D3676) and the end-to-end test E1.
+**Slice A: the service.** PK1. **Slice B: the route, the readers and the documents**, side by side once PK1 has merged: PK5, PK4, PK6; then **the writers** PK2. **Slice C: the convergence** PK3 and the end-to-end test E1.
 
 ### PK1: the service reads the project entry
 - Acceptance: `ProjectProviderKey(provider)` builds `provider-key--<provider>` and `ProjectProviderByKey` reads it back, outside `config.ClaudeAccountNameRE` and every existing family, refusing a provider named `project` (`config.ProviderKeyAccount`); the loader and `schemas/creds-bundle.schema.json` accept it (key, base_url, auth, each held to the existing provider entry's rules); `ResolveProviderKey(b, slug, provider)` answers the repository's entry, else the project's, else none; the cascade readers (`internal/credsvc/cascade.go` `ownNamedEntries`, `ownNamedEntry`) read through it; `provider_not_served` means neither exists; the contract document says what the writers, readers and `update` may rely on.
@@ -42,13 +42,13 @@ Point, don't restate: `CLAUDE.md`; `.claude/rules/credentials-service.md` (every
 - Owner-run: none.
 
 ### PK2: the project-wide writers write the one entry
-- Acceptance: `fugaro creds set` of a provider key (`creds.go:908`), project-scope `secrets set` of a model provider's secret (`secrets.go:1857`, `:1877`) and `accounts add --type openrouter` (`accounts_add_converge.go:175`) write `provider-key--<provider>` once, behind `projectProviderEntrySince` and with the family added to the `bundleReaderRequirement` list (`creds.go:812–815`); **repository-scope `secrets set` (`secrets.go:1035`) keeps writing the repository entry**; a rotation is one write and says in one line which repositories still hold their own entry (F19); `creds ls`'s own reader (`creds.go:2372`) reads through the resolver.
+- Acceptance: `fugaro creds set` of a provider key (`creds.go:908`), project-scope `secrets set` of a model provider's secret (`secrets.go:1857`, `:1877`) and `accounts add --type openrouter` (`accounts_add_converge.go:175`) write `provider-key--<provider>` once, behind `projectProviderEntrySince` and with the family added to the `bundleReaderRequirement` list (`creds.go:812–815`); **repository-scope `secrets set` (`secrets.go:1035`) keeps writing the repository entry**; an open provider (`allow_data_to` absent or `"*"`) goes from serving nobody to serving every policy-admitted repository, which D3670 covers; a rotation is one write and says in one line which repositories still hold their own entry (F19); `creds ls`'s own reader (`creds.go:2372`) reads through the resolver.
 - Files: `internal/cli/creds.go`, `internal/cli/secrets.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/recipes_skew.go`, `internal/cli/creds_project_provider_test.go` (new).
 - Interfaces: consumes PK1's name rule; produces the written entry.
 - Tests: `TestSetOfAProviderKeyWritesTheProjectEntryOnce`, `TestARepositoryScopeSecretKeepsItsRepositoryEntry`, `TestTheProjectEntryIsRefusedForAServiceBelowItsRelease`, `TestARotationNamesTheOverridesThatRemain`.
 - Command: `go test ./internal/cli/ -run 'TestSetOfAProviderKey|TestARepositoryScopeSecret|TestTheProjectEntryIsRefused|TestARotationNames' -count=1`
 - Red step: today's writer writes one entry per repository.
-- Depends on: PK1 (the name rule and the loader the written document must pass).
+- Depends on: PK1 (the name rule and the loader the written document must pass), PK5 (the route that bounds the entry must merge before a writer writes it).
 - Commit: `creds: a project-wide provider key is written once, for the project`
 - Reviewer tier: opus, mandatory independent review.
 - Owner-run: none (an agent never runs `creds set`).
@@ -66,12 +66,12 @@ Point, don't restate: `CLAUDE.md`; `.claude/rules/credentials-service.md` (every
 - Owner-run: none.
 
 ### PK5: the route's gate and the access sentence
-- Acceptance: before the bundle read, the provider route refuses `provider_not_allowed` unless the policy's allow-list holds and `provider.AllowsData(<repository of id.Slug>)` holds (the slug matched to the listed `owner/name` by `task.Slug`); the same for `claude_accounts.<n>.allow_data_to`; each refusal writes one audit line and no value; the project entry is not read before them. `SECURITY.md` says the provider key is the project's, bounded by the allow-list and `allow_data_to`; `website/content/security.md` regenerated (`go run ./internal/clidoc`).
+- Acceptance: before the bundle read, the provider route refuses `provider_not_allowed` unless the policy's allow-list holds and `provider.AllowsData(<repository of id.Slug>)` holds (the run's slug resolved with `canonicalOfSlug(shared.AllowRepos, id.Slug)`, `internal/credsvc/workspace.go:856`, the provider segment dropped, a slug not found in `AllowRepos` refused; never `task.Slug`); an open provider (absent or `"*"` `allow_data_to`), which serves nobody today (`providerKeyNoReposRefusal`), now serves every policy-admitted repository, which D3670 covers; the account path is unchanged, already bound by admissions (`internal/projectpolicy/accounts.go:575`, `repoAccountCovers`); each refusal writes one audit line and no value; the project entry is not read before them. `SECURITY.md` says the provider key is the project's, bounded by the allow-list and `allow_data_to`; `website/content/security.md` regenerated (`go run ./internal/clidoc`).
 - Files: `internal/credsvc/forward.go`, `internal/credsvc/forward_project_provider_test.go` (new), `SECURITY.md`, `website/content/security.md`.
 - Interfaces: consumes PK1's resolver.
-- Tests: `TestTheProjectEntryIsNotReadWithoutAnAllowList`, `TestTheProjectEntryIsNotReadForAProviderTheBlockDoesNotName`, `TestTheProjectEntryIsNotReadForAModelOutsideTheList`, `TestTheProjectEntryIsNotReadForARepositoryOutsideAllowDataTo`, `TestAnAccountTokenFollowsItsOwnAllowDataTo`, plus the Docs tests and `website/test/security.mjs`.
-- Command: `go test ./internal/credsvc/ -run 'TestTheProjectEntryIsNotRead|TestAnAccountToken' -count=1` and `go test ./internal/cli/ -run Docs -count=1`
-- Red step: with the reader stubbed to serve, a repository outside `allow_data_to` is served today.
+- Tests: `TestTheProjectEntryIsNotReadWithoutAnAllowList`, `TestTheProjectEntryIsNotReadForAProviderTheBlockDoesNotName`, `TestTheProjectEntryIsNotReadForAModelOutsideTheList`, `TestTheProjectEntryIsNotReadForARepositoryOutsideAllowDataTo`, plus the Docs tests and `website/test/security.mjs`.
+- Command: `go test ./internal/credsvc/ -run 'TestTheProjectEntryIsNotRead' -count=1` and `go test ./internal/cli/ -run Docs -count=1`
+- Red step: with the reader stubbed to serve, a repository outside `allow_data_to` is served today; a slug not in `AllowRepos` is refused.
 - Depends on: PK1 (the behaviour it gates, kept).
 - Commit: `credsvc: allow_data_to bounds the project entry`
 - Reviewer tier: opus, mandatory independent review (`SECURITY.md`, the route).
@@ -89,14 +89,14 @@ Point, don't restate: `CLAUDE.md`; `.claude/rules/credentials-service.md` (every
 - Reviewer tier: opus, mandatory independent review.
 - Owner-run: none.
 
-### PK3: update converges the bundle (blocked on D3676)
-- Acceptance: `update` writes the project entry from the project container and a repository entry only where the repository's own container holds a different value (it no longer re-creates an equal entry); it reads the project entry back, compares each repository entry and each `…--anthropic-api-key--project` entry in memory, deletes only equal ones, keeps differing ones with one line naming the repository and why, prints no value; it never deletes the last serving entry, judged by the route's own predicate; it honours `projectProviderEntrySince`; it is ordered with KS15's release of the containers (`update_delete_keys.go`) and never reads a deleted container; what it writes when no container holds the project key is D3676's answer; a repeat changes nothing.
+### PK3: update converges the bundle
+- Acceptance: `update` writes the project entry from the project container and a repository entry only where the repository's own container holds a different value (it no longer re-creates an equal entry); it reads the project entry back, compares each repository entry and each `…--anthropic-api-key--project` entry in memory, deletes only equal ones, keeps differing ones with one line naming the repository and why, prints no value; it never deletes the last serving entry, judged by the route's own predicate; it honours `projectProviderEntrySince`; it is ordered with KS15's release of the containers (`update_delete_keys.go`) and never reads a deleted container; when no container holds the project key it writes the value most per-repository entries hold, compared in memory and never printed, collapses the equal ones, keeps the differing ones as overrides named in one line, and on a tie (no strict majority) writes nothing and names the tie in one line; the last-serving-entry proof names the cascade's own predicate for the Anthropic half (`ownKeyBeforeTheProjects`, `internal/credsvc/cascade.go:443`, and `ProjectSecretReaches`, `internal/credsvc/accounts.go:553–561`); a repeat changes nothing.
 - Files: `internal/cli/update_keys.go`, `internal/cli/update_delete_keys.go`, `internal/cli/update_project_provider_test.go` (new).
 - Interfaces: consumes PK2's writer, PK1's resolver and the route's predicate (PK5).
-- Tests: `TestUpdateCollapsesEqualProviderEntriesIntoTheProjectEntry`, `TestUpdateKeepsADifferingEntryAndSaysWhy`, `TestUpdateNeverDeletesTheLastServingEntry`, `TestTheCopyDoesNotRecreateADeletedEqualEntry`, `TestARepeatUpdateChangesNothing`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateCollapses|TestUpdateKeepsADiffering|TestUpdateNeverDeletes|TestTheCopyDoesNotRecreate|TestARepeatUpdate' -count=1`
+- Tests: `TestUpdateCollapsesEqualProviderEntriesIntoTheProjectEntry`, `TestUpdateKeepsADifferingEntryAndSaysWhy`, `TestUpdateNeverDeletesTheLastServingEntry`, `TestTheCopyDoesNotRecreateADeletedEqualEntry`, `TestARepeatUpdateChangesNothing`, `TestUpdateWritesTheMostCommonValueAndNamesTheOverrides`, `TestATieWritesNothingAndNamesIt`, `TestTheLastServingProofUsesTheCascadesPredicateForTheAnthropicHalf`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateCollapses|TestUpdateKeepsADiffering|TestUpdateNeverDeletes|TestTheCopyDoesNotRecreate|TestARepeatUpdate|TestUpdateWritesTheMostCommon|TestATie|TestTheLastServingProof' -count=1`
 - Red step: today's copy re-creates the deleted entry on the next update.
-- Depends on: PK1 (the service must read the entry before `update` deletes another), PK2 (the writer), PK5 (the route's predicate), PK6 (the readers); D3676 answered.
+- Depends on: PK1 (the service must read the entry before `update` deletes another), PK2 (the writer), PK5 (the route's predicate), PK6 (the readers).
 - Commit: `update: collapse equal provider entries into the project's`
 - Reviewer tier: opus, mandatory independent review.
 - Owner-run: none.
@@ -115,16 +115,17 @@ Point, don't restate: `CLAUDE.md`; `.claude/rules/credentials-service.md` (every
 
 ## 4. Parallel execution
 
-Edges, all kept (each carries behaviour): PK2, PK4, PK5, PK6 after PK1; PK3 after PK1, PK2, PK5 and PK6 (and D3676); E1 after PK3, PK4, PK5, PK6.
+Edges, all kept (each carries behaviour): PK4, PK5, PK6 after PK1; **PK2 after PK1 and PK5** (the writer must not write the entry before the route that bounds it has merged); PK3 after PK1, PK2, PK5 and PK6; E1 after PK3, PK4, PK5, PK6.
 
 | Level | Tasks |
 | --- | --- |
 | 0 | PK1 |
-| 1 | PK2, PK4, PK5, PK6 |
-| 2 | PK3 (blocked on D3676) |
-| 3 | E1 |
+| 1 | PK4, PK5, PK6 |
+| 2 | PK2 |
+| 3 | PK3 |
+| 4 | E1 |
 
-Critical path: PK1 → PK2 → PK3 → E1 (four sequential runs; PK4, PK5 and PK6 run beside PK2).
+Critical path: PK1 → PK5 → PK2 → PK3 → E1 (five sequential runs; PK4 and PK6 run beside PK5).
 
 | File | Writer |
 | --- | --- |

@@ -181,6 +181,11 @@
       "task": "E1",
       "needs": "PK6",
       "reason": "the readers"
+    },
+    {
+      "task": "PK2",
+      "needs": "PK5",
+      "reason": "the route that bounds the entry must merge before a writer writes it"
     }
   ],
   "decoupling": [],
