@@ -178,3 +178,22 @@ func TestTwoVerifyTimeoutsStop(t *testing.T) {
 		t.Errorf("the second tick left %d question(s) where the first left %d", len(again.Decisions), len(after.Decisions))
 	}
 }
+
+// TestAStalledQuestionAndALadderQuestionAreTwoNames pins the one thing a name
+// derived from an item's id can get wrong: the ladder asks its own question
+// about an item, and the two names must differ whatever the id's length. An id
+// short enough for either suffix separates them by the suffix alone; an id too
+// long for it carries a digest instead, and the digest is what has to disagree.
+func TestAStalledQuestionAndALadderQuestionAreTwoNames(t *testing.T) {
+	short, long := "wi-1", strings.Repeat("wi", orchestrator.MaxNameRunes)
+	for _, itemID := range []string{short, long} {
+		stalled := orchestrator.StalledQuestionID(itemID)
+		ladder := orchestrator.LadderQuestionID(itemID)
+		if stalled == ladder {
+			t.Errorf("the stalled question and the ladder's about %q are both %q, and one decision id is one question", itemID, stalled)
+		}
+		if len(stalled) > orchestrator.MaxNameRunes {
+			t.Errorf("the stalled question about %q is %d runes, and the node refuses a name over %d", itemID, len(stalled), orchestrator.MaxNameRunes)
+		}
+	}
+}

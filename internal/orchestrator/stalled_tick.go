@@ -353,14 +353,16 @@ func stalledRunClasses(runs []stalled.Run) string {
 // under: the item's own id with the step's suffix, and the id cut to fit with a
 // digest of the whole of it behind where the two do not, exactly as the ladder
 // derives its own (ladderQuestionID). The suffix is what keeps the two apart —
-// an item may be both stalled and ladder-carried — and the digest is what keeps
-// two long ids that share a prefix apart.
+// an item may be both stalled and ladder-carried — and the digest is taken over
+// the suffix with the id, so an id too long to carry it lands on a name the
+// ladder's over the same id does not: two questions about one item are two
+// names, whether or not the id fits.
 func stalledQuestionID(itemID string) string {
 	const suffix = "-stalled"
 	if len(itemID)+len(suffix) <= maxNameRunes {
 		return itemID + suffix
 	}
-	sum := sha256.Sum256([]byte(itemID))
+	sum := sha256.Sum256([]byte(itemID + suffix))
 	tail := "-" + hex.EncodeToString(sum[:])[:questionHashHex]
 	return itemID[:min(len(itemID), maxNameRunes-len(tail))] + tail
 }
