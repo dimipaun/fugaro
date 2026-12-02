@@ -128,7 +128,10 @@ func attachBackend(t *testing.T, g *gw, mode string) *bk {
 	// travels that harness's own route to the fake, which is where these
 	// answers are scripted.
 	if g.up == "" && envValue(g.deps.Env, runner.CredentialsServiceURLEnv) == "" {
-		t.Fatal("attachBackend needs a harness whose run goes through the gateway to a fake upstream (newGW): the address this run claims its identity at is that upstream's")
+		// A harness with no upstream of its own gets the stand-in service: the
+		// claim is answered there, and no model call is expected of it.
+		fake, srv := anthropicfake.New(t)
+		g.fake, g.up = fake, srv.URL
 	}
 	g.deps.Local = false
 	g.deps.Project = "aurora"
