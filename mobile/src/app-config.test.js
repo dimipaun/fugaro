@@ -532,11 +532,14 @@ test('the native config paths come from the environment, and only when set', () 
   // ... and the two are the only fields the two variables add: strip them --
   // and the identities, which the same test above is the one about -- and the
   // resolution is the one a build with no files makes, which is `DECLARED`.
-  const ios = { ...resolved.ios };
-  const android = { ...resolved.android };
-  for (const field of ['googleServicesFile', 'bundleIdentifier']) delete ios[field];
-  for (const field of ['googleServicesFile', 'package']) delete android[field];
-  assert.deepEqual({ ...resolved, ios, android }, DECLARED);
+  // The two native config paths and the identity-derived share names (X3) come
+  // out with `withoutNativeConfig`; the identities themselves come out here.
+  const bare = withoutNativeConfig(resolved);
+  const ios = { ...bare.ios };
+  const android = { ...bare.android };
+  delete ios.bundleIdentifier;
+  delete android.package;
+  assert.deepEqual({ ...bare, ios, android }, DECLARED);
 
   // Unset, and no switch: the field is **absent**, and nothing throws -- a
   // developer's `expo start`, this suite, and the local `eas-cli` resolution

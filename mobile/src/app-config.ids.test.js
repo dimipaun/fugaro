@@ -407,7 +407,7 @@ test('a local eas-cli run gets the identities from the variables, and a typo is 
   const local = resolveConfig(EXPO, { [ID_VARIABLES.ios]: IOS, [ID_VARIABLES.android]: ANDROID });
   assert.equal(local.ios.bundleIdentifier, IOS);
   assert.equal(local.android.package, ANDROID);
-  assert.deepEqual(withoutIdentities(local), DECLARED, 'and nothing else moves');
+  assert.deepEqual(withoutIdentities(withoutNativeConfig(local)), DECLARED, 'and nothing else moves');
   // A value that IS set has to be one in this state too -- a mistyped export
   // must not be baked into a dev build either. Mutation: skip validation when
   // the switches are unset and this throws nothing.

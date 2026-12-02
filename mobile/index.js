@@ -140,9 +140,20 @@ registerRootComponent(startup.root(() => {
   const shareReceiver = createShareReceiver({ composer });
   const textScreen = createTextScreen({ React: { createElement }, View, Text, TextInput });
 
+  // `useSyncExternalStore` wants its subscribe to return the teardown function;
+  // the composer's `subscribe` answers C2's `{ok, unsubscribe}` instead, so this
+  // door hands back the teardown -- otherwise the listener is never removed and
+  // survives every unmount of the composer view (entering the demo). React
+  // always passes a function listener, so the refusal branch is unreachable; it
+  // answers with a no-op rather than returning `undefined` to the hook.
+  const subscribeDraft = (listener) => {
+    const subscribed = composer.subscribe(listener);
+    return subscribed.ok === true ? subscribed.unsubscribe : () => {};
+  };
+
   /** The composer view: the draft, and the one place a share enters the app. */
   const composerBody = () => {
-    const draft = useSyncExternalStore(composer.subscribe, composer.text);
+    const draft = useSyncExternalStore(subscribeDraft, composer.text);
     const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent({ resetOnBackground: false });
     const [notice, setNotice] = useState(null);
     useEffect(() => {
