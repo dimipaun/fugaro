@@ -6,15 +6,13 @@ package cli
 // containers and their values left alone, the code kept so the feature can
 // return.
 //
-// The ruling has five surfaces, and one test here is about each: the warning a
+// The ruling has four surfaces, and one test here is about each: the warning a
 // person reads (validate; `fugaro update` prints the same text from M7), the
 // repository-scope forms of the secrets commands, which answer the notice
-// instead of writing, the credentials service's record, which names no
-// repository-level container, the Terraform input, which does not move at
-// all, and the secrets stage, which takes no value for such a name at all —
-// no line, no prompt, the ruling's own sentence instead — because the one
-// store a prompt could write is the repository's own copy, which no shared job
-// mounts.
+// instead of writing, the Terraform input, which does not move at all, and the
+// secrets stage, which takes no value for such a name at all — no line, no
+// prompt, the ruling's own sentence instead — because the one store a prompt
+// could write is the repository's own copy, which no shared job mounts.
 //
 // Every other test in this package drives the machinery the ruling keeps with
 // the door open, exactly as they did before it (main_test.go, TestMain), so
@@ -29,7 +27,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -262,45 +259,6 @@ func TestRepoScopeSecretsCommandsAnswerTheNotice(t *testing.T) {
 			t.Fatalf("stored %q, want the repository's copy of the reserved name", got)
 		}
 	})
-}
-
-// TestNoWorkflowSecretsRecordIsWrittenForAnIgnoredSecret: the credentials
-// service is told of no repository-level container, so it can serve no value
-// no job mounts — the fail-closed direction the record's own step takes (G19).
-//
-// The name that resolves project-wide is the control beside it: the record is
-// not "no rows for a workflow that declares secrets", it is the mounts the
-// job really has, and a project-wide copy this repository may read is one of
-// them. With the door off the pre-ruling answer is what the same spec gives,
-// which is the machinery the ruling keeps.
-func TestNoWorkflowSecretsRecordIsWrittenForAnIgnoredSecret(t *testing.T) {
-	cfg, problems := config.Parse([]byte(workflowSecretsYAML))
-	if len(problems) > 0 {
-		t.Fatal(problems)
-	}
-	slug := mustSlug("github", "acme/app")
-	rs := infra.RepoSpec{
-		Secrets: map[string]string{
-			"npm-token":    gcp.SecretID(slug, "npm-token"),
-			"deploy-token": gcp.SecretID(slug, "deploy-token"),
-		},
-		ProjectSecrets: map[string]string{"deploy-token": gcp.ProjectSecretID("aurora", "deploy-token")},
-	}
-	repoSecretsOn(t)
-	want := []creds.WorkflowSecret{{Env: "DEPLOY_TOKEN", ID: gcp.ProjectSecretID("aurora", "deploy-token")}}
-	if rec := workflowSecretsRecord(rs, cfg); !slices.Equal(rec.Workflows["app"], want) {
-		t.Errorf("the record holds %v, want %v: a repository-level secret is not a mount the service may be told about", rec.Workflows["app"], want)
-	}
-	// The door off is the answer before the ruling, unchanged: this is what
-	// keeps the machinery the ruling keeps exercised rather than rotted.
-	config.RepoSecretsOff = false
-	want = []creds.WorkflowSecret{
-		{Env: "NPM_TOKEN", ID: gcp.SecretID(slug, "npm-token")},
-		{Env: "DEPLOY_TOKEN", ID: gcp.ProjectSecretID("aurora", "deploy-token")},
-	}
-	if rec := workflowSecretsRecord(rs, cfg); !slices.Equal(rec.Workflows["app"], want) {
-		t.Errorf("with the door off the record holds %v, want %v", rec.Workflows["app"], want)
-	}
 }
 
 // TestTheBuildReadsTheMountsTheDeploymentHas: the derived-image build a

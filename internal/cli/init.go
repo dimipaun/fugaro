@@ -6603,12 +6603,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// operator holding one workspace or project access token stores it
 	// project-wide by hand, through the allow-list; that is the exception,
 	// not the default.)
-	//
-	// The workflow secrets record is written from the same spec and for the
-	// same reason (D2073, F33): the container each of this repository's
-	// workflow secrets is read from is the one THIS plan mounts, and `ready`
-	// is the decision MountSecretID reads back (update_workflowsecrets.go).
-	r.writeWorkflowSecrets(ctx, lc, ready, cfg)
 	versions, err := infra.SecretVersions(ctx, c, ready)
 	if err != nil {
 		return r.retireLeftover(spec, initErr(err))
@@ -8018,12 +8012,7 @@ func (r *initRun) forgetSharedRepo(ctx context.Context, lc *localcfg.Config, rep
 // repository's onboarding is once its root is not applied. The profile's
 // allow_repos, the project sync and the policy are the writeRepoConfig below
 // (its publishSharedConfig is the project sync, and the profile's list is
-// derived from the config it writes); the credentials service's two records
-// are written from THIS spec rather than from Readiness' output, which only an
-// apply produces — and they are right without one, because a shared job mounts
-// the profile's secrets and the project's copies of this repository's, so the
-// container a name is read from is the project's whatever this repository's
-// own containers hold (update_workflowsecrets.go's D2313 half).
+// derived from the config it writes).
 //
 // Nothing of the repository root is reached: no plan, no first image build and
 // no flip drop (there is no apply that could take a mount away). The root a
@@ -8039,7 +8028,6 @@ func (r *initRun) enrolSharedRepo(ctx context.Context, lc *localcfg.Config, spec
 	for _, p := range config.RepoSecretsWarnings(cfg) {
 		r.warn(p.Path + ": " + p.Message)
 	}
-	r.writeWorkflowSecrets(ctx, lc, spec, cfg)
 	r.enrolmentNote = fmt.Sprintf("enrolled %s with no repository-level Terraform: it runs on the project's shared jobs, so this run planned and applied nothing of its own (D2312)", oneLineCLI(spec.Name))
 	if r.o.planOnly {
 		r.enrolmentNote = fmt.Sprintf("enrols %s with no repository-level Terraform: it runs on the project's shared jobs (D2312)", oneLineCLI(spec.Name))

@@ -191,13 +191,12 @@ func noopSameFile(was, now os.FileInfo) bool {
 
 // noopMark is how far each fake had answered when the repeat run started. What
 // the run asks them next is read from there: a GET is the read every step
-// makes, and anything else is a write — except the two records of a repository's
-// own credentials, `creds/workflowsecrets/<slug>` and `creds/repoauth/<slug>`,
-// which the repository stage rewrites on every run it plans (init.go's initRepo
-// calls writeWorkflowSecrets and writeRepoAuth from the plan it just took).
-// Those two are a stage's writes and not a tail step's — the stage plans the
+// makes, and anything else is a write — except the repository's own credential
+// record `creds/repoauth/<slug>`, which the repository stage rewrites on every
+// run it plans (init.go's initRepo calls writeRepoAuth from the plan it just
+// took). That is a stage's write and not a tail step's — the stage plans the
 // repository's root on every run (F2), which is what NU1 and NU2 are for — and
-// both land the bytes the world above already holds.
+// it lands the bytes the world above already holds.
 type noopMark struct {
 	srv  *gcpfake.Server
 	from int
@@ -217,10 +216,10 @@ func noopMarks(r *convergeRig) []noopMark {
 }
 
 // noopWritesOnlyTheRepositoryRecords fails on every write the repeat run made
-// that is not one of the two records a stage's own plan writes or the door's
-// own update lease. The lease is the run's and not a step's: it is taken before
-// the first stage and given back after the last, and a run that finds nothing
-// to do takes it like any other (UP1b, the plan's own exception for it).
+// that is not the record a stage's own plan writes or the door's own update
+// lease. The lease is the run's and not a step's: it is taken before the first
+// stage and given back after the last, and a run that finds nothing to do takes
+// it like any other (UP1b, the plan's own exception for it).
 func noopWritesOnlyTheRepositoryRecords(t *testing.T, marks []noopMark, out string) {
 	t.Helper()
 	for _, m := range marks {
@@ -228,7 +227,7 @@ func noopWritesOnlyTheRepositoryRecords(t *testing.T, marks []noopMark, out stri
 			if !noopWrite(rq) || leaseWrite(rq) {
 				continue
 			}
-			if strings.HasPrefix(rq.Path, "/creds/workflowsecrets/") || strings.HasPrefix(rq.Path, "/creds/repoauth/") {
+			if strings.HasPrefix(rq.Path, "/creds/repoauth/") {
 				continue
 			}
 			t.Errorf("the repeat run wrote %s %s (body %.120s): a tail step with nothing to change writes nothing (D3464)\n%s",
