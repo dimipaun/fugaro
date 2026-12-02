@@ -260,12 +260,6 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			return Record{}, err
 		}
 		env = envWithSelection(env, base, scope)
-	} else if o.Rerun {
-		// A rerun is the one command that is handed NEITHER variable, so an
-		// outer verify's selection is stripped rather than inherited: the
-		// command runs the previous run's failures and must not measure a
-		// selection of its own.
-		env = envWithoutSelection(env)
 	}
 
 	var command string
@@ -569,20 +563,6 @@ func envWithSelection(env []string, base string, scope Scope) []string {
 		out = append(out, e)
 	}
 	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
-}
-
-// envWithoutSelection is env with EnvBase and EnvScope removed: what a command
-// handed no selection of its own (a rerun) receives, so an outer verify's
-// selection is neither read nor left behind. Nothing is written through to env.
-func envWithoutSelection(env []string) []string {
-	out := make([]string, 0, len(env))
-	for _, e := range env {
-		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
-			continue
-		}
-		out = append(out, e)
-	}
-	return out
 }
 
 func lastTest(stateDir string) (*Record, error) {
