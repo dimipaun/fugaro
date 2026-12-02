@@ -337,6 +337,48 @@ func repoRoot() string { return "../.." }
 	}
 }
 
+func TestScanKeepsAHelperUsedAsAValueInASiblingFileAny(t *testing.T) {
+	// A function handed to another function is called somewhere the scan cannot
+	// see, so the one call it can name says nothing about the tree it reaches:
+	// the package is `any`, not the single directory that call passes (R4). The
+	// sibling file is the point — the declaration is not in the file that uses
+	// it, and a scan that looked for the used name among the declaring file's
+	// own functions only would answer the demand from the visible call site and
+	// drop the package to a finite list that omits the invisible call.
+	m := scanTree(t, map[string]string{
+		"go.mod":    goMod,
+		"docs/a.md": "a\n",
+		"internal/r/helper_test.go": `package r
+
+import (
+	"io/fs"
+	"path/filepath"
+)
+
+// walkAll walks the directory its caller names.
+func walkAll(root string) {
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error { return nil })
+}
+`,
+		"internal/r/r_test.go": `package r
+
+import "testing"
+
+func TestWalksTheDocs(t *testing.T) {
+	walkAll("../../docs")
+	use(walkAll)
+}
+
+func use(f func(string)) {}
+`,
+	})
+
+	p := entry(t, m, "./internal/r")
+	if !p.Any {
+		t.Errorf("./internal/r reads %v and is not any, want any: walkAll is used as a value in r_test.go, so the calls the scan can name do not bound what it walks", p.Reads)
+	}
+}
+
 func TestScanFollowsABuildByImportPath(t *testing.T) {
 	// The built package sorts after the package that builds it, so a closure
 	// taken while the tree is still being read would miss the dependency: the

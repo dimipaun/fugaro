@@ -110,6 +110,7 @@ func Scan(root string) (ReadMap, error) {
 		funcParams: map[string][]string{},
 		calls:      map[string][]callSite{},
 		indirect:   map[string]bool{},
+		valueUse:   map[string]map[string]bool{},
 	}
 	if err := s.index(); err != nil {
 		return ReadMap{}, err
@@ -153,6 +154,12 @@ type scanner struct {
 	// used that way keeps `any` rather than be resolved from the calls it can
 	// name.
 	indirect map[string]bool
+	// valueUse is every name a directory uses as a value and not only calls, by
+	// directory. Whether one of them is the package's own function cannot be told
+	// from the file that uses it — the declaration may stand in a sibling file —
+	// so the names are recorded as each file is read and matched against
+	// funcParams once the whole package is.
+	valueUse map[string]map[string]bool
 }
 
 // callSite is one call to a repository function: the directory it was written
@@ -344,6 +351,12 @@ func (s *scanner) scanGo() error {
 		}
 		files = append(files, file{dir: path.Dir(rel), test: strings.HasSuffix(rel, "_test.go"), got: got})
 	}
+	// Which of the names a file uses as values are the package's own functions
+	// is known now that every file of every package has been read, and it has to
+	// be settled before the demands are: a helper used as a value from a sibling
+	// file is called where the scan cannot see, so its demand must stay
+	// unanswered and the package `any` (R4).
+	s.markIndirect()
 	// A helper's demands are answered now that every file's calls are known: a
 	// walk, read or build of a parameter is the union of what its call sites
 	// pass, and only a demand no site can answer leaves the file `any` (R4).
@@ -771,19 +784,20 @@ func (f *fileScanner) funcLit(lit *ast.FuncLit) {
 	f.body(lit.Body)
 }
 
-// indirect marks the top-level functions of a file whose name is used as a
-// value and not only called. A function handed to another function is called
-// somewhere the scan cannot see, so a demand its body raises cannot be answered
-// from the calls the scan can name, and the package keeps `any` (R4).
+// indirect records every name a file uses as a value and not only calls. A
+// function handed to another function is called somewhere the scan cannot see,
+// so a demand its body raises cannot be answered from the calls the scan can
+// name, and the package keeps `any` (R4).
+//
+// The names are recorded per directory rather than marked here: a file that
+// hands a helper on need not be the file that declares it, and this pass sees
+// one file. Which of the recorded names are the package's own functions is
+// settled in scanGo, once every file of the package has been read.
 func (f *fileScanner) indirect(file *ast.File, dir string) {
-	names := map[string]bool{}
-	for _, d := range file.Decls {
-		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil {
-			names[fd.Name.Name] = true
-		}
-	}
-	if len(names) == 0 {
-		return
+	uses := f.scan.valueUse[dir]
+	if uses == nil {
+		uses = map[string]bool{}
+		f.scan.valueUse[dir] = uses
 	}
 	var stack []ast.Node
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -791,7 +805,7 @@ func (f *fileScanner) indirect(file *ast.File, dir string) {
 			stack = stack[:len(stack)-1]
 			return true
 		}
-		if id, ok := n.(*ast.Ident); ok && names[id.Name] && !declared(stack, id) {
+		if id, ok := n.(*ast.Ident); ok && id.Name != "_" && !declared(stack, id) {
 			called := false
 			if len(stack) > 0 {
 				if call, ok := stack[len(stack)-1].(*ast.CallExpr); ok && call.Fun == id {
@@ -799,12 +813,32 @@ func (f *fileScanner) indirect(file *ast.File, dir string) {
 				}
 			}
 			if !called {
-				f.scan.indirect[dir+"."+id.Name] = true
+				uses[id.Name] = true
 			}
 		}
 		stack = append(stack, n)
 		return true
 	})
+}
+
+// markIndirect names the functions the package's value uses reach: a name used
+// as a value anywhere in the package that is one of its top-level functions is
+// a function the scan cannot follow, and a demand it raises stays unanswered.
+// A name used that way and not a function of the package — a local, a type, a
+// selector's field, an import — names no demand, so it marks nothing.
+//
+// A local that shares a function's name marks the function too, since nothing
+// here tells the two apart. That direction is the safe one: an over-marked
+// function keeps `any`, while a missed one answers a demand from the calls the
+// scan can see and drops a call it cannot (R4).
+func (s *scanner) markIndirect() {
+	for dir, uses := range s.valueUse {
+		for name := range uses {
+			if _, ok := s.funcParams[dir+"."+name]; ok {
+				s.indirect[dir+"."+name] = true
+			}
+		}
+	}
 }
 
 // declared reports whether an identifier is the name a function declaration is
