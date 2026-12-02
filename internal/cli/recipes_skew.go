@@ -380,8 +380,8 @@ const (
 // so the images an installation already holds are the ones to judge, and a
 // value naming release 2 would refuse every one of them until the next rebuild
 // (a fugaro release alone rebuilds no job image; imagecheck's epoch, VS3b).
-// docs/release.md's Before-you-tag list verifies it against the release
-// actually cut, as it does for the other *Since constants.
+// Its number is a release already cut, so docs/release.md's Before-you-tag
+// list owes it no bullet (it verifies the release about to be tagged).
 const tableServedSince = "0.32.0"
 
 // tableServedSubject and tableServedKnows are this gate's two names in the
