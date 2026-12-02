@@ -286,9 +286,7 @@ flag	accounts add	value		--repos
 flag	accounts add	value		--type
 flag	accounts alias	bool	-h	--help
 flag	accounts alias	bool	-v	--verbose
-flag	accounts alias rm	bool		--yes
 flag	accounts alias rm	bool	-h	--help
-flag	accounts alias set	bool		--yes
 flag	accounts alias set	bool	-h	--help
 flag	accounts allow	bool	-h	--help
 flag	accounts cascade	bool	-h	--help
@@ -380,7 +378,6 @@ flag	accounts rm	bool		--no-apply
 flag	accounts rm	bool	-h	--help
 flag	accounts rm	value		--profile
 flag	accounts switch	bool		--dry-run
-flag	accounts switch	bool		--yes
 flag	accounts switch	bool	-h	--help
 flag	apply	bool		--json
 flag	apply	bool		--status
