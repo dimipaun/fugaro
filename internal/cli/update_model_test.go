@@ -166,20 +166,23 @@ func TestUpdateConvergesTheModelFlipOnAProjectThatIsNotManaged(t *testing.T) {
 //     switched repository whose bundle is ready (F26), so no published mode
 //     holds a repository off the flip. The delete there is the operator's own,
 //     and the guard refuses it as irreplaceable.
+//
+// withoutTerminal is the run nobody can be asked at: where a person is at the
+// terminal an irreplaceable delete is the retirement's own two confirmations
+// (UO4a, D3421), and it is refused where nobody can be asked, which is the case
+// the refusal rows pin.
+func withoutTerminal(t *testing.T) {
+	t.Helper()
+	old := stdinIsTerminal
+	stdinIsTerminal = func(io.Reader) bool { return false }
+	t.Cleanup(func() { stdinIsTerminal = old })
+}
+
 func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
-	// Where a person is at the terminal the delete is the retirement's own two
-	// confirmations (UO4a, D3421); it is refused where nobody can be asked, which
-	// is the case both rows pin.
-	noTerminal := func(t *testing.T) {
-		t.Helper()
-		old := stdinIsTerminal
-		stdinIsTerminal = func(io.Reader) bool { return false }
-		t.Cleanup(func() { stdinIsTerminal = old })
-	}
 	t.Run("an accessor this spec still produces is refused", func(t *testing.T) {
 		other := modelAccessorAddr(config.BitbucketSecret)
 		r := modelFlipRig(t, config.AuthAPIKey, config.AnthropicSecret, config.BudgetEnforce, true, other)
-		noTerminal(t)
+		withoutTerminal(t)
 		out, errOut, err := executeStdin(t, "", "update", "--repo")
 		text := out + errOut + ErrorText(err)
 		if err == nil {
@@ -195,7 +198,7 @@ func TestUpdateRefusesADeleteTheModelFlipDoesNotMake(t *testing.T) {
 	t.Run("the repository the installation serves nothing is refused", func(t *testing.T) {
 		addr := modelAccessorAddr(config.AnthropicSecret)
 		r := modelFlipRig(t, config.AuthAPIKey, config.AnthropicSecret, config.BudgetObserve, false, addr)
-		noTerminal(t)
+		withoutTerminal(t)
 		out, errOut, err := executeStdin(t, "", "update", "--repo")
 		text := out + errOut + ErrorText(err)
 		if err == nil {

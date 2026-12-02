@@ -157,11 +157,13 @@ func TestUpdateConvergesTheVaultFlipOnAProjectThatIsNotManaged(t *testing.T) {
 	t.Run("a delete the flip does not make is refused", func(t *testing.T) {
 		other := strings.Replace(vaultAccessorAddr, vaultSecretName, "some-other-secret", 1)
 		r := vaultFlipRig(t, other)
+		withoutTerminal(t)
 		out, errOut, err := executeStdin(t, "", "update", "--repo")
-		text := out + errOut + ErrorText(err)
+		text := out + errOut
 		if err == nil {
 			t.Fatalf("the run applied a plan that deletes %s, an accessor this tree's spec still produces and no flip takes away: the allowance would be a licence for any accessor delete rather than the flip's own\nstdout:\n%s\nstderr:\n%s", other, out, errOut)
 		}
+		text += ErrorText(err)
 		if n := len(r.ran(t, "apply")); n != 0 {
 			t.Errorf("the run applied the repository's root %d time(s) after refusing: %q", n, r.calls(t))
 		}
