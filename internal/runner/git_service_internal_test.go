@@ -136,7 +136,7 @@ func (f *gitServiceFake) mintCalls() []gitServiceCall {
 	defer f.mu.Unlock()
 	out := make([]gitServiceCall, 0, len(f.calls))
 	for _, c := range f.calls {
-		if c.path == "/v1/github/installation-token" {
+		if c.path != identitywire.ClaimPath {
 			out = append(out, c)
 		}
 	}
