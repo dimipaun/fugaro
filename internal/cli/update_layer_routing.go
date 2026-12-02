@@ -75,6 +75,8 @@ const (
 	layerRoutingFileWarn   = "the local layer file still writes %s: %s (%s)"
 	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
 	layerRoutingFileLine   = "rewrote %s without %s (the file this run replaced is at %s)"
+	// And the session that may neither publish the object nor be asked about it.
+	layerRoutingAgentWarn = "the project layer was not rewritten: a coding agent's session makes no cloud writes. Run `fugaro update` at your own terminal"
 )
 
 // retiredKeysRemoved is data without every retired key doc still writes, and the
@@ -138,6 +140,17 @@ func (e *initEngine) rewriteLayerRouting(ctx context.Context) {
 	// The repositories' files first: they are the offer, which no state of the
 	// layer's own read can take away.
 	e.offerRetiredKeyRemoval(ctx)
+	// Then the session: this step publishes the object every repository of the
+	// project resolves against, so a coding agent's session rewrites neither
+	// document — the layer stage's own rule for the same object (its Apply
+	// refuses a marker before anything else, and what the gate admits a session
+	// to is the converge the marks say has already happened, not a layer write).
+	// The offer above stands, because it writes nothing, and the key a session
+	// leaves behind is one this release still reads and names (D3063).
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" {
+		r.warn(layerRoutingAgentWarn)
+		return
+	}
 	e.rewriteTheLayer(ctx)
 }
 
