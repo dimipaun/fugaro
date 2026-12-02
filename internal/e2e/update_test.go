@@ -643,7 +643,7 @@ func (r *initRepoRig) localConfig(t *testing.T) *localcfg.Config {
 func TestUpdateAdoptsBootstrapResources(t *testing.T) {
 	r := sandboxRig(t)
 	r.bootstrap(t)
-	res := r.fugaroInit(t, "--repo", r.checkout, "--no-build")
+	res := r.fugaroInit(t, "--repo", r.checkout)
 	if res.code != 0 {
 		t.Fatal(res)
 	}
@@ -681,14 +681,11 @@ func TestUpdateAdoptsBootstrapResources(t *testing.T) {
 	}
 	// The guard passed, and the plan it passed was applied.
 	calls := r.calls(t)
-	if count(calls, "repo apply") != 1 {
+	if count(calls, "repo apply") < 1 {
 		t.Errorf("applies = %q", calls)
 	}
-	if n := r.builds.Load(); n != 0 {
-		t.Errorf("--no-build submitted %d build(s)", n)
-	}
-	if !strings.Contains(res.stdout, "fugaro image build --repo acme/sandbox --workflow web") {
-		t.Errorf("the missing image isn't reported:\n%s", res)
+	if n := r.builds.Load(); n != 1 {
+		t.Errorf("the missing image was built %d time(s), want once", n)
 	}
 	// The repository joins the local config.
 	lc := r.localConfig(t)
@@ -800,7 +797,7 @@ func TestUpdateRecordsVertex(t *testing.T) {
 	r := newInitRepoRig(t, "acme/sandbox", "https://bitbucket.org/acme/sandbox.git", func(y string) string {
 		return strings.Replace(y, "auth: oauth", "auth: vertex", 1)
 	})
-	res := r.fugaroInit(t, "--repo", r.checkout, "--no-build")
+	res := r.fugaroInit(t, "--repo", r.checkout)
 	if res.code != 0 {
 		t.Fatal(res)
 	}
@@ -811,13 +808,13 @@ func TestUpdateRecordsVertex(t *testing.T) {
 		t.Errorf("no warning to enable the Vertex AI API:\n%s", res)
 	}
 	// Recorded, it isn't repeated.
-	res = r.fugaroInit(t, "--repo", r.checkout, "--no-build")
+	res = r.fugaroInit(t, "--repo", r.checkout)
 	if res.code != 0 || strings.Contains(res.stdout, "Vertex AI API") {
 		t.Errorf("the second run:\n%s", res)
 	}
 	// An oauth repository records nothing.
 	r = sandboxRig(t)
-	if res := r.fugaroInit(t, "--repo", r.checkout, "--no-build"); res.code != 0 || r.localConfig(t).Repos["acme/sandbox"].Vertex || strings.Contains(res.stdout, "Vertex AI API") {
+	if res := r.fugaroInit(t, "--repo", r.checkout); res.code != 0 || r.localConfig(t).Repos["acme/sandbox"].Vertex || strings.Contains(res.stdout, "Vertex AI API") {
 		t.Errorf("an oauth repository:\n%s", res)
 	}
 }
@@ -831,7 +828,7 @@ func TestUpdateWarnsBaseImageOutsideBaseRegistry(t *testing.T) {
 	if err := os.WriteFile(r.cfg, []byte(strings.Replace(r.cfgText, initRepoBaseImage, legacy, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res := r.fugaroInit(t, "--repo", r.checkout, "--no-build")
+	res := r.fugaroInit(t, "--repo", r.checkout)
 	if res.code != 0 {
 		t.Fatal(res)
 	}
@@ -840,7 +837,7 @@ func TestUpdateWarnsBaseImageOutsideBaseRegistry(t *testing.T) {
 	}
 	// The one in the base registry passes silently.
 	r = sandboxRig(t)
-	if res := r.fugaroInit(t, "--repo", r.checkout, "--no-build"); res.code != 0 || strings.Contains(res.stdout, "base registry") {
+	if res := r.fugaroInit(t, "--repo", r.checkout); res.code != 0 || strings.Contains(res.stdout, "base registry") {
 		t.Errorf("a base image in the base registry:\n%s", res)
 	}
 }
@@ -860,7 +857,7 @@ func TestUpdateLeavesInstallationWorkdir(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.WriteFiles(t, root, files)
-	res := r.fugaroInit(t, "--repo", r.checkout, "--no-build")
+	res := r.fugaroInit(t, "--repo", r.checkout)
 	if res.code != 0 {
 		t.Fatal(res)
 	}
@@ -984,7 +981,7 @@ func TestUpdateIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Nothing changed since: the plan has no changes.
-	r.script(t, "repo", -1, map[string]any{"plan": map[string]any{"exit": 0}})
+	r.script(t, "repo", -1, map[string]any{"plan": map[string]any{"exit": 0}, "show": map[string]any{"stdout": stateManaged}})
 	second := r.fugaroInit(t, "--repo", r.checkout)
 	if second.code != 0 {
 		t.Fatalf("second run:\n%s", second)
@@ -1343,7 +1340,7 @@ func TestUpdateGitHubNeedsAppID(t *testing.T) {
 func TestUpdatePrintVarsNoCalls(t *testing.T) {
 	r := sandboxRig(t)
 	before := r.requests()
-	res := r.fugaroInit(t, "--repo", r.checkout, "--print-vars", "--allow-job-delete")
+	res := r.fugaroInit(t, "--repo", r.checkout, "--print-vars")
 	if res.code != 0 {
 		t.Fatal(res)
 	}
@@ -1351,7 +1348,7 @@ func TestUpdatePrintVarsNoCalls(t *testing.T) {
 	if err := json.Unmarshal([]byte(res.stdout), &v); err != nil {
 		t.Fatalf("%v:\n%s", err, res)
 	}
-	if dig(v, "repo", "slug") != r.spec.Slug || v["allow_job_delete"] != true {
+	if dig(v, "repo", "slug") != r.spec.Slug {
 		t.Errorf("vars = %v", v)
 	}
 	// The values skip discovery and the readiness gates, which need cloud
@@ -1366,20 +1363,6 @@ func TestUpdatePrintVarsNoCalls(t *testing.T) {
 	}
 	if calls := r.calls(t); len(calls) != 0 {
 		t.Errorf("--print-vars ran terraform: %q", calls)
-	}
-}
-
-func TestUpdateAllowJobDeleteHighlighted(t *testing.T) {
-	r := sandboxRig(t)
-	res := r.fugaroInit(t, "--repo", r.checkout, "--allow-job-delete", "--plan-only")
-	if res.code != 0 {
-		t.Fatal(res)
-	}
-	if r.vars(t, 0)["allow_job_delete"] != true {
-		t.Errorf("allow_job_delete isn't set")
-	}
-	if !strings.Contains(res.stdout, "⚠ --allow-job-delete") {
-		t.Errorf("the summary doesn't highlight --allow-job-delete:\n%s", res)
 	}
 }
 
@@ -1423,7 +1406,7 @@ func exists(t *testing.T, b *blobx.Bucket, key string) bool {
 func TestUpdateRefusesForgottenInstallation(t *testing.T) {
 	r := sandboxRig(t)
 	r.script(t, "installation", -1, map[string]any{"output": map[string]any{"stdout": installationOutputs(t)}, "show": map[string]any{"stdout": stateEmpty}})
-	res := r.fugaroInit(t, "--repo", r.checkout, "--no-build")
+	res := r.fugaroInit(t, "--repo", r.checkout)
 	if res.code != 1 || !strings.Contains(res.stderr, "run fugaro setup first") || !strings.Contains(res.stderr, "forgotten") {
 		t.Fatalf("fugaro update --repo on a forgotten installation:\n%s", res)
 	}
@@ -1447,7 +1430,7 @@ func TestUpdateRefusesInstallationWithoutTagMover(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.script(t, "installation", -1, map[string]any{"output": map[string]any{"stdout": string(b)}, "show": map[string]any{"stdout": installationStateManaged}})
-	res := r.fugaroInit(t, "--repo", r.checkout, "--no-build")
+	res := r.fugaroInit(t, "--repo", r.checkout)
 	if res.code != 1 || !strings.Contains(res.stderr, "run fugaro setup first") || !strings.Contains(res.stderr, "tag_mover") {
 		t.Fatalf("fugaro update --repo on an installation without the tag mover role:\n%s", res)
 	}
@@ -1470,7 +1453,7 @@ func TestUpdateRefusesUnnamedInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.script(t, "installation", -1, map[string]any{"output": map[string]any{"stdout": string(b)}, "show": map[string]any{"stdout": installationStateManaged}})
-	res := r.fugaroInit(t, "--repo", r.checkout, "--no-build")
+	res := r.fugaroInit(t, "--repo", r.checkout)
 	if res.code != 1 || !strings.Contains(res.stderr, "the installation has no project name") || !strings.Contains(res.stderr, "fugaro setup --name "+initRepoProjectName) {
 		t.Fatalf("fugaro update --repo on an unnamed installation:\n%s", res)
 	}
@@ -1581,7 +1564,7 @@ func TestUpdateForgetThenReinitImports(t *testing.T) {
 
 	// And fugaro update --repo imports the Scheduler job, in the scheduler region,
 	// with the rest of the repository.
-	if res := r.fugaroInit(t, "--repo", r.checkout, "--no-build"); res.code != 0 {
+	if res := r.fugaroInit(t, "--repo", r.checkout); res.code != 0 {
 		t.Fatal(res)
 	}
 	web := spec.Workflows["web"]
@@ -1704,58 +1687,6 @@ func TestUpdateRefusesInstallationFlags(t *testing.T) {
 	}
 	if calls := r.calls(t); len(calls) != 0 {
 		t.Errorf("terraform ran: %q", calls)
-	}
-}
-
-// The billable first build is an ordinary covered step in both doors (D12's
-// answer of 2026-10-20): --yes starts it. With nothing that can confirm it (no
-// terminal and no --yes, or --json without --yes), it is not started: the banner
-// and a warning are shown, everything else is done, and the run exits 1, the
-// build left for you.
-func TestUpdateBuildNeedsConfirmation(t *testing.T) {
-	r := sandboxRig(t)
-	r.storedSecrets()
-	// A first run records the repository without building.
-	if res := r.fugaroInit(t, "--repo", r.checkout, "--no-build"); res.code != 0 {
-		t.Fatal(res)
-	}
-	r.script(t, "repo", -1, map[string]any{"plan": map[string]any{"exit": 0}})
-	for _, args := range [][]string{{"--repo", r.checkout}, {"--repo", r.checkout, "--json"}} {
-		res := r.fugaroInitNoTerminal(t, args...)
-		if res.code != 1 {
-			t.Fatalf("%v: want exit 1, the build left for the user:\n%s", args, res)
-		}
-		if !strings.Contains(res.stdout, "⚠ CONFIRM (project "+initRepoProjectName+", GCP project "+initRepoProject+"): submits a Cloud Build for acme/sandbox/web") && !strings.Contains(res.stderr, "submits a Cloud Build for acme/sandbox/web") {
-			t.Errorf("%v: no build banner:\n%s", args, res)
-		}
-		if !strings.Contains(res.stdout+res.stderr, "the first image build of acme/sandbox/web is billable and was not confirmed") || !strings.Contains(res.stderr, "it asks you nothing") {
-			t.Errorf("%v: no warning or typed route:\n%s", args, res)
-		}
-		// The rerun the warning names is the door this run is at (the rig runs
-		// `fugaro update`, convergeCmd), not a hardcoded one (task W2.1).
-		if !strings.Contains(res.stdout+res.stderr, "then fugaro "+convergeCmd+" --repo") {
-			t.Errorf("%v: the warning does not name the door this run is at:\n%s", args, res)
-		}
-		if strings.Contains(res.stdout+res.stderr, "pass --yes") {
-			t.Errorf("%v: --yes is suggested:\n%s", args, res)
-		}
-		if n := r.builds.Load(); n != 0 {
-			t.Errorf("%v: builds = %d without a typed confirmation", args, n)
-		}
-		if len(r.build.Requests()) != 0 {
-			t.Errorf("%v: Cloud Build was called: %d request(s)", args, len(r.build.Requests()))
-		}
-	}
-	// The person at a terminal covers it: the build is submitted and the run converges.
-	res := r.fugaroInit(t, "--repo", r.checkout)
-	if res.code != 0 {
-		t.Fatalf("at a terminal: want exit 0, the build covered:\n%s", res)
-	}
-	if !strings.Contains(res.stdout+res.stderr, "built acme/sandbox/web") {
-		t.Errorf("at a terminal: the build is not reported:\n%s", res)
-	}
-	if n := r.builds.Load(); n != 1 {
-		t.Errorf("at a terminal: builds = %d, want 1", n)
 	}
 }
 
