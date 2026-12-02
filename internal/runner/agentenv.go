@@ -119,19 +119,34 @@ func (r *run) imageEnv(declared, held []string) map[string]string {
 	return out
 }
 
-// chainServed is C1's fact for this run — gateway.ChainServed — as the pieces
-// that must decide before the gateway's own options exist read it: the account
-// rules that go where it is true (accountWalkApplies, resolveMixedStages) and,
-// through the auth the runner passes them, the agent's environment. It is this
-// run's model path (serviceModelPath), the predicate gatewayUpstream builds the
-// service's upstream from, so a reader of this fact and the gateway cannot
-// disagree about whether the credentials service serves this run's calls.
+// chainServed is C1's fact for this run — gateway.ChainServed — as the agent's
+// environment reads it: a run the fact is true of is built as the cascade's
+// whatever the file's auth says (agent.BuildEnv, EnvSpec.ChainServed), so its
+// agent is handed no credential of its own.
+//
+// Every job is served (X1, release 2): the credentials service holds the model
+// credentials and attaches one per call, so no job's agent is handed one of its
+// own — neither the subscription token nor the key its document names — and the
+// arm that built a job's environment from its own document is gone with release
+// 1. A local invocation is the one run that is not a job: `fugaro exec` runs on
+// the developer's own credentials, so its document's auth is the whole of its
+// model path (D149, D3073).
+//
+// It is asked of the run's own shape and never of its model path, and that
+// separation is X1's point: serviceModelPath answers where this run's CALLS go
+// — the gateway's upstream, and the account rules that go where the credentials
+// service serves them (accountWalkApplies, resolveMixedStages) — while a run
+// whose calls the service does not serve (a `vertex` one, one whose job carries
+// no service address, the release-1 bridge of a repository the table does not
+// serve yet) is still not a run whose agent may hold a model credential. Such a
+// run is built the cascade's way too, and one that has no gateway to build it
+// with is refused rather than handed the credential its file names.
 //
 // The agent's environment reads it twice: as the run's own auth spelling
 // (servedAuth answers cascade where this is true) and as agent.EnvSpec's
 // ChainServed, which the EnvSpec literal fills in from here (model-credentials-
 // routing CS6).
-func (r *run) chainServed() bool { return r.serviceModelPath() }
+func (r *run) chainServed() bool { return !r.d.Local }
 
 // resolveMixedStages answers the run's stage accounts: the stages of the one
 // mix the owner's B0 ruling admits, and the account each of them runs on
@@ -162,7 +177,7 @@ func (r *run) chainServed() bool { return r.serviceModelPath() }
 // (docs/account-aliases/reconciliation.md F3), and the same window a hand edit
 // of a stage key opens.
 func (r *run) resolveMixedStages(ctx context.Context) (map[string]string, error) {
-	if r.chainServed() {
+	if r.serviceModelPath() {
 		// The mix's case is gone where the credentials service serves the run
 		// (D3171): the service holds the credential and attaches one per call, so
 		// no stage of this run runs on an account of its own — a stage-scoped
