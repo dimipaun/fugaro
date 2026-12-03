@@ -3,6 +3,7 @@ package initflow
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -126,6 +127,31 @@ func TestSharedStateRunsOneStageAtATime(t *testing.T) {
 	res := <-done
 	if st := states(res); st[Plugin] != Changed || st[Repository] != Changed {
 		t.Errorf("states %v, want both stages changed", st)
+	}
+}
+
+// TestSharedStateKeepsTheCanonicalOrderPastAStop: the account of a stopped run
+// reads in the canonical order, whatever the graph settled first. A caller
+// whose stages share one machine's state runs one stage at a time, and the
+// machine-local stage that runs past the stop (the plugin's own install) keeps
+// its own place in the account — between the stages ahead of it and the ones
+// behind the stop — rather than being settled after every blocked stage.
+func TestSharedStateKeepsTheCanonicalOrderPastAStop(t *testing.T) {
+	stages := fakes(new([]string), Preflight, Installation, Secrets, Plugin, Repository)
+	stages[1].(*fake).status = Status{State: NeedsYou, Left: &Left{Stage: Installation, Kind: LeftCommand, Text: "run fugaro setup"}}
+	opts := yesOpts()
+	opts.SharedState = true
+	res, err := Run(context.Background(), stages, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := make([]string, len(res.Stages))
+	for i, r := range res.Stages {
+		order[i] = r.Name
+	}
+	want := []string{Preflight, Installation, Secrets, Plugin, Repository}
+	if !slices.Equal(order, want) {
+		t.Errorf("the account is %v, want %v: the stages behind the stop are recorded after the machine-local stage that runs past it", order, want)
 	}
 }
 

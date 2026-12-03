@@ -255,8 +255,9 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 - Files: `internal/initflow/stage.go`, `internal/initflow/loop.go`, `internal/initflow/graph_test.go` (new),
   `internal/cli/init_stages.go`, `internal/cli/update_parallel_test.go` (new).
 - Tests: `TestIndependentStagesOverlap`, `TestNeededStageWaits`, `TestImagesSubmitFirst`,
-  `TestLinesPrintOnEnd`, `TestUpdateLeavesARunInFlightRunning`, `TestSharedStateRunsOneStageAtATime`.
-- Command: `go test -race ./internal/initflow/ ./internal/cli/ -run 'TestIndependentStagesOverlap|TestNeededStageWaits|TestImagesSubmitFirst|TestLinesPrintOnEnd|TestUpdateLeavesARunInFlightRunning|TestSharedStateRunsOneStageAtATime' -count=1`
+  `TestLinesPrintOnEnd`, `TestUpdateLeavesARunInFlightRunning`, `TestSharedStateRunsOneStageAtATime`,
+  `TestSharedStateKeepsTheCanonicalOrderPastAStop`.
+- Command: `go test -race ./internal/initflow/ ./internal/cli/ -run 'TestIndependentStagesOverlap|TestNeededStageWaits|TestImagesSubmitFirst|TestLinesPrintOnEnd|TestUpdateLeavesARunInFlightRunning|TestSharedStateRunsOneStageAtATime|TestSharedStateKeepsTheCanonicalOrderPastAStop' -count=1`
 - Red step: `TestIndependentStagesOverlap` finds the fake stages ran one after another.
 - Depends on: NU6 (two files: `loop.go`, `init_stages.go`); UP1b (behaviour: roots must lock apart before
   they run at once).

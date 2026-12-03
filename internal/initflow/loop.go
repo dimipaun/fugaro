@@ -869,6 +869,18 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 			if paused != "" && NeedsBilling(name) {
 				l.settle(s, stops, turn{kind: turnState, state: WaitingForBilling, detail: "waiting for billing"})
 				settled[name] = true
+				continue
+			}
+			if l.o.SharedState {
+				// The stages share one machine's state and run one at a time in
+				// the canonical order, so the sweep stops at the stage about to
+				// run rather than settling everything behind it first: settling
+				// them now would put their lines ahead of a stage that still
+				// runs — plugin, this machine's own, runs past a stop — and the
+				// account would read out of order. The stages behind it wait for
+				// their own pass, once it has settled and their needs (every
+				// stage ahead of them) are met.
+				break
 			}
 		}
 		var wave []Stage
