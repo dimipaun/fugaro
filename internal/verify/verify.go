@@ -251,16 +251,16 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	// rerun make no selection of their own: they are handed neither variable
 	// and record no scope, which leaves them exactly as they were.
 	scope := Scope("")
+	base := ""
 	if o.Kind == KindTest && !o.Rerun {
-		base := ""
 		scope = ScopeSince
 		if o.Final {
 			scope = ScopeRun
 		} else if base, err = lastPassingHead(ctx, repo, o.StateDir, sha); err != nil {
 			return Record{}, err
 		}
-		env = envWithSelection(env, base, scope)
 	}
+	env = envWithSelection(env, base, scope)
 
 	var command string
 	var prev *Record
@@ -553,7 +553,9 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 // which says the command measures from the base branch. An entry the
 // environment already carries is replaced rather than left beside the new one:
 // a command must see the value this verify computed, never one an outer verify
-// left behind. Nothing is written through to env.
+// left behind. A scope of "" sets neither, so a build, a lint and a test rerun
+// are handed neither variable however the environment they inherit is shaped.
+// Nothing is written through to env.
 func envWithSelection(env []string, base string, scope Scope) []string {
 	out := make([]string, 0, len(env)+2)
 	for _, e := range env {
@@ -561,6 +563,9 @@ func envWithSelection(env []string, base string, scope Scope) []string {
 			continue
 		}
 		out = append(out, e)
+	}
+	if scope == "" {
+		return out
 	}
 	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
 }
