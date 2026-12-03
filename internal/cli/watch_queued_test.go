@@ -454,7 +454,7 @@ func TestWatchRetriedOldRunNotQueued(t *testing.T) {
 // One run that can't be read is left out with a note; the others still show.
 func TestWatchUnreadableRunSkippedWithNote(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("the file is readable despite mode 0 (running as root)")
+		t.Skip("root ignores file permissions")
 	}
 	f := newBudgetFixture(t, "")
 	seedWatch(f, "mine")

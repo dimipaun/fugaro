@@ -1839,27 +1839,6 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 		return nil
 	}
 	policy := repoPolicyInput(lc, p, found, err)
-	inst, err := installSpec(r.o, lc, r.withheld)
-	if err != nil {
-		return err
-	}
-	c, err := newInitClients(ctx, lc)
-	if err != nil {
-		return err
-	}
-	if err := r.resourceManager(ctx, c); err != nil {
-		return err
-	}
-	switch exists, err := infra.CheckStateBucket(ctx, c, lc.GCPProject, inst.StateBucket); {
-	case err != nil:
-		return initErr(err)
-	case !exists:
-		return noInstallationRefusal(inst.StateBucket)
-	}
-	outs, err := r.installationOutputs(ctx, lc, e.bin, inst.StateBucket)
-	if err != nil {
-		return err
-	}
 	var served []servedRepo
 	for _, v := range canonicalViews(views) {
 		if !v.Read() {
@@ -1881,6 +1860,30 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 	if len(served) == 0 {
 		r.enrolmentNote = fmt.Sprintf("none of the project's %d enrolled %s keeps a root of its own: every one of them is on the project's shared jobs", len(views), plural(len(views), "repository", "repositories"))
 		return nil
+	}
+	// The cloud work only once a repository is served: a project no profile
+	// serves returned above with its one line and reads neither the
+	// installation's state bucket nor its outputs.
+	inst, err := installSpec(r.o, lc, r.withheld)
+	if err != nil {
+		return err
+	}
+	c, err := newInitClients(ctx, lc)
+	if err != nil {
+		return err
+	}
+	if err := r.resourceManager(ctx, c); err != nil {
+		return err
+	}
+	switch exists, err := infra.CheckStateBucket(ctx, c, lc.GCPProject, inst.StateBucket); {
+	case err != nil:
+		return initErr(err)
+	case !exists:
+		return noInstallationRefusal(inst.StateBucket)
+	}
+	outs, err := r.installationOutputs(ctx, lc, e.bin, inst.StateBucket)
+	if err != nil {
+		return err
 	}
 	// The enrolment before the retirement, and for every served repository
 	// whatever the retirement's own holds decide about it: the two are the

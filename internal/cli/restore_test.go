@@ -2060,7 +2060,7 @@ func TestRestoreAReadWithNoAnswerRefuses(t *testing.T) {
 // config stays moved, and a failure of the checkout's edit says so.
 func TestRestoreAFailedAnchorSaysWhatWasLeft(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("the checkout is writable despite its mode (running as root)")
+		t.Skip("root ignores file permissions")
 	}
 	r, _ := newRestoreRig(t)
 	restoreManagedOld(r)
