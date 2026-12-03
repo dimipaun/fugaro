@@ -210,6 +210,13 @@ func TestUpdateOffersTheRemovalButNeverRewritesTheLayerInAnAgentsSession(t *test
 			if !strings.Contains(seen, "  - agent: { auth: oauth }") {
 				t.Fatalf("the session printed no diff of the file removal:\n%s", seen)
 			}
+			// The session's own sentence, not merely "still writes the key":
+			// the write warning carries that fragment too, so a test that took
+			// either would pass with the session's guard gone and pin nothing
+			// (X5, D3352).
+			if got := strings.Contains(seen, "a coding agent's session makes no cloud writes"); got != tc.wantWarn {
+				t.Errorf("the session said its own line=%v, want %v:\n%s", got, tc.wantWarn, seen)
+			}
 			if got := strings.Contains(seen, "still writes defaults.agent.auth"); got != tc.wantWarn {
 				t.Errorf("the session warned=%v, want %v:\n%s", got, tc.wantWarn, seen)
 			}
