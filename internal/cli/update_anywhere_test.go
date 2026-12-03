@@ -259,7 +259,7 @@ const updateExemptStage = initflow.Repository
 
 // TestUpdateStagesReadNoWorkingTree is acceptance 8 and R10's tripwire: no
 // stage or step of `fugaro update` reads the working directory, spelled any of
-// the six ways the source can.
+// the ways the source can.
 //
 // The scan covers the converge's own files — every stage and step of the update
 // door lives in an init*.go, update*.go, workspace*.go, repo_notices.go or
@@ -272,7 +272,7 @@ func TestUpdateStagesReadNoWorkingTree(t *testing.T) {
 	// The spellings R10 bans, as they appear in the source: a read of the
 	// directory the run was started in, whatever it is asked for.
 	banned := []string{`gitRead(ctx, "."`, `gitCmd(ctx, "."`, `pluginwire.Locate(".")`,
-		`loadCheckoutConfigAt(ctx, ".")`, "os.Getwd", "originRepo(ctx)"}
+		`loadCheckoutConfigAt(ctx, ".")`, `checkoutRepo(ctx, "."`, "os.Getwd", "originRepo(ctx)"}
 	// The sites that may read one, by file and the function they are in, each
 	// with the reason it is not a stage of the converge's. Every other site —
 	// including one this list names and the source no longer has — fails, so

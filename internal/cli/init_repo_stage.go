@@ -99,7 +99,8 @@ func (s *repositoryStage) wrongBranch() bool {
 
 func (s *repositoryStage) resolve(ctx context.Context) {
 	if s.tg == nil && s.st == (initflow.Status{}) {
-		s.tg, s.st = resolveRepoTarget(ctx, s.e.lc.Name)
+		var repo string
+		s.tg, repo, s.st = resolveRepoTarget(ctx, s.e.lc.Name)
 		if s.tg != nil {
 			// The checkout stage drops its cloud step for one repository only
 			// (initEngine.repoStopRepo), and every needs-you stop this stage raises
@@ -110,10 +111,10 @@ func (s *repositoryStage) resolve(ctx context.Context) {
 			s.e.repoStopRepo = s.tg.repo
 		} else if s.st.State == initflow.NeedsYou {
 			// resolveRepoTarget returns no target for a refusal at the checkout
-			// itself, so the checkout's own origin is what names it.
-			if repo, err := checkoutRepo(ctx, "."); err == nil {
-				s.e.repoStopRepo = repo
-			}
+			// itself, and the repository it read (its second value) is what
+			// names it. The stage never reads the working directory itself: R10
+			// lets the read live in resolveRepoTarget alone.
+			s.e.repoStopRepo = repo
 		}
 		if s.tg == nil && s.e.r.o.githubAppID != "" && !s.warned && !(s.walks() && s.covers()) {
 			s.warned = true
