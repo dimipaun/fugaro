@@ -685,8 +685,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def respond(self):
-        size = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(size) if size else b""
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            body = b""
+            while True:
+                n = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                if n == 0:
+                    self.rfile.readline()
+                    break
+                body += self.rfile.read(n)
+                self.rfile.readline()
+        else:
+            size = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(size) if size else b""
         path = self.path.split("?")[0]
         query = urllib.parse.parse_qs(self.path.partition("?")[2])
         with open(LOG, "a") as fh:
@@ -730,6 +740,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not m:
             return False
         name = urllib.parse.unquote(m.group(2) or query.get("name", [""])[0])
+        if not name and self.command == "POST" and LEASE.encode() in body:
+            name = LEASE
         if name != LEASE:
             return False
         want = query.get("ifGenerationMatch", [None])[0]
