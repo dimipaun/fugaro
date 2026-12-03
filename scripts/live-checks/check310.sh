@@ -651,6 +651,17 @@ import json
 import os
 import re
 import sys
+import urllib.parse
+
+LEASE = "fugaro/leases/update"
+LEASES = {}
+_gen = [1000]
+
+
+def next_gen():
+    _gen[0] += 1
+    return _gen[0]
+
 
 PORT_FILE, PID_FILE, LOG, PROJECT = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 NUMBER = "123456789012"
@@ -677,8 +688,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(size) if size else b""
         path = self.path.split("?")[0]
+        query = urllib.parse.parse_qs(self.path.partition("?")[2])
         with open(LOG, "a") as fh:
             fh.write("%s %s %s\n" % (self.command, path, body[:400]))
+        if self.lease(path, query, body):
+            return
         if self.command == "GET" and re.match(r"^/storage/v1/b/fugaro-runs-[^/]+/o/fugaro%2Fmanaged\.json$", path):
             out = json.dumps({"version": 4, "gcp_project": PROJECT,
                               "budget": {"amount": 100, "currency": "USD"}}).encode()
@@ -696,6 +710,53 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)
+
+    def reply(self, code, obj, headers=None, raw=None):
+        out = raw if raw is not None else (b"" if obj is None else json.dumps(obj).encode())
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def lease(self, path, query, body):
+        """The update lease object in the state bucket, kept in memory: a run
+        takes it, renews it by a metadata patch and releases it, and reads it
+        back at every stage, so a fake that stored nothing would read as a
+        lease that was released under the run."""
+        m = re.match(r"^/(?:upload/)?storage/v1/b/(fugaro-tfstate-[^/]+)/o(?:/(.*))?$", path)
+        if not m:
+            return False
+        name = urllib.parse.unquote(m.group(2) or query.get("name", [""])[0])
+        if name != LEASE:
+            return False
+        want = query.get("ifGenerationMatch", [None])[0]
+        have = LEASES.get(name)
+        if want is not None and int(want) != (have["generation"] if have else 0):
+            self.reply(412, {"error": {"code": 412, "message": "conditionNotMet", "status": "FAILED_PRECONDITION"}})
+            return True
+        meta = lambda o: {"name": name, "bucket": m.group(1), "generation": str(o["generation"]),
+                          "metageneration": str(o["metageneration"])}
+        if self.command == "POST":
+            LEASES[name] = {"generation": next_gen(), "metageneration": 1, "body": body}
+            self.reply(200, meta(LEASES[name]))
+        elif not have:
+            self.reply(404, {"error": {"code": 404, "message": "not found", "status": "NOT_FOUND"}})
+        elif self.command == "GET" and query.get("alt", [""])[0] == "media":
+            self.reply(200, None, {"X-Goog-Generation": str(have["generation"])}, raw=b'{"holder":{}}')
+        elif self.command == "GET":
+            self.reply(200, meta(have))
+        elif self.command == "PATCH":
+            have["metageneration"] += 1
+            self.reply(200, meta(have))
+        elif self.command == "DELETE":
+            del LEASES[name]
+            self.reply(204, None)
+        else:
+            self.reply(200, {})
+        return True
 
     def route(self, path):
         if self.command != "GET":
