@@ -1085,6 +1085,13 @@ func TestUpdateRefreshesTheServicesJobTable(t *testing.T) {
 func TestAnOnboardingConvergeNamesTheNewRepositoriesJobs(t *testing.T) {
 	r := credentialsRig(t)
 	useFakeBuilder(t)
+	// The checkout stage's own image build is what reads the budget database
+	// before it writes its lease, and a healthy installation's is marked and
+	// names its project (checkDBProject, requireOwnBudgetDB). The rig holds the
+	// credentials rules marker alone: every test built on it before this one
+	// stopped short of building an image.
+	r.db.Set(budget.PathMark, auroraMark())
+	r.db.Set(budget.PathProject, initProjectName)
 	r.repoReady(t)
 	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
 	credentialsOutputs(t, r)
