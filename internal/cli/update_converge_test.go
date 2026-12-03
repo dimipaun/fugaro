@@ -1408,9 +1408,25 @@ func TestUpdateConvergesAPrebuiltDefaultBesideAWorkflowsOwnImage(t *testing.T) {
 	if migrated.Source.Kind != config.SourceDockerfile || migrated.Source.Repo != "acme/app" || migrated.Source.Path != ".fugaro/api.Dockerfile" {
 		t.Errorf("the migrated entry's source is %+v, want the dockerfile entry tracking the repository's own file", migrated.Source)
 	}
-	for _, wf := range []string{"app", "api"} {
-		if got := p.WorkflowImages["github/acme/app/"+wf]; got != migrated.Name {
-			t.Errorf("the node maps github/acme/app/%s to %q, want %q: the profile-job launcher resolves the workflow's image from it", wf, got, migrated.Name)
+	// J4's gate, and the half of it this fixture does not record: the four
+	// pieces D3604 sequences before the switch (update_job_model.go) are absent
+	// here — the installation's tfvars say nothing about the launcher's
+	// minting, this config names no credentials service, the shipped release
+	// serves no App key, and the node has published no routing table — so the
+	// mapping IM7 computed is dropped and the node carries none. A launch keeps
+	// the per-account job it targets today (project_job.go), which is the
+	// plan's own constraint for an installation that skips the switch.
+	if len(p.WorkflowImages) != 0 {
+		t.Errorf("the node maps %v, want none: an installation recording none of the four pieces keeps its launches on the per-account jobs", p.WorkflowImages)
+	}
+	for _, piece := range []string{
+		"launcher-does-not-mint",
+		"secrets-brokering's switch",
+		"the App key served by the service (#907)",
+		"model-credentials-routing release 2",
+	} {
+		if !strings.Contains(out, "the job switch waits on "+piece) {
+			t.Errorf("the run dropped the mapping without naming %s:\n%s", piece, out)
 		}
 	}
 	// The per-repository images the records show are not the run's to rebuild:
