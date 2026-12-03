@@ -108,6 +108,37 @@ func TestVerifyRecordsInResultAreRedacted(t *testing.T) {
 	}
 }
 
+// TestVerifyRetryRecordsAreRedacted: a retry records the previous record's
+// failed IDs in retried[], the same names failed[] carries, so they are
+// redacted too -- this is the record a run whose tests failed and whose fix
+// committed writes next.
+func TestVerifyRetryRecordsAreRedacted(t *testing.T) {
+	h := newHarness(t, "", nil)
+	// The model key happens to be part of a failing test's name.
+	const secret = "Suite.beta"
+	h.deps.Env = append(filterEnv(h.deps.Env, "ANTHROPIC_API_KEY"), "ANTHROPIC_API_KEY="+secret)
+	h.fails(t, "beta")
+	fix := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, "echo more >> feature.txt && git commit -qam 'Try again'")
+		verifyTest(t, ctx, req)
+		return agent.Result{}, nil
+	}
+	rec, err := h.run(t, implement("feature"), review("changes", 1), fix, review("changes", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retried int
+	for _, v := range rec.Verify {
+		retried += len(v.Retried)
+	}
+	if retried == 0 {
+		t.Fatalf("no verify recorded a retried ID, so this test holds about nothing: %+v", rec.Verify)
+	}
+	if keys := objectsContaining(t, h, secret); len(keys) > 0 {
+		t.Fatalf("the secret is stored unredacted in %v", keys)
+	}
+}
+
 // TestMountedSecretsAreRedactedFromTheStart: every secret the
 // job mounts is named in FUGARO_SECRET_ENVS and redacted, whether or not
 // the fugaro.yaml at the task's ref declares it.

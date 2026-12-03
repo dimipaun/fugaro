@@ -125,7 +125,7 @@ func TestConfigRefusesUnknownVariables(t *testing.T) {
 		},
 		{
 			name:  "a variable that belongs to the other program",
-			env:   withVar(t, "FUGARO_SIGNER_KEY_VERSION", "projects/portal/locations/europe-west1/keyRings/fugaro-keys/cryptoKeys/licence/cryptoVersions/1"),
+			env:   withVar(t, "FUGARO_SIGNER_KEY_VERSION", "projects/portal/locations/europe-west1/keyRings/fugaro-keys/cryptoKeys/licence/cryptoKeyVersions/1"),
 			wants: "FUGARO_SIGNER_KEY_VERSION",
 		},
 		{
@@ -276,7 +276,7 @@ func TestMinterBinaryHoldsNoMailOrMerchantSecret(t *testing.T) {
 	cfg, err := LoadMinterConfig([]string{
 		varEnvironment + "=" + string(Staging),
 		varKeys + "=" + `{"production":"` + productionKeyID + `","staging":"` + stagingKeyID + `"}`,
-		varSignerKeyVersion + "=projects/portal/locations/europe-west1/keyRings/fugaro-keys/cryptoKeys/licence/cryptoVersions/1",
+		varSignerKeyVersion + "=projects/portal/locations/europe-west1/keyRings/fugaro-keys/cryptoKeys/licence/cryptoKeyVersions/1",
 	})
 	if err != nil {
 		t.Fatalf("the minter refused its own environment: %v", err)

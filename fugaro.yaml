@@ -111,17 +111,28 @@ workflows:
       # own cap with TestWriterConformanceTheOwnerWritesTheKey --
       # the package's second-to-last test file -- still going, where
       # docs/test-time/measurement.md had measured the same half at 563 s alone on
-      # 2026-11-17. So that half carries -timeout 24m: it is a bound and not a target, and
-      # 24m beside the tree's own wall stays inside the 45m `timeouts.verify` -- the wall
+      # 2026-11-17. So that half carries -timeout 30m: it is a bound and not a target, and
+      # 30m beside the tree's own wall stays inside the 60m `timeouts.verify` -- the wall
       # it needs was measured again on 2026-11-29, when the half alone ran 1203 s and was
       # killed 3 s past a 20m cap with TestWriterConformanceTheOwnerWritesTheKey still
-      # going, in the same shape as 2026-11-20. Every test of the package still runs here,
+      # going, in the same shape as 2026-11-20. The job container is slower than either:
+      # there the same half needs about 1465 s against the 24m cap it carried until
+      # 2026-12-02, which is what capped runs of this repository however little they
+      # changed (docs/test-time/measurement.md). Every test of the package still runs here,
       # because the bound moves and the selection does not; CI splits the same package by
       # name too (cli-update and cli-0..7).
       build: |
         set -e
-        go build ./...
-        go vet ./...
+        # The same trade the test command's block below documents, and for the same
+        # reason: these two invocations compile the tree a change reaches, and the compile is
+        # where the step's memory goes. Under the compiler's defaults -- GOGC=100 and one
+        # build per CPU -- a run of this step in the job's own container was killed in the
+        # middle of internal/cli: the whole step fails, and it says nothing about a test.
+        # -p 1 because nothing else here compiles at once.
+        export GOGC=50
+        export GOMAXPROCS=2
+        go build -p 1 ./...
+        go vet -p 1 ./...
         test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       # Each of the three calls below goes through the `w` runner the script selects:
       # internal/verify/gotestjunit when the tree carries it, and the command itself when it
@@ -151,8 +162,9 @@ workflows:
           w() { shift 2; "$@"; }
           json=
         fi
-        # What the compile may take, because the compile is this step's memory peak and the
-        # job has 8Gi (docs/test-time/measurement.md): GOGC sizes a shorter GC cycle for
+        # What the compile may take. The compile is where this step's memory goes, and on
+        # Cloud Run the job's disk is memory too (docs/test-time/measurement.md):
+        # GOGC sizes a shorter GC cycle for
         # every go process below -- the two `go run`s and each test binary included -- and
         # GOMAXPROCS is how many of its own threads one of them may run at once, which is
         # what a compiler's heap is built out of. The -p 2 on each call below caps how many
@@ -172,17 +184,23 @@ workflows:
         # packages this step never runs: those four are CI's, and a change that reaches only
         # them is answered the same way, with everything this step does run.
         # Where the change is measured from (D3501). The engine names the commit the last
-        # test verify passed on -- an ancestor of HEAD -- through FUGARO_VERIFY_BASE while
-        # the scope it names is `since`, the run's in-between verifies; a final verify is
-        # handed the scope `run` and no base, because it measures the whole change the way
-        # a run that knows nothing of scopes always has. So: the named commit where both
-        # arrive, the base branch otherwise, and a command that reads neither variable
-        # behaves as it did before they existed. A commit this checkout no longer carries
-        # is the selector's own doubt, and the whole tree runs.
+        # test verify passed on -- an ancestor of HEAD -- through FUGARO_VERIFY_BASE and the
+        # scope `since`, the run's in-between verifies. A final verify is handed the scope
+        # `run` and no base, because it measures the whole change the way a run that knows
+        # nothing of scopes always has -- unless the step before it failed and this commit
+        # has moved past it, which hands it the scope `retry` and the failing record's head
+        # instead; the failed tests themselves are re-run by commands.rerun_failed before
+        # this command starts. A failing record on this very commit makes no retry: there is
+        # no change since it to measure, so the verify runs the selection it would have run
+        # anyway. So: the
+        # named commit where the scope arrives with it, the base branch otherwise, and a
+        # command that reads neither variable behaves as it did before they existed. A
+        # commit this checkout no longer carries is the selector's own doubt, and the whole
+        # tree runs.
         base=origin/main
-        if [ "${FUGARO_VERIFY_SCOPE:-}" = since ] && [ -n "${FUGARO_VERIFY_BASE:-}" ]; then
-          base=$FUGARO_VERIFY_BASE
-        fi
+        case "${FUGARO_VERIFY_SCOPE:-}" in
+          since|retry) if [ -n "${FUGARO_VERIFY_BASE:-}" ]; then base=$FUGARO_VERIFY_BASE; fi ;;
+        esac
         reached=$(go run ./scripts/ci-affected --base "$base")
         # The four are dropped from the answer rather than the answer being dropped for
         # them, the way the whole tree below drops them: a change that reaches one of them
@@ -212,7 +230,9 @@ workflows:
         # The second half compiles nothing -- it runs the test binary the first half built --
         # so the package's compile is paid once, by the update half, and the rest half is its
         # 563 s of tests, where alone it took 1203 s building the binary itself
-        # (docs/test-time/measurement.md). Both stay inside the 45m `timeouts.verify`.
+        # (docs/test-time/measurement.md). Both stay inside the 60m `timeouts.verify`, which
+        # is above the 15m and 30m caps the two halves carry, and above the script's own
+        # overhead.
         pids=
         if [ -n "$pkgs" ]; then
           w --junitfile reports/tree.xml go test $json -timeout 15m -p 2 -skip '^TestLiveCheckScripts$' $pkgs &
@@ -220,7 +240,7 @@ workflows:
         fi
         if [ -n "$cli" ]; then
           w --junitfile reports/cli-update.xml go test $json -timeout 15m -p 2 -run '^TestU' ./internal/cli/ || rc=$?
-          w --junitfile reports/cli-rest.xml go test $json -timeout 24m -p 2 -run '^Test[^U]' ./internal/cli/ || rc=$?
+          w --junitfile reports/cli-rest.xml go test $json -timeout 30m -p 2 -run '^Test[^U]' ./internal/cli/ || rc=$?
         fi
         for pid in $pids; do wait "$pid" || rc=$?; done
         # The container's high-water memory since it started, the agent and the build cache
@@ -229,10 +249,17 @@ workflows:
           if [ -r "$f" ]; then echo "peak memory: $(( $(cat "$f") / 1048576 )) MiB ($f)"; break; fi
         done
         exit $rc
+      # What `fugaro verify test` runs when the step before it failed: every failed test ID
+      # of that record, one argument, through scripts/verify-rerun.sh -- the Go ID shape
+      # (`pkg.Test`) turned into a `go test -run` name and package. It is what makes the
+      # next verify a `retry` (D3501) rather than the failing step's whole selection again,
+      # so a fix re-runs the tests it broke and the packages it reached, and not the 40,000
+      # tests run 9c22 ran twice.
+      rerun_failed: { command: "sh scripts/verify-rerun.sh", each: "{id}" }
       # The reports the wrapper writes, under the gitignored reports/ the .gitignore
       # explains. Naming them here is what keeps this workflow off config.DefaultReports,
       # whose Java-shaped globs (**/junit*.xml, **/build/test-results/**/*.xml) would
       # otherwise be the paths a reader was told to look under.
       reports: ["reports/**/*.xml"]
     resources: { cpu: 4, memory: 8Gi }
-    timeouts: { total: 4h, stage: 3h, verify: 45m, finalize_reserve: 5m }
+    timeouts: { total: 4h, stage: 3h, verify: 60m, finalize_reserve: 5m }

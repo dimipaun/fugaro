@@ -140,6 +140,23 @@ update)
   exit 2
   ;;
 troubleshoot)
+  # The real command fetches the source before it reads the credential, and
+  # srctree leaves that tree read-only (0555 directories, files with no write
+  # bit), so a removal has to widen it first. The fake leaves one the same way,
+  # which is what makes the scratch-removed row fail on a non-root runner.
+  tree=${XDG_CACHE_HOME:-$HOME/.cache}/fugaro/source/tree
+  mkdir -p "$tree/internal/cli"
+  printf 'module example\n' >"$tree/go.mod"
+  : >"$tree/internal/cli/cli.go"
+  chmod 444 "$tree/go.mod" "$tree/internal/cli/cli.go"
+  chmod 555 "$tree/internal/cli" "$tree/internal" "$tree"
+  if [ "$mode" = diag-no-login ]; then
+    # claude's own refusal for a machine with no login, printed as the real
+    # command prints it: the sentence, on stderr, and a non-zero exit.
+    printf 'Run:       %s (update)\n' "${2:-}"
+    printf 'fugaro troubleshoot runs on a Claude login and this machine'"'"'s claude is not logged in, so run `claude` once in a terminal and use /login — that login is what this command runs on, and Fugaro sends no token of its own\n' >&2
+    exit 2
+  fi
   if [ "$mode" = diag-fails ]; then
     echo "fugaro: no credential is available here" >&2
     exit 2
@@ -427,6 +444,37 @@ test_a_diagnosis_that_did_not_run_is_not_measured() {
   expect_contains "$out" "exited 2" "a diagnosis that did not run: what it saw"
   expect_contains "$out" "FACT evidence: FAIL" "a diagnosis that did not run: no evidence either"
   expect_contains "$err" "could NOT measure diagnosis, evidence, no-setup" "a diagnosis that did not run: the exit names the rows"
+  # The offline path spends no model call, so the restore row must not claim one.
+  expect_contains "$out" "No model call was spent: the diagnosis took its offline path" "a diagnosis that did not run: the restore row says no call was spent"
+  expect_absent "$out" "One model call was spent" "a diagnosis that did not run: no model call is claimed"
+  # The command's non-zero status is data for the row: it must never print "an
+  # internal error" (the ERR trap firing on the expected failure) into the run.
+  expect_absent "$out" "an internal error" "a diagnosis that did not run: no internal-error line reaches the block"
+  expect_absent "$err" "an internal error" "a diagnosis that did not run: no internal-error line reaches stderr"
+  assert_scratch_removed "$dir" "a diagnosis that did not run"
+}
+
+test_a_diagnosis_with_no_login_is_not_measured() {
+  # The owner's own machine: claude is installed but not logged in, so the
+  # diagnosis refuses before any call. That is a fact about the machine, not a
+  # finding about the product: the row reads NOT MEASURED and names the fix, the
+  # check ends as one that could not measure (exit 2), nothing reads as an
+  # internal error, and the scratch directory is removed all the same.
+  local dir=$work/nologin
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=diag-no-login
+  expect_status "$status" 2 "a diagnosis with no login"
+  expect_contains "$out" "FACT diagnosis: NOT MEASURED" "a diagnosis with no login: the row is not a FAIL"
+  expect_absent "$out" "FACT diagnosis: FAIL" "a diagnosis with no login: the row is not a failure"
+  expect_contains "$out" "claude auth status" "a diagnosis with no login: the row names the login check"
+  expect_contains "$out" "/login" "a diagnosis with no login: the row names the fix"
+
+  expect_contains "$out" "not logged in" "a diagnosis with no login: the row says what claude refused"
+  expect_contains "$out" "CHECK 410 RESULT END (exit 2)" "a diagnosis with no login: the exit is could-not-measure"
+  expect_absent "$out" "an internal error" "a diagnosis with no login: no internal-error line reaches the block"
+  expect_absent "$err" "an internal error" "a diagnosis with no login: no internal-error line reaches stderr"
+  expect_contains "$out" "No model call was spent: this machine's claude is not logged in" "a diagnosis with no login: the restore row says no call was spent"
+  assert_scratch_removed "$dir" "a diagnosis with no login"
 }
 
 test_a_diagnosis_without_an_outcome_is_not_measured() {
@@ -456,6 +504,9 @@ test_the_diagnosis_can_be_left_out() {
   expect_contains "$out" "FACT failure-line: PASS" "the diagnosis left out: the line is still measured"
   expect_contains "$out" "FACT diagnosis: INFO" "the diagnosis left out: the row"
   expect_contains "$out" "not asked for (CHECK410_SKIP_DIAGNOSIS)" "the diagnosis left out: the reason"
+  # The restore row must not claim a model call the run never made.
+  expect_contains "$out" "No model call was spent: no diagnosis ran" "the diagnosis left out: the restore row says no call was spent"
+  expect_absent "$out" "One model call was spent" "the diagnosis left out: no model call is claimed"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "troubleshoot" "the diagnosis left out: no diagnosis is run"
 }
 
@@ -515,6 +566,7 @@ t test_the_failure_line_absent_is_a_finding
 t test_an_update_that_logged_nothing_is_a_finding
 t test_a_line_naming_the_wrong_run_is_a_finding
 t test_a_diagnosis_that_did_not_run_is_not_measured
+t test_a_diagnosis_with_no_login_is_not_measured
 t test_a_diagnosis_without_an_outcome_is_not_measured
 t test_an_evidence_folder_missing_a_file_is_a_finding
 t test_the_diagnosis_can_be_left_out

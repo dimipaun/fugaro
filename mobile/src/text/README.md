@@ -187,6 +187,12 @@ installation is skipped for the same reason.
 The component is pure and holds no state: the draft and its handler are the
 caller's, and there is no element in the tree that could write anything.
 
+**The spend disclosure is drawn last** (P5.4.8; D116): `src/mailbox/spend.js`'s
+`SPEND_STATEMENT` — held clause for clause to the privacy page by that module's
+own test — sits under the keyboard whatever the screen is showing, because a
+conversation with a front agent is a second model session the run caps do not
+bound and its spend is the operator's own model account.
+
 **What is not here.** No answer buttons and no launch button: matching a typed
 line to the question it answers ("the active installation's oldest question",
 §3.4) is the caller's, because it is state this screen does not hold.
@@ -213,10 +219,15 @@ createMailboxClient({ ..., speaker: transcriptSpeaker({ transcript, speaker: pip
 TextScreen({ conversation: transcript.entries() });
 ```
 
-A line is `{ id, at, who, source, text, engine }`, closed and checked fail-closed
-the way the session port is: `who` is `operator` or `agent`, `source` is `voice`,
-`text` or `outbox`, `engine` is the tag of the engine that produced a spoken line
-(`null` for a typed one), and an unknown field is refused rather than ignored.
+A line is `{ id, at, who, source, text, engine, agent }`, closed and checked
+fail-closed the way the session port is: `who` is `operator` or `agent`, `source`
+is `voice`, `text` or `outbox`, `engine` is the tag of the engine that produced a
+spoken line (`null` for a typed one), `agent` is the agent whose turn it is
+(`{ id, name }` as the installation advertised it, D161; `null` for the owner's
+own words and for a session that advertises none), and an unknown field is
+refused rather than ignored. The name is what the screen draws above an agent's
+words, so a front agent's turn and an orchestrator's prompt are two speakers on
+one screen.
 The store carries the session's opaque project id and **ends at `signedOut`**: a
 later line is refused, and the lines already there stay — the conversation
 happened.
@@ -239,8 +250,11 @@ the message nor the conversation.
 records its own spoken words (the engine tag is a fact only it holds at that
 moment); `recordingMailbox` wraps the client handed to `input.js`, so the typed
 door needs no change and the write is still the client's (D113); `transcriptSpeaker`
-wraps the port the client speaks replies through; and the voice screen's snapshot
-carries `conversation` beside the text view's `conversation` prop. Nothing here
+wraps the port the client speaks replies through — and reads the **agent** off
+that port's own provenance argument, so the client resolves the name once,
+against the agent list of the heartbeat it verified (D161), and the transcript
+resolves nothing; and the voice screen's snapshot carries `conversation` beside
+the text view's `conversation` prop. Nothing here
 writes anything anywhere: the transcript holds what a view or the client
 produced, and a refused line is a refusal, not an append.
 

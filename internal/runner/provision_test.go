@@ -121,6 +121,22 @@ func (h *harness) fakeMise(t *testing.T, exit int) string {
 		"  exit \"${MISE_LS_EXIT:-0}\" ;;\n" +
 		"install)\n" +
 		"  if [ -f \"$MISE_HANG\" ]; then sleep 30; fi\n" +
+		// MISE_FAIL_ONCE makes the first install fail and every later one
+		// succeed, for the retry test.
+		"  if [ -n \"$MISE_FAIL_ONCE\" ] && [ ! -f \"$MISE_FAIL_ONCE\" ]; then\n" +
+		"    : > \"$MISE_FAIL_ONCE\"\n" +
+		"    echo 'mise: no such tool node' >&2\n" +
+		"    exit 1\n" +
+		"  fi\n" +
+		// MISE_FAILURE=trailer prints the shape a real non-verbose mise ends
+		// with: the cause, then the version and the --verbose pointer that
+		// say nothing about it (TestCloneProvisionReasonKeepsMiseError).
+		"  if [ \"$MISE_FAILURE\" = trailer ]; then\n" +
+		"    echo 'mise ERROR Failed to install core:node@24: no such tool node' >&2\n" +
+		"    echo 'mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)' >&2\n" +
+		"    echo 'mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information' >&2\n" +
+		"    exit 1\n" +
+		"  fi\n" +
 		"  test " + strconv.Quote(st) + " -eq 0 || {\n" +
 		"    echo 'mise: no such tool node' >&2\n" +
 		"    echo \"mise: github api said: token $GITHUB_TOKEN\" >&2\n" +
@@ -632,6 +648,132 @@ func TestCloneProvisionFailureIsInfraError(t *testing.T) {
 	}
 	if len(h.agent.calls) != 0 {
 		t.Fatalf("the agent ran anyway: %+v", h.agent.calls)
+	}
+}
+
+// TestCloneProvisionRetriesATransientFailure: an install that fails once and
+// succeeds on the next try does not end the run — a registry or network
+// hiccup that would otherwise kill the run in its first seconds is retried
+// once, inside the same bound (the sandbox web runs of 2026-12-03 both ended
+// there on a first attempt). A second failure is still the run's.
+func TestCloneProvisionRetriesATransientFailure(t *testing.T) {
+	h := newHarnessFiles(t, cloneYAML, nil, map[string]string{"mise.toml": "[tools]\nnode = \"24\"\n"})
+	log := h.fakeMise(t, 0)
+	h.cloneJob(t)
+	h.deps.Env = append(h.deps.Env, "MISE_FAIL_ONCE="+filepath.Join(t.TempDir(), "once"))
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatalf("a transient mise failure was not retried: %v", err)
+	}
+	if rec.Status == runstore.StatusInfraError {
+		t.Fatalf("record = %+v, want the run to go on", rec)
+	}
+	got := miseCalls(t, log)
+	if len(got) != 3 || got[0].Args[0] != "install" || got[1].Args[0] != "install" ||
+		!slices.Equal(got[2].Args, []string{"ls", "--current", "--missing"}) {
+		t.Fatalf("mise calls = %+v, want install, install, ls --current --missing", got)
+	}
+	if len(h.agent.calls) == 0 {
+		t.Fatal("the agent did not run after the retried install succeeded")
+	}
+}
+
+// TestMiseFailureLineKeepsTheCause: a failed mise is reported with its own
+// diagnosis, not with the trailer that only points at --verbose. The two
+// sandbox web runs of 2026-12-03 both ended naming that trailer alone, which
+// told nobody what had gone wrong.
+func TestMiseFailureLineKeepsTheCause(t *testing.T) {
+	// The two shapes mise 2026.10.4 writes to stderr on a failed install,
+	// captured from the pinned build: the closing ERROR block of a plain run,
+	// and the anyhow report of a verbose one (MISE_VERBOSE=1, which the job's
+	// own environment may carry), whose cause is a numbered line above the
+	// Location/Version/DEBUG trailer.
+	nonVerbose := "mise by @jdx – installing 1 tool\n" +
+		"mise WARN  mise-versions endpoint=version_list tool=node outcome=failed status=0 fallback=true error=\"error sending request\"\n" +
+		"mise ✗ node@24  0ms · failed: error sending request\n" +
+		"mise ERROR Failed to install core:node@24: error sending request: dns error\n" +
+		"mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)\n" +
+		"mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n"
+	verbose := "DEBUG GET https://mise-versions.jdx.dev/data/node.toml\n" +
+		"WARN  mise-versions endpoint=version_list tool=node outcome=failed status=0 fallback=true error=\"error sending request\"\n" +
+		"WARN  Failed to resolve tool version list for node: [mise.toml] node@24: error sending request\n" +
+		"Error:\n" +
+		"   0: \x1b[91mFailed to install core:node@24: error sending request: dns error\x1b[0m\n" +
+		"Location:\n" +
+		"   \x1b[35msrc/toolset/toolset_install.rs\x1b[0m:\x1b[35m531\x1b[0m\n" +
+		"Version:\n" +
+		"   2026.10.4 linux-x64 (2026-10-07)\n" +
+		"Backtrace omitted. Run with RUST_BACKTRACE=1 environment variable to display it.\n" +
+		"Run with RUST_BACKTRACE=full to include source snippets.\n" +
+		"DEBUG exiting with code: 1\n"
+	for _, tc := range []struct {
+		name string
+		out  string
+		want string
+	}{
+		{"non-verbose", nonVerbose, "mise ERROR Failed to install core:node@24: error sending request: dns error"},
+		{"verbose", verbose, "0: Failed to install core:node@24: error sending request: dns error"},
+		{"trailer only", "mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)\n" +
+			"mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n",
+			"mise ERROR Version: 2026.10.4 linux-x64 (2026-10-07)"},
+		{"pointer only", "mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n",
+			"mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information"},
+		{"empty", "", "mise said nothing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := runner.MiseFailureLine(tc.out); got != tc.want {
+				t.Fatalf("runner.MiseFailureLine() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestCloneProvisionReasonKeepsMiseError (the sandbox web job of 2026-12-03):
+// a run whose mise install fails ends with mise's real error line in the
+// reason, never with its --verbose trailer, so the log says what went wrong.
+func TestCloneProvisionReasonKeepsMiseError(t *testing.T) {
+	h := newHarnessFiles(t, cloneYAML, nil, map[string]string{"mise.toml": "[tools]\nnode = \"24\"\n"})
+	h.fakeMise(t, 1)
+	h.cloneJob(t)
+	h.deps.Env = append(h.deps.Env, "MISE_FAILURE=trailer")
+	rec, err := h.run(t, implement("feature"))
+	if err == nil {
+		t.Fatal("a failed mise install did not fail the run")
+	}
+	if rec.Status != runstore.StatusInfraError {
+		t.Fatalf("record = %+v", rec)
+	}
+	if !strings.Contains(rec.Reason, "Failed to install core:node@24") {
+		t.Fatalf("reason = %q, want mise's own error line", rec.Reason)
+	}
+	if strings.Contains(rec.Reason, "Run with --verbose") {
+		t.Fatalf("reason = %q, still mise's --verbose trailer", rec.Reason)
+	}
+	if len(h.agent.calls) != 0 {
+		t.Fatalf("the agent ran anyway: %+v", h.agent.calls)
+	}
+}
+
+// TestCloneProvisionLogsMiseOutput (the sandbox web runs of 2026-12-03): a
+// failed mise install keeps mise's own output in the run's log, not only the
+// single line its reason carries. The two runs of 2026-12-03 left mise's
+// --verbose pointer and nothing else, so what the install had actually said
+// was gone from the run; the log is what `fugaro diagnose` reads back.
+func TestCloneProvisionLogsMiseOutput(t *testing.T) {
+	h := newHarnessFiles(t, cloneYAML, nil, map[string]string{"mise.toml": "[tools]\nnode = \"24\"\n"})
+	h.fakeMise(t, 1)
+	h.cloneJob(t)
+	var logs strings.Builder
+	h.deps.Log = runner.NewLogger(&logs)
+	if rec, err := h.run(t, implement("feature")); err == nil {
+		t.Fatalf("a failed mise install did not fail the run: %+v", rec)
+	}
+	got := logs.String()
+	if !strings.Contains(got, "mise: no such tool node") {
+		t.Fatalf("the run's log does not carry mise's own output: %s", got)
+	}
+	if !strings.Contains(got, "[REDACTED]") || strings.Contains(got, gitToken) {
+		t.Fatalf("the logged mise output is not redacted: %s", got)
 	}
 }
 

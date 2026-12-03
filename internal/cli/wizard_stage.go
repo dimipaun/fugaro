@@ -112,7 +112,7 @@ func (r *initRun) wizardInputs(ctx context.Context) (name, fromCheckout string, 
 	// repository stage names its own missing flag where it is registered
 	// (init_stages.go) — naming it here as well would name it twice.
 	if len(flags) > 0 && !r.canAsk() && r.o.githubAppID == "" {
-		if t, _ := resolveRepoTarget(ctx, name); t != nil && t.needsAppID(nil, r.o) && sameRepo(r.o.onboardRepo, t.repo) {
+		if t, _, _ := resolveRepoTarget(ctx, name); t != nil && t.needsAppID(nil, r.o) && sameRepo(r.o.onboardRepo, t.repo) {
 			flags = append(flags, appIDFlag)
 		}
 	}
