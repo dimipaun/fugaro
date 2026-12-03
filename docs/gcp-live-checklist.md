@@ -28975,7 +28975,7 @@ set -u
 case "$INST" in *belong*) echo "Check 1000 stopped: never belong" >&2; exit 1;; esac
 [ -z "${CLAUDECODE:-}" ] || { echo "Check 1000 stopped: you run this, not a coding agent" >&2; exit 1; }
 command -v fugaro >/dev/null || { echo "Check 1000 stopped: no fugaro on PATH" >&2; exit 1; }
-fugaro doctor --project "$INST" 2>/dev/null | grep -q '^project: ' || {
+fugaro doctor --project "$INST" --all 2>/dev/null | grep -q '^project: ' || {
   echo "Check 1000 stopped: installation '$INST' is not on this machine (read 'fugaro doctor --project <name>')" >&2; exit 1; }
 echo "Check 1000 ready: installation=$INST (a sandbox, never belong) — the phone must be paired with it"
 ```
