@@ -335,10 +335,13 @@ func jobModelWorkflow(w config.Workflow) bool {
 // D3680) — so that a launch, which reads this map to pick a profile job, moves
 // every workflow and not only the ones with an image of their own. A workflow
 // the resolver answers SourceRepo or SourceBase for runs the project's default
-// image (projectJobImage), so it maps to the default entry's name; its warning
-// (defaultSetAside) rides back out with the mapping. Such a workflow is owed no
+// image (projectJobImage), so it maps to the default entry's name, and the
+// warnings the resolver wrote for it — the entry choice's, the baked-only keys
+// it ignored — ride back out with the mapping. Such a workflow is owed no
 // cleanup: it states no image definition of its own, and the mapping, not its
-// file, is what decides its job.
+// file, is what decides its job. A workflow that does state one keeps the path
+// above, so the resolver's defaultSetAside warning — owed to a workflow whose
+// own image its job keeps (definesOwnImage) — is not this path's to carry.
 func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry, mappings []jobModelMapping, skips []jobModelSkip, warnings []string) {
 	byFold := map[string]int{}    // fold key -> index in entries
 	byName := map[string]string{} // entry name -> fold key it was taken for
@@ -403,8 +406,10 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 // entry it resolves; anything else — SourceRepo or SourceBase — is the
 // project's default image, whose entry name defaultEntry is, because a shared
 // job runs projectJobImage and not the repository's derived image or the base
-// (R7). The resolver's warnings ride back with the mapping: a defaultSetAside
-// workflow keeps the sentence that says so.
+// (R7). The warnings the resolver wrote for it ride back with the mapping; its
+// defaultSetAside warning is not among them, because that one needs an image
+// definition of the workflow's own (definesOwnImage) and this path is for a
+// workflow that states none.
 func jobModelResolvedEntry(v repoView, w config.Workflow, in jobModelInput, defaultEntry string) (string, []string, error) {
 	req := catalog.ImageRequest{
 		Catalog:   in.Catalog,
