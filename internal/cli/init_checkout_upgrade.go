@@ -64,6 +64,13 @@ type checkoutStage struct {
 	// building out of order, and says so in its own line rather than leaving
 	// the reader to guess what became of the images.
 	pastStops []string
+	// held is the repositories the run held before this stage (initflow.Held,
+	// D3644): the cloud step builds from the repository the run onboarded, so a
+	// repository the repository stage could not finish is one this stage builds
+	// nothing for. It is a slug list and not a stop: the hold already stops only
+	// that repository, and the loop hands every later stage the same set so each
+	// leaves it alone (UR5).
+	held []string
 	// lines is what this run said about each repository it read: one line per
 	// repository, built as the plan and the apply answer for them (C1). The
 	// loop reads them off the stage through RepoLines (U13).
@@ -93,6 +100,12 @@ func (*checkoutStage) Name() string { return initflow.Checkout }
 // move the world, and the repository stage's anchor edits a repository's
 // fugaro.yaml in the run that onboarded it.
 func (s *checkoutStage) PastStops(stops []string) { s.pastStops = stops }
+
+// Held is the repositories the run held before this stage (initflow.Held): the
+// cloud step builds a repository's job images from the repository the run
+// onboarded, so a repository the repository stage held is one whose images are
+// not refreshed here — its own line says so and the rest go on (D3644, UR5).
+func (s *checkoutStage) Held(held []string) { s.held = held }
 
 // SelfConfirming: the steps keep their own confirmations — the cloud step's
 // per-step and per-build ones — which is what lets the stage run where the loop
@@ -191,6 +204,8 @@ func (s *checkoutStage) plan(ctx context.Context) ([]repoPlace, string) {
 func (s *checkoutStage) placeFor(v repoView) repoPlace {
 	p := repoPlace{step: checkoutSteps[0], view: v, state: initflow.RepoDone}
 	switch {
+	case slices.Contains(s.held, v.Repo):
+		p.skip, p.clause, p.state = "held for you in this run, so its job images are not refreshed here: the next "+s.e.r.o.doorProgram()+" that finishes its repository refreshes them", "it is held for you in this run", initflow.RepoNeedsYou
 	case !v.Read():
 		p.skip, p.clause, p.state = v.Unread, "the repository could not be read", initflow.RepoUnread
 	case v.Cfg == nil:

@@ -654,6 +654,10 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"**A repository on `backend: cloud-batch` is served like any other (D3104, D3107):**",
 		"a Batch job mounts nothing at all",
 		"a launch of a repository the service does not serve is refused before the job is created",
+		// The exception's own supersession, stated where the mount it kept is
+		// described: D2075 is what a reader of the older table would still
+		// expect to hold, and D3107 is what ends it (BR15, D3104).
+		"**D3107 supersedes D2075**",
 		// The flip itself (IS6, D3324, D3328, D3333), which IS11 states where
 		// a person meets it. Each fact is pinned separately, because each is
 		// one a reader acts on: the mount that is gone, the container the
@@ -1300,16 +1304,21 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 // half. An operator asks how to get from a provisioned installation to one
 // that launches, and the answer is three steps — provision, select (which is
 // what opts the installation in, and only for an operator), update — followed
-// by the state of the tree they are read on: BR18 landed the selection's write
-// and its publish, BR20 has not landed the withdrawal and the link is unbuilt,
-// so a launch passes only on an installation whose operator has selected and
-// every Batch launch is refused until one has (D3110, D3112, R2, R14, R17;
-// BR3, BR18, BR20). The order is pinned too, because it is the whole of R14:
-// the checks whose fix is the update alone do not refuse the selection that
-// starts that update, and the opt-in fact is not a provisioning check at all.
-// The document said a launch was held back by neither the gate nor the
-// widening, which was true of doctor's checks and is not true of the identity a
-// run has to claim; the ban keeps that sentence from returning unqualified.
+// by the state of the tree they are read on: the selection's write, the
+// withdrawal and its publish all landed, the link is unbuilt, so a launch
+// passes only on an installation whose operator has selected, one whose
+// operator has withdrawn is refused, and no launch passes without the link
+// (D3110, D3112, R2, R14, R16, R17; BR3, BR18, BR20). The withdrawal's own
+// subsection and order are pinned too: it is the operator's explicit command
+// and never a side effect of selecting cloud-run, it asks nothing, it is
+// refused while a Batch run is in flight, and a machine with a local config
+// follows the published fact at its next fugaro update (R16, O19). The order
+// is pinned because it is the whole of R14: the checks whose fix is the update
+// alone do not refuse the selection that starts that update, and the opt-in
+// fact is not a provisioning check at all. The document said a launch was held
+// back by neither the gate nor the widening, which was true of doctor's checks
+// and is not true of the identity a run has to claim; the ban keeps that
+// sentence from returning unqualified.
 func TestDocsBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
 	s := flattenDoc(readDoc(t, "docs/backends.md"))
 	for _, want := range []string{
@@ -1323,20 +1332,32 @@ func TestDocsBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
 		"selects the backend on their own machine and cannot opt the installation in",
 		"**`fugaro update`**",
 		"and deploys the credentials service with the fact",
-		// The state of the tree, not the shape of the design: the selection and
-		// the update it names both landed, the withdrawal and the link have
-		// not, so the third step is enough only after an operator has selected
-		// and no launch passes without one. An operator reading this is
-		// deciding whether to select the backend, and the answer has to be the
-		// real one.
-		"**One of the three is not here yet, and until it is no Batch launch passes.**",
+		// The withdrawal is here: the operator's explicit command, never a
+		// selection's side effect, and the fence that keeps it safe while a run
+		// is in flight (R16, O19).
+		"### Opting out: `fugaro backends opt-out`",
+		"is the explicit command an operator withdraws the installation's opt-in fact with",
+		"a written third state, told apart from the absence a machine that never chose Batch carries",
+		"It is never a side effect of selecting `cloud-run`",
+		"It asks nothing (the no-prompt policy)",
+		"**Only an operator can run it**",
+		"**It is refused, with the reason, while a Batch run of the installation is in flight** — a queued job included",
+		"narrowed to the runs whose launch record names Cloud Batch, so no Batch API call is made (U9)",
+		"with opting in again as the fix: `fugaro backends use cloud-batch`",
+		"which its next `fugaro update` does; the credentials service is what refuses a stale copy's ticket in the meantime (O19, R17)",
+		// The state of the tree, not the shape of the design: the three steps
+		// landed and the link has not, so a launch passes only after an
+		// operator has selected and none passes without the claim. An operator
+		// reading this is deciding whether to select the backend, and the
+		// answer has to be the real one.
+		"**All three steps are here, and the claim is not served yet.**",
 		"an operator's selection writes the block's opt-in fact and publishes it",
-		"no command withdraws a fact once one is written",
+		"an operator's `fugaro backends opt-out` withdraws it again",
 		"**The claim is not served either:** the service's link from a claiming VM to the job a record names is deliberately absent until its reader is built",
 		"which is the state in which `fugaro update` skips the compute stage with one line saying so and `fugaro run` refuses a Batch launch",
 		"asks the credentials service for a one-time ticket naming the job it is about to create",
 		"the run claims its identity from the VM of that job and from no other",
-		"only the operator's own command withdraws it",
+		"only the operator's own `fugaro backends opt-out` withdraws it",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("docs/backends.md no longer says %q: reaching a launching Batch installation is three steps with `fugaro update` as the fix a refused launch names (D3110, D3112, R2, R14, R17), and this is where an operator is told so", want)

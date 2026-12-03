@@ -72,6 +72,7 @@ export {
   TEXT_TITLE,
   conversationLines,
   createTextScreen,
+  lineSpeaker,
   recentSummaries,
 } from './screen.js';
 

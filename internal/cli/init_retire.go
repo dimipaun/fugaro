@@ -1809,12 +1809,14 @@ type servedRepo struct {
 // Two facts decide whether a repository is retired here, and both are about it
 // having somewhere to run once its own root is gone:
 //
-//   - a shared-job profile admits it (infra.SharedRepo, read over the policy
-//     this update is about to publish: every default-named profile is held to
-//     the enrolment, admitEnrolledProfiles, which is how a repository enrolled
-//     after the profile was written is admitted). A repository no profile
-//     serves keeps its root, and one line names it and the profile to add
-//     (D3458).
+//   - a shared-job profile admits it (infra.SharedRepo, over the published
+//     policy: a default-named profile's own list is the enrolment it was
+//     written with and the project's allow_repos is what it admits through,
+//     DerivedProfileScope, so a repository the project's list names is admitted
+//     however the profile was written). A repository no profile serves keeps
+//     its root, and one line names it and the profile to add (D3458). The
+//     provider the admission is read with is the entry's own, the value the
+//     repository's checkout door wrote (repoProviderOf).
 //   - its workflows can run on the project's shared job (infra.RepoSpec's
 //     Shared, M6): a repository whose workflows need its own image keeps its
 //     root until the shared job carries them.
@@ -1859,6 +1861,9 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 		r.enrolmentNote = fmt.Sprintf("none of the project's %d enrolled %s keeps a root of its own: every one of them is on the project's shared jobs", len(views), plural(len(views), "repository", "repositories"))
 		return nil
 	}
+	// The cloud work only once a repository is served: a project no profile
+	// serves returned above with its one line and reads neither the
+	// installation's state bucket nor its outputs.
 	inst, err := installSpec(r.o, lc, r.withheld)
 	if err != nil {
 		return err
@@ -1880,6 +1885,12 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine) error 
 	if err != nil {
 		return err
 	}
+	// The enrolment before the retirement, and for every served repository
+	// whatever the retirement's own holds decide about it: the two are the
+	// checkout door's steps in its own order (repoEngine: enrolSharedRepo, then
+	// retireSharedRoot), so one plain update leaves a served repository with
+	// nothing a `fugaro update --repo .` in its checkout would still write.
+	r.convergeSharedEnrolments(ctx, lc, policy, outs, served)
 	retired, holds := 0, 0
 	var rets []infra.Retirement
 	for _, s := range served {

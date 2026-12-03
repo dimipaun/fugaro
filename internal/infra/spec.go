@@ -66,16 +66,6 @@ const (
 	RTDBURLEnv        = runner.RTDBURLEnv
 	FirebaseAPIKeyEnv = runner.FirebaseAPIKeyEnv
 	BudgetGraceEnv    = runner.BudgetGraceEnv
-	// CheckoutEnv, set to the workflow's own config.Checkout value on a
-	// checkout: clone or checkout: shared workflow's job, never on a baked
-	// one. No runner reads it any more: whether a run makes a blobless clone
-	// at start, and whether it installs the checkout's mise tools, is the
-	// absence of a usable baked checkout in its image (design
-	// generic-tool.md §2, G4; plan Task 17; CF1, D3440). The constant stays
-	// until this file stops writing it (CF2a), and it lives in the runner
-	// (runner.CheckoutEnv) because the deployer sets it from there, the same
-	// way the budget variables do.
-	CheckoutEnv = runner.CheckoutEnv
 	// RemoteEnv, set to the repository's credential-free clone URL on a job
 	// whose image carries no checkout of this repository: a checkout: clone
 	// or checkout: shared workflow's job, and a job whose image is a
@@ -94,7 +84,7 @@ const (
 	// deploy's knowledge of the entry (WorkflowSpec.CatalogEntry, which is
 	// json:"-" and stays in this process) has to travel into the container
 	// for the runner to have it. The runner reads it, so the constant lives
-	// there (runner.ImageEntryEnv), the way CheckoutEnv and RemoteEnv do.
+	// there (runner.ImageEntryEnv), the way RemoteEnv does.
 	ImageEntryEnv = runner.ImageEntryEnv
 )
 
@@ -143,7 +133,7 @@ var PlatformEnv = []string{BucketEnv, BackendEnv, GCPProjectEnv, ProjectEnv, Reg
 var JobEnvNames = []string{
 	BucketEnv, BackendEnv, GCPProjectEnv, ProjectEnv, RegionEnv,
 	VertexRegionEnv, VertexProjectEnv,
-	ImageEntryEnv, CheckoutEnv, RemoteEnv,
+	ImageEntryEnv, RemoteEnv,
 	providers.EnvGitHubAppID, providers.EnvCredentialsServiceURL,
 	ComputePricesEnv,
 	BudgetModeEnv, MaxRunTokensEnv, AllowedModelsEnv, MaxRunUSDEnv,
@@ -1385,7 +1375,7 @@ func registryHost(lc *localcfg.Config, output string) (string, error) {
 // package's: the deployer and the runner (a project job's clone URL, plan task
 // 3.3 step 3) must give the same answer, so a URL one of them refuses cannot
 // be one the other accepts. A per-repository job's FUGARO_REMOTE is written
-// from here (jobCheckoutEnv) and a project job's URL is computed there.
+// from here and a project job's URL is computed there.
 func repoURL(provider, repo, given string) (string, error) {
 	u, err := repourl.CloneURL(provider, repo, given)
 	if err != nil {
@@ -1538,47 +1528,18 @@ func (c *repoCtx) imageRequest(w config.Workflow) catalog.ImageRequest {
 // and the image commands ask, so no two of them can disagree about which jobs
 // the project's images are (F21).
 //
-// An entry it answers with is then held to D1191: a baked job's image has to
-// hold this repository's checkout, which only an entry a Fugaro build writes
-// can promise, so a prebuilt one is refused here rather than deployed. The
-// resolver answers with an entry only for a baked checkout — a clone or shared
-// job's image is the installation's own — so that rule is asked of every entry
-// it answers with, whatever the workflow's checkout kind was spelled as.
+// An entry it answers with is deployed whatever its source kind: a prebuilt
+// entry's image holds no checkout of this repository, and the run clones one
+// from the job's FUGARO_REMOTE, which a prebuilt entry's job carries. D1191's
+// refusal of a prebuilt entry on a baked workflow went with the checkout mode
+// (CF2a, D3440): an image with no bake is a run that clones, not a job that
+// cannot start.
 func (c *repoCtx) jobImage(name string, w config.Workflow) (catalog.Selection, error) {
 	sel, err := catalog.JobImage(c.imageRequest(w))
 	if err != nil {
 		return catalog.Selection{}, userErr("workflow %s: %w", name, err)
 	}
-	if sel.Source == catalog.SourceCatalog && !catalog.BuildsImage(sel.Entry) {
-		return catalog.Selection{}, unbuiltOnBaked(name, sel.Entry)
-	}
 	return sel, nil
-}
-
-// unbuiltOnBaked is D1191's refusal, raised where the job spec is built and not
-// by the job (F14). It names the entry, what it is built from and the two ways
-// out, because that is the choice the person reading it is making: run a
-// clone-shaped job, which clones the repository at launch instead of carrying
-// it, or give the workflow an entry this installation can build. The clone half
-// says which keys it costs — a clone workflow may carry neither image_name: nor
-// needs: (internal/config's own refusal) — and the entry half says the workflow
-// has to be pointed at the entry, because a pin or the project's default would
-// keep choosing the one being refused.
-//
-// The refusal is the design's premise (reconciliation §D1191), and not a claim
-// about one job: what such a job does is decided by the same writer that marks
-// its checkout kind, and this tree's writer gives the remote to clone and shared
-// only, so a baked job whose entry is prebuilt holds no checkout and no remote
-// and its first minute fails at bootstrap (gitops.OpenOrClone: "has no git
-// checkout and no remote to clone"). A tree that also writes the remote for a
-// prebuilt entry makes the same shape run by cloning at launch. Either way what
-// the refusal costs is not that job's: fugaro setup and fugaro update --repo
-// build the repository's job specs through this path, so a repository whose
-// workflows carry such a pin meets this sentence there and edits the workflow or
-// the catalog.
-func unbuiltOnBaked(workflow string, e config.Entry) error {
-	return userErr("workflow %s: the catalog entry %s has source kind %s, which Fugaro builds no image from, so its image holds no checkout of this repository — and a checkout: %s job runs an image that holds one; use checkout: %s, which cannot carry image_name: or needs:, or point the workflow at a catalog entry Fugaro builds (fugaro image add <name> --dockerfile <owner/name:path> --tags <tags>)",
-		workflow, e.Name, e.Source.Kind, config.CheckoutBaked, config.CheckoutClone)
 }
 
 // Workflow is the spec of one workflow of the repository, its default
@@ -1877,27 +1838,18 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 	// the repository stage, which a plain `fugaro update` does not run
 	// (docs/image-env, reconciliation D1371).
 	ws.Env[ImageEntryEnv] = entry.Name
-	// One writer for the job's clone shape: a job whose image holds no
-	// checkout of this repository carries the markers the run needs to fetch
-	// the source itself, and the value of the kind marker is the workflow's
-	// own kind, which is what the runner switches on.
-	//
-	// The two markers are not one set. FUGARO_CHECKOUT goes on the two kinds
-	// whose image is not built from this repository at all — clone, which
-	// runs the installation's base image, and shared, which runs the
-	// dependency layer alone — and on no other, because it is what makes the
-	// run install the checkout's own mise tools and clone blobless.
-	// FUGARO_REMOTE goes on those two and on a job whose image is a prebuilt
-	// catalog entry, which is a baked workflow: its image is the operator's
-	// own reference, shared by every repository that names the entry, so it
-	// can carry no repository's checkout and the run has to clone one (#1752).
-	// It is not a clone kind: the entry's image holds the tools it was built
-	// with, so the run leaves the checkout kind alone and makes a whole
-	// clone — the history a follow-up and merge-base need — through
-	// gitops.OpenOrClone.
-	if w.Checkout == config.CheckoutClone || w.Checkout == config.CheckoutShared {
-		ws.Env[CheckoutEnv] = w.Checkout
-	}
+	// The job's clone shape: a job whose image holds no checkout of this
+	// repository carries FUGARO_REMOTE, the URL the run fetches the source
+	// itself from. It goes on the two kinds whose image is not built from this
+	// repository at all — clone, which runs the installation's base image, and
+	// shared, which runs the dependency layer alone — and on a job whose image
+	// is a prebuilt catalog entry: that image is the operator's own reference,
+	// shared by every repository that names the entry, so it can carry no
+	// repository's checkout either and the run has to clone one (#1752). The
+	// job no longer marks its kind: FUGARO_CHECKOUT is gone (CF2a, D3440), and
+	// the runner decides from the tree the image holds, so a prebuilt entry's
+	// job is a whole clone — the history a follow-up and merge-base need —
+	// through gitops.OpenOrClone.
 	if w.Checkout == config.CheckoutClone || w.Checkout == config.CheckoutShared || ws.CatalogPrebuilt {
 		// Where the run clones from: the repository's own URL, which
 		// c.repoURL already checked is https, credential-free and this

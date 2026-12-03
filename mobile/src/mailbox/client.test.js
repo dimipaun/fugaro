@@ -209,6 +209,21 @@ class LoggedSpeaker extends MemorySpeaker {
   }
 }
 
+/** A speaker that keeps what the client said about each speech, beside the words. */
+class ProvenanceSpeaker extends MemorySpeaker {
+  #said = [];
+
+  async speak(text, speech) {
+    const verdict = await super.speak(text);
+    this.#said.push(Object.freeze({ text, speech }));
+    return verdict;
+  }
+
+  said() {
+    return Object.freeze([...this.#said]);
+  }
+}
+
 /**
  * A paired phone, its database, its speaker and the ports to inspect.
  *
@@ -1064,6 +1079,54 @@ test('a verified reply is spoken once and then acked on its own child, and nowhe
     'speak:run 42 finished',
     `write:${OUTBOX}/r-1/acked`,
   ]);
+});
+
+test('a verified reply is spoken with the agent that answered, out of the list the heartbeat verified (P5.4.7)', async () => {
+  // D161: a reply names the agent it is from, the installation advertises its
+  // agents on the heartbeat, and the client is the one place holding the list
+  // the phone VERIFIED. So it resolves the name there and says it on the port's
+  // provenance argument -- the same single speak that carried the words -- and
+  // the conversation's screen reads no second source for a name.
+  const speaker = new ProvenanceSpeaker();
+  const named = await harness({ observe: false, speaker });
+  await plantHeartbeat(named, {
+    agents: [{ id: 'front', name: 'Ada' }, { id: 'orch-1', name: 'Ops' }],
+  });
+  await plantOutbox(named, 'r-1', { agent: 'front' });
+  await plantOutbox(named, 'r-2', { agent: 'orch-1' });
+  await plantOutbox(named, 'r-3');
+
+  const report = await named.client.poll();
+  assert.deepEqual(report.spoken, ['r-1', 'r-2', 'r-3']);
+  assert.deepEqual(speaker.said(), [
+    { text: 'run 42 finished', speech: { agent: { id: 'front', name: 'Ada' } } },
+    { text: 'run 42 finished', speech: { agent: { id: 'orch-1', name: 'Ops' } } },
+    // A reply that names nobody -- a client that asked in general -- is spoken
+    // as it always was, with nothing said about an agent.
+    { text: 'run 42 finished', speech: undefined },
+  ]);
+
+  // An id nobody advertises is not an agent of this session: the reply is
+  // spoken, and no name is invented for it.
+  const stranger = await harness({ observe: false, speaker: new ProvenanceSpeaker() });
+  await plantHeartbeat(stranger, { agents: [{ id: 'front', name: 'Ada' }] });
+  await plantOutbox(stranger, 'r-1', { agent: 'someone-else' });
+  await stranger.client.poll();
+  assert.deepEqual(stranger.speaker.said(), [{ text: 'run 42 finished', speech: undefined }]);
+
+  // An UNSIGNED heartbeat advertises nothing, whatever it says: the same rule
+  // that keeps its list out of `presence.agents` keeps it out of a spoken
+  // line -- a heartbeat nobody signed must not name the agent the owner hears.
+  // Its SHAPE is the schema's and only its tag is wrong, which is what makes
+  // this the verdict's own case: a record the schema refuses fails at
+  // `heartbeat.ok` before the verdict is consulted, and would leave the guard
+  // below unpinned.
+  const unsigned = await harness({ observe: false, speaker: new ProvenanceSpeaker() });
+  const AGENTS = [{ id: 'front', name: 'Ada' }];
+  await plantHeartbeat(unsigned, {}, { raw: { at: T0 - 1_000, boot: 'boot-0001', agents: AGENTS, mac: 'f'.repeat(64) } });
+  await plantOutbox(unsigned, 'r-1', { agent: 'front' });
+  await unsigned.client.poll();
+  assert.deepEqual(unsigned.speaker.said(), [{ text: 'run 42 finished', speech: undefined }]);
 });
 
 test('it acks nothing it has not spoken, and a failed speak leaves the message unacked', async () => {

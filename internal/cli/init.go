@@ -4267,12 +4267,7 @@ func (r *initRun) rootUnchanged(ctx context.Context, c *infra.Clients, bucket st
 	// this root in one run is asked about (D3477).
 	moved := r.rootMovedInput(fp.Root, vars)
 	r.noteRootTFVars(fp.Root, vars)
-	if c == nil || c.Storage == nil {
-		return infra.Fingerprint{}, false
-	}
-	store := rootFingerprints(c, bucket)
-	stored, updated, ok, err := store.Read(ctx, fp.Root)
-	if err == nil && ok && stored.Hash == fp.Hash && !infra.FingerprintStale(updated, time.Now()) {
+	if stored, ok := r.storedRootFingerprint(ctx, c, bucket, fp); ok {
 		return stored, true
 	}
 	if moved != "" {
@@ -4280,6 +4275,29 @@ func (r *initRun) rootUnchanged(ctx context.Context, c *infra.Clients, bucket st
 		// made of it is stale: it is planned once more, and the log names what
 		// moved (D3477).
 		fmt.Fprintf(r.w, "the installation root's %s moved since this run planned it: planning it once more\n", moved)
+	}
+	return infra.Fingerprint{}, false
+}
+
+// storedRootFingerprint is the store's own decision, on a fingerprint this run
+// has already computed: does the record the last converged run wrote for fp's
+// root hash to fp's own inputs, is it under 24 hours old by the object's own
+// server time, and does it name a state generation that has not moved since
+// (NU1's store answers all three)?
+//
+// It reads and writes no run state — no tfvars digest, no "moved" line — which
+// is what lets the images edge's probe ask it (initEngine.installationRootCovered)
+// without perturbing the bookkeeping the root's own plan reads (D3477, D3475).
+// A read that failed, a store this run has no client for, or a mismatch is not
+// a match.
+func (r *initRun) storedRootFingerprint(ctx context.Context, c *infra.Clients, bucket string, fp infra.Fingerprint) (infra.Fingerprint, bool) {
+	if c == nil || c.Storage == nil {
+		return infra.Fingerprint{}, false
+	}
+	store := rootFingerprints(c, bucket)
+	stored, updated, ok, err := store.Read(ctx, fp.Root)
+	if err == nil && ok && stored.Hash == fp.Hash && !infra.FingerprintStale(updated, time.Now()) {
+		return stored, true
 	}
 	return infra.Fingerprint{}, false
 }
@@ -4371,42 +4389,51 @@ func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *i
 	return r.writeConfig(ctx, lc, spec, outs, path, old, r.res.Applied)
 }
 
-// installRoot is the installation root's discovery, plan, guard, confirmation
-// and apply, and its outputs. stop means the run ends here (--plan-only).
-// fugaro update --firebase-project runs it twice more, as the first and third of its
-// applies.
-func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) (outs infra.InstallationOutputs, stop bool, err error) {
-	// This call's own outcome, cleared before it speaks: every reader of the
-	// pair (update_orchestrator.go's orchestratorApplied) asks about THIS call,
-	// and a value left over from the stage before it would answer for a plan
-	// that stage made.
-	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred = false, false, false, false
-	r.rootDeferredLine = ""
+// installationPlanInputs is every input the installation root's tfvars and plan
+// are made from: the spec refined from the cloud as this run finds it, the
+// discovery that comes with it, this run's effective verifier list and the
+// project copies D3325 retires. installRoot calls it to plan and apply the root;
+// the probe that decides the images edge (initEngine.installationRootCovered,
+// D3475) calls it with retire false to ask what tfvars this run's root would be
+// planned from, without the destructive retirement the probe must not make and
+// the plan a run with copies to retire makes anyway.
+//
+// The refine is exactly the one main has always done inside installRoot,
+// in the same order: what a spec is refined from and when is the plan's own
+// account of the installation, not a detail a second caller may reorder.
+func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.InstallationSpec, retire bool) (infra.InstallationSpec, infra.Imports, []string, []infra.ProjectCopy, error) {
 	// The project's schedules, read before anything of this run is planned or
 	// applied: see publishedJobsPaused, which is the half of the setting the
 	// local layer file cannot answer where this run's layer stage will not keep
 	// its bytes — a file that is not there, or one the published object has
 	// moved past (D854).
 	spec = r.publishedJobsPaused(ctx, lc, spec)
+	var err error
 	if spec, err = r.historyJob(ctx, c, lc, spec); err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	if spec, err = r.coordinatorJob(ctx, c, lc, spec); err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	if spec, err = r.licenceJob(lc, spec); err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	if spec, err = r.carriedBudget(ctx, c, spec); err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	// The project copies D3325 retires, marked before discovery reads the
 	// project's containers: the mark is what takes a retired copy out of the
-	// union that keeps for_each from shrinking (IS13).
-	retiredCopies := r.retireProjectCopies(ctx, c, lc, spec)
+	// union that keeps for_each from shrinking (IS13). The probe makes no such
+	// mark — it writes the cloud's containers, which a step that only asks
+	// whether a root is converged must never do — and it is the run's own
+	// retirement that plans the root it is skipped under.
+	var retiredCopies []infra.ProjectCopy
+	if retire {
+		retiredCopies = r.retireProjectCopies(ctx, c, lc, spec)
+	}
 	im, err := infra.DiscoverInstallation(ctx, c, spec)
 	if err != nil {
-		return outs, false, initErr(err)
+		return spec, infra.Imports{}, nil, nil, initErr(err)
 	}
 	spec.AdoptLegacyRegistry = im.AdoptLegacyRegistry
 	// The installation module's project-wide secret containers: the config's
@@ -4424,10 +4451,10 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// The catalog check's git credentials name a project container only when
 	// the plan holds it, which is known only now.
 	if spec.OwnGitSecrets, err = infra.LiveGitSecrets(ctx, c, lc); err != nil {
-		return outs, false, initErr(err)
+		return spec, infra.Imports{}, nil, nil, initErr(err)
 	}
 	if spec, err = spec.WithPlannedProjectSecrets(lc); err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	// Whether this installation uses managed projects, which is what the
 	// module's managed_deployer_scoped turns on: the deployer's seven scoped
@@ -4450,14 +4477,11 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// managedScope and managedForgetRefusal.)
 	spec.ManagedDeployerScoped, err = r.managedScope(ctx, c)
 	if err != nil {
-		return outs, false, err
-	}
-	for _, n := range im.Notes {
-		r.warn(n)
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	verifiers, err := r.effectiveVerifiers(ctx, lc)
 	if err != nil {
-		return outs, false, err
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	// The roles step's derive, taken again here and never earlier (F29a): the
 	// two lists this apply carries are read off the grants node at the last
@@ -4470,7 +4494,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if r.accessDerive != nil {
 		operators, admins, ok, err := r.accessDerive(ctx)
 		if err != nil {
-			return outs, false, err
+			return spec, infra.Imports{}, nil, nil, err
 		}
 		if ok {
 			spec.Launchers, spec.Operators = operators, admins
@@ -4489,6 +4513,27 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// field and no other (RefreshProjectJobCredentialsService, G17), and it is
 	// a no-op for every run whose records have not moved.
 	spec.ProjectJobs = infra.RefreshProjectJobCredentialsService(spec.ProjectJobs, lc)
+	return spec, im, verifiers, retiredCopies, nil
+}
+
+// installRoot is the installation root's discovery, plan, guard, confirmation
+// and apply, and its outputs. stop means the run ends here (--plan-only).
+// fugaro update --firebase-project runs it twice more, as the first and third of its
+// applies.
+func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) (outs infra.InstallationOutputs, stop bool, err error) {
+	// This call's own outcome, cleared before it speaks: every reader of the
+	// pair (update_orchestrator.go's orchestratorApplied) asks about THIS call,
+	// and a value left over from the stage before it would answer for a plan
+	// that stage made.
+	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred = false, false, false, false
+	r.rootDeferredLine = ""
+	spec, im, verifiers, retiredCopies, err := r.installationPlanInputs(ctx, c, lc, spec, true)
+	if err != nil {
+		return outs, false, err
+	}
+	for _, n := range im.Notes {
+		r.warn(n)
+	}
 	backend, err := prepare(wd, spec, im, verifiers, false)
 	if err != nil {
 		return outs, false, err
@@ -4723,7 +4768,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 				return plan, nil
 			}
 			// 6. Confirm, 7. apply the plan shown.
-			if err := r.confirmPlanned("applies "+counts.String()+r.installLabel, "nothing was applied", plan, r.notCovered(plan, im.Keys())); err != nil {
+			if err := r.confirmPlanned(counts.String()+" applied"+r.installLabel, "nothing was applied", plan, r.notCovered(plan, im.Keys())); err != nil {
 				return plan, err
 			}
 		}
@@ -5470,7 +5515,12 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 		// keeps the confirmation it has always had: the person at their own
 		// terminal, and the pipe or --json run nobody is at, which the gate
 		// never answers for.
-		what := "writes the local config " + path + " as shown"
+		//
+		// The step names the write and not a pending action (the run asks
+		// nothing, docs/no-prompt-policy): the sentence sits under the diff a
+		// person reads, it is the note of the step the gate stands in for, and
+		// in the refusing session the undone clause below names what was left.
+		what := "the local config " + path + " written as shown"
 		if c := r.conditions(); r.gateStandsIn() && c.Agent != "" {
 			r.willDo(what)
 			fmt.Fprintf(r.stageDetail(), "  %s\n", initflow.AgentProceeded(c.Agent))
@@ -7567,7 +7617,10 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 				stop = true
 				return plan, nil
 			}
-			what := "applies " + counts.String() + " to " + spec.Name
+			// The step's own words state the apply it takes and not a pending
+			// action: nothing is typed at it (docs/no-prompt-policy), and the
+			// refusing session's undone clause is what says it did not happen.
+			what := counts.String() + " applied to " + spec.Name
 			if !first {
 				what += ", deploying the images just built"
 			}
@@ -7848,44 +7901,7 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 		next.Repos = map[string]localcfg.Repo{}
 	}
 	key := repoConfigKey(lc, spec.Name)
-	// The repository's own account list is carried over:
-	// and it is the one other field of the entry this write is not the author
-	// of: repos.<owner/name>.claude_accounts is the operator's statement about
-	// this repository's runs (localcfg.Repo.ClaudeAccounts), written by no
-	// command of this binary and read by no spec — infra.RepoSpec is built
-	// from the checkout's fugaro.yaml and the installation's outputs, and the
-	// entry below is rebuilt from the spec — so an update that did not carry
-	// it would drop it, erasing in silence the only admission a
-	// per-repository job can state (a Bitbucket repository, or any repository
-	// no workflow sends to a shared job, has no profile to name one in). The
-	// runs would then be answered 503 no_candidate_credentials by the
-	// credentials service while the node this publish writes still carries the
-	// admission, which is the state this key exists to end.
-	// The same care extends to R12's two facts, which the same door wrote on
-	// the same entry a moment ago (recordCredentialsServiceReady, KS19): this
-	// write is the one `fugaro update` publishes for the installation, so a
-	// fact it did not carry over would be erased from the record of the very
-	// run that judged it — which is every run, the repository door writing this
-	// entry each time it converges. They travel with the switch, nil included,
-	// and for the same reason: an entry no update has judged must stay
-	// unjudged, and only the reading that judged it writes one.
-	var providerKeysServed, stageAccountServed *bool
-	var accounts []string
-	if entry, ok := lc.Repos[key]; ok {
-		providerKeysServed = entry.ProviderKeysServed
-		stageAccountServed = entry.StageAccountServed
-		accounts = entry.ClaudeAccounts
-	}
-	next.Repos[key] = localcfg.Repo{
-		Provider:           spec.Provider,
-		BaseBranch:         spec.BaseBranch,
-		Workflows:          slices.Sorted(maps.Keys(cfg.Workflows)),
-		GitHubAppID:        spec.GitHubAppID,
-		Vertex:             spec.UsesVertex(),
-		ProviderKeysServed: providerKeysServed,
-		StageAccountServed: stageAccountServed,
-		ClaudeAccounts:     accounts,
-	}
+	next.Repos[key] = repoEntryFrom(spec, cfg, lc.Repos[key])
 	if spec.UsesVertex() && !lc.UsesVertex() {
 		// The installation enables the API from the recorded repositories,
 		// and this is the first.
@@ -7898,6 +7914,46 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 		r.publishSharedConfig(ctx, &next)
 	}
 	return nil
+}
+
+// repoEntryFrom is the local config's repos entry for spec, built from the spec
+// and the repository's own fugaro.yaml. The checkout's door (writeRepoConfig)
+// and a plain update's own enrolment pass (convergeSharedEnrolments) are this
+// one function, so the two doors cannot disagree about an entry.
+//
+// The repository's own account list is carried over, and it is the one other
+// field of the entry this write is not the author of:
+// repos.<owner/name>.claude_accounts is the operator's statement about this
+// repository's runs (localcfg.Repo.ClaudeAccounts), written by no command of
+// this binary and read by no spec — infra.RepoSpec is built from the
+// repository's fugaro.yaml and the installation's outputs, and the entry below
+// is rebuilt from the spec — so an update that did not carry it would drop it,
+// erasing in silence the only admission a per-repository job can state (a
+// Bitbucket repository, or any repository no workflow sends to a shared job,
+// has no profile to name one in). The runs would then be answered 503
+// no_candidate_credentials by the credentials service while the node this
+// publish writes still carries the admission, which is the state this key
+// exists to end.
+//
+// The same care extends to R12's two facts, which the checkout's door wrote on
+// the same entry a moment ago (recordCredentialsServiceReady, KS19): this write
+// is the one `fugaro update` publishes for the installation, so a fact it did
+// not carry over would be erased from the record of the very run that judged it
+// — which is every run, the repository door writing this entry each time it
+// converges. They travel with the switch, nil included, and for the same
+// reason: an entry no update has judged must stay unjudged, and only the
+// reading that judged it writes one.
+func repoEntryFrom(spec infra.RepoSpec, cfg *config.Config, existing localcfg.Repo) localcfg.Repo {
+	return localcfg.Repo{
+		Provider:           spec.Provider,
+		BaseBranch:         spec.BaseBranch,
+		Workflows:          slices.Sorted(maps.Keys(cfg.Workflows)),
+		GitHubAppID:        spec.GitHubAppID,
+		Vertex:             spec.UsesVertex(),
+		ProviderKeysServed: existing.ProviderKeysServed,
+		StageAccountServed: existing.StageAccountServed,
+		ClaudeAccounts:     existing.ClaudeAccounts,
+	}
 }
 
 // repoConfigKey is the key repo holds in the local config's repos: the entry

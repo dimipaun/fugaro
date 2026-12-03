@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/watch"
 )
 
@@ -462,9 +463,7 @@ func TestWatchUnreadableRunSkippedWithNote(t *testing.T) {
 	f.writeTask(t, appSlug, bad, "")
 	f.writeLaunch(t, appSlug, bad, time.Now().Add(-time.Minute))
 	// task.json can't be read (and not because it is absent).
-	if err := os.Chmod(filepath.Join(f.runsDir(), "runs", appSlug, bad, "task.json"), 0); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Unreadable(t, filepath.Join(f.runsDir(), "runs", appSlug, bad, "task.json"))
 	good := runID(2*time.Minute, "b032")
 	f.writeTask(t, appSlug, good, "")
 	f.writeLaunch(t, appSlug, good, time.Now().Add(-2*time.Minute))
