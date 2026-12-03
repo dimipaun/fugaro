@@ -16529,7 +16529,7 @@ evidence and no-setup rows INFO (not asked for). The restore row still says "one
 credential (the diagnosis)" in a run that made none: wording to fix. **Still owed:** the diagnosis rows, on a
 machine where `claude` is logged in, and the line-266 error and the leftover scratch directory of the first run.
 
-## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); rerun owed)
+## Check 411: the tarball a machine without `git` gets, and the version it records (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: FAIL (script defect, #4602); RUN 2026-12-03: the source rows PASS, the diagnosis row FAIL on the owner's login)
 
 ### Run of 2026-12-01 (`fugaro` 0.32.0; owner-run, no agent ran any step of it)
 
@@ -16583,6 +16583,15 @@ is D1611's case rather than a failure of the code.
 
 **What waits on it.** Nothing gates on it: it is the reading T-DG4's own tests take against a fake
 transport, taken here against the real one, on a machine with no `git`.
+
+**RUN 2026-12-03 (owner, 0.32.2, `fugaro-dev`): the source rows PASS; the diagnosis row FAIL on the owner's Claude login.** With `git`
+off PATH and no GitHub account in the environment (`CHECK411_SKIP_DIAGNOSIS` was set but this script reads no such
+variable, so the diagnosis ran): the record said `kind=tarball`, `version=0.32.2`, `may_not_match=false`, and the
+tree held 7,927 files with its `go.mod`, which is D1611's reading in full (a machine without `git` gets the
+archive of the installed version, fetched anonymously). `fugaro troubleshoot` then exited 2 ("this machine's
+claude is not logged in"), and the script ended with an internal error at line 267 and left its scratch
+directory (`scratch-removed: FAIL`), exit 1. **Still owed:** the diagnosis row on a machine where `claude` is
+logged in; the script's clean exit and the skip variable (a task is filed).
 
 ## Check 412: a log carrying an instruction and a token, read as data (your own machine, your own installation; never `belong`; run by you; RUN 2026-12-01: behavioural rows PASS)
 
