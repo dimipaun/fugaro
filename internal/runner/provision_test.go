@@ -754,6 +754,29 @@ func TestCloneProvisionReasonKeepsMiseError(t *testing.T) {
 	}
 }
 
+// TestCloneProvisionLogsMiseOutput (the sandbox web runs of 2026-12-03): a
+// failed mise install keeps mise's own output in the run's log, not only the
+// single line its reason carries. The two runs of 2026-12-03 left mise's
+// --verbose pointer and nothing else, so what the install had actually said
+// was gone from the run; the log is what `fugaro diagnose` reads back.
+func TestCloneProvisionLogsMiseOutput(t *testing.T) {
+	h := newHarnessFiles(t, cloneYAML, nil, map[string]string{"mise.toml": "[tools]\nnode = \"24\"\n"})
+	h.fakeMise(t, 1)
+	h.cloneJob(t)
+	var logs strings.Builder
+	h.deps.Log = runner.NewLogger(&logs)
+	if rec, err := h.run(t, implement("feature")); err == nil {
+		t.Fatalf("a failed mise install did not fail the run: %+v", rec)
+	}
+	got := logs.String()
+	if !strings.Contains(got, "mise: no such tool node") {
+		t.Fatalf("the run's log does not carry mise's own output: %s", got)
+	}
+	if !strings.Contains(got, "[REDACTED]") || strings.Contains(got, gitToken) {
+		t.Fatalf("the logged mise output is not redacted: %s", got)
+	}
+}
+
 // TestCloneProvisionLeavesNothingMissing (review L1): `mise install`
 // exiting 0 is not proof the tools are there — the derived image's build
 // checks `mise ls --current --missing` for exactly that reason

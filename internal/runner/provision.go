@@ -360,6 +360,16 @@ func canRetryMise(res miseRes, ctx, mctx context.Context) bool {
 // miseInstallFailure is the error res ends the run with, or nil when the
 // install succeeded.
 func (r *run) miseInstallFailure(ctx, mctx context.Context, bound time.Duration, what string, res miseRes) error {
+	// What mise actually said is recorded in the run's log as well as
+	// summarised in the reason: a reason carries one line and cannot hold the
+	// registry, proxy or rate-limit sentence around it, and the two runs of
+	// the sandbox web job on 2026-12-03 left only mise's --verbose pointer
+	// anywhere a later reader could look. The run's own log is where fugaro
+	// diagnose and fugaro logs read (redacted and clipped like every line
+	// published from here).
+	if tail := r.miseLogTail(res.out); tail != "" {
+		r.d.Log.Warn("mise install output", "config", what, "exit", res.code, "output", tail)
+	}
 	switch {
 	case ctx.Err() != nil:
 		// The run's own context ended (a cancel, or the run's total
@@ -532,6 +542,22 @@ func miseFailureLine(out string) string {
 		return logtail.Clip(safetext.OneLine(fallback), logtail.DefaultLineBytes)
 	}
 	return lastLine(out)
+}
+
+// miseLogTail is mise's output as the run's log carries it: redacted whole,
+// then clipped per line and bounded to a tail (redactTail, and logtail's own
+// bounds), so a failed install's full diagnosis is in the run itself and not
+// only in the one line the reason keeps. "" for an install that said nothing.
+func (r *run) miseLogTail(out string) string {
+	text := strings.TrimRight(out, "\n")
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	lines := strings.Split(r.redactTail(text), "\n")
+	if len(lines) > logtail.DefaultLines {
+		lines = lines[len(lines)-logtail.DefaultLines:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // miseDiagnosis reports whether line is mise's own diagnosis rather than a
