@@ -1510,6 +1510,7 @@ Flags:
 Subcommands:
 
 - `fugaro backends ls` -- List the compute backends this fugaro knows and which one the project uses
+- `fugaro backends opt-out` -- Withdraw this installation's Cloud Batch opt-in (an operator's)
 - `fugaro backends use` -- Select the compute backend this project runs its jobs on
 
 ## `fugaro backends ls`
@@ -1552,6 +1553,46 @@ Flags:
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro backends opt-out`
+
+Withdraw this installation's Cloud Batch opt-in (an operator's)
+
+Withdraw the installation's Cloud Batch opt-in fact, by writing
+batch.opt_in: withdrawn in the selected project's own config and publishing
+it, so every machine of the installation reads the withdrawal:
+
+  - Only an operator can run it: the fact is the installation's, and an
+    identity the lists do not place is refused.
+  - It is refused, with the reason, while a Batch run of the installation is
+    in flight (a queued job included): a later fugaro update applies the
+    compute root with the Batch grants off, and without them a run cannot
+    claim or be served. The runs in flight are read the way the update reads
+    them, so no Batch API call is made.
+  - Selecting cloud-run on a machine does NOT withdraw the fact: that is one
+    machine's choice of where its own launches go, and the installation stays
+    opted in. This command is the only writer of a withdrawal.
+
+After it, a launch on Cloud Batch is refused before anything is created,
+where this machine's block or the published copy says withdrawn; the fix is
+to opt in again with 'fugaro backends use cloud-batch'. A machine with a
+local config follows the published fact at its own 'fugaro update', which
+also takes the Batch grants off (R16, O19). The command asks nothing and
+confirms nothing.
+
+Usage: `fugaro backends opt-out`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `-h`, `--help` | bool | `false` | no | help for opt-out |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 
 Subcommands:
 
