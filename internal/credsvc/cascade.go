@@ -320,7 +320,10 @@ func personHalfOf(sc Scope) (PersonScope, bool) {
 //     key serves one provider's models, and the tie is the only thing that
 //     keeps a list of several providers' keys from being served the wrong one —
 //     which models a key may serve at all is the selection's (creds' D3000
-//     gate), not this function's.
+//     gate), not this function's. The offer is bounded first by D3670's own
+//     predicate (providerRepoAllowed): the repository must be one the project's
+//     allow_repos admits and one the provider's allow_data_to names, so the
+//     project entry a repository the provider does not serve is never offered.
 //   - the repository's OWN Anthropic key, where the bundle holds one, at tier B
 //     (D3008). A repository with such an entry is served that key and not the
 //     project's — which ownKeyBeforeTheProjects is what enforces, because the
@@ -353,6 +356,14 @@ func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *
 	}
 	extra := make([]creds.Credential, 0, len(providers)+1)
 	for _, name := range providers {
+		// D3670's bound reaches the offering and not only the route: one
+		// project entry serves every repository the policy admits, so a
+		// repository the provider's allow_data_to does not name is never
+		// offered its project entry (providerRepoAllowed, the route's own
+		// predicate).
+		if _, why := providerRepoAllowed(shared, name, shared.Providers[name], slug); why != "" {
+			continue
+		}
 		c, ok := ownNamedEntry(b, slug, name, creds.TierC)
 		if !ok {
 			continue
