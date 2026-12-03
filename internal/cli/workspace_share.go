@@ -33,11 +33,13 @@ import (
 // own spelling (R4), and it is the whole of what may be shared: the kinds a
 // member's runs can be served. A model credential and a forge credential are
 // what a member's run has a route for, and a provider key is shared like any
-// model entry (WC1, D2978, F7) — the bundle holds a provider's key in the two
+// model entry (WC1, D2978, F7) — the bundle holds a provider's key in the three
 // shapes CredentialKey tells apart at that kind's arm: the project's own
-// (credsvc.KindProvider, config.ProviderKeySecret) and one repository's named
-// entry for a provider (credsvc.KindRepoCredential, whose document key carries
-// the repository the copy was made for). Every other key the bundle holds —
+// (credsvc.KindProvider, config.ProviderKeySecret), the project's entry for one
+// provider (credsvc.KindProviderProject, provider-key--<provider>, D3670, D3671)
+// and one repository's named entry for a provider (credsvc.KindRepoCredential,
+// whose document key carries the repository the copy was made for). Every other
+// key the bundle holds —
 // a repository's own credential, the review-signing keys, the Bitbucket read
 // consumer, the read-only GitHub App key pair — is refused rather than offered:
 // the family's other half with a reason of its own
@@ -49,7 +51,7 @@ func workspaceSharedKind(key string) (localcfg.WorkspaceShared, string, bool) {
 		return localcfg.WorkspaceShared{}, name, false
 	}
 	switch kind {
-	case credsvc.KindModel, credsvc.KindProvider:
+	case credsvc.KindModel, credsvc.KindProvider, credsvc.KindProviderProject:
 		return localcfg.WorkspaceShared{Kind: localcfg.WorkspaceSharedModel}, name, true
 	case credsvc.KindRepoCredential:
 		// The family's two halves are told apart by the credential half of the
@@ -165,7 +167,7 @@ func runWorkspaceShare(cmd *cobra.Command, credential string, o *workspaceShareO
 		if refusal, refused := workspaceShareRepositoryCredential(credential); refused {
 			return userErr("%s", refusal)
 		}
-		return userErr("%s is not a credential the workspace can offer its members: a member's runs are served a model credential (a Claude account's name, anthropic-api-key, a key credential's name, a provider key — the project's provider-key or a repository's named entry of that family) and the two forge credentials (bitbucket-token, github-app-key), and this name is none of them (fugaro creds list shows the workspace's own bundle)", credential)
+		return userErr("%s is not a credential the workspace can offer its members: a member's runs are served a model credential (a Claude account's name, anthropic-api-key, a key credential's name, a provider key — the project's provider-key, its per-provider entry provider-key--<provider>, or a repository's named entry of that family) and the two forge credentials (bitbucket-token, github-app-key), and this name is none of them (fugaro creds list shows the workspace's own bundle)", credential)
 	}
 	if entry.Kind == localcfg.WorkspaceSharedModel {
 		if len(o.covers) > 0 {

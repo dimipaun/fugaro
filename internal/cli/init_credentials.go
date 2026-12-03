@@ -129,13 +129,16 @@ const providerEntriesSince = "0.27.0"
 // or landing the arm without flipping it, fails there instead of in a release.
 var providerEntriesLoaderShipped = true
 
-// errProviderEntriesUnreadable is what a bundle holding a key of that family
-// is answered with while providerEntriesLoaderShipped is false: the reading is
-// refused whole, the way every read that could not be made is (unreadable),
-// and not taken around the family. What the refusal states is a fact about the
-// document — the service the same run deploys cannot read it — which is the
-// kind of fact the switch is read from, and not a read that failed at a store.
-var errProviderEntriesUnreadable = fmt.Errorf("the document holds an entry of %s (C1's named-provider family) and the loader this release's service is built with knows no key of that family, so that service answers the whole document with credsvc.ErrBundleUnknownKey rather than serving the entries around it", credsvc.RepoCredentialPrefix)
+// errProviderEntriesUnreadable is what a bundle holding a key of either
+// provider-key family is answered with while providerEntriesLoaderShipped is
+// false: the reading is refused whole, the way every read that could not be made
+// is (unreadable), and not taken around the family. Both are named, because the
+// release that teaches the loader C1's family reads the project's per-provider
+// entry (credsvc.ProjectProviderPrefix) by the same arm. What the refusal states
+// is a fact about the document — the service the same run deploys cannot read it
+// — which is the kind of fact the switch is read from, and not a read that
+// failed at a store.
+var errProviderEntriesUnreadable = fmt.Errorf("the document holds an entry of a named-provider family (%s or %s) and the loader this release's service is built with knows no key of either, so that service answers the whole document with credsvc.ErrBundleUnknownKey rather than serving the entries around it", credsvc.RepoCredentialPrefix, credsvc.ProjectProviderPrefix)
 
 // stageAccountServedSince is the first fugaro release whose credentials
 // service serves a mixed stage account — the release KS9 lands in — and it is
@@ -299,23 +302,24 @@ func (r *initRun) readCredentialsBundle(ctx context.Context, lc *localcfg.Config
 	if err != nil {
 		return unreadable(err)
 	}
-	// C1's named-provider entries are read off the document's OWN keys — they
-	// are what R12's first fact is over — and taken out of the bytes the loader
+	// The two named-provider families — C1's per-repository entries and the
+	// project's per-provider entry — are read off the document's OWN keys: they
+	// are what R12's first fact is over, and taken out of the bytes the loader
 	// parses (withoutRepoCredentials), so that every other rule of the loader
 	// is still the loader's own and this reading cannot disagree with the
 	// service about any other key.
 	//
-	// The family is also why this reading can be refused whole, and it is
-	// refused: the loader answers a document carrying a key it does not know
-	// with ErrBundleUnknownKey, and the loader that matters is the one the
-	// service is built with — the service of every release, by the constant
-	// above. A tree whose own loader has no arm for the family (KS1, unmerged)
-	// is a tree whose service would answer every call of this installation with
-	// that refusal, so a bundle holding one of the family's keys is not read
-	// around: it is not read at all — the state it was in before this reading
-	// learned to take the family out. Reading it anyway would record the switch
-	// and both facts true — the plan drops the job's model mounts on the switch
-	// — while the service the same run deploys refuses every call of it.
+	// They are also why this reading can be refused whole, and it is refused:
+	// the loader answers a document carrying a key it does not know with
+	// ErrBundleUnknownKey, and the loader that matters is the one the service is
+	// built with — the service of every release, by the constant above. A tree
+	// whose own loader has no arm for the families (KS1, unmerged) is a tree
+	// whose service would answer every call of this installation with that
+	// refusal, so a bundle holding one of their keys is not read around: it is
+	// not read at all — the state it was in before this reading learned to take
+	// the families out. Reading it anyway would record the switch and both facts
+	// true — the plan drops the job's model mounts on the switch — while the
+	// service the same run deploys refuses every call of it.
 	held, stripped := withoutRepoCredentials(doc.raw)
 	if len(held) > 0 && !providerEntriesLoaderShipped {
 		return unreadable(errProviderEntriesUnreadable)
@@ -353,23 +357,31 @@ func (r *initRun) readCredentialsBundle(ctx context.Context, lc *localcfg.Config
 	return answer(names)
 }
 
-// withoutRepoCredentials is a bundle document with C1's named-provider entries
-// taken out, and the document keys of that family it held: the reading R12's
+// withoutRepoCredentials is a bundle document with every provider-key entry
+// taken out, and the document keys of those families it held: the reading R12's
 // first fact is made over (credentialsProviderEntries), taken from the
-// document's own top-level keys through C1's own naming rule.
+// document's own top-level keys through the families' own naming rules.
+//
+// Both families of a provider key are read here, because the resolver serves a
+// run's repository from either (credsvc.ResolveProviderKey, D3670, D3672): the
+// repository's own named entry (credsvc.RepoCredentialKey, C1's family, R2) and
+// the project's entry for one provider (credsvc.ProjectProviderKey,
+// provider-key--<provider>, D3671). They are one question for the fact — does
+// the bundle serve this repository's provider call — and one set of keys
+// answers it, so the two are taken out together and recorded side by side.
 //
 // It is the same node walk bundleHoldsKey takes (creds.go), for the same
-// reason — the question is about keys of C1's own naming rule — and it differs
-// in one thing: the keys are REMOVED, so that what the loader is handed is a
-// document it reads, with the family judged by the fact over the keys this
-// function answers (credentialsProviderEntries). The loader's other rules are
-// untouched by the removal — an unknown key, a duplicate, a value that is not
-// a scalar still refuse this reading exactly as they refuse the service's —
-// and a document holding a member of the family is refused WHOLE before this
-// point wherever the loader this tree builds cannot read one
+// reason — the question is about keys of the families' own naming rules — and
+// it differs in one thing: the keys are REMOVED, so that what the loader is
+// handed is a document it reads, with the families judged by the fact over the
+// keys this function answers (credentialsProviderEntries). The loader's other
+// rules are untouched by the removal — an unknown key, a duplicate, a value
+// that is not a scalar still refuse this reading exactly as they refuse the
+// service's — and a document holding a member of either family is refused WHOLE
+// before this point wherever the loader this tree builds cannot read one
 // (readCredentialsBundle, providerEntriesLoaderShipped).
 //
-// A document holding no member of the family — every bundle a release before
+// A document holding no member of the families — every bundle a release before
 // this one wrote — comes back unchanged, byte for byte: the loader's own
 // answer, its error messages included, is what answers about it, and nothing
 // here reads or rewrites a document the fact is not about.
@@ -384,9 +396,11 @@ func withoutRepoCredentials(raw []byte) (held map[string]bool, stripped []byte) 
 	kept := make([]*yaml.Node, 0, len(root.Content))
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		k, v := root.Content[i], root.Content[i+1]
-		if _, _, ok := credsvc.RepoCredentialByKey(k.Value); !ok {
-			kept = append(kept, k, v)
-			continue
+		if _, _, repo := credsvc.RepoCredentialByKey(k.Value); !repo {
+			if _, project := credsvc.ProjectProviderByKey(k.Value); !project {
+				kept = append(kept, k, v)
+				continue
+			}
 		}
 		if held == nil {
 			held = map[string]bool{}
@@ -427,10 +441,13 @@ func withoutRepoCredentials(raw []byte) (held map[string]bool, stripped []byte) 
 //     repository has, allow_data_to applied — and not a second reading of the
 //     providers block: a provider the repository may not send its code to is
 //     not one its runs route a call through, so it is not one the service
-//     needs an entry for. Each name is turned into the document key by C1's
-//     own rule (credsvc.RepoCredentialKey, over the slug task.Slug derives for
-//     this repository and this provider) and looked up in what the reading
-//     held, so the key this asks about is the key KS12's copy writes and KS1's
+//     needs an entry for. Each name is asked the resolver's own question
+//     (heldProviderEntry): the repository's named entry
+//     (credsvc.RepoCredentialKey, over the slug task.Slug derives for this
+//     repository and this provider) where the reading holds one, else the
+//     project's entry for that provider (credsvc.ProjectProviderKey), which is
+//     the fallback a routed call is served from after the collapse (D3670,
+//     D3672). The keys asked about are the keys KS12's copy writes and KS1's
 //     loader reads, byte for byte.
 //   - the deployed service's release (providerEntriesSince): the entry kind is
 //     one only a service at or after that release loads, and one older answers
@@ -485,12 +502,26 @@ func credentialsProviderEntries(lc *localcfg.Config, pol *projectpolicy.Policy, 
 		return false, fmt.Sprintf("this repository has no digest the bundle's entries could be keyed by (%s)", oneLineCLI(err.Error()))
 	}
 	for name := range names {
-		key, err := credsvc.RepoCredentialKey(slug, name)
-		if err != nil || !held[key] {
+		if !heldProviderEntry(held, slug, name) {
 			return false, fmt.Sprintf("the bundle holds no entry for provider %s", name)
 		}
 	}
 	return true, ""
+}
+
+// heldProviderEntry answers the resolver's own question for one provider over
+// the document keys the reading took out (credsvc.ResolveProviderKey): the
+// repository's own entry where the bundle holds one, else the project's, else
+// none (D3670, D3672). The reading answers from the document's keys rather than
+// through the parsed bundle — the service reads the entry, the fact only judges
+// whether one exists — so the two arms are asked by the same naming rules the
+// resolver builds them with, and no third spelling is derived here.
+func heldProviderEntry(held map[string]bool, slug, provider string) bool {
+	if key, err := credsvc.RepoCredentialKey(slug, provider); err == nil && held[key] {
+		return true
+	}
+	key, err := credsvc.ProjectProviderKey(provider)
+	return err == nil && held[key]
 }
 
 // credentialsStageAccount is R12's second fact for this repository: the mixed
