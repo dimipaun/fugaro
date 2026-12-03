@@ -236,7 +236,7 @@ finish() {
   done <<<"$facts"
   if [ "$failed" = yes ] && [ "$status" = 0 ]; then status=1; fi
   if [ -n "$UNMEASURED_KEYS" ] && [ "$status" = 0 ]; then
-    say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the FAIL row(s) above, settle it, and run the check again"
+    say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the row(s) above, settle it, and run the check again"
     status=2
   fi
   print_block "$facts" "$status"
@@ -475,9 +475,14 @@ step_diagnosis() {
     return 0
   fi
   if [ "$DIAG_STATUS" != 0 ]; then
-    if grep -qi 'is not logged in' "$SCRATCH/diag.err" 2>/dev/null; then
+    if grep -qi 'claude is not logged in' "$SCRATCH/diag.err" 2>/dev/null; then
       DIAGNOSIS_NO_LOGIN=yes
       DIAGNOSIS_COST="No model call was spent: this machine's claude is not logged in, so the diagnosis refused before it reached the model"
+    else
+      # The offline path: no credential, or the source out of reach. The source
+      # fetch above still happened, but the diagnosis did not run and no model
+      # call was spent (the doc says the same).
+      DIAGNOSIS_COST="No model call was spent: the diagnosis took its offline path and did not run"
     fi
     return 0
   fi

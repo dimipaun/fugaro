@@ -434,6 +434,9 @@ test_a_diagnosis_that_did_not_run_is_not_measured() {
   expect_contains "$out" "exited 2" "a diagnosis that did not run: what it saw"
   expect_contains "$out" "FACT evidence: FAIL" "a diagnosis that did not run: no evidence either"
   expect_contains "$err" "could NOT measure diagnosis, evidence, no-setup" "a diagnosis that did not run: the exit names the rows"
+  # The offline path spends no model call, so the restore row must not claim one.
+  expect_contains "$out" "No model call was spent: the diagnosis took its offline path" "a diagnosis that did not run: the restore row says no call was spent"
+  expect_absent "$out" "One model call was spent" "a diagnosis that did not run: no model call is claimed"
   # The command's non-zero status is data for the row: it must never print "an
   # internal error" (the ERR trap firing on the expected failure) into the run.
   expect_absent "$out" "an internal error" "a diagnosis that did not run: no internal-error line reaches the block"

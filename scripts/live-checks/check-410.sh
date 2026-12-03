@@ -245,7 +245,7 @@ finish() {
   done <<<"$facts"
   if [ "$failed" = yes ] && [ "$status" = 0 ]; then status=1; fi
   if [ -n "$UNMEASURED_KEYS" ] && [ "$status" = 0 ]; then
-    say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the FAIL row(s) above, settle it, and run the check again"
+    say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the row(s) above, settle it, and run the check again"
     status=2
   fi
   print_block "$facts" "$status"
@@ -456,11 +456,15 @@ step_diagnosis() {
     return 0
   fi
   if [ "$DIAG_STATUS" != 0 ]; then
-    if grep -qi 'is not logged in' "$SCRATCH/diag.err" 2>/dev/null; then
+    if grep -qi 'claude is not logged in' "$SCRATCH/diag.err" 2>/dev/null; then
       DIAGNOSIS_COST="No model call was spent: this machine's claude is not logged in, so the diagnosis refused before it reached the model"
       env_unmeasured diagnosis "fugaro troubleshoot ${RUN_ID} did not run: its stderr is claude's refusal that this machine is not logged in, which is a fact about this machine and not a finding about the product. Run 'claude auth status' to see the login, and run 'claude' once in a terminal and use /login to sign in, then run the check again. What it printed is in $SCRATCH/diag.out and $SCRATCH/diag.err"
       return 0
     fi
+    # The offline path: no credential, or the source out of reach. The command
+    # prints the evidence and exits non-zero, so the diagnosis did not run and
+    # no model call was spent (the doc says the same).
+    DIAGNOSIS_COST="No model call was spent: the diagnosis took its offline path and did not run"
     unmeasured diagnosis "fugaro troubleshoot ${RUN_ID} exited ${DIAG_STATUS} (its stderr ends: $(grep -v "^Warning: XDG_" "$SCRATCH/diag.err" 2>/dev/null | tail -n 4 | tr "\n" " " | head -c 700 || true)): the failure line named this command as the one that explains the failure, so it has to run — and it prints an offline answer and exits non-zero when it has no credential or cannot reach the source at this version, which is what this run looks like from here. What it printed is in $SCRATCH/diag.out and $SCRATCH/diag.err"
     return 0
   fi

@@ -426,6 +426,32 @@ func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
 	}
 }
 
+// TestVerifyBuildMakesNoSelectionOfItsOwn: a build makes no selection either,
+// so it is handed neither variable even when the environment carries an outer
+// verify's selection — the else branch of Run's scope decision, which the
+// rerun test covers only for the test kind.
+func TestVerifyBuildMakesNoSelectionOfItsOwn(t *testing.T) {
+	f := setup(t)
+	out := filepath.Join(t.TempDir(), "selection")
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Build = scriptFile(t, "build.sh", "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindBuild, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), EnvBase+"=0123456789012345678901234567890123456789", EnvScope+"="+string(ScopeRun)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if base, scope := readSelection(t, out); base != "" || scope != "" {
+		t.Fatalf("the build command saw base=%q scope=%q, want neither", base, scope)
+	}
+}
+
 // TestVerifySelectionSurvivesAnInheritedOne: a verify an outer verify started
 // must hand its command its own base and scope, never the ones the outer one
 // left in the environment.

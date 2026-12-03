@@ -16481,18 +16481,18 @@ this check exists for.
   the check**: a diagnosis that refuses is a row, not an internal error. Where its stderr is claude's
   refusal that this machine is not logged in, the row reads **NOT MEASURED** and names the fix —
   check the login with `claude auth status`, and run `claude` once in a terminal to use `/login` — because
-  that is a fact
-  about the machine rather than a finding about the product; the run then ends as one that could not
-  measure (exit `2`), the restore row says no model call was spent, and the scratch directory is removed
-  all the same. `CHECK410_SKIP_DIAGNOSIS=1` leaves the diagnosis out and says so in its rows
-  rather than claiming anything about them — and the restore row then says no model call was made —
-  which is the whole of what this check measures at no cost.
+  that is a fact about the machine rather than a finding about the product; a diagnosis that takes its
+  offline path spends no model call either, and the restore row says so. The run then ends as one that
+  could not measure (exit `2`), and the scratch directory is removed all the same.
+  `CHECK410_SKIP_DIAGNOSIS=1` leaves the diagnosis out and says so in its rows rather than claiming
+  anything about them — and the restore row then says no model call was made — which is the whole of what
+  this check measures at no cost.
 
 **What a run costs.** Nothing billable and nothing created: no job, no build, no container, no binding and
 no account — the project does not exist, so no call the probe makes can create, change or delete anything.
 **One model call** on your own credential, over the redacted log, bounded by `fugaro troubleshoot`'s own
-`--max-turns` and `--max-budget-usd` (D1613), plus one anonymous source fetch. The probe's failing reads
-against the made-up project are free.
+`--max-turns` and `--max-budget-usd` (D1613), plus one anonymous source fetch — unless the diagnosis takes
+its offline path, which reaches no model. The probe's failing reads against the made-up project are free.
 
 **The commands.** Read the plan's T-DG10 and its check section, then:
 
@@ -16560,7 +16560,7 @@ read back rather than assumed.
   machine is not logged in, the `diagnosis` row reads **NOT MEASURED** and names the fix — check the login
   with `claude auth status`, and run `claude` once in a terminal to use `/login` — since that is a fact
   about the machine, not a finding about the product; the source rows above stand either way, and the
-  restore row says no model call was spent.
+  restore row says no model call was spent — the same on the offline path, which reaches no model.
 
 **What a run costs.** As 410's: nothing created, one anonymous tarball read, and **one model call** on your
 own credential unless the run takes the offline path.
