@@ -108,6 +108,28 @@ func TestPluginStageStillRunsForTheInstalledBinary(t *testing.T) {
 	}
 }
 
+// TestPluginStageAdmitsTheInstalledBinaryUnattended is the half the run test
+// above cannot make: its --yes skips the binary question entirely, so it would
+// pass even if the stage skipped every binary, the installed one included. This
+// reads the stage in the same unattended shape PL1 skips on (no --yes, no
+// terminal, no agent's session) and holds the boundary: the installed binary is
+// admitted, the stage is Todo, and today's stop is left where it is (O3, F35).
+func TestPluginStageAdmitsTheInstalledBinaryUnattended(t *testing.T) {
+	releaseBuild(t, "0.5.1")
+	behindOnThisMachine(t, "0.5.0")
+	installedBinary(t)
+	wiringCheckout(t, "")
+
+	e, _ := stageEngine(t, "", &initOptions{})
+	st, err := newPluginStage(e).Check(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != initflow.Todo || !strings.Contains(st.Detail, "Claude Code's own plugin is behind") {
+		t.Fatalf("the installed binary read %s %q, want Todo behind: only a binary outside the install path skips (O3)", st.State, st.Detail)
+	}
+}
+
 // wiringCheckout is a checkout (cwd) with settings as .claude/settings.json
 // ("" for none), and the path of that file. Nothing in the tree writes that file
 // any more: a pin there is the leftover an older fugaro left, which `update` now
