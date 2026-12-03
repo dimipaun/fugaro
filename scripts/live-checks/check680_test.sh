@@ -1091,15 +1091,17 @@ test_the_published_policy_names_another_account() {
   # launches with no account of its own (the unsuffixed 'default'). Here the file
   # is SILENT and the node names 'bmb' — exactly the owner's 2026-12-02 state, and
   # one no read of the file can see. The check refuses before its first write,
-  # naming the one command that settles it.
+  # naming the one command that settles it — the SET, not the unset, because on a
+  # silent file the unset is a no-op that republishes nothing.
   printf 'bmb\n' >"$dir/policy-account"
   local before
   before=$(hash_file "$(config_of "$dir")")
   run_check "$dir"
   expect_status "$status" 2 "an installation whose published policy names another account"
   expect_row config "PUBLISHED policy names 'bmb'" "another account: the row reads the NODE, not the file"
-  expect_row config "fugaro settings unset default_claude_account" "another account: the row names the one command that settles it"
+  expect_row config "fugaro settings set default_claude_account default" "another account: the row names the one command that settles it"
   expect_row config "publishes the policy for it" "another account: the row says the command is the whole fix"
+  expect_row config "silent about the key it is a no-op" "another account: the row says why the unset spelling does not settle a silent file"
   expect_row aborted "account gate" "another account: the refusal names the gate"
   expect_contains "$out" "FACT a-decline: INFO — not reached" \
     "another account: nothing was measured, so no row of the parts reads as a pass"
@@ -1108,7 +1110,7 @@ test_the_published_policy_names_another_account() {
   expect_contains "$(fugaro_calls "$dir")" "fugaro project policy show --json" \
     "another account: the precondition read the published node"
   expect_absent "$(fugaro_calls "$dir")" "troubleshoot" "another account: the tier was not read"
-  expect_absent "$(gcloud_calls "$dir")" "gcloud" "another account: no cloud call was made"
+  expect_absent "$(gcloud_calls "$dir")" "gcloud" "another account: no gcloud call was made"
   assert_scratch_removed "another account"
 }
 
@@ -1257,6 +1259,26 @@ PY
     "a workflow judged from the build record: no launch was made over a gate this check could not prove"
   expect_contains "$out" "FACT c-answer: INFO — not reached" \
     "a workflow judged from the build record: nothing after (a) was measured, and the rows it did not reach are not findings"
+}
+
+test_a_current_build_record_launches_one_billable_job() {
+  local dir=$work/recordcurrent
+  prepare "$dir"
+  # The build-record judge with a CURRENT record: the pre-flight passes the image
+  # gate this check rolled back in the local config, so the tier goes on and
+  # LAUNCHES one billable diagnosis job. The check meets that as a FAIL on the
+  # 'cloud' tier — never as a pass of (a) — and its row says the job was already
+  # paid for over an arrangement the check could not make. This is the other half
+  # of the STALE record's NOT MEASURED (test_the_build_record_judge_is_not_measured).
+  : >"$dir/record-judge"
+  run_check "$dir"
+  expect_status "$status" 1 "a current build record"
+  expect_row a-decline "BUILD RECORD" "a current build record: the row names the judge that let the roll-back through"
+  expect_row a-decline "LAUNCHED ONE BILLABLE JOB" "a current build record: the row names the job the tier already paid for"
+  expect_absent "$(fugaro_calls "$dir")" "fugaro run " "a current build record: the check launched nothing itself"
+  expect_contains "$out" "FACT a-launch: INFO — not reached" \
+    "a current build record: no second launch was made over the FAIL"
+  assert_scratch_removed "a current build record"
 }
 
 test_a_launch_that_is_not_refused_is_a_finding() {
@@ -1655,6 +1677,7 @@ t test_a_coding_agents_session_is_refused
 t test_xtrace_is_refused
 t test_usage_refuses_an_unknown_flag
 t test_the_build_record_judge_is_not_measured
+t test_a_current_build_record_launches_one_billable_job
 t test_a_launch_that_is_not_refused_is_a_finding
 t test_a_refused_launch_that_created_an_execution_is_a_finding
 t test_the_image_gate_answering_in_b_is_not_measured

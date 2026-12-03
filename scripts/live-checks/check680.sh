@@ -104,12 +104,14 @@
 # what it refuses on: a publish resolves the file into the node, so a file naming
 # an account the node has not been republished with is not what a diagnosis
 # meets, and a refusal read off the file would stop a check that would have run.
-# `fugaro settings unset default_claude_account` — or `settings set
-# default_claude_account default` — settles it in one command, writes this file
-# and publishes the policy for it. A policy read that fails is refused too: an
-# unauthenticated gcloud or a database that is not there leaves the account a
-# launch would meet unknown, and a check that guessed would report a gate it
-# never arranged.
+# `fugaro settings set default_claude_account default` settles it in one
+# command: it writes the key into this file and publishes the policy for it. The
+# `unset` spelling only works where the file itself names the account — on a file
+# that is silent about the key it is a no-op that republishes nothing, and the
+# owner's 2026-12-02 file was exactly that. A policy read that fails is refused
+# too: an unauthenticated gcloud or a database that is not there leaves the
+# account a launch would meet unknown, and a check that guessed would report a
+# gate it never arranged.
 #
 # A NOTE ON THE LAUNCH IN PART (a). `fugaro run` has no dry-run: a launch that
 # is not refused starts a real run on the sandbox. So the check refuses to launch
@@ -1144,7 +1146,7 @@ step_setup() {
   fi
   pol_account=$(field "$SCRATCH/policy.txt" default_claude_account)
   if [ -n "$pol_account" ] && [ "$pol_account" != default ]; then
-    unmeasured config "$NAME's PUBLISHED policy names '$pol_account' as the project's default Claude account, and not the unsuffixed 'default': a cloud diagnosis launches with no account of its own, so the review-only job's account gate reads it as 'default', refuses the launch on this installation, and answers the tier with its own sentence rather than D2401's — part (a) would stop on a gate this check did not arrange and cannot (2026-12-02). Settle it in one command, which writes the local project config and publishes the policy for it in the same run: \`fugaro settings unset default_claude_account\` (or \`fugaro settings set default_claude_account default\`) — or run this check on an installation whose default Claude account is the unsuffixed one. Nothing of yours was written and nothing was launched: no copy of the config was taken, \`fugaro project policy show\` writes nothing, and no execution was read"
+    unmeasured config "$NAME's PUBLISHED policy names '$pol_account' as the project's default Claude account, and not the unsuffixed 'default': a cloud diagnosis launches with no account of its own, so the review-only job's account gate reads it as 'default', refuses the launch on this installation, and answers the tier with its own sentence rather than D2401's — part (a) would stop on a gate this check did not arrange and cannot (2026-12-02). Settle it in one command: \`fugaro settings set default_claude_account default\` writes the local project config and publishes the policy for it in the same run — or run this check on an installation whose default Claude account is the unsuffixed one. (\`fugaro settings unset default_claude_account\` settles it only where the file itself names the account: on a file silent about the key it is a no-op that republishes nothing, and that was the 2026-12-02 state.) Nothing of yours was written and nothing was launched: no copy of the config was taken, \`fugaro project policy show\` writes nothing, and no execution was read"
     stop "the installation's published default Claude account is $pol_account, so the cloud diagnosis's launch would be refused by the account gate before part (a) could read the image gate"
   fi
   if [ -n "$cfg_gcp" ]; then HAS_GCP_LINE=yes; fi
@@ -1735,7 +1737,7 @@ plan() {
   say "  [fugaro, read-only, offline, no credential] config list --json — the installations of this machine, and the one that remembers this checkout (name, GCP project, region)"
   say "  [git, read-only] rev-parse --show-toplevel and remote get-url origin — the checkout and the repository (owner/name) everything is scoped to"
   say "  [local, read-only] \$XDG_CONFIG_HOME/fugaro/projects/<name>.yaml, read by python3 for base_images.base, gcp_project, runs_bucket, the budget block and every other value that names the project: the ONE file this check writes"
-  say "  [local, read-only] the PUBLISHED policy's default_claude_account, through \`fugaro project policy show --json\` (which writes nothing and launches nothing): a cloud diagnosis launches with no account of its own, so the review-only job's account gate reads it as the unsuffixed 'default' and refuses the launch where the NODE names another account — the check STOPS here, before its first write, and \`fugaro settings unset default_claude_account\` is the one command that settles it"
+  say "  [fugaro, read-only, no launch] the PUBLISHED policy's default_claude_account, through \`fugaro project policy show --json\` (which writes nothing and launches nothing): a cloud diagnosis launches with no account of its own, so the review-only job's account gate reads it as the unsuffixed 'default' and refuses the launch where the NODE names another account — the check STOPS here, before its first write, and \`fugaro settings set default_claude_account default\` is the one command that settles it"
   say "  [local, read-only] the newest failed log under <state>/fugaro/logs (the CLI's own rule: a closing line 'Failed in …' or 'Left for you in …') — the failure the three parts diagnose"
   say "  [gcloud, read-only] run jobs executions list --project <p> --region <r> --sort-by '~metadata.creationTimestamp' --limit <n> — the moment the window every part below is read against opened: nothing was created since it, so (a) and (b) read 'no execution created since' and (c) reads exactly one"
   say "  [local, WOULD WRITE, PUT BACK] base_images.base rolled back to $BAD_RELEASE in the config file (a copy beside it first; the exit trap puts it back whatever happens)"
