@@ -26,34 +26,26 @@ workflows:
       test: ./gradlew test
 `
 
-// TestValidateAcceptsCascade is the red step of Task C1.1: `cascade` is one
-// of the values agent.auth may take, and the file above is valid with it —
-// not a misspelling the auth list refuses, and not an auth that only the
-// schema knows. AgentAuths is the one list every reader shares
-// (internal/config/defaults.go): the validator, the layer's own auth key and
-// the launcher's check of a run's spec all read it, so a value it accepts is
-// never one of them refuses as unknown.
-//
-// Mutation (run, restored): drop "cascade" from AgentAuths in defaults.go —
-// this test fails on KnownAgentAuth, and TestLayerAcceptsCascade fails on the
-// layer's own defaults.agent.auth, which is the same list read twice.
-func TestValidateAcceptsCascade(t *testing.T) {
+// TestValidateDropsTheRetiredCascadeAuth is X2's reading of Task C1.1's red
+// step in release 2: `cascade` is still one of the values AgentAuths holds —
+// the vocabulary the migration reads — but a repository's file may no longer
+// choose its auth (R3), so a file that writes `agent.auth: cascade` resolves
+// with the auth dropped to the default and is refused on the default branch.
+// Nothing below the drop reads the value, a misspelling included: the key is
+// gone before the file is validated, so no value of it is judged.
+func TestValidateDropsTheRetiredCascadeAuth(t *testing.T) {
 	if !KnownAgentAuth(AuthCascade) {
-		t.Fatalf("KnownAgentAuth(%q) = false, want true: AgentAuths = %v", AuthCascade, AgentAuths)
+		t.Fatalf("KnownAgentAuth(%q) = false: AgentAuths is the vocabulary the migration reads", AuthCascade)
 	}
 	cfg, problems := Parse([]byte(cascadeYAML))
 	if len(problems) > 0 {
 		t.Fatalf("a cascade file was refused at parse time: %s", problemsText(problems))
 	}
-	if cfg.Agent.Auth != AuthCascade {
-		t.Fatalf("agent.auth = %q, want %q", cfg.Agent.Auth, AuthCascade)
+	if cfg.Agent.Auth == AuthCascade {
+		t.Fatalf("agent.auth = %q, want it dropped: the file may no longer choose its auth", cfg.Agent.Auth)
 	}
-	// The list is the sentence a misspelling reads: cascade has to be in it,
-	// or the fix line sends the author to a value that is not the one they
-	// meant.
-	_, problems = Parse([]byte(strings.Replace(cascadeYAML, "auth: cascade", "auth: cascad", 1)))
-	if got := problemsText(problems); !strings.Contains(got, "agent.auth: must be one of") || !strings.Contains(got, AuthCascade) {
-		t.Fatalf("a misspelt auth was not refused naming %q: %s", AuthCascade, got)
+	if _, _, ps := ResolveDefaultBranch([]byte(cascadeYAML), nil); !RefusesRetiredKeys(ps) {
+		t.Fatalf("a default branch's cascade file is not refused: %v", ps)
 	}
 }
 
@@ -114,36 +106,16 @@ func TestCascadeRefusedWithBudgetOff(t *testing.T) {
 // auth stays valid: this is a rule about the pair, not about public
 // follow-ups.
 //
-// The negative half is only worth anything if the file it parses really pairs
-// that auth with allow_public, so each row asserts the parsed config is the
-// one it meant to build (auth and allow_public both). The helper refuses to
-// return a string it did not rewrite for the same reason: a needle built from
-// the auth being asked for ("auth: "+auth) matches only the cascade row, and
-// the other three rows then parse the cascade fixture unchanged — three
-// assertions about vertex, api-key and oauth that were really assertions
-// about a cascade file with no followup block at all.
+// In release 2 a repository's file may no longer choose its auth (R3), so the
+// pair is built in Go rather than parsed out of a file: the rule is read where
+// a config carries the auth, which today is this package's own construction.
 //
-// Mutation (run, restored): drop the validateCascadeFollowup call from
-// Validate — the pair parses and the refusal's key, "%s" and "cascade" all
-// disappear with it. Mutation (make validateCascadeFollowup refuse
-// allow_public for every auth instead of only the cascade, i.e. drop the
-// `a.Auth != AuthCascade` half): the negative rows fail, naming the auth the
-// rule has no business refusing.
+// Mutation (run, restored): drop validateCascadeFollowup's cascade call — the
+// refusal's key, "allow_public" and "cascade" all disappear with it. Mutation
+// (make it refuse allow_public for every auth instead of only the cascade):
+// the negative rows fail, naming the auth the rule has no business refusing.
 func TestCascadeRefusedWithAllowPublic(t *testing.T) {
-	public := func(t *testing.T, auth string) string {
-		t.Helper()
-		const needle = "agent:\n  auth: " + AuthCascade + "\n"
-		out := strings.Replace(cascadeYAML, needle,
-			"agent:\n  auth: "+auth+"\nfollowup:\n  allow_public: true\n", 1)
-		if out == cascadeYAML {
-			t.Fatalf("the fixture no longer spells %q: the rewrite matched nothing, so every row would parse the cascade file itself", needle)
-		}
-		return out
-	}
-	// Parse validates, so the pair is refused there: the file has to be
-	// written with another auth to be read at all.
-	_, problems := Parse([]byte(public(t, AuthCascade)))
-	got := problemsText(problems)
+	got := problemsText(validateCascadeFollowup(Agent{Auth: AuthCascade}, Followup{AllowPublic: true}))
 	if !strings.Contains(got, "followup.allow_public") {
 		t.Fatalf("cascade with followup.allow_public was not refused at followup.allow_public: %s", got)
 	}
@@ -152,30 +124,22 @@ func TestCascadeRefusedWithAllowPublic(t *testing.T) {
 			t.Errorf("the refusal does not name %q: %s", want, got)
 		}
 	}
-	for _, auth := range []string{"vertex", "api-key", "oauth"} {
-		c, problems := Parse([]byte(public(t, auth)))
-		if len(problems) > 0 {
-			t.Fatalf("%s: refused at parse time: %s", auth, problemsText(problems))
-		}
-		// The row is about the pair, so the pair has to be in the file: this
-		// is the assertion the three vacuous rows above could not make.
-		if c.Agent.Auth != auth || !c.Followup.AllowPublic {
-			t.Fatalf("%s: the file parsed as auth %q with allow_public = %v, so this row is not about %s with a public follow-up at all",
-				auth, c.Agent.Auth, c.Followup.AllowPublic, auth)
-		}
-		if got := problemsText(Validate(c)); got != "" {
+	for _, auth := range []string{"", "vertex", "api-key", "oauth"} {
+		if got := problemsText(validateCascadeFollowup(Agent{Auth: auth}, Followup{AllowPublic: true})); got != "" {
 			t.Errorf("auth %q with followup.allow_public was refused: %s", auth, got)
 		}
 	}
+	if got := problemsText(validateCascadeFollowup(Agent{Auth: AuthCascade}, Followup{})); got != "" {
+		t.Errorf("the cascade auth with no allow_public was refused: %s", got)
+	}
 }
 
-// TestLayerAcceptsCascade: the project layer's defaults may set the same
-// auth the file may, through the same list (internal/config/layer.go). A
-// layer is what an operator writes over a repository's file, so a cascade
-// installation that wants the cascade everywhere sets it there — and a layer
-// that could not name it would leave the operator writing it into every
-// repository's own fugaro.yaml.
-func TestLayerAcceptsCascade(t *testing.T) {
+// TestLayerRefusesTheRetiredCascadeAuth: a project layer's defaults may not
+// set agent.auth either (R3, X2). The key is retired in a layer as it is in a
+// repository's file, so a layer that writes it is refused at the path the
+// layer writes, whatever value it holds — including the cascade a release-1
+// installation set everywhere.
+func TestLayerRefusesTheRetiredCascadeAuth(t *testing.T) {
 	const text = `version: 1
 project: acme
 gcp_project: acme-fugaro
@@ -183,19 +147,9 @@ defaults:
   agent:
     auth: cascade
 `
-	l, ps := ParseProjectLayer([]byte(text), LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
-	if len(ps) > 0 {
-		t.Fatalf("a layer defaulting agent.auth to cascade was refused: %s", problemsText(ps))
-	}
-	if l.Defaults.Agent.Auth != AuthCascade {
-		t.Fatalf("defaults.agent.auth = %q, want %q", l.Defaults.Agent.Auth, AuthCascade)
-	}
-	// And the refusal still fires for a misspelling, over the same list: the
-	// layer's check and the file's are one rule.
-	_, ps = ParseProjectLayer([]byte(strings.Replace(text, "auth: cascade", "auth: cascad", 1)),
-		LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
-	if got := problemsText(ps); !strings.Contains(got, "defaults.agent.auth") || !strings.Contains(got, AuthCascade) {
-		t.Fatalf("a misspelt layer auth was not refused naming %q: %s", AuthCascade, got)
+	_, ps := ParseProjectLayer([]byte(text), LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	if got := problemsText(ps); !strings.Contains(got, "defaults.agent.auth") {
+		t.Fatalf("a layer defaulting agent.auth to cascade was not refused at defaults.agent.auth: %s", got)
 	}
 }
 
