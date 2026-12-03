@@ -1255,7 +1255,7 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	ctx = withLaunchDocument(ctx, spec.Repo, spec.Ref)
 	// The one read a launch with no checkout of the repository makes of that
 	// document at the forge (project_job.go) is shared by its two readers —
-	// the image gates below, which need the workflow's own kind and checkout
+	// the launch gates below, which need the workflow's own kind and checkout
 	// mode, and the job decision — so it is installed here, before either: a
 	// cache installed inside one of them is not the other's, and the two
 	// would cost two mints where spec.md §6 allows one (D904). The daemon's
@@ -2072,11 +2072,11 @@ func launchClockSource(o *runOptions, spec *task.Spec) string {
 // checkout's own document where this machine holds one, else the document read
 // at the forge (source 3, D902) — the same read the job decision makes,
 // memoized, so a launch costs one mint. The workflow's kind and checkout mode
-// are what the image gates are judged by: a checkout: clone workflow runs the
-// installation's base image and has no build record, so judging it as a
-// derived image refuses it for a record it can never have (image_refresh.go).
-// Where that read fails, the caller refuses in the decision's own words rather
-// than judging an image by a workflow nobody read.
+// are what the launch gates are judged by: a checkout: clone workflow runs the
+// installation's base image, and a shared one the project's job, so a launch
+// that would judge it as a derived image refuses it for a record it can never
+// have (image_refresh.go). Where that read fails, the caller refuses in the
+// decision's own words rather than judging a workflow nobody read.
 //
 // It is one function because two callers judge one launch: freshLaunchGates
 // below, and the troubleshoot pre-flight, which calls that same block and then
@@ -4368,7 +4368,7 @@ func launchRecipeCleanupLines(ctx context.Context, env *cloudEnv, provider, repo
 // .fugaro/recipes/ may not be on that branch at all. It is the file and the
 // folder the runner itself would stop on — the key's own sentence is the one
 // the run ends with (baseRigor) — refused here, before the task, the token, the
-// claim and the execution, the way the image gates beside it are: a launch
+// claim and the execution, the way the gates beside it are: a launch
 // release B stops is not one that is paid for first.
 //
 // Everything is read from the default branch of the checkout (R16,
@@ -5007,9 +5007,8 @@ func recipeForLaunch(ctx context.Context, cfg *config.Config, spec *task.Spec) *
 // name alone (the runner reads the file at the task's ref), so the launcher
 // reads the same file from its own checkout of the repository. nil when this
 // checkout is not the repository's, the file is not there, or it does not
-// parse — the runner's bootstrap is the backstop for all three, and the
-// image gates judge what it returns the same way they judge an embedded
-// recipe (repoRecipeForGate).
+// parse — the runner's bootstrap is the backstop for all three, and this
+// reads it the same way repoRecipeForGate reads an embedded recipe.
 func repoRecipeFrom(spec *task.Spec, root string) *recipe.Recipe {
 	if root == "" {
 		return nil
@@ -5651,8 +5650,8 @@ func catalogDockerAsk(ctx context.Context, env *cloudEnv, slug string, spec *tas
 // reads it: the published node's own when the installation published one this
 // CLI could read, and this machine's otherwise — nil when the project has
 // none. It is the read deployedCatalogEntry makes to decide whether the job a
-// launch targets runs an entry at all, split out because the image gates ask
-// the same question of a shared job (checkImageSinceDev, F15): a shared
+// launch targets runs an entry at all, split out because the launch asks the
+// same question of a shared job (F15): a shared
 // project job runs the catalog's default entry, and the installation's base
 // image when the project has no catalog to give it one (projectJobImage).
 func (e *cloudEnv) effectiveCatalog(ctx context.Context) *config.Catalog {
@@ -5665,8 +5664,8 @@ func (e *cloudEnv) effectiveCatalog(ctx context.Context) *config.Catalog {
 
 // launchTargetJob is the deployed job this launch's execution lands on — the
 // name launchJobName derives — and whether it is a shared project job rather
-// than the repository's own. Every gate that judges a deployed job by its name
-// reads it here (deployedCatalogEntry, checkImageSinceDev), so a launch the
+// than the repository's own. Every read that judges a deployed job by its name
+// reads it here (deployedCatalogEntry), so a launch the
 // shared path moved is judged by the job it targets and never by the
 // per-repository job it left behind (F15).
 //

@@ -820,7 +820,6 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 	// immediately below (claudeAccountFor, holding the flag as its top rung):
 	// the allow-list, the agent.auth rule and the mix rule, and (via
 	// spec.OAuthToken below, the same field a first run sets) the
-	// namedTokensSince version gate and the
 	// job-variant-must-exist rule at launch. --token default is not
 	// special-cased: like a first run's empty default, it simply makes
 	// account the reserved name, which claudeAccountAllowed always allows.

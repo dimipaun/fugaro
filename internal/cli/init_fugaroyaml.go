@@ -18,12 +18,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
-// gcpProjectFieldSince is the first fugaro release whose fugaro.yaml parser
-// knows gcp_project:. A job image built by an older binary refuses the key.
-// It must equal the release that ships the field: docs/release.md ("Before
-// you tag") has the release checklist verify it.
-const gcpProjectFieldSince = "0.4.0"
-
 var (
 	// A top-level project: line that is safe to insert after: a plain or
 	// quoted scalar on one line, then at most a trailing comment. A block

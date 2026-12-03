@@ -40,9 +40,8 @@ import (
 // stating because freshLaunchGates is what the other two launch shapes pass.
 // Those gates judge two things this launcher has no hand in: the spec they
 // would build (the workflow's kind, the account, the levels, the layer, the
-// fields a flag asked for) and the task they would write (the drop a skew gate
-// makes lands in what createTask stores, and the image gate judges the task the
-// run will read). Here both halves are somebody else's and already done: the
+// fields a flag asked for) and the task they would write. Here both halves are
+// somebody else's and already done: the
 // task was gated by the launch that stored it, and this process neither rebuilds
 // it nor writes it. What a skip can cost is bounded and is not a widening: a
 // task whose deployed image has since moved under it starts and dies at

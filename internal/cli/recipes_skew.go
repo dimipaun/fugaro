@@ -41,7 +41,7 @@ const cloneShipped = true
 // the rules marker's RulesVersion, it is a *release*, and it is bumped by the
 // release that ships the model and by nothing else: docs/release.md's ("Before
 // you tag") checklist verifies it equals that release, the same way it does for
-// recipesSince, layeredSince and namedTokensSince.
+// layeredSince.
 //
 // The launch gate (launchPolicyGates, run_allowlist.go) and doctor's checks
 // quote it where the subject is the model: the rules a policy is read under,
@@ -67,28 +67,15 @@ func policyTooNewFix(version int) string {
 	return fmt.Sprintf("upgrade Fugaro to a release that understands version %d", version)
 }
 
-// catalogShipped is true: the release named by catalogSince exists and reads
-// a route's require_zdr and price_policy, so a job whose
-// FUGARO_MODEL_PROVIDERS value carries either key can be run by a runner that
-// was built from it. It was flipped after 0.7.5 was tagged rather than in that
-// release, which is why docs/release.md's checklist line for catalogSince is
-// the one that records it had been left false — and why the two things the
-// flip makes inert are stated here rather than in that release's notes:
-//   - catalogSwitchSkew's unshipped branch (the "no fugaro release reads those
-//     route keys yet" refusal) no longer fires. A route that sets either key
-//     is judged by the installation's base image the way checkCloneImageSince
-//     judges a checkout: an image older than catalogSince is refused, naming
-//     the release and `fugaro update --base base`, a ref with no release tag
-//     (a dev build, a hand-pushed image, an --image-source mirror) is only
-//     warned about, and an installation with no base image at all passes
-//     because infra.Repo then builds the job from this release's own image;
-//   - the key really is deployable end to end: fugaro update --repo and
-//     fugaro setup --repo carry the value into the job's FUGARO_MODEL_PROVIDERS.
+// catalogShipped is true: a released runner reads a route's require_zdr and
+// price_policy, so a job whose FUGARO_MODEL_PROVIDERS value carries either
+// key can be run by one. It was flipped after 0.7.5 was tagged rather than in
+// that release, and the two things the flip makes inert are stated here:
+//   - the "no fugaro release reads those route keys yet" refusal no longer
+//     fires, and a route that sets either key deploys;
+//   - the key really is deployable end to end: fugaro update carries the
+//     value into the job's FUGARO_MODEL_PROVIDERS.
 //
-// Both stay in the tree, behind this constant, for the same reason every other
-// shipped flag here keeps its gate: the flip is one boolean, and a test that
-// pins the shipped behavior (TestRefuseCatalogSwitches, TestGateCatalogSwitches,
-// TestInitRepoDeploysCatalogSwitches) fails the moment it is flipped back.
 // Nothing here should ever flip it back: 0.7.5 ships a runner that reads both
 // keys, and a later release that had to un-ship them would be a different
 // decision, made in its own PR.
@@ -328,9 +315,9 @@ const repoCredentialSince = "0.27.0"
 var compressionForTest string
 
 // compressionRequested reports whether the run this launch is about turns
-// context compression on: one half of what the launch's compressionSince gate
-// is judged on (the task's own CompressionOff is the other, since a follow-up
-// and a retry inherit it) and what --no-compression decides against. known is
+// context compression on: what the task's own CompressionOff carries (a
+// follow-up and a retry inherit it) and what --no-compression decides against.
+// known is
 // whether the launcher read the configuration at all: on is false both when
 // the file was read and leaves compression off and when there is no file to
 // read, and the two are not the same thing to the launch — the first is a
@@ -847,7 +834,7 @@ func launchLayerConfig(spec *task.Spec) *config.Config {
 // out of task.json. The task's text comes first for that reason; a repository
 // recipe carries its name alone (the runner reads the file at the ref), so
 // this checkout's copy is the second read (repoRecipeForGate, the same one
-// recipeForLaunch and the recipe gates make).
+// recipeForLaunch makes).
 //
 // Unknown — the second result — is a repository recipe whose file this
 // checkout has not got (a directory that is not the repository's, a file
@@ -976,8 +963,7 @@ func installationServiceImageOf(lc *localcfg.Config) (image string, ok bool) {
 }
 
 // launchFileConfig is the configuration a launch reads the file the run will
-// check out for — the config-key image gates (rigorLaunchSources,
-// governanceLaunchSources), compressionRequested, and launchLevelsConfig,
+// check out for — compressionRequested and launchLevelsConfig,
 // which resolves the task's own layer over it when this answers nil: from
 // cascadeRefConfig, with the launcher's own checkout standing in when the ref
 // cannot be read.
@@ -1038,13 +1024,9 @@ const launchFileSubject = "the fugaro.yaml at the ref"
 // embeddedRecipeOf is the recipe spec.Recipe's exact YAML parses to, or nil
 // when there is none to parse: a repository-sourced recipe carries only its
 // name (the runner re-reads the file at the ref), and a bare agent.recipe
-// name is not resolved here either. A repository recipe is judged from the
-// launcher's own read of its file (repoRecipeForGate); a bare agent.recipe
-// name still gets the plain recipesSince gate, unless the task carries a
-// report run's manifest, which is a gate of its own whatever the recipe's
-// source (recipeSinceFor); whether that one uses a 0.7.0 construct is for the
-// run itself to find out, the same way an older runner already refuses an
-// unknown key.
+// name is not resolved here either. A repository recipe is read from the
+// launcher's own copy of its file (repoRecipeForGate); whether it uses a
+// construct this release knows is for the run itself to find out.
 func embeddedRecipeOf(spec *task.Spec) *recipe.Recipe {
 	if spec.Recipe == nil || spec.Recipe.YAML == "" {
 		return nil
@@ -1058,14 +1040,10 @@ func embeddedRecipeOf(spec *task.Spec) *recipe.Recipe {
 
 // repoRecipeForGate is a repository-sourced task's recipe, read from this
 // checkout the way recipeForLaunch reads it — the working tree, the
-// launcher's own approximation of the ref the runner checks out. Only
-// recipeSinceFor's adversarial and level-roles arms read it: those are the
-// constructs whose gates the task's own fields cannot carry (see
-// recipeSinceFor). nil for
-// every other launch, and for one whose file cannot be read here, which keeps
-// the plain recipesSince it always had; the runner's own parse refusal is the
-// backstop there, exactly as it is for a name this launcher cannot resolve at
-// all.
+// launcher's own approximation of the ref the runner checks out. nil for a
+// launch that names none, and for one whose file cannot be read here; the
+// runner's own read at the ref is the backstop there, exactly as it is for a
+// name this launcher cannot resolve at all.
 func repoRecipeForGate(ctx context.Context, spec *task.Spec) *recipe.Recipe {
 	if spec.Recipe == nil || spec.Recipe.YAML != "" {
 		return nil
@@ -1180,17 +1158,13 @@ func gitAuthorLauncher(cfg *config.Config) bool {
 
 // cloneSince names the release whose runner reads FUGARO_CHECKOUT and makes
 // a blobless clone at start (plan Task 17): 0.7.5, built and tagged, so it
-// is a verified fact the way recipesSince/layeredSince/namedTokensSince above
-// are. checkCloneImageSince below gates it unconditionally, whether or not
-// the workflow also uses a recipe or a project layer: nothing else here
-// checks that base_images.base is actually this recent (fugaro-base could
-// first be published from an older release, or --image-source could mirror
-// one).
+// is a verified fact. It is read by refuseClonesNotShipped's message and the
+// docs that pin whether the flip has shipped, not by a launch gate.
 const cloneSince = "0.7.5"
 
 // refuseClonesNotShipped refuses, before any cloud effect, deploying or
 // moving a checkout: clone workflow's job while cloneShipped is false (0.7.0
-// safety fix round 2): checkCloneImageSince's launch-time refusal alone
+// safety fix round 2): a launch-time image refusal alone
 // leaves a gap it cannot close — a plain `fugaro run --repo X --workflow W`
 // launched from outside the checkout, or from a stale checkout whose local
 // fugaro.yaml no longer says clone, decides only from the DEPLOYED job
