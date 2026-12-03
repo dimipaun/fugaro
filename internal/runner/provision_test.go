@@ -121,6 +121,13 @@ func (h *harness) fakeMise(t *testing.T, exit int) string {
 		"  exit \"${MISE_LS_EXIT:-0}\" ;;\n" +
 		"install)\n" +
 		"  if [ -f \"$MISE_HANG\" ]; then sleep 30; fi\n" +
+		// MISE_FAIL_ONCE makes the first install fail and every later one
+		// succeed, for the retry test.
+		"  if [ -n \"$MISE_FAIL_ONCE\" ] && [ ! -f \"$MISE_FAIL_ONCE\" ]; then\n" +
+		"    : > \"$MISE_FAIL_ONCE\"\n" +
+		"    echo 'mise: no such tool node' >&2\n" +
+		"    exit 1\n" +
+		"  fi\n" +
 		// MISE_FAILURE=trailer prints the shape a real non-verbose mise ends
 		// with: the cause, then the version and the --verbose pointer that
 		// say nothing about it (TestCloneProvisionReasonKeepsMiseError).
@@ -641,6 +648,33 @@ func TestCloneProvisionFailureIsInfraError(t *testing.T) {
 	}
 	if len(h.agent.calls) != 0 {
 		t.Fatalf("the agent ran anyway: %+v", h.agent.calls)
+	}
+}
+
+// TestCloneProvisionRetriesATransientFailure: an install that fails once and
+// succeeds on the next try does not end the run — a registry or network
+// hiccup that would otherwise kill the run in its first seconds is retried
+// once, inside the same bound (the sandbox web runs of 2026-12-03 both ended
+// there on a first attempt). A second failure is still the run's.
+func TestCloneProvisionRetriesATransientFailure(t *testing.T) {
+	h := newHarnessFiles(t, cloneYAML, nil, map[string]string{"mise.toml": "[tools]\nnode = \"24\"\n"})
+	log := h.fakeMise(t, 0)
+	h.cloneJob(t)
+	h.deps.Env = append(h.deps.Env, "MISE_FAIL_ONCE="+filepath.Join(t.TempDir(), "once"))
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatalf("a transient mise failure was not retried: %v", err)
+	}
+	if rec.Status == runstore.StatusInfraError {
+		t.Fatalf("record = %+v, want the run to go on", rec)
+	}
+	got := miseCalls(t, log)
+	if len(got) != 3 || got[0].Args[0] != "install" || got[1].Args[0] != "install" ||
+		!slices.Equal(got[2].Args, []string{"ls", "--current", "--missing"}) {
+		t.Fatalf("mise calls = %+v, want install, install, ls --current --missing", got)
+	}
+	if len(h.agent.calls) == 0 {
+		t.Fatal("the agent did not run after the retried install succeeded")
 	}
 }
 

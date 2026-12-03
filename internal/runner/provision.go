@@ -297,6 +297,38 @@ func (r *run) miseInstall(ctx context.Context, configs []string) error {
 	mctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	env := provisionEnv(r.d.Env, r.provisionGitToken())
+	what := strings.Join(configs, " ")
+
+	res := r.runMise(mctx, env)
+	if err := r.miseInstallFailure(ctx, mctx, bound, what, res); err != nil {
+		// A transient failure — the registry, the network, a rate limit —
+		// would otherwise end the run in its first seconds, and mise's
+		// install is idempotent, so a plain non-zero exit is tried once more
+		// inside the same bound. A timeout, a cancel or a spawn error is
+		// not retried: retrying those only spends the bound again.
+		if !canRetryMise(res, ctx, mctx) {
+			return err
+		}
+		r.d.Log.Warn("mise install failed, retrying once within the same bound",
+			"config", what, "err", r.redact(miseFailureLine(res.out)))
+		res = r.runMise(mctx, env)
+		if err = r.miseInstallFailure(ctx, mctx, bound, what, res); err != nil {
+			return err
+		}
+	}
+	return r.miseComplete(ctx, bound, env, configs)
+}
+
+// miseRes is one `mise install` run: its exit code, the error procgroup
+// reported, and the output the failure is reported from.
+type miseRes struct {
+	code   int
+	runErr error
+	out    string
+}
+
+// runMise runs `mise install` once in the checkout.
+func (r *run) runMise(mctx context.Context, env []string) miseRes {
 	// Two buffers, never one: procgroup copies each pipe in its own
 	// goroutine, so one writer shared by both would be a data race.
 	var stdout, stderr strings.Builder
@@ -309,13 +341,24 @@ func (r *run) miseInstall(ctx context.Context, configs []string) error {
 		Stdout: &stdout,
 		Stderr: &stderr,
 	})
-	what := strings.Join(configs, " ")
 	// mise reports what it could not install on stderr; stdout is the
 	// fallback for a mise that says nothing there.
 	out := stderr.String()
 	if strings.TrimSpace(out) == "" {
 		out = stdout.String()
 	}
+	return miseRes{code: code, runErr: runErr, out: out}
+}
+
+// canRetryMise reports whether res is a plain failed install the run may try
+// again: a non-zero exit with both contexts still live and no spawn error.
+func canRetryMise(res miseRes, ctx, mctx context.Context) bool {
+	return res.code != 0 && res.runErr == nil && ctx.Err() == nil && mctx.Err() == nil
+}
+
+// miseInstallFailure is the error res ends the run with, or nil when the
+// install succeeded.
+func (r *run) miseInstallFailure(ctx, mctx context.Context, bound time.Duration, what string, res miseRes) error {
 	switch {
 	case ctx.Err() != nil:
 		// The run's own context ended (a cancel, or the run's total
@@ -323,20 +366,20 @@ func (r *run) miseInstall(ctx context.Context, configs []string) error {
 		// provision's, and it must be reported as such — a bare "did not
 		// finish within 10m0s" would blame the wrong clock, and a killed
 		// mise that happened to exit 0 must not read as success.
-		return fmt.Errorf("mise install for %s: %w: %s", what, ctx.Err(), miseFailureLine(out))
-	case runErr != nil && mctx.Err() == nil:
+		return fmt.Errorf("mise install for %s: %w: %s", what, ctx.Err(), miseFailureLine(res.out))
+	case res.runErr != nil && mctx.Err() == nil:
 		// procgroup.Run reports a command killed by ctx as ctx.Err() and
 		// nothing else.
-		return fmt.Errorf("running mise install for %s: %w", what, runErr)
+		return fmt.Errorf("running mise install for %s: %w", what, res.runErr)
 	case mctx.Err() != nil:
 		// The bound fired, not the run's own context (checked above):
 		// procgroup.Run reports the kill as mctx.Err(), the parent context
 		// is still live, and mise's last line is what says where it hung.
-		return fmt.Errorf("mise install for %s did not finish within %s: %s", what, bound, miseFailureLine(out))
-	case code != 0:
-		return fmt.Errorf("mise install failed (exit %d) for %s: %s", code, what, miseFailureLine(out))
+		return fmt.Errorf("mise install for %s did not finish within %s: %s", what, bound, miseFailureLine(res.out))
+	case res.code != 0:
+		return fmt.Errorf("mise install failed (exit %d) for %s: %s", res.code, what, miseFailureLine(res.out))
 	}
-	return r.miseComplete(ctx, bound, env, configs)
+	return nil
 }
 
 // miseComplete checks `mise ls --current --missing` after a successful
