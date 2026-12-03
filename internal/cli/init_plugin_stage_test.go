@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -215,6 +216,34 @@ func TestInitPluginStageInstallsInClaudeCode(t *testing.T) {
 	res = runPlugin(t, e)
 	if st := res.Stages[0]; st.State != initflow.Done || !strings.Contains(st.Detail, "No changes") {
 		t.Errorf("the rerun: %+v\n%s", st, out)
+	}
+}
+
+// The plugin this stage installs is the marketplace's own entry, source
+// ./plugin, so what that directory carries is what an updated machine gets:
+// the SessionStart reminder that reloads the working rules ships with the
+// skills, with no step of its own — which is also why the rerun above has
+// nothing left to do.
+func TestPluginStageShipsTheSessionStartHook(t *testing.T) {
+	var m struct {
+		Plugins []struct {
+			Name   string `json:"name"`
+			Source string `json:"source"`
+		} `json:"plugins"`
+	}
+	data, err := os.ReadFile(filepath.Join("..", "..", ".claude-plugin", "marketplace.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Plugins) != 1 || m.Plugins[0].Name != "fugaro" {
+		t.Fatalf("the marketplace lists %+v, want the one fugaro plugin", m.Plugins)
+	}
+	dir := filepath.Join("..", "..", m.Plugins[0].Source)
+	if _, err := os.Stat(filepath.Join(dir, "hooks", "hooks.json")); err != nil {
+		t.Fatalf("the plugin the stage installs ships no hooks/hooks.json, so an updated machine hears no session-start reminder: %v", err)
 	}
 }
 

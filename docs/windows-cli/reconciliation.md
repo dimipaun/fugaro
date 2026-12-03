@@ -225,7 +225,7 @@ finding that answers it.
 | the tests | `internal/cli`'s 225 test files do **not** all type-check for windows/amd64 — four of them fail, and so do ten other packages' test files (F36); what is left after those five classes is behaviour, and it is enumerable | F35, F36, F37, F38 |
 | docs pin tests that name paths | The docs guards are text and file pins; none of them reads a platform | C3 |
 | external tools (`gcloud`, Terraform, Git, Docker, Claude Code) | `fugaro doctor` checks Terraform and cosign only, and Docker is **deliberately not one of them** — `internal/cli/doctor.go` says why in place: `preflight.Docker` is meaningful only when a local base-image build is pending, so calling it today would always report ok; it has **no git check and no gcloud-binary check at all** | F26, F27, F28 |
-| the plugin and its skills | Skills only — there is no `hooks/` and no shell hook anywhere in `plugin/` | F34 |
+| the plugin and its skills | Skills and one fixed-text SessionStart hook (owner reversal of 2026-12-02); no shell script | F34 |
 | WSL | Nothing detects WSL and nothing needs to; a Linux binary inside WSL is the Linux path exactly | F39 |
 | how the console follows | `docs/desktop-console/spec.md` D10, "Later" | F40 |
 | the owner-run live checks | Everything except the four checks that need a real cloud login and a real Windows shell | §6 |
@@ -892,13 +892,12 @@ publishing the archive's SHA-256 (already done — `checksums.txt`) and telling
 the reader to unblock the file, and Scoop's `checkver`/`hash` flow, which
 records the hash in the manifest the user installs from. See D4.
 
-**F34 — the plugin is skills only, and that is the whole Windows answer for
+**F34 — the plugin is skills plus one fixed-text SessionStart hook (owner reversal of 2026-12-02), and that is the whole Windows answer for
 it.** Class: **Exists**. `plugin/` holds `.claude-plugin/plugin.json` and five
 skills (`parallelism`, `routing`, `setup`, `upgrade`, `working`) with their
-`reference/` documents. There is **no `hooks/` directory, no `.sh` file and no
-hook of any kind**;
-`grep -rn 'hooks' plugin/ --include='*.json' --include='*.md'` finds one hit,
-and it is `plugin/skills/setup/SKILL.md` describing `mise.toml`'s own
+`reference/` documents. There is **one `hooks/hooks.json` (a printed reminder), no `.sh` file and no
+other hook**; `grep -rn 'hooks' plugin/ --include='*.json' --include='*.md'` finds that file and one more hit,
+which is `plugin/skills/setup/SKILL.md` describing `mise.toml`'s own
 `[hooks]` table. What the CLI wires is `pluginwire`, which writes the
 *project's* `.claude/settings.json` (the marketplace entry and the plugin pin)
 and refuses the user's own `~/.claude` directory
@@ -1373,8 +1372,8 @@ able to afford one.
 
 **Recommend: document it — one paragraph, in the plugin's own reference, that
 the command blocks assume a POSIX shell and that Git Bash (or WSL) is the
-shell Claude Code should use on Windows.** The reason: F34 — the plugin has no
-hooks and no scripts, only `bash`-fenced blocks the agent runs; forking five
+shell Claude Code should use on Windows.** The reason: F34 — the plugin has one fixed-text
+SessionStart hook (owner reversal of 2026-12-02) and no scripts, only `bash`-fenced blocks the agent runs; forking five
 skills per platform would double the surface the plugin's own tests pin
 (`plugin/skills_lint_test.go`, `plugin/setup_skill_test.go`,
 `plugin/upgrade_skill_test.go`) for text that is already correct on the shell

@@ -636,11 +636,13 @@ elif what == "workflow":
     text = open(sys.argv[2], encoding="utf-8", errors="replace").read()
     m = re.search(r"(?m)^workflows:[ \t]*\n((?:[^\n]*\n)*?)(?=^[^\s#]|\Z)", text)
     names = []
+    indent = ""
     if m:
         for line in m.group(1).splitlines():
-            mm = re.match(r"^[ \t]+([A-Za-z0-9_.-]+):[ \t]*(?:#.*)?$", line)
-            if mm:
-                names.append(mm.group(1))
+            mm = re.match(r"^([ \t]+)([A-Za-z0-9_.-]+):", line)
+            if mm and (not names or mm.group(1) == indent):
+                indent = mm.group(1)
+                names.append(mm.group(2))
     kv("count", len(names))
     for name in names:
         print("workflow=%s" % name)

@@ -1499,7 +1499,7 @@ step_catalog_build() {
   svol=$(sed -n 's/^secret-volumes=//p' "$SCRATCH/build-one" | head -n 1)
   local bad=""
   [ "$status" = SUCCESS ] || bad="${bad}${bad:+, }its status is ${status}"
-  [ "$account" = "$email" ] || bad="${bad}${bad:+, }it runs as ${account} and not as ${email}"
+  [ "${account##*/}" = "$email" ] || bad="${bad}${bad:+, }it runs as ${account} and not as ${email}"
   [ "${avail:-0}" = 0 ] || bad="${bad}${bad:+, }its request carries ${avail} available secret(s)"
   [ "${senv:-0}" = 0 ] || bad="${bad}${bad:+, }${senv} step(s) read a secret into their environment"
   [ "${svol:-0}" = 0 ] || bad="${bad}${bad:+, }${svol} step(s) mount a secret as a volume"
