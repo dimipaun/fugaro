@@ -1637,8 +1637,9 @@ func TestOnlyTheAPIInvokesTheMinter(t *testing.T) {
 	} {
 		block := tfRootBlock(t, servicesRoot, job.header)
 		tfAttrsAre(t, block, job.what+" in "+servicesRoot, []struct{ attr, value string }{
+			{"region", "var.scheduler_region"},
 			{"paused", job.paused},
-		}, "the statement and reminder routes are later tasks', so the plan creates both jobs paused and the owner turns them on with the deploy (P1.5): a job that ran before its route exists answers 404 at best and mails the wrong thing at worst, and a pause written as a literal is one the next apply puts back")
+		}, "Cloud Scheduler is not offered in every Cloud Run region (not us-east5), so the jobs name their own region and never var.region; the statement and reminder routes are later tasks', so the plan creates both jobs paused and the owner turns them on with the deploy (P1.5): a job that ran before its route exists answers 404 at best and mails the wrong thing at worst, and a pause written as a literal is one the next apply puts back")
 		if strings.Contains(tfCompact(block), "minter") {
 			t.Errorf("%s names the minter:\n%s\nthe minter's one caller is the API, and a scheduled call to it is a second invoker written without an IAM grant at all (Check 571)", job.what, strings.TrimSpace(block))
 		}

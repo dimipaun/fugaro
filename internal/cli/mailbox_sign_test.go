@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 )
@@ -50,6 +53,42 @@ func mailboxSeedSignatureDeviceNode(f *mailboxFixture, uid string, key ed25519.P
 		"public_key": base64.RawURLEncoding.EncodeToString(key),
 		"at":         "2026-11-17T00:00:00Z",
 	})
+}
+
+// mailboxUnsignableRing is the key ring these tests reach in place of Cloud KMS:
+// every signing call answers an error at once, which is what a machine holding
+// no key for the pairing sees. The path a real client takes to that answer is
+// the difference: a job container reaches KMS with no credential, and the client
+// retries the call for a minute before it gives up, which is a minute of the
+// verify step spent on nothing and a test that is not the same test on every
+// machine.
+type mailboxUnsignableRing struct{}
+
+func (mailboxUnsignableRing) SignAsymmetric(context.Context, string, []byte) ([]byte, error) {
+	return nil, errors.New("the test's key ring signs nothing")
+}
+
+// mailboxTestSigners puts that ring behind mailboxConsumerSigners for the test's
+// life: the two signers a pairing whose device node holds a public key is served
+// by, both over a ring that refuses. A test that needs the "could not be signed"
+// path — a consumer served a pairing it holds no key for — calls it instead of
+// letting the command open a real client.
+func mailboxTestSigners(t *testing.T) {
+	t.Helper()
+	prev := mailboxConsumerSigners
+	mailboxConsumerSigners = func(_ context.Context, lc *localcfg.Config) (mailbox.ReplySigner, mailbox.LeaseSigner, error) {
+		version := mailbox.ConsumerCryptoKeyVersionPath(lc.GCPProject, lc.Region)
+		reply, err := mailbox.NewKMSOutboxSigner(mailboxUnsignableRing{}, version)
+		if err != nil {
+			return nil, nil, err
+		}
+		heartbeat, err := mailbox.NewKMSHeartbeatSigner(mailboxUnsignableRing{}, version)
+		if err != nil {
+			return nil, nil, err
+		}
+		return reply, heartbeat, nil
+	}
+	t.Cleanup(func() { mailboxConsumerSigners = prev })
 }
 
 // mailboxDeviceRecord is one record as a phone paired the new way writes it: the
@@ -132,6 +171,7 @@ func TestMailboxServesADeviceNodeWithNoKeychainItem(t *testing.T) {
 	f := newMailboxFixture(t, "# no mailbox block at all\n")
 	device := mailboxSignatureDevice('a')
 	mailboxSeedSignatureDeviceNode(f, mailboxDeviceUID, device.Public().(ed25519.PublicKey))
+	mailboxTestSigners(t)
 	f.db.Set("mailbox/"+mailboxDeviceUID+"/inbox/msg-1", mailboxDeviceRecord(t, "msg-1", mailboxNowMs(), device))
 
 	out, _, err := execute(t, "mailbox", "--once", "--json")

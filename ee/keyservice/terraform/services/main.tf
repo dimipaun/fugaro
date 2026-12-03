@@ -197,7 +197,7 @@ locals {
   # `cryptoKeys` segment above and never the version number — an asymmetric key
   # has no primary version to fall forward to, and a signer naming a version
   # nobody published signs nothing.
-  signer_key_version = "projects/${var.project}/locations/${var.region}/keyRings/${var.keyring}-${var.environment}/cryptoKeys/${var.keys[var.environment]}/cryptoVersions/1"
+  signer_key_version = "projects/${var.project}/locations/${var.region}/keyRings/${var.keyring}-${var.environment}/cryptoKeys/${var.keys[var.environment]}/cryptoKeyVersions/1"
 
   # Which container holds which secret: FUGARO_SECRETS, the config's own roles
   # (knownSecretRoles) against this root's containers. The merchant's role is the

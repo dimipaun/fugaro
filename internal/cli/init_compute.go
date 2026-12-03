@@ -506,8 +506,10 @@ func planChangesSomething(rc tf.ResourceChange) bool {
 // the actAs it deletes are what a run claims with and is served by — so "could
 // not look" is never "nothing is in flight": infra.JobInFlight's rule for the
 // question a deletion rests on, and the caller of that one keeps the job so a
-// later update asks again. The caller of this one prints the line and leaves the
-// grants for the next update, which is what its own line promises.
+// later update asks again. The retiring update prints the line and leaves the
+// grants for the next update; the opt-out's own refusal (BR20) refuses on the
+// same doubt, because the write it guards is the one that calls that removal
+// down.
 //
 // What the count cannot reach at all is not a doubt: an installation with no
 // runs bucket configured stores no run of its own (an answer, not a failure),
@@ -521,12 +523,20 @@ func planChangesSomething(rc tf.ResourceChange) bool {
 // the installation of a managed project has one (the budget database this
 // command's other stages read).
 func (s *computeStage) batchRunsInFlight(ctx context.Context) (inFlight int, answered bool, why string) {
-	e := s.e
+	return batchRunsInFlight(ctx, s.e.lc)
+}
+
+// batchRunsInFlight is the read above for a caller that holds the installation
+// config and no compute stage: the opt-out's own refusal (R16, BR20) counts the
+// same runs the retiring update does, so the two cannot disagree about whether a
+// Batch run is in flight. There is one body and no second derivation of the
+// count.
+func batchRunsInFlight(ctx context.Context, lc *localcfg.Config) (inFlight int, answered bool, why string) {
 	answered = true
-	if e.lc == nil {
+	if lc == nil {
 		return 0, true, ""
 	}
-	url := recordReadURL(e.lc)
+	url := recordReadURL(lc)
 	if url == "" {
 		return 0, true, ""
 	}
@@ -566,9 +576,9 @@ func (s *computeStage) batchRunsInFlight(ctx context.Context) (inFlight int, ans
 		seen[slug+"/"+runID] = true
 		n++
 	}
-	if _, db, err := budgetDBFor(ctx, e.lc); err != nil {
+	if _, db, err := budgetDBFor(ctx, lc); err != nil {
 		answered, why = false, "the registry"
-	} else if agents, err := inFlightRegistry(ctx, db, e.lc); err != nil {
+	} else if agents, err := inFlightRegistry(ctx, db, lc); err != nil {
 		answered, why = false, "the registry"
 	} else {
 		for slug, runs := range agents {
