@@ -25,12 +25,10 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/repofiles"
-	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -446,7 +444,7 @@ func TestUpdateRebuildsTheProjectWhenOneCheckoutIsOnAnotherBranch(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	recordBuiltWorkflow(t, anywhereSandbox, "web", lc.BaseImage(config.BaseKind))
+	putRepoWorkflowRecordFrom(anywhereSandbox, "web", convergeRelease, lc.BaseImage(config.BaseKind))
 	before := len(r.builder.specs)
 	out2, errOut2, err := repeatUpdate(t, r.convergeRig)
 	if err != nil {
@@ -455,16 +453,4 @@ func TestUpdateRebuildsTheProjectWhenOneCheckoutIsOnAnotherBranch(t *testing.T) 
 	if now := len(r.builder.specs); now != before {
 		t.Errorf("the repeat run submitted %d job image build(s), want none: there was nothing left to change\n%s", now-before, out2)
 	}
-}
-
-// recordBuiltWorkflow writes repository repo's workflow wf build record, built
-// from base, into the fixture's record store: what the build's own record step
-// writes in a real Cloud Build, and what the fake builder cannot.
-func recordBuiltWorkflow(t *testing.T, repo, wf, base string) {
-	t.Helper()
-	slug, err := task.Slug("github", repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	records[imagecheck.RecordKey(slug, wf)] = `{"version":1,"fugaro_version":"` + convergeRelease + `","base_ref":"` + base + `"}`
 }
