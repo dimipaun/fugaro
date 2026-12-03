@@ -288,86 +288,13 @@ func (r *initRun) announceBuild(what string, g initflow.Managed) error {
 	return nil
 }
 
-// refreshCloneJobs is part of step 4: a checkout: clone workflow has no
-// derived image to rebuild, so its job's container image moves to the
-// local config's base_images.base directly, through the Cloud Run Admin
-// API (as refreshCheckJob moves the daily check job's), after its own
-// confirmation; no Cloud Build is ever submitted for it.
-//
-// Before any of that (review finding, 0.7.0 safety fix round 2): while the
-// gate was shut no fugaro release could run a checkout: clone workflow's
-// job at all, so this refused to move it onto base_images.base in the first
-// place, before the cloud calls below — the same gate planRepo applied
-// before deploying one. cloneShipped has been true since 0.9.0 shipped the
-// flip, so the call below is a no-op on every plan today and stays for the
-// flip-back the constant's comment describes. refuseClonesNotShipped's error is
-// cloneErr to refreshBuilds' caller, so it never stops the baked rebuild
-// offers the rest of this step makes for the repository's other workflows
-// (same as a declined clone confirmation already does not, see
-// TestRefreshDeclinedCloneJobDoesNotBlockBakedRebuilds).
+// refreshCloneJobs was part of step 4: it moved every `checkout: clone`
+// workflow's job onto the installation's base image, with no Cloud Build. The
+// checkout mode retires (CF2c, D3440): every workflow is baked now, so its job
+// is rebuilt from the repository's own derived image in refreshBuilds and
+// there is no job to move here. It stays, and stays named, for the converge's
+// own citation of it.
 func (r *initRun) refreshCloneJobs(ctx context.Context, p *refreshPlan, t *refreshTarget) error {
-	w := r.stageDetail()
-	var clones []string
-	for _, wf := range p.workflows {
-		if t.cfg.Workflows[wf].Checkout == config.CheckoutClone {
-			clones = append(clones, wf)
-		}
-	}
-	if len(clones) == 0 {
-		return nil
-	}
-	if err := refuseClonesNotShipped(t.spec.Name, "fugaro image refresh", "move", clones); err != nil {
-		return err
-	}
-	newImage := t.lc.BaseImage(config.BaseKind)
-	if newImage == "" {
-		return userErr("the local config has no base_images.%s after the base step, which every checkout: clone workflow's job runs (%s)", config.BaseKind, strings.Join(clones, ", "))
-	}
-	c, err := newInitClients(ctx, t.lc)
-	if err != nil {
-		return err
-	}
-	owner := infra.CheckJobOwner{Repo: t.spec.Name, Label: t.spec.Label}
-	// Every job of a clone workflow is moved, not only the default
-	// account's: with named Claude accounts (gcp.WorkflowVariant, design
-	// docs/named-oauth-tokens/spec.md §4) one fugaro.yaml workflow has a
-	// job per account, each labelled with its own variant key and each
-	// pinned to base_images.base itself (unlike a baked workflow's jobs,
-	// which share the derived image's :latest tag and so move together on
-	// one rebuild).
-	var jobs []string
-	for _, wf := range clones {
-		for _, key := range slices.Sorted(maps.Keys(t.spec.Workflows)) {
-			if key == wf || t.spec.Workflows[key].Name == wf {
-				jobs = append(jobs, key)
-			}
-		}
-	}
-	for _, wf := range jobs {
-		ws := t.spec.Workflows[wf]
-		u, err := infra.PlanWorkflowJob(ctx, c, t.lc.GCPProject, t.lc.Region, ws.Job, wf, newImage, owner)
-		switch {
-		case errors.Is(err, infra.ErrCheckJobShape):
-			return userErr("%v", err)
-		case err != nil:
-			return remote(err)
-		case u == nil:
-			fmt.Fprintf(w, "  %s: the job %s was not found: run fugaro update --repo in the checkout to deploy it (nothing was updated)\n", wf, pluginwire.Printable(ws.Job))
-			continue
-		case !u.Changes():
-			fmt.Fprintf(w, "  %s: No changes: the job already runs from %s\n", wf, pluginwire.Printable(u.NewImage()))
-			continue
-		}
-		fmt.Fprintf(r.w, "  %s: image %s -> %s\n", wf, pluginwire.Printable(u.OldImage()), pluginwire.Printable(u.NewImage()))
-		if err := r.confirm(fmt.Sprintf("updates the checkout: clone workflow %s's job %s in place through the Cloud Run Admin API, as you: its container image moves to %s; no Cloud Build runs, and no other field of the job changes",
-			wf, pluginwire.Printable(u.Job()), pluginwire.Printable(u.NewImage())), "the job was not updated"); err != nil {
-			return err
-		}
-		if err := infra.ApplyWorkflowJob(ctx, c, u); err != nil {
-			return remote(err)
-		}
-		fmt.Fprintf(w, "  updated %s's job\n", wf)
-	}
 	return nil
 }
 
@@ -435,9 +362,6 @@ func (r *initRun) refreshBuilds(ctx context.Context, p *refreshPlan, t *refreshT
 	}
 	var todo, unrecorded []string
 	for _, wf := range p.workflows {
-		if t.cfg.Workflows[wf].Checkout == config.CheckoutClone {
-			continue
-		}
 		kind := t.cfg.Workflows[wf].BaseKind()
 		want := t.lc.BaseImage(kind)
 		if want == "" {

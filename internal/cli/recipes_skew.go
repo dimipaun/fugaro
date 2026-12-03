@@ -5626,20 +5626,10 @@ func governanceImageWarnings(c *config.Config, editionOf func(workflow string) (
 }
 
 // governanceEditionWorkflows are the file's workflows whose job image a build
-// record can speak for. A checkout: clone workflow is not one of them: it is
-// never built, so it has no record of its own, and what its job runs is the
-// installation's base image, which no record describes (design
-// ee-boundary-moves §7). A record left under its key by an earlier life as a
-// base-kind workflow describes an image the job does not run, so reading it
-// would warn about the wrong image rather than about none.
+// record can speak for. Every workflow is baked now (CF2c, D3440), so each is
+// built and has a record of its own.
 func governanceEditionWorkflows(c *config.Config) []string {
-	var out []string
-	for _, name := range slices.Sorted(maps.Keys(c.Workflows)) {
-		if c.Workflows[name].Checkout != config.CheckoutClone {
-			out = append(out, name)
-		}
-	}
-	return out
+	return slices.Sorted(maps.Keys(c.Workflows))
 }
 
 // governanceLaunchSources reports, for the launch's governanceSince gate,

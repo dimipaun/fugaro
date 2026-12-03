@@ -7652,19 +7652,12 @@ func (r *initRun) checkCheckImageKnowsGitSecretID(ready infra.RepoSpec) error {
 	return nil
 }
 
-// cloneWorkflowNames are the distinct workflow names among ws whose
-// resolved checkout is clone, sorted. ws may hold one WorkflowSpec per
-// Claude account variant of the same fugaro.yaml workflow
-// (gcp.WorkflowVariant, keyed by the variant, not the plain name), so this
-// dedupes by WorkflowSpec.Name rather than the map key.
+// cloneWorkflowNames are the distinct workflow names among ws whose resolved
+// checkout is clone, sorted. The checkout mode retires (CF2c, D3440): every
+// workflow is baked now, so the answer is empty, and the gate that reads it is
+// a no-op.
 func cloneWorkflowNames(ws map[string]infra.WorkflowSpec) []string {
-	seen := map[string]bool{}
-	for _, w := range ws {
-		if w.Checkout == config.CheckoutClone {
-			seen[w.Name] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(seen))
+	return nil
 }
 
 // cloudBuilder is the Cloud Build client the builds need. Tests replace
