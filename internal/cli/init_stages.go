@@ -57,6 +57,11 @@ type initEngine struct {
 	fpChecked  string // "", "yes" or "no": the Firebase project's verification, once
 	defaulted  string // the member a new config's launchers and operators defaulted to (init_members.go)
 	newMachine string // set when the installation stage wrote a new machine's config from an existing installation instead of applying
+	// rootCovered is the images edge's answer, memoized: whether this run's own
+	// installation-root inputs are already covered by the fingerprint the
+	// installation's last converged run stored (installationRootCovered,
+	// D3475). A pointer so "not asked yet" is distinct from "asked and no".
+	rootCovered *bool
 
 	// What the record owed as this run found it, read before the first stage
 	// plans (readOwedBefore): the update door clears only the entries of the
@@ -246,6 +251,15 @@ func (e *initEngine) options() initflow.Options {
 		Yes: o.yes, NonInteractive: o.nonInteractive, PlanOnly: o.planOnly,
 		Terminal: r.stdinTerminal(), JSON: o.asJSON, Agent: agentMarker(os.Getenv, r.stdinTerminal()), Out: r.w,
 		Program: o.loopProgram(),
+		// Every stage of this door drives one machine's state — this engine,
+		// its clients, its workdir, the run's writer, and the run's own
+		// options, which a stage sets while it runs so the engines below it
+		// read what the loop said (engineStage.with) — and none of it is
+		// re-entrant. So the loop settles a wave in the canonical order and
+		// runs it one stage at a time: the graph buys this door the order and
+		// the account today, and two stages of it in the cloud at once wait
+		// for the engine to become a value per stage rather than one per run.
+		SharedState: true,
 		// The run's account: one line per stage and the closing line, in place
 		// of the result header and the plan view (CL5b). A run that has no
 		// reporter — --print-vars, --forget, --config-only, or a test's
@@ -2494,6 +2508,56 @@ func (e *initEngine) historyJobOfThisRun() bool {
 // create them (RI2).
 func (e *initEngine) budgetDatabaseKnown() bool {
 	return e.lc.Budget != nil && e.lc.Budget.RTDBURL != ""
+}
+
+// installationRootCovered reports whether this run's own installation-root
+// inputs are already covered by the fingerprint the installation's last
+// converged run stored: the images stage may then submit its builds before the
+// root is planned, because the root it would otherwise wait for plans nothing
+// (D3475). It is the fingerprint match the plan asks for, and never the
+// machine's mere record of a database: an upgrade moves the release, which is a
+// fingerprint input, so a run whose root the record does not cover — one whose
+// plan may add the registry repository, the deployer's grants or the outputs
+// the builds read — waits for it as every other stage does.
+//
+// It refines this run's spec exactly as installRoot does (installationPlanInputs,
+// retire false), writes the same tfvars through prepare, and asks the same store
+// rootUnchanged asks (rootFingerprint, storedRootFingerprint). Any error — the
+// spec that will not refine, the tfvars that will not write, the fingerprint
+// that will not compute — answers false: planning a root that did not need it is
+// cheap, and submitting builds before a root that then applies is the one thing
+// not to do.
+//
+// The answer is memoized: every converge of the same run asks once, and the
+// tfvars the probe writes are the ones installRoot's own prepare writes again.
+func (e *initEngine) installationRootCovered(ctx context.Context) bool {
+	if e.rootCovered != nil {
+		return *e.rootCovered
+	}
+	covered := func() bool {
+		if err := e.setup(ctx); err != nil {
+			return false
+		}
+		spec, im, verifiers, _, err := e.r.installationPlanInputs(ctx, e.c, e.lc, e.spec, false)
+		if err != nil {
+			return false
+		}
+		if _, err := prepare(e.wd, spec, im, verifiers, false); err != nil {
+			return false
+		}
+		vars, err := e.wd.Vars()
+		if err != nil {
+			return false
+		}
+		fp, err := e.r.rootFingerprint(e.wd, vars)
+		if err != nil {
+			return false
+		}
+		_, ok := e.r.storedRootFingerprint(ctx, e.c, spec.StateBucket, fp)
+		return ok
+	}()
+	e.rootCovered = &covered
+	return covered
 }
 
 // budgetBackendOn reports whether the installation has a budget backend at all:
