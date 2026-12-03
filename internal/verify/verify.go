@@ -249,7 +249,13 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	}
 	// What the command is told to measure (D3501). A build, a lint and a test
 	// rerun make no selection of their own: they are handed neither variable
-	// and record no scope, which leaves them exactly as they were.
+	// and record no scope, which leaves them exactly as they were. The
+	// selection an outer verify left in the environment is removed either
+	// way: a command must never measure a selection this verify did not make,
+	// and an outer `fugaro verify test` runs the repository's own tests under
+	// its EnvScope, which a rerun started inside them would otherwise inherit
+	// (TestVerifyRerunMakesNoSelectionOfItsOwn).
+	env = withoutSelection(env)
 	scope := Scope("")
 	if o.Kind == KindTest && !o.Rerun {
 		base := ""
@@ -555,14 +561,21 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 // a command must see the value this verify computed, never one an outer verify
 // left behind. Nothing is written through to env.
 func envWithSelection(env []string, base string, scope Scope) []string {
-	out := make([]string, 0, len(env)+2)
+	return append(withoutSelection(env), EnvBase+"="+base, EnvScope+"="+string(scope))
+}
+
+// withoutSelection is env with any EnvBase and EnvScope an outer verify left
+// behind removed, so a command this verify hands no selection of its own to
+// never sees one.
+func withoutSelection(env []string) []string {
+	out := make([]string, 0, len(env))
 	for _, e := range env {
 		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
 			continue
 		}
 		out = append(out, e)
 	}
-	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
+	return out
 }
 
 func lastTest(stateDir string) (*Record, error) {
