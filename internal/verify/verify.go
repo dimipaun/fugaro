@@ -249,7 +249,9 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	}
 	// What the command is told to measure (D3501). A build, a lint and a test
 	// rerun make no selection of their own: they are handed neither variable
-	// and record no scope, which leaves them exactly as they were.
+	// and record no scope, which leaves them exactly as they were. A selection
+	// an outer verify left in the environment is dropped rather than inherited,
+	// or a command that makes none would measure by one all the same.
 	scope := Scope("")
 	if o.Kind == KindTest && !o.Rerun {
 		base := ""
@@ -260,6 +262,8 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			return Record{}, err
 		}
 		env = envWithSelection(env, base, scope)
+	} else {
+		env = envWithoutSelection(env)
 	}
 
 	var command string
@@ -555,14 +559,23 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 // a command must see the value this verify computed, never one an outer verify
 // left behind. Nothing is written through to env.
 func envWithSelection(env []string, base string, scope Scope) []string {
-	out := make([]string, 0, len(env)+2)
+	out := envWithoutSelection(env)
+	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
+}
+
+// envWithoutSelection is env with any inherited EnvBase and EnvScope dropped:
+// a command that makes no selection of its own is handed neither variable, and
+// an entry an outer verify left behind must not reach it. Nothing is written
+// through to env.
+func envWithoutSelection(env []string) []string {
+	out := make([]string, 0, len(env))
 	for _, e := range env {
 		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
 			continue
 		}
 		out = append(out, e)
 	}
-	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
+	return out
 }
 
 func lastTest(stateDir string) (*Record, error) {
