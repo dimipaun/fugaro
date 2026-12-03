@@ -129,16 +129,16 @@ const providerEntriesSince = "0.27.0"
 // or landing the arm without flipping it, fails there instead of in a release.
 var providerEntriesLoaderShipped = true
 
-// errProviderEntriesUnreadable is what a bundle holding a key of either
-// provider-key family is answered with while providerEntriesLoaderShipped is
+// errProviderEntriesUnreadable is what a bundle holding a key of a
+// named-provider family is answered with while providerEntriesLoaderShipped is
 // false: the reading is refused whole, the way every read that could not be made
-// is (unreadable), and not taken around the family. Both are named, because the
-// release that teaches the loader C1's family reads the project's per-provider
-// entry (credsvc.ProjectProviderPrefix) by the same arm. What the refusal states
-// is a fact about the document — the service the same run deploys cannot read it
-// — which is the kind of fact the switch is read from, and not a read that
-// failed at a store.
-var errProviderEntriesUnreadable = fmt.Errorf("the document holds an entry of a named-provider family (%s or %s) and the loader this release's service is built with knows no key of either, so that service answers the whole document with credsvc.ErrBundleUnknownKey rather than serving the entries around it", credsvc.RepoCredentialPrefix, credsvc.ProjectProviderPrefix)
+// is (unreadable), and not taken around the family. The message names C1's
+// family, the one the release constant beside it is about; the project's
+// per-provider entry (credsvc.ProjectProviderPrefix) is the same release's and
+// the gate reaches it too. What the refusal states is a fact about the document
+// — the service the same run deploys cannot read it — which is the kind of fact
+// the switch is read from, and not a read that failed at a store.
+var errProviderEntriesUnreadable = fmt.Errorf("the document holds an entry of %s (C1's named-provider family) and the loader this release's service is built with knows no key of that family, so that service answers the whole document with credsvc.ErrBundleUnknownKey rather than serving the entries around it", credsvc.RepoCredentialPrefix)
 
 // stageAccountServedSince is the first fugaro release whose credentials
 // service serves a mixed stage account — the release KS9 lands in — and it is

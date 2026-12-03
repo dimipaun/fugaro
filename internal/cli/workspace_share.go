@@ -167,7 +167,7 @@ func runWorkspaceShare(cmd *cobra.Command, credential string, o *workspaceShareO
 		if refusal, refused := workspaceShareRepositoryCredential(credential); refused {
 			return userErr("%s", refusal)
 		}
-		return userErr("%s is not a credential the workspace can offer its members: a member's runs are served a model credential (a Claude account's name, anthropic-api-key, a key credential's name, a provider key — the project's provider-key, its per-provider entry provider-key--<provider>, or a repository's named entry of that family) and the two forge credentials (bitbucket-token, github-app-key), and this name is none of them (fugaro creds list shows the workspace's own bundle)", credential)
+		return userErr("%s is not a credential the workspace can offer its members: a member's runs are served a model credential (a Claude account's name, anthropic-api-key, a key credential's name, a provider key — the project's provider-key or a repository's named entry of that family) and the two forge credentials (bitbucket-token, github-app-key), and this name is none of them (fugaro creds list shows the workspace's own bundle)", credential)
 	}
 	if entry.Kind == localcfg.WorkspaceSharedModel {
 		if len(o.covers) > 0 {
