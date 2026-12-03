@@ -858,7 +858,7 @@ func TestDoctorCatalogImageNamesTheBuildCommand(t *testing.T) {
 		if c == nil || c.Severity != "warning" || !strings.Contains(c.Problem, "0.31.0") || !strings.Contains(c.Problem, "0.32.0") {
 			t.Fatalf("check %+v", c)
 		}
-		if c.Fix != "the daily image check rebuilds it; to do it now: fugaro image build go" {
+		if c.Fix != "fugaro image build go rebuilds it from this installation's base" {
 			t.Errorf("fix = %q, want the entry's own build", c.Fix)
 		}
 	})

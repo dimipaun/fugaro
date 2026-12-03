@@ -692,7 +692,7 @@ func catalogImageChecks(ctx context.Context, env *cloudEnv, rb *blobx.Bucket, re
 		if old, pin := catalogBaseBehind(env.lc, rec); old != "" {
 			out = append(out, doctorCheck{ID: "image-catalog-" + name, Severity: "warning",
 				Problem: fmt.Sprintf("workflow %s runs the project image catalog's entry %s, whose image was built from base image %s, older than this installation's pin %s: its jobs run a base the installation has moved past", name, e.Name, old, pin),
-				Fix:     "the daily image check rebuilds it; to do it now: fugaro image build " + e.Name})
+				Fix:     "fugaro image build " + e.Name + " rebuilds it from this installation's base"})
 			continue
 		}
 		key, err := config.CatalogDockerfileKey(e.Name)
