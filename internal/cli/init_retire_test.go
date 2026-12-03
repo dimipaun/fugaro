@@ -2999,3 +2999,73 @@ func TestUpdateRecordInAnUnwritableStateDirectoryIsReported(t *testing.T) {
 		t.Error("a record was read out of a state directory that is a file")
 	}
 }
+
+// TestRetireWalkGoesOnPastOneRepositorysError is D3644's walk half (UR2): one
+// repository whose own root cannot be read holds that repository for the owner
+// and the walk goes on, retiring the repositories behind it in the same update.
+// The read that fails is the root's terraform initialising against the
+// installation's state bucket -- a 403 there, or a state that will not open --
+// which is a refusal about that repository and about nothing else.
+//
+// Before this the walk returned the error (init_retire.go's own `return err`):
+// the repositories the run had read were left alone, the ones behind the
+// failure were never looked at, and one repository's permission left a whole
+// project on its per-repository terrace for ever.
+func TestRetireWalkGoesOnPastOneRepositorysError(t *testing.T) {
+	const repo = enrolledRootsSandbox
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{
+		repos: []string{enrolledRootsSibling, repo}, rooted: []string{enrolledRootsSibling, repo},
+		proxy: true, forget: true,
+	})
+	// The sibling's root is read first (canonicalViews orders the project's
+	// repositories), and its terraform does not initialise: the state bucket
+	// refuses it. The terraform key is root-scoped, so only the walk's own
+	// roots are answered by it.
+	r.script["init@repo"] = []map[string]any{
+		{"exit": 1, "stderr": "Error: Failed to get existing workspaces: 403 forbidden"},
+		{"exit": 0},
+	}
+	// The held repository's state is never read, so the sequence's first answer
+	// is the repository's behind it -- and the second is its emptied state
+	// object, which a versioned bucket lets go of (forgetRetiredRoot).
+	r.script["show -json@repo"] = []map[string]any{
+		{"stdout": repoRootStateDoc(t, r.slug[repo])},
+		{"stdout": emptyStateDoc},
+	}
+	r.save(t)
+
+	out, err := r.update(t)
+	if err == nil {
+		t.Fatalf("a run that held a repository reported success:\n%s", out)
+	}
+	if got := ExitCode(err); got != ExitUserError {
+		t.Fatalf("the run is exit %d, want %d: one repository's refusal is held for the owner, never a failure of the whole update\n%s",
+			got, ExitUserError, out)
+	}
+
+	// The refusal is one repository's own line, in the contract's needs-you
+	// state, and it says which repository and why.
+	want := "held for you (repository): " + enrolledRootsSibling + ": its own root is not retired here"
+	if !strings.Contains(out, want) {
+		t.Errorf("the run does not hold %s:\n  want %q\n%s", enrolledRootsSibling, want, out)
+	}
+
+	// The held repository is left exactly as it was: its state removal, its
+	// plan and its apply never ran.
+	for _, j := range []string{enrolledJobName(r.slug[enrolledRootsSibling]), enrolledCheckJobName(r.slug[enrolledRootsSibling])} {
+		if !r.run.HasJob(j) {
+			t.Errorf("%s is gone: the repository the run held was retired anyway", j)
+		}
+	}
+	if names := r.stateObjects(t, enrolledRootsSibling); len(names) == 0 {
+		t.Errorf("the held repository's state object went, so a later update has nothing left to retire")
+	}
+
+	// And the walk did not stop: the repository behind the failure was retired
+	// in this very update.
+	for _, j := range []string{enrolledJobName(r.slug[repo]), enrolledCheckJobName(r.slug[repo])} {
+		if r.run.HasJob(j) {
+			t.Errorf("%s is still there: the walk stopped at the first repository's error instead of retiring %s", j, repo)
+		}
+	}
+}
