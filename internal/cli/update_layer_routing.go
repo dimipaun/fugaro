@@ -49,9 +49,10 @@ import (
 // retired key left where it is is a key this release still reads and names
 // (D3063).
 //
-// It asks nothing, and it is the update door's alone: `fugaro setup` creates an
+// It asks nothing, it is the update door's alone — `fugaro setup` creates an
 // installation rather than moving one, and a run that only planned wrote
-// nothing.
+// nothing — and a coding agent's session rewrites neither layer document, the
+// offer above being the one thing it still gets.
 
 // The step's lines, each a constant because a person reads them and their
 // length is pinned (TestMessagesAreLaconic, CLAUDE.md's bound on what a command
@@ -241,15 +242,14 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	var held bytes.Buffer
 	if _, err := publishLayer(ctx, &held, b, l, false, at, rec, nil); err != nil {
 		fmt.Fprint(r.w, held.String())
-		if errors.Is(err, errLayerWritten) {
-			// The bytes landed and only the record did not: the file is stripped
-			// anyway, so the two are still the same document, and the next update
-			// converges over the object it finds instead of publishing the key
-			// back out of the file.
-			e.stripTheLocalLayerFile(names)
-			return
-		}
 		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.LayerKey, safetext.FieldErr(err)))
+		// The record is the one failure that comes after the bytes landed
+		// (errLayerWritten), and the file is stripped on that path too: the
+		// object IS the stripped document, and a file left writing the key
+		// beside it is the difference the next update publishes straight back.
+		if errors.Is(err, errLayerWritten) {
+			e.stripTheLocalLayerFile(names)
+		}
 		return
 	}
 	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.LayerKey, names)
