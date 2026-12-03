@@ -1383,6 +1383,178 @@ func TestAnOlderImageIsRefusedAtLaunch(t *testing.T) {
 	}
 }
 
+// tableOtherRepoYAML routes a repository's models to a source that admits
+// another repository alone: the table is published and this repository is on
+// the release-1 bridge (ChainServes false), which is the state X1's gate leaves
+// alone — its job keeps every mount, and an older image of it runs as its file
+// says (R25).
+const tableOtherRepoYAML = `model_routing:
+    - match: claude-*
+      chain:
+        - kind: anthropic
+          admit:
+            - other/repo
+`
+
+// tableLaunchYAML is the repository file X1's gate is judged for: `agent.auth:
+// vertex`, the one auth the credentials service's bridge does not serve
+// (infra.CredentialsServiceServes admits cascade, api-key and oauth), so a
+// refusal on this path is the table's own gate's and never serviceAuthGate's
+// bridge arm. It is oauthLaunchYAML's shape with the one word the auth differs
+// in, which is what the two files it is compared with carry too.
+const tableLaunchYAML = `version: 1
+project: aurora
+git: { provider: github }
+agent:
+  auth: vertex
+workflows:
+  web: { commands: { build: sh build.sh, test: sh test.sh } }
+`
+
+// TestAnOlderImageIsRefused is X1's own gate (release 2): a repository the
+// project's routing table serves is not launched onto a job image whose runner
+// predates the table (tableServedSince, release 1). From release 1's flips on
+// the job of such a repository mounts no model credential of its own at all —
+// what its mounts are derived from is the table and not its `agent.auth`
+// (infra.CredentialsServiceServesChains, the switch dropModelMounts reads) — so
+// a runner that knows neither the table nor the service that serves its chain
+// makes every call on a key and a token that are not there, with the launch
+// already paid for.
+//
+// The judge is the one every *Since gate uses, against release 1 — the release
+// whose runner carries the table and the flips that take the mounts away — and
+// the rows are the gate's condition taken apart: a repository a source of the
+// table admits is refused on the image below it, while a published table that
+// admits another repository alone (the release-1 bridge, where every mount
+// stays) and a project that publishes no table at all are admitted — neither
+// holds a mountless job, and each is judged by every gate it always was (R25) —
+// and the row on release 1's own image holds the other end.
+//
+// The admitted rows end at policyImageGate rather than at the launch, the way
+// TestAnOlderImageIsRefusedAtLaunch's do and for the same reason: every node
+// this reader reads is policy version 5 or later, whose release is newer than
+// the image those rows run on.
+func TestAnOlderImageIsRefused(t *testing.T) {
+	const old = "ghcr.io/dimipaun/fugaro-base:0.31.7"
+	const atRelease1 = "ghcr.io/dimipaun/fugaro-base:" + tableServedSince
+	for _, tc := range []struct {
+		name    string
+		table   string
+		base    string
+		refused bool
+	}{
+		{"a table-served repository on an image below release 1", chainTableYAML, old, true},
+		{"the table admits another repository alone", tableOtherRepoYAML, old, false},
+		{"the project publishes no table", "", old, false},
+		{"the job image is release 1's", chainTableYAML, atRelease1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLaunchBudget(t, "enforce")
+			strictServedGates(t)
+			f.appendConfig(t, proxiedBlock)
+			if tc.table != "" {
+				f.appendConfig(t, tc.table)
+			}
+			publishPolicy(t, f, cascadePolicyWithMode("enforce"))
+			projectJobCheckoutYAML(t, tableLaunchYAML)
+			writeBuildRecord(t, f.cloudFixture, appSlug, "web", tc.base)
+			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", budgetRun, "Add a feature")
+			switch {
+			case tc.refused && err == nil:
+				t.Fatal("a repository whose project's routing table serves it was launched onto a job image whose runner predates the table: its job mounts no model credential of its own, so the run would die at its first model call with no key and no account to fall back on (X1, R25)")
+			case tc.refused:
+				for _, want := range []string{tableServedSince, "routing table serves", "job mounts no model credential", "fugaro update"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("the refusal does not name %q: %v", want, err)
+					}
+				}
+				if launchedAny(f) {
+					t.Error("the refused launch started an execution")
+				}
+				if storedTaskFor(t, f.cloudFixture, appSlug) {
+					t.Error("the refused launch stored a task")
+				}
+			case !tc.refused && err != nil && imageGateOnly(err, tc.base):
+				return
+			case !tc.refused && err != nil:
+				t.Fatalf("a launch this gate does not judge was refused: %v", err)
+			case !launchedAny(f):
+				t.Error("a launch this gate does not judge started no execution")
+			}
+		})
+	}
+}
+
+// TestTableServedGateLeavesAReviewLaunchAlone: a review launch is not judged by
+// X1's gate, because the table takes no mount away from one. A review run does
+// not run on the repository's own job at all: it runs on the review-only
+// variant, whose container mounts nothing and is told the service's address by
+// its own deployment (O1, internal/infra's reviewVariant) — the same shape the
+// vault gate leaves alone. Its own model path is still the service's (CSR13),
+// judged by serviceAuthGate's other arm (serviceAuthSince), so exempting this
+// arm refuses nothing a review run is served by. So the same fixture that is
+// refused as an ordinary launch is admitted as a review one, and the mode is
+// the only difference between the two calls.
+func TestTableServedGateLeavesAReviewLaunchAlone(t *testing.T) {
+	const old = "ghcr.io/dimipaun/fugaro-base:0.31.7"
+	f := newLaunchBudget(t, "enforce")
+	strictServedGates(t)
+	f.appendConfig(t, proxiedBlock)
+	f.appendConfig(t, chainTableYAML)
+	publishPolicy(t, f, cascadePolicyWithMode("enforce"))
+	projectJobCheckoutYAML(t, tableLaunchYAML)
+	writeBuildRecord(t, f.cloudFixture, appSlug, "web", old)
+	env := fileEnv(t, f.cloudFixture)
+	slug, spec := appSlug, &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
+	if err := env.tableServedGate(context.Background(), slug, spec, "", false, io.Discard); err == nil {
+		t.Fatal("the ordinary launch of a table-served repository was admitted on an image below release 1: its job mounts no model credential of its own, so the image has to know the table — and the review half below only means anything because this half refuses first")
+	}
+	spec.Mode = recipe.ModeReview
+	if err := env.tableServedGate(context.Background(), slug, spec, "", false, io.Discard); err != nil {
+		t.Errorf("a review launch of the same repository was refused by the table's gate: a review run mounts no model credential of its own and its job carries no table, so the table takes nothing away from it (O1): %v", err)
+	}
+}
+
+// TestOAuthServiceGateRefusesAnUnservedOAuthLaunch is X1's launcher half: this
+// release's runner builds every job's agent as the cascade's (agentenv's
+// chainServed), so a job's agent holds no subscription token of its own. An
+// `oauth` repository the credentials service does not serve has no gateway to
+// reach the service through, so the run would stop at its first stage with
+// nothing to call with; the launch is refused — before the claim and the task —
+// with the update that deploys the service, rather than started and paid for.
+//
+// Its two ends are the servable repository, whose job is handed the service's
+// address (credentialsServiceLaunchEnv) and is admitted, and the review launch,
+// which is not judged at all: a review run's variant carries the address from
+// its own deployment (O1) — the same exemption the table's gate gives it.
+func TestOAuthServiceGateRefusesAnUnservedOAuthLaunch(t *testing.T) {
+	old := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = old })
+	f := newLaunchBudget(t, "enforce")
+	strictServedGates(t)
+	projectJobCheckoutYAML(t, oauthLaunchYAML)
+	spec := &task.Spec{Version: 1, RunID: budgetRun, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
+	if err := fileEnv(t, f.cloudFixture).oauthServiceGate(context.Background(), spec); err != nil {
+		t.Fatalf("an oauth repository this installation's service serves was refused: %v", err)
+	}
+	f.noCredentialsService(t)
+	env := fileEnv(t, f.cloudFixture)
+	err := env.oauthServiceGate(context.Background(), spec)
+	if err == nil {
+		t.Fatal("an oauth launch with no credentials service was admitted: this release's runner hands a job's agent no subscription token of its own (X1), so the run would stop at its first stage with nothing to call with")
+	}
+	for _, want := range []string{"oauth", "credentials service", "fugaro update"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+	spec.Mode = recipe.ModeReview
+	if err := env.oauthServiceGate(context.Background(), spec); err != nil {
+		t.Errorf("a review launch of an oauth repository was refused by the oauth gate: a review run's variant carries the service's address from its own deployment (O1): %v", err)
+	}
+}
+
 // vaultLaunchYAML is oauthLaunchYAML's shape with the one thing B3.8's gate
 // reads and no other launch test declares: a workflow whose own `secrets:`
 // names a value. The declaration is the whole of the worked half — the gate

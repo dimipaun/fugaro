@@ -1084,6 +1084,14 @@ func TestUpdateRefreshesTheServicesJobTable(t *testing.T) {
 // service still refuses.
 func TestAnOnboardingConvergeNamesTheNewRepositoriesJobs(t *testing.T) {
 	r := credentialsRig(t)
+	useFakeBuilder(t)
+	// The checkout stage's own image build is what reads the budget database
+	// before it writes its lease, and a healthy installation's is marked and
+	// names its project (checkDBProject, requireOwnBudgetDB). The rig holds the
+	// credentials rules marker alone: every test built on it before this one
+	// stopped short of building an image.
+	r.db.Set(budget.PathMark, auroraMark())
+	r.db.Set(budget.PathProject, initProjectName)
 	r.repoReady(t)
 	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
 	credentialsOutputs(t, r)
@@ -1142,11 +1150,12 @@ func TestAnOnboardingConvergeNamesTheNewRepositoriesJobs(t *testing.T) {
 	t.Cleanup(func() { openRecordBucket = openRecords })
 	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return blobx.Open(ctx, "file://"+records) }
 
-	// The workflow runs the base image directly (checkout: clone), so the
-	// checkout stage's cloud step has no build to submit: what this test is
-	// about is the installation apply and the table it writes, and a billable
-	// build of a fixture's own app would only stand between the two.
-	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", cloneCheckoutYAML("bitbucket", "cascade", "aurora")))
+	// Every workflow is baked now (CF2c, D3440), so the checkout stage's cloud
+	// step submits the repository's own image build; the fake builder stands in
+	// for Cloud Build. What this test is about is the installation apply and the
+	// table it writes, and a real build of a fixture's own app would only stand
+	// between the two.
+	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", onboardingCheckoutYAML("bitbucket", "cascade", "aurora")))
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut
 	if err != nil {
@@ -1529,7 +1538,7 @@ func TestUpgradeNoteNamesTheStage(t *testing.T) {
 		"agent.auth: cascade",
 		"must mount no model credential at all",
 		"fugaro update --firebase-project",
-		"fugaro update --repo .",
+		"One `fugaro update` of the project reaches every other repository of it",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the note lacks %q:\n%s", want, out)
@@ -1555,7 +1564,7 @@ func TestUpgradeNoteCredentialsClauseIsSilentWithoutCascade(t *testing.T) {
 	}
 	cfg := &config.Config{}
 	cfg.Agent.Auth = config.AuthCascade
-	if got := jobConfigCopyCredentialsNote(cfg); !strings.Contains(got, "fugaro update --firebase-project") || !strings.Contains(got, "fugaro update --repo .") {
+	if got := jobConfigCopyCredentialsNote(cfg); !strings.Contains(got, "fugaro update --firebase-project") || !strings.Contains(got, "One `fugaro update` of the project reaches every other repository of it") {
 		t.Errorf("the clause does not name the steps for %s: %q", config.AuthCascade, got)
 	}
 }
@@ -2543,11 +2552,11 @@ func TestAFailedPolicyReadKeepsTheVerifierList(t *testing.T) {
 	}
 }
 
-// cloneCheckoutYAML is checkoutYAML for a repository whose one workflow runs
-// the base image directly: no build, so a converge that reaches the checkout
-// stage's cloud step has nothing billable to submit.
-func cloneCheckoutYAML(provider, auth, project string) string {
-	return "version: 1\nproject: " + project + "\ngit: { provider: " + provider + " }\nagent: { auth: " + auth + " }\nworkflows:\n  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
+// onboardingCheckoutYAML is checkoutYAML for the repository a converge
+// onboards: one workflow, which every release from this one deploys as a baked
+// job (CF2c, D3440).
+func onboardingCheckoutYAML(provider, auth, project string) string {
+	return "version: 1\nproject: " + project + "\ngit: { provider: " + provider + " }\nagent: { auth: " + auth + " }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 }
 
 // TestUpdateRendersNoPeoplesListOnAnInstallationOfNoWorkspace is one half of

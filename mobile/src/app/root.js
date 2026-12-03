@@ -96,8 +96,11 @@ export const NO_ACCOUNT = 'No account yet. Add an installation to begin.';
  *   passes `React.useSyncExternalStore(demo.subscribe, demo.state)`; a test
  *   passes a function returning the state it wants rendered. It is an argument
  *   because this file may not import React's hooks (see the header).
- * @param {{ first: Function, demo: Function }} options.screens the two screens
- *   the body can hold, each a function of the demo state
+ * @param {{ first: Function, demo: Function, text?: Function }} options.screens
+ *   the screens the body can hold. `first` and `demo` are functions of the demo
+ *   state; `text` is the composer view (X3's mount of `src/text`), a component
+ *   the entry builds over its composer, optional so a root with no composer --
+ *   and `root.test.js` -- draws none.
  * @param {Function} options.onLeaveDemo what the banner's way out does (the
  *   demo controller's `leave`)
  */
@@ -119,6 +122,9 @@ export function createRoot({ React, store, View, Text, Pressable, useDemo, scree
   if (screens === null || typeof screens !== 'object'
     || typeof screens.first !== 'function' || typeof screens.demo !== 'function') {
     throw new TypeError('createRoot needs the two screens');
+  }
+  if (screens.text !== undefined && typeof screens.text !== 'function') {
+    throw new TypeError('createRoot needs a component for the composer screen, or none');
   }
   if (typeof onLeaveDemo !== 'function') {
     throw new TypeError('createRoot needs what leaving the demo does');
@@ -167,6 +173,12 @@ export function createRoot({ React, store, View, Text, Pressable, useDemo, scree
           { type: SHELL.BODY, key: 'account' },
           current === null ? NO_ACCOUNT : `Account: ${current}`,
         ),
+        // The composer view (X3), when the entry supplies one. It is drawn
+        // last and outside the demo: a shared spec loads into it, and the demo
+        // has no session to start.
+        ...(screens.text === undefined
+          ? []
+          : [React.createElement(screens.text, { key: 'composer' })]),
       ];
     children.push(React.createElement(View, { type: SHELL.BODY, key: 'body' }, ...body));
 

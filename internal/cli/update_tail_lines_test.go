@@ -5,7 +5,7 @@ package cli
 //
 // They run after the loop has ended and after its stage lines have all printed,
 // so before NU6 they were the run's silent part: an update's whole account was
-// the converge's stages and the closing line, and the eleven things the door
+// the converge's stages and the closing line, and the twelve things the door
 // does after them — the budget mode's raise, the roster's admins, the run
 // index — happened off the screen. A person updating to find out what changed
 // reads a step line for each of them now, and the closing line that counts the
@@ -30,6 +30,7 @@ const (
 var tailStepNames = []string{
 	tailStepBudgetMode,
 	"Naming the values a release behind left",
+	"Retired routing keys",
 	"Converging the creation fact",
 	"Publishing the project's admins",
 	"Copying workflow secrets",

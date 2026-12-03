@@ -1,14 +1,15 @@
 package cli
 
-// The workflow secrets record `fugaro update` writes (B3.1 of
-// docs/secrets-brokering/implementation-plan.md, D2073): what one repository's
-// workflows may fetch from the credentials service, by name.
+// The workflow-secrets record `fugaro update` used to write (B3.1 of
+// docs/secrets-brokering/implementation-plan.md, D2073), and the `fugaro_p_`
+// grammar copy it still makes (IS5, D3325).
 //
-// The record is the answer the service cannot compute for itself — which
-// container a workflow secret resolves to is Readiness's, and the service holds
-// no operator's local config to read the allow-list out of (F33, D1262) — so
-// what these tests hold is that the run writes the containers the repository's
-// own job mounts, and not a name it took again from somewhere else.
+// UO7 (D3459) moved the authority for which container a workflow secret is read
+// from to the repository's own `fugaro.yaml`, read at fetch, with the record a
+// fallback for a code host that could not be reached; this release stops writing
+// the record. What these tests hold is that `update` writes none, leaves one a
+// previous release left exactly as it is, and still copies each project copy
+// into the grammar.
 
 import (
 	"context"
@@ -23,7 +24,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/secretname"
@@ -75,159 +75,62 @@ func workflowSecretsOf(t *testing.T, r *convergeRig, slug string) (creds.Workflo
 	return rec, found
 }
 
-// TestUpdateWritesTheWorkflowSecretsTheJobMounts: one `fugaro update` of an
-// installation that carries no record at all leaves the record a repository's
-// workflows are served from, and it names the container each of the workflow's
-// secrets is read from — the project's for the name the operator's allow-list
-// covers, the repository's own for the other.
+// TestUpdateWritesNoWorkflowSecretsRecord: one `fugaro update` writes no
+// `creds/workflowsecrets/<slug>` record at all. The service reads a
+// repository's own `fugaro.yaml` at fetch (UO7, D3459) and the record is the
+// fallback for a code host that could not be reached; `update` stops writing it
+// so the release after this one can delete the record and that fallback.
 //
-// This is the HARD RULE's own test as well as the record's: the node is new
-// with this release, so an installation that ran the release behind has none,
-// and the assertion is that the one command the user is told to run is the
-// whole of it — the record is there afterwards and doctor is clean
-// (convergeOn's own two checks, which fatals on a run that stopped at a stage
-// needing a person, on a run that failed, and on a doctor check it left
-// firing).
-func TestUpdateWritesTheWorkflowSecretsTheJobMounts(t *testing.T) {
-	r, slug := workflowSecretsRig(t)
-	if v := r.db.Value(creds.PathWorkflowSecrets(slug)); v != nil {
-		t.Fatalf("the fixture carries a record at %s already (%v): the state this test is about is an installation that has not run the release that writes one", creds.PathWorkflowSecrets(slug), v)
-	}
-
-	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-
-	rec, found := workflowSecretsOf(t, r, slug)
-	if !found {
-		t.Fatalf("%s is not there after `fugaro update` alone: an installation one release behind would need a second command to be served its workflow secrets", creds.PathWorkflowSecrets(slug))
-	}
-	if rec.Version != creds.WorkflowSecretsVersion {
-		t.Errorf("the record's version is %d, want %d", rec.Version, creds.WorkflowSecretsVersion)
-	}
-	want := map[string][]creds.WorkflowSecret{
-		"app": {
-			{Env: "DEPLOY_TOKEN", ID: gcp.ProjectSecretID(initProjectName, "deploy-token")},
-			{Env: "NPM_TOKEN", ID: gcp.SecretID(slug, "npm-token")},
-		},
-	}
-	if len(rec.Workflows) != len(want) {
-		t.Fatalf("the record holds %v; want exactly %v — a workflow mounting no secret is absent from the map rather than recorded with none", rec.Workflows, want)
-	}
-	for name, rows := range want {
-		if got := rec.Workflows[name]; !slices.Equal(got, rows) {
-			t.Errorf("the record's %s workflow holds %v; want %v", name, got, rows)
+// A record already there is left exactly as it is and never rewritten: it is
+// what a run of the release behind reads (version 1, G4), and this step is gone
+// rather than changed.
+func TestUpdateWritesNoWorkflowSecretsRecord(t *testing.T) {
+	t.Run("none is written", func(t *testing.T) {
+		r, slug := workflowSecretsRig(t)
+		if _, found := workflowSecretsOf(t, r, slug); found {
+			t.Fatalf("the fixture carries a record at %s already: the state this test is about is an installation with none", creds.PathWorkflowSecrets(slug))
 		}
-	}
 
-	// A person reads the same fact the service will: the run says what it
-	// recorded and where, so an installation whose workflows are served nothing
-	// has a line to look at rather than a silent absence.
-	if !strings.Contains(out, creds.PathWorkflowSecrets(slug)) {
-		t.Errorf("the run does not name %s, the record it wrote: the line is how a person knows the service has this repository's workflows\n%s", creds.PathWorkflowSecrets(slug), out)
-	}
-}
+		out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-// TestUpdateWorkflowSecretsFollowTheAllowList: the record names the container
-// the JOB mounts, and for a project-wide workflow secret that is the
-// operator's allow-list's answer and not the existence of the container.
-//
-// The fixture is the case where the two disagree: npm-token has BOTH a
-// project-wide container, stored and readable, and the repository's own, and
-// the workflow_secrets block lists only deploy-token, so nothing admits this
-// repository to npm-token project-wide. A record written from "which container
-// could the service read" would name the project's container for npm-token,
-// and what the job actually mounts is the repository's own (Readiness's
-// repo-wins-else-project precedence, F33). The service reading such a record
-// would serve a value the run never gets.
-func TestUpdateWorkflowSecretsFollowTheAllowList(t *testing.T) {
-	r, slug := workflowSecretsRig(t)
-	// The one line this test adds to the fixture: the project-wide container of
-	// a name no workflow_secrets entry covers.
-	r.seedProjectKey(t, "npm-token")
-
-	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-
-	rec, found := workflowSecretsOf(t, r, slug)
-	if !found {
-		t.Fatalf("%s is not there after `fugaro update` alone", creds.PathWorkflowSecrets(slug))
-	}
-	got := rec.Workflows["app"]
-	want := []creds.WorkflowSecret{
-		{Env: "DEPLOY_TOKEN", ID: gcp.ProjectSecretID(initProjectName, "deploy-token")},
-		{Env: "NPM_TOKEN", ID: gcp.SecretID(slug, "npm-token")},
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("the record's app workflow holds %v; want %v — the allow-list decides which container the job mounts, and a project-wide container that exists for a name it does not cover is not it", got, want)
-	}
-}
-
-// TestUpdateWorkflowSecretsAreWrittenByAnyDoorThatAppliedTheRoot: what the
-// step is gated on is the applied root and not the command that asked for it.
-//
-// The plan is the state it writes nothing in: --plan-only is where a coding
-// agent's session reaches this engine (the loop plans an engine stage
-// read-only, and a session applies none), and `--yes`'s help promises that a
-// session "changes nothing outside this machine" — a record published out of a
-// run that applied nothing is exactly the write that promise does not have,
-// and the mounts such a run resolved are ones no job carries.
-//
-// Both doors that apply a repository's root write, and the same fixture writes
-// under each: `fugaro setup --repo` onboards a repository by applying its root
-// and deploying its job exactly as `fugaro update --repo` does (runInitRepo →
-// repoEngine, one engine, no door condition), so a repository onboarded that
-// way mounts its secrets and — with the door refused here — would have been
-// served nothing by the service until a later `fugaro update` ran in its
-// checkout, which is a cascade job halted with no command that fixes it.
-//
-// The fixture's ready carries the mounted container because that is what
-// repoEngine hands this step: Readiness's output for a root that was applied,
-// never the pre-Readiness spec and never a re-resolution (update_workflowsecrets.go).
-func TestUpdateWorkflowSecretsAreWrittenByAnyDoorThatAppliedTheRoot(t *testing.T) {
-	slug := mustSlug("github", "acme/app")
-	call := func(t *testing.T, o *initOptions) *gcpfake.RTDB {
-		t.Helper()
-		db := gcpfake.NewRTDB(t)
-		db.Set(budget.PathProject, initProjectName)
-		db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "version": 1, "project": initProjectName, "gcp_project": initProject})
-		lc := &localcfg.Config{
-			Version: 1, Name: initProjectName, GCPProject: initProject, Region: "us-east5",
-			Budget:    &localcfg.Budget{Mode: "enforce", PerRunUSD: 5, RTDBURL: db.URL, FirebaseProject: initProject},
-			Endpoints: localcfg.Endpoints{NoAuth: true},
+		if _, found := workflowSecretsOf(t, r, slug); found {
+			t.Fatalf("%s is there after `fugaro update`: the step that wrote it is gone, and the service reads the repository's own fugaro.yaml (D3459)", creds.PathWorkflowSecrets(slug))
 		}
-		ready := infra.RepoSpec{
-			Slug: slug, Name: "acme/app",
-			Secrets: map[string]string{"npm-token": "fugaro-acme-app-npm-token-1a2b"},
-		}
-		cfg := &config.Config{Workflows: map[string]config.Workflow{
-			"app": {Secrets: []config.Secret{{Name: "npm-token", Env: "NPM_TOKEN"}}},
-		}}
-		(&initRun{o: o, w: &strings.Builder{}}).writeWorkflowSecrets(t.Context(), lc, ready, cfg)
-		return db
-	}
-
-	t.Run("a plan", func(t *testing.T) {
-		db := call(t, &initOptions{door: updateDoor.name, planOnly: true})
-		if v := db.Value(creds.PathWorkflowSecrets(slug)); v != nil {
-			t.Errorf("%s exists after a plan (%v): --plan-only changes nothing outside this machine, and a coding agent's session reaches this engine the same way", creds.PathWorkflowSecrets(slug), v)
+		if strings.Contains(out, creds.PathWorkflowSecrets(slug)) {
+			t.Errorf("the run names %s, the record it no longer writes:\n%s", creds.PathWorkflowSecrets(slug), out)
 		}
 	})
-	for _, door := range []string{setupDoor.name, updateDoor.name} {
-		t.Run(door+", applied", func(t *testing.T) {
-			db := call(t, &initOptions{door: door})
-			if db.Value(creds.PathWorkflowSecrets(slug)) == nil {
-				t.Fatalf("%s is not there after `%s` applied the repository's root: the job this run deployed mounts the fixture's secret, and the service reads the record and no config of ours", creds.PathWorkflowSecrets(slug), door)
-			}
-			client, err := newBudgetClient(t.Context(), db.URL, true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			rec, found, err := creds.ReadWorkflowSecrets(t.Context(), client, slug)
-			if err != nil || !found {
-				t.Fatalf("the record the run wrote does not read back: found=%v err=%v", found, err)
-			}
-			if got := rec.Workflows["app"]; len(got) != 1 || got[0].Env != "NPM_TOKEN" || got[0].ID != "fugaro-acme-app-npm-token-1a2b" {
-				t.Errorf("the record's app workflow holds %v; want the container the fixture's spec mounts", got)
-			}
+	t.Run("one already there is left as it is", func(t *testing.T) {
+		r, slug := workflowSecretsRig(t)
+		keep := []creds.WorkflowSecret{{Env: "KEEP_ME", ID: "fugaro-acme-app-keep-me-1a2b"}}
+		putWorkflowSecretsRecord(t, r, slug, creds.WorkflowSecrets{
+			Version:   creds.WorkflowSecretsVersion,
+			Workflows: map[string][]creds.WorkflowSecret{"app": keep},
 		})
+
+		convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+		rec, found := workflowSecretsOf(t, r, slug)
+		if !found {
+			t.Fatalf("%s is gone after `fugaro update`: the step that wrote it is gone, but a record a run of the release behind reads is left as it is", creds.PathWorkflowSecrets(slug))
+		}
+		if len(rec.Workflows) != 1 || !slices.Equal(rec.Workflows["app"], keep) {
+			t.Errorf("%s holds %v after the update; want the record it already had (%v) — update writes no record and never rewrites one", creds.PathWorkflowSecrets(slug), rec.Workflows, keep)
+		}
+	})
+}
+
+// putWorkflowSecretsRecord writes a repository's record as a previous release's
+// `fugaro update` left it, so a test can hold that this update neither rewrites
+// nor deletes it.
+func putWorkflowSecretsRecord(t *testing.T, r *convergeRig, slug string, rec creds.WorkflowSecrets) {
+	t.Helper()
+	db, err := newBudgetClient(context.Background(), r.db.URL, true)
+	if err != nil {
+		t.Fatalf("opening the installation's budget database: %v", err)
+	}
+	if err := creds.PutWorkflowSecrets(context.Background(), db, slug, rec); err != nil {
+		t.Fatalf("writing the fixture's record at %s: %v", creds.PathWorkflowSecrets(slug), err)
 	}
 }
 
@@ -793,14 +696,11 @@ func TestUpdateRedactsAValueFromAWriteFailure(t *testing.T) {
 // name is in the grammar, the record admits the repository, and doctor is clean
 // (convergeOn's own two checks).
 //
-// What the copy must NOT do is rewrite the version-1 record: a run of the
-// release behind reads `creds/workflowsecrets/<slug>` for its mounts, and the
-// ID in it is still the project copy's, not the new container's. Both routes
-// read the same value, and the drop of the old one is IS6's, not this step's
-// (G4).
+// The copy makes a second container and leaves the project copy where it is:
+// the drop of the old one is IS6's, not this step's (G4).
 func TestUpdateFromPreviousReleaseConvergesSecrets(t *testing.T) {
 	operatorIdentity(t)
-	r, slug := workflowSecretsRig(t)
+	r, _ := workflowSecretsRig(t)
 	if _, found := projectSecretsOf(t, r.db); found {
 		t.Fatalf("the fixture carries a record at %s already: the state this test is about is an installation that ran the release behind", creds.PathProjectSecrets())
 	}
@@ -819,20 +719,6 @@ func TestUpdateFromPreviousReleaseConvergesSecrets(t *testing.T) {
 	}
 	if _, ok := ps.Rule("deploy-token"); !ok {
 		t.Errorf("the record holds no entry for deploy-token after the update: %v", ps.Secrets)
-	}
-
-	// Version 1's record, which a run of the release behind reads, still names
-	// the project copy.
-	rec, found := workflowSecretsOf(t, r, slug)
-	if !found {
-		t.Fatalf("%s is not there after the update: the repository's own job mounts what it names", creds.PathWorkflowSecrets(slug))
-	}
-	src := gcp.ProjectSecretID(initProjectName, "deploy-token")
-	if !slices.Contains(rec.Workflows["app"], creds.WorkflowSecret{Env: "DEPLOY_TOKEN", ID: src}) {
-		t.Errorf("the version-1 record's app workflow holds %v; want the project copy %s it still mounts", rec.Workflows["app"], src)
-	}
-	if slices.Contains(rec.Workflows["app"], creds.WorkflowSecret{Env: "DEPLOY_TOKEN", ID: grammarID(t, "deploy-token")}) {
-		t.Errorf("the version-1 record's app workflow names the new container: version 1's route reads the project copy until the follow-up removes it, and rewriting it is what G4 forbids mid-update: %v", rec.Workflows["app"])
 	}
 }
 

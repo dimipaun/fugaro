@@ -261,70 +261,10 @@ func TestRunAuthorGitAuthorKeyGatedForOlderRunner(t *testing.T) {
 	}
 }
 
-// TestRunRefusesGitAuthorOnACloneWorkflowsOlderBaseImage: a checkout: clone
-// workflow has no build record to judge (it runs the installation's base image
-// as it is), so the same gate is judged against base_images.base itself and
-// names the fix that image has: fugaro update --base base, not an image refresh
-// of a workflow that is never built.
-func TestRunRefusesGitAuthorOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, gitAuthorSince, -1)
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	configSkewCheckout(t, f, authorCloneHead)
-	_, _, err := execute(t, "run", "--run-id", "20261030-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{"fugaro.yaml's git.author of acme/other", "Run fugaro update --base base", older} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // authorCloneHead is configSkewHead's file with the git.author key written
 // beside it, for a workflow that is never built: the clone gate's own case.
 const authorCloneHead = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop, author: launcher }\nagent: { auth: api-key }\n" +
 	"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
-
-// TestAuthorSkewDropsForACloneWorkflowsBaseImage: authorSkew's clone branch,
-// which judges the installation's base image rather than a build record — the
-// clone job runs that image itself — and drops the field unless that image is
-// *shown* to read it. A base image older than authorSince, and one no judge can
-// place at all (a development build), both drop it with the warning that names
-// the image and the fix; one at the release keeps what the launch resolved.
-// Called directly with the local config alone: the clone branch reads nothing
-// else.
-func TestAuthorSkewDropsForACloneWorkflowsBaseImage(t *testing.T) {
-	for _, c := range []struct {
-		name, base string
-		kept       bool
-	}{
-		{"the release", releaseAuthor, true},
-		{"the release before it", releaseBeforeAuthor, false},
-		{"a development build", devAuthorBase, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			var warn bytes.Buffer
-			spec := &task.Spec{Repo: "acme/other", Workflow: "svc", Author: &task.Person{Name: "someone", Email: "someone@example.com"}}
-			env := &cloudEnv{lc: &localcfg.Config{BaseImages: map[string]string{"base": c.base}}}
-			clone := true
-			authorSkew(t.Context(), env, "slug", spec, &clone, &warn)
-			if kept := spec.Author != nil; kept != c.kept {
-				t.Fatalf("author = %+v, want kept = %v for a clone workflow on %s", spec.Author, c.kept, c.base)
-			}
-			if !c.kept && !strings.Contains(warn.String(), "not known to run fugaro "+authorSince) {
-				t.Errorf("warn = %q, want the drop to say which field it dropped", warn.String())
-			}
-			if c.kept && warn.Len() != 0 {
-				t.Errorf("warn = %q, want none for an image that reads the field", warn.String())
-			}
-		})
-	}
-}
 
 // TestUpdateRepoRefusesGitAuthorOnOlderBaseImage is gitAuthorSince's gate at
 // fugaro update --repo, the same shape as rigorSince's

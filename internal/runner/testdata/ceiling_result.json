@@ -129,6 +129,7 @@
       "n": 1,
       "passed": true,
       "scope": "since",
+      "selection": "the change against the base branch",
       "skipped": 0,
       "started_at": "<time>",
       "tests": 3
@@ -143,6 +144,7 @@
       "n": 2,
       "passed": true,
       "scope": "run",
+      "selection": "the whole change against the base branch",
       "skipped": 0,
       "started_at": "<time>",
       "tests": 3

@@ -2119,9 +2119,7 @@ func launchWorkflowShape(ctx context.Context, env *cloudEnv, spec *task.Spec) (c
 	}
 	if w, ok := co.Workflows[spec.Workflow]; ok {
 		kind = w.BaseKind()
-		clone = w.Checkout == config.CheckoutClone
-		shared = w.Checkout == config.CheckoutShared
-		m := clone
+		m := false
 		mode = &m
 	}
 	return co, kind, clone, shared, mode, nil
@@ -2856,6 +2854,13 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	// record and the same local config as the gate above, and like it not at
 	// all for a launch the service does not serve.
 	if err := env.serviceAuthGate(ctx, slug, spec, kind, clone, warn); err != nil {
+		return config.Inputs{}, err
+	}
+	// The other side of that gate (X1, release 2): an `oauth` launch the
+	// service does not serve is refused rather than started, because this
+	// release's runner hands a job's agent no subscription token of its own
+	// and the run would stop at its first stage with nothing to call with.
+	if err := env.oauthServiceGate(ctx, spec); err != nil {
 		return config.Inputs{}, err
 	}
 	// The provider keys' gate (KS13, R12, release A): the drop takes every
@@ -6348,6 +6353,41 @@ func catalogDockerAsk(ctx context.Context, env *cloudEnv, slug string, spec *tas
 	return catalogDockerOn(env, spec.Workflow, entry)
 }
 
+// effectiveCatalog is the project's effective image catalog as this launch
+// reads it: the published node's own when the installation published one this
+// CLI could read, and this machine's otherwise — nil when the project has
+// none. It is the read deployedCatalogEntry makes to decide whether the job a
+// launch targets runs an entry at all, split out because the image gates ask
+// the same question of a shared job (checkImageSinceDev, F15): a shared
+// project job runs the catalog's default entry, and the installation's base
+// image when the project has no catalog to give it one (projectJobImage).
+func (e *cloudEnv) effectiveCatalog(ctx context.Context) *config.Catalog {
+	var published *config.Catalog
+	if p, found, err := e.policy.read(ctx, e.lc); err == nil && found && p != nil {
+		published = p.ImageCatalog
+	}
+	return e.lc.ImageCatalogEffective(published)
+}
+
+// launchTargetJob is the deployed job this launch's execution lands on — the
+// name launchJobName derives — and whether it is a shared project job rather
+// than the repository's own. Every gate that judges a deployed job by its name
+// reads it here (deployedCatalogEntry, checkImageSinceDev), so a launch the
+// shared path moved is judged by the job it targets and never by the
+// per-repository job it left behind (F15).
+//
+// A resolution that fails is no shared job, not a refusal: the job decision's
+// own words are the launch's (launchRun), and a gate that read a document to
+// stamp the entry a launch starts on must not stop one
+// (TestPolicySinceGateIsNotOnTheRunnerPath).
+func launchTargetJob(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec) (name string, shared bool) {
+	job, err := env.launchProjectJobFor(ctx, slug, spec)
+	if err != nil {
+		job = nil
+	}
+	return launchJobName(slug, spec, job), job != nil
+}
+
 // deployedCatalogEntry is the catalog entry the job this launch starts was
 // DEPLOYED with, whether the catalog speaks for that job's workflow at all
 // (the second: the build record a launch of this job is judged on) and whether
@@ -6402,12 +6442,11 @@ func deployedCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec 
 	// existence read states it. What a read that fails costs is the published
 	// catalog: this machine's own entry stands, exactly as it does on an
 	// installation that has published no policy.
-	var published *config.Catalog
 	var pol *projectpolicy.Policy
 	if p, found, err := env.policy.read(ctx, env.lc); err == nil && found && p != nil {
-		pol, published = p, p.ImageCatalog
+		pol = p
 	}
-	cat := env.lc.ImageCatalogEffective(published)
+	cat := env.effectiveCatalog(ctx)
 	if cat == nil {
 		return config.Entry{}, false, false, nil
 	}
@@ -6463,17 +6502,16 @@ func deployedCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec 
 			throughFile = speaks
 		}
 	}
-	// The job is the workflow's own when it is a shared project job: the
-	// catalog's jobs are per-repository ones, and the sole kind a shared
-	// project job runs — a clone workflow (launchProjectJobFor) — is the kind
-	// the resolver takes out of this rule (SourceBase and SourceShared).
-	variant, ok := jobWorkflow(spec.Workflow, spec.OAuthToken)
-	if !ok {
-		// Not a job name: the launch itself refuses the variant a few lines
-		// on.
+	// The job THIS launch targets, not the workflow's own: a launch the shared
+	// path moved runs on a shared project job (launchProjectJobFor), whose
+	// image is the catalog default and not the repository's derived one, so
+	// judging the per-repository job it left behind reads an entry the run
+	// never starts on (F15). A workflow that is no job name is the launch's
+	// own refusal a few lines on, which the empty name stands for here.
+	name, shared := launchTargetJob(ctx, env, slug, spec)
+	if name == "" {
 		return config.Entry{}, false, false, nil
 	}
-	name := gcp.JobName(slug, variant)
 	be, ok := env.be.(jobImageReader)
 	if !ok {
 		// A backend that keeps no deployed job to read (Cloud Batch starts
@@ -6497,6 +6535,21 @@ func deployedCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec 
 	if !deployed {
 		// Not deployed: nothing can start on an image none of this has seen,
 		// and the launch's own step refuses the missing job.
+		return config.Entry{}, false, false, nil
+	}
+	if shared {
+		// A shared project job's image is the project's own answer and not the
+		// repository's: projectJobImage gives every shared job the catalog's
+		// default entry, or the installation's base image when the project
+		// marks none, so what the workflow file resolves to — the repository's
+		// derived image, or the base image for a clone — is not what the run
+		// starts on (F15, R7). The catalog's claim on the job is the job's own
+		// image then: the entry it is, and no entry (and no refusal) when it is
+		// not one — the image gate judges the base image next, and the launch's
+		// own step refuses a job that is not deployed at all.
+		if entry, ok := catalogEntryOf(*cat, image); ok {
+			return entry, true, false, nil
+		}
 		return config.Entry{}, false, false, nil
 	}
 	entry, ok := catalogEntryOf(*cat, image)
@@ -6771,7 +6824,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// installation was never asked for; the launch stops here instead, before
 	// the claim, as the account gate's refusals do.
 	if job == nil && config.AxisNonAccountValue(spec.OAuthToken) {
-		return res, userErr("this launch names %s (%s) as the run's own account, and this repository runs on a job of its own: the value is not a Claude account and no per-repository job holds it, so the job this launch derived from the name is one no installation was ever asked for. The jobs it names are the shared project job of a profile that lists it and that job's review-only variant, and a repository reaches them when the published policy serves a profile for its provider and its workflow runs on a shared job — which a repository the policy serves no profile for does not, and neither does a `checkout: baked` workflow before a shared job carries the image it needs. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Have the published policy serve this repository from a profile of its provider, run it from a clone workflow, or launch without --token",
+		return res, userErr("this launch names %s (%s) as the run's own account, and this repository runs on a job of its own: the value is not a Claude account and no per-repository job holds it, so the job this launch derived from the name is one no installation was ever asked for. The jobs it names are the shared project job of a profile that lists it and that job's review-only variant, and a repository reaches them when the published policy serves a profile for its provider and its workflow runs on a shared job — which a repository the policy serves no profile for does not. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Have the published policy serve this repository from a profile of its provider, or launch without --token",
 			nonAccountPhrase(spec.OAuthToken), spec.OAuthToken)
 	}
 	// The workflow variant is the per-repository job's name, so it is derived

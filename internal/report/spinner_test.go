@@ -173,3 +173,39 @@ func TestElapsedTextIsAClock(t *testing.T) {
 		}
 	}
 }
+
+// TestSeveralStepsDrawAsABlock: a graph that runs several stages at once
+// (D3475) draws every step in flight, one line each, and a step that ends
+// leaves the rest on the screen rather than taking them down with it.
+func TestSeveralStepsDrawAsABlock(t *testing.T) {
+	was := spinInterval
+	spinInterval = time.Hour
+	t.Cleanup(func() { spinInterval = was })
+
+	var out syncBuf
+	r := New(Options{Out: &out, Getenv: noEnv, IsTerminal: aTerminal})
+	a := r.Step("Applying infrastructure changes")
+	b := r.Step("Building images")
+
+	got := out.String()
+	i, j := strings.Index(got, "Applying infrastructure changes"), strings.Index(got, "Building images")
+	if i < 0 || j < 0 {
+		t.Fatalf("a step in flight is missing from the block: %q", got)
+	}
+	if !strings.Contains(got[i:j], "\n") {
+		t.Errorf("the two steps in flight are not on lines of their own: %q", got)
+	}
+
+	a.Done("")
+	if n := len(r.running); n != 1 {
+		t.Errorf("%d steps in flight after one ended, want 1", n)
+	}
+	if r.blockDrawn != 1 {
+		t.Errorf("the block is %d lines after one step ended, want 1", r.blockDrawn)
+	}
+	got = out.String()
+	if !strings.Contains(lastFrame(got), "Building images") {
+		t.Errorf("the step still running is not drawn under the one that ended: %q", got)
+	}
+	b.Done("")
+}

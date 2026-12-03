@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -310,6 +311,62 @@ func TestUpdateRunsTheCheckoutTheCloudStepCannotSee(t *testing.T) {
 			t.Errorf("a run whose machine already has this release's plugin reinstalled it: %q\n%s", f.Changes(t), out)
 		}
 	})
+}
+
+// TestUpdateFromADownloadedBinaryStillMovesTheJobImages is PL1's other half
+// (docs/release-safety-audit, O3, F2): the release canary downloads a released
+// CLI into a temporary directory and runs its unattended update from there. PL1
+// makes the plugin stage leave that machine's own plugin alone — Skipped, so the
+// run is not refused over a plugin the downloaded binary has no business
+// maintaining — but the run is still taking the checkout to this release, and
+// the job images are built FROM this release's base. So the skip has to set the
+// same fact the install step does (initEngine.checkoutBehind): the checkout's
+// own cloud half still runs, or the canary's run would pass on the previous
+// release's runner and prove nothing.
+func TestUpdateFromADownloadedBinaryStillMovesTheJobImages(t *testing.T) {
+	r, _ := upgradeRig(t)
+	// The images stage's own write, in the converge this run is part of: this
+	// release's base already pinned, so the refresh's step 2 has nothing to pin
+	// and the step this test reads is step 4's builds.
+	r.appendConfig(t, "image_source: ghcr.io/dimipaun\nbase_images: {base: "+pinnedRef("base", "0.5.1")+"}\n")
+	// The binary the canary downloaded: a copy in the system's temporary
+	// directory, which unitMayNameThisBinary does not admit.
+	oldExe := orchestratorExecutable
+	orchestratorExecutable = func() (string, error) { return filepath.Join(os.TempDir(), "fugaro-canary", "fugaro"), nil }
+	t.Cleanup(func() { orchestratorExecutable = oldExe })
+	ran := fakeSteps(t, "", nil)
+
+	// The run nobody is at: no --yes, no terminal, no agent's session.
+	noTerminal(t)
+	e, out := checkoutEngine(t, &initOptions{})
+	// The plugin stage runs first, as `fugaro update` runs it, and skips: the
+	// downloaded binary leaves this machine's plugin alone rather than dying
+	// over it.
+	st, err := newPluginStage(e).Check(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != initflow.Skipped {
+		t.Fatalf("the downloaded binary's run did not skip the plugin stage: %s %q\n%s", st.State, st.Detail, out)
+	}
+	if !e.checkoutBehind {
+		t.Fatalf("the plugin stage's skip did not say this run is taking the checkout to this release: the checkout would skip its job images, and the canary would pass on the previous runner (O3, F2)")
+	}
+	// The checkout stage as the same run reaches it. A run with nobody at it
+	// leaves the cloud half for the user unless --yes takes the step
+	// (checkoutStage.Apply's fence), and this rig's project is not managed, so
+	// --yes is what reaches the step here: what this test reads is that the
+	// plugin stage's skip did not drop checkoutBehind, so a checkout stage the
+	// same run does reach has the cloud half to run rather than reading the
+	// repositories current and building nothing.
+	e.r.o.yes = true
+	res := stageOutcome(t, e, checkoutStageOf(t, e))
+	if res.Failed != nil {
+		t.Fatalf("the checkout stage failed: %+v\n%s", res.Failed, out)
+	}
+	if want := []string{"base", "check job", "builds"}; !slices.Equal(*ran, want) {
+		t.Errorf("the checkout stage did not run the cloud half after the plugin stage's skip set checkoutBehind: steps %q, want %q\n%s", *ran, want, out)
+	}
 }
 
 // The billable build is not covered by the run's one confirmation: the review
@@ -1260,5 +1317,64 @@ func TestUpdateCheckoutPlanLineIsTheUpdateDoorsOwnWords(t *testing.T) {
 	}
 	if !strings.Contains(plan.Detail, "cloud") {
 		t.Errorf("the plan's line does not name the step it runs: %q", plan.Detail)
+	}
+}
+
+// TestUpdateRefreshesEveryRepositoryButTheRefusedOne is R1's unit half: one
+// repository's onboarding refused leaves that repository's job images where
+// they are and moves every other repository's with the run. The checkout
+// stage's cloud step is dropped for the one repository the repository stage
+// stopped on (initEngine.repoStopRepo) and no other, so a project of two
+// repositories whose run stopped on one of them no longer keeps the whole
+// project on its old base image (the incident of 2026-12-01: the go image
+// stayed on the previous release's base and every cloud run crashed at
+// bootstrap).
+func TestUpdateRefreshesEveryRepositoryButTheRefusedOne(t *testing.T) {
+	cfg, problems := config.Parse([]byte(refreshYAML))
+	if len(problems) != 0 {
+		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
+	}
+	stubEnrolledRepos(t, func(context.Context, enrolledIn) ([]repoView, []string) {
+		view := repoView{Provider: "github", Branch: "main", Head: "abc", YAML: []byte(refreshYAML), Cfg: cfg}
+		app, sandbox := view, view
+		app.Repo, sandbox.Repo = "acme/app", "acme/sandbox"
+		return []repoView{app, sandbox}, nil
+	})
+	currentRelease(t)
+	convergeEnv(t, convergeRelease)
+	e, _ := checkoutEngine(t, &initOptions{yes: true})
+	e.lc.Repos["acme/sandbox"] = localcfg.Repo{Provider: "github"}
+	e.repoStopRepo = "acme/app"
+
+	st, ok := checkoutStageOf(t, e).(*checkoutStage)
+	if !ok {
+		t.Fatalf("the checkout stage is not a *checkoutStage: %T", checkoutStageOf(t, e))
+	}
+	st.PastStops([]string{initflow.Repository})
+
+	places, why := st.plan(t.Context())
+	if why != "" {
+		t.Fatalf("the stage planned nothing: %s", why)
+	}
+	skip := map[string]string{}
+	for _, p := range places {
+		skip[p.repo()] = p.skip
+	}
+	if skip["acme/app"] == "" {
+		t.Errorf("the refused repository's job images are refreshed anyway: %+v", places)
+	}
+	if s := skip["acme/sandbox"]; s != "" {
+		t.Errorf("the other repository's job images are not refreshed: %q", s)
+	}
+
+	// A stop that names no repository the run could read drops the step for
+	// every repository: the run cannot tell which one the stop is about, and
+	// building none is the direction that never builds over the refused one.
+	e.repoStopRepo = ""
+	places, _ = st.plan(t.Context())
+	for _, p := range places {
+		if p.skip == "" {
+			t.Errorf("%s's job images are refreshed although the stop names no repository", p.repo())
+		}
 	}
 }

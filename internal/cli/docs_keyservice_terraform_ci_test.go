@@ -7,20 +7,25 @@ import (
 	"testing"
 )
 
-// The key service's Terraform suite, and the documents that say whether CI runs
-// it — a claim no test held until this one.
+// The enterprise Terraform roots and the key service's suite, and the documents
+// that say whether CI validates and runs them — a claim no test held until this
+// one.
 //
-// `ee/keyservice/terraform/infra_test.go` is a `//go:build terraform` file, so
-// `go test ./...` compiles it to no test at all and only the job that hands the
-// go tool the tag runs it. docs/pending-workflows/README.md's `## ci.yml` section
-// says in as many words that no job runs it today and writes out the exact change
-// that would — a format step, a second root loop, and one more package on the last
-// step's command — and docs/key-signing-service/spec.md's status line states the
-// same fact about the suite. Both are claims about `.github/workflows/ci.yml`, and
-// the section is what a reviewer reads before deciding whether the suite is
-// reached, so each is held to the workflow in both directions: a document still
-// calling the change outstanding once CI carries it fails, and so does one that has
-// moved to the applied form while the workflow does not run the suite.
+// Four `ee/` roots carry a backend — `ee/identitysvc/terraform`,
+// `ee/identitysvc/rootkey/terraform`, `ee/keyservice/terraform/keyring` and
+// `ee/keyservice/terraform/services` — and none is validated in CI; the key
+// service's suite, `ee/keyservice/terraform/infra_test.go`, is a
+// `//go:build terraform` file, so `go test ./...` compiles it to no test at all
+// and only the job that hands the go tool the tag runs it. docs/pending-workflows/README.md's
+// `## ci.yml` section says in as many words that no job validates the roots or runs
+// the suite today and writes out the exact change that would — an `ee` format step,
+// a loop over the four roots, and one more package on the last step's command — and
+// docs/key-signing-service/spec.md's status line states the same fact about the
+// suite. Both are claims about `.github/workflows/ci.yml`, and the section is what a
+// reviewer reads before deciding whether the roots and the suite are reached, so
+// each is held to the workflow in both directions: a document still calling the
+// change outstanding once CI carries it fails, and so does one that has moved to
+// the applied form while the workflow does not run the suite.
 //
 // The sibling section above the README's — the `internal/runner` test bound — is
 // held the same way by docs_runner_timeout_test.go, over the three documents that
@@ -43,25 +48,38 @@ const (
 	// keyserviceCIPendingMarker opens the README's section while the change is
 	// outstanding. It is the README's own sentence, quoted so that a rewrite of
 	// it fails here rather than passing quietly.
-	keyserviceCIPendingMarker = "**The change outstanding now, a third one: the key service's Terraform never runs in CI"
+	keyserviceCIPendingMarker = "**The change outstanding now, a third one: the enterprise Terraform roots are never validated in CI"
 
 	// keyserviceCIAppliedMarker is what replaces it once the owner has applied
 	// the change: the README's own `**Applied: ...**` form, which the sibling
 	// section uses for the same move.
-	keyserviceCIAppliedMarker = "**Applied: the key service's Terraform suite runs in CI"
+	keyserviceCIAppliedMarker = "**Applied: the enterprise Terraform roots are validated in CI"
 
 	// keyserviceCILastStep is the line the README's section quotes as the last
 	// step's command, which is what has to gain the package above.
 	keyserviceCILastStep = "go test -tags terraform ./internal/infra/... ./deploy/terraform/..."
+
+	// eeTerraformFormatLine is the format step the staged change adds: the whole
+	// `ee` tree, beside the `deploy/terraform` line rather than widening it. The
+	// trailing newline is what tells it apart from the key service's own
+	// `terraform fmt -check -recursive ee/keyservice/terraform`, which the change
+	// replaces and which is a prefix of this one.
+	eeTerraformFormatLine = "- run: terraform fmt -check -recursive ee\n"
+
+	// eeTerraformRootLoop is the loop the staged change writes, over every `ee`
+	// root that carries a backend: D3647 validates all four, so a rewrite that
+	// drops one is a root the owner would copy in blind.
+	eeTerraformRootLoop = "for r in ee/identitysvc/terraform ee/identitysvc/rootkey/terraform ee/keyservice/terraform/keyring ee/keyservice/terraform/services; do"
 )
 
-// keyserviceCIClaims are the documents that say whether CI runs the key service's
-// Terraform suite, each with the two forms of its claim: the sentence it carries
-// while the change is outstanding, and the one that replaces it once the owner has
-// applied it. The README's section IS the change; the design doc's status line
-// states the same fact about the service's own suite, and a reader of the design
-// learns from it whether the suite that refuses a widened signer role is ever run,
-// so it is held here rather than left as prose a diff can falsify.
+// keyserviceCIClaims are the documents that say whether CI validates the
+// enterprise Terraform roots and runs the key service's suite, each with the two
+// forms of its claim: the sentence it carries while the change is outstanding, and
+// the one that replaces it once the owner has applied it. The README's section IS
+// the change; the design doc's status line states the same fact about the service's
+// own suite, and a reader of the design learns from it whether the suite that
+// refuses a widened signer role is ever run, so it is held here rather than left as
+// prose a diff can falsify.
 var keyserviceCIClaims = []struct {
 	path             string
 	pending, applied string
@@ -79,11 +97,11 @@ var keyserviceCIClaims = []struct {
 }
 
 // keyserviceCIStateProblems answers what disagrees between
-// `.github/workflows/ci.yml` and each of the documents above about the key
-// service's Terraform suite, one problem per disagreement. It is a function of the
-// texts rather than of the files — the workflow, and a reader for a document's path
-// — so that the rules can be pinned against the states this repository cannot be in
-// (TestKeyserviceCIStateRulesSeeEveryState).
+// `.github/workflows/ci.yml` and each of the documents above about the enterprise
+// Terraform roots and the key service's suite, one problem per disagreement. It is
+// a function of the texts rather than of the files — the workflow, and a reader for
+// a document's path — so that the rules can be pinned against the states this
+// repository cannot be in (TestKeyserviceCIStateRulesSeeEveryState).
 func keyserviceCIStateProblems(ci string, doc func(path string) string) []string {
 	var problems []string
 	runs := strings.Contains(ci, keyserviceTerraformPackage)
@@ -95,7 +113,7 @@ func keyserviceCIStateProblems(ci string, doc func(path string) string) []string
 		case pending && applied:
 			problems = append(problems, fmt.Sprintf("%s carries both %q and %q: they are the same claim in two directions, so a reader is told no job runs the key service's Terraform suite and that one does", c.path, c.pending, c.applied))
 		case !pending && !applied:
-			problems = append(problems, fmt.Sprintf("%s carries neither form of the key service's Terraform claim: the sentence it carries while the change is outstanding is %q, and the one that replaces it once the owner applies the change is %q", c.path, c.pending, c.applied))
+			problems = append(problems, fmt.Sprintf("%s carries neither form of the enterprise Terraform claim: the sentence it carries while the change is outstanding is %q, and the one that replaces it once the owner applies the change is %q", c.path, c.pending, c.applied))
 		case runs && pending:
 			problems = append(problems, fmt.Sprintf(".github/workflows/ci.yml now runs the key service's Terraform suite (a step names %s) while %s still says %q: the change has been applied without this document, which is what this fails on — write %q in the same commit", keyserviceTerraformPackage, c.path, c.pending, c.applied))
 		case !runs && applied:
@@ -116,11 +134,25 @@ func keyserviceCIStateProblems(ci string, doc func(path string) string) []string
 }
 
 // TestKeyserviceCIDocsMatchTheWorkflow holds every document that says whether CI
-// runs the key service's Terraform suite to the workflow it describes.
+// runs the key service's Terraform suite to the workflow it describes, and the
+// README's staged change to the four `ee` roots D3647 validates.
 func TestKeyserviceCIDocsMatchTheWorkflow(t *testing.T) {
 	ci := readDoc(t, ".github/workflows/ci.yml")
 	for _, p := range keyserviceCIStateProblems(ci, func(path string) string { return readDoc(t, path) }) {
 		t.Error(p)
+	}
+	// The staged change itself: until the owner copies it in, the README's section
+	// is the only place it is written down, so a rewrite that drops the `ee` format
+	// step or a root is a change the owner would apply blind. The workflow's own
+	// reach is not asserted here because CI does not carry the change yet.
+	readme := readDoc(t, keyserviceCIClaims[0].path)
+	for _, want := range []struct{ text, what string }{
+		{eeTerraformFormatLine, "the format step over the whole ee tree"},
+		{eeTerraformRootLoop, "the loop over the four enterprise roots"},
+	} {
+		if !strings.Contains(readme, want.text) {
+			t.Errorf("docs/pending-workflows/README.md's staged change no longer carries %s (%q): the section is the only place the change is written down, so the owner copies in what it says", want.what, strings.TrimSpace(want.text))
+		}
 	}
 	// The other half of the claim is the suite's own build tag — an untagged file
 	// would be run by the `test` job's `go test ./...` — and it is not asserted

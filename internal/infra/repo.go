@@ -278,19 +278,13 @@ func NeedsBuild(ctx context.Context, c *Clients, spec RepoSpec, versions map[str
 	var out []string
 	for _, key := range slices.Sorted(maps.Keys(spec.Workflows)) {
 		ws := spec.Workflows[key]
-		// The skips are clone's and the catalog's: clone runs the
-		// installation's base image and builds nothing, and a catalog
-		// entry's image is not this repository's own tag either (spec.go's
-		// jobImage routes such a job through the installation's
-		// shared registry), so the record looked for below is one no build
-		// of this repository would ever write. A checkout: shared workflow
-		// does have an image to build — a dependency-layer one, shared with
-		// every repository on the same key (design
-		// forge-authorship-images/shared-images.md §6) — so it is reported
-		// here like any other. Until C8b1's refresh builds that key, the
-		// image this reports is the per-repository derived one the job still
-		// carries (workflow() in spec.go).
-		if key != ws.Name || ws.Checkout == config.CheckoutClone || ws.CatalogEntry != "" {
+		// The skip is the catalog's: a catalog entry's image is not this
+		// repository's own tag (spec.go's jobImage routes such a job through
+		// the installation's shared registry), so the record looked for below
+		// is one no build of this repository would ever write. Every
+		// workflow is baked now (CF2c, D3440), so a workflow's own derived
+		// image is the record this reports.
+		if key != ws.Name || ws.CatalogEntry != "" {
 			continue
 		}
 		if slices.ContainsFunc(uniqueSecrets(ws), func(l string) bool { return !versions[l] && !OptionalSecret(l) }) {
