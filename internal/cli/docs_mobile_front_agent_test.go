@@ -184,10 +184,20 @@ func TestDocsMobileFrontAgentDisclosureIsStated(t *testing.T) {
 		// below is what keeps the disclosure honest about it.
 		"no cap Fugaro enforces bounds it yet",
 		"is the design's recommendation (question 9) and not built",
-		// What it reads, and the retention as it is: the session's own record
-		// stays on the host, and a conversation abandoned before the "go" is
-		// never ended -- the claim that the session is deleted was false.
-		"What the session reads is the brief and the transcript, and nothing else",
+		// What the session is asked with, and what it can reach beside that:
+		// the review of P5.4.8 found the section claiming the session read
+		// nothing but the brief and the transcript while it is a Claude Code
+		// session with the default tools and no permission prompts in the
+		// consumer's own directory. The pins below are the real posture, and
+		// the fix that is owed before a credential is served.
+		"The session's prompt is the brief and the transcript, and its reach beside them is not bounded yet",
+		"a Claude Code session with its default tool set, its default settings sources and no permission prompts, started in the consumer's own working directory",
+		"passes no `--tools`, no `--setting-sources` and no `--strict-mcp-config`",
+		"always passes `--dangerously-skip-permissions`",
+		"nothing restricts the session yet",
+		// The retention as it is: the session's own record stays on the host,
+		// and a conversation abandoned before the "go" is never ended -- the
+		// claim that the session is deleted was false.
 		"The host's own record of the session is not deleted",
 		"Deleting that file is not built yet",
 		"72 hours",
