@@ -610,6 +610,11 @@ func imageConfigChecks(ctx context.Context, env *cloudEnv, rb *blobx.Bucket, rep
 // doctorUpdatePrefixes for the same reason — the default view prints the
 // command that does the work.
 //
+// A release leaving an entry on the previous base is not something `update`
+// rebuilds — a release alone is not a stale input (D3445, D3446) — so naming
+// the entry's own build is not an upgrade step here: the entry catches up on
+// the nightly rebuild, and this check names it in the window before it does.
+//
 // Best effort, as the layer checks are: what cannot be read says nothing, and
 // a catalog that was not read — cat nil with catUnknown, the state
 // imageCatalogUnreadCheck has a line of its own for — leaves every workflow's

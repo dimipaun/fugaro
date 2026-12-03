@@ -61,7 +61,12 @@ const catalogRebuildAtOnce = 4
 // pay one build per entry, on a timer the project already runs. And a release
 // (D3445, D3446): the epoch moves when images/base, images/derived or
 // images/common changes, never when the Fugaro version does, so a release's
-// own images catch up on the nightly rebuild.
+// own images catch up on the nightly rebuild. That is why the 2026-12-01
+// incident's catalog image — left FROM fugaro-base:0.31.0 by an update to
+// 0.32.0 — is not rebuilt here: its epoch did not move, and a release alone
+// never makes an entry stale (TestReleaseAloneIsNotStale pins it). The catalog
+// doctor check names such an entry so it stops being silent, and the runner
+// floor (D3467) is what rebuilds one too old to run at all.
 //
 // The rebuilds run four at a time (D3444, D3446), each on a command of its
 // own. Two things follow from the four that did not from the one, and both

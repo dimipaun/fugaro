@@ -398,12 +398,18 @@ func TestUpdateFromThePreviousReleaseConvergesWithTheEnrolledList(t *testing.T) 
 //
 // The walk reads every repository at its default branch, so the branch this run
 // was started on is not the walk's to refuse (R2): the repository stage covers
-// the project, the checkout stage's cloud step builds every repository's job
-// images — the sibling's, which no directory here is even in, included — and
-// nothing reads the working tree's unmerged edit. Before that, the branch
-// stopped the repository stage and, behind it, the images' rebuild for the
-// whole project: 0.32.0's go image stayed on the 0.31.0 base and every cloud
-// run died at bootstrap.
+// the project (covers(), init_repo_stage.go:92), the checkout stage's cloud step
+// builds every repository's job images — the sibling's, which no directory here
+// is even in, included — and nothing reads the working tree's unmerged edit.
+// Before that, the branch stopped the repository stage and, behind it, the
+// images' rebuild for the whole project: 0.32.0's go image stayed on the 0.31.0
+// base and every cloud run died at bootstrap.
+//
+// What this run pins is that end state, not the per-repository drop: the walk
+// covers the branch here, so the repository stage never stops and the drop is
+// not reached. The drop itself is the unit test
+// TestUpdateRefreshesEveryRepositoryButTheRefusedOne's, which hands the stage a
+// real needs-you stop for one repository.
 func TestUpdateRebuildsTheProjectWhenOneCheckoutIsOnAnotherBranch(t *testing.T) {
 	r := newAnywhereRig(t, currentNode())
 	// acme/app's checkout, where this run is started, is parked on a branch of
