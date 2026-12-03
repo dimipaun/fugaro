@@ -79,8 +79,9 @@ workflows:
       # ./internal/streams and the selector's own ./scripts/ci-select among them, because
       # they reach nothing the change touches. Five of the 139 are not in the whole tree's
       # list: ./internal/imagebake, ./internal/imagecheck and ./internal/imagesurvey, dropped
-      # there by substring under its `-e /internal/image`, and ./ee/keyservice/terraform and
-      # ./internal/runner/runnertest, which its `go list ./...` leaves out. What a Go source
+      # there by substring under its `-e /internal/image`, ./internal/runner/runnertest under
+      # its `-e /internal/runner`, and ./ee/keyservice/terraform, which its `go list ./...`
+      # leaves out. What a Go source
       # change cannot narrow further is the reverse import graph and not the read map: the map
       # marks 54 of its 152 packages `any`, and clearing every one of them would take
       # policy.go from 144 to 140 (R4). Where the map is the only signal a change reaches, it
