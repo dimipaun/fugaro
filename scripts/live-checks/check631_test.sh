@@ -625,12 +625,15 @@ def run(dev, tag):
         os._exit(127)
     os.close(fd4)
     _, status = os.waitpid(pid, 0)
-    read = lambda path: open(path).read().strip() if os.path.exists(path) else ""
+
+    def read(path):
+        return open(path).read().strip() if os.path.exists(path) else ""
+
     return os.WEXITSTATUS(status), read(cap_out), read(screen)
 
 
 master, slave = pty.openpty()
-status, command, screen = run(os.ttyname(slave), "tty")
+status, command, _ = run(os.ttyname(slave), "tty")
 print("terminal: exit=%s command=%r" % (status, command))
 os.close(master)
 os.close(slave)
