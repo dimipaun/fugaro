@@ -20827,9 +20827,9 @@ produced; §4.3's table, §6's rules 1, 2, 5 and 11, and E4's "never `var.launch
 grounds. A `roles/firebasedatabase.viewer` binding found here is not a number to record: it is the widening
 rule 11 exists to prevent, and it is raised as a finding.
 
-## Check 650: the one-time reconciliation — a whole window's recorded, reported and table spend beside the OpenRouter invoice (the dogfood installation `fugaro`, GCP project `fugaro-dev`, never `belong`; run by you; NOT RUN)
+## Check 650: the one-time reconciliation — a whole window's recorded, reported and table spend beside the OpenRouter invoice (the dogfood installation `fugaro`, GCP project `fugaro-dev`, never `belong`; run by you; RUN 2026-12-03, U1 answered, U2 and U5 open)
 
-**NOT RUN.** Written by task **SA0.1** of
+**RUN 2026-12-03** (see the result at the end of the section). Written by task **SA0.1** of
 [spend-accuracy/implementation-plan.md](spend-accuracy/implementation-plan.md), from the plan's own Checks
 section, under the block that plan reserved (**650–659**; the paragraph above the table is the reading that
 took it). It runs **once the release carrying SA1.3 is installed** — `fugaro budget reconcile` is that task's
@@ -20922,6 +20922,22 @@ different window under a different settle rule, so a 651 that fails is not this 
 share near zero here is what would have explained it. A window the bound truncated, or a per-model gap that
 does not decompose into the three ranked causes, is a finding to raise with the owner rather than a number to
 file.
+
+**RUN 2026-12-03 (owner, on `fugaro`, GCP project `fugaro-dev`): read and laid beside the invoice; U1 answered, U2 and U5 not decomposed.**
+`fugaro budget reconcile --all --from 2026-10-12 --to 2026-11-16 --json` read 3,740 runs, not truncated (the
+5,000 bound), 34 with no cost and 29 unlaunched. Totals: charge $10,133.02 ($9,989.78 without the route fee),
+notional $7,385.50, `report_usd` $4,688.43 on the 3,575 runs whose record carries `reported_usd`; no run's
+record was missing or corrupt. The OpenRouter dashboard's Activity page for the same window (EST) reads **$4.97K
+total spend, 1.21M requests, 119B tokens**, so the reported figure is about 94% of what was billed (the gap,
+about $280, is not decomposed: 165 runs carry no report, and the reconcile's days are UTC against the
+dashboard's EST). **U1:** most answers carry a cost: 3,575 of 3,740 runs overall (96%), but unevenly per model
+(`deepseek/deepseek-v4.1-flash` 1,926 of 3,576; `deepseek/deepseek-v4-pro` 0 of 491; the unsplit `mixed` rows
+1,649 of 1,728). **Per model:** `deepseek/deepseek-v4.1-flash` charge $2,168.77 against report $2,438.35 (the
+charge 11% under, on the runs that report), `deepseek/deepseek-v4-pro` charge $578.74 with no report,
+`claude-opus-5-5` charge $2,220.48 (subscription, not on the invoice), `mixed` charge $5,164.58 against report
+$2,250.08. The bands read 0, so nothing is graded here. **Not measured:** U5's split between the three causes
+(the JSON carries no per-cause figure) and U2 (step 3, one call multiplied out in Cloud Logging, not done).
+The record is the note A5 names; no later command reprints it.
 
 ## Check 651: the acceptance — the week's recorded spend within ±3% of the OpenRouter invoice, and a run halted at a cap below its expected cost (the dogfood installation `fugaro`, GCP project `fugaro-dev`, never `belong`; run by you; NOT RUN)
 
