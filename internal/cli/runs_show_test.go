@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -26,6 +27,9 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/runmsg"
@@ -496,33 +500,7 @@ func TestRunsShowJSONMatchesTheSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runs show --json: %v (%s)", err, errOut)
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", "schemas", "runs-show.schema.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, _ := doc.(map[string]any)["$id"].(string)
-	if id == "" {
-		t.Fatal("schemas/runs-show.schema.json has no $id")
-	}
-	c := jsonschema.NewCompiler()
-	if err := c.AddResource(id, doc); err != nil {
-		t.Fatal(err)
-	}
-	sch, err := c.Compile(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inst, err := jsonschema.UnmarshalJSON(strings.NewReader(out))
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if err := sch.Validate(inst); err != nil {
-		t.Fatalf("the document does not match schemas/runs-show.schema.json: %v\n%s", err, out)
-	}
+	validateRunsShowDoc(t, out)
 
 	var got struct {
 		Version    int    `json:"version"`
@@ -742,4 +720,325 @@ func TestRunsShowMessages(t *testing.T) {
 			t.Errorf("a run that reads no messages does not say so:\n%s", out)
 		}
 	})
+}
+
+// validateRunsShowDoc validates one `runs show --json` document against
+// schemas/runs-show.schema.json, the contract the console, the coordinator and
+// an orchestrator read it by (D1056).
+func validateRunsShowDoc(t *testing.T, out string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "schemas", "runs-show.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := doc.(map[string]any)["$id"].(string)
+	if id == "" {
+		t.Fatal("schemas/runs-show.schema.json has no $id")
+	}
+	c := jsonschema.NewCompiler()
+	if err := c.AddResource(id, doc); err != nil {
+		t.Fatal(err)
+	}
+	sch, err := c.Compile(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := jsonschema.UnmarshalJSON(strings.NewReader(out))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if err := sch.Validate(inst); err != nil {
+		t.Fatalf("the document does not match schemas/runs-show.schema.json: %v\n%s", err, out)
+	}
+}
+
+// showLive is a run of the new tests' own, so a launched (or lost) execution is
+// read for it without touching the chain's three runs (showRoot, showMid,
+// showTip).
+const showLive = "20261101-180000-d4d4"
+
+// showStatus is the three members the human line and the document carry (D3648).
+type showStatus struct {
+	Status  string `json:"status"`
+	Outcome string `json:"outcome"`
+	PR      int    `json:"pr"`
+}
+
+// TestRunsShowPrintsStatusOutcomeAndPR: the answer says what became of the run
+// — the status `runs ls` judges it by, the outcome its record states once it has
+// ended, and the pull request it is on — in the document and on the one line a
+// person reads (D3648). The status comes through runview.Join over the run's
+// objects and the backend's own execution, so a run whose execution ended
+// without a final record reads `infra_error` here exactly as it does in the
+// listing.
+func TestRunsShowPrintsStatusOutcomeAndPR(t *testing.T) {
+	// A run still going: no record yet, and an execution the backend reports
+	// running. The status is the listing's own `running` rather than a reading
+	// of the absent record, and the outcome is absent — a run that has not
+	// ended has no ending to report.
+	t.Run("running", func(t *testing.T) {
+		f := newLaunchBudget(t, "enforce").cloudFixture
+		exec := seedRun(t, f, showLive, "b1", "someone@example.com", true)
+		f.run.SetState(exec, backend.StateRunning)
+
+		js, errOut, err := execute(t, "runs", "show", "--json", showLive)
+		if err != nil {
+			t.Fatalf("runs show --json %s: %v (%s)", showLive, err, errOut)
+		}
+		var got showStatus
+		if err := json.Unmarshal([]byte(js), &got); err != nil {
+			t.Fatalf("%v\n%s", err, js)
+		}
+		if got.Status != string(runstore.StatusRunning) {
+			t.Errorf("status = %q, want %q for a run whose execution is running", got.Status, runstore.StatusRunning)
+		}
+		if got.Outcome != "" {
+			t.Errorf("outcome = %q, want none while the run is going", got.Outcome)
+		}
+		if got.PR != 0 {
+			t.Errorf("pr = %d, want none for a run on no pull request", got.PR)
+		}
+		if strings.Contains(js, `"outcome"`) || strings.Contains(js, `"pr"`) {
+			t.Errorf("a running run's document carries an outcome or a pull request:\n%s", js)
+		}
+
+		out, errOut, err := execute(t, "runs", "show", showLive)
+		if err != nil {
+			t.Fatalf("runs show %s: %v (%s)", showLive, err, errOut)
+		}
+		if !strings.Contains(out, "Status:   running\n") {
+			t.Errorf("the human line does not read the run's status:\n%s", out)
+		}
+	})
+
+	// A halted run: the record settled it, so its status and its outcome are
+	// both there, and a run whose task names no pull request adds no number.
+	t.Run("halted", func(t *testing.T) {
+		f := newLaunchBudget(t, "enforce").cloudFixture
+		seedSpec(t, f, firstRunSpec(showLive), false)
+		rec := prRecord(showLive, "", 0, 1.5)
+		rec.Status, rec.Outcome, rec.Halt = runstore.StatusHalted, runstore.OutcomeNone, &showHalt
+		rec.PR = nil
+		writeRecord(t, f, showLive, rec)
+
+		js, errOut, err := execute(t, "runs", "show", "--json", showLive)
+		if err != nil {
+			t.Fatalf("runs show --json: %v (%s)", err, errOut)
+		}
+		var got showStatus
+		if err := json.Unmarshal([]byte(js), &got); err != nil {
+			t.Fatalf("%v\n%s", err, js)
+		}
+		if got.Status != string(runstore.StatusHalted) || got.Outcome != string(runstore.OutcomeNone) {
+			t.Errorf("status = %q, outcome = %q, want halted and none", got.Status, got.Outcome)
+		}
+		if got.PR != 0 {
+			t.Errorf("pr = %d, want none for a halted run on no pull request", got.PR)
+		}
+
+		out, errOut, err := execute(t, "runs", "show", showLive)
+		if err != nil {
+			t.Fatalf("runs show: %v (%s)", err, errOut)
+		}
+		if !strings.Contains(out, "Status:   halted (outcome: none)\n") {
+			t.Errorf("the human line = %q, want the halted run's status and outcome", out)
+		}
+	})
+
+	// A run that ended ready on a pull request: the outcome and the number are
+	// printed beside the status, in the document and on the line.
+	t.Run("ready", func(t *testing.T) {
+		f := showRig(t)
+		rec := showRecord(t, f, showTip)
+		rec.Status, rec.Outcome = runstore.StatusSucceeded, runstore.OutcomeReady
+		rec.PR = &runstore.PRRef{Number: 12, URL: "https://github.com/acme/app/pull/12"}
+		writeRecord(t, f, showTip, rec)
+
+		js, errOut, err := execute(t, "runs", "show", "--json", showTip)
+		if err != nil {
+			t.Fatalf("runs show --json: %v (%s)", err, errOut)
+		}
+		var got showStatus
+		if err := json.Unmarshal([]byte(js), &got); err != nil {
+			t.Fatalf("%v\n%s", err, js)
+		}
+		if got.Status != string(runstore.StatusSucceeded) || got.Outcome != string(runstore.OutcomeReady) || got.PR != 12 {
+			t.Errorf("status = %q, outcome = %q, pr = %d, want succeeded, ready and 12", got.Status, got.Outcome, got.PR)
+		}
+
+		out, errOut, err := execute(t, "runs", "show", showTip)
+		if err != nil {
+			t.Fatalf("runs show: %v (%s)", err, errOut)
+		}
+		if !strings.Contains(out, "Status:   succeeded (outcome: ready, PR #12)\n") {
+			t.Errorf("the human line = %q, want the ready run's status, outcome and pull request", out)
+		}
+	})
+
+	// An execution that ended with no final record: the backend's own answer is
+	// the only one there is, so the status is `infra_error` — the same reading
+	// `runs ls` gives — and the outcome is absent (nothing settled the run).
+	t.Run("an execution ended with no record", func(t *testing.T) {
+		f := newLaunchBudget(t, "enforce").cloudFixture
+		exec := seedRun(t, f, showLive, "b1", "someone@example.com", true)
+		f.run.SetState(exec, backend.StateSucceeded)
+
+		js, errOut, err := execute(t, "runs", "show", "--json", showLive)
+		if err != nil {
+			t.Fatalf("runs show --json %s: %v (%s)", showLive, err, errOut)
+		}
+		var got showStatus
+		if err := json.Unmarshal([]byte(js), &got); err != nil {
+			t.Fatalf("%v\n%s", err, js)
+		}
+		if got.Status != string(runstore.StatusInfraError) {
+			t.Errorf("status = %q, want %q for an execution that ended with no record", got.Status, runstore.StatusInfraError)
+		}
+		if got.Outcome != "" {
+			t.Errorf("outcome = %q, want none for a run no record settled", got.Outcome)
+		}
+	})
+}
+
+// TestRunsShowMatchesTheScriptFixture: scripts/testdata/runs-show-ready.json is
+// the document the script fakes print for a ready run (CK1, CN1 read it), so it
+// has to carry the members the real command prints, with the types a parser
+// reads — a fixture that drifted from the real document would let a script's
+// case pass against a shape no run produces. Only the shape is compared, never
+// a value: the fixture states a run of its own. The fixture is validated against
+// the schema too, since it is a document the schema describes.
+func TestRunsShowMatchesTheScriptFixture(t *testing.T) {
+	f := showRig(t)
+	rec := showRecord(t, f, showTip)
+	rec.Status, rec.Outcome = runstore.StatusSucceeded, runstore.OutcomeReady
+	rec.PR = &runstore.PRRef{Number: 12, URL: "https://github.com/acme/app/pull/12"}
+	writeRecord(t, f, showTip, rec)
+
+	out, errOut, err := execute(t, "runs", "show", "--json", showTip)
+	if err != nil {
+		t.Fatalf("runs show --json: %v (%s)", err, errOut)
+	}
+	validateRunsShowDoc(t, out)
+
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "testdata", "runs-show-ready.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	validateRunsShowDoc(t, string(raw))
+
+	var fixture, real any
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("scripts/testdata/runs-show-ready.json: %v", err)
+	}
+	if err := json.Unmarshal([]byte(out), &real); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	sameJSONShape(t, "runs show --json", fixture, real)
+}
+
+// sameJSONShape checks that got carries the same members, and the same JSON
+// kinds, as want: every object's keys both ways, and each array by the shape of
+// its first row — an empty array has no shape of its own. Values are never
+// compared, so a fixture may state a run of its own; what it may not do is drift
+// from the document's members or retype one.
+func sameJSONShape(t *testing.T, path string, want, got any) {
+	t.Helper()
+	switch w := want.(type) {
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			t.Errorf("%s: %s in the document, want an object", path, jsonKind(got))
+			return
+		}
+		for k, wv := range w {
+			gv, ok := g[k]
+			if !ok {
+				t.Errorf("%s.%s: the document does not carry the fixture's member", path, k)
+				continue
+			}
+			sameJSONShape(t, path+"."+k, wv, gv)
+		}
+		for k := range g {
+			if _, ok := w[k]; !ok {
+				t.Errorf("%s.%s: the fixture does not carry the document's member", path, k)
+			}
+		}
+	case []any:
+		g, ok := got.([]any)
+		if !ok {
+			t.Errorf("%s: %s in the document, want an array", path, jsonKind(got))
+			return
+		}
+		ws, gs := w, g
+		if len(ws) == 0 {
+			ws = gs
+		}
+		if len(gs) == 0 {
+			gs = ws
+		}
+		if len(ws) > 0 {
+			sameJSONShape(t, path+"[0]", ws[0], gs[0])
+		}
+	default:
+		if jsonKind(want) != jsonKind(got) {
+			t.Errorf("%s: %s in the document, %s in the fixture", path, jsonKind(got), jsonKind(want))
+		}
+	}
+}
+
+// jsonKind names a decoded JSON value's kind, as a person reads it: the type a
+// script's parser branches on.
+func jsonKind(v any) string {
+	switch v.(type) {
+	case map[string]any:
+		return "an object"
+	case []any:
+		return "an array"
+	case string:
+		return "a string"
+	case float64:
+		return "a number"
+	case bool:
+		return "a boolean"
+	case nil:
+		return "null"
+	default:
+		return fmt.Sprintf("%T", v)
+	}
+}
+
+// TestRunsShowDoesNotFollowTheExecutionBeforeTheRoleCheck: the run's status is
+// the backend's own answer about its execution (runview.Join), so following the
+// execution is a read of the backend, and runs_show.go keeps it after the role
+// check — a caller refused the run must not have reached the backend for it.
+//
+// The check is by the warning a follow leaves, not by a row: checkExecution
+// refuses to follow an execution that reports another run's FUGARO_RUN, and
+// says so on stderr. The out-of-scope fixture's execution is exactly that
+// shape, so a command that followed it before the role check would print the
+// line here; the refusal returns first and leaves stderr free of it
+// (TestAccessRunsShowIsReadInScope pins the refusal itself).
+func TestRunsShowDoesNotFollowTheExecutionBeforeTheRoleCheck(t *testing.T) {
+	noAgentSession(t)
+	const id = "20261112-120005-abd5"
+
+	f := newLaunchBudget(t, "off")
+	accessRunNode(t, f, userStored(t, accessViewer, accesslib.RoleViewer, accessRepoB))
+	accessRunAs(t, accessViewer)
+	// An execution whose FUGARO_RUN names another run — the one thing
+	// checkExecution refuses to follow.
+	exec := f.run.StartWithEnv(gcp.JobName(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/20261112-120006-abd6"})
+	seedSharedRun(t, f.cloudFixture, appSlug, "acme/app", id, exec)
+
+	_, errOut, err := execute(t, "runs", "show", id)
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("runs show out of scope: err = %v (exit %d), stderr %q", err, ExitCode(err), errOut)
+	}
+	if strings.Contains(errOut, "not following its execution") {
+		t.Errorf("the refused read followed the run's execution anyway: stderr %q", errOut)
+	}
 }

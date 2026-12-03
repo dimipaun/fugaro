@@ -419,7 +419,7 @@ func TestInitRefusesWithoutConfirmation(t *testing.T) {
 	if len(r.ran(t, "plan")) != 1 || len(r.ran(t, "apply")) != 0 {
 		t.Fatalf("calls = %q", r.calls(t))
 	}
-	if !strings.Contains(out, "⚠ CONFIRM (project aurora, GCP project proj-1234): applies 0 imports, 1 creates, 0 updates") {
+	if !strings.Contains(out, "⚠ CONFIRM (project aurora, GCP project proj-1234): 0 imports, 1 creates, 0 updates applied") {
 		t.Errorf("no confirmation banner:\n%s", out)
 	}
 }

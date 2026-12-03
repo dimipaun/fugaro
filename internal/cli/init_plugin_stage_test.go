@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,110 @@ func releaseBuild(t *testing.T, v string) {
 	old := Version
 	Version = v
 	t.Cleanup(func() { Version = old })
+}
+
+// installedBinary makes this process the fugaro a release installed: a versioned
+// build at a path a person installed it to, which is the run the plugin stage
+// maintains this machine's plugin for (PL1 of docs/release-safety-audit,
+// O3). A test that expects the stage to install the plugin from the test binary
+// says so with this, the way releaseUpdate does for the login unit; a test that
+// means a downloaded copy spells its own path out.
+func installedBinary(t *testing.T) string {
+	t.Helper()
+	old := orchestratorExecutable
+	installed := "/usr/local/bin/fugaro"
+	orchestratorExecutable = func() (string, error) { return installed, nil }
+	t.Cleanup(func() { orchestratorExecutable = old })
+	return installed
+}
+
+// behindOnThisMachine is a machine whose own Claude Code holds the plugin a
+// release behind this run: the state the plugin stage has work of its own in
+// (#1836c), and the state a release leaves every machine in right after a tag.
+func behindOnThisMachine(t *testing.T, v string) {
+	t.Helper()
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	checkoutFile(t, filepath.Join(cfg, "plugins", "installed_plugins.json"),
+		`{"version":2,"plugins":{"fugaro@fugaro":[{"scope":"user","version":"`+v+`"}]}}`)
+}
+
+// TestPluginStageSkipsForABinaryOutsideTheInstallPath is O3 (PL1 of
+// docs/release-safety-audit, answered 2026-12-02): the release canary downloads
+// a released CLI into a temporary directory and runs its unattended update with
+// no terminal. That binary is not one unitMayNameThisBinary admits, so the
+// plugin stage leaves this machine's own plugin alone rather than taking a
+// release behind it to this release — and, being Skipped, it stops no run where
+// today the stage's own work would (NoTerminalError): the red step is exactly
+// this no-terminal update with a plugin a release behind.
+func TestPluginStageSkipsForABinaryOutsideTheInstallPath(t *testing.T) {
+	releaseBuild(t, "0.5.1")
+	behindOnThisMachine(t, "0.5.0")
+	oldExe := orchestratorExecutable
+	binary := filepath.Join(os.TempDir(), "fugaro-canary", "fugaro")
+	orchestratorExecutable = func() (string, error) { return binary, nil }
+	t.Cleanup(func() { orchestratorExecutable = oldExe })
+	wiringCheckout(t, "")
+
+	e, out := stageEngine(t, "", &initOptions{})
+	res := runPlugin(t, e)
+	st := res.Stages[0]
+	if st.State != initflow.Skipped {
+		t.Fatalf("the plugin stage is %q, want skipped: a downloaded binary must leave the machine's plugin alone and stop no run (O3)\n%s", st.State, out)
+	}
+	for _, want := range []string{binary, "leaves this machine's plugin", "a binary in a temporary directory", "update-skills"} {
+		if !strings.Contains(st.Detail, want) {
+			t.Errorf("the skip does not say %q: %q", want, st.Detail)
+		}
+	}
+	if len(res.Left) != 0 || res.Failed != nil {
+		t.Errorf("the skip left something for the user or failed: left %+v failed %+v", res.Left, res.Failed)
+	}
+}
+
+// TestPluginStageStillRunsForTheInstalledBinary is the other half of O3: the
+// binary a person installed keeps today's behaviour, and the plugin stage takes
+// the machine's own plugin to this release.
+func TestPluginStageStillRunsForTheInstalledBinary(t *testing.T) {
+	releaseBuild(t, "0.5.1")
+	behindOnThisMachine(t, "0.5.0")
+	installedBinary(t)
+	wiringCheckout(t, "")
+	f := testutil.NewClaudePluginFake(t, "[]", "[]")
+	f.On(t, "plugins", userInstall("0.5.1"), argsInstall...)
+
+	e, out := stageEngine(t, "", &initOptions{yes: true})
+	useFakeClaude(t, f)
+	res := runPlugin(t, e)
+	if stateOf(res, "plugin") != initflow.Changed ||
+		!slices.ContainsFunc(callArgs(f.Calls(t)), func(a []string) bool { return slices.Equal(a, argsInstall) }) {
+		t.Fatalf("the installed binary did not install the plugin: %+v\n%s", res.Stages, out)
+	}
+	if len(res.Left) != 0 || res.Failed != nil {
+		t.Errorf("left %+v failed %+v", res.Left, res.Failed)
+	}
+}
+
+// TestPluginStageAdmitsTheInstalledBinaryUnattended is the half the run test
+// above cannot make: its --yes skips the binary question entirely, so it would
+// pass even if the stage skipped every binary, the installed one included. This
+// reads the stage in the same unattended shape PL1 skips on (no --yes, no
+// terminal, no agent's session) and holds the boundary: the installed binary is
+// admitted, the stage is Todo, and today's stop is left where it is (O3, F35).
+func TestPluginStageAdmitsTheInstalledBinaryUnattended(t *testing.T) {
+	releaseBuild(t, "0.5.1")
+	behindOnThisMachine(t, "0.5.0")
+	installedBinary(t)
+	wiringCheckout(t, "")
+
+	e, _ := stageEngine(t, "", &initOptions{})
+	st, err := newPluginStage(e).Check(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != initflow.Todo || !strings.Contains(st.Detail, "Claude Code's own plugin is behind") {
+		t.Fatalf("the installed binary read %s %q, want Todo behind: only a binary outside the install path skips (O3)", st.State, st.Detail)
+	}
 }
 
 // wiringCheckout is a checkout (cwd) with settings as .claude/settings.json
@@ -111,6 +216,34 @@ func TestInitPluginStageInstallsInClaudeCode(t *testing.T) {
 	res = runPlugin(t, e)
 	if st := res.Stages[0]; st.State != initflow.Done || !strings.Contains(st.Detail, "No changes") {
 		t.Errorf("the rerun: %+v\n%s", st, out)
+	}
+}
+
+// The plugin this stage installs is the marketplace's own entry, source
+// ./plugin, so what that directory carries is what an updated machine gets:
+// the SessionStart reminder that reloads the working rules ships with the
+// skills, with no step of its own — which is also why the rerun above has
+// nothing left to do.
+func TestPluginStageShipsTheSessionStartHook(t *testing.T) {
+	var m struct {
+		Plugins []struct {
+			Name   string `json:"name"`
+			Source string `json:"source"`
+		} `json:"plugins"`
+	}
+	data, err := os.ReadFile(filepath.Join("..", "..", ".claude-plugin", "marketplace.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Plugins) != 1 || m.Plugins[0].Name != "fugaro" {
+		t.Fatalf("the marketplace lists %+v, want the one fugaro plugin", m.Plugins)
+	}
+	dir := filepath.Join("..", "..", m.Plugins[0].Source)
+	if _, err := os.Stat(filepath.Join(dir, "hooks", "hooks.json")); err != nil {
+		t.Fatalf("the plugin the stage installs ships no hooks/hooks.json, so an updated machine hears no session-start reminder: %v", err)
 	}
 }
 

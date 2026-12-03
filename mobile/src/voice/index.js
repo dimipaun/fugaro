@@ -29,6 +29,12 @@
 // through the screen's own `accept` and its offline refusal. What is *not* here,
 // and is on purpose: the prompt queue itself and its wider interrupt table
 // (**P6.5**, a pure module in `shared/`), and the job list (P3.3).
+//
+// **P5.4.7 added the gate a go passes through.** `turn.js` is the phone's half
+// of the one utterance whose consequences are the phone's to confirm -- a start
+// in a mode the session calls costly needs the owner's own lock (D2786, P5.1g)
+// -- and the screen takes it as an optional `turn` delegate, asked in `accept`
+// before the go is handed to the client.
 
 export { QUEUE_CAP, SCREEN_CODES, createVoiceScreen } from './screen.js';
 
@@ -37,3 +43,5 @@ export { INTERRUPT_REASON, INTERRUPT_SWITCH, interruptDecision } from './interru
 export { createPipelineSpeaker } from './speaker.js';
 
 export { DIALOGUE_CODES, DIALOGUE_OUTCOME, createVoiceDialogue } from './dialogue.js';
+
+export { TURN_CODES, createVoiceTurn } from './turn.js';

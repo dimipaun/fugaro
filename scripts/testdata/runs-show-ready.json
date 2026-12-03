@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "repo": "acme/app",
+  "run": "acme-app-dc4d4e59e884/20261101-150000-c3c3",
+  "status": "succeeded",
+  "outcome": "ready",
+  "pr": 12,
+  "chain": "20261101-090000-a1a1",
+  "run_count": 3,
+  "enforced": true,
+  "limits_read": true,
+  "limits": [
+    {
+      "dimension": "usd",
+      "limit": 4000000,
+      "used": 2250000,
+      "remaining": 1750000,
+      "source": "chain"
+    },
+    {
+      "dimension": "tokens",
+      "limit": 800000,
+      "used": 550000,
+      "remaining": 250000,
+      "source": "chain"
+    },
+    {
+      "dimension": "time",
+      "limit": 2700,
+      "used": 900,
+      "remaining": 1800,
+      "source": "chain"
+    },
+    {
+      "dimension": "review_rounds",
+      "limit": 4,
+      "used": 2,
+      "remaining": 2,
+      "source": "chain"
+    }
+  ]
+}

@@ -67,14 +67,17 @@ func TestDocsContributingCLA(t *testing.T) {
 	// The sentences the other docs tests hold. The two below are cited by
 	// number, so a section inserted above them breaks those tests with a
 	// message about a citation rather than about a word, and a section inserted
-	// between them breaks a citation the plan's reader relies on.
+	// between them breaks a citation the plan's reader relies on. The
+	// release-safety-audit's TF2 corrected both (they said CI did not reach
+	// `compute` until a staged `ci.yml` was copied in), so the words move with
+	// docs_compute_backend_test.go's.
 	lines := strings.Split(doc, "\n")
 	for _, want := range []struct {
 		line int
 		text string
 	}{
-		{25, "is the one CI does not reach until the staged `docs/pending-workflows/ci.yml` is copied in"},
-		{32, "`compute` is added by the staged `docs/pending-workflows/ci.yml`, so until that file is copied in the new root is validated locally only"},
+		{25, "CI reaches all five"},
+		{32, "the job's `for r in installation firebase repo compute workspace; do` loop"},
 	} {
 		if want.line > len(lines) {
 			t.Errorf("%s has %d lines, so :%d no longer exists: docs_compute_backend_test.go cites that line by number", path, len(lines), want.line)

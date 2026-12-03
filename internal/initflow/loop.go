@@ -203,6 +203,13 @@ type StageResult struct {
 	// all of them. Absent for a stage that reports none, which is a stage that
 	// does no per-repository work at all.
 	Repos []RepoLine `json:"repos,omitempty"`
+	// Held is the repositories the stage held (HeldReporter, D3644): the ones
+	// it could not finish and left for the owner, which every later stage
+	// leaves alone (Held). It is not on the wire — a held repository already
+	// reaches the document and the screen through its own needs-you line
+	// (Repos), so the output contract is unchanged — and it is what the loop's
+	// own account reads (heldLines) and what it hands on.
+	Held []string `json:"-"`
 }
 
 // Failure is the stage a run stopped at, in one line each.
@@ -255,10 +262,24 @@ func (r *Result) ExitCode() int {
 	switch {
 	case r.Failed != nil:
 		return 2
-	case len(r.Left) > 0:
+	case len(r.Left) > 0 || r.held():
 		return 1
 	}
 	return 0
+}
+
+// held is whether any stage held a repository (HeldReporter, D3644): the run
+// did not finish its work for it, every later stage ran and left it as it was,
+// and a script must not read the update as done. A held repository carries a
+// needs-you line, which is what the account prints (heldLines); a run that
+// held none is the run it always was.
+func (r *Result) held() bool {
+	for _, s := range r.Stages {
+		if len(s.Held) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // JSON is the result as stable, indented JSON: fixed field order, and
@@ -509,26 +530,32 @@ func (l *loop) emitRepos(r StageResult) {
 }
 
 // reposOf is a settled stage's result with the lines it reported about the
-// repositories it read (RepoReporter, C1): the lines themselves, and the
-// summary built from them as the stage's own detail — what a reader of the
-// document and of the feed gets is then the same from every directory, which
-// the stage's own reason, naming the run's working directory, would not be —
-// and the one line the stage has of its own where it has one (StageNote).
+// repositories it read (RepoReporter, C1): the lines themselves, the summary
+// built from them as the stage's own detail — what a reader of the document
+// and of the feed gets is then the same from every directory, which the
+// stage's own reason, naming the run's working directory, would not be — and
+// the one line the stage has of its own where it has one (StageNote). It also
+// carries the repositories the stage held (HeldReporter, Held), beside the
+// lines rather than on the wire.
 //
-// The lines are redacted like every other line that reaches the document or
-// the screen (F6), and a stage that reported none — one that does no
-// per-repository work, which is every stage until the per-repository tasks
-// land — is the result as it stands.
+// The lines and the held slugs are redacted like every other line that reaches
+// the document or the screen (F6), and a stage that reported neither — one
+// that does no per-repository work — is the result as it stands.
 func (l *loop) reposOf(s Stage, r StageResult) StageResult {
-	rep, ok := s.(RepoReporter)
-	if !ok {
-		return r
-	}
 	if waitingState(r.State) {
 		// The stage was not run in this pass — it waits for the stage before
 		// it — so the lines it reported are not this run's account of it (the
 		// preview behind a stop is where they were read), and the account
 		// prints no row of its own for them to sit under (flushWaits).
+		return r
+	}
+	if h, ok := s.(HeldReporter); ok {
+		if held := h.Holds(); len(held) > 0 {
+			r.Held = l.redactAll(held)
+		}
+	}
+	rep, ok := s.(RepoReporter)
+	if !ok {
 		return r
 	}
 	lines := rep.RepoLines()
@@ -609,6 +636,7 @@ func (l *loop) preview(ctx context.Context, stages []Stage) error {
 		if l.cancelled(ctx, name) {
 			return nil
 		}
+		l.heldTo(s, heldSlugs(l.res.Stages))
 		l.pastStops(s, name, stops)
 		st, err := checkStage(ctx, s)
 		if err != nil {
@@ -622,7 +650,7 @@ func (l *loop) preview(ctx context.Context, stages []Stage) error {
 			if waiting == "" {
 				waiting = name
 			}
-			stops = append(stops, stop{name: name})
+			stops = append(stops, l.stopAt(name, false))
 		case NeedsYou, BillingPending:
 			lf := s.Left()
 			if st.Left != nil {
@@ -640,7 +668,7 @@ func (l *loop) preview(ctx context.Context, stages []Stage) error {
 			if waiting == "" {
 				waiting = name
 			}
-			stops = append(stops, stop{name: name, yours: true})
+			stops = append(stops, l.heldStop(name, s))
 		default:
 			r.State = Todo
 			if b := blocker(name, stops); b != nil {
@@ -733,6 +761,58 @@ type stop struct {
 	// failure and a block a stage's own Check reported are the user's to fix
 	// too, and are still not: nothing is known about the state they left.
 	yours bool
+	// held is whether the stage stopped over held repositories alone
+	// (HeldReporter, heldOnly): one repository it could not finish, and not the
+	// project (D3644). Such a stop blocks nothing — every later stage runs and
+	// leaves the held repository alone (Held) — so it is not a stop at all.
+	held bool
+}
+
+// stopAt is the stop a stage that just settled makes: yours is whether the step
+// is the user's to give (NeedsYou).
+func (l *loop) stopAt(name string, yours bool) stop {
+	return stop{name: name, yours: yours}
+}
+
+// heldStop is the stop a stage's own check leaves when the only reason it
+// stopped is the repositories it held (HeldReporter, heldOnly): one repository
+// rather than the project, so it is not a stop at all and every later stage
+// runs past it (D3644). It is read at the check alone — a stage that held a
+// repository and then failed, blocked, or needed the user for a reason of its
+// own is the stop it always was, however many held lines its result carries.
+func (l *loop) heldStop(name string, s Stage) stop {
+	return stop{name: name, yours: true, held: heldOnly(s)}
+}
+
+// heldOnly is whether a stage stopped over held repositories alone: it held at
+// least one repository, and every repository it left short is one of them
+// (HeldReporter, D3644). A held repository is left in the needs-you state, so
+// this is read for the stop a stage's own check leaves alone, and blocker reads
+// such a stop as no stop.
+func heldOnly(s Stage) bool {
+	h, ok := s.(HeldReporter)
+	if !ok {
+		return false
+	}
+	held := h.Holds()
+	if len(held) == 0 {
+		return false
+	}
+	rep, ok := s.(RepoReporter)
+	if !ok {
+		return false
+	}
+	short := 0
+	for _, ln := range rep.RepoLines() {
+		if ln.State == RepoDone || ln.State == RepoSkipped {
+			continue
+		}
+		short++
+		if !slices.Contains(held, ln.Repo) {
+			return false
+		}
+	}
+	return short > 0
 }
 
 // blocker is the first stop before name that name may not run past, nil when
@@ -740,12 +820,17 @@ type stop struct {
 // stages are linear, and the tolerance is the stopped stage's own
 // (RunsPastStop) — beside the one exception a stage carries itself, a stage
 // that is only this machine's (MachineLocal), which the cloud stopping in
-// front of it does not touch.
+// front of it does not touch. A stop over held repositories alone is not one
+// of them: one held repository holds only itself, and everything after it runs
+// (HeldReporter, D3644).
 func blocker(name string, stops []stop) *stop {
 	if MachineLocal(name) {
 		return nil
 	}
 	for i := range stops {
+		if stops[i].held {
+			continue
+		}
 		if !stops[i].yours || !RunsPastStop(name, stops[i].name) {
 			return &stops[i]
 		}
@@ -757,12 +842,19 @@ func blocker(name string, stops []stop) *stop {
 // is running past none. It is the same exception blocker makes, read the other
 // way round, and it is what the stage's own line says: a stage that ran while
 // the run was stopped is a stage a reader would otherwise believe had waited
-// (MachineLocal).
+// (MachineLocal). A held stop is not one of them — it stops nothing, so a
+// machine-local stage that ran while one stood ran past no stop.
 func ranPastStop(name string, stops []stop) *stop {
-	if !MachineLocal(name) || len(stops) == 0 {
+	if !MachineLocal(name) {
 		return nil
 	}
-	return &stops[0]
+	for i := range stops {
+		if stops[i].held {
+			continue
+		}
+		return &stops[i]
+	}
+	return nil
 }
 
 // ranPastText is what a machine-local stage's line says about the stop it ran
@@ -801,11 +893,38 @@ func (l *loop) pastStops(s Stage, name string, stops []stop) {
 	}
 	var out []string
 	for _, st := range stops {
-		if st.yours && RunsPastStop(name, st.name) {
+		if st.yours && !st.held && RunsPastStop(name, st.name) {
 			out = append(out, st.name)
 		}
 	}
 	x.PastStops(out)
+}
+
+// heldSlugs is the repositories the stages recorded so far held, in the order
+// they were held and each once: what the loop hands the next stage (Held).
+func heldSlugs(rs []StageResult) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range rs {
+		for _, slug := range r.Held {
+			if seen[slug] {
+				continue
+			}
+			seen[slug] = true
+			out = append(out, slug)
+		}
+	}
+	return out
+}
+
+// heldTo tells a stage the repositories the run held before it (Held), before
+// the loop reads anything of it — beside the stops it is running past
+// (pastStops). It is how a later stage leaves a held repository as it was
+// without adding a field of its own to the engine (D3644).
+func (l *loop) heldTo(s Stage, held []string) {
+	if x, ok := s.(Held); ok {
+		x.Held(held)
+	}
 }
 
 // converge runs the graph: every stage the stages it is given say it needs
@@ -908,6 +1027,7 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 			// goroutine: what a caller is told about the run (OnStep) and the
 			// order the screen opens its lines in are the loop's, and neither
 			// may depend on which stage the scheduler reached first.
+			l.heldTo(s, heldSlugs(l.res.Stages))
 			l.stepUp(s.Name())
 			l.openStep(s.Name())
 			if l.o.SharedState {
@@ -931,8 +1051,10 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 			switch {
 			case t.kind == turnFailed, t.kind == turnState && t.state == Blocked:
 				stops = append(stops, stop{name: name})
+			case t.kind == turnNeedsYou && t.heldOK:
+				stops = append(stops, l.heldStop(name, s))
 			case t.kind == turnNeedsYou:
-				stops = append(stops, stop{name: name, yours: true})
+				stops = append(stops, l.stopAt(name, true))
 			case t.kind == turnBillingPending:
 				paused = name
 			case t.kind == turnRefused && refusal == nil:
@@ -954,13 +1076,14 @@ func (l *loop) converge(ctx context.Context, stages []Stage) error {
 // of off the order: the stops that hold name back are the ones on the stages it
 // needs — a stop on a branch beside it is not its business (D3475) — save for
 // the two exceptions a stage carries itself, the tolerance pastStops states
-// (RunsPastStop) and a stage that is only this machine's (MachineLocal).
+// (RunsPastStop) and a stage that is only this machine's (MachineLocal). A stop
+// over held repositories alone is not one of them (HeldReporter, D3644).
 func (l *loop) stopBefore(name string, needs []string, stops []stop) *stop {
 	if MachineLocal(name) {
 		return nil
 	}
 	for i := range stops {
-		if !slices.Contains(needs, stops[i].name) {
+		if !slices.Contains(needs, stops[i].name) || stops[i].held {
 			continue
 		}
 		if !stops[i].yours || !RunsPastStop(name, stops[i].name) {
@@ -1047,6 +1170,10 @@ type turn struct {
 	out *Outcome
 	// left is the step the user still owes, with detail as the line above it.
 	left *Left
+	// heldOK is whether a needs-you turn may be a stop over held repositories
+	// alone (heldStop, D3644): the stage's own check and its needs-you error
+	// say so, and an agent's or a gate's refusal never does.
+	heldOK bool
 	// err is the stage's failure, or the refusal that stops the run before the
 	// stage is applied at all.
 	err error
@@ -1102,7 +1229,7 @@ func (l *loop) turnOf(ctx context.Context, s Stage, stops []stop) turn {
 		if st.State == BillingPending {
 			kind = turnBillingPending
 		}
-		return turn{kind: kind, detail: detail, left: &lf}
+		return turn{kind: kind, detail: detail, left: &lf, heldOK: kind == turnNeedsYou}
 	}
 
 	if l.o.Agent != "" {
@@ -1145,7 +1272,7 @@ func (l *loop) turnOf(ctx context.Context, s Stage, stops []stop) turn {
 		lf := s.Left()
 		return turn{kind: turnNeedsYou, detail: ag.Error(), left: &lf}
 	case errors.As(err, &ny):
-		return turn{kind: turnNeedsYou, left: &ny.Left}
+		return turn{kind: turnNeedsYou, left: &ny.Left, heldOK: true}
 	}
 	if err == nil {
 		err = verifyStage(ctx, s)
@@ -1244,7 +1371,7 @@ func (l *loop) agentStage(ctx context.Context, s Stage) turn {
 		switch {
 		case errors.As(perr, &ag):
 		case errors.As(perr, &ny):
-			return turn{kind: turnNeedsYou, left: &ny.Left}
+			return turn{kind: turnNeedsYou, left: &ny.Left, heldOK: true}
 		case perr != nil:
 			return turn{kind: turnFailed, err: perr}
 		case p.NothingToDo:
@@ -1306,7 +1433,7 @@ func (l *loop) agentApplied(ctx context.Context, s Stage) turn {
 		lf := ge.Left(s.Left())
 		return turn{kind: turnNeedsYou, detail: ge.Error(), left: &lf}
 	case errors.As(err, &ny):
-		return turn{kind: turnNeedsYou, left: &ny.Left}
+		return turn{kind: turnNeedsYou, left: &ny.Left, heldOK: true}
 	case err != nil:
 		return turn{kind: turnFailed, err: err}
 	}
@@ -1715,6 +1842,7 @@ func (l *loop) finish() {
 			fmt.Fprintf(l.o.Out, "    %s\n", c)
 		}
 	}
+	l.heldLines()
 	if l.o.Report != nil && !l.o.PlanOnly && !l.refused && !l.o.ReportBorrowed {
 		if f := l.res.Failed; f != nil {
 			// The step the run stopped at and the command that picks it up
@@ -1741,6 +1869,36 @@ func (l *loop) finish() {
 		// closing line to resume from, so the fix is on no other one.
 		// The error itself is the caller's to print (the CLI returns it).
 		fmt.Fprintf(l.o.Out, "stopped at %s; fix: %s\n", f.Stage, f.Fix)
+	}
+}
+
+// heldLines prints one line per held repository (HeldReporter, D3644): the run
+// could not finish its work for it, every later stage ran and left it as it
+// was, and only the owner clears it. It is the summary's own line, one per
+// repository, and it prints whether or not the stage that held it left a step
+// of its own: the held repository is a step the owner owes either way, and the
+// exit status says so (ExitCode).
+func (l *loop) heldLines() {
+	seen := map[string]bool{}
+	for _, r := range l.res.Stages {
+		for _, slug := range r.Held {
+			if seen[slug] {
+				continue
+			}
+			seen[slug] = true
+			reason := ""
+			for _, ln := range r.Repos {
+				if ln.Repo == slug && ln.State == RepoNeedsYou {
+					reason = ln.Detail
+					break
+				}
+			}
+			if reason == "" {
+				fmt.Fprintf(l.o.Out, "held for you (repository): %s\n", slug)
+				continue
+			}
+			fmt.Fprintf(l.o.Out, "held for you (repository): %s: %s\n", slug, reason)
+		}
 	}
 }
 

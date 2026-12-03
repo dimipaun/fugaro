@@ -16,10 +16,13 @@ import (
 // measured only the change since the last passing verify, so it is no answer
 // to "tests passed on the final commit" — nowhere a run says a commit is
 // verified, or reads how its suite went, does such a record count. A record
-// with no scope — written before the scopes existed — is read as the whole-run
-// verify it always was. The run's own last verify leaves one on the commit it
-// ships (finalVerify, gate.go); a report run's step leaves one on the commit
-// its step made (digest.go, reports_commit.go).
+// of scope run, one of scope retry and one with no scope — written before the
+// scopes existed — all stand for the whole change: run is the whole selection
+// measured on sha, and retry is the failures the last verification left plus
+// everything committed since it (internal/verify.Run). The run's own last
+// verify leaves one on the commit it ships (finalVerify, gate.go); a report
+// run's step leaves one on the commit its step made (digest.go,
+// reports_commit.go).
 func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
 	var latest *verify.Record
 	for i := range records {

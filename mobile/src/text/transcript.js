@@ -12,15 +12,18 @@
 // which is what "switching loses nothing" means on this side -- the transcript
 // is the state that outlives the switch.
 //
-// **What a line is.** `{ id, at, who, source, text, engine }`, closed and
-// checked fail-closed, the way `shared/mobile-session/port.js` checks a
+// **What a line is.** `{ id, at, who, source, text, engine, agent }`, closed
+// and checked fail-closed, the way `shared/mobile-session/port.js` checks a
 // session: `who` is `operator` or `agent`, `source` is where the line entered
 // the app (`voice`, `text` or `outbox` -- the mailbox's outbox is the only door
 // a reply comes through, D2788), `engine` is the tag of the engine that
-// produced a spoken line (P5.3.7, `null` for a typed one), and `id`/`at` are
-// the caller's id source and clock (D117's server-anchored now). An unknown
-// field is refused rather than ignored, for the port's reason: a value smuggled
-// past this check is the one thing it exists to stop.
+// produced a spoken line (P5.3.7, `null` for a typed one), `agent` is the
+// agent whose turn it is (P5.4.7, D161: `{ id, name }` with the name the
+// screen says aloud, `null` for the person's own words and for a session that
+// advertises no agents), and `id`/`at` are the caller's id source and clock
+// (D117's server-anchored now). An unknown field is refused rather than
+// ignored, for the port's reason: a value smuggled past this check is the one
+// thing it exists to stop.
 //
 // **What is deliberately NOT here.** No client, no pipeline, no store and no
 // writer: this file records what a view and the mailbox handed it and writes
@@ -46,7 +49,10 @@
 //     app's own voice as well as the agent's: the client says its refusal
 //     sentences through the same `speak` (S6.3), marks them as what they are,
 //     and `transcriptSpeaker` records none of them -- a refusal is the app
-//     telling the owner why nothing was sent, never the agent's words.
+//     telling the owner why nothing was sent, never the agent's words. The
+//     agent a reply came from rides on that same second argument (P5.4.7), so
+//     the client is the one place a turn is attributed and the app reads no
+//     second source for it.
 //
 // **A refused line is not a line.** The transcript holds what reached the
 // session with the operator's session: an utterance the mailbox refused was not
@@ -64,6 +70,7 @@
 // because a new session is a new port value and a new transcript with it.
 
 import { SESSION_EVENTS, assertSessionPort } from '../../../shared/mobile-session/port.js';
+import { AGENT_MAX, AGENT_NAME_MAX } from '../../../shared/mailbox-schema/index.js';
 
 /** The refusal codes, one per class of fault, each with a test that names it. */
 export const TRANSCRIPT_CODES = Object.freeze({
@@ -101,10 +108,37 @@ export const TRANSCRIPT_SOURCE = Object.freeze({
 });
 
 /** The fields a line has, exactly. A member outside this list is refused. */
-const LINE_FIELDS = Object.freeze(['who', 'source', 'text', 'engine']);
+const LINE_FIELDS = Object.freeze(['who', 'source', 'text', 'engine', 'agent']);
 
 const WHO_VALUES = Object.freeze(Object.values(TRANSCRIPT_WHO));
 const SOURCE_VALUES = Object.freeze(Object.values(TRANSCRIPT_SOURCE));
+
+/** An agent's fields, exactly: the schema's own pair (`shared/mailbox-schema`). */
+const AGENT_FIELDS = Object.freeze(['id', 'name']);
+
+/**
+ * readAgent reads the agent a line is attributed to: `null`, or the
+ * `{ id, name }` an installation advertises (D161). Bounded by the schema's own
+ * numbers -- this is the same value a heartbeat carries, and a second bound
+ * would be a second protocol.
+ *
+ * @param {unknown} value the line's `agent`, absent meaning `null`
+ * @returns {{value: object|null} | {bad: string}} the frozen agent, or the
+ *   field that was wrong
+ */
+function readAgent(value) {
+  if (value === undefined || value === null) return { value: null };
+  if (!isPlainObject(value)) return { bad: 'agent' };
+  for (const key of Object.keys(value)) {
+    if (!AGENT_FIELDS.includes(key)) return { bad: `agent.${key}` };
+  }
+  const { id, name } = value;
+  if (typeof id !== 'string' || id === '' || id.length > AGENT_MAX) return { bad: 'agent.id' };
+  if (typeof name !== 'string' || name === '' || name.length > AGENT_NAME_MAX) {
+    return { bad: 'agent.name' };
+  }
+  return { value: Object.freeze({ id, name }) };
+}
 
 // The transcripts this module built, so `transcriptSpeaker` and
 // `recordingMailbox` refuse a value that is not one where the app is wired
@@ -201,12 +235,13 @@ export function createTranscript(options = {}) {
    * Add one line, in the order it was said.
    *
    * The line's `id` and `at` are this store's (from `newId` and `now`); `who`,
-   * `source`, `text` and `engine` are the caller's. A line whose `engine` is
-   * absent is a line no engine produced -- a typed one -- and its `engine` is
-   * stored as `null` rather than left off, so every line has the same six
-   * fields.
+   * `source`, `text`, `engine` and `agent` are the caller's. A line whose
+   * `engine` is absent is a line no engine produced -- a typed one -- and its
+   * `engine` is stored as `null` rather than left off; `agent` is stored the
+   * same way, so every line has the same seven fields and the screen never has
+   * to ask whether a field is there.
    *
-   * @param {unknown} line `{ who, source, text, engine? }`
+   * @param {unknown} line `{ who, source, text, engine?, agent? }`
    * @returns {{ok: true, line: object} | {ok: false, code: string, field: string|null}}
    */
   function append(line) {
@@ -222,13 +257,23 @@ export function createTranscript(options = {}) {
     if (engine !== null && (typeof engine !== 'string' || engine === '')) {
       return refuse(TRANSCRIPT_CODES.BAD_FIELD, 'engine');
     }
+    const agent = readAgent(line.agent);
+    if (agent.bad !== undefined) return refuse(TRANSCRIPT_CODES.BAD_FIELD, agent.bad);
 
     const at = now();
     if (!Number.isSafeInteger(at)) return refuse(TRANSCRIPT_CODES.BAD_CLOCK, 'now');
     const id = newId();
     if (typeof id !== 'string' || id === '') return refuse(TRANSCRIPT_CODES.BAD_ID, 'id');
 
-    const entry = Object.freeze({ id, at, who: line.who, source: line.source, text: line.text, engine });
+    const entry = Object.freeze({
+      id,
+      at,
+      who: line.who,
+      source: line.source,
+      text: line.text,
+      engine,
+      agent: agent.value,
+    });
     lines.push(entry);
     announce(entry);
     return Object.freeze({ ok: true, line: entry });
@@ -291,6 +336,15 @@ export function createTranscript(options = {}) {
  * transcript putting words in the agent's mouth. A port that says nothing about
  * the speech is saying a reply.
  *
+ * **Which agent answered rides on that argument too** (P5.4.7): the client
+ * reads the reply's `agent` (D161) against the advertised list the heartbeat
+ * verified and hands `{ agent: { id, name } }` alongside, and the line carries
+ * it. The transcript does not resolve an id itself -- the client is the one
+ * place that holds the verified list, and a second resolution here would be a
+ * second reading of the same fact. A turn whose agent cannot be read is
+ * recorded with `agent: null` and still recorded: the words are the agent's
+ * whatever it is called.
+ *
  * A speak that did not happen records nothing either -- see the header: the
  * message stays unacked and the next poll says it again, so a line recorded
  * here would be the same sentence in the transcript twice.
@@ -316,18 +370,31 @@ export function transcriptSpeaker({ transcript, speaker } = {}) {
      *
      * @param {string} text what to say
      * @param {object} [speech] the client's word on what it is saying (S6.3):
-     *   `{ refusal: true }` for the app's own refusal sentence
+     *   `{ refusal: true }` for the app's own refusal sentence, and
+     *   `{ agent: { id, name } }` for the agent whose turn this is (D161)
      * @returns {Promise<object>} the wrapped port's own verdict, unchanged
      */
     async speak(text, speech) {
       const said = await speaker.speak(text, speech);
-      const isRefusal = speech !== null && typeof speech === 'object' && speech.refusal === true;
+      const told = speech !== null && typeof speech === 'object' ? speech : null;
+      const isRefusal = told !== null && told.refusal === true;
       if (said !== null && typeof said === 'object' && said.ok === true && !isRefusal) {
         // The line the store refused is not this port's answer to give: the
         // client asks one question ("did the owner hear it?") and a refusal
         // here would be a reply the client would not ack over a fault that is
         // the transcript's to show, not the mailbox's to retry.
-        transcript.append({ who: TRANSCRIPT_WHO.AGENT, source: TRANSCRIPT_SOURCE.OUTBOX, text });
+        //
+        // The agent is read here rather than handed on for the same reason: the
+        // client acks on the answer above, so a line the store dropped would be
+        // a sentence the owner heard and the conversation never held. An agent
+        // this module cannot read costs the line its name and not its place.
+        const agent = told === null ? null : readAgent(told.agent);
+        transcript.append({
+          who: TRANSCRIPT_WHO.AGENT,
+          source: TRANSCRIPT_SOURCE.OUTBOX,
+          text,
+          agent: agent === null || agent.bad !== undefined ? undefined : agent.value,
+        });
       }
       return said;
     },
