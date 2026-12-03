@@ -84,6 +84,22 @@ func (f *scriptFakes) calls(t *testing.T, name string) string {
 	return string(b)
 }
 
+// cwdFor is the working directory of the one go invocation whose arguments hold
+// needle. The fake go logs its call and its directory in the same order, so the
+// Nth gocalls line pairs with the Nth gocwd line: a case can say which directory
+// a specific invocation ran in, not merely that some invocation ran in one.
+func (f *scriptFakes) cwdFor(t *testing.T, needle string) string {
+	t.Helper()
+	calls := strings.Split(strings.TrimRight(f.calls(t, "gocalls"), "\n"), "\n")
+	cwds := strings.Split(strings.TrimRight(f.calls(t, "gocwd"), "\n"), "\n")
+	for i, c := range calls {
+		if strings.Contains(c, needle) && i < len(cwds) {
+			return cwds[i]
+		}
+	}
+	return ""
+}
+
 // runBatchCheck runs scripts/batch-check.sh with the fakes on PATH and returns
 // what it printed and its exit code.
 func runBatchCheck(t *testing.T, f *scriptFakes, args ...string) (string, int) {
@@ -134,14 +150,16 @@ func TestBatchCheckRunsTheAffectedPackages(t *testing.T) {
 		t.Errorf("a passing check does not say so:\n%s", out)
 	}
 	// The affected tests ran in the worktree the check made, never in the
-	// checkout it was run from.
+	// checkout it was run from: the cwd of the `test -timeout 40m` invocation
+	// itself -- the selector's own `go run` is also run from the worktree, so
+	// only pairing the call with its directory catches a `go test` moved back to
+	// the caller's checkout.
 	tree := strings.TrimSpace(f.calls(t, "tree"))
 	if tree == "" {
 		t.Fatal("no worktree was made")
 	}
-	cwd := f.calls(t, "gocwd")
-	if !strings.Contains(cwd, tree+string(os.PathSeparator)+"\n") && !strings.Contains(cwd, tree+"\n") {
-		t.Errorf("the tests did not run in the worktree %s:\n%s", tree, cwd)
+	if cwd := f.cwdFor(t, "test -timeout 40m"); cwd != tree {
+		t.Errorf("the affected tests ran in %q, not the worktree %q:\n%s", cwd, tree, f.calls(t, "gocwd"))
 	}
 }
 
