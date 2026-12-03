@@ -1656,36 +1656,6 @@ func TestRunPlanTaskGatesOnTheImageThatKnowsIt(t *testing.T) {
 	}
 }
 
-// A checkout: clone workflow has no build record to judge, so the plan
-// task's floor is judged against base_images.base itself: 0.7.5 is
-// cloneSince, so the clone floor passes and the plan task's floor (0.11.2)
-// is what refuses.
-//
-// Mutation (drop the spec.PlanTask block from finishLaunch's clone branch):
-// the launch goes through on an image whose runner refuses the whole task
-// at bootstrap.
-func TestRunPlanTaskGatesOnACloneWorkflow(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, "base_images: {base: ghcr.io/dimipaun/fugaro-base:0.7.5}\n")
-	testutil.IsolateGit(t)
-	other := mustSlug("github", "acme/other")
-	f.run.AddJob(gcp.JobName(other, "svc"), "2", "4Gi")
-	dir := t.TempDir()
-	testutil.Git(t, dir, "init", "-q")
-	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nworkflows:\n" +
-		"  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"})
-	t.Chdir(dir)
-	_, _, err := execute(t, "run", "--run-id", "20261024-100000-abcd", "--plan-task", "setup-wizard/W1.3", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "a plan task (--plan-task) needs a job image whose runner knows the plan task (fugaro "+planTaskSince+" or later)") ||
-		!strings.Contains(err.Error(), "ghcr.io/dimipaun/fugaro-base:0.7.5, release 0.7.5") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // A follow-up carries its own --plan-task and never the followed run's: the
 // run it continues holds the node, and a chain that re-claimed the task with
 // every follow-up would say the task is running again each time. The join to

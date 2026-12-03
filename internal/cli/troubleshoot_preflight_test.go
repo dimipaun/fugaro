@@ -12,7 +12,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -34,8 +33,12 @@ func preflightSpec() *task.Spec {
 }
 
 // preflightRepoYAML is the fixture repository's fugaro.yaml on the workflow a
-// diagnosis is judged on: checkout: baked, the mode whose job image is judged
-// from its build record rather than from the installation's base image.
+// diagnosis is judged on: checkout: baked. The fixture publishes no profile, so
+// the repository's provider has no shared job and the diagnosis keeps the
+// per-repository job, whose derived image the image gates judge from its build
+// record (checkImageSince). A baked workflow on a project that does serve the
+// repository runs on a shared job instead, whose image is the catalog default
+// or the installation's base image (projectJobImage), judged by that.
 func preflightRepoYAML() string {
 	return strings.Replace(projectJobRepoYAML, "checkout: clone", "checkout: baked", 1)
 }
@@ -301,29 +304,6 @@ func TestTroubleshootPreflightRefusesAnImageThatCannotRunTheStep(t *testing.T) {
 	if err := runPreflight(t, f, preflightSpec()); err != nil {
 		t.Fatalf("a base image that is not a release was refused: %v", err)
 	}
-
-	// The same step on a checkout: clone workflow, whose job has no derived
-	// image and so no build record: the gate raises checkCloneImageSince's
-	// threshold on base_images.base itself, the image the clone job and the
-	// review-only variant beside it both run.
-	g := preflightFixture(t, "off")
-	g.appendConfig(t, "credentials_service: { url: "+credentialsServiceFixtureURL+" }\n")
-	projectJobCheckoutYAML(t, projectJobRepoYAML)
-	removeBucketFile(t, g.cloudFixture, imagecheck.RecordKey(appSlug, "web"))
-	// The fixture's own base image is this release's, so the clone arm is
-	// admitted first and the refusal below is the moved image and not a gate
-	// that refuses everything.
-	if err := runPreflight(t, g, preflightSpec()); err != nil {
-		t.Fatalf("the release that carries the step was refused on a clone workflow: %v", err)
-	}
-	setBaseImage(t, shiftRelease(t, diagnoseSince, -1))
-	err = runPreflight(t, g, preflightSpec())
-	if err == nil {
-		t.Fatal("the pre-flight admitted a checkout: clone job image whose runner's step list has no diagnose in it")
-	}
-	if !strings.Contains(err.Error(), "fugaro "+diagnoseSince+" or later") {
-		t.Fatalf("the clone arm's refusal does not name the release that carries the step: %v", err)
-	}
 }
 
 // TestTroubleshootPreflightLaunchesNothing: the judgement is reads alone. No
@@ -349,36 +329,6 @@ func TestTroubleshootPreflightLaunchesNothing(t *testing.T) {
 	}
 	if after := bucketTree(t, preflightRuns(f.cloudFixture)); !slices.Equal(before, after) {
 		t.Errorf("the pre-flight changed the runs bucket:\nbefore: %v\nafter:  %v", before, after)
-	}
-}
-
-// TestTroubleshootPreflightIsOfflineForTheImageRead: the review-variant image
-// of a checkout: clone workflow is judged from the local config's recorded base
-// image — the value doctorPolicyVsJobs compares — and no build record is read
-// for it, because a clone workflow never has one. The refusal arrives with the
-// bucket holding no record for the workflow at all, which is the reading that
-// says the comparison is the local config's.
-func TestTroubleshootPreflightIsOfflineForTheImageRead(t *testing.T) {
-	f := preflightFixture(t, "off")
-	f.appendConfig(t, "credentials_service: { url: "+credentialsServiceFixtureURL+" }\n")
-	projectJobCheckoutYAML(t, projectJobRepoYAML)
-	removeBucketFile(t, f.cloudFixture, imagecheck.RecordKey(appSlug, "web"))
-	setBaseImage(t, "0.19.0")
-	spec := preflightSpec()
-
-	err := runPreflight(t, f, spec)
-	if err == nil {
-		t.Fatal("a review-variant image older than the admission was admitted")
-	}
-	ref := fileEnv(t, f.cloudFixture).lc.BaseImage(config.BaseKind)
-	if !strings.Contains(ref, "0.19.0") {
-		t.Fatalf("the fixture's base image is %q, want the one this test moved it to", ref)
-	}
-	if !strings.Contains(err.Error(), ref) {
-		t.Fatalf("the refusal does not name the local config's base image %q: %v", ref, err)
-	}
-	if !strings.Contains(err.Error(), "job image whose runner knows") {
-		t.Fatalf("the refusal is not an image gate's: %v", err)
 	}
 }
 

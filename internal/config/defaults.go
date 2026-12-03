@@ -333,6 +333,8 @@ func applyDefaults(c *Config) {
 		if w.Resources.Memory == "" {
 			w.Resources.Memory = DefaultMemory
 		}
+		// The retired mode (D3440): Resolve drops a written checkout:, so
+		// this is the one value left — the key names no other behaviour.
 		if w.Checkout == "" {
 			w.Checkout = CheckoutBaked
 		}

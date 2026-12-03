@@ -607,7 +607,7 @@ func TestManagedOwnerTerminalLayerWritesWithoutAsking(t *testing.T) {
 		if rerr != nil {
 			t.Fatalf("the local layer file was not seeded with nothing typed: %v\n%s%s", rerr, out, errOut)
 		}
-		if string(data) != testProjectLayer {
+		if string(data) != layerAfterUpdate(t, testProjectLayer) {
 			t.Errorf("the local layer file is not the published layer:\n%s", data)
 		}
 		if all := out + errOut; !strings.Contains(all, initflow.OwnerProceeded()) {
@@ -669,7 +669,7 @@ func TestManagedOwnerTerminalLayerPublishReadsTheDiffBeforeTheNote(t *testing.T)
 	if err != nil {
 		t.Fatalf("a managed project's own terminal did not publish the layer: %v\n%s%s", err, out, errOut)
 	}
-	if got, ok := layerObject(t, r); !ok || got != localEdit {
+	if got, ok := layerObject(t, r); !ok || got != layerAfterUpdate(t, localEdit) {
 		t.Fatalf("the local layer file was not published: %q %v\n%s%s", got, ok, out, errOut)
 	}
 	all := out + errOut

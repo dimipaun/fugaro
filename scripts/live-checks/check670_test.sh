@@ -431,18 +431,28 @@ image_ls() { # image_ls ARGS...
 }
 
 show_cmd() { # show_cmd ARGS...
+  # The enrolled set is one key per allow-list entry, keyed canonically
+  # (github/owner/name), as the real `fugaro project show --json` is; the check
+  # reads it against the canonical form of the repository it was given.
   [ -f "$state/show.exit" ] && exit "$(cat "$state/show.exit")"
   local nth
   nth=$(bump show.count)
+  if [ -f "$state/show.notenrolled" ]; then
+    # The enrolment read a repository the installation does not yet serve: what
+    # Check 670's own step 1 is about, and what makes an absent container a
+    # note rather than a blocker.
+    printf '{"project":"%s","gcp_project":"%s","mode":"enforce","allow_repos":[],"enrolled":{}}\n' "$installation" "$project"
+    return 0
+  fi
   if removed; then
     if [ -f "$state/show.re-enrol" ] && [ "$nth" = 2 ]; then
-      printf '{"project":"%s","gcp_project":"%s","mode":"enforce","allow_repos":["github/%s"],"enrolled":{"%s":{"source":"policy"}}}\n' "$installation" "$project" "$repo" "$repo"
+      printf '{"project":"%s","gcp_project":"%s","mode":"enforce","allow_repos":["github/%s"],"enrolled":{"github/%s":{"source":"policy"}}}\n' "$installation" "$project" "$repo" "$repo"
     else
       printf '{"project":"%s","gcp_project":"%s","mode":"enforce","allow_repos":[],"enrolled":{}}\n' "$installation" "$project"
     fi
     return 0
   fi
-  printf '{"project":"%s","gcp_project":"%s","mode":"enforce","allow_repos":["github/%s"],"enrolled":{"%s":{"source":"policy"}}}\n' \
+  printf '{"project":"%s","gcp_project":"%s","mode":"enforce","allow_repos":["github/%s"],"enrolled":{"github/%s":{"source":"policy"}}}\n' \
     "$installation" "$project" "$repo" "$repo"
 }
 
@@ -1453,7 +1463,56 @@ test_preflight_names_an_already_filled_container() {
   expect_contains "$err" "BLOCKED container: $repo's github-app-key container" "a preflight: the container blocker"
   expect_contains "$err" "already holds an enabled version ('1')" "a preflight: the version it read"
   expect_contains "$err" "fix: gcloud secrets versions disable 1 --secret=projects/$gcp_project/secrets/fugaro-dimipaun-fugarosandbox-github-app-key" "a preflight: the command that clears it"
+  expect_contains "$err" "this disables $repo's live GitHub App key" "a preflight: the fix says what disabling the version does"
   expect_contains "$err" "found 1 blocker(s)" "a preflight: one blocker"
+}
+
+test_preflight_notes_an_absent_container_for_a_repository_not_yet_enrolled() {
+  # A repository the enrolment read says is not yet enrolled has no
+  # github-app-key container BY DESIGN: step 1 of the check itself enrols it, and
+  # the container exists only after that enrolment, so the absent container is
+  # the state the check is about rather than a blocker (Check 670, 2026-12-02).
+  local dir=$work/preflight-not-enrolled
+  prepare "$dir"
+  : >"$dir/state/show.notenrolled"
+  : >"$dir/state/secrets.missing"
+  run_check "$dir" -- --preflight
+  expect_status "$status" 0 "a not-yet-enrolled repository with no container"
+  expect_contains "$err" "read: $repo is not yet enrolled in $install" "a not-yet-enrolled repository: the enrolment note"
+  expect_contains "$err" "read: $repo is not yet enrolled in $install, so it has no github-app-key container yet" "a not-yet-enrolled repository: the absent container is a note"
+  expect_absent "$err" "BLOCKED container" "a not-yet-enrolled repository: no container blocker"
+  expect_absent "$(cat "$dir/state/logs/fugaro.calls")" "repos add" "a not-yet-enrolled repository: nothing is enrolled"
+}
+
+test_preflight_notes_an_absent_container_when_the_enrolment_read_does_not_answer() {
+  # The enrolment read failing says neither yes nor no: the absent container is
+  # still not a blocker, because step 1 of the check either enrols the
+  # repository or converges it, and step 2 measures the container then (Check
+  # 670, 2026-12-02).
+  local dir=$work/preflight-enrolment-unreadable
+  prepare "$dir"
+  printf '1\n' >"$dir/state/show.exit"
+  : >"$dir/state/secrets.missing"
+  run_check "$dir" -- --preflight
+  expect_status "$status" 0 "an unreadable enrolment with no container"
+  expect_contains "$err" "read: the enrolment of $repo could not be read" "an unreadable enrolment: the note"
+  expect_contains "$err" "read: $repo has no github-app-key container yet; the enrolment read did not answer" "an unreadable enrolment: the absent container is a note"
+  expect_absent "$err" "BLOCKED container" "an unreadable enrolment: no container blocker"
+  expect_absent "$(cat "$dir/state/logs/fugaro.calls")" "repos add" "an unreadable enrolment: nothing is enrolled"
+}
+
+test_preflight_blocks_an_absent_container_for_an_enrolled_repository() {
+  # The same absent container on a repository the enrolment read says IS
+  # enrolled is a real gap — Terraform created no container for a repository the
+  # installation serves — and it still blocks.
+  local dir=$work/preflight-enrolled-no-container
+  prepare "$dir"
+  : >"$dir/state/secrets.missing"
+  run_check "$dir" -- --preflight
+  expect_status "$status" 1 "an enrolled repository with no container"
+  expect_contains "$err" "read: $repo is already enrolled in $install" "an enrolled repository: the enrolment note"
+  expect_contains "$err" "BLOCKED container: $repo has no github-app-key container yet" "an enrolled repository: the container still blocks"
+  expect_contains "$err" "fix: fugaro project repos add $repo --project $install" "an enrolled repository: the command that creates the container"
 }
 
 test_preflight_is_refused_for_a_coding_agents_session() {
@@ -1534,6 +1593,9 @@ t test_an_unknown_argument_is_refused
 t test_preflight_passes_and_writes_nothing
 t test_preflight_reports_every_blocker_at_once
 t test_preflight_names_an_already_filled_container
+t test_preflight_notes_an_absent_container_for_a_repository_not_yet_enrolled
+t test_preflight_notes_an_absent_container_when_the_enrolment_read_does_not_answer
+t test_preflight_blocks_an_absent_container_for_an_enrolled_repository
 t test_preflight_is_refused_for_a_coding_agents_session
 
 if [ "$failures" -ne 0 ]; then

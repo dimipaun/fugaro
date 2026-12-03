@@ -1850,8 +1850,9 @@ var accessTypeRE = regexp.MustCompile(`_iam_|_iam$|^google_iam_|_acl$|_acl_|acce
 // as one).
 var runAccountGrants = setOf(
 	// The job account's (a run's own credential): the runs bucket under its
-	// condition, its secrets one by one, Vertex AI.
-	`google_project_iam_member | "roles/aiplatform.user" | project=var.project | google_service_account.job.member | for_each= | perms=`,
+	// condition and its secrets one by one. Vertex AI is not here any more:
+	// X8's release 2 plans no job's account roles/aiplatform.user in any
+	// budget mode, the credentials service holding the permission instead.
 	// Reviewed for C1.18 (the credentials service) and C2.3 (the App key's
 	// grant moves): the set is still exactly the workflow's own secret_env
 	// values, and on an installation that has opted in it is those values minus

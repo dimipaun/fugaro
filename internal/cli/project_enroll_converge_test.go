@@ -78,11 +78,15 @@ const (
 // workflow list and its base branch are read from.
 const enrolCheckoutYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
-// enrolCheckoutCloneYAML is enrolCheckoutYAML with the one workflow running the
-// image this project builds for the repository (checkout: clone) rather than a
-// catalog entry: no entry chose the job's image, so step 3 has no mapping to
-// write (reposViewImageBase).
-const enrolCheckoutCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n  web: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
+// enrolRigNoCatalogDefault is enrolRig with the catalog's one entry not marked
+// as its default: a workflow that names no entry of its own then runs the image
+// this project builds for the repository (catalog.SourceRepo) rather than a
+// catalog entry, which is the state the image-map step has no mapping to write
+// for.
+func enrolRigNoCatalogDefault(t *testing.T) *addRig {
+	t.Helper()
+	return enrolRigOver(t, strings.Replace(enrolRigLocal, "\n      default: true", "", 1))
+}
 
 // enrolRig is newAddRigWith over enrolRigLocal, standing in a checkout of
 // enrolRepo: the working directory IS that checkout, which is how checkoutRoot
@@ -830,13 +834,10 @@ func TestReposAddMigratesTheFileImageMap(t *testing.T) {
 // migrates the effective map into this file too (R14), so a run that reaches the
 // stages hides the difference this test is about.
 func TestReposAddWritesNoMapWhenNoCatalogEntryChoseTheImage(t *testing.T) {
-	r := enrolRig(t)
-	// The checkout's workflow runs the image this project builds for the
-	// repository, not a catalog entry: step 3 has nothing to map.
-	if err := os.WriteFile(enrolCheckoutFile(t), []byte(enrolCheckoutCloneYAML), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	enrolLanded(t)
+	// The project's catalog marks no default and the checkout's workflow names
+	// no entry of its own, so the job runs the image this project builds for the
+	// repository: step 3 has nothing to map.
+	r := enrolRigNoCatalogDefault(t)
 	// The node holds the project's map in the old form, as an installation that
 	// has not run this release's `update` does.
 	node := addPolicyNode()

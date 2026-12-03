@@ -187,6 +187,12 @@ installation is skipped for the same reason.
 The component is pure and holds no state: the draft and its handler are the
 caller's, and there is no element in the tree that could write anything.
 
+**The spend disclosure is drawn last** (P5.4.8; D116): `src/mailbox/spend.js`'s
+`SPEND_STATEMENT` — held clause for clause to the privacy page by that module's
+own test — sits under the keyboard whatever the screen is showing, because a
+conversation with a front agent is a second model session the run caps do not
+bound and its spend is the operator's own model account.
+
 **What is not here.** No answer buttons and no launch button: matching a typed
 line to the question it answers ("the active installation's oldest question",
 §3.4) is the caller's, because it is state this screen does not hold.

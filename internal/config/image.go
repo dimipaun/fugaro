@@ -316,8 +316,12 @@ func SharedCheckoutShipped() bool { return sharedCheckoutShipped }
 const SharedCheckoutRefusal = "no released fugaro builds or refreshes a shared dependency-layer image yet, so a shared workflow's job could not run; use checkout: baked to build a per-repository image, or checkout: clone to run the base image and clone the source at launch"
 
 // validateCheckout checks a workflow's checkout: (design generic-tool.md §2,
-// G3). clone runs the installation's base image directly, with no build, so
-// a key that only a build can honor is refused, naming checkout: baked.
+// G3). The key retires (D3440): the runner fetches a usable bake or clones
+// whatever the key says, so the clone-only refusals are gone and a clone
+// workflow may carry the build keys it used to be refused. What stays is the
+// enum — a value that is not a checkout kind is still a bad value — and the
+// shared rules below, a separate feature riding on the same key.
+//
 // shared runs a shared dependency-layer image and clones the repository's
 // own source at launch (design forge-authorship-images/shared-images.md §6,
 // route A), so it accepts exactly the keys that describe that layer — and
@@ -355,56 +359,24 @@ func validateCheckout(p string, w Workflow) []Problem {
 		add(p+".checkout", SharedCheckoutRefusal)
 		return ps
 	}
-	// A base: alongside clone or shared needs no refusal of its own here:
-	// since the 0.7.0 cut every non-empty base: (legacy or not) is refused
-	// by the caller with legacyBaseMessage, so neither kind can silently
-	// ignore one.
-	if w.Checkout == CheckoutShared {
-		const msg = "checkout: shared runs an image shared by every repository on the same dependency set, which holds no repository's own content; use checkout: baked to build a per-repository image"
-		if len(w.Image.Setup) > 0 {
-			add(p+".image.setup", "%s", msg)
-		}
-		if w.Dockerfile != "" {
-			add(p+".dockerfile", "%s", msg)
-		}
-		// A catalog reference is the same kind of key: the shared image is
-		// chosen from the resolved dependency set, not from the project's
-		// catalog, so a workflow that names an entry here would get an image
-		// it did not ask for (D1142: the catalog is what a baked image is
-		// built from, and this kind is not baked).
-		if w.ImageName != "" {
-			add(p+".image_name", "%s", msg)
-		}
-		if len(w.Needs) > 0 {
-			add(p+".needs", "%s", msg)
-		}
+	// A base: alongside a kind needs no refusal of its own here: since the
+	// 0.7.0 cut every non-empty base: (legacy or not) is refused by the
+	// caller with legacyBaseMessage, so no kind can silently ignore one.
+	if w.Checkout != CheckoutShared {
 		return ps
 	}
-	if w.Checkout != CheckoutClone {
-		return ps
-	}
-	const msg = "checkout: clone runs the base image with no build; use checkout: baked to build an image"
-	if len(w.Image.Apt) > 0 {
-		add(p+".image.apt", "%s", msg)
-	}
+	const msg = "checkout: shared runs an image shared by every repository on the same dependency set, which holds no repository's own content; use checkout: baked to build a per-repository image"
 	if len(w.Image.Setup) > 0 {
 		add(p+".image.setup", "%s", msg)
-	}
-	if len(w.Image.Tools) > 0 {
-		add(p+".image.tools", "%s", msg)
-	}
-	if w.Image.SkipBuildScripts {
-		add(p+".image.skip_build_scripts", "%s", msg)
-	}
-	if len(w.Image.KeyFiles) > 0 {
-		add(p+".image.key_files", "%s", msg)
 	}
 	if w.Dockerfile != "" {
 		add(p+".dockerfile", "%s", msg)
 	}
-	// A catalog reference is refused for the same reason: it replaces the
-	// per-workflow definition a build honors, and a clone workflow has no
-	// build (D1142).
+	// A catalog reference is the same kind of key: the shared image is
+	// chosen from the resolved dependency set, not from the project's
+	// catalog, so a workflow that names an entry here would get an image
+	// it did not ask for (D1142: the catalog is what a baked image is
+	// built from, and this kind is not baked).
 	if w.ImageName != "" {
 		add(p+".image_name", "%s", msg)
 	}

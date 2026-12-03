@@ -38,6 +38,7 @@ Merged since the last read (pull requests on `main` after `a504dc24c`): the veri
 | bitbucket-workspace-token | 11/12 | owner-run T1.4 (Checks 180 and 181) |
 | c39-review-identity | not counted | owner Check 601 (this spec's check, numbered 530 until renumbered); step 8 cannot pass while open item 5 is open |
 | catalog-build-context | not counted | owner Check 292 (waits on a release that carries `agent.auth`'s removal), on the sandbox installation only (issue #1738) |
+| ci-affected-tests | 12/12 | owner-run Check 800 (its script and `check-800.md` merged, #4712; the read map's walkers merged, #4687) |
 | cli-output-console-graph | not counted | owner Check 310 (its `--scratch` run passed 2026-12-03: every measured row PASS; the converged-run reading, which `--scratch` cannot measure, is not measured), Checks 311 and 313, and Check 314 (run 2026-12-03, incomplete: T2 needs a viewer-only account) |
 | compute-backend | not counted | owner Checks 57b and 124a; 124b to 124d cannot pass because every Batch launch is refused (AB9, D3021), so they want a waiver or a re-plan |
 | console-dependency-graph | not counted | owner Check 123 (the graph in the packed, signed macOS app, GV2.6) |
@@ -46,6 +47,7 @@ Merged since the last read (pull requests on `main` after `a504dc24c`): the veri
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
 | console-windows | not counted | owner Check 119 |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
+| diagnose-agent | not counted | owner Checks 410 and 411 (the script fixes merged, #4709; their failure line and source rows passed 2026-12-03, the diagnosis rows not measured; 412 passed 2026-12-01) |
 | failure-classes | not counted | owner Check 350 |
 | forge-authorship-images | 23/23 | `checkout: shared` stays refused; owner-run A5 (Check 230, text only, not run); owner Checks 232, 234 and 235 text only, not run; B2 closed by the owner 2026-11-21 as superseded by the orchestrator's E8, not counted in the 23; the plan's State lines date from 2026-11-10; the image-setup overlap is C6 and C8's C8c — [reconciliation-image-setup.md](forge-authorship-images/reconciliation-image-setup.md) |
 | go-to-market | 11/12 | owner G2.5 (the inputs, the preview deploy and Checks 160 and 161) and owner Check 162 (run 2026-12-03: the estimate and the recorded figure disagree 2.9x; its section holds the reading) |
@@ -61,10 +63,12 @@ Merged since the last read (pull requests on `main` after `a504dc24c`): the veri
 | managed-flag-ergonomics | 12/12 | owner Checks 860 and 861 (docs/managed-flag-ergonomics); D2211-D2219 and D3160 answered |
 | mobile-auth | not counted | owner Checks 620 to 627; P5's D231 gap (revoking the last device empties the node, so the next publish re-seeds the revoked entry), a follow-up awaiting the owner's decision |
 | model-ab-testing | not counted | owner Checks 210 to 212 |
+| model-crafts | not counted | owner Checks 628 to 632 (Check 631's declaration at a terminal the CLI recognises merged, #4703; 631 run 2026-12-03, blocked), re-runs of 420 and 421, and 422 |
 | orchestrator-graph-estimates | 39/39 | owner-run Checks 700–703; the owner's confirmation of the decisions amended after review (O4) |
 | periodic-reviews | 16/17 | owner-run R5; owner Checks 136, 341, 342 and 343 |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | post-review-triage | not counted | owner TR13 (Checks 490 to 492) |
+| repos-management | 7/7 | owner Check 670 (its preflight for a repository not yet enrolled merged, #4700; run 2026-12-03, blocked) after `fugaro update` on 0.29.5 |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
 | review-against-task | not counted | owner Check 750 (run 2026-12-03, blocked; no fix run or pull request found for it) |
 | review-job | not counted | owner Checks 610 and 611 |
@@ -81,6 +85,9 @@ Merged since the last read (pull requests on `main` after `a504dc24c`): the veri
 | stateless-orchestrator | not counted | owner Checks 301 to 305 (O16b; 301 deferred); the orchestrator's state is stale (goal not set) |
 | subscriptions | about 41/50 | owner-run S0.7 (the app's first release), S1.10 (Check 178, deferred), S3.7 and S3.8 (now the portal's P0.4 to P0.6 and licence-key-v2's K0.2), S6.4, S7.4, S8.1, S8.2, S8.5 and S8.6 |
 | task-governance | not counted | owner Checks 137 and 138 |
+| troubleshoot-cloud | not counted | owner Check 680 (part (a) preempted by the cloud tier's review-account gate: fixed, #4699; run 2026-12-03, blocked; part c waits on a release with #4468, then `fugaro update`) |
+| update-overhaul | 20/20 | owner Check 960 (NU4 waits on it); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
+| vision-model | not counted | owner Checks 520 and 521 (521's refusal reason merged, #4702; 521 run 2026-12-03, blocked; they wait on a release that carries `agent.auth`'s removal), the reserved Check 522; issue #1865 (milestone 0.26.0) |
 | workspace-credentials | 18/18 | owner-run Checks 850 and 851 |
 | workspace-projects-users | 26/26 | owner-run Checks 720 and 721 |
 | workspace-service | 25/25 | owner-run Checks 770–773, once the installation has fugaro 0.27.0 and `fugaro update` |
@@ -89,18 +96,11 @@ Merged since the last read (pull requests on `main` after `a504dc24c`): the veri
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| ci-affected-tests | 12/12 | the read map's walkers (#4687, a draft, no run going); owner-run Check 800 (its script and `check-800.md` merged, #4712; its self-test fails on macOS on a path comparison, `/var` against `/private/var`) |
-| diagnose-agent | not counted | a run is fixing Checks 410 and 411 so they end cleanly when the diagnosis cannot run (no pull request yet); owner Checks 410 and 411 after it (their failure line and source rows passed 2026-12-03, the diagnosis rows not measured; 412 passed 2026-12-01) |
 | ground-rules | 45/51 | all 51 approved 2026-11-27 (docs/ground-rules), launching by plan edges; the 6 left: UO6 (#4685, blocked: the per-repository Terraform stays, D3451; always-shared AS2 to AS4 clear it), UO7b (#4683, a draft with no run going), CF2c (unblocked by CF2a), CF2b (waits on CF2c), CV3 and UO4b not started |
 | mobile | 71/75 | P5.4 was split into nine tasks, P5.4.1 to P5.4.9, and approved 2026-11-26; the owner ruled 2026-11-30 that the front agent is a second agent behind the laptop consumer (`internal/cli/mailbox.go`, Q1) on the credentials service's credential (Q2); P5.4.7 merged (#4576); P5.4.8 and P5.4.9 are not started; the owner answered the push design's Q1, Q3 to Q8 and Q10 on 2026-11-21 (the plan carries each answer); owner P2.3 and P4.4. Not counted in the 75: the voice-session plan (6/26), which has no row here and waits on D207 and the approval of VS2 |
 | mobile-identity-pairing | about 39/45 | I1 (#4678, a draft, blocked: its run found M2 not on `main`) and X3 (#4677, a draft, the owner's go for M0's package list 2026-12-01) have no run going; D1 and UP1 wait on I1; Z3 (the usage meter) waits on Z0's result; P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, J1, J3, J5r, Z1 and Z2 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
-| model-crafts | not counted | Check 631's declaration at a terminal the CLI recognises (a run, #4703); owner Checks 628 to 632 (631 run 2026-12-03, blocked), re-runs of 420 and 421, and 422 |
 | model-credentials-routing | about 72/83 | PL8 (#4574) is a draft the owner withdrew; X1 (#4688, a run in its fix stage) and X5 (#4695, a run) are going, and X2 to X4, X8 and X10 (release 2) wait on them; 0.32.0 is this plan's release 1 (DOC1 to DOC4 merged, #4546, #4559, #4561, #4588) (PL2: the owner ruled 2026-11-26 that `accounts add` writes a lone account, D3198); the rest not started or waiting on edges; all tasks approved 2026-11-21, launching by plan edges (docs/model-credentials-routing); the Check 880 task is deferred by the owner (2026-11-26); supersedes credentials-belong-to-models and carries every not-merged task of it; the count is about because PL2b merged outside the plan's list (#3984); X6, X7 and X9 handed to job-model whole (D3604), out of release 2; `agent.auth` is removed (#4395, #4394) and the service no longer narrows by a recorded auth (#4358, #4374, #4418; a release carries it before Checks 580, 521, 520 and 292) |
 | repo-override-rulings | 50/52 | R-lift-phase and R-planner-change wait on edges (release B shipped in 0.31.0; XB2, XB3, XB5 and XB6 merged); docs/repo-override-rulings |
-| repos-management | 7/7 | Check 670's preflight for a repository not yet enrolled (a run, #4700); owner Check 670 (run 2026-12-03, blocked) after `fugaro update` on 0.29.5 |
-| troubleshoot-cloud | not counted | Check 680 part (a) preempted by the cloud tier's review-account gate (a run in review, #4699); owner Check 680 (run 2026-12-03, blocked; part c waits on a release with #4468, then `fugaro update`) |
-| update-overhaul | 19/20 | UP3 (stages run as a graph) was reverted (#4589, red `main`) and its relaunch is a draft in review (#4686); owner Check 960 (NU4 waits on it); the no-key-prompt fix merged (#4514); docs/update-overhaul |
-| vision-model | not counted | Check 521's refusal reason (a run, #4702); owner Checks 520 and 521 (521 run 2026-12-03, blocked; they wait on a release that carries `agent.auth`'s removal), and the reserved Check 522; issue #1865 (milestone 0.26.0) |
 
 ## Work in progress (WIP)
 

@@ -193,6 +193,13 @@ const RULES = [
     // the one header the file builds and never in the URL (`runs.js` says why).
     // Named here deliberately, like the five above it -- this is the one file
     // where a paired device's read of a project's database leaves the phone.
+    //
+    // `src/share/file-text.js` is X3's, and it is here for a reason the pattern
+    // cannot see: its one `fetch` reads a **local** `file://` URI the share
+    // sheet handed over (`fetch(uri).text()`), and names no host, so it is not
+    // an egress. The rule reads the token in any spelling and cannot tell a file
+    // read from a network call, so the file is named here deliberately and read
+    // whole like the rest: the bytes never leave the device.
     allow: [
       'src/voice-switch/hop.js',
       'spike/src/firebase/idp.js',
@@ -201,6 +208,7 @@ const RULES = [
       'src/continuity/sync.js',
       'src/continuity/restore.js',
       'src/jobs/runs.js',
+      'src/share/file-text.js',
     ],
     why: 'P5.3.7: the egress path is the only thing in the app that talks to a third party, and a second file that could open the network is a second place a byte could leave from',
   },

@@ -125,17 +125,17 @@ func TestMigrationReadsWorkflowDockerfiles(t *testing.T) {
 
 // The offer is a diff and not a prompt (D3606 as amended, D3609): it names the
 // entry the workflow points at, the definition image_name: replaces — which has
-// to leave, because a workflow that states both is refused — a shared checkout
-// that becomes baked, and every value of the two keys the profile retires.
+// to leave, because a workflow that states both is refused — and every value of
+// the two keys the profile retires. The checkout mode is not one of them: it
+// retires whole (CF2c, D3440) and nothing offers to change it.
 func TestCleanupLineNamesWhatLeaves(t *testing.T) {
 	lockfiles := false
 	got := strings.Join(jobModelCleanup(config.Workflow{
 		Dockerfile: "docker/web.Dockerfile",
-		Checkout:   config.CheckoutShared,
 		Resources:  config.Resources{CPU: 2, Memory: "4Gi"},
 		Rebuild:    config.Rebuild{Check: "off", MaxAge: config.Duration{Duration: 48 * time.Hour, Set: true}, Lockfiles: &lockfiles, Paths: []string{"go.mod", "web/**"}},
 	}), "; ")
-	want := "drop dockerfile: docker/web.Dockerfile; change checkout: shared to baked; " +
+	want := "drop dockerfile: docker/web.Dockerfile; " +
 		"drop resources (cpu: 2, memory: 4Gi); drop rebuild (check: off, max_age: 48h0m0s, lockfiles: false, paths: go.mod, web/**)"
 	if got != want {
 		t.Errorf("the offered cleanup is %q, want %q", got, want)

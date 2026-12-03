@@ -7,7 +7,9 @@
 // This file draws it and does nothing else -- it has no clock, no client and no
 // queue of its own, and every string it shows is a value it was handed. The
 // typed input itself is `input.js`'s; the screen's job is to show what is
-// waiting and to hand the keyboard's text back to the caller.
+// waiting and to hand the keyboard's text back to the caller. The one string
+// this file does not take from the caller is the spend disclosure it quotes
+// from `src/mailbox/` (P5.4.8), drawn under everything else.
 //
 // **Why a function of React and react-native, like the shell.** Nothing here
 // may `import 'react'` or `'react-native'`: the Expo toolchain is not installed
@@ -60,6 +62,19 @@
 // construction, and a second ordering that disagreed with it by a millisecond
 // would draw the reply above the words it answers.
 //
+// **The spend disclosure is the screen's last line** (mobile plan, Task P5.4.8;
+// D116). A conversation with a front agent is a second model session rather
+// than a run, so the gateway that prices a run does not bound it: its spend is
+// the operator's own model account and outside every cap Fugaro has, and D116
+// answers that with a sentence on the phone's screen rather than with a
+// control. The sentence is `src/mailbox/spend.js`'s `SPEND_STATEMENT` -- one
+// fixed text, held clause for clause to `website/src/pages/privacy.astro` by
+// that module's own test -- and this screen draws it **last, under the
+// keyboard**, so it is the one line a reader meets whatever the conversation
+// above it says. It is drawn whether or not a front agent has spoken yet: the
+// sentence is about what the phone *can* do, and a screen that showed it only
+// after a turn would hide it from the first reader.
+//
 // **What is not here.** No answer buttons: a typed answer goes through the
 // caller's queue (`shared/prompts`' `answer`) and this screen is handed the
 // keyboard's text, not the prompt it answers -- matching a typed line to a
@@ -69,6 +84,7 @@
 // action it starts. And no write: a conversation line reaches this screen
 // already accepted by the mailbox, and this screen cannot add one.
 
+import { SPEND_STATEMENT } from '../mailbox/index.js';
 import { TRANSCRIPT_WHO } from './transcript.js';
 
 /** The element type names the screen uses, in one place so a test can name
@@ -93,6 +109,7 @@ export const SCREEN = Object.freeze({
   READ_BACK: 'fugaro.text.confirmation.read-back',
   NOTICE: 'fugaro.text.notice',
   INPUT: 'fugaro.text.input',
+  SPEND: 'fugaro.text.spend',
 });
 
 /** The screen's title. A constant, never a value from an account. */
@@ -479,6 +496,13 @@ export function createTextScreen({ React, View, Text, TextInput }) {
         placeholder: INPUT_HINT,
       }),
     );
+
+    // The spend disclosure, and the screen's last child (P5.4.8; D116). It is
+    // the one line drawn under the keyboard, so it is read whatever the
+    // conversation above it holds, and it is not a prop for the reason the
+    // screen draws no other statement of its own from a caller: a sentence a
+    // caller could leave out is a screen a reader could be shown without it.
+    children.push(el(Text, { key: 'spend', type: SCREEN.SPEND }, SPEND_STATEMENT));
 
     return el(View, { type: SCREEN.ROOT }, ...children);
   };

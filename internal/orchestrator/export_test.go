@@ -8,6 +8,7 @@ import "testing"
 // to be would go on passing after the constant moved.
 const (
 	MaxSummaryRunes  = maxSummaryRunes
+	MaxNameRunes     = maxNameRunes
 	SummaryOpen      = summaryOpen
 	SummaryClose     = summaryClose
 	DelimiterRemoved = delimiterRemoved
@@ -62,3 +63,10 @@ func ResetWorkspace(t *testing.T) {
 	workspaceHooks, workspaceHooksSet = coreWorkspaceFuncs(), false
 	t.Cleanup(func() { workspaceHooks, workspaceHooksSet = coreWorkspaceFuncs(), false })
 }
+
+// StalledQuestionID and LadderQuestionID are the two names one item's questions
+// are written under (SF4, the ladder). They are exposed together so a test pins
+// that an id too long for either suffix still lands on two names, rather than
+// on a copy of the derivation that would go on passing after it moved.
+func StalledQuestionID(itemID string) string { return stalledQuestionID(itemID) }
+func LadderQuestionID(itemID string) string  { return ladderQuestionID(itemID) }
