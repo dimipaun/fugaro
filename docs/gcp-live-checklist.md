@@ -17878,6 +17878,8 @@ directory at mode `0700`, removed from the exit trap even on a failed assertion 
 with a message saying where it is when `CHECK601_KEEP_SCRATCH` is set. **No agent runs any step of it.**
 ## Check 310: the CLI's default output at a real terminal on macOS — the colour, the line in flight, the plan view, the log's mode and its retention (your own machine and your own terminal; never `belong`; run by you; NOT RUN)
 
+**Result, 2026-12-03 (the owner, CLI 0.32.3, `--scratch`): exit 0, every measured row PASS** (doctor, the line in flight, colour, the plan view and its log, NO_COLOR, the pipe, `--json`, the failure view, log mode, retention and its guards, restore). The converge stopped at a stage the scratch fake does not emulate, so the closing line was read on a failed run only (exit 2, agreeing with its text); the converged-run reading (G3 "done") still needs an installation of yours and is NOT MEASURED.
+
 **NOT RUN.** Written by task **CL12** of
 [docs/cli-output-console-graph/implementation-plan-output.md](cli-output-console-graph/implementation-plan-output.md)
 — its "Owner-run checks (no agent performs any step)" table, whose 310 row names the five commands and the
