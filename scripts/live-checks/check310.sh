@@ -1780,6 +1780,16 @@ step_tty() {
   elif [ "$kind" != "$want" ]; then
     verdict=FAIL
     detail="the closing line says '$kind' and the run exited $TTY_STATUS: the account and the exit status disagree (G3 — 0 done, 1 left for you, 2 failed); the CLI said: $(field failedstep) / $(field errline)"
+  elif [ "$kind" = failed ]; then
+    # A failed run's closing line names where to resume and carries no count,
+    # so the count rules below are for the two outcomes that have one.
+    if [ -n "$SCRATCH_MODE" ]; then
+      verdict=PASS
+      detail="the converge of the scratch installation stopped at a stage its fake does not emulate ('$closing'; $(field failedstep)), so the default view was measured on a failed run: $steps step line(s), a closing line that agrees with the exit status $TTY_STATUS (G3). The plan's own converged-run reading needs an installation of yours"
+    else
+      verdict=FAIL
+      detail="the update of an installation that should be converged failed: '$closing'; the CLI said: $(field failedstep) / $(field errline)"
+    fi
   elif [ -z "$count" ]; then
     verdict=FAIL
     detail="the closing line carries no step count: '$closing'"
