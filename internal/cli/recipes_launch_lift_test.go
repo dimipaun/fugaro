@@ -358,6 +358,7 @@ func TestReviewLaunchCarriesNoRepoRecipe(t *testing.T) {
 	}
 	t.Run("fugaro review", func(t *testing.T) {
 		f := newReviewFixture(t)
+		admitSharedJobBaked(t)
 		dir := projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
 		testutil.WriteFiles(t, dir, map[string]string{recipe.RepoPath(reviewOnlyRecipe): repoReviewRecipe})
 

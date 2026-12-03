@@ -273,11 +273,11 @@ func jobModelDockerfilePaths(views []repoView) []string {
 }
 
 // jobModelWorkflow reports whether the migration maps this workflow: it carries
-// an image definition of its own — a dockerfile:, an image: block, or a shared
-// checkout, which is a dependency layer of its own (D3606) — rather than
-// running the project's default entry.
+// an image definition of its own — a dockerfile: or an image: block — rather
+// than running the project's default entry. A shared checkout was a definition
+// of its own (D3606); the checkout mode retires (CF2c, D3440), so it is not.
 func jobModelWorkflow(w config.Workflow) bool {
-	return w.Dockerfile != "" || !w.Image.IsZero() || w.Checkout == config.CheckoutShared
+	return w.Dockerfile != "" || !w.Image.IsZero()
 }
 
 // jobModelPlans is the whole decision, taken over the project's repositories
@@ -344,11 +344,11 @@ func jobModelPlans(views []repoView, cat *config.Catalog) (entries []jobModelEnt
 }
 
 // jobModelCleanup is what one workflow's own fugaro.yaml drops once the mapping
-// decides its image (D3609): image_name: is added, a shared checkout becomes a
-// baked one — its dependency layer is the entry now — and resources: and
-// rebuild: are dropped with the values they carry, because the workflow runs on
-// the project's default profile and the entry's own build is when its image is
-// rebuilt.
+// decides its image (D3609): image_name: is added, and resources: and rebuild:
+// are dropped with the values they carry, because the workflow runs on the
+// project's default profile and the entry's own build is when its image is
+// rebuilt. A shared checkout became a baked one here until the checkout mode
+// retired (CF2c, D3440).
 func jobModelCleanup(w config.Workflow) []string {
 	var out []string
 	// The definition image_name: replaces goes first, and it is not optional:
@@ -361,9 +361,6 @@ func jobModelCleanup(w config.Workflow) []string {
 		out = append(out, "drop dockerfile: "+pluginwire.Printable(w.Dockerfile))
 	case !w.Image.IsZero():
 		out = append(out, "drop image:")
-	}
-	if w.Checkout == config.CheckoutShared {
-		out = append(out, "change checkout: shared to baked")
 	}
 	if w.Resources.CPU != 0 || w.Resources.Memory != "" {
 		out = append(out, fmt.Sprintf("drop resources (cpu: %d, memory: %s)", w.Resources.CPU, pluginwire.Printable(w.Resources.Memory)))

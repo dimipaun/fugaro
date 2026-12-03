@@ -19,7 +19,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 script=$here/check-411.sh
 work=$(mktemp -d)
 cleanup_all() {
-  if [ -n "${CHECK411_TEST_KEEP:-}" ]; then echo "kept: $work" >&2; else rm -rf "$work"; fi
+  if [ -n "${CHECK411_TEST_KEEP:-}" ]; then echo "kept: $work" >&2; else chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"; fi
 }
 trap cleanup_all EXIT
 
@@ -168,9 +168,22 @@ troubleshoot)
     printf '{"version":"%s","commit":"","kind":"%s","may_not_match":%s}\n' \
       "$recorded" "$kind" "$anchored" >"$cache/record.json"
     if [ "$mode" != no-tree ]; then
-      mkdir -p "$cache/tree"
-      : >"$cache/tree/go.mod"
+      # srctree leaves the fetched tree read-only (0555 directories, files with
+      # no write bit), so a removal has to widen it first: the fake leaves one
+      # the same way, which is what makes the scratch-removed row fail on a
+      # non-root runner.
+      mkdir -p "$cache/tree/internal/cli"
+      printf 'module example\n' >"$cache/tree/go.mod"
+      : >"$cache/tree/internal/cli/cli.go"
+      chmod 444 "$cache/tree/go.mod" "$cache/tree/internal/cli/cli.go"
+      chmod 555 "$cache/tree/internal/cli" "$cache/tree/internal" "$cache/tree"
     fi
+  fi
+  if [ "$mode" = diag-no-login ]; then
+    # claude's own refusal for a machine with no login: the source fetch above
+    # already happened, then the command refuses and exits non-zero.
+    printf 'fugaro troubleshoot runs on a Claude login and this machine'"'"'s claude is not logged in, so run `claude` once in a terminal and use /login — that login is what this command runs on, and Fugaro sends no token of its own\n' >&2
+    exit 2
   fi
   if [ "$mode" = diag-fails ]; then
     echo "fugaro: no credential is available here" >&2
@@ -508,6 +521,55 @@ test_a_diagnosis_that_did_not_run_is_not_measured() {
   expect_contains "$out" "FACT source-kind: PASS" "a diagnosis that did not run: the fetch is still measured"
   expect_contains "$out" "FACT source-version: PASS" "a diagnosis that did not run: and its version too"
   expect_contains "$err" "could NOT measure diagnosis" "a diagnosis that did not run: the exit names the row"
+  # The offline path spends no model call, so the restore row must not claim one.
+  expect_contains "$out" "No model call was spent: the diagnosis took its offline path" "a diagnosis that did not run: the restore row says no call was spent"
+  expect_absent "$out" "One model call was spent" "a diagnosis that did not run: no model call is claimed"
+  # The command's non-zero status is data for the row: it must never print "an
+  # internal error" (the ERR trap firing on the expected failure) into the run.
+  expect_absent "$out" "an internal error" "a diagnosis that did not run: no internal-error line reaches the block"
+  expect_absent "$err" "an internal error" "a diagnosis that did not run: no internal-error line reaches stderr"
+  assert_scratch_removed "$dir" "a diagnosis that did not run"
+}
+
+test_a_diagnosis_with_no_login_is_not_measured() {
+  # The owner's own machine: claude is installed but not logged in. The fetch
+  # still happens before the credential is acted on, so the source rows stand;
+  # the diagnosis row reads NOT MEASURED and names the fix, and the check ends
+  # as one that could not measure (exit 2) with nothing reading as an internal
+  # error and the scratch directory removed all the same.
+  local dir=$work/nologin
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=diag-no-login
+  expect_status "$status" 2 "a diagnosis with no login"
+  expect_contains "$out" "FACT source-kind: PASS" "a diagnosis with no login: the fetch is still measured"
+  expect_contains "$out" "FACT source-version: PASS" "a diagnosis with no login: and its version too"
+  expect_contains "$out" "FACT diagnosis: NOT MEASURED" "a diagnosis with no login: the row is not a FAIL"
+  expect_absent "$out" "FACT diagnosis: FAIL" "a diagnosis with no login: the row is not a failure"
+  expect_contains "$out" "claude auth status" "a diagnosis with no login: the row names the login check"
+  expect_contains "$out" "/login" "a diagnosis with no login: the row names the fix"
+  expect_contains "$out" "No model call was spent: this machine's claude is not logged in" "a diagnosis with no login: the restore row says no call was spent"
+  expect_absent "$out" "an internal error" "a diagnosis with no login: no internal-error line reaches the block"
+  expect_absent "$err" "an internal error" "a diagnosis with no login: no internal-error line reaches stderr"
+  assert_scratch_removed "$dir" "a diagnosis with no login"
+}
+
+test_the_diagnosis_can_be_left_out() {
+  # The fetch and the model call are one command, so leaving the model call out
+  # leaves the fetch out too: the rows it would have measured read as not asked
+  # for, nothing is a finding, and no model call is made.
+  local dir=$work/skip
+  prepare "$dir"
+  run_check "$dir" CHECK411_SKIP_DIAGNOSIS=1
+  expect_status "$status" 0 "the diagnosis left out"
+  expect_contains "$out" "FACT diagnosis: INFO" "the diagnosis left out: the row"
+
+  expect_contains "$out" "not asked for (CHECK411_SKIP_DIAGNOSIS)" "the diagnosis left out: the reason"
+  expect_contains "$out" "FACT source-kind: INFO" "the diagnosis left out: the source rows are not findings"
+  expect_contains "$out" "FACT source-tree: INFO" "the diagnosis left out: the tree row is not a finding"
+  expect_contains "$out" "No model call was spent: no diagnosis ran" "the diagnosis left out: the restore row says no call was spent"
+  expect_absent "$out" "One model call was spent" "the diagnosis left out: no model call is claimed"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "troubleshoot" "the diagnosis left out: no diagnosis is run"
+  assert_scratch_removed "$dir" "the diagnosis left out"
 }
 
 test_a_diagnosis_without_an_outcome_is_not_measured() {
@@ -573,6 +635,8 @@ t test_a_tagged_version_records_the_tag
 t test_no_record_is_a_finding
 t test_a_tree_that_is_not_there_is_a_finding
 t test_a_diagnosis_that_did_not_run_is_not_measured
+t test_a_diagnosis_with_no_login_is_not_measured
+t test_the_diagnosis_can_be_left_out
 t test_a_diagnosis_without_an_outcome_is_not_measured
 t test_kept_scratch_is_reported
 t test_an_unknown_argument_is_refused

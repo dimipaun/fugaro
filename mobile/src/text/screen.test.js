@@ -26,6 +26,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+// The disclosure the front agent's screen carries (P5.4.8) is the mailbox
+// module's own constant, so this file asserts the screen against the source and
+// not against a copy of the sentence.
+import { SPEND_STATEMENT } from '../mailbox/index.js';
 import {
   CONVERSATION_LIMIT,
   DESTRUCTIVE_WORD,
@@ -404,6 +408,20 @@ test('a notice is one line, and no notice is no line', () => {
   assert.deepEqual(stringsOf(screen, SCREEN.NOTICE, { notice: 'no-action-write' }), ['no-action-write']);
   assert.deepEqual(stringsOf(screen, SCREEN.NOTICE, {}), []);
   assert.deepEqual(stringsOf(screen, SCREEN.NOTICE, { notice: '' }), []);
+});
+
+test('the spend disclosure is the screen\'s last line (P5.4.8; D116)', () => {
+  const screen = makeScreen();
+  // The sentence is the mailbox module's own constant, so the screen quotes
+  // what `spend.test.js` holds to the privacy page rather than a copy of it.
+  assert.deepEqual(stringsOf(screen, SCREEN.SPEND, {}), [SPEND_STATEMENT]);
+  // Last: it sits under the keyboard and every other line, so a reader meets it
+  // whatever the conversation above it says -- and it is not a prop a caller can
+  // drop.
+  const root = screen({ conversation: [line('l-1', 'agent', 'hello')] });
+  const last = root.children[root.children.length - 1];
+  assert.equal(last.props.type, SCREEN.SPEND);
+  assert.equal(last.children.includes(SPEND_STATEMENT), true);
 });
 
 test('the keyboard is the caller\'s: the draft and the handler are passed through', () => {

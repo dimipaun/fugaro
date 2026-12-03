@@ -762,11 +762,11 @@ func prebuiltSmokeChecks(ctx context.Context, env *cloudEnv, rb *blobx.Bucket, s
 // the comparison would then name a build of an image its jobs never run — the
 // loop imageConfigChecks' own comment is about.
 //
-// The question asked in that state is therefore MayApply's and not the
-// resolver's: whether the catalog could speak for this workflow at all,
-// without asking it the one thing that is not known. A workflow the resolver
-// would give no entry for want of a default is the catalog's here, because the
-// node nobody read may mark one,
+// The question asked in that state is the resolver's own and not a second
+// reading of the same keys: whether the catalog could speak for this workflow
+// at all, without asking it the one thing that is not known. A workflow the
+// resolver would give no entry for want of a default is the catalog's here,
+// because the node nobody read may mark one,
 // and the entry returned is the pin's name by itself (no source) for a pin,
 // and nothing at all for one the catalog would have chosen — the caller judges
 // what it can of that, which is the entry it was given or nothing.
@@ -782,13 +782,12 @@ func workflowCatalogEntry(cat *config.Catalog, mapping imageMapping, provider st
 		// daemon — is a mistake the job spec's own rule and `fugaro validate`
 		// report, and there is no entry here to judge an image of.
 		return config.Entry{}, false
-	case cat == nil && catUnknown && catalog.MayApply(w):
+	case cat == nil && catUnknown:
 		// A project whose images nobody read may hold the entry a pin names,
 		// one the map points this repository at, or the default a workflow
 		// that names nothing runs, so the workflow is left to the selection
-		// after all — MayApply is the half of the predicate that reads
-		// neither the catalog nor the map. The pin is the one name this state
-		// has, and whether the node holds it is exactly what nobody read.
+		// after all. The pin is the one name this state has, and whether the
+		// node holds it is exactly what nobody read.
 		return config.Entry{Name: w.ImageName}, true
 	}
 	return config.Entry{}, false

@@ -634,13 +634,6 @@ type WorkflowSpec struct {
 	// LegacyImage is the M4 image path in the local config's legacy
 	// registry, untagged as M4 printed it; empty without one.
 	LegacyImage string `json:"-"`
-	// Checkout is the workflow's config.Checkout (baked, clone or shared):
-	// clone runs the installation's base image directly (Image is
-	// base_images.base, not a derived image), with no per-repository build
-	// or daily check; shared runs a shared dependency-layer image and
-	// clones the repository's own source at launch (design
-	// forge-authorship-images/shared-images.md §6, route A).
-	Checkout string `json:"-"`
 	// Warnings are what the image selection has to say about this
 	// workflow's job without refusing it (D1146): a pinned catalog entry
 	// that does not cover the tags the job needs is used anyway, and this
@@ -1214,18 +1207,15 @@ func (c *repoCtx) resolveBitbucketProxied() error {
 // (resolveBitbucketProxied, same reason: internal/infra holds no client that
 // could read one and Repo is a pure function of its Inputs).
 //
-// A repository with a workflow whose tools live in its own derived image
-// (checkout other than clone) keeps its per-repository jobs until the shared
-// job carries that image (SharedJobBaked), because fugaro run launches that
-// workflow on the per-repository job: enrolling the repository as shared would
-// leave update creating no job for the launch to find.
+// A repository whose workflow's tools live in its own derived image keeps its
+// per-repository jobs until the shared job carries that image (SharedJobBaked),
+// because fugaro run launches that workflow on the per-repository job:
+// enrolling the repository as shared would leave update creating no job for
+// the launch to find. Every workflow is baked now (CF2c, D3440), so until
+// SharedJobBaked each repository keeps its own jobs.
 func (c *repoCtx) sharedRepo() bool {
 	if !SharedJobBaked && c.in.Cfg != nil {
-		for _, w := range c.in.Cfg.Workflows {
-			if w.Checkout != config.CheckoutClone {
-				return false
-			}
-		}
+		return false
 	}
 	return SharedRepo(c.in.Policy, c.provider, c.in.Repo)
 }
@@ -1791,7 +1781,6 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 		Job:            gcp.JobName(slug, variant),
 		ServiceAccount: ServiceAccount{AccountID: saID, DisplayName: gcp.JobSADisplayName(slug, variant)},
 		Image:          image,
-		Checkout:       w.Checkout,
 		CPU:            strconv.Itoa(w.Resources.CPU),
 		Memory:         w.Resources.Memory,
 		TaskTimeoutS:   int((w.Timeouts.Total.Duration + backend.TaskTimeoutSlack) / time.Second),
@@ -1840,17 +1829,16 @@ func (c *repoCtx) workflow(name, token string) (WorkflowSpec, error) {
 	ws.Env[ImageEntryEnv] = entry.Name
 	// The job's clone shape: a job whose image holds no checkout of this
 	// repository carries FUGARO_REMOTE, the URL the run fetches the source
-	// itself from. It goes on the two kinds whose image is not built from this
-	// repository at all — clone, which runs the installation's base image, and
-	// shared, which runs the dependency layer alone — and on a job whose image
-	// is a prebuilt catalog entry: that image is the operator's own reference,
-	// shared by every repository that names the entry, so it can carry no
-	// repository's checkout either and the run has to clone one (#1752). The
-	// job no longer marks its kind: FUGARO_CHECKOUT is gone (CF2a, D3440), and
-	// the runner decides from the tree the image holds, so a prebuilt entry's
-	// job is a whole clone — the history a follow-up and merge-base need —
+	// itself from. It goes on a job whose image is a prebuilt catalog entry:
+	// that image is the operator's own reference, shared by every repository
+	// that names the entry, so it can carry no repository's checkout and the
+	// run has to clone one (#1752). Every workflow is baked now (CF2c,
+	// D3440), so its own image holds the checkout and needs no remote; the
+	// job no longer marks its kind (FUGARO_CHECKOUT is gone, CF2a), and the
+	// runner decides from the tree the image holds, so a prebuilt entry's job
+	// is a whole clone — the history a follow-up and merge-base need —
 	// through gitops.OpenOrClone.
-	if w.Checkout == config.CheckoutClone || w.Checkout == config.CheckoutShared || ws.CatalogPrebuilt {
+	if ws.CatalogPrebuilt {
 		// Where the run clones from: the repository's own URL, which
 		// c.repoURL already checked is https, credential-free and this
 		// repository's (see repoURL).
@@ -2192,16 +2180,15 @@ func Repo(in Inputs) (RepoSpec, error) {
 		}
 		// The daily check covers the workflow's image, the same image
 		// across every token variant: once per logical workflow, not once
-		// per variant. A checkout: clone workflow has no derived image to
-		// rebuild, so the daily check never covers it, whatever its
-		// rebuild.check says. Neither does a workflow a catalog entry gives
-		// its image to: the check rebuilds the repository's own derived
-		// tag, which that job never runs — a prebuilt entry's image is
-		// pushed by the operator, and a built one belongs to the catalog's
-		// own check — so a repository whose every workflow runs an entry
-		// needs no base image at all.
+		// per variant. A workflow a catalog entry gives its image to needs no
+		// daily check: the check rebuilds the repository's own derived tag,
+		// which that job never runs — a prebuilt entry's image is pushed by
+		// the operator, and a built one belongs to the catalog's own check —
+		// so a repository whose every workflow runs an entry needs no base
+		// image at all. Every workflow is baked now (CF2c, D3440), so each
+		// other one has a derived image the check covers.
 		w := in.Cfg.Workflows[name]
-		if w.Checkout != config.CheckoutClone && !catalogImage && w.Rebuild.Defaults().Check != "off" {
+		if !catalogImage && w.Rebuild.Defaults().Check != "off" {
 			checked = append(checked, name)
 		}
 	}

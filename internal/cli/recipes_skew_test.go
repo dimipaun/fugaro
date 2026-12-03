@@ -1348,39 +1348,6 @@ func TestRecipesSkewJudgesARecipeItCannotRead(t *testing.T) {
 	}
 }
 
-// TestRecipesSkewRefusesReviewLevelsOnACloneWorkflow: a checkout: clone
-// workflow's job runs the installation's base image directly and has no build
-// record of its own, so the gate's second call site — the clone branch of
-// finishLaunch — judges base_images.base instead (checkCloneReviewLevelsImage,
-// the clone half of checkImageSince). A launch that asks for levels is refused
-// there too, naming the base image's release.
-//
-// Mutation (pass "" as the ask on the clone branch's call,
-// `checkCloneReviewLevelsImage(env.lc, spec, "", warn)`): the 0.15.0 launch
-// below succeeds, and the run drops the level it asked for.
-func TestRecipesSkewRefusesReviewLevelsOnACloneWorkflow(t *testing.T) {
-	launch := func(t *testing.T, base string) error {
-		t.Helper()
-		f := newCloudFixture(t)
-		f.appendConfig(t, "base_images: {base: "+base+"}\n")
-		checkoutWorkflows(t, "", "  web: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-		levels := filepath.Join(t.TempDir(), "levels.yaml")
-		if err := os.WriteFile(levels, []byte("l3:\n  none: true\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261007-100000-abcd", "--review-levels", levels, "Fix it.")
-		return err
-	}
-	err := launch(t, "ghcr.io/dimipaun/fugaro-base:0.15.0")
-	if err == nil || !strings.Contains(err.Error(), "the task's review_levels (l3.none)") ||
-		!strings.Contains(err.Error(), "release 0.15.0") || ExitCode(err) != ExitUserError {
-		t.Fatalf("0.15.0: err = %v, want the clone refusal naming the base image's release", err)
-	}
-	if err := launch(t, "ghcr.io/dimipaun/fugaro-base:0.16.0"); err != nil {
-		t.Fatalf("0.16.0: %v", err)
-	}
-}
-
 // TestRecipesSkewRefusesReviewLevelsWithoutABuildRecord: the gate's judge is
 // the build record, which is what says which binary the image runs: a launch
 // that asks for levels and has no record to read is refused rather than waved
@@ -2190,39 +2157,6 @@ func TestRunRefusesTheNoneModelOnAnOlderBaseImage(t *testing.T) {
 	}
 }
 
-// TestRunRefusesTheNoneModelOnACloneWorkflowsOlderBaseImage: a checkout: clone
-// workflow's job has no derived image and so no build record to judge, so the
-// gate judges base_images.base's own release (checkCloneImageSince) and names
-// the fix that image has — fugaro update --base base — rather than an image
-// refresh of a workflow that is never built. The literal is the layer's, as
-// above: the file may decide no level's model (S1, D3237).
-func TestRunRefusesTheNoneModelOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, noneModelSince, -1)
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	configSkewCheckout(t, f, configSkewHead+
-		"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	publishedLayer(t, f, noneModelLayer("l2"))
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{
-		"the project layer's defaults.agent.levels (read for acme/other)",
-		"needs a job image whose runner knows " + noneModelKnows,
-		"Run fugaro update --base base",
-		"write it as none: true in the project layer's defaults.agent.levels and publish it again",
-		older,
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestRunRefusesTheLayersNoneModelOnAnOlderBaseImage: the other text that can
 // write the literal is the project layer's defaults.agent.levels, and the
 // subject says so — that block is the operator's to rewrite and publish again,
@@ -2483,37 +2417,6 @@ func TestRunGatesTheStopFractionWrittenAsZero(t *testing.T) {
 	commitRef(t, dir, "develop")
 	if _, _, err := execute(t, "run", "--run-id", "20261008-100000-abce", "A task"); err != nil {
 		t.Fatalf("a file that writes no review_stop_fraction must not be gated on stopFractionSince: %v", err)
-	}
-}
-
-// TestRunRefusesTheStopFractionOnACloneWorkflowsOlderBaseImage: a checkout:
-// clone workflow's job has no derived image and so no build record to judge, so
-// the gate judges base_images.base's own release (checkCloneImageSince) and
-// names the fix that image has — fugaro update --base base — rather than an
-// image refresh of a workflow that is never built.
-func TestRunRefusesTheStopFractionOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, stopFractionSince, -1)
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	configSkewCheckout(t, f, configSkewStopFraction("0.5")+
-		"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{
-		"fugaro.yaml's agent.review_stop_fraction of acme/other",
-		"needs a job image whose runner knows " + stopFractionKnows(true, false),
-		"Run fugaro update --base base",
-		"; or remove agent.review_stop_fraction from fugaro.yaml",
-		older,
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
 	}
 }
 
@@ -3091,6 +2994,7 @@ func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 	} {
 		t.Run(c.rel, func(t *testing.T) {
 			f := newCloudFixture(t)
+			admitSharedJobBaked(t)
 			configSkewCheckout(t, f, configSkewReviewAgainstTask("false")+configSkewWorkflow)
 			writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+c.rel)
 			_, _, err := execute(t, "run", "--run-id", "20261120-100000-abcd", "A task")
@@ -3158,41 +3062,20 @@ func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 			t.Fatalf("a file that writes no agent.review_against_task must not be gated on reviewSpecSince: %v", err)
 		}
 	})
-	// A checkout: clone workflow has no build record: its gate is the
-	// installation's own base image (checkCloneReviewAgainstTaskImage), and the
-	// key is the same break there.
-	t.Run("a checkout: clone workflow", func(t *testing.T) {
-		f := newCloudFixture(t)
-		older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, reviewSpecSince, -1)
-		f.appendConfig(t, "base_images: {base: "+older+"}\n")
-		configSkewCheckout(t, f, configSkewReviewAgainstTask("false")+
-			"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-		_, _, err := execute(t, "run", "--run-id", "20261120-100000-abcf", "A task")
-		if ExitCode(err) != ExitUserError {
-			t.Fatalf("err = %v, want the launch refused", err)
-		}
-		for _, want := range []string{
-			"fugaro.yaml's agent.review_against_task of acme/other",
-			"needs a job image whose runner knows " + reviewAgainstTaskKnows,
-			older,
-			"fugaro update --base base",
-		} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%v lacks %q", err, want)
-			}
-		}
-		if n := len(f.run.Executions()); n != 0 {
-			t.Errorf("%d executions, want none", n)
-		}
-	})
 	// fugaro review launches through the same block of gates (finishLaunch →
 	// freshLaunchGates), and its reviews are the check's own subject: a
 	// repository that writes the key is refused before the review job is
 	// started, like every other launch of it.
 	t.Run("fugaro review", func(t *testing.T) {
 		f := newReviewFixture(t)
-		setBaseImage(t, shiftRelease(t, reviewSpecSince, -1))
-		projectJobCheckoutYAML(t, strings.Replace(projectJobOAuthRepoYAML,
+		admitSharedJobBaked(t)
+		older := shiftRelease(t, reviewSpecSince, -1)
+		// Every workflow is baked now (CF2c, D3440) and a baked launch lands on
+		// the shared job (AS9): with no catalog the job runs the installation's
+		// base image, which the gate judges and never this repository's build
+		// record.
+		f.rewriteConfig(t, "fugaro-base:"+nodeRelease, "fugaro-base:"+older)
+		projectJobCheckoutYAML(t, strings.Replace(bakedOAuthRepoYAML(t),
 			"  auth: oauth\n", "  auth: oauth\n  review_against_task: false\n", 1))
 		_, _, err := reviewCLI(t, "--pr", "7")
 		if ExitCode(err) != ExitUserError {
@@ -3201,7 +3084,9 @@ func TestReviewAgainstTaskKeyGatedOnImage(t *testing.T) {
 		for _, want := range []string{
 			"fugaro.yaml's agent.review_against_task of acme/app",
 			"needs a job image whose runner knows " + reviewAgainstTaskKnows,
-			"fugaro update --base base",
+			"the shared job image of acme/app workflow web is ",
+			"fugaro-base:" + older,
+			"Run fugaro update --base base",
 		} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%v lacks %q", err, want)
@@ -3823,53 +3708,6 @@ func TestRunRefusesTheLayersMergeJudgeCraftOnAnOlderBaseImage(t *testing.T) {
 	}
 }
 
-// TestRunRefusesMergeJudgeCraftOnACloneWorkflowsOlderBaseImage: a checkout:
-// clone workflow's job has no derived image and so no build record to judge, so
-// the gate judges base_images.base's own release (checkCloneImageSince) and
-// names the fix that image has — fugaro update --base base — rather than an
-// image refresh of a workflow that is never built. The boundary is the
-// constant's own, as it is on the built-image route.
-func TestRunRefusesMergeJudgeCraftOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	for _, c := range []struct {
-		rel     string
-		refused bool
-	}{
-		{shiftRelease(t, mergeJudgeSince, -1), true},
-		{mergeJudgeSince, false},
-	} {
-		t.Run(c.rel, func(t *testing.T) {
-			f := newCloudFixture(t)
-			base := "ghcr.io/dimipaun/fugaro-base:" + c.rel
-			f.appendConfig(t, "base_images: {base: "+base+"}\n")
-			configSkewCheckout(t, f, mergeJudgeCraftSkewHead+
-				"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-			_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-			if !c.refused {
-				if err != nil {
-					t.Fatalf("release %s: err = %v, want launched", c.rel, err)
-				}
-				return
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Fatalf("err = %v, want the launch refused", err)
-			}
-			for _, want := range []string{
-				"fugaro.yaml's agent.crafts.merge-judge of acme/other",
-				"knows the merge judge's craft (agent.crafts.merge-judge)",
-				"Run fugaro update --base base",
-				base,
-			} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("%v lacks %q", err, want)
-				}
-			}
-			if n := len(f.run.Executions()); n != 0 {
-				t.Fatalf("%d executions, want none", n)
-			}
-		})
-	}
-}
-
 // TestPairImageWhy: a pair is dropped when either judge of the job image — the
 // installation's base image or the base its build record was built FROM —
 // predates abSince, and sampled on when neither can show a release at all.
@@ -4025,54 +3863,6 @@ func TestRunRefusesTheLayersVisionOnAnOlderBaseImage(t *testing.T) {
 	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunRefusesVisionOnACloneWorkflowsOlderBaseImage: a checkout: clone
-// workflow's job has no derived image and so no build record to judge, so the
-// gate judges base_images.base's own release (checkCloneImageSince) and names
-// the fix that image has — fugaro update --base base — rather than an image
-// refresh of a workflow that is never built. The boundary is the constant's
-// own, as it is on the built-image route: one release below is refused, the
-// constant's release launches.
-func TestRunRefusesVisionOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	for _, c := range []struct {
-		rel     string
-		refused bool
-	}{
-		{shiftRelease(t, visionSince, -1), true},
-		{visionSince, false},
-	} {
-		t.Run(c.rel, func(t *testing.T) {
-			f := newCloudFixture(t)
-			base := "ghcr.io/dimipaun/fugaro-base:" + c.rel
-			f.appendConfig(t, "base_images: {base: "+base+"}\n")
-			configSkewCheckout(t, f, visionSkewHead+
-				"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-			_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-			if !c.refused {
-				if err != nil {
-					t.Fatalf("release %s: err = %v, want launched", c.rel, err)
-				}
-				return
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Fatalf("err = %v, want the launch refused", err)
-			}
-			for _, want := range []string{
-				"fugaro.yaml's agent.models.vision of acme/other",
-				"knows the vision slot (agent.models.vision)",
-				"Run fugaro update --base base",
-				base,
-			} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("%v lacks %q", err, want)
-				}
-			}
-			if n := len(f.run.Executions()); n != 0 {
-				t.Fatalf("%d executions, want none", n)
-			}
-		})
 	}
 }
 
@@ -4361,6 +4151,7 @@ func TestWorkspaceBeatKeyGatedOnImage(t *testing.T) {
 	} {
 		t.Run(c.rel, func(t *testing.T) {
 			f := newCloudFixture(t)
+			admitSharedJobBaked(t)
 			configSkewCheckout(t, f, configSkewWorkspaceBeat("false")+configSkewWorkflow)
 			writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+c.rel)
 			_, _, err := execute(t, "run", "--run-id", "20261120-100000-abcd", "A task")
@@ -4440,33 +4231,6 @@ func TestWorkspaceBeatKeyGatedOnImage(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), "fugaro.yaml's agent.workspace_beat") {
 			t.Errorf("the refusal blames the repository's file, which writes no key: %v", err)
-		}
-		if n := len(f.run.Executions()); n != 0 {
-			t.Errorf("%d executions, want none", n)
-		}
-	})
-	// A checkout: clone workflow has no build record: its gate is the
-	// installation's own base image (checkCloneWorkspaceBeatImage), and the key
-	// is the same break there.
-	t.Run("a checkout: clone workflow", func(t *testing.T) {
-		f := newCloudFixture(t)
-		older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, workspaceBeatSince, -1)
-		f.appendConfig(t, "base_images: {base: "+older+"}\n")
-		configSkewCheckout(t, f, configSkewWorkspaceBeat("false")+
-			"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-		_, _, err := execute(t, "run", "--run-id", "20261120-100000-abce", "A task")
-		if ExitCode(err) != ExitUserError {
-			t.Fatalf("err = %v, want the launch refused", err)
-		}
-		for _, want := range []string{
-			"fugaro.yaml's agent.workspace_beat of acme/other",
-			"needs a job image whose runner knows " + workspaceBeatKnows(true, false),
-			older,
-			"fugaro update --base base",
-		} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%v lacks %q", err, want)
-			}
 		}
 		if n := len(f.run.Executions()); n != 0 {
 			t.Errorf("%d executions, want none", n)

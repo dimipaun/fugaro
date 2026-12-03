@@ -1509,6 +1509,25 @@ func TestBundleSchemaMatchesTheLoader(t *testing.T) {
 		{"a named entry whose marker has a field it does not define", string(repoEntryLines(t, repoEntryKeyFor(t, "github", "acme/one", "openrouter"), "key: "+fakeCred(t, "x"), "base_url: "+testProviderBase, "auth: bearer", "source:", "  container: "+config.AnthropicSecret, "  version: \"3\"", "  digest: x"))},
 		{"a named entry whose marker's version is a number", string(repoEntryLines(t, repoEntryKeyFor(t, "github", "acme/one", "openrouter"), "key: "+fakeCred(t, "x"), "base_url: "+testProviderBase, "auth: bearer", "source:", "  container: "+config.AnthropicSecret, "  version: 3"))},
 		{"the provider key carrying a marker", string(providerEntryDoc("key: "+fakeCred(t, "x"), "base_url: "+testProviderBase, "auth: bearer", "source:", "  container: "+config.AnthropicSecret, "  version: \"3\""))},
+		// The project's per-provider family (D3670, D3671): one entry per
+		// provider, keyed `provider-key--<provider>`, the value the provider
+		// key's own shape. Its key rule is the schema's own propertyNames branch,
+		// and its one reserved spelling (a provider named "project") is the
+		// existing project key, refused by both sides.
+		{"a project provider entry", projectEntryKeyFor(t, "openrouter") + ":\n  key: " + fakeCred(t, "x") + "\n  base_url: " + testProviderBase + "\n  auth: bearer\n"},
+		{"two providers' project entries", projectEntryKeyFor(t, "openrouter") + ":\n  key: " + fakeCred(t, "x") + "\n  base_url: " + testProviderBase + "\n  auth: bearer\n" + projectEntryKeyFor(t, "deepseek") + ":\n  key: " + fakeCred(t, "y") + "\n  base_url: " + testProviderBase + "\n  auth: x-api-key\n"},
+		{"a project provider entry beside the single project key", projectEntryKeyFor(t, "openrouter") + ":\n  key: " + fakeCred(t, "x") + "\n  base_url: " + testProviderBase + "\n  auth: bearer\n" + string(providerKeyDoc(t, testProviderBase, providerAuthBearer))},
+		{"a project provider entry whose value is a string", projectEntryKeyFor(t, "openrouter") + ": " + fakeCred(t, "x") + "\n"},
+		{"a project provider entry missing its base URL", string(repoEntryLines(t, projectEntryKeyFor(t, "openrouter"), "key: "+fakeCred(t, "x"), "auth: bearer"))},
+		{"a project provider entry missing its auth shape", string(repoEntryLines(t, projectEntryKeyFor(t, "openrouter"), "key: "+fakeCred(t, "x"), "base_url: "+testProviderBase))},
+		{"a project provider entry with an auth shape outside the two", string(projectEntryDoc(t, projectEntryKeyFor(t, "openrouter"), fakeCred(t, "x"), testProviderBase, "oauth"))},
+		{"a project provider entry with a field it does not define", string(repoEntryDoc(t, projectEntryKeyFor(t, "openrouter"), fakeCred(t, "x"), testProviderBase, providerAuthBearer, "models: [\"x/y\"]"))},
+		{"the single project key spelled as a project provider entry", "provider-key--" + projectProviderReservedProvider + ":\n  key: " + fakeCred(t, "x") + "\n  base_url: " + testProviderBase + "\n  auth: bearer\n"},
+		{"a project provider entry with no provider", ProjectProviderPrefix + ":\n  key: " + fakeCred(t, "x") + "\n  base_url: " + testProviderBase + "\n  auth: bearer\n"},
+		{"a project provider entry whose provider is outside the wire rule", ProjectProviderPrefix + "open_router:\n  key: " + fakeCred(t, "x") + "\n  base_url: " + testProviderBase + "\n  auth: bearer\n"},
+		{"a project provider entry whose provider is over the wire rule's bound", ProjectProviderPrefix + strings.Repeat("p", 21) + ":\n  key: " + fakeCred(t, "x") + "\n  base_url: " + testProviderBase + "\n  auth: bearer\n"},
+		{"a project provider entry carrying a copy's marker", string(repoEntryLines(t, projectEntryKeyFor(t, "openrouter"), "key: "+fakeCred(t, "x"), "base_url: "+testProviderBase, "auth: bearer", "source:", "  container: "+config.AnthropicSecret, "  version: \"3\""))},
+		{"a project provider entry for a provider named like a credential", projectEntryKeyFor(t, config.ProviderKeySecret) + ":\n  key: " + fakeCred(t, "x") + "\n  base_url: " + testProviderBase + "\n  auth: bearer\n"},
 		{"a named entry with no credential", RepoCredentialPrefix + repoEntryKeyFor(t, "github", "acme/one", "openrouter")[len(RepoCredentialPrefix)+len(slugFor(t, "github", "acme/one")):] + ": " + fakeCred(t, "x") + "\n"},
 		{"a named entry with no slug", RepoCredentialPrefix + RepoCredentialSep + "openrouter: " + fakeCred(t, "x") + "\n"},
 		{"a named entry whose slug is not a slug", RepoCredentialPrefix + "acme-one" + RepoCredentialSep + "openrouter:\n  key: " + fakeCred(t, "x") + "\n  base_url: " + testProviderBase + "\n  auth: bearer\n"},

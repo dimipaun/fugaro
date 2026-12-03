@@ -381,31 +381,6 @@ func TestRunRefusesBothGovernanceKeysOnAnOlderBaseImage(t *testing.T) {
 	}
 }
 
-// TestRunRefusesGovernanceOnACloneWorkflowsOlderBaseImage: a checkout: clone
-// workflow has no build record to judge (it runs the installation's base image
-// as it is), so the same gate is judged against base_images.base itself and
-// names the fix that image has: fugaro update --base base, not an image refresh
-// of a workflow that is never built.
-func TestRunRefusesGovernanceOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, governanceSince, -1)
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	configSkewCheckout(t, f, configSkewPins(configSkewHead)+"governance: { review_ratio: 3 }\n"+
-		"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{"fugaro.yaml's governance: block of acme/other", "Run fugaro update --base base", older} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestGovernanceOnACoreImageWarns: the skew gate judges the job image's
 // release, and this is the other half — a job image new enough to decode
 // governance: whose runner is a core build reads the block and enforces
@@ -543,46 +518,6 @@ func TestTierOnACoreImageWarns(t *testing.T) {
 	}
 	if n := len(f3.run.Executions()); n != 0 {
 		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestCloneWorkflowOnACoreRecordDoesNotWarn: a checkout: clone workflow is
-// never built, so it has no build record of its own, and a record left under
-// its key by an earlier life as a base-kind workflow describes an image the
-// job does not run — the clone job runs the installation's base image itself.
-// Its edition is therefore unknown, and an unknown image warns about nothing
-// (design ee-boundary-moves §7); the tag lands in that base image's own build
-// (§8), not in this gate. validate reads no record for such a workflow either,
-// so the two commands agree about what they cannot see. The skew half of the
-// same gate still judges the base image by its ref, so a clone workflow that
-// writes governance: is not left unjudged.
-func TestCloneWorkflowOnACoreRecordDoesNotWarn(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	f.appendConfig(t, "base_images: {base: "+releasePolicy+"}\n")
-	configSkewCheckout(t, f, configSkewPins(configSkewHead)+"governance: { review_ratio: 3 }\n"+
-		"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	writeEditionBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releasePolicy, EditionCore)
-	_, errOut, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if err != nil {
-		t.Fatalf("a clone workflow writing governance: is judged by its base image, and that image is current: %v", err)
-	}
-	if strings.Contains(errOut, "core build of fugaro") {
-		t.Errorf("stderr %q warns about a record the clone job's image does not answer to", errOut)
-	}
-	if n := len(f.run.Executions()); n != 1 {
-		t.Fatalf("%d executions, want the run launched", n)
-	}
-
-	_, valErr, err := execute(t, "validate")
-	if err != nil {
-		t.Fatalf("validate judges the same file: %v", err)
-	}
-	if strings.Contains(valErr, "core build of fugaro") {
-		t.Errorf("validate warned about a record no clone workflow's image answers to: %q", valErr)
-	}
-	if !strings.Contains(valErr, "needs fugaro "+governanceSince) {
-		t.Errorf("validate stderr %q lacks the skew half", valErr)
 	}
 }
 

@@ -394,16 +394,11 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	if !ok {
 		return nil, nil
 	}
-	// The checkout mode decides the image a run lands in and no longer which
-	// job it is (D2304) — for the modes whose image a shared project job can
-	// hold today. A baked workflow needs the tools its own workflow declares,
-	// which only the repository's derived image has, so it keeps the
-	// per-repository job until S10 gives the shared job the project's catalog
-	// default image (sharedJobBaked). A `checkout: shared` workflow is refused
-	// long before a launch reaches this (config.SharedCheckoutRefusal, while
-	// sharedCheckoutShipped is false), so clone and baked are the modes a
-	// document in hand can carry.
-	if w.Checkout != config.CheckoutClone && !infra.SharedJobBaked {
+	// A baked workflow needs the tools its own workflow declares, which only
+	// the repository's derived image has, so it keeps the per-repository job
+	// until S10 gives the shared job the project's catalog default image
+	// (sharedJobBaked). Every workflow is baked now (CF2c, D3440).
+	if !infra.SharedJobBaked {
 		return nil, nil
 	}
 	p, found, err := e.policy.read(ctx, e.lc)
