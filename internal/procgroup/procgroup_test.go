@@ -8,9 +8,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 func sh(script string) Cmd { return Cmd{Name: "sh", Args: []string{"-c", script}} }
@@ -77,7 +78,7 @@ func TestReapsLeakedDaemon(t *testing.T) {
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		if testutil.ProcessGone(pid) {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)

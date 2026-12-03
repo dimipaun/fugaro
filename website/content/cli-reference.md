@@ -1510,6 +1510,7 @@ Flags:
 Subcommands:
 
 - `fugaro backends ls` -- List the compute backends this fugaro knows and which one the project uses
+- `fugaro backends opt-out` -- Withdraw this installation's Cloud Batch opt-in (an operator's)
 - `fugaro backends use` -- Select the compute backend this project runs its jobs on
 
 ## `fugaro backends ls`
@@ -1552,6 +1553,46 @@ Flags:
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro backends opt-out`
+
+Withdraw this installation's Cloud Batch opt-in (an operator's)
+
+Withdraw the installation's Cloud Batch opt-in fact, by writing
+batch.opt_in: withdrawn in the selected project's own config and publishing
+it, so every machine of the installation reads the withdrawal:
+
+  - Only an operator can run it: the fact is the installation's, and an
+    identity the lists do not place is refused.
+  - It is refused, with the reason, while a Batch run of the installation is
+    in flight (a queued job included): a later fugaro update applies the
+    compute root with the Batch grants off, and without them a run cannot
+    claim or be served. The runs in flight are read the way the update reads
+    them, so no Batch API call is made.
+  - Selecting cloud-run on a machine does NOT withdraw the fact: that is one
+    machine's choice of where its own launches go, and the installation stays
+    opted in. This command is the only writer of a withdrawal.
+
+After it, a launch on Cloud Batch is refused before anything is created,
+where this machine's block or the published copy says withdrawn; the fix is
+to opt in again with 'fugaro backends use cloud-batch'. A machine with a
+local config follows the published fact at its own 'fugaro update', which
+also takes the Batch grants off (R16, O19). The command asks nothing and
+confirms nothing.
+
+Usage: `fugaro backends opt-out`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `-h`, `--help` | bool | `false` | no | help for opt-out |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 
 Subcommands:
 
@@ -3444,12 +3485,12 @@ Flags:
 
 Subcommands:
 
-- `fugaro creds ls` -- List the credentials the bundle secret holds: names and metadata, never a value (the owner)
+- `fugaro creds ls` -- List the credentials the bundle secret holds: names and metadata, never a value
 - `fugaro creds set` -- Set or replace one credential in the credentials service's bundle secret (the owner)
 
 ## `fugaro creds ls`
 
-List the credentials the bundle secret holds: names and metadata, never a value (the owner)
+List the credentials the bundle secret holds: names and metadata, never a value
 
 List the credentials the credentials service's bundle secret holds: one row
 per credential in the document, with its NAME, whether it is PRESENT, and the
@@ -3486,8 +3527,8 @@ reason: the row would say nothing about a token the store holds something
 about. A project with no Firebase backend has no such store, and its rows carry
 the record's facts alone.
 
-It is refused from a coding agent's session and from a run's process, before
-anything is read.
+It is refused from a run's process, before anything is read. An agent's session
+may run it: the listing is names and non-secret facts, and never a value.
 
 Usage: `fugaro creds ls`
 
@@ -9359,7 +9400,8 @@ Show the chain RUN (a run ID, <repo-slug>/<run-id>, or the last four or
 more characters of a run ID) belongs to: the run that began it, each
 dimension's limit, what the chain has used of it and what is left, the layer
 each limit's source names, and whether the chain is ENFORCED or UNENFORCED.
-When the run is halted, the halt is printed too.
+The run's own status, its outcome and the pull request it is on are printed
+too, and the halt of a halted run.
 
 A chain is the unit of work whose runs share one limit (D1045): the limit is the
 figure the run that began the chain was launched with, and what has been used is
@@ -9376,9 +9418,12 @@ root whose stored task is gone: the chain itself is still shown and its limit is
 reported as one that could not be read (limits_read false) rather than as a chain
 that bounds nothing (limits_read true, an empty limits).
 
---json prints {version, repo, run, chain, run_count, enforced, limits_read, limits[], halt},
-each limit a {dimension, limit, used, remaining, source} whose amounts are in
-the dimension's own unit: micro-dollars for the money — the unit the budget
+--json prints {version, repo, run, status, outcome, pr, chain, run_count,
+enforced, limits_read, limits[], halt}: status is the run as runs ls judges
+it, outcome the record's ending (absent while the run is going) and pr the
+pull request the run is on (absent when there is none), each limit a
+{dimension, limit, used, remaining, source} whose amounts are in the
+dimension's own unit: micro-dollars for the money — the unit the budget
 database and the rest of the CLI's documents count it in — whole tokens,
 seconds and a count.
 

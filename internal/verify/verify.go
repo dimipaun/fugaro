@@ -289,6 +289,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			return Record{}, errors.New("--rerun-failed only applies to test")
 		}
 		command = s.Build
+		env = withoutSelection(env)
 	case KindTest:
 		command = s.Test
 		switch {
@@ -332,6 +333,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			return Record{}, errors.New("this repository does not configure commands.lint")
 		}
 		command = s.Lint
+		env = withoutSelection(env)
 	default:
 		return Record{}, fmt.Errorf("unknown verify kind %q (want build, test or lint)", o.Kind)
 	}
@@ -700,14 +702,22 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 // a command must see the value this verify computed, never one an outer verify
 // left behind. Nothing is written through to env.
 func envWithSelection(env []string, base string, scope Scope) []string {
-	out := make([]string, 0, len(env)+2)
+	return append(withoutSelection(env), EnvBase+"="+base, EnvScope+"="+string(scope))
+}
+
+// withoutSelection is env with EnvBase and EnvScope removed: a command that
+// makes no selection of its own is handed neither variable, never the pair an
+// outer verify left in this process's environment. Nothing is written through
+// to env.
+func withoutSelection(env []string) []string {
+	out := make([]string, 0, len(env))
 	for _, e := range env {
 		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
 			continue
 		}
 		out = append(out, e)
 	}
-	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
+	return out
 }
 
 func lastTest(stateDir string) (*Record, error) {

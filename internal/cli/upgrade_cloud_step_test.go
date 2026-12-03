@@ -179,7 +179,7 @@ func TestUpgradeCloudReportsStaleJobConfigCopy(t *testing.T) {
 		"note: the deployed job's copy of the local project config is STALE",
 		"providers: added openrouter",
 		"model_prices: added deepseek/deepseek-v4-flash",
-		"fugaro update --repo .",
+		jobConfigCopyStaleLine,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output lacks %q:\n%s", want, out)
@@ -219,14 +219,14 @@ func TestUpgradeNoteSaysTheEnvCopyIsInert(t *testing.T) {
 	for _, want := range []string{
 		"the deployed job's copy of the local project config is STALE",
 		"the policy published at " + projectpolicy.PathShared() + " now governs",
-		"not a reason to re-run fugaro update --repo",
+		"not a reason to re-run fugaro update",
 		// The providers block is the part of the node a run does not read:
 		// routing by the job's own copy is what the gateway's allow_data_to
 		// gate and the routing switch resolve against, so a changed provider
-		// still needs update --repo, and the note has to say so rather than call
+		// still needs an update, and the note has to say so rather than call
 		// the whole copy inert.
 		"providers block is the part the node carries that a run does not read from it",
-		"still a reason to re-run it",
+		"still a reason to re-run fugaro update",
 		infra.RTDBURLEnv,
 		infra.FirebaseAPIKeyEnv,
 	} {
@@ -289,8 +289,8 @@ func TestUpgradeNoteNamesTheMountCase(t *testing.T) {
 	for _, want := range []string{
 		"what a job mounts is still decided here",
 		"fugaro secrets set NAME",
-		"phase 3 gives the mounts to a shared profile",
-		"fugaro update --repo .",
+		"the mounts move to a shared profile",
+		jobConfigCopyStaleLine,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the note lacks %q:\n%s", want, out)
@@ -358,7 +358,7 @@ func TestUpgradeNoteNamesTheMountCaseWithNothingElseStale(t *testing.T) {
 		"what a job mounts is still decided here",
 		"github-app-key",
 		"created or deleted",
-		"fugaro update --repo .",
+		jobConfigCopyMountLine,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the mount-only note lacks %q:\n%s", want, out)
@@ -461,7 +461,7 @@ func TestUpgradeCloudReportsStaleBudgetConfigCopy(t *testing.T) {
 	for _, want := range []string{
 		"note: the deployed job's copy of the local project config is STALE",
 		"FUGARO_BUDGET_MODE", "FUGARO_MAX_RUN_USD",
-		"fugaro update --repo .",
+		jobConfigCopyStaleLine,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output lacks %q:\n%s", want, out)

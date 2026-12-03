@@ -698,11 +698,12 @@ func markSwitchRepoRecord(t *testing.T, r *initRig, name string, ready bool) {
 }
 
 // TestTheBundleIsNeverOpenedInAnAgentsSessionOrARunsProcess is the fence the
-// record's writer needed and did not have: EVERY command that touches this
-// installation's secrets refuses a coding agent's session and a run's own
-// process before its first call (`fugaro creds ls/set`, credsOwnerOnly), and
-// the bundle credentialBundleReady reads is the widest of them — the one
-// document holding every model credential the service issues.
+// record's writer needed and did not have: EVERY command that hands out a
+// secret value refuses a coding agent's session and a run's own process before
+// its first call (`fugaro creds set`, credsOwnerOnly; `creds ls` lists names
+// only and refuses a run's process alone), and the bundle
+// credentialBundleReady reads is the widest of them — the one document holding
+// every model credential the service issues.
 //
 // The run is the whole repository door, `fugaro update --repo --plan-only`,
 // which is how the hole was found: with CLAUDECODE set it read the bundle,

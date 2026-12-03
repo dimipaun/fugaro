@@ -323,6 +323,12 @@ const WRITE_DIRECTION = 'inbox';
  * recorded as the agent's line would be words the agent never said. A port is
  * free to ignore it -- the pipeline adapter and `MemorySpeaker` do -- because
  * the only answer the client needs is whether the owner heard it.
+ *
+ * A verified reply carries one more thing on that argument: `{ agent: { id,
+ * name } }`, the agent whose turn it is read against the advertised list the
+ * heartbeat verified (P5.4.7, D161). It is spoken here and nowhere else, so
+ * the conversation's screen learns which agent answered from the same single
+ * speak that carried the words.
  */
 const REFUSAL_SPEECH = Object.freeze({ refusal: true });
 
@@ -1295,13 +1301,35 @@ export function createMailboxClient(options = {}) {
       speakable.push(entry);
     });
 
+    // Which agent answered, for the sentence about to be said (P5.4.7, D161):
+    // the reply names an agent id and the heartbeat this pass VERIFIED
+    // advertises the names. An unverified heartbeat advertises nothing -- the
+    // same rule that keeps its list out of `presence.agents` -- and an id
+    // nobody advertises is no agent of this session, so neither yields a name
+    // this module would be making up. A record with no agent at all (a reply
+    // to a client that asked nobody in particular) gets none either.
+    const advertised =
+      verdicts.result.heartbeat === true && heartbeat !== null && heartbeat.ok
+        ? (heartbeat.heartbeat.agents ?? [])
+        : [];
+    const agentOf = (record) => {
+      if (typeof record.agent !== 'string') return undefined;
+      const found = advertised.find((one) => one.id === record.agent);
+      return found === undefined ? undefined : Object.freeze({ id: found.id, name: found.name });
+    };
+
     const unspoken = [];
     const spokenNow = [];
     const ackedNow = [];
     const ackFailed = [];
     for (const { id, record } of speakable) {
       if (!spoken.has(id)) {
-        const said = await speaker.speak(record.text);
+        // The port's second argument is what the speaker knows about the
+        // speech (S6.3, `REFUSAL_SPEECH`): the agent is the other half of it,
+        // and `transcriptSpeaker` records the line with it. The client speaks
+        // it and reads nothing back.
+        const agent = agentOf(record);
+        const said = await speaker.speak(record.text, agent === undefined ? undefined : { agent });
         if (!said.ok) {
           // NOT spoken, so NOT acked: the message stays unacked in the store
           // and the next pass tries again.

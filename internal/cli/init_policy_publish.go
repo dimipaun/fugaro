@@ -919,6 +919,12 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 	node := make(map[string]config.Pool)
 	if old != nil && old.ModelRouting != nil {
 		out.Entries = old.ModelRouting.Entries
+		// The migration marker survives a re-publish: this block is rebuilt
+		// from the config on every update, and a marker the config never
+		// carries (release 2's `migrated_release`, which X3 writes) would be
+		// dropped by the very update that follows the one that set it, turning
+		// the job-model switch back off.
+		out.MigratedRelease = old.ModelRouting.MigratedRelease
 		for _, q := range old.ModelRouting.Pools {
 			node[q.Name] = q
 		}

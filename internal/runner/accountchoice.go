@@ -153,12 +153,16 @@ func (r *run) accountAuto(ctx context.Context) bool {
 // accounts are an OAuth feature: a run authenticating another way names no
 // account at all (claudeAccountAllowed refuses one before any launch).
 func (r *run) accountWalkApplies() bool {
-	if r.chainServed() {
-		// The walk is gone where the credentials service serves the run (D3171):
-		// the service holds the accounts and applies the pool's own rule to pick
-		// the member, so a run-level choice of an account here would be a second
-		// answer to which credential serves a stage — and the one this container
-		// could not deliver anyway, since a served run holds no account's token.
+	if r.serviceModelPath() {
+		// The walk is gone where the credentials service serves the run's model
+		// calls (D3171): the service holds the accounts and applies the pool's own
+		// rule to pick the member, so a run-level choice of an account here would
+		// be a second answer to which credential serves a stage — and the one this
+		// container could not deliver anyway, since a served run holds no
+		// account's token. It is asked of the run's model path and not of the
+		// fact its environment is built from (agentenv's chainServed, X1): a job
+		// on a repository the table does not admit still calls Vertex or Anthropic
+		// on its own, and its account is still the walk's to choose.
 		return false
 	}
 	if claudeAccountOf(r.spec.OAuthToken) != "" {

@@ -31,6 +31,12 @@ func TestARefusalAfterAFailureStillSaysHowToUnblockIt(t *testing.T) {
 	// stage as nothing to do, the confirmation is never asked, and the run stops
 	// somewhere else with an error the account did print.
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	// The machine's own fugaro: this test's refusal is the plugin stage's, and
+	// PL1 leaves the stage alone for a binary outside the install path in an
+	// unattended run — which is this test's shape (no terminal, the test binary
+	// under a temporary directory). Pin the installed binary so the stage still
+	// asks for its confirmation and the refusal is exercised (PL1, O3).
+	installedBinary(t)
 	r := updateRig(t)
 	r.setPlan(t, change("module.installation.google_storage_bucket.runs", "create"))
 	r.script["plan"] = map[string]any{"exit": 2, "stdout": convergeNoise + "\n"}

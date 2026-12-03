@@ -620,9 +620,15 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 		// Run fake answers a listing: the triples the retirement of issue #3686
 		// reads out of the jobs' own labels. A row with none gets no cloud at
 		// all, which is the engine every other row's door speaks to.
-		live    []liveProjectJob
-		want    []string
-		notWant []string
+		live []liveProjectJob
+		// switched is whether the run's job-model gate kept this run's mapping
+		// (J4). The row sets the gate's own answer rather than composing the
+		// four pieces: what is pinned here is the line's reach, not the gate
+		// (update_job_model_test.go) — and the fixture's config maps no
+		// workflow, which is why every other row leaves it false.
+		switched bool
+		want     []string
+		notWant  []string
 	}{
 		{
 			name:    "nothing this update does reaches them",
@@ -716,6 +722,18 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			want:    []string{"1 run in flight", "no step reaches them"},
 			notWant: []string{"shared jobs", "budget mode", "policy:", "retirement"},
 		},
+		{
+			// J4's switch: the mapping this update keeps moves every launch
+			// after it onto the profile jobs, so the one run of the two whose
+			// job is decided again — the paused chain, whose resume is a
+			// launch — lands on a job family the one it suspended in is not.
+			// A running run keeps the execution it is in, which is why the
+			// line names the paused one alone.
+			name: "the job switch this update turns on", mode: budget.ModeEnforce,
+			switched: true,
+			want:     []string{"1 run in flight", "job model switch", "paused run resumes", "profile jobs"},
+			notWant:  []string{"budget mode", "policy:", "retirement", "shared jobs"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProjectFixture(t, tc.extra)
@@ -734,6 +752,7 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			if tc.managed {
 				h.managedGate()
 			}
+			h.s.e.jobModelSwitched = tc.switched
 			if len(tc.live) > 0 {
 				h.s.e.c = inFlightCloud(t, liveProjectJobs(t, tc.live...))
 			}

@@ -78,6 +78,29 @@ The caps buy headroom with wall, and `timeouts.verify: 45m` is the wall the step
 inside: the tree invocation beside the update half, then the rest half with its own `24m`
 bound.
 
+### 2026-12-02: the bounds the container needs are taken
+
+The job runs this step at 4 vCPU and 8 GiB, and there the rest half needs about 1465 s — past
+the `24m` bound above, so it was killed with `TestWriterConformanceTheOwnerWritesTheKey` still
+going, which is what ended runs of this repository as drafts however little they changed.
+`fugaro.yaml` takes the bounds that fit it: the rest half's `-timeout 30m`, and
+`timeouts.verify: 60m` above the two halves' own bounds and the script's overhead. The `build`
+command gains the test command's `GOGC=50`, `GOMAXPROCS=2` and one package at a time, for the
+reason below: a run of it in the container was killed in the middle of `internal/cli`, which
+fails the whole step and names no test.
+
+**Option (f) is not a repository's to take.** `workflows.*.resources` is a key a repository's
+file may no longer decide (D3421, `internal/config/retired.go`): `fugaro validate` prints
+`workflows.go.resources is ignored: Fugaro's defaults size this workflow`, and the profile the
+workflow starts from sizes the job — so raising the limit is an owner step in the project
+layer, not a line here, and the recommended order's "(f) more memory, one line in
+`fugaro.yaml`" below is wrong about where the line goes. What a repository has is the trade
+above and the bounds, and they are enough: a run of this repository on 2026-12-02 reached
+**zero failures — 41688 tests, 0 failures** — peaking at 7617 MiB of the job's 8192, and that
+was against the base branch's own `commands.test`, whose rest half still carried the `24m`
+bound. The peak row above is still owed, and it is a measurement against whatever limit the
+profile sets.
+
 ## The two packages that are the step
 
 | package | tests | test seconds | share of the step's test time |

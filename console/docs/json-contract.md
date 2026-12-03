@@ -4361,10 +4361,10 @@ reported outside its stages (a step after the stage loop, or an admit pattern th
 CLI could not expand into repository names: `step` is the step's own name, and
 `repo` and `state` are empty for a notice about no repository),
 `{"type":"heartbeat",…}` is the feed's own liveness — one a minute for a step
-still running — which the console accepts and draws nothing for, and which this
-schema does not yet name (CO2c is the CLI task that writes one): a console older
-than the release that carries the kind refuses the line, so a CLI that writes one
-needs that console updated (D3453), and the last line
+still running — which the console accepts and draws nothing for, and which the
+schema names (`schemas/setup-events.schema.json`, the `heartbeat` def): a console
+older than the release that carries the kind refuses the line, so a CLI that
+writes one needs that console updated (D3453), and the last line
 is `{"type":"done",
 "exit_code":N}` or `{"type":"error",…}`. **A run that ends with steps left for
 you ends `done` with exit code 1** — it did not fail, and the handed-back steps

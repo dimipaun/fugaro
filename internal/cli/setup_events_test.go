@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -411,6 +412,84 @@ func TestSetupEventsNotice(t *testing.T) {
 	}
 }
 
+// TestEventsHeartbeat: a step still in flight writes one heartbeat a minute,
+// and the heartbeat goes down with the step (D3436, D3453). The interval is the
+// test's own, so the minute a hermetic step would have to spend is one the
+// ticker has already moved.
+//
+// The line is the contract's `heartbeat` kind and nothing else: the console
+// accepts it and draws nothing, so `type` is the whole of it. A run with no
+// step in flight writes none, and the feed a consumer reads is the step, the
+// heartbeats, then the stage that settled it.
+func TestEventsHeartbeat(t *testing.T) {
+	// The shipped cadence is the minute D3436 names; the override below moves it
+	// for this test only, so the default is read here, where it is still the
+	// writer's own.
+	if heartbeatEventsInterval != time.Minute {
+		t.Fatalf("the heartbeat interval is %s, want the minute D3436 names", heartbeatEventsInterval)
+	}
+	was := heartbeatEventsInterval
+	heartbeatEventsInterval = time.Millisecond
+	t.Cleanup(func() { heartbeatEventsInterval = was })
+
+	schema, _ := setupEventsSchema(t)
+	var out syncBuf
+	events := newSetupEvents(&out)
+	events.step("installation")
+	waitForOutput(t, &out, `"type":"heartbeat"`)
+
+	events.stage(initflow.StageResult{Name: "installation", State: initflow.Done})
+	quiet := out.String()
+	time.Sleep(20 * time.Millisecond)
+	if got := out.String(); got != quiet {
+		t.Errorf("the heartbeat outlived the step it belongs to:\n%q", strings.TrimPrefix(got, quiet))
+	}
+
+	// The step settles, then the run ends: the stage line follows the last
+	// heartbeat, and nothing of it lands after the line that closed the feed.
+	events.finish(nil, nil)
+	feed := setupFeed(t, out.String())
+	if len(feed) < 3 {
+		t.Fatalf("the feed carries %d lines:\n%s", len(feed), out.String())
+	}
+	if feed[0].Type != setupEventStep {
+		t.Errorf("the feed starts with %+v, want the step line", feed[0].Raw)
+	}
+	if last := feed[len(feed)-1]; last.Type != setupEventDone {
+		t.Errorf("the feed ends with %+v, want the done line", last.Raw)
+	}
+	beats, staged := 0, -1
+	for i, l := range feed {
+		switch l.Type {
+		case setupEventHeartbeat:
+			beats++
+			if staged >= 0 {
+				t.Errorf("a heartbeat follows the stage line that settled the step:\n%s", out.String())
+			}
+			if l.Text != `{"type":"heartbeat"}` {
+				t.Errorf("a heartbeat line is %q, want the kind and nothing else", l.Text)
+			}
+		case setupEventStage:
+			staged = i
+		}
+	}
+	if staged < 0 {
+		t.Errorf("the feed carries no stage line:\n%s", out.String())
+	}
+	if beats == 0 {
+		t.Fatalf("the step in flight wrote no heartbeat:\n%s", out.String())
+	}
+	for i, l := range feed {
+		inst, err := jsonschema.UnmarshalJSON(strings.NewReader(l.Text))
+		if err != nil {
+			t.Fatalf("line %d is not JSON (%v): %s", i+1, err, l.Text)
+		}
+		if err := schema.Validate(inst); err != nil {
+			t.Errorf("line %d does not validate against the published schema (%v):\n%s", i+1, err, l.Text)
+		}
+	}
+}
+
 // TestSetupEventsSchema holds the published contract and the feed to each
 // other: the schema is what the console reads against — its copy of this
 // contract is compared with the golden by I-OPS — and every line a run writes
@@ -515,12 +594,30 @@ func TestSetupEventsSchema(t *testing.T) {
 	// The kinds are the console's closed set (SETUP_EVENT_TYPES, new-ops.ts)
 	// and the writer's own: a kind added here without one there is a line the
 	// console drops.
-	t.Run("the kinds are the six", func(t *testing.T) {
+	t.Run("the kinds are the seven", func(t *testing.T) {
 		one, _ := body["oneOf"].([]any)
-		if len(one) != 6 {
-			t.Errorf("the schema has %d line kinds, want the six the feed writes", len(one))
+		if len(one) != 7 {
+			t.Errorf("the schema has %d line kinds, want the seven the feed writes", len(one))
 		}
 	})
+}
+
+// insertHeartbeat writes the feed's own heartbeat after the first `step` line
+// of a feed, where the ticker writes one: a real heartbeat needs a minute of a
+// step in flight, which no hermetic run spends, so the golden carries the
+// writer's own line at the position it lands rather than a run spending the
+// minute (TestEventsHeartbeat holds the cadence itself).
+func insertHeartbeat(feed string) string {
+	var line bytes.Buffer
+	newSetupEvents(&line).heartbeat()
+	lines := strings.Split(strings.TrimSuffix(feed, "\n"), "\n")
+	for i, l := range lines {
+		if strings.Contains(l, `"type":"step"`) {
+			lines = slices.Insert(lines, i+1, strings.TrimSuffix(line.String(), "\n"))
+			break
+		}
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // TestSetupEventsGolden pins the feeds a hermetic run writes, line for line:
@@ -532,13 +629,16 @@ func TestSetupEventsSchema(t *testing.T) {
 // run of a coding agent's session, which leaves a step for the user and ends
 // `done` with exit 1 behind it; and a run the door refuses before any stage,
 // which is the only end that is an `error` line. The second and the third are
-// here because the first cannot carry more than two of the five kinds — a
+// here because the first cannot carry more than two of the kinds — a
 // plan-only run works on no stage and leaves nothing — and a golden a decoder
-// is compared against is worth as much as the kinds it exercises. The five
-// kinds these runs write are in the file, which the test below checks; the
-// sixth, a `notice`, is not, because no step reports one yet: until one does it
-// is TestSetupEventsNotice that holds that line's shape. A `repos` member is on
-// every stage line, empty, for the same reason.
+// is compared against is worth as much as the kinds it exercises.
+//
+// Six kinds are in the file: the five those runs write and a `heartbeat`, which
+// no hermetic run spends the minute of a step in flight to write, so it is
+// spliced into the session run after the step it belongs to (insertHeartbeat).
+// The seventh, a `notice`, is not, because no step reports one yet: until one
+// does it is TestSetupEventsNotice that holds that line's shape. A `repos`
+// member is on every stage line, empty, for the same reason.
 //
 // It is regenerated with -update-setup-events, and the one fact it normalises
 // is the run's own temp directory (the config a stage's detail names, which is
@@ -559,11 +659,11 @@ func TestSetupEventsGolden(t *testing.T) {
 	if rerr == nil {
 		t.Fatal("the refused run answered success")
 	}
-	got := strings.ReplaceAll(plan, r.cfg, "<config>") + left + refused
+	got := strings.ReplaceAll(plan, r.cfg, "<config>") + insertHeartbeat(left) + refused
 
 	feed := setupFeed(t, got)
 	kinds := feedKinds(feed)
-	for _, kind := range []string{setupEventStep, setupEventStage, setupEventLeftForYou, setupEventDone, setupEventError} {
+	for _, kind := range []string{setupEventStep, setupEventStage, setupEventLeftForYou, setupEventHeartbeat, setupEventDone, setupEventError} {
 		if kinds[kind] == 0 {
 			t.Errorf("the golden carries no %s line: %v", kind, kinds)
 		}

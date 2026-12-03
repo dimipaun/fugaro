@@ -2059,13 +2059,23 @@ func TestRestoreAReadWithNoAnswerRefuses(t *testing.T) {
 // TestRestoreAFailedAnchorSaysWhatWasLeft is LOW 5: past the verification the
 // config stays moved, and a failure of the checkout's edit says so.
 func TestRestoreAFailedAnchorSaysWhatWasLeft(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
 	r, _ := newRestoreRig(t)
 	restoreManagedOld(r)
 	calls := recordRestoreApply(t, r)
 	checkout, root := restoreCheckout(t)
 	out, err := restoreStepsDuring(t, r, initProjectName+"\n"+"y\n", root, func() {
-		// The checkout's directory goes read-only once the operator has
-		// confirmed: the line's write fails, after the project is made.
+		// The checkout goes uneditable once the operator has confirmed: the
+		// line does not move, after the project is made. A read-only
+		// directory is what fails the write, and it takes a process the mode
+		// bits bind — root ignores them, so there the file itself is made
+		// unreadable, and the edit fails the same way at the read.
+		if os.Geteuid() == 0 {
+			testutil.Unreadable(t, filepath.Join(checkout, "fugaro.yaml"))
+			return
+		}
 		if err := os.Chmod(checkout, 0o500); err != nil {
 			t.Fatal(err)
 		}
