@@ -1708,6 +1708,13 @@ type policyMigrateStage struct {
 	// as amended): the publish leaves each of their entries as the node carries
 	// them (carryHeldRepoImages) and says so in its own line (RepoLines).
 	heldRepos []string
+	// wrote is whether this run put the node (Apply's own confirmation). The
+	// held lines are about a write that landed, and the plan holds one from the
+	// check on (writesNode), so the flag and not the plan is what RepoLines
+	// reads: a Todo or Skipped stage's own detail — the version this run would
+	// write, or the service that holds it — stands on the preview rather than
+	// being replaced by the repositories' summary.
+	wrote bool
 }
 
 // policyNoneDetail is what both doors say for a project that has a budget
@@ -1729,10 +1736,11 @@ func (s *policyMigrateStage) Held(held []string) { s.heldRepos = held }
 
 // RepoLines is the stage's line for each repository the run holds: the publish
 // reached every other one, so this release's policy has not reached that one
-// (O4). A run that holds nothing, and a stage with no node to write, reports
-// none.
+// (O4). A run that holds nothing, and a stage that has not written, reports
+// none: the line is about the node this run put, and a stage before its write —
+// or one held back from it — has reached no repository at all.
 func (s *policyMigrateStage) RepoLines() []initflow.RepoLine {
-	if s.m == nil || !s.m.writesNode() {
+	if !s.wrote {
 		return nil
 	}
 	return heldRepoLines(s.heldRepos)
@@ -2028,6 +2036,11 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	}); err != nil {
 		return initflow.Outcome{}, err
 	}
+	// The node is written — a nil error from the confirmation is the write at
+	// m.write having landed — so this run reached every repository that is not
+	// held, which is what RepoLines reports. A confirmation whose whole work was
+	// the generation record writes no node (writesNode) and sets nothing.
+	s.wrote = m.writesNode()
 	if admitted {
 		// The record follows the write (D1014) and not the admission: what an
 		// owner reads is that this node was published, and a step that failed

@@ -85,6 +85,47 @@ func TestAHeldRepositoryKeepsItsPolicyEntry(t *testing.T) {
 	}
 }
 
+// TestAPolicyStageReportsNoHeldLineBeforeItWrites is the guard's other half
+// (D3644 as amended): the stage's plan holds a node write from its own check on
+// (writesNode), so a held line reported then would make the loop replace the
+// stage's own detail — the version this run would write, or the service that
+// holds it — with the repositories' summary on the preview the person reads
+// before confirming anything. The line is about the node this run put, so it
+// waits for the write, the way the image-map retirement's own line waits on its
+// wroteIt.
+func TestAPolicyStageReportsNoHeldLineBeforeItWrites(t *testing.T) {
+	f := newProjectFixture(t, "")
+	node := currentPolicyNode()
+	node["repo_images"] = policyMapBlockOn(t, projectpolicy.RepoImages{
+		"github/acme/app":      "entry-a",
+		"bitbucket/acme/other": "entry-b",
+	})
+	f.db.Set(projectpolicy.PathShared(), node)
+	setConfig(t, f, func(s string) string {
+		return s + "repo_images:\n  github/acme/app: universal\n  bitbucket/acme/other: universal\n"
+	})
+	h := newMigrationRig(t, f, &initOptions{})
+	h.s.Held([]string{"acme/app"})
+
+	st, err := h.s.Check(context.Background())
+	if err != nil {
+		t.Fatalf("the policy stage failed its check: %v", err)
+	}
+	if st.State != initflow.Todo {
+		t.Fatalf("the stage's check is %+v, want the publish as a step still to run", st)
+	}
+	if lines := h.s.RepoLines(); len(lines) != 0 {
+		t.Errorf("the stage reports %+v before it wrote, want none: the loop would replace its own %q detail with the repositories' summary", lines, st.Detail)
+	}
+	out, err := h.apply(t, true)
+	if err != nil {
+		t.Fatalf("the policy stage refused a run that holds a repository: %v\n%s", err, out)
+	}
+	if lines := h.s.RepoLines(); len(lines) != 1 || lines[0].Repo != "acme/app" || lines[0].State != initflow.RepoNeedsYou {
+		t.Errorf("the stage reports %+v after it wrote, want the held repository's line", lines)
+	}
+}
+
 // TestAHeldRepositoryKeepsItsLegacyMapEntry is O4 at the upgrade a run does
 // while the node still serves the legacy member (U1b): the node maps the held
 // repository there and nowhere else, so the entry the migration carries into
@@ -167,6 +208,39 @@ func TestAHeldRepositoryKeepsItsImageMap(t *testing.T) {
 	}
 	if got := node.RepoImages["github/acme/app"]; got != "entry-a" {
 		t.Errorf("the node's repo_images maps the held repository to %q, want entry-a: %+v", got, node.RepoImages)
+	}
+}
+
+// TestTheRetirementLineNamesTheHeldKeysThatStay is the line's half of the
+// partial case (D3644 as amended): the node carries a key this run takes off
+// beside one a held repository owns, so the removal writes — it reaches the
+// other repository — and the node keeps the held one's entry. The stage's own
+// line may not be the sentence it uses for a node serving from repo_images
+// alone, which is a state this run does not leave.
+func TestTheRetirementLineNamesTheHeldKeysThatStay(t *testing.T) {
+	rg := newMapRetireRig(t)
+	e := rg.engine(t, &initOptions{door: updateDoor.name, yes: true})
+	rg.node(t, map[string]any{
+		"version":     projectpolicy.Version,
+		"allow_repos": []any{"github/acme/app", "bitbucket/acme/other"},
+		"image_map":   map[string]any{"acme/app": "entry-a", "acme/other": "entry-b"},
+		"repo_images": projectpolicy.RepoImages{"github/acme/app": "entry-a", "bitbucket/acme/other": "entry-b"},
+	})
+	s := newImageMapRetireStage(e)
+	s.Held([]string{"acme/app"})
+
+	st, err := s.Check(t.Context())
+	if err != nil {
+		t.Fatalf("the retirement failed its check: %v", err)
+	}
+	if st.State != initflow.Todo {
+		t.Fatalf("the stage's check is %+v, want the removal as a step still to run", st)
+	}
+	if st.Detail == imageMapRetireDone {
+		t.Errorf("the stage's line is %q — the state it is there to reach — though the node keeps the held repository's key beside repo_images", st.Detail)
+	}
+	if st.Detail != imageMapRetireHeldPart {
+		t.Errorf("the stage's line is %q, want %q: the removal reaches the other key and leaves the held one's entry", st.Detail, imageMapRetireHeldPart)
 	}
 }
 

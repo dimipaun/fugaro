@@ -69,6 +69,12 @@ const (
 	// this run holds: nothing here may be taken off, so the member stays whole
 	// (D3644 as amended).
 	imageMapRetireHeld = "the repository-to-image map: image_map stays for the repositories this run holds"
+	// imageMapRetireHeldPart is a member holding a key this run takes off
+	// beside one a held repository owns: the removal reaches the other key and
+	// leaves the held one's entry exactly as the node carries it (D3644 as
+	// amended), so the node keeps the member and may not be said to serve from
+	// repo_images alone.
+	imageMapRetireHeldPart = "the repository-to-image map: repo_images, and image_map stays for the repositories this run holds"
 	// imageMapRetireOtherVersion is the node written by another release, which
 	// is what a run reads at its own preview, before the policy stage — which
 	// runs earlier in this order — has migrated the node. The removal is the
@@ -137,6 +143,8 @@ func (p *imageMapRetirePlan) line() string {
 		return imageMapRetireWaits
 	case p.held:
 		return imageMapRetireHeld
+	case len(p.heldKeys) > 0:
+		return imageMapRetireHeldPart
 	}
 	return imageMapRetireDone
 }
