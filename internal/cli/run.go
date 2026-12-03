@@ -2119,9 +2119,7 @@ func launchWorkflowShape(ctx context.Context, env *cloudEnv, spec *task.Spec) (c
 	}
 	if w, ok := co.Workflows[spec.Workflow]; ok {
 		kind = w.BaseKind()
-		clone = w.Checkout == config.CheckoutClone
-		shared = w.Checkout == config.CheckoutShared
-		m := clone
+		m := false
 		mode = &m
 	}
 	return co, kind, clone, shared, mode, nil

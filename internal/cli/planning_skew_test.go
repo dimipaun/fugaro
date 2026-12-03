@@ -271,36 +271,6 @@ func TestRunRefusesTheLayersPlanningOnAnOlderBaseImage(t *testing.T) {
 	}
 }
 
-// TestRunRefusesPlanningOnACloneWorkflowsOlderBaseImage: a checkout: clone
-// workflow has no build record to judge — it runs the installation's base image
-// as it is — so the same gate is judged against base_images.base itself and
-// names the fix that image has: fugaro update --base base, not an image refresh
-// of a workflow that is never built.
-func TestRunRefusesPlanningOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, planningSince, -1)
-	publishedLayer(t, f, layerWithDefaults("  planning: { decoupling: false }\n"))
-	dir := layerCheckout(t, f, minimalAnchored+
-		"workflows:\n  default: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	registerOtherLocally(t, f)
-	// After registerOtherLocally, which appends into the config's repos: block:
-	// a top-level key written in between would leave its indented line under it.
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	commitRef(t, dir, "main")
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{"the project layer's defaults.planning (read for acme/other)", "Run fugaro update --base base", older} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // validatePlanning runs fugaro validate on a repository file whose planning: is
 // planningBlock, in a directory that is no checkout and has no project config:
 // the file's own key is all this judges. It is validateAuthor's shape for the

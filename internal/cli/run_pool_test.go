@@ -102,6 +102,7 @@ func poolFixture(t *testing.T, table string) *projectJobFixture {
 func TestTokenFlagIsRejectedWithTheFix(t *testing.T) {
 	t.Run("a repository the table serves", func(t *testing.T) {
 		f := newProjectJobFixtureMode(t, "enforce")
+		admitSharedJobBaked(t)
 		// The fixture's base image is the release the policy node needs, which
 		// is older than the one a repository's own agent.model needs (L8,
 		// liftRefusalSince): the refusal this arm reads is the flag's, so the
@@ -126,6 +127,7 @@ func TestTokenFlagIsRejectedWithTheFix(t *testing.T) {
 
 	t.Run("a repository no table serves", func(t *testing.T) {
 		f := newProjectJobServingFixture(t)
+		admitSharedJobBaked(t)
 		projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
 		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261126-090001-c512",
 			"--token", "acme-personal", "Add a feature"); err != nil {

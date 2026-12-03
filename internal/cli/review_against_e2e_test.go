@@ -33,6 +33,7 @@ const reviewAgainstFollowUp = "20261116-100000-bbbb"
 // against is what the bucket says the pull request was written for.
 func TestReviewAgainstTaskEndToEnd(t *testing.T) {
 	f := newReviewFixture(t)
+	admitSharedJobBaked(t)
 	// The fixture's own base image is as old as the policy node it has to read,
 	// and a review launched onto it has its spec dropped (reviewSpecSkew,
 	// D2933) — here the field is the subject, so the installation is put on a

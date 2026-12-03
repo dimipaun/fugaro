@@ -231,9 +231,6 @@ func runImageBuildLocal(cmd *cobra.Command, o imageBuildOptions) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Workflows[name].Checkout == config.CheckoutClone {
-		return &ExitError{Code: ExitUserError, Err: errors.New("this workflow runs the base image (checkout: clone): there is nothing to build")}
-	}
 	base := o.base
 	if base == "" {
 		if base, err = image.BaseRef(Version); err != nil {
@@ -318,9 +315,6 @@ func runImageBuildCloud(cmd *cobra.Command, o imageBuildOptions) error {
 		return err
 	}
 	cfg := rf.Cfg
-	if cfg.Workflows[name].Checkout == config.CheckoutClone {
-		return userErr("this workflow runs the base image (checkout: clone): there is nothing to build")
-	}
 	origin, err := originRepo(ctx)
 	if err != nil {
 		return err
