@@ -102,7 +102,18 @@ func newLiftStage(e *initEngine) *liftStage { return &liftStage{e: e} }
 // stage names what a repository's default branch still writes, and a held
 // repository is left exactly as it is, so this run names nothing for it and
 // says so in its line (D3644, UR5).
-func (s *liftStage) Held(held []string) { s.held = held }
+//
+// The repository stage holds a repository during its apply, after the preview
+// has already read this stage's plan, so the set at the execution pass can be
+// one the plan was not built with. A plan built before that hold names what the
+// held repository writes; it is dropped and read again, and the lines are
+// rebuilt with it (UR5).
+func (s *liftStage) Held(held []string) {
+	if s.planned && !slices.Equal(s.held, held) {
+		s.planned, s.said = false, false
+	}
+	s.held = held
+}
 
 func (liftStage) Name() string { return initflow.Lift }
 
@@ -402,6 +413,16 @@ func (s *liftStage) say(p *liftPlan) {
 	}
 }
 
+// executing is whether this check is the run's execution pass. The repository
+// stage holds a repository during its apply, which is after the preview has
+// read the world, so the plan the preview would print names what a repository
+// this run will hold still writes. The preview pass prints nothing and the
+// execution pass prints the final lines; a plan-only run has no execution pass
+// and its preview is the run, so it prints there (UR5).
+func (s *liftStage) executing() bool {
+	return s.e.previewed != nil || s.e.r.o.planOnly
+}
+
 // Check names what the repositories still write and answers Done — this stage
 // writes nothing, so there is nothing for the run to apply — or Skipped where
 // it could not read the world at all, which leaves the step this stage was run
@@ -414,7 +435,9 @@ func (s *liftStage) Check(ctx context.Context) (initflow.Status, error) {
 	if p.skip != "" {
 		return initflow.Status{State: initflow.Skipped, Detail: p.skip, Undone: p.skipUndone}, nil
 	}
-	s.say(p)
+	if s.executing() {
+		s.say(p)
+	}
 	return initflow.Status{State: initflow.Done, Detail: p.detail()}, nil
 }
 

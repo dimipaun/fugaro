@@ -24,27 +24,41 @@ import (
 // It is named `repository` — the stage that produces the first holds — so the
 // loop orders it before the checkout and the lift, and the two take the set off
 // it exactly as they will off the real one.
-type heldBefore struct{ held []string }
+//
+// It holds only after its first check: the real repository stage calls
+// Ledger.Hold during its apply, so the preview pass reads no hold and the
+// execution pass does. A later stage that reads its plan once, in the preview,
+// is then exercised against the set it really gets (UR5).
+type heldBefore struct {
+	held   []string
+	checks int
+}
 
-func (heldBefore) Name() string { return initflow.Repository }
+func (*heldBefore) Name() string { return initflow.Repository }
 
-func (heldBefore) Check(context.Context) (initflow.Status, error) {
+func (h *heldBefore) Check(context.Context) (initflow.Status, error) {
+	h.checks++
 	return initflow.Status{State: initflow.Done}, nil
 }
 
-func (heldBefore) Plan(context.Context, initflow.Env) (initflow.Plan, error) {
+func (*heldBefore) Plan(context.Context, initflow.Env) (initflow.Plan, error) {
 	return initflow.Plan{NothingToDo: true}, nil
 }
 
-func (heldBefore) Apply(context.Context, initflow.Env) (initflow.Outcome, error) {
+func (*heldBefore) Apply(context.Context, initflow.Env) (initflow.Outcome, error) {
 	return initflow.Outcome{}, nil
 }
 
-func (heldBefore) Verify(context.Context) error { return nil }
+func (*heldBefore) Verify(context.Context) error { return nil }
 
-func (heldBefore) Left() initflow.Left { return initflow.Left{} }
+func (*heldBefore) Left() initflow.Left { return initflow.Left{} }
 
-func (h heldBefore) Holds() []string { return h.held }
+func (h *heldBefore) Holds() []string {
+	if h.checks < 2 {
+		return nil
+	}
+	return h.held
+}
 
 // TestCheckoutSkipsAHeldRepository: the checkout refresh builds nothing for a
 // repository the run held, names it in its line, and refreshes the repository
@@ -63,7 +77,7 @@ func TestCheckoutSkipsAHeldRepository(t *testing.T) {
 	e, out := checkoutEngine(t, &initOptions{yes: true})
 	e.lc, e.path, e.old = rigConfig(t, r, "acme/app", "acme/web")
 	checkout := checkoutStageOf(t, e)
-	res, err := initflow.Run(t.Context(), []initflow.Stage{heldBefore{held: []string{"acme/app"}}, checkout}, e.options())
+	res, err := initflow.Run(t.Context(), []initflow.Stage{&heldBefore{held: []string{"acme/app"}}, checkout}, e.options())
 	if err != nil {
 		t.Fatalf("the loop: %v", err)
 	}
@@ -108,7 +122,7 @@ func TestLiftSkipsAHeldRepository(t *testing.T) {
 
 	e, out := checkoutEngine(t, &initOptions{yes: true})
 	e.lc = lc
-	res, err := initflow.Run(t.Context(), []initflow.Stage{heldBefore{held: []string{"acme/app"}}, newLiftStage(e)}, e.options())
+	res, err := initflow.Run(t.Context(), []initflow.Stage{&heldBefore{held: []string{"acme/app"}}, newLiftStage(e)}, e.options())
 	if err != nil {
 		t.Fatalf("the loop: %v", err)
 	}
