@@ -679,6 +679,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         with open(LOG, "a") as fh:
             fh.write("%s %s %s\n" % (self.command, path, body[:400]))
+        if self.command == "GET" and re.match(r"^/storage/v1/b/fugaro-runs-[^/]+/o/fugaro%2Fmanaged\.json$", path):
+            out = json.dumps({"version": 4, "gcp_project": PROJECT,
+                              "budget": {"amount": 100, "currency": "USD"}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("X-Goog-Generation", "1")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
         code, out = self.route(path)
         out = json.dumps(out).encode()
         self.send_response(code)
@@ -692,7 +702,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return 200, {}
         if path == "/v1/projects/" + PROJECT:
             return 200, {"projectId": PROJECT, "projectNumber": NUMBER,
-                         "lifecycleState": "ACTIVE", "name": PROJECT}
+                         "lifecycleState": "ACTIVE", "name": PROJECT,
+                         "labels": {"fugaro_managed": "true"}}
         if re.match(r"^/storage/v1/b/[^/]+/iam$", path):
             return 200, {"kind": "storage#policy", "resourceId": "projects/_/buckets/x", "bindings": []}
         m = re.match(r"^/storage/v1/b/([^/]+)$", path)
@@ -1664,7 +1675,9 @@ step_tty() {
   count=$(field closing_count)
 
   if [ "$steps" = 0 ] && [ -z "$closing" ]; then
-    fact update-tty FAIL "fugaro update printed no step line and no closing line at all, so this run measured nothing about the default view. Its exit status was $TTY_STATUS$(status_note "$TTY_STATUS") and its last line was: $(field last)"
+    local errtail
+    errtail=$(grep -v '^Warning: XDG_' "$TTY_ERR" 2>/dev/null | tail -n 3 | tr '\n' ' ')
+    fact update-tty FAIL "fugaro update printed no step line and no closing line at all, so this run measured nothing about the default view. Its exit status was $TTY_STATUS$(status_note "$TTY_STATUS") and its last line was: $(field last); stderr: ${errtail:-empty}"
     stop "fugaro update printed neither a step line nor a closing line (its own output is above and in the block), so the default view was never measured. Fix what it says and run this check again"
   fi
 
