@@ -410,31 +410,6 @@ func TestRunRefusesTheLayersRigorOnAnOlderBaseImage(t *testing.T) {
 	}
 }
 
-// TestRunRefusesRigorOnACloneWorkflowsOlderBaseImage: a checkout: clone
-// workflow has no build record to judge (it runs the installation's base image
-// as it is), so the same gate is judged against base_images.base itself and
-// names the fix that image has: fugaro update --base base, not an image
-// refresh of a workflow that is never built.
-func TestRunRefusesRigorOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, rigorSince, -1)
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	configSkewCheckout(t, f, configSkewHead+"rigor: { default: hotfix }\n"+
-		"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{"fugaro.yaml's rigor: block of acme/other", "Run fugaro update --base base", older} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestRunDoesNotGateAFileThatWritesNoRigor: the gate is the key's, so a
 // repository that writes none is never held to rigorSince — the same shape the
 // title gate has (a launch with no --title carries no field to refuse).

@@ -304,28 +304,6 @@ func TestFollowUpInheritsCompressionOff(t *testing.T) {
 	}
 }
 
-// TestCompressionImageGateRefusesOldCloneBuild is the clone branch of the
-// compression gate: a checkout: clone workflow has no derived image and so no
-// build record to judge (checkImageSince's half), and the floor is judged
-// against base_images.base itself instead (checkCloneImageSince). 0.7.5 is a
-// release that predates compressionSince, so the launch is refused there —
-// before any execution — exactly as the built-image branch refuses its own old
-// build record.
-func TestCompressionImageGateRefusesOldCloneBuild(t *testing.T) {
-	f := newCloudFixture(t)
-	compressionOnForTest(t)
-	cloneCheckout(t, f, release075, "", nil)
-	_, _, err := execute(t, "run", "--run-id", wallRunID(t, time.Minute, "c5a1"), "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "agent.compression") ||
-		!strings.Contains(err.Error(), "fugaro 0.12.0 or later") ||
-		!strings.Contains(err.Error(), "the checkout: clone job image of acme/other workflow svc is ghcr.io/dimipaun/fugaro-base:0.7.5, release 0.7.5") {
-		t.Fatalf("err = %v, want a user error naming agent.compression, fugaro 0.12.0 or later and the base image the clone job would run", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestRetryKeepsNoCompression: --retry replays a run's stored task as it is —
 // --no-compression is in taskFlags for that reason, so the stored task is the
 // only thing that can carry the override into a retry — and the field is what

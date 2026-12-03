@@ -73,10 +73,6 @@ func runImagePromote(cmd *cobra.Command, o cloudOptions, repo, name string) erro
 	if err != nil {
 		return userErr("%v", err)
 	}
-	if w.Checkout == config.CheckoutClone || w.Checkout == config.CheckoutShared {
-		return userErr("the workflow %s of %s runs the installation's own image (checkout: %s) and builds nothing of its own, so there is no definition to copy into the catalog",
-			pluginwire.Printable(workflow), pluginwire.Printable(repo), pluginwire.Printable(w.Checkout))
-	}
 	if w.ImageName != "" {
 		return userErr("the workflow %s of %s already names the catalog entry %s: fugaro image ls lists the entries, and fugaro image add writes one nothing is pointed at yet",
 			pluginwire.Printable(workflow), pluginwire.Printable(repo), pluginwire.Printable(w.ImageName))

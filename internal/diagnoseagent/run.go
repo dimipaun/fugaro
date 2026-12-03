@@ -520,8 +520,14 @@ func childSettingsJSON(parent []string) (string, error) {
 // logged in here, ending offline instead. It names a directory and carries no
 // value of its own, and the deny payload already names whatever store it points
 // at (childStoresByVar), so the model's own reads are no wider for it.
+//
+// USER and LOGNAME are here because the client reads its macOS login from the
+// Keychain under an account name taken from them (the owner's report of
+// 2026-12-03): without them a logged-in machine looks logged out. They name the
+// account and carry no secret.
 var childEnvAllowList = []string{
 	"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM", "TZ", "CLAUDE_CONFIG_DIR",
+	"USER", "LOGNAME",
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
 	"NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO",
 }

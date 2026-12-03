@@ -112,31 +112,6 @@ func TestRunRefusesAnEmptySecurityBlockOnAnOlderBaseImage(t *testing.T) {
 	}
 }
 
-// TestRunRefusesSecurityOnACloneWorkflowsOlderBaseImage: a checkout: clone
-// workflow has no build record to judge (it runs the installation's base image
-// as it is), so the same gate is judged against base_images.base itself and
-// names the fix that image has: fugaro update --base base, not an image refresh
-// of a workflow that is never built.
-func TestRunRefusesSecurityOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, securitySince, -1)
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	configSkewCheckout(t, f, configSkewHead+securitySkewBlock+
-		"workflows:\n  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused", err)
-	}
-	for _, want := range []string{"fugaro.yaml's security: block of acme/other", "Run fugaro update --base base", older} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%v lacks %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
 // TestRunDoesNotGateAFileThatWritesNoSecurity: the gate is the key's, so a
 // repository that writes none is never held to securitySince — the shape the
 // title gate has (a launch with no --title carries no field to refuse). The

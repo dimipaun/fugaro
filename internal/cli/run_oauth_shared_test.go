@@ -33,9 +33,8 @@ import (
 // scoped to shared project jobs: a repository that still has its own job — one
 // of an installation that has published no profile for its provider, which is
 // what keeps a workflow off a shared job since D2304 (the profile decides the
-// job, not the workflow's checkout), and a `checkout: baked` workflow till a
-// shared job carries the image it declares — launches an OAuth run exactly as
-// it always has.
+// job, not the workflow's checkout) — launches an OAuth run exactly as it
+// always has.
 
 // TestOAuthLaunchOntoASharedProjectJobIsRefusedBeforeLaunch is the refusal's
 // first test, in the state every installation that has not adopted accounts is

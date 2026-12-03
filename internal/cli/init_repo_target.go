@@ -311,16 +311,23 @@ func defaultBranchParse(ctx context.Context, root string) defaultBranchResult {
 // when the stage applies, else the status that says why (skipped, or
 // needs-you when the user has something to fix); project "" does not check
 // the file's project.
-func resolveRepoTarget(ctx context.Context, project string) (*repoTarget, initflow.Status) {
-	skip := func(why string) (*repoTarget, initflow.Status) {
-		return nil, initflow.Status{State: initflow.Skipped, Detail: why}
+//
+// The second value is the checkout's origin repository, "" until it has been
+// read: a refusal after it is known still names it, so a caller that has to
+// say which repository the stop is about (the repository stage's
+// repoStopRepo) does not read the working directory again itself — this
+// function is the one site of that read the R10 tripwire allows.
+func resolveRepoTarget(ctx context.Context, project string) (*repoTarget, string, initflow.Status) {
+	repo := ""
+	skip := func(why string) (*repoTarget, string, initflow.Status) {
+		return nil, repo, initflow.Status{State: initflow.Skipped, Detail: why}
 	}
 	root, err := gitRead(ctx, ".", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return skip(notInACheckout + ": run fugaro setup --repo in a checkout of the repository to onboard it")
 	}
 	oi, ok := readOrigin(ctx, root)
-	repo := oi.Repo
+	repo = oi.Repo
 	if !ok {
 		return skip("this checkout has no origin repository to onboard")
 	}
@@ -340,7 +347,7 @@ func resolveRepoTarget(ctx context.Context, project string) (*repoTarget, initfl
 			why = db.problems[0].String()
 		}
 		lf := initflow.Left{Stage: initflow.Repository, Kind: initflow.LeftCommand, Text: selfCommand() + " validate"}
-		return nil, initflow.Status{State: initflow.NeedsYou, Detail: "fugaro.yaml on the default branch (" + shown + ") is not valid: " + pluginwire.Printable(oneLineCLI(why)), Left: &lf}
+		return nil, repo, initflow.Status{State: initflow.NeedsYou, Detail: "fugaro.yaml on the default branch (" + shown + ") is not valid: " + pluginwire.Printable(oneLineCLI(why)), Left: &lf}
 	}
 	if project != "" && cfg.Project != project {
 		return skip("fugaro.yaml on the default branch (" + shown + ") names another project (or none): " + pluginwire.Printable(project) + " is not its project")
@@ -349,9 +356,9 @@ func resolveRepoTarget(ctx context.Context, project string) (*repoTarget, initfl
 	// file (line endings aside).
 	if wt, err := readFugaroYAML(filepath.Join(root, "fugaro.yaml")); err != nil || !bytes.Equal(normalEOL(wt), normalEOL(db.data)) {
 		lf := switchLeft(branch)
-		return nil, initflow.Status{State: initflow.NeedsYou, Detail: "this checkout's fugaro.yaml is not the default branch's (" + pluginwire.Printable(db.ref) + "): the repository is onboarded from the default branch, so run git fetch, switch to it and update it (git pull), then rerun fugaro setup --repo", Left: &lf}
+		return nil, repo, initflow.Status{State: initflow.NeedsYou, Detail: "this checkout's fugaro.yaml is not the default branch's (" + pluginwire.Printable(db.ref) + "): the repository is onboarded from the default branch, so run git fetch, switch to it and update it (git pull), then rerun fugaro setup --repo", Left: &lf}
 	}
-	return &repoTarget{root: root, origin: oi, repo: repo, branch: branch, cfg: cfg}, initflow.Status{}
+	return &repoTarget{root: root, origin: oi, repo: repo, branch: branch, cfg: cfg}, repo, initflow.Status{}
 }
 
 func normalEOL(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }

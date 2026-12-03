@@ -237,8 +237,9 @@ func (s *Server) send(ctx context.Context, cl *call, e Entry) (*answer, error) {
 	var key string
 	switch {
 	case providerServed(e.Kind):
-		// The provider path — the project's provider key (AK6b) or one
-		// repository's named entry (KS4's route). It is chosen by KIND and not
+		// The provider path — the project's provider key (AK6b), one repository's
+		// named entry (KS4's route) or the project's per-provider entry (PK1). It
+		// is chosen by KIND and not
 		// by tier: the two facts the call needs — where it goes and how the key
 		// is sent — are the entry's own, and they were validated when it was
 		// read (providerValue), so neither the destination nor the header built
@@ -1486,8 +1487,9 @@ func (s *Server) destination(cl *call, e Entry) (string, error) {
 }
 
 // providerRoute is the gateway's own Route for an entry a provider call is
-// served from (providerServed: the project's provider key, AK6b, or one
-// repository's named entry, KS4): the name it goes by in a log, the base URL the
+// served from (providerServed: the project's provider key, AK6b; one repository's
+// named entry, KS4; or the project's per-provider entry, PK1): the name it goes
+// by in a log, the base URL the
 // document holds, the auth shape it names, and the entry's value as the
 // credential, read per call.
 //
@@ -1517,13 +1519,17 @@ func providerRoute(e Entry) *gateway.Route {
 
 // providerServed reports whether an entry is one a PROVIDER call is served
 // from: where a call with it goes is the entry's own base URL (destination) and
-// how it is sent is the gateway's provider rule (send). Two kinds qualify, and
-// they are the same credential at two scopes: the project's single provider key
-// (KindProvider, AK6b), which every repository of the installation shares, and
-// one repository's own named provider credential (KindRepoCredential, C1's
-// family, R2) — which is why the two questions are asked through one function
-// and not by spelling the two kinds twice in each of them.
-func providerServed(k Kind) bool { return k == KindProvider || k == KindRepoCredential }
+// how it is sent is the gateway's provider rule (send). Three kinds qualify, and
+// they are the same credential at three scopes: the project's single provider key
+// (KindProvider, AK6b), which every repository of the installation shares; one
+// repository's own named provider credential (KindRepoCredential, C1's family,
+// R2); and the project's per-provider entry (KindProviderProject, PK1), which
+// the offering serves a repository that holds none of its own (D3670) — which is
+// why the two questions are asked through one function and not by spelling the
+// kinds twice in each of them.
+func providerServed(k Kind) bool {
+	return k == KindProvider || k == KindRepoCredential || k == KindProviderProject
+}
 
 // providerNamed is the provider a routed call is for, read off the CALL and not
 // off the header set readCall builds: that one has already dropped every

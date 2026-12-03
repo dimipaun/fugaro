@@ -206,53 +206,6 @@ func cloneCheckout(t *testing.T, f *cloudFixture, base, agentLines string, extra
 	t.Chdir(dir)
 }
 
-// TestAnArtifactRecipeOnACloneWorkflowGatesOnTheCloneImage is the clone half
-// of TestAnArtifactLaunchGatesOnTheImageThatKnowsMode: a clone workflow has no
-// build record, so checkCloneImageSince reads the installation's own base image
-// instead. Both subtests reach checkCloneRecipeImage and recipeSinceFor, whose
-// UsesV08 arm raises the threshold to artifactsSince — without it the 0.7.5
-// image passes and the spec.Mode gate below refuses instead, with the other
-// gate's message — and differ in the name the task carries the recipe under: a
-// project recipe by its own name, a repository's own recipe as the project's
-// copy of it (D3303, R7).
-//
-//   - a recipe the launcher embeds (here a project one, the same as in the
-//     baked test) reaches checkCloneRecipeImage and recipeSinceFor, whose
-//     UsesV08 arm raises the threshold to artifactsSince — without it the
-//     0.7.5 image passes and the spec.Mode gate below refuses instead, with
-//     the other gate's message;
-//   - a repository's own recipe, which the launcher resolves as the project's
-//     copy of it (D3303), is embedded and judged by that same gate: no
-//     launcher path resolves a repository recipe the task does not carry, so
-//     the spec.Mode gate's clone arm has nothing left to refuse (PR7 removes
-//     it).
-//
-// Mutation (drop the `UsesV08` arm of recipeSinceFor): both subtests are
-// refused by a gate naming an older release than artifactsSince, and fail on
-// the message.
-func TestAnArtifactRecipeOnACloneWorkflowGatesOnTheCloneImage(t *testing.T) {
-	t.Run("a recipe the launcher embeds", func(t *testing.T) {
-		f := newCloudFixture(t)
-		projectRecipesFixture(t, f, map[string]string{"sizzle": projectSizzle})
-		cloneCheckout(t, f, release075, "  recipe: sizzle\n", nil)
-		wantRefused(t, f, "recipe sizzle needs a job image whose runner knows recipes (fugaro "+artifactsSince+" or later)",
-			"run", "--run-id", "20261015-100000-abcd", "Render the nightly bundle")
-	})
-	t.Run("a repository's own recipe, as its project copy", func(t *testing.T) {
-		f := newCloudFixture(t)
-		cloneCheckout(t, f, release075, "", nil)
-		copy := repoRecipeCopy(t, f, "acme/other", "sizzle", projectSizzle)
-		// The whole read-path sentence, not only its "needs a job image"
-		// half: the read path judges a BUILD RECORD, and for a clone
-		// workflow there is none, so its own refusal says "has no build
-		// record" — the shared prefix alone would let this subtest pass
-		// against the wrong gate (which is exactly the mutation above).
-		wantRefused(t, f, "recipe "+copy+" needs a job image whose runner knows recipes (fugaro "+artifactsSince+" or later), "+
-			"but the checkout: clone job image of acme/other workflow svc is "+release075+", release 0.7.5",
-			"run", "--run-id", "20261015-100000-abcd", "--recipe", "sizzle", "Render the nightly bundle")
-	})
-}
-
 // appRepoCheckout is a working directory whose origin is acme/app, with files
 // of the caller's own: a launcher to be run from a checkout of that
 // repository. It is secrets_test.go's appCheckout with extra files. It is no
