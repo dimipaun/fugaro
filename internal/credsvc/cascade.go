@@ -305,7 +305,7 @@ func personHalfOf(sc Scope) (PersonScope, bool) {
 
 // ownNamedEntries adds this repository's own named entries to the list the
 // crafts left (candidates): the offerings KS3 builds, read out of the bundle
-// through C1's accessor (contract-provider.md, ReadProviderKey).
+// through the resolver (ResolveProviderKey, contract-provider.md).
 //
 // They are two facts of the same family (R2, D3008), and both are derived from
 // the identity the service verified and never from anything the call says:
@@ -313,12 +313,14 @@ func personHalfOf(sc Scope) (PersonScope, bool) {
 //   - one entry per provider the call's own published policy names — the
 //     project's `providers` block, whose keys are the providers a run may route
 //     a model to (config.ModelProvider) and whose names are the credential half
-//     of the family's key. It is offered at tier C, and it carries the provider
-//     it is the key OF (creds.Credential.Provider): one provider's key serves
-//     one provider's models, and the tie is the only thing that keeps a list of
-//     several providers' keys from being served the wrong one — which models a
-//     key may serve at all is the selection's (creds' D3000 gate), not this
-//     function's.
+//     of the family's key. The repository's own entry is served where it holds
+//     one and the project's where it does not (D3670, D3672), and the resolver
+//     is what decides between the two. It is offered at tier C, and it carries
+//     the provider it is the key OF (creds.Credential.Provider): one provider's
+//     key serves one provider's models, and the tie is the only thing that
+//     keeps a list of several providers' keys from being served the wrong one —
+//     which models a key may serve at all is the selection's (creds' D3000
+//     gate), not this function's.
 //   - the repository's OWN Anthropic key, where the bundle holds one, at tier B
 //     (D3008). A repository with such an entry is served that key and not the
 //     project's — which ownKeyBeforeTheProjects is what enforces, because the

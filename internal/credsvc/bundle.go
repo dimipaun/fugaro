@@ -265,7 +265,8 @@ const BitbucketReadConsumerSecret = "bitbucket-read-consumer"
 // first is what a coding caller's cascade is offered, and the last seven are
 // candidates for nothing (C2.1, B1.2): each is reached by a path that names it
 // — the mint, the git proxy, a verdict route, the read mint, the provider
-// forward — and the last two are read by name through C1's accessor alone.
+// forward — and the last two are read by name, a repository's own through C1's
+// accessor and the project's through the resolver (ResolveProviderKey).
 type Kind string
 
 const (
