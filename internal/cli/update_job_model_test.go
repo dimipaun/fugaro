@@ -189,6 +189,28 @@ func TestUpdateSkipsWithMissingPiece(t *testing.T) {
 		})
 	}
 
+	t.Run("the model class not served to a shared job", func(t *testing.T) {
+		h, _ := jobModelGateRig(t, nil, true)
+		// Piece three is two conditions (KS16): the App key in the served list,
+		// which the rig toggles, and the model class served to a shared job,
+		// which the shipped release fills. This takes the second back, so a
+		// release that stopped serving the class cannot switch with the piece
+		// half there.
+		prev := config.SharedJobServedClasses
+		config.SharedJobServedClasses = nil
+		t.Cleanup(func() { config.SharedJobServedClasses = prev })
+		if h.s.e.jobModelSwitch(t.Context()) {
+			t.Fatalf("the gate switched with the model class not served to a shared job:\n%s", h.out.String())
+		}
+		want := "the job switch waits on the App key served by the service (#907)"
+		if out := h.out.String(); !strings.Contains(out, want) {
+			t.Errorf("the skip does not name the App-key piece:\n%s", out)
+		}
+		if got := h.s.e.lc.WorkflowImages; len(got) != 0 {
+			t.Errorf("the mapping was kept with the App-key piece half there: %v", got)
+		}
+	})
+
 	t.Run("a mapped repository the service does not serve", func(t *testing.T) {
 		h, _ := jobModelGateRig(t, nil, true)
 		// The rig serves the mapped repository; this takes that back and leaves
