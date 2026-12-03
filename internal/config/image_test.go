@@ -163,21 +163,20 @@ func TestCatalogOverrideAndReferenceConflict(t *testing.T) {
 	}
 }
 
-// TestCatalogReferenceWithCloneCheckoutIsRefused is D1142's first half:
-// checkout: clone runs the installation's base image with no build, so it
-// refuses a catalog reference exactly as it refuses image: and dockerfile:
-// today. The reference replaces the per-workflow definition, not the
-// checkout kind.
-func TestCatalogReferenceWithCloneCheckoutIsRefused(t *testing.T) {
-	const msg = "checkout: clone runs the base image with no build; use checkout: baked to build an image"
-	for _, tc := range []struct{ name, extra, path string }{
-		{"image_name", "    image_name: backend\n", "workflows.web.image_name"},
-		{"needs", "    needs: [node]\n", "workflows.web.needs"},
+// TestCatalogReferenceWithCloneCheckoutIsAccepted is D1142's first half after
+// the checkout key retired (D3440): checkout: clone no longer refuses a build
+// key, so a clone workflow may name a catalog entry exactly as a baked one
+// does. The conflict rule is still between the rebuilt image override (image:
+// or dockerfile:) and the project reference (image_name: or needs:) — never the
+// checkout kind, which decides nothing.
+func TestCatalogReferenceWithCloneCheckoutIsAccepted(t *testing.T) {
+	for _, tc := range []struct{ name, extra string }{
+		{"image_name", "    image_name: backend\n"},
+		{"needs", "    needs: [node]\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, problems := Parse([]byte(cloneYAML + "    checkout: clone\n" + tc.extra))
-			if !hasProblem(problems, tc.path, msg, 0) {
-				t.Errorf("problems = %v, want one at %s: %s", problems, tc.path, msg)
+			if _, problems := Parse([]byte(cloneYAML + "    checkout: clone\n" + tc.extra)); len(problems) > 0 {
+				t.Errorf("checkout: clone with %s = %v, want no problems", tc.name, problems)
 			}
 		})
 	}
@@ -209,25 +208,23 @@ func TestCatalogReferenceWithSharedCheckoutIsRefused(t *testing.T) {
 	}
 }
 
-// TestCloneRefusesImageBuildKeys pins design generic-tool.md §2 (G3): a
-// checkout: clone workflow runs the installation's base image with no
-// build, so a key that only a build can honor is refused, naming
-// checkout: baked.
-func TestCloneRefusesImageBuildKeys(t *testing.T) {
-	const msg = "checkout: clone runs the base image with no build; use checkout: baked to build an image"
-	cases := []struct{ name, extra, path string }{
-		{"image.apt", "    image: { apt: [jq] }\n", "workflows.web.image.apt"},
-		{"image.setup", "    image: { setup: [\"make deps\"] }\n", "workflows.web.image.setup"},
-		{"image.tools", "    image: { tools: { node: \"24\" } }\n", "workflows.web.image.tools"},
-		{"image.skip_build_scripts", "    image: { skip_build_scripts: true }\n", "workflows.web.image.skip_build_scripts"},
-		{"image.key_files", "    image: { key_files: [patches] }\n", "workflows.web.image.key_files"},
-		{"dockerfile", "    dockerfile: .fugaro/web.Dockerfile\n", "workflows.web.dockerfile"},
+// TestCloneAcceptsImageBuildKeys is design generic-tool.md §2 (G3) after the
+// checkout key retired (D3440): the checkout kind no longer decides whether a
+// build key is honoured, so checkout: clone takes the same keys a baked one
+// does and none of them is refused over it.
+func TestCloneAcceptsImageBuildKeys(t *testing.T) {
+	cases := []struct{ name, extra string }{
+		{"image.apt", "    image: { apt: [jq] }\n"},
+		{"image.setup", "    image: { setup: [\"make deps\"] }\n"},
+		{"image.tools", "    image: { tools: { node: \"24\" } }\n"},
+		{"image.skip_build_scripts", "    image: { skip_build_scripts: true }\n"},
+		{"image.key_files", "    image: { key_files: [patches] }\n"},
+		{"dockerfile", "    dockerfile: .fugaro/web.Dockerfile\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, problems := Parse([]byte(webYAML + "    checkout: clone\n" + tc.extra))
-			if !hasProblem(problems, tc.path, msg, 0) {
-				t.Errorf("problems = %v, want one at %s: %s", problems, tc.path, msg)
+			if _, problems := Parse([]byte(webYAML + "    checkout: clone\n" + tc.extra)); len(problems) > 0 {
+				t.Errorf("checkout: clone with %s = %v, want no problems", tc.name, problems)
 			}
 		})
 	}
@@ -240,10 +237,9 @@ func TestCloneRefusesImageBuildKeys(t *testing.T) {
 	}
 }
 
-// cloneYAML is webYAML without base: web-node: checkout: clone always runs
-// the Fugaro base image, so combining it with a legacy base is refused
-// (TestCheckoutCloneRefusesLegacyBase), and these two tests must not
-// trip that rule while pinning something else.
+// cloneYAML is webYAML without base: a checkout: clone workflow no longer
+// pairs with a legacy base, and these tests must not trip that rule while
+// pinning the retired key.
 const cloneYAML = `
 version: 1
 project: aurora
@@ -256,39 +252,36 @@ workflows:
       test: npm test
 `
 
-// TestCheckoutCloneAlone is the companion to TestCloneRefusesImageBuildKeys:
-// checkout: clone with no build keys set is valid.
+// TestCheckoutCloneAlone pins the retired key's resolution: checkout: clone
+// loads, is dropped in memory, and the one value left is baked (D3440).
 func TestCheckoutCloneAlone(t *testing.T) {
 	cfg, problems := Parse([]byte(cloneYAML + "    checkout: clone\n"))
 	if len(problems) > 0 {
 		t.Fatalf("unexpected problems: %v", problems)
 	}
-	if cfg.Workflows["web"].Checkout != CheckoutClone {
-		t.Fatalf("checkout = %q, want %q", cfg.Workflows["web"].Checkout, CheckoutClone)
+	if cfg.Workflows["web"].Checkout != CheckoutBaked {
+		t.Fatalf("checkout = %q, want %q", cfg.Workflows["web"].Checkout, CheckoutBaked)
 	}
 }
 
-// TestCheckoutCloneAllowsEmptyBuildKeys pins that checkout: clone checks a
-// build key's value, not its mere presence: an empty image.apt, image.setup
-// or image.tools, or an empty dockerfile:, means nothing to refuse (schema
-// corpus: testdata/config/valid/checkout-clone-empty-apt.yaml exercises the
-// same boundary against fugaro.schema.json).
+// TestCheckoutCloneAllowsEmptyBuildKeys pins that an empty image.apt,
+// image.setup or image.tools, or an empty dockerfile:, is nothing to refuse
+// (schema corpus: testdata/config/valid/checkout-clone-empty-apt.yaml
+// exercises the same boundary against fugaro.schema.json).
 func TestCheckoutCloneAllowsEmptyBuildKeys(t *testing.T) {
 	cfg, problems := Parse([]byte(cloneYAML + "    checkout: clone\n    image: { apt: [], setup: [], tools: {}, skip_build_scripts: false }\n"))
 	if len(problems) > 0 {
 		t.Fatalf("unexpected problems: %v", problems)
 	}
-	if cfg.Workflows["web"].Checkout != CheckoutClone {
-		t.Fatalf("checkout = %q, want %q", cfg.Workflows["web"].Checkout, CheckoutClone)
+	if cfg.Workflows["web"].Checkout != CheckoutBaked {
+		t.Fatalf("checkout = %q, want %q", cfg.Workflows["web"].Checkout, CheckoutBaked)
 	}
 }
 
 // sharedYAML is webYAML with the dependency-layer keys a checkout: shared
 // workflow declares: the layer the shared image holds is the tools, the
 // packages, the key files and the warm-up (design
-// forge-authorship-images/shared-images.md §1, §12), and every one of them
-// is refused under checkout: clone, so this is the shape only the new kind
-// makes expressible.
+// forge-authorship-images/shared-images.md §1, §12).
 const sharedYAML = webYAML + `    checkout: shared
     image:
       apt: [libvips-dev]
@@ -448,45 +441,12 @@ func TestCheckoutBadValueCorpus(t *testing.T) {
 	}
 }
 
-// TestCheckoutCloneToolsCorpus is testdata/config/invalid/checkout-clone-tools.yaml:
-// checkout: clone refuses image.tools exactly like image.apt and
-// image.setup, read from disk like TestCheckoutBadValueCorpus.
-func TestCheckoutCloneToolsCorpus(t *testing.T) {
-	data, err := os.ReadFile("../../testdata/config/invalid/checkout-clone-tools.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const msg = "checkout: clone runs the base image with no build; use checkout: baked to build an image"
-	if _, ps := Parse(data); len(ps) != 1 || ps[0].Path != "workflows.web.image.tools" || !strings.Contains(ps[0].Message, msg) {
-		t.Fatalf("problems = %v, want exactly one at workflows.web.image.tools: %s", ps, msg)
-	}
-}
-
-// TestCheckoutCloneSkipBuildCorpus is
-// testdata/config/invalid/checkout-clone-skip-build.yaml: checkout: clone
-// refuses image.skip_build_scripts, read from disk like
-// TestCheckoutCloneToolsCorpus. It closes a schema corpus gap: fugaro.schema.json's
-// checkout: clone branch has a skip_build_scripts: {const: false} clause
-// with no corpus file exercising it (every other clause in that branch had
-// one).
-func TestCheckoutCloneSkipBuildCorpus(t *testing.T) {
-	data, err := os.ReadFile("../../testdata/config/invalid/checkout-clone-skip-build.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const msg = "checkout: clone runs the base image with no build; use checkout: baked to build an image"
-	if _, ps := Parse(data); len(ps) != 1 || ps[0].Path != "workflows.web.image.skip_build_scripts" || !strings.Contains(ps[0].Message, msg) {
-		t.Fatalf("problems = %v, want exactly one at workflows.web.image.skip_build_scripts: %s", ps, msg)
-	}
-}
-
-// TestCheckoutCloneRefusesLegacyBase (review finding 4, LOW): checkout:
-// clone always runs the Fugaro base image, so a base: alongside it is
-// refused rather than silently ignored. Since the 0.7.0 cut every base:
-// (the legacy go, java-services, web-node, and base itself) is refused by
-// the shared legacyBaseMessage; this pins that the refusal still holds with
-// checkout: clone, and that it is exactly one problem (not doubled by a
-// clone-specific copy).
+// TestCheckoutCloneRefusesLegacyBase (review finding 4, LOW): a base:
+// alongside a checkout kind is refused rather than silently ignored. Since
+// the 0.7.0 cut every base: (the legacy go, java-services, web-node, and base
+// itself) is refused by the shared legacyBaseMessage; this pins that the
+// refusal still holds with checkout: clone, and that it is exactly one
+// problem (not doubled by a clone-specific copy).
 //
 // Mutation (run, restore): remove the `if w.Base != ""` refusal from
 // validate.go's workflow loop — this test then wrongly accepts every base:
@@ -500,20 +460,20 @@ func TestCheckoutCloneRefusesLegacyBase(t *testing.T) {
 			t.Errorf("base %s: problems = %v, want exactly one at workflows.web.base: was removed in 0.7.0", base, ps)
 		}
 	}
-	// No base: at all is the clone shape.
+	// No base: at all resolves, and the retired checkout value drops to baked.
 	cfg, problems := Parse([]byte(cloneYAML + "    checkout: clone\n"))
 	if len(problems) > 0 {
 		t.Fatalf("checkout: clone with no base: unexpected problems: %v", problems)
 	}
-	if cfg.Workflows["web"].Checkout != CheckoutClone {
-		t.Fatalf("checkout = %q, want %q", cfg.Workflows["web"].Checkout, CheckoutClone)
+	if cfg.Workflows["web"].Checkout != CheckoutBaked {
+		t.Fatalf("checkout = %q, want %q", cfg.Workflows["web"].Checkout, CheckoutBaked)
 	}
 }
 
 // TestCheckoutCloneLegacyBaseCorpus is
 // testdata/config/invalid/checkout-clone-legacy-base.yaml, read from disk
-// like TestCheckoutCloneSkipBuildCorpus: exactly one problem, the cut's
-// base: refusal.
+// like TestCheckoutBadValueCorpus: exactly one problem, the cut's base:
+// refusal.
 func TestCheckoutCloneLegacyBaseCorpus(t *testing.T) {
 	data, err := os.ReadFile("../../testdata/config/invalid/checkout-clone-legacy-base.yaml")
 	if err != nil {
