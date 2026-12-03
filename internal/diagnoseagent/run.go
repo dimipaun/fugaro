@@ -522,9 +522,9 @@ func childSettingsJSON(parent []string) (string, error) {
 // at (childStoresByVar), so the model's own reads are no wider for it.
 //
 // USER and LOGNAME are here because the client reads its macOS login from the
-// Keychain under an account name taken from that variable (the owner's report
-// of 2026-12-03): without them a logged-in machine looks logged out. They name
-// the account and carry no secret.
+// Keychain under an account name taken from them (the owner's report of
+// 2026-12-03): without them a logged-in machine looks logged out. They name the
+// account and carry no secret.
 var childEnvAllowList = []string{
 	"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM", "TZ", "CLAUDE_CONFIG_DIR",
 	"USER", "LOGNAME",

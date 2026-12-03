@@ -1267,11 +1267,18 @@ func TestRunStartsTheChildWithTheAllowListedEnvironment(t *testing.T) {
 	// above is not passing on an environment that reached the child empty.
 	// USER and LOGNAME are among them: a macOS child reads the login from the
 	// Keychain under that account name, and without it a logged-in machine
-	// looks logged out — while GH_TOKEN and the rest in runParentEnv still do
-	// not arrive, which the allowed-name loop above has already shown.
+	// looks logged out.
 	for _, want := range []string{"PATH", "HOME", "TERM", "USER", "LOGNAME", credsOAuthVar} {
 		if !slices.Contains(names, want) {
 			t.Errorf("the child's environment lacks %s, so the check above proves nothing: %v", want, names)
+		}
+	}
+	// The loop above takes its allow-list from the code under test, so alone it
+	// would pass a secret the list had grown to include. The parent's own
+	// secrets are named here instead: none may reach the child.
+	for _, secret := range []string{"GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY", "NODE_OPTIONS"} {
+		if slices.Contains(names, secret) {
+			t.Errorf("the child inherited %s, which the parent holds and no diagnosis needs: %v", secret, names)
 		}
 	}
 }
