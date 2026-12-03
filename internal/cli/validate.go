@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
@@ -2334,6 +2336,23 @@ type validateOutput struct {
 	ProjectLayer *validateLayer   `json:"project_layer,omitempty"`
 }
 
+// ignoredKeysWarnings names, per workflow, the repository-level image keys a
+// shared job goes past (R3, AS7): validate prints the same warning `fugaro
+// update` does, so a file that keeps them is told before a run drops them. The
+// path is the workflow the key is written in, because that is the edit.
+func ignoredKeysWarnings(cfg *config.Config) []config.Problem {
+	if cfg == nil {
+		return nil
+	}
+	var out []config.Problem
+	for _, name := range slices.Sorted(maps.Keys(cfg.Workflows)) {
+		for _, w := range catalog.IgnoredRepoKeys(cfg.Workflows[name]) {
+			out = append(out, config.Problem{Path: "workflows." + name, Message: w})
+		}
+	}
+	return out
+}
+
 // governanceEditions is the job images' edition, for governanceImageWarnings:
 // a lookup over the file's workflows, and the note to print instead when it
 // could not be built ("" when it could).
@@ -2568,6 +2587,7 @@ func newValidateCmd() *cobra.Command {
 				bp, bw, bn := budgetProblems(cmd.Context(), ecfg, lc, claimed)
 				problems, warnings, notes = append(problems, bp...), append(bw, rw...), append(notes, bn...)
 				warnings = append(warnings, config.CheckWarnings(cfg, filepath.Dir(path))...)
+				warnings = append(warnings, ignoredKeysWarnings(cfg)...)
 				warnings = append(warnings, rigorImageWarnings(cfg)...)
 				warnings = append(warnings, rigorMembersImageWarnings(cfg)...)
 				warnings = append(warnings, gitAuthorImageWarnings(cfg)...)
