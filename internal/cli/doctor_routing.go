@@ -45,9 +45,9 @@ const (
 	// failure and not a warning, because a launch of this project is refused on
 	// it (R22).
 	doctorRoutingTableID = "routing-table"
-	// doctorRoutingLoneSubscriptionID is RT3's one report that is not a refusal:
-	// a subscription token in no pool (X2). Release 1 reports it, so it fails
-	// --strict and never doctor.
+	// doctorRoutingLoneSubscriptionID is a subscription token in no pool (X2),
+	// which release 2 refuses. It carries its own id rather than the table's
+	// because the fix is not an entry of the table: a pool has to hold it.
 	doctorRoutingLoneSubscriptionID = "routing-lone-subscription"
 	// doctorRoutingBundleID is a source whose secret this installation's bundle
 	// does not hold, read from the document itself.
@@ -98,14 +98,15 @@ func doctorRoutingTableChecks(ctx context.Context, cmd *cobra.Command, lc *local
 	problems, warnings := modelRoutingProblems(lc, repos, models)
 	out := make([]doctorCheck, 0, len(problems)+len(warnings)+2)
 	for _, p := range problems {
-		out = append(out, doctorCheck{ID: doctorRoutingTableID,
+		// A token in no pool is a problem of its own, reported under its own
+		// id (X2): the fix is a pool, not an entry of the table.
+		id := doctorRoutingTableID
+		if p.Code == routing.CodeLoneSubscription {
+			id = doctorRoutingLoneSubscriptionID
+		}
+		out = append(out, doctorCheck{ID: id,
 			Problem: oneLine(p.Message),
 			Fix:     doctorRoutingFix(p)})
-	}
-	for _, w := range warnings {
-		out = append(out, doctorCheck{ID: doctorRoutingLoneSubscriptionID, Severity: "warning",
-			Problem: oneLine(w.Message),
-			Fix:     doctorRoutingFix(w)})
 	}
 	out = append(out, doctorRoutingBundleChecks(ctx, lc, repos, checkBitbucketToken)...)
 	out = append(out, doctorRoutingLauncherPoolChecks(lc)...)

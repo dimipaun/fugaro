@@ -113,7 +113,7 @@ const (
 	// recorded as passed (R3, D3013).
 	CodeCheck50 = "check_50"
 	// CodeLoneSubscription is a subscription token in no pool (X2), which
-	// release 1 reports and release 2 refuses.
+	// release 2 refuses.
 	CodeLoneSubscription = "lone_subscription"
 )
 
@@ -551,16 +551,15 @@ func routedMember(p config.Pool, in Checks, model string) (config.PoolMember, bo
 	return config.PoolMember{}, false
 }
 
-// loneSubscriptionProblems is X2's rule in the shape release 1 gives it: a
-// subscription token that is in no pool.
+// loneSubscriptionProblems is X2's rule: a subscription token that is in no
+// pool is refused.
 //
 // OAuth tokens live only in pools (spec.md), and a chain reaches a subscription
 // through one — the launcher's pool or a project pool — so a token in no pool
 // is a token no call is served by and no quota is spent from: it is money
-// somebody pays for and nothing uses. Release 1 reports it and refuses nothing,
-// because `update` has not wrapped the installation's lone accounts yet
-// (D3176, PL1), and release 2 refuses it (X2); the fix is the same in both, so
-// it is written here once.
+// somebody pays for and nothing uses. `fugaro update` wraps the installation's
+// lone accounts in a pool of one, so by release 2 a token in no pool is a
+// mistake and the fix names the pool (D3176).
 func loneSubscriptionProblems(in Checks) []Problem {
 	var ps []Problem
 	for _, c := range in.Credentials {
@@ -571,7 +570,7 @@ func loneSubscriptionProblems(in Checks) []Problem {
 			Path:    "model_routing",
 			Entry:   -1,
 			Code:    CodeLoneSubscription,
-			Message: fmt.Sprintf("the subscription token %s is in no pool, and a chain reaches a subscription only through one — the launcher's designated pool or a project pool — so no entry of the table can be served by it and its quota is spent by nothing. Put it in a pool, which may be a pool of one: that is what `fugaro update` writes for a lone account (D3176). A token in no pool is reported here in release 1 and refused in release 2 (X2)", c.Name),
+			Message: fmt.Sprintf("the subscription token %s is in no pool: put it in a pool, which may be a pool of one (D3176)", c.Name),
 		})
 	}
 	return ps
