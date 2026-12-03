@@ -291,8 +291,9 @@ was dropped with D3424's amendment.
   (`internal/config/defaults.go`). Such a repository still applies its per-repository root, so
   `repoEngine`'s workdir (`internal/cli/init.go`) and `retireSharedRoot` (`internal/cli/init_retire.go`)
   still need `roots/repo` and `modules/repo`. Deleting them fails `fugaro update` at once with
-  `terraform version: chdir .../gcp/roots/repo: no such file or directory` (the HARD RULE), and it also
-  breaks `TestABakedRepoIsNotMarkedSharedUntilTheSharedJobCarriesItsTools`, which pins today's answer.
+  `terraform version: chdir .../gcp/roots/repo: no such file or directory` (the HARD RULE);
+  `TestABakedRepoIsNotMarkedSharedUntilTheSharedJobCarriesItsTools` pins why a baked repository keeps
+  its root: it is not marked shared while the shared job carries no baked image.
 - **The unlanded gate is the `infra.SharedJobBaked` flip itself, and no task names it.** It is `false`
   on `main`, and nothing flipped it: `shared-jobs-default` is 32/32 merged — S10 (#3186, 2026-11-18),
   which its doc comment says flips it, did not, and M7 (#3183) with it — and the gate was added later
