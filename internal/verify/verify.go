@@ -260,6 +260,12 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			return Record{}, err
 		}
 		env = envWithSelection(env, base, scope)
+	} else {
+		// Handed neither means removed, not merely not added: this run inherits
+		// whatever a command that started it was handed — this repository's own
+		// test command runs these tests, and the engine hands it the run's
+		// scope — and that selection is not this command's.
+		env = envWithoutSelection(env)
 	}
 
 	var command string
@@ -549,20 +555,28 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 	return "", nil
 }
 
-// envWithSelection is env with EnvBase and EnvScope set — base may be empty,
-// which says the command measures from the base branch. An entry the
-// environment already carries is replaced rather than left beside the new one:
-// a command must see the value this verify computed, never one an outer verify
-// left behind. Nothing is written through to env.
-func envWithSelection(env []string, base string, scope Scope) []string {
-	out := make([]string, 0, len(env)+2)
+// envWithoutSelection is env with any EnvBase and EnvScope it carries removed:
+// what a command is handed by a run that has no selection of its own, so it
+// reads neither the one an outer verify left behind in the process environment
+// nor the one that outer verify set. Nothing is written through to env.
+func envWithoutSelection(env []string) []string {
+	out := make([]string, 0, len(env))
 	for _, e := range env {
 		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
 			continue
 		}
 		out = append(out, e)
 	}
-	return append(out, EnvBase+"="+base, EnvScope+"="+string(scope))
+	return out
+}
+
+// envWithSelection is env with EnvBase and EnvScope set — base may be empty,
+// which says the command measures from the base branch. An entry the
+// environment already carries is replaced rather than left beside the new one:
+// a command must see the value this verify computed, never one an outer verify
+// left behind. Nothing is written through to env.
+func envWithSelection(env []string, base string, scope Scope) []string {
+	return append(envWithoutSelection(env), EnvBase+"="+base, EnvScope+"="+string(scope))
 }
 
 func lastTest(stateDir string) (*Record, error) {

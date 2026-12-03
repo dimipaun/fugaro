@@ -407,13 +407,18 @@ func TestVerifyFinalOnlyAppliesToATestRun(t *testing.T) {
 // TestVerifyRerunMakesNoSelectionOfItsOwn: a rerun runs the failures of the
 // previous test run rather than a selection of its own, so it is handed
 // neither variable and its record carries no scope — the shape every test
-// record had before scopes existed.
+// record had before scopes existed. The environment it is started in carries
+// an outer verify's selection, because it is in the one the engine hands this
+// repository's test command, which runs this test: handing neither is removing
+// the two, not merely not adding them.
 func TestVerifyRerunMakesNoSelectionOfItsOwn(t *testing.T) {
 	f := setup(t)
 	f.fails(t, "beta")
 	run(t, f, KindTest, false)
 	out := filepath.Join(t.TempDir(), "selection")
 	rerunWith(t, f, "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	t.Setenv(EnvBase, "0123456789012345678901234567890123456789")
+	t.Setenv(EnvScope, string(ScopeSince))
 	rec := run(t, f, KindTest, true)
 	if !rec.Rerun {
 		t.Fatalf("record = %+v, want a rerun", rec)
