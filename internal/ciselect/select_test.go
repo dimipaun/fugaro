@@ -353,6 +353,18 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 	if anyN != 54 {
 		t.Errorf("the map marks %d of its %d packages any, want 54: a walker's entry is what the answer to a change no list names costs", anyN, len(m.Packages))
 	}
+	// Every package the map keeps `any` is named in the README with the site
+	// that keeps it open: the count is not what a person reads before accepting
+	// a walker, and a package that joins the set brings its reason with it.
+	readme, err := os.ReadFile(filepath.Join(root, "docs/ci-affected-tests/README.md"))
+	if err != nil {
+		t.Fatalf("readme: %v", err)
+	}
+	for _, p := range m.Packages {
+		if p.Any && !bytes.Contains(readme, []byte("`"+p.Package+"`")) {
+			t.Errorf("docs/ci-affected-tests/README.md does not name %s: every package the map keeps any is listed there with the reason the scan cannot answer it", p.Package)
+		}
+	}
 
 	rows := []struct {
 		file string

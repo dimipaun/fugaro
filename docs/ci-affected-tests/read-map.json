@@ -7434,6 +7434,7 @@
         ".github/workflows/ci.yml",
         "README.md",
         "docs/**",
+        "docs/ci-affected-tests/README.md",
         "docs/ci-affected-tests/read-map.json",
         "docs/ci-affected-tests/reconciliation.md",
         "docs/design/v1.md",
