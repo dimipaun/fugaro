@@ -91,6 +91,44 @@ func TestIndependentStagesOverlap(t *testing.T) {
 	}
 }
 
+// TestSharedStateRunsOneStageAtATime: a caller whose stages share one
+// machine's state (Options.SharedState, the CLI's only applying door) settles
+// its wave one stage at a time, in the canonical order, even where the graph
+// leaves two stages free of each other. That is what keeps a stage that reads
+// the terminal — a confirmation or an ask — from running beside another and
+// losing its input, the red-main regression #4541 caused; the pair here is the
+// one TestIndependentStagesOverlap runs at once when the caller's stages stand
+// apart.
+func TestSharedStateRunsOneStageAtATime(t *testing.T) {
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	preflight := &fake{name: Preflight, log: new([]string), status: Status{State: Done}}
+	plugin := &barrier{name: Plugin, started: started, release: release}
+	repository := &barrier{name: Repository, started: started, release: release}
+	opts := yesOpts()
+	opts.SharedState = true
+	done := make(chan *Result, 1)
+	go func() {
+		res, _ := Run(context.Background(), []Stage{preflight, plugin, repository}, opts)
+		done <- res
+	}()
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first stage never started")
+	}
+	select {
+	case <-started:
+		t.Fatalf("%s started while %s was still applying: a caller whose stages share one machine's state must settle its wave one stage at a time", Repository, Plugin)
+	case <-time.After(250 * time.Millisecond):
+	}
+	close(release)
+	res := <-done
+	if st := states(res); st[Plugin] != Changed || st[Repository] != Changed {
+		t.Errorf("states %v, want both stages changed", st)
+	}
+}
+
 // TestNeededStageWaits: a stage the graph says needs another does not start
 // until that stage has settled (D3475). The stage it needs is held in its
 // apply, and nothing of the one behind it — not even its check — may have been
