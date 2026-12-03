@@ -119,10 +119,10 @@ func (r *run) imageEnv(declared, held []string) map[string]string {
 	return out
 }
 
-// chainServed is C1's fact for this run — gateway.ChainServed — as the agent's
-// environment reads it: a run the fact is true of is built as the cascade's
-// whatever the file's auth says (agent.BuildEnv, EnvSpec.ChainServed), so its
-// agent is handed no credential of its own.
+// chainServed is the fact the agent's environment is built from: a run it is
+// true of is built as the cascade's whatever the file's auth says
+// (agent.BuildEnv, EnvSpec.ChainServed), so its agent is handed no credential
+// of its own.
 //
 // Every job is served (X1, release 2): the credentials service holds the model
 // credentials and attaches one per call, so no job's agent is handed one of its
@@ -142,10 +142,12 @@ func (r *run) imageEnv(declared, held []string) map[string]string {
 // run is built the cascade's way too, and one that has no gateway to build it
 // with is refused rather than handed the credential its file names.
 //
-// The agent's environment reads it twice: as the run's own auth spelling
-// (servedAuth answers cascade where this is true) and as agent.EnvSpec's
-// ChainServed, which the EnvSpec literal fills in from here (model-credentials-
-// routing CS6).
+// The agent's environment reads it once, as agent.EnvSpec's ChainServed, which
+// the EnvSpec literal fills in from here (model-credentials-routing CS6). It is
+// neither the gateway's own ChainServed nor the auth the environment is spelled
+// as: the gateway's is serviceModelPath's (gateway.go, a run whose calls reach
+// no service is read no chain), and servedAuth spells cascade only for a
+// switched or review-class run, not for every job.
 func (r *run) chainServed() bool { return !r.d.Local }
 
 // resolveMixedStages answers the run's stage accounts: the stages of the one
