@@ -952,17 +952,16 @@ claude_accounts:
   team-an: { allow_data_to: [acme/webapp] }
 `
 
-// runnerKeyCfg is that installation's repository: one checkout: clone
-// workflow, so its job's readiness turns on its secrets alone -- no image of
-// its own is waited for (Readiness's clone branch), which is what makes the
-// DeployJob assertion below about the mount and nothing else.
+// runnerKeyCfg is that installation's repository: one workflow, whose image
+// the test seeds as built (readyJob), so its job's readiness turns on its
+// secrets alone — which is what makes the DeployJob assertion below about the
+// mount and nothing else.
 const runnerKeyCfg = `version: 1
 project: aurora
 git: { provider: github, base_branch: main }
 agent: { auth: api-key }
 workflows:
   web:
-    checkout: clone
     commands: { build: npm run build, test: npm test }
 `
 
@@ -1028,6 +1027,7 @@ func TestAProviderKeyCredentialIsMountedNowhere(t *testing.T) {
 	// onto the project's copy -- while the repository's own container (what
 	// Terraform's module leaves behind) stays where it is.
 	f := newCloud(t)
+	readyJob(t, f, spec)
 	for logical, id := range spec.Secrets {
 		v := []byte("v")
 		if logical == key {

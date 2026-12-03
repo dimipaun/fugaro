@@ -2905,9 +2905,13 @@ func namesByIdentity(typ string, named []string, idExpr, id, body string) bool {
 // token signer, and no primitive role is among them. A new project-level
 // grant to one of these accounts must be added here knowingly. (Members are
 // held to the allowlist above, so a grant cannot hide behind a local.)
+//
+// roles/aiplatform.user is not among them: X8's release 2 plans no job's
+// account the Vertex permission in any budget mode. The credentials service is
+// the only account that holds it, through its own custom role (CS11), which is
+// what TestTheServiceVertexRoleIsItsOwn pins.
 func TestJobAccountsProjectRolesAreExactly(t *testing.T) {
 	want := []string{
-		"roles/aiplatform.user",                     // a Vertex workflow's job account
 		"roles/logging.logWriter",                   // a repository's build account
 		"var.installation.role_ids.build_submitter", // fugaroBuildSubmitter: cloudbuild.builds.create/get
 	}

@@ -533,17 +533,17 @@ func TestPublishSkipsTheDiffWhenTooLargeToCompareSafely(t *testing.T) {
 	}
 }
 
-func TestLayerDiffTextIsNonEmptyWhenContentDiffers(t *testing.T) {
-	got := layerDiffText("a: 1\n", "a: 2\n")
+func TestCappedDiffTextIsNonEmptyWhenContentDiffers(t *testing.T) {
+	got := cappedDiffText("a: 1\n", "a: 2\n")
 	if strings.TrimSpace(got) == "" {
 		t.Fatal("empty diff for differing text")
 	}
 }
 
-func TestLayerDiffTextSkipsWhenTooLarge(t *testing.T) {
+func TestCappedDiffTextSkipsWhenTooLarge(t *testing.T) {
 	a := strings.Repeat("a\n", 1500)
 	b := strings.Repeat("b\n", 1500)
-	got := layerDiffText(a, b)
+	got := cappedDiffText(a, b)
 	if !strings.Contains(got, "diff is skipped") {
 		t.Fatalf("got %q", got)
 	}

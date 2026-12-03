@@ -1,0 +1,333 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/yamledit"
+)
+
+// update_layer_routing.go is X5 of docs/model-credentials-routing: the retired
+// routing keys (`agent.auth`, a craft's `access`, a grade's `access`,
+// `agent.oauth_token`), which release 1 reads and names and release 2 stops
+// reading, taken out of the two documents `fugaro update` owns end to end and
+// offered out of every repository's own file.
+//
+// # The two layer documents
+//
+// The project layer is not a person's file: it is a published object every
+// repository of the project resolves over, and the object and this machine's
+// copy of it are the two documents this step rewrites in place. Both and not
+// one, because the layer stage compares them on every run: a file still writing
+// the key beside an object without it is the difference the stage publishes, so
+// stripping the object alone would put the key back on the next update.
+//
+// # The repositories' files are a diff, not a write
+//
+// A repository's `fugaro.yaml` is a file a person commits, and `update` writes
+// no working tree (docs/update-from-anywhere, spec §Guiding principles; U6a,
+// U9b). So what the owner gets for one is the file and the removal the key's
+// own sentence names, printed as the diff they apply and commit or do not — the
+// notice the pin and `budget.mode: off` already get (repo_notices.go), with the
+// lines this removal is made of.
+//
+// # Why it cannot fail an update
+//
+// Every state this step cannot write is a warning naming it: a bucket it cannot
+// read, a rewrite that would not validate, a write that did not land. The HARD
+// RULE is that `fugaro update` is the whole upgrade and works perfectly, and a
+// retired key left where it is is a key this release still reads and names
+// (D3063).
+//
+// It asks nothing, it is the update door's alone — `fugaro setup` creates an
+// installation rather than moving one, and a run that only planned wrote
+// nothing — and a coding agent's session rewrites neither layer document. The
+// offer is not gated by the session (it writes nothing), but a session's
+// enrolled read is refused (D3352), so there it has no file to show.
+
+// The step's lines, each a constant because a person reads them and their
+// length is pinned (TestMessagesAreLaconic, CLAUDE.md's bound on what a command
+// tells someone). Each names the real cause of the state it reports rather than
+// a generic one, and none of them reads as a step that skipped (docs/ground-
+// rules "a skip or refusal says its real cause").
+const (
+	// layerRoutingStep is the name this step's per-repository lines are
+	// reported under.
+	layerRoutingStep = "Retired routing keys"
+	// layerRoutingEdit is the edit offered for one repository's file: the
+	// sentence over the diff of the removal below it.
+	layerRoutingEdit = "delete the retired routing keys below: the project's routing table and pools decide them now"
+	// The layer's own two states.
+	layerRoutingUnreadableWarn = "the project layer still writes %s: %s could not be read (%s)"
+	layerRoutingUnwrittenWarn  = "the project layer still writes %s: the rewrite does not validate (%s)"
+	layerRoutingWriteWarn      = "the project layer still writes %s: %s (%s)"
+	// And this machine's copy of it. The two lines below name the objects they
+	// rewrote and never the word one of the converge's own stages is named by
+	// (planRowOf matches a step by any field of its line, init_report_test.go).
+	layerRoutingFileWarn   = "the local layer file still writes %s: %s (%s)"
+	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
+	layerRoutingFileLine   = "rewrote %s without %s (the file this run replaced is at %s)"
+	// And the copies of the object this step wrote: a repository's copy keeps
+	// the retired key without one, and doctor reports every one of them. The
+	// per-repository lines above it name which.
+	layerRoutingCopyWarn = "the project layer was rewritten, but %d repository copy(ies) did not land: doctor reports them until a build writes one"
+	// And the session that may neither publish the object nor be asked about it.
+	// It names the keys the layer still writes, so it is said only where the
+	// read found some (rewriteTheLayer), and the command is interpolated, as it
+	// is in the two steps beside this one (update_workflowsecrets.go,
+	// update_retire_copies.go): a message's literal naming `fugaro update` as
+	// the reader's next move is what AP9's lint refuses, and the %s is what
+	// these three share.
+	layerRoutingAgentWarn = "the project layer still writes %s: a coding agent's session makes no cloud writes. Run `%s update` in your own terminal"
+)
+
+// retiredKeysRemoved is data without every retired key doc still writes, and the
+// notes of the ones taken out, in the path order RetiredKeyNotes answers.
+//
+// It removes one path at a time, so a document writing several loses each of
+// them and the block a removal empties goes with it: a layer left as
+// `defaults:\n  agent:\n` is a document config.ParseProjectLayer refuses, and
+// the emptied parents are exactly what DropEmptyParents takes out. The error is
+// the edit's own (an anchored ancestor, a mapping carrying `<<`): a caller that
+// cannot make the edit reports it and leaves the document as it is, because a
+// half-stripped document is worse than a retired key (D3063).
+func retiredKeysRemoved(data []byte, doc config.Scope) ([]byte, []config.RetiredKeyNote, error) {
+	notes := config.RetiredKeyNotes(data, doc)
+	if len(notes) == 0 {
+		return data, nil, nil
+	}
+	out := data
+	for _, n := range notes {
+		next, err := yamledit.RemoveKeyWithOptions(out, strings.Split(n.Path, "."), yamledit.RemoveOptions{DropEmptyParents: true})
+		if err != nil {
+			return data, notes, err
+		}
+		out = next
+	}
+	return out, notes, nil
+}
+
+// retiredKeyNames is the paths of notes as one person reads them, in the order
+// they were met.
+func retiredKeyNames(notes []config.RetiredKeyNote) string {
+	paths := make([]string, 0, len(notes))
+	for _, n := range notes {
+		paths = append(paths, n.Path)
+	}
+	return strings.Join(paths, ", ")
+}
+
+// projectRetiredKeyNames is every key a project layer may still write that this
+// release stops reading, as a person reads them: what a warning names when the
+// document itself could not be read, and so cannot be asked.
+func projectRetiredKeyNames() string {
+	var paths []string
+	for _, k := range config.RetiredKeys {
+		if k.In == config.InProject {
+			paths = append(paths, "defaults."+k.Key)
+		}
+	}
+	return strings.Join(paths, ", ")
+}
+
+// rewriteLayerRouting is the converge's tail step: the retired routing keys out
+// of the published layer and out of this machine's own layer file, and the same
+// removal offered, as a diff, out of every enrolled repository's file. It
+// writes no repository's working tree and it asks nothing.
+func (e *initEngine) rewriteLayerRouting(ctx context.Context) {
+	r, o := e.r, e.r.o
+	if r == nil || e.lc == nil || o.doorName() != updateDoor.name || o.planOnly {
+		return
+	}
+	// The repositories' files first: they are the offer, which no state of the
+	// layer's own read can take away. It is not gated by the session — it writes
+	// nothing — though a session's enrolled read is refused, so there it shows
+	// no file (rewriteTheLayer is where the session's own refusal is decided).
+	e.offerRetiredKeyRemoval(ctx)
+	e.rewriteTheLayer(ctx)
+}
+
+// offerRetiredKeyRemoval prints, for every enrolled repository whose
+// fugaro.yaml still writes a retired routing key, one line naming the file and
+// the diff of the removal.
+//
+// It writes nothing: the edit is the repository's own, which is what makes the
+// diff an offer rather than a change. It is read from the view the run already
+// took (e.repos) rather than from a second read of the list, and a repository
+// the reader could not read earns no line here — its own unread line is where
+// that is said (repo_notices.go's rule).
+func (e *initEngine) offerRetiredKeyRemoval(ctx context.Context) {
+	views, _ := e.repos(ctx)
+	var lines []initflow.RepoLine
+	type offered struct {
+		line initflow.RepoLine
+		diff string
+	}
+	var offers []offered
+	for _, v := range views {
+		if len(v.YAML) == 0 {
+			continue
+		}
+		out, notes, err := retiredKeysRemoved(v.YAML, config.InRepo)
+		if err != nil || len(notes) == 0 {
+			continue
+		}
+		line := newRepoLine(v.Repo, initflow.RepoNeedsYou, repoNoticeYAMLFile+": "+layerRoutingEdit)
+		lines = append(lines, line)
+		offers = append(offers, offered{line: line, diff: cappedDiffText(string(v.YAML), string(out))})
+	}
+	if len(lines) == 0 {
+		return
+	}
+	e.reportRepos(layerRoutingStep, lines)
+	for _, o := range offers {
+		fmt.Fprintf(e.r.w, "%s: %s: %s\n%s", o.line.Repo, o.line.State, o.line.Detail, o.diff)
+	}
+}
+
+// rewriteTheLayer takes the retired routing keys out of the published layer
+// object in place, with the read it makes conditional on (so a publisher that
+// landed in between is refused rather than overwritten), and then out of this
+// machine's own layer file, so the next update finds the two equal and rewrites
+// neither.
+//
+// The generation is recorded against the write (D854): the object this run
+// replaced is the one this machine's file was written from, and a record left
+// at the old generation would report the file as stale on the next run.
+func (e *initEngine) rewriteTheLayer(ctx context.Context) {
+	r, lc := e.r, e.lc
+	url := recordReadURL(lc)
+	data, gen, exists, err := layerPublishedRead(ctx, lc, url)
+	if err != nil {
+		r.warn(fmt.Sprintf(layerRoutingUnreadableWarn, projectRetiredKeyNames(), config.LayerKey, safetext.FieldErr(err)))
+		return
+	}
+	if !exists {
+		return
+	}
+	out, notes, err := retiredKeysRemoved(data, config.InProject)
+	if err != nil {
+		r.warn(fmt.Sprintf(layerRoutingWriteWarn, retiredKeyNames(notes), "the rewrite", safetext.FieldErr(err)))
+		return
+	}
+	if len(notes) == 0 {
+		return
+	}
+	names := retiredKeyNames(notes)
+	// Then the session: this step publishes the object every repository of the
+	// project resolves against, so a coding agent's session rewrites neither
+	// document — the layer stage's own rule for the same object (its Apply
+	// refuses a marker before anything else, and what the gate admits a session
+	// to is the converge the marks say has already happened, not a layer write).
+	// The read above is what decides whether there is anything to say: a layer
+	// with no retired key earns no line, and the key one does write is what the
+	// warning names, because this release still reads and names it (D3063).
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" {
+		r.warn(fmt.Sprintf(layerRoutingAgentWarn, names, selfCommand()))
+		return
+	}
+	l, ps := projectLayerProblems(out, lc)
+	if len(ps) > 0 {
+		r.warn(fmt.Sprintf(layerRoutingUnwrittenWarn, names, pluginwire.Printable(layerProblemsText(ps))))
+		return
+	}
+	b, err := openRecordBucket(ctx, url)
+	if err != nil {
+		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, url, safetext.FieldErr(err)))
+		return
+	}
+	defer b.Close()
+	at := &layerAt{old: data, gen: gen, exists: true}
+	rec := layerRecord{path: policyConfigPath(lc), lc: lc}
+	// The publish's own account of what it replaces is held rather than printed:
+	// this rewrite says the one thing R14 asks it to say, and the held lines
+	// belong to the refusal that points at them ("shown above"), which is the
+	// only path they are read on.
+	var held bytes.Buffer
+	gen, err = publishLayer(ctx, &held, b, l, false, at, rec, nil)
+	if err != nil {
+		fmt.Fprint(r.w, held.String())
+		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.LayerKey, safetext.FieldErr(err)))
+		// The record is the one failure that comes after the bytes landed
+		// (errLayerWritten): the object IS the stripped document, so the file
+		// and the repositories' copies are written on this path too — a file
+		// still writing the key is the difference the next update publishes
+		// straight back, and a copy still writing it is what doctor reports.
+		if errors.Is(err, errLayerWritten) {
+			e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
+			e.stripTheLocalLayerFile(names)
+		}
+		return
+	}
+	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.LayerKey, names)
+	e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
+	e.stripTheLocalLayerFile(names)
+}
+
+// fanOutTheLayerCopies writes each repository's copy of the layer this run
+// rewrote, the way every other publisher of the object does (the layer stage,
+// the explicit door): without it the copies keep the retired key and doctor's
+// project-layer-copy check reports every repository until a build rewrites
+// one. A copy that did not land is a warning over fanOutLayer's own
+// per-repository lines, never the update's failure: the keys are out of the
+// object, which is what this step is for (the HARD RULE).
+func (e *initEngine) fanOutTheLayerCopies(ctx context.Context, b *blobx.Bucket, lc *localcfg.Config, l *config.ProjectLayer, gen int64) {
+	if failed := fanOutLayer(ctx, nil, e.r.w, &cloudEnv{lc: lc, bucket: b}, l, gen); failed > 0 {
+		e.r.warn(fmt.Sprintf(layerRoutingCopyWarn, failed))
+	}
+}
+
+// stripTheLocalLayerFile takes the same keys out of this machine's local layer
+// file, so the file and the object this run published stay the same document
+// and no later update republishes a key this one removed. The file a person
+// edits by hand is backed up first, exactly as the reseed of an older file is.
+//
+// fallback names the keys the object wrote, for the states this file cannot be
+// asked in (the path, the read): the file is a document of its own and may
+// write a different subset, so every line about a write it did make names the
+// keys it really carried.
+func (e *initEngine) stripTheLocalLayerFile(fallback string) {
+	r, lc := e.r, e.lc
+	path, err := localcfg.LayerFile(os.Getenv, lc.Name)
+	if err != nil {
+		r.warn(fmt.Sprintf(layerRoutingFileWarn, fallback, "the file's path", safetext.FieldErr(err)))
+		return
+	}
+	data, err := readLayerFile(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			r.warn(fmt.Sprintf(layerRoutingFileWarn, fallback, path, safetext.FieldErr(err)))
+		}
+		return
+	}
+	out, notes, err := retiredKeysRemoved(data, config.InProject)
+	if err != nil {
+		r.warn(fmt.Sprintf(layerRoutingFileWarn, retiredKeyNames(notes), path, safetext.FieldErr(err)))
+		return
+	}
+	if !yamledit.Changed(data, out) {
+		return
+	}
+	names := retiredKeyNames(notes)
+	backup, err := backupFile(path, data, time.Now())
+	if err != nil {
+		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
+		return
+	}
+	if err := writeFileAtomic(path, out); err != nil {
+		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
+		return
+	}
+	fmt.Fprintf(r.w, layerRoutingFileLine+"\n", path, names, backup)
+}

@@ -321,6 +321,72 @@ func TestSelectDocsOnlyRunsTheDocsReaders(t *testing.T) {
 	}
 }
 
+// TestSelectTheReadMapNarrowingIsPinned is the gain the read map's finite lists
+// are accepted on, over this repository's own committed map and graph: the count
+// of packages still marked `any`, and what three changes that name the three
+// kinds of reader select. The figures are the ones fugaro.yaml's `commands.test`
+// comment and docs/dogfooding.md quote, so a change that moves one moves those
+// sentences too. A count that grew is not a bug in itself — a real whole-tree
+// walker is still `any` (R4) — but it is the number this whole narrowing is
+// measured by, and it may not drift unnoticed.
+func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
+	root := selectRoot(t)
+	module, err := modulePath(root)
+	if err != nil {
+		t.Fatalf("module path: %v", err)
+	}
+	m, err := LoadReadMap(filepath.Join(root, readMapPath))
+	if err != nil {
+		t.Fatalf("read map: %v", err)
+	}
+	g, err := ParseGraph(bytes.NewReader(selectListing(t, BuildTags)))
+	if err != nil {
+		t.Fatalf("graph: %v", err)
+	}
+
+	anyN := 0
+	for _, p := range m.Packages {
+		if p.Any {
+			anyN++
+		}
+	}
+	if anyN != 54 {
+		t.Errorf("the map marks %d of its %d packages any, want 54: a walker's entry is what the answer to a change no list names costs", anyN, len(m.Packages))
+	}
+	// Every package the map keeps `any` is named in the README with the site
+	// that keeps it open: the count is not what a person reads before accepting
+	// a walker, and a package that joins the set brings its reason with it.
+	readme, err := os.ReadFile(filepath.Join(root, "docs/ci-affected-tests/README.md"))
+	if err != nil {
+		t.Fatalf("readme: %v", err)
+	}
+	for _, p := range m.Packages {
+		if p.Any && !bytes.Contains(readme, []byte("`"+p.Package+"`")) {
+			t.Errorf("docs/ci-affected-tests/README.md does not name %s: every package the map keeps any is listed there with the reason the scan cannot answer it", p.Package)
+		}
+	}
+
+	rows := []struct {
+		file string
+		want int
+	}{
+		// A source file: the reverse import graph and the reads of a helper
+		// spread over everything that imports it, which no `any` flag causes and
+		// no finite list can narrow.
+		{"internal/policy/policy.go", 146},
+		{"internal/cli/creds.go", 146},
+		// A document: the readers alone (R7), which is the map and nothing else.
+		{"docs/design/v1.md", 16},
+		// A script no Go file names: the map's walkers, narrowed from 141.
+		{"scripts/retry.sh", 57},
+	}
+	for _, r := range rows {
+		if got := len(choose([]string{r.file}, m, g, module)); got != r.want {
+			t.Errorf("%s selects %d packages, want %d", r.file, got, r.want)
+		}
+	}
+}
+
 func TestSelectFixtureRepoReachesFixtureFilesCallers(t *testing.T) {
 	out := selectFixture(t, "testdata/fixture-repo/fugaro.yaml")
 	if out.Full {
@@ -347,13 +413,59 @@ func TestSelectSourcedShellLibraryReachesItsCallers(t *testing.T) {
 	}
 }
 
+// TestSelectAFileATestReadsRunsThatTest is the whole path F2's map exists for,
+// without a fixture of the committed map in it: a tree is scanned, the map that
+// scan writes is handed to the selector over an empty import graph, and a
+// changed path selects the package whose test opens it — and only it. A graph
+// with no edge in it is what makes the two assertions below a statement about
+// the read map: the only reason either package is chosen is its own reads list.
+func TestSelectAFileATestReadsRunsThatTest(t *testing.T) {
+	m := scanTree(t, map[string]string{
+		"go.mod":                         goMod,
+		"docs/one.md":                    "one\n",
+		"docs/two.md":                    "two\n",
+		"internal/reader/reader_test.go": readOneDocTest("one"),
+		"internal/other/other_test.go":   readOneDocTest("two"),
+	})
+
+	chosen := choose([]string{"docs/one.md"}, m, &Graph{}, "example.com/m")
+	if !slices.Contains(chosen, "./internal/reader") {
+		t.Errorf("chosen = %v, want ./internal/reader, whose test reads docs/one.md", chosen)
+	}
+	if slices.Contains(chosen, "./internal/other") {
+		t.Errorf("chosen = %v, want ./internal/other out: it reads docs/two.md, not docs/one.md", chosen)
+	}
+
+	chosen = choose([]string{"docs/two.md"}, m, &Graph{}, "example.com/m")
+	if !slices.Contains(chosen, "./internal/other") {
+		t.Errorf("chosen = %v, want ./internal/other, whose test reads docs/two.md", chosen)
+	}
+	if slices.Contains(chosen, "./internal/reader") {
+		t.Errorf("chosen = %v, want ./internal/reader out: it reads docs/one.md, not docs/two.md", chosen)
+	}
+}
+
+// readOneDocTest is one package's test file, opening docs/<doc>.md the way a
+// test reaches a document: a relative literal the scan resolves to the checkout.
+func readOneDocTest(doc string) string {
+	return `package doc
+
+import (
+	"os"
+	"testing"
+)
+
+func TestReads(t *testing.T) { _, _ = os.ReadFile("../../docs/` + doc + `.md") }
+`
+}
+
 // TestSelectAnAnyEntryRunsUnlessEveryChangedPathIsIgnored pins R4: a package
 // the map marks `any` reads a path it builds at run time, so it runs for a
 // change its own list does not name — unless every changed path is one its walk
 // states it steps out of, which is the only way such a package stands down.
 // That is the direction the selector may not fail in (the plan's first global
-// constraint), and the committed map marks 119 of its 135 packages `any`, so a
-// rule that stopped holding would silently run fewer tests than a full run
+// constraint), and the committed map still marks 54 of its 154 packages `any`, so
+// a rule that stopped holding would silently run fewer tests than a full run
 // would have failed on.
 func TestSelectAnAnyEntryRunsUnlessEveryChangedPathIsIgnored(t *testing.T) {
 	// Hand-written, because selectFixture clears the committed map's `any`

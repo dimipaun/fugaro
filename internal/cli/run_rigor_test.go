@@ -10,10 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/task"
-	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // release0111 is a job image new enough to read a task's rigor request
@@ -246,36 +244,6 @@ func TestRunRigorRequestIsGatedOnTheJobImage(t *testing.T) {
 	writeBuildRecord(t, f, appSlug, "web", release0111)
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "Fix the flaky test."); err != nil {
 		t.Fatalf("a launch with no request was gated: %v", err)
-	}
-}
-
-// TestRunRigorRequestIsGatedOnACloneWorkflow: a checkout: clone workflow has
-// no build record to judge, so the same gate is judged against
-// base_images.base itself — the other half of the check, and the half a
-// mutation can drop without the test above noticing.
-//
-// Mutation (drop the asksForRigor block from finishLaunch's clone branch):
-// the launch goes through on an image whose runner refuses the whole task at
-// bootstrap, which is the failure the gate exists to prevent.
-func TestRunRigorRequestIsGatedOnACloneWorkflow(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, "base_images: {base: ghcr.io/dimipaun/fugaro-base:0.7.5}\n")
-	testutil.IsolateGit(t)
-	other := mustSlug("github", "acme/other")
-	f.run.AddJob(gcp.JobName(other, "svc"), "2", "4Gi")
-	dir := t.TempDir()
-	testutil.Git(t, dir, "init", "-q")
-	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nworkflows:\n" +
-		"  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"})
-	t.Chdir(dir)
-	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "--mode", "critical", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the run's own rigor request (--mode, --path) needs a job image whose runner knows the rigor request (fugaro "+rigorRequestSince+" or later)") ||
-		!strings.Contains(err.Error(), "ghcr.io/dimipaun/fugaro-base:0.7.5, release 0.7.5") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
 	}
 }
 

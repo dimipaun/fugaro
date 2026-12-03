@@ -14,7 +14,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	managed "github.com/dimipaun/fugaro/internal/infra/managed"
@@ -662,75 +661,6 @@ func TestImageRefreshManagedOwnerTerminalAsksNoCheckJobQuestion(t *testing.T) {
 			}
 			if n := len(r.run.Patches()); n != 1 {
 				t.Fatalf("%d patches, want 1 (the check job's image and its spec moved together)", n)
-			}
-		})
-	}
-}
-
-// The checkout: clone workflow's job move (step 4's first half) takes no
-// confirmation in a managed project's own terminal either, and it submits no
-// Cloud Build: what the owner reads is the old and new image, the sentence
-// that says why nothing is asked, and the line that the job was updated. The
-// control is the same move in the same terminal with a creation fact this
-// program does not believe: the step goes ahead too (T7: the person at the
-// terminal is the whole answer, nothing is typed), but the gate's sentence is
-// not printed, because the gate judged nothing.
-//
-// The mutation caught: refreshManaged.asksNothing answering true whatever it is
-// handed — the control then prints the gate's sentence where no gate judged,
-// and this test fails on its own control.
-func TestImageRefreshManagedOwnerTerminalAsksNoCloneJobQuestion(t *testing.T) {
-	useVersion(t, "0.5.1")
-	for _, tc := range managedOrUnproven() {
-		t.Run(tc.what, func(t *testing.T) {
-			r := newManagedRefreshRig(t, tc.marker)
-			out := r.terminalRefresh(t, tc.managed)
-			fb := useFakeBuilder(t)
-			slug, label := checkJobOwner(t, "github", "acme/app")
-			oldRef, newRef := managedRef("base", "0.4.0"), managedRef("base", "0.5.1")
-			jobName := gcp.JobName(slug, "app")
-			r.run.SetJob(jobName, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app"}, oldRef)
-			r.run.SetJobEnv(jobName, map[string]string{infra.RemoteEnv: "https://github.com/acme/app.git"})
-			r.tg.lc.BaseImages = map[string]string{config.BaseKind: newRef}
-			cfg, problems := config.Parse([]byte(cloneOnlyYAML))
-			if cfg == nil {
-				t.Fatal(problems)
-			}
-			r.tg.cfg, r.tg.spec.Label = cfg, label
-			r.tg.spec.Workflows = map[string]infra.WorkflowSpec{"app": {Job: jobName}}
-			p := &refreshPlan{workflows: []string{"app"}}
-			err := r.e.r.refreshBuilds(t.Context(), p, r.tg)
-			if !tc.managed {
-				if err != nil {
-					t.Fatalf("a person at the terminal was stopped at the clone job: %v\n%s", err, out)
-				}
-				if strings.Contains(out.String(), initflow.GateOrdinary()) {
-					t.Errorf("the gate's sentence was printed for a project it did not judge:\n%s", out)
-				}
-				if n := len(r.run.Patches()); n != 1 {
-					t.Fatalf("%d patches, want 1 (the clone job's image moved)", n)
-				}
-				if len(fb.specs) != 0 {
-					t.Fatalf("a Cloud Build was submitted for a checkout: clone workflow: %+v", fb.specs)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("a managed project's own terminal was stopped at the clone job: %v\n%s", err, out)
-			}
-			for _, want := range []string{"app: image " + oldRef + " -> " + newRef, initflow.GateOrdinary(), "updated app's job"} {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("output lacks %q:\n%s", want, out)
-				}
-			}
-			if strings.Contains(out.String(), "[y/N]") {
-				t.Errorf("a managed project's own terminal was asked a question anyway:\n%s", out)
-			}
-			if n := len(r.run.Patches()); n != 1 {
-				t.Fatalf("%d patches, want 1 (the clone job's image moved)", n)
-			}
-			if len(fb.specs) != 0 {
-				t.Fatalf("a Cloud Build was submitted for a checkout: clone workflow: %+v", fb.specs)
 			}
 		})
 	}

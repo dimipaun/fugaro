@@ -138,6 +138,14 @@ func TestRepoStageUsesDefaultBranchConfig(t *testing.T) {
 	if st, _ := newRepositoryStage(e).Check(t.Context()); st.State != initflow.NeedsYou || !strings.Contains(st.Detail, "not valid") {
 		t.Errorf("invalid: %+v", st)
 	}
+	// The stop names this checkout's repository (the one resolveRepoTarget read,
+	// since a refusal at the file returns no target) so the checkout stage drops
+	// the cloud step for it alone and builds every other's: an empty
+	// repoStopRepo would drop it for the whole project and leave every other
+	// repository on its old base image.
+	if e.repoStopRepo != "acme/app" {
+		t.Errorf("repoStopRepo = %q after the invalid default-branch stop, want acme/app", e.repoStopRepo)
+	}
 }
 
 // gateStage is a stage that records when it ran.
@@ -235,6 +243,11 @@ func TestAppIDAskedOnceAndStored(t *testing.T) {
 	var ny *initflow.NeedsYouError
 	if !errors.As(err, &ny) || !strings.Contains(ny.Left.Text, "setup --github-app-id <id>") || strings.Contains(out.String(), "GitHub App ID") {
 		t.Errorf("err %v\n%s", err, out.String())
+	}
+	// The stop is about this repository and no other: the checkout stage reads
+	// this to drop its cloud step for one repository and build every other's.
+	if e.repoStopRepo != "acme/app" {
+		t.Errorf("repoStopRepo = %q after the App ID stop, want acme/app", e.repoStopRepo)
 	}
 	if m := s.Missing(); len(m) != 1 || !strings.Contains(m[0], "--github-app-id") {
 		t.Errorf("Missing %v", m)

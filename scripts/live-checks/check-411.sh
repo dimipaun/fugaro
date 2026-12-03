@@ -26,7 +26,14 @@
 #   * the record the fetch left: `kind` is `tarball`, `version` is the version you
 #     are running (the check refuses a build it cannot name a release for, D1611's
 #     own case), `may_not_match` is false, and the tree is on disk holding the
-#     code.
+#     code;
+#   * the diagnosis's own exit, read as data: a non-zero status never ends the
+#     check as an error, and where its stderr is claude's no-login refusal the
+#     diagnosis row reads NOT MEASURED — an environment fact naming
+#     `claude auth status` and /login — rather than a finding about the product;
+#     the source rows are measured from the fetch either way. `CHECK411_SKIP_DIAGNOSIS=1`
+#     leaves the whole command out (its fetch and its model call are one), so the
+#     rows it would have measured read as not asked for and no model call is made.
 #
 # It creates NOTHING in the cloud, and it cannot: the project it names does not
 # exist. It does spend ONE model call on your own credential, which is what a
@@ -75,7 +82,8 @@
 # Knobs (all CHECK411_*): DRY_RUN, KEEP_SCRATCH, STAMP (the suffix of the project
 # name this run makes up; the clock by default), PROJECT (the project ID to name,
 # when you want to pin one), UPDATE_TIMEOUT_SECONDS (300),
-# DIAGNOSIS_TIMEOUT_SECONDS (900).
+# DIAGNOSIS_TIMEOUT_SECONDS (900), SKIP_DIAGNOSIS (1: measure the probe and the
+# machine it built only, and spend no model call).
 set -Eeuo pipefail
 
 # No xtrace, whatever the shell it was started from had: this check runs a real
@@ -116,6 +124,15 @@ unmeasured() { # unmeasured KEY "detail"
   UNMEASURED_KEYS="${UNMEASURED_KEYS:+$UNMEASURED_KEYS }$1"
 }
 
+# env_unmeasured: a row the check could not measure because of THIS MACHINE
+# rather than the code — the diagnosis has no Claude login to run on. The row
+# reads NOT MEASURED, not FAIL: an environment fact is not a finding about the
+# product. It still ends the check as one that could not measure (exit 2).
+env_unmeasured() { # env_unmeasured KEY "detail"
+  fact "$1" "NOT MEASURED" "$2"
+  UNMEASURED_KEYS="${UNMEASURED_KEYS:+$UNMEASURED_KEYS }$1"
+}
+
 on_error() {
   trap - ERR
   local line=${BASH_LINENO[0]:-?}
@@ -142,6 +159,10 @@ RESTORE_NOTE=""
 UPDATE_STATUS=0
 RUN_ID=""
 NOPATH=""
+# What the run cost on the owner's own credential, said by the restore row. It
+# is set where the diagnosis is really invoked and corrected where claude
+# refuses before any request leaves the machine.
+DIAGNOSIS_COST="No model call was spent: no diagnosis ran"
 
 scratch_up() {
   SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/chk411.XXXXXXXX") || die "Check 411 cannot make a scratch directory"
@@ -169,9 +190,17 @@ remove_scratch() {
     say "CHECK411_KEEP_SCRATCH is set: $SCRATCH is kept"
     return 0
   fi
+  # srctree leaves the fetched source tree read-only (0555 directories), and
+  # removing an entry needs the write bit on the directory that holds it, so
+  # take the write bit back before the first rm.
+  chmod -R u+w "$SCRATCH" 2>/dev/null || true
   rm -rf "$SCRATCH" 2>/dev/null || true
   # A child the diagnosis started can write its cache once more after the first pass.
-  if [ -e "$SCRATCH" ]; then sleep 2; rm -rf "$SCRATCH" 2>/dev/null || true; fi
+  if [ -e "$SCRATCH" ]; then
+    sleep 2
+    chmod -R u+w "$SCRATCH" 2>/dev/null || true
+    rm -rf "$SCRATCH" 2>/dev/null || true
+  fi
   if [ ! -e "$SCRATCH" ]; then SCRATCH_REMOVED=yes; fi
 }
 
@@ -180,7 +209,7 @@ remove_scratch() {
 # is a model call on the owner's own credential.
 restore() {
   RESTORE_VERDICT=PASS
-  RESTORE_NOTE="nothing was created in the cloud: the probe's update ran against ${P}, a project this check made up and read back as NOT FOUND, so no call it made could create, change or delete anything; your own installation was not its subject, and the source cache it filled was a scratch one. One model call was spent on your own credential (the diagnosis)"
+  RESTORE_NOTE="nothing was created in the cloud: the probe's update ran against ${P}, a project this check made up and read back as NOT FOUND, so no call it made could create, change or delete anything; your own installation was not its subject, and the source cache it filled was a scratch one. ${DIAGNOSIS_COST}"
 }
 
 cleanup() {
@@ -192,6 +221,11 @@ cleanup() {
 finish() {
   local status=$?
   trap - EXIT
+  # Nothing in the cleanup may abort it: the scratch directory has to go on
+  # every way out, so a failing read here must not end the trap with the
+  # directory still there.
+  trap - ERR
+  set +e
   CLEANUP_RUNNING=yes
   cleanup
   local facts=$FACTS_CAPTURED
@@ -210,7 +244,7 @@ finish() {
   done <<<"$facts"
   if [ "$failed" = yes ] && [ "$status" = 0 ]; then status=1; fi
   if [ -n "$UNMEASURED_KEYS" ] && [ "$status" = 0 ]; then
-    say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the FAIL row(s) above, settle it, and run the check again"
+    say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the row(s) above, settle it, and run the check again"
     status=2
   fi
   print_block "$facts" "$status"
@@ -226,7 +260,16 @@ run_bounded() { # run_bounded SECONDS KEY CMD...
   local secs=$1 key=$2
   shift 2
   BOUNDED_TIMED_OUT=no
-  "$@" >>"$SCRATCH/$key.out" 2>>"$SCRATCH/$key.err" &
+  # The command is EXPECTED to exit non-zero here — a probe whose update failed,
+  # a diagnosis that refused — so its status is data for the row that reads it
+  # and must never trip the ERR trap. The trap and errexit are cleared in the
+  # background subshell, so the status is carried to `wait` instead of printing
+  # "an internal error" into the command's own .err file.
+  (
+    set +e
+    trap - ERR
+    "$@"
+  ) >>"$SCRATCH/$key.out" 2>>"$SCRATCH/$key.err" &
   local pid=$! waited=0
   while kill -0 "$pid" 2>/dev/null; do
     [ "$waited" -lt "$secs" ] || break
@@ -426,7 +469,12 @@ step_logged() {
 # offline path fetches too — so the rows below are measured even from a run that
 # ends without an answer.
 step_diagnosis() {
+  if [ -n "$SKIP_DIAGNOSIS" ]; then
+    fact diagnosis INFO "not asked for (CHECK411_SKIP_DIAGNOSIS): the source fetch and the diagnosis are one command, so leaving the model call out leaves the fetch out too, and no source record is written. The machine this check built and the run it would diagnose were measured, and no model call was made"
+    return 0
+  fi
   say "the diagnosis: PATH without git, env -u GH_TOKEN ..., fugaro troubleshoot ${RUN_ID} (one model call on your own credential)"
+  DIAGNOSIS_COST="One model call was spent on your own credential (the diagnosis)"
   run_bounded "$DIAGNOSIS_TIMEOUT" diag diag_env "$FUGARO_BIN" troubleshoot "$RUN_ID"
   local timed_out=$BOUNDED_TIMED_OUT
   DIAG_STATUS=$BOUNDED_STATUS
@@ -434,7 +482,18 @@ step_diagnosis() {
     DIAGNOSIS_TIMED_OUT=yes
     return 0
   fi
-  if [ "$DIAG_STATUS" != 0 ]; then return 0; fi
+  if [ "$DIAG_STATUS" != 0 ]; then
+    if grep -qi 'claude is not logged in' "$SCRATCH/diag.err" 2>/dev/null; then
+      DIAGNOSIS_NO_LOGIN=yes
+      DIAGNOSIS_COST="No model call was spent: this machine's claude is not logged in, so the diagnosis refused before it reached the model"
+    else
+      # The offline path: no credential, or the source out of reach. The source
+      # fetch above still happened, but the diagnosis did not run and no model
+      # call was spent (the doc says the same).
+      DIAGNOSIS_COST="No model call was spent: the diagnosis took its offline path and did not run"
+    fi
+    return 0
+  fi
   if grep -q '^Outcome:  ' "$SCRATCH/diag.out"; then DIAGNOSIS_OUTCOME=yes; fi
 }
 
@@ -442,6 +501,13 @@ step_diagnosis() {
 # transport the machine without git took, what version it fetched, and whether the
 # tree could be tied to the running build.
 step_source() {
+  if [ -n "$SKIP_DIAGNOSIS" ]; then
+    fact source-kind INFO "not asked for (CHECK411_SKIP_DIAGNOSIS): no fetch ran, so there is no record to read"
+    fact source-version INFO "not asked for (CHECK411_SKIP_DIAGNOSIS): no fetch ran, so there is no record to read"
+    fact source-anchored INFO "not asked for (CHECK411_SKIP_DIAGNOSIS): no fetch ran, so there is no record to read"
+    fact source-tree INFO "not asked for (CHECK411_SKIP_DIAGNOSIS): no fetch ran, so there is no tree to read"
+    return 0
+  fi
   local rec kind version anchored tree
   rec=$(record_file)
   if [ ! -f "$rec" ]; then
@@ -481,12 +547,17 @@ step_source() {
 # check is for — the fetch above is — but a person reading the block wants to know
 # whether the whole command worked on the machine this check built.
 step_diagnosis_outcome() {
+  if [ -n "$SKIP_DIAGNOSIS" ]; then return 0; fi
   if [ "$DIAGNOSIS_TIMED_OUT" = yes ]; then
     unmeasured diagnosis "fugaro troubleshoot ${RUN_ID} did not finish within ${DIAGNOSIS_TIMEOUT}s and was ended: the command's own cap (--max-turns, --max-budget-usd) is what should end it, and this is a longer look than a check should take. The source it fetched is in $(tree_dir), and its output is in $SCRATCH/diag.out"
     return 0
   fi
   if [ "$DIAG_STATUS" != 0 ]; then
-    unmeasured diagnosis "fugaro troubleshoot ${RUN_ID} exited ${DIAG_STATUS} (its stderr ends: $(grep -v "^Warning: XDG_" "$SCRATCH/diag.err" 2>/dev/null | tail -n 4 | tr "\n" " " | head -c 700)) with the git-less PATH this check built: it prints an offline answer and exits non-zero when it has no credential or cannot reach the source at this version, which is what this run looks like from here — the source rows above are measured from the fetch either way. What it printed is in $SCRATCH/diag.out and $SCRATCH/diag.err"
+    if [ "$DIAGNOSIS_NO_LOGIN" = yes ]; then
+      env_unmeasured diagnosis "fugaro troubleshoot ${RUN_ID} did not run on this machine: its stderr is claude's refusal that this machine is not logged in, which is a fact about this machine and not a finding about the product — the source fetch the command makes before it acts on the credential still happened, and the source rows above are measured from it. Run 'claude auth status' to see the login, and run 'claude' once in a terminal and use /login to sign in, then run the check again. What it printed is in $SCRATCH/diag.out and $SCRATCH/diag.err"
+      return 0
+    fi
+    unmeasured diagnosis "fugaro troubleshoot ${RUN_ID} exited ${DIAG_STATUS} (its stderr ends: $(grep -v "^Warning: XDG_" "$SCRATCH/diag.err" 2>/dev/null | tail -n 4 | tr "\n" " " | head -c 700 || true)) with the git-less PATH this check built: it prints an offline answer and exits non-zero when it has no credential or cannot reach the source at this version, which is what this run looks like from here — the source rows above are measured from the fetch either way. What it printed is in $SCRATCH/diag.out and $SCRATCH/diag.err"
     return 0
   fi
   if [ "$DIAGNOSIS_OUTCOME" != yes ]; then
@@ -502,8 +573,12 @@ plan() {
   say "  [network, read] gcloud projects describe ${P} — it must come back NOT FOUND, which is what makes the probe harmless"
   say "  [network] fugaro update --name ${NAME} --gcp-project ${P} --region ${REGION} — a real failed update against a project that does not exist; the run the diagnosis reads"
   say "  [local] mirror your PATH into one scratch directory with git left out, then ask that PATH for git"
-  say "  [network, ONE MODEL CALL on your own credential] fugaro troubleshoot <id> with PATH=<the git-less PATH>, GH_TOKEN/GITHUB_TOKEN/GH_CONFIG_DIR unset, and a scratch source cache — so the tarball of the installed version is fetched now"
-  say "  [read] <scratch>/cache/fugaro/source/record.json — kind=tarball, version=$(fugaro version 2>/dev/null | head -n 1 || true), may_not_match=false — and the tree beside it"
+  if [ -n "$SKIP_DIAGNOSIS" ]; then
+    say "  [not asked for] the source fetch and the diagnosis: CHECK411_SKIP_DIAGNOSIS is set, so the command that does both is not run and no model call is made"
+  else
+    say "  [network, ONE MODEL CALL on your own credential] fugaro troubleshoot <id> with PATH=<the git-less PATH>, GH_TOKEN/GITHUB_TOKEN/GH_CONFIG_DIR unset, and a scratch source cache — so the tarball of the installed version is fetched now"
+    say "  [read] <scratch>/cache/fugaro/source/record.json — kind=tarball, version=$(fugaro version 2>/dev/null | head -n 1 || true), may_not_match=false — and the tree beside it"
+  fi
   say "  [nothing created] no job, no build, no container, no binding and no account: the project does not exist, and your own installation is not the subject of any call"
   for key in fugaro-version xtrace project-absent belong release-build fugaro-in-path no-git \
     no-account update-failed run-logged source-kind source-version source-anchored source-tree diagnosis; do
@@ -572,11 +647,13 @@ NAME=${CHECK411_NAME:-chk411-${STAMP}}
 REGION=${CHECK411_REGION:-us-east5}
 UPDATE_TIMEOUT=${CHECK411_UPDATE_TIMEOUT_SECONDS:-300}
 DIAGNOSIS_TIMEOUT=${CHECK411_DIAGNOSIS_TIMEOUT_SECONDS:-900}
+SKIP_DIAGNOSIS=${CHECK411_SKIP_DIAGNOSIS:-}
 DRY_RUN=${CHECK411_DRY_RUN:-$DRY_RUN_CLI}
 KEEP_SCRATCH=${CHECK411_KEEP_SCRATCH:-}
 DIAG_STATUS=0
 DIAGNOSIS_TIMED_OUT=no
 DIAGNOSIS_OUTCOME=no
+DIAGNOSIS_NO_LOGIN=no
 V=""
 RELEASE=""
 # Resolved before anything runs, and by absolute path: this check runs a real

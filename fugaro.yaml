@@ -70,20 +70,24 @@ workflows:
       # branch reaches through the reverse import graph and the read map
       # (scripts/ci-affected, the same selector docs/ci-affected-tests plans for CI). How
       # far that narrows depends on the change. A documents-only change reaches only the
-      # packages that read the document: 14 of this tree's 167, for docs/design/v1.md. A
-      # change to a source file still runs most of the tree but not all of it:
-      # ./internal/policy/policy.go selects 136 packages, and the tree invocation below
-      # carries 131 against the whole tree's 159 -- ./scripts, this step's largest, among
-      # the 131, and 31 of the whole tree's left out, ./internal/redact, ./internal/safetext,
+      # packages that read the document: docs/design/v1.md selects 16, and the tree
+      # invocation below carries 13 of them. A change to a Go source file still runs most of
+      # the tree: ./internal/policy/policy.go selects 144 packages, and the tree invocation
+      # carries 139 against the whole tree's 166 -- ./scripts, this step's largest, among the
+      # 139, and 32 of the whole tree's left out, ./internal/redact, ./internal/safetext,
       # ./internal/streams and the selector's own ./scripts/ci-select among them, because
-      # they reach nothing the change touches. Three the whole tree drops by substring --
-      # ./internal/imagebake, ./internal/imagecheck and ./internal/imagesurvey, under its
-      # `-e /internal/image` -- run here: the two lists differ by net 28 and not 31. What
-      # would make a source change cheap is the read map's `any` set, which marks nearly
-      # every package and so puts a walker in nearly every selection (R4; narrowing it is
-      # CS2b of that plan). The whole tree below is also the answer to every doubt the
-      # selector cannot place, and CI, which the merge waits on, still runs every package on
-      # every push.
+      # they reach nothing the change touches. Five of the 139 are not in the whole tree's
+      # list: ./internal/imagebake, ./internal/imagecheck and ./internal/imagesurvey, dropped
+      # there by substring under its `-e /internal/image`, ./internal/runner/runnertest under
+      # its `-e /internal/runner`, and ./ee/keyservice/terraform, which its `go list ./...`
+      # leaves out. What a Go source
+      # change cannot narrow further is the reverse import graph and not the read map: the map
+      # marks 54 of its 152 packages `any`, and clearing every one of them would take
+      # policy.go from 144 to 140 (R4). Where the map is the only signal a change reaches, it
+      # is what narrows: scripts/retry.sh selects 57 packages where it selected 141 before the
+      # map named the walkers that read it. The
+      # whole tree below is also the answer to every doubt the selector cannot place, and CI,
+      # which the merge waits on, still runs every package on every push.
       # One test is left out with them, and it is the one that made ./scripts too big for
       # this step: TestLiveCheckScripts, which runs the bash tests of scripts/live-checks,
       # each driving a check's own script against fake tools on PATH. It is the bulk of the
@@ -235,7 +239,10 @@ workflows:
         fi
         if [ -n "$cli" ]; then
           w --junitfile reports/cli-update.xml go test $json -timeout 15m -p 2 -run '^TestU' ./internal/cli/ || rc=$?
-          w --junitfile reports/cli-rest.xml go test $json -timeout 30m -p 2 -run '^Test[^U]' ./internal/cli/ || rc=$?
+          # The rest is two shards by first letter (A-M, then N-Z but U), each about half the
+          # tests: one 30m shard could hit its cap with no failure and read as red.
+          w --junitfile reports/cli-rest-a.xml go test $json -timeout 20m -p 2 -run '^Test[A-M]' ./internal/cli/ || rc=$?
+          w --junitfile reports/cli-rest-b.xml go test $json -timeout 20m -p 2 -run '^Test[^A-MU]' ./internal/cli/ || rc=$?
         fi
         for pid in $pids; do wait "$pid" || rc=$?; done
         # The container's high-water memory since it started, the agent and the build cache

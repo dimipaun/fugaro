@@ -156,30 +156,26 @@ func CredentialsServiceServesChains(installed bool, plan ChainPlan) bool {
 }
 
 // VertexGrantForJob reports whether a job's account is planned the Vertex
-// permission on a project whose budget mode is mode.
+// permission on a project whose budget mode is mode. It is no in every mode.
 //
-// Under `enforce` it is not, and that is CS11's third rule: no run in flight
-// can hold the permission there, because a `vertex` run under an enforcing mode
-// is refused at bootstrap (runner.VertexBudgetRefusal, internal/runner's
-// checkBudget), so the grant release 1 takes away is one nothing can be using —
-// and the run that would have used it is one the gateway stops first. Release 2
-// (X8) takes it away in every mode, which is the change an `observe` project
-// waits for: there a run in flight really does authenticate to Vertex with its
-// own job account, and a plan that took the grant away would break it
-// mid-flight.
+// That is X8's release-2 rule: no job's account, and no shared project job's
+// account, is planned roles/aiplatform.user. The credentials service is the only
+// account that holds the permission, through its own custom role (CS11), and it
+// is what calls Vertex on a run's behalf (D3174) — so the API stays enabled and
+// the job's two Vertex names in the environment go with the grant.
 //
-// The empty mode — a caller that read no node (fugaro image, doctor,
-// --print-vars) — keeps the grant. It is not "not enforcing" by defaulting but
-// by the direction the whole file fails in: this answer drives the removal of a
-// permission a run in flight may be using, and a plan built without knowing the
-// project's mode must not be the plan that breaks one.
+// Release 1 (CS11) took the grant away under `enforce` alone, where a Vertex run
+// is refused at bootstrap anyway; release 2 takes it away on an `observe`
+// project too, which is safe only because no image that authenticates to Vertex
+// with its own job account may still launch — X1's image-age gate refuses one.
 //
-// One function because the two plan paths hold different documents of the same
-// fact — a repository root reads the published node (Inputs.Policy), the
-// installation reads its own record (localcfg.Budget.Mode) — and a second
-// spelling of this rule would be a second answer to it.
+// The mode is still passed because the two plan paths hold different documents
+// of the same fact — a repository root reads the published node
+// (Inputs.Policy), the installation reads its own record (localcfg.Budget.Mode),
+// and a caller that read no node passes "". None of them changes the answer now,
+// and a second spelling of this rule would be a second answer to it.
 func VertexGrantForJob(mode string) bool {
-	return mode != config.BudgetEnforce
+	return false
 }
 
 // reachesVertex reports whether this repository's runs reach Vertex at all:

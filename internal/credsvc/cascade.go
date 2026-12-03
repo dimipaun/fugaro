@@ -305,7 +305,7 @@ func personHalfOf(sc Scope) (PersonScope, bool) {
 
 // ownNamedEntries adds this repository's own named entries to the list the
 // crafts left (candidates): the offerings KS3 builds, read out of the bundle
-// through C1's accessor (contract-provider.md, ReadProviderKey).
+// through the resolver (ResolveProviderKey, contract-provider.md).
 //
 // They are two facts of the same family (R2, D3008), and both are derived from
 // the identity the service verified and never from anything the call says:
@@ -313,22 +313,24 @@ func personHalfOf(sc Scope) (PersonScope, bool) {
 //   - one entry per provider the call's own published policy names — the
 //     project's `providers` block, whose keys are the providers a run may route
 //     a model to (config.ModelProvider) and whose names are the credential half
-//     of the family's key. It is offered at tier C, and it carries the provider
-//     it is the key OF (creds.Credential.Provider): one provider's key serves
-//     one provider's models, and the tie is the only thing that keeps a list of
-//     several providers' keys from being served the wrong one — which models a
-//     key may serve at all is the selection's (creds' D3000 gate), not this
-//     function's.
+//     of the family's key. The repository's own entry is served where it holds
+//     one and the project's where it does not (D3670, D3672), and the resolver
+//     is what decides between the two. It is offered at tier C, and it carries
+//     the provider it is the key OF (creds.Credential.Provider): one provider's
+//     key serves one provider's models, and the tie is the only thing that
+//     keeps a list of several providers' keys from being served the wrong one —
+//     which models a key may serve at all is the selection's (creds' D3000
+//     gate), not this function's.
 //   - the repository's OWN Anthropic key, where the bundle holds one, at tier B
 //     (D3008). A repository with such an entry is served that key and not the
 //     project's — which ownKeyBeforeTheProjects is what enforces, because the
 //     two are both tier B and the paid tier is not what tells them apart.
 //
-// An entry the bundle does not hold is not offered: ReadProviderKey is what
-// answers that, and a candidate the service would then fail to attach is worse
-// than no candidate at all — the accessor's "no such credential" is the answer
-// that serves nobody, which is what a repository whose key was never copied
-// must meet.
+// An entry the bundle holds for neither the repository nor the project is not
+// offered: ResolveProviderKey is what answers that, and a candidate the service
+// would then fail to attach is worse than no candidate at all — the resolver's
+// "neither entry" is the answer that serves nobody, which is what a repository
+// whose key was never copied and whose project holds none must meet.
 //
 // The names are offered in a settled order (the providers sorted by name, the
 // Anthropic key after them) because the offered order is what breaks a tie
@@ -381,14 +383,21 @@ func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *
 // ownNamedEntry is one named entry of C1's family, offered with the tier the
 // call's list carries it at: the bundle's answer about this repository and this
 // credential's name, turned into the candidate's name — or nothing at all, for
-// an entry the bundle does not hold or a pair the family's naming rule refuses
-// (which no bundle can hold either, RepoCredentialKey being what writes one).
+// an entry the bundle holds neither for the repository nor for the project, or
+// a pair both naming rules refuse (which no bundle can hold either, what writes
+// one being RepoCredentialKey or ProjectProviderKey).
+//
+// It reads through the RESOLVER (ResolveProviderKey) and not through C1's
+// accessor alone: the offering must hold the project's provider entry for a
+// repository that has no entry of its own (D3670, D3671), and the resolver is
+// the one read that answers the repository's own entry first and falls back to
+// the project's. The candidate's name is the resolver's document key — the
+// repository family's for an override, the project family's for the fallback —
+// because that key is what the offering speaks (R5) and what tells the two arms
+// apart.
 func ownNamedEntry(b *Bundle, slug, credential string, tier creds.Tier) (creds.Credential, bool) {
-	if _, ok := ReadProviderKey(b, slug, credential); !ok {
-		return creds.Credential{}, false
-	}
-	name, err := RepoCredentialKey(slug, credential)
-	if err != nil {
+	_, name, ok := ResolveProviderKey(b, slug, credential)
+	if !ok {
 		return creds.Credential{}, false
 	}
 	return creds.Credential{Name: name, Tier: tier}, true
@@ -882,6 +891,16 @@ func entryFor(b *Bundle, c creds.Credential) (Entry, bool) {
 	// byName entry another kind put there.
 	if _, _, ok := RepoCredentialByKey(c.Name); ok {
 		return b.RepoCredential(c.Name)
+	}
+	// A member of the project's family (KindProviderProject) is answered here
+	// too, and before the tier-C arm below, for the same reason and by the same
+	// key: the offering holds the project's entry for a repository that has no
+	// entry of its own (ownNamedEntry, D3670, D3671), its candidate name is the
+	// family's document key, and the tier-C arm cannot answer it — that arm's
+	// name is the SINGLE project key's (config.ProviderKeySecret), so it would
+	// refuse every call the project entry should serve.
+	if provider, ok := ProjectProviderByKey(c.Name); ok {
+		return b.projectProvider(provider)
 	}
 	if c.Tier == creds.TierC {
 		e, ok := b.ProviderKey()

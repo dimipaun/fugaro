@@ -155,6 +155,59 @@ func TestDocsMobileFrontAgentNamesTheNeverListsRuleFour(t *testing.T) {
 	}
 }
 
+// TestDocsMobileFrontAgentDisclosureIsStated (mobile plan Task P5.4.8): SECURITY.md
+// owes a reader a section of its own for the front agent — what it is, that it
+// is a second model session rather than a run, and what it reads — and the
+// spend sentence D116 turns on: the conversation is the operator's own model
+// account and outside every cap Fugaro has, which is the sentence the phone's
+// screen carries. The section sits beside P5.2.10's and is not an edit of it.
+// Its red state is this pin: deleting the spend sentence from the section fails
+// here, which is the task's own Red step.
+func TestDocsMobileFrontAgentDisclosureIsStated(t *testing.T) {
+	const path = "SECURITY.md"
+	doc := readDoc(t, path)
+	if !strings.Contains(doc, "\n### The front agent's model session\n") {
+		t.Fatalf("%s has no `### The front agent's model session` section: the front agent is a second model session with a spend of its own, and the section is where the trust model states it", path)
+	}
+	section := flattenDoc(docSection(t, path, doc, "### The front agent's model session"))
+	for _, want := range []string{
+		// What it is: a second model session the phone talks to, and not a run.
+		"A phone's conversation with a front agent is a second model session, and it is not a run",
+		"It is hosted by the consumer the installation already runs",
+		"It holds no mailbox key",
+		// It holds no model credential of its own, and the spend is the fact D116
+		// turns on: the operator's own model account, outside every cap Fugaro has.
+		"the front agent holds no model credential of its own",
+		"what the conversation spends is the operator's own model account, and it is outside every cap Fugaro has",
+		// The cap is the design's recommendation and not a fact: the review of
+		// P5.4.8 found the section stating one that does not exist, and the pin
+		// below is what keeps the disclosure honest about it.
+		"no cap Fugaro enforces bounds it yet",
+		"is the design's recommendation (question 9) and not built",
+		// What the session is asked with, and what it can reach beside that:
+		// the review of P5.4.8 found the section claiming the session read
+		// nothing but the brief and the transcript while it is a Claude Code
+		// session with the default tools and no permission prompts in the
+		// consumer's own directory. The pins below are the real posture, and
+		// the fix that is owed before a credential is served.
+		"The session's prompt is the brief and the transcript, and its reach beside them is not bounded yet",
+		"a Claude Code session with its default tool set, its default settings sources and no permission prompts, started in the consumer's own working directory",
+		"passes no `--tools`, no `--setting-sources` and no `--strict-mcp-config`",
+		"always passes `--dangerously-skip-permissions`",
+		"nothing restricts the session yet",
+		// The retention as it is: the session's own record stays on the host,
+		// and a conversation abandoned before the "go" is never ended -- the
+		// claim that the session is deleted was false.
+		"The host's own record of the session is not deleted",
+		"Deleting that file is not built yet",
+		"72 hours",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("%s's front agent section lacks %q: the section is where the second model session and its spend are stated, and the phone's screen quotes it", path, want)
+		}
+	}
+}
+
 // TestDocsMobileFrontAgentHandoffSharesTheLauncher: P5.4.6 hands the brief to
 // the launcher P5.1d wrote, so `internal/orchestrator/resident_launch.go` has a
 // second writer and belongs in the shared-files table — a shared file no table

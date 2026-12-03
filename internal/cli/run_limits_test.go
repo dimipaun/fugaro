@@ -11,13 +11,11 @@ import (
 
 	"gocloud.dev/blob"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
-	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // limitsYAML is the fugaro.yaml the limits tests check out: the caps a launch
@@ -300,44 +298,6 @@ func TestRunRefusesTheLimitsOnARetryOfAStoredTask(t *testing.T) {
 	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestRunRefusesTheLimitsOnACloneWorkflowsOlderBaseImage: a checkout: clone
-// workflow has no build record to judge — it runs the installation's base image
-// as it is — so the same gate is judged against base_images.base itself, and it
-// names the fix that image has (fugaro update --base base, never an image
-// refresh of a workflow that is never built). The subject is the fields' and
-// not the flags', and the second half is the reason a task stays byte-identical
-// when nothing is given: a launch carrying no limit is not gated at all.
-func TestRunRefusesTheLimitsOnACloneWorkflowsOlderBaseImage(t *testing.T) {
-	f := newCloudFixture(t)
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, launchLimitsSince, -1)
-	f.appendConfig(t, "base_images: {base: "+older+"}\n")
-	testutil.IsolateGit(t)
-	other := mustSlug("github", "acme/other")
-	f.run.AddJob(gcp.JobName(other, "svc"), "2", "4Gi")
-	dir := t.TempDir()
-	testutil.Git(t, dir, "init", "-q")
-	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nworkflows:\n" +
-		"  svc: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"})
-	t.Chdir(dir)
-	_, _, err := execute(t, "run", "--run-id", "20261110-160000-abcd", "--max-usd", "3", "A task")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the launch refused on the base image", err)
-	}
-	for _, want := range []string{chainLimitsSubject, "fugaro " + launchLimitsSince + " or later",
-		older + ", release " + shiftRelease(t, launchLimitsSince, -1), "fugaro update --base base"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("err = %v, want it to name %q", err, want)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-	if _, _, err := execute(t, "run", "--run-id", "20261110-160001-abcd", "A task"); err != nil {
-		t.Fatalf("a launch carrying no limit must not be gated on the base image: %v", err)
 	}
 }
 

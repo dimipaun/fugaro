@@ -483,15 +483,30 @@ func TestGitHubSpec(t *testing.T) {
 	}
 }
 
+// TestVertexSpec: a `vertex` repository still reaches Vertex — the API stays
+// enabled and the credentials service keeps its own permission — while no job's
+// spec carries the grant or the two environment names that went with it (X8's
+// release 2): the service, not the job, is the account that calls Vertex
+// (D3174), so an agent that still read CLOUD_ML_REGION or
+// ANTHROPIC_VERTEX_PROJECT_ID would authenticate as an account holding no
+// permission.
 func TestVertexSpec(t *testing.T) {
 	rs, err := Repo(webappInputs(t))
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !rs.UsesVertex() {
+		t.Fatal("the repository stops reaching Vertex: the installation would disable the API and plan the service no permission, and its calls could not be made at all")
+	}
 	for _, name := range []string{"web", "api"} {
 		ws := rs.Workflows[name]
-		if !ws.Vertex || ws.Env["CLOUD_ML_REGION"] != "us-east5" || ws.Env["ANTHROPIC_VERTEX_PROJECT_ID"] != "proj-1234" {
-			t.Errorf("%s: vertex %v, env %v", name, ws.Vertex, ws.Env)
+		if ws.Vertex {
+			t.Errorf("%s: the job's account is planned the Vertex permission, want none in any budget mode", name)
+		}
+		for _, env := range []string{"CLOUD_ML_REGION", "ANTHROPIC_VERTEX_PROJECT_ID"} {
+			if got, ok := ws.Env[env]; ok {
+				t.Errorf("%s carries %s=%q: the two names go with the grant", name, env, got)
+			}
 		}
 		for env := range ws.SecretEnv {
 			if env == "CLAUDE_CODE_OAUTH_TOKEN" || env == "ANTHROPIC_API_KEY" {
@@ -554,99 +569,17 @@ repos:
 	return Inputs{LC: lc, Repo: "acme/webapp", Cfg: parseCfg(t, []byte(cloneYAML)), Installation: installationOutputs()}
 }
 
-// TestSpecCloneWorkflowRunsTheBase (design generic-tool.md §2, G3): a
-// checkout: clone workflow's job image is the local config's
-// base_images.base, not a derived image in the repository's own registry,
-// and the daily check never lists it, though it still checks a baked
-// sibling.
-//
-// Mutations (run, restore): (1) in workflow(), remove the `if w.Checkout ==
-// config.CheckoutClone` branch so Image is always the derived
-// ":latest" tag — the image assertion below fails (it would equal
-// ".../acme-webapp-<hash>/web:latest", not the base_images.base ref). (2) in
-// Repo()'s checked loop, remove the `Checkout != config.CheckoutClone &&`
-// clause — web then joins the check job's workflows and the "check covers
-// web" assertion fails.
-func TestSpecCloneWorkflowRunsTheBase(t *testing.T) {
-	in := cloneInputs(t)
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := in.LC.BaseImage(config.BaseKind)
-	if want == "" {
-		t.Fatal("fixture bug: no base_images.base")
-	}
-	if got := rs.Workflows["web"].Image; got != want {
-		t.Errorf("web's image = %q, want base_images.base %q", got, want)
-	}
-	if rs.Workflows["web"].Checkout != config.CheckoutClone {
-		t.Errorf("web's Checkout = %q, want %q", rs.Workflows["web"].Checkout, config.CheckoutClone)
-	}
-	if rs.Check == nil {
-		t.Fatal("no check job, want one covering api")
-	}
-	if slices.Contains(rs.Check.Workflows, "web") {
-		t.Errorf("check covers web, a checkout: clone workflow: %v", rs.Check.Workflows)
-	}
-	if !slices.Contains(rs.Check.Workflows, "api") {
-		t.Errorf("check does not cover api: %v", rs.Check.Workflows)
-	}
-}
-
-// TestSpecCloneVariantsRunTheBase: with a named Claude account allowed for
-// the repository, an oauth checkout: clone workflow gets one job per account
-// (gcp.WorkflowVariant), and every one of them runs base_images.base, never a
-// derived :latest tag; the daily check still never lists the clone workflow.
-func TestSpecCloneVariantsRunTheBase(t *testing.T) {
-	in := cloneInputs(t)
-	in.Cfg.Agent.Auth = "oauth"
-	in.LC = parseLC(t, `version: 1
-name: aurora
-gcp_project: proj-1234
-region: us-east5
-runs_bucket: fugaro-runs-proj-1234
-registry_host: us-east5-docker.pkg.dev/proj-1234
-base_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-0123abc}
-claude_accounts:
-  acme-personal:
-    allow_data_to: ["acme/webapp"]
-repos:
-  acme/webapp: { provider: github, base_branch: main, workflows: [web, api], github_app_id: "123456" }
-`)
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	variant := gcp.WorkflowVariant("web", "acme-personal")
-	want := in.LC.BaseImage(config.BaseKind)
-	for _, key := range []string{"web", variant} {
-		ws, ok := rs.Workflows[key]
-		if !ok {
-			t.Fatalf("no job spec %q: %v", key, slices.Sorted(maps.Keys(rs.Workflows)))
-		}
-		if ws.Image != want || ws.Checkout != config.CheckoutClone {
-			t.Errorf("%s: image %q, checkout %q; want %q, clone", key, ws.Image, ws.Checkout, want)
-		}
-		if _, ok := ws.Env[runner.CheckoutEnv]; ok {
-			t.Errorf("%s carries %s, want no such key: the deploy marks no checkout mode (CF2a, D3440)", key, runner.CheckoutEnv)
-		}
-	}
-	if rs.Check == nil || slices.Contains(rs.Check.Workflows, "web") || slices.Contains(rs.Check.Workflows, variant) {
-		t.Errorf("check job workflows = %v, want api only", rs.Check)
-	}
-}
-
 // TestJobSpecHasNoCheckoutEnv (CF2a, D3440): the deploy no longer marks a
 // job's checkout mode, so no workflow job carries FUGARO_CHECKOUT any more —
-// a clone, shared or baked job and a job whose image is a prebuilt catalog
-// entry alike. The runner decides from the tree the image holds, and the one
-// marker a job whose image holds no checkout still needs is FUGARO_REMOTE: a
-// clone, shared and prebuilt job carries it, a baked job carries neither.
+// a job whose fugaro.yaml says clone or shared, a baked one and a job whose
+// image is a prebuilt catalog entry alike. The runner decides from the tree
+// the image holds, and the one marker a job whose image holds no checkout
+// still needs is FUGARO_REMOTE: a prebuilt entry's job carries it, and the
+// retired clone and shared values behave as baked, so their jobs carry
+// neither.
 //
 // Mutation (run, restore): write ws.Env[runner.CheckoutEnv] = w.Checkout in
-// workflow() again — this test then fails on every clone, shared and prebuilt
-// job.
+// workflow() again — this test then fails on every job below.
 func TestJobSpecHasNoCheckoutEnv(t *testing.T) {
 	clone, err := Repo(cloneInputs(t))
 	if err != nil {
@@ -665,8 +598,8 @@ func TestJobSpecHasNoCheckoutEnv(t *testing.T) {
 		rs         RepoSpec
 		wantRemote map[string]bool
 	}{
-		{"clone", clone, map[string]bool{"web": true, "api": false}},
-		{"shared", shared, map[string]bool{"web": true, "api": false}},
+		{"a workflow that said clone", clone, map[string]bool{"web": false, "api": false}},
+		{"a workflow that said shared", shared, map[string]bool{"web": false, "api": false}},
 		{"prebuilt", prebuilt, map[string]bool{"api": true, "web": true, "bare": true, "pinned": true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -680,32 +613,6 @@ func TestJobSpecHasNoCheckoutEnv(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestSpecCloneSetsRemoteEnv (review C1): a clone job runs the installation's
-// base image, which holds no checkout, and nothing on Cloud Run names a
-// repository for it: FUGARO_CHECKOUT=clone alone would leave the runner with
-// nothing to clone. The job carries the repository's own credential-free
-// clone URL in FUGARO_REMOTE (runner.RemoteEnv), which fugaro exec's --remote
-// defaults to — repoURL is what checks that URL is https, carries no
-// credentials and is this repository's — and a baked workflow's job carries
-// no such key, so nothing baked changes.
-//
-// Mutation (run, restore): delete the `ws.Env[RemoteEnv] = c.repoURL` line in
-// workflow() — this test then fails: web's env has no FUGARO_REMOTE, and the
-// end-to-end test in internal/cli (TestExecCloneJobClonesTheRepositoryItWas
-// DeployedFor) fails with "this job has no repository to clone".
-func TestSpecCloneSetsRemoteEnv(t *testing.T) {
-	rs, err := Repo(cloneInputs(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := rs.Workflows["web"].Env[RemoteEnv]; got != "https://github.com/acme/webapp.git" {
-		t.Errorf("web's %s = %q, want the repository's clone URL", RemoteEnv, got)
-	}
-	if _, ok := rs.Workflows["api"].Env[RemoteEnv]; ok {
-		t.Errorf("api (baked) carries %s = %q, want no such key", RemoteEnv, rs.Workflows["api"].Env[RemoteEnv])
 	}
 }
 
@@ -912,65 +819,6 @@ func sharedInputs(t *testing.T) Inputs {
 	web.Checkout = config.CheckoutShared
 	in.Cfg.Workflows["web"] = web
 	return in
-}
-
-// TestSpecSharedWorkflowCarriesRemoteMarker (design
-// forge-authorship-images/shared-images.md §1, §6): a shared job's image
-// holds the dependency layer alone, so the run has to clone the source
-// itself, and the job names where from in FUGARO_REMOTE. One writer writes it,
-// the same code that writes it for a clone job, and a baked sibling's job
-// carries none: the job no longer marks its kind (CF2a, D3440), and the
-// refresh that moves a shared repository's job onto the shared digest has
-// nothing else to write.
-//
-// Mutation (run, restore): drop config.CheckoutShared from the writer's
-// condition in workflow() — this test then fails: web's env has no
-// FUGARO_REMOTE.
-func TestSpecSharedWorkflowCarriesRemoteMarker(t *testing.T) {
-	rs, err := Repo(sharedInputs(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws := rs.Workflows["web"]
-	if ws.Checkout != config.CheckoutShared {
-		t.Fatalf("web's Checkout = %q, want %q", ws.Checkout, config.CheckoutShared)
-	}
-	if got := ws.Env[RemoteEnv]; got != "https://github.com/acme/webapp.git" {
-		t.Errorf("web's %s = %q, want the repository's clone URL", RemoteEnv, got)
-	}
-	for _, env := range []string{runner.CheckoutEnv, RemoteEnv} {
-		if _, ok := rs.Workflows["api"].Env[env]; ok {
-			t.Errorf("api (baked) carries %s = %q, want no such key", env, rs.Workflows["api"].Env[env])
-		}
-	}
-}
-
-// TestSpecSharedRemoteIsCredentialFree (design
-// forge-authorship-images/shared-images.md §6, review mandate): the remote a
-// shared job clones from is the repository's own https, credential-free
-// clone URL — never a token-bearing one — because it is written by the same
-// repoURL-checked value a clone job's is, and a URL carrying credentials is
-// refused outright, before any job spec exists. A shared workflow is the
-// case this matters most for: nothing else in its job names a repository,
-// so the remote is the one thing that decides whose source the run gets.
-func TestSpecSharedRemoteIsCredentialFree(t *testing.T) {
-	in := sharedInputs(t)
-	in.RepoURL = "https://person-1:token-shaped@github.com/acme/webapp.git"
-	if _, err := Repo(in); err == nil {
-		t.Fatal("Repo accepted a clone URL carrying credentials for a checkout: shared workflow")
-	}
-
-	rs, err := Repo(sharedInputs(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	remote := rs.Workflows["web"].Env[RemoteEnv]
-	if !strings.HasPrefix(remote, "https://") {
-		t.Errorf("web's %s = %q, want an https URL", RemoteEnv, remote)
-	}
-	if strings.Contains(remote, "@") || strings.Contains(remote, "person-1") {
-		t.Errorf("web's %s = %q, want the repository's own URL with no credential in it", RemoteEnv, remote)
-	}
 }
 
 // TestNeedsBuildForSharedCheckout: a checkout: shared workflow does need a
@@ -2544,9 +2392,9 @@ func TestRepoAddressesIncludesCheckOnlyWhenChecked(t *testing.T) {
 			t.Errorf("a checked workflow's addresses are missing %s", want)
 		}
 	}
-	// A repository whose only workflow is checkout: clone: Repo sets no
-	// Check at all (the clone workflow is never in checked).
-	cloneLC := parseLC(t, `version: 1
+	// A repository whose only workflow turns its daily check off: Repo sets
+	// no Check at all (no workflow is in checked).
+	offLC := parseLC(t, `version: 1
 name: aurora
 gcp_project: proj-1234
 region: us-east5
@@ -2557,45 +2405,48 @@ repos:
   acme/webapp: { provider: github, base_branch: main, workflows: [web], github_app_id: "123456" }
 `)
 	in := repoRootInputs(t, `agent: { auth: api-key }`)
-	in.LC = cloneLC
+	in.LC = offLC
 	in.Cfg = parseCfg(t, []byte(`version: 1
 project: aurora
 git: { provider: github, base_branch: main }
 agent: { auth: api-key }
 workflows:
   web:
-    checkout: clone
+    rebuild: { check: off }
     commands: { build: npm run build, test: npm test }
 `))
-	clone, err := Repo(in)
+	unchecked, err := Repo(in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if clone.Check != nil {
-		t.Fatal("a repository whose only workflow is clone has a check spec")
+	if unchecked.Check != nil {
+		t.Fatal("a repository whose only workflow has its check off has a check spec")
 	}
-	for _, a := range clone.Addresses() {
+	for _, a := range unchecked.Addresses() {
 		if strings.Contains(a, "check") {
 			t.Errorf("a repository with no checked workflow still names %s", a)
 		}
 	}
 }
 
-// The vertex grant exists only for agent.auth: vertex, so the oauth
-// fixture can never pin it: the vertex fixture does, and the oauth one is
-// the negative half.
+// No spec's addresses name a job's Vertex grant: X8's release 2 plans no job's
+// account roles/aiplatform.user in any budget mode, so modules/workflow declares
+// no member for Addresses to name — neither for agent.auth: vertex nor for an
+// oauth repository. The vertex fixture keeps its one workflow (no named
+// variants), which is the shape this test still reads.
 func TestRepoAddressesVertexIsNotUnderOAuth(t *testing.T) {
 	const vertexGrant = `google_project_iam_member.vertex`
-	oauth := repoRootSpec(t, repoRootOAuthAgent).Addresses()
-	if slices.ContainsFunc(oauth, func(a string) bool { return strings.Contains(a, vertexGrant) }) {
-		t.Error("the oauth spec's addresses name a vertex grant")
+	for name, spec := range map[string]RepoSpec{
+		"oauth":  repoRootSpec(t, repoRootOAuthAgent),
+		"vertex": repoRootSpec(t, repoRootVertexAgent),
+	} {
+		if slices.ContainsFunc(spec.Addresses(), func(a string) bool { return strings.Contains(a, vertexGrant) }) {
+			t.Errorf("the %s spec's addresses name a vertex grant, which no module declares any more", name)
+		}
 	}
 	vertex := repoRootSpec(t, repoRootVertexAgent)
 	if got, want := variantKeys(vertex.Addresses()), []string{"web"}; !slices.Equal(got, want) {
 		t.Errorf("vertex variant keys = %v, want %v (vertex has no named variants)", got, want)
-	}
-	if !slices.Contains(vertex.Addresses(), `module.repo.module.workflow["web"].`+vertexGrant+`[0]`) {
-		t.Error("the vertex spec's addresses are missing the vertex grant")
 	}
 }
 
@@ -5658,42 +5509,6 @@ func TestBakedWorkflowKeepsItsOwnImageBesideAPrebuiltDefault(t *testing.T) {
 	}
 	if got := rs2.Workflows["bare"].CatalogEntry; got != "standard" {
 		t.Errorf("the workflow without a dockerfile: runs entry %q, want the project's default standard", got)
-	}
-}
-
-// TestCloneWorkflowAcceptsAPrebuiltCatalogEntry: the catalog does not speak
-// for a clone workflow at all — its job runs the installation's base image —
-// so a prebuilt entry in the project's catalog is inert for it and the spec is
-// built. The workflow is `bare` — one that names no entry and needs nothing —
-// because checkout: clone and a catalog reference are refused together
-// (internal/config), so a control built on the pinned or tag-covering workflow
-// would be refused before the catalog was asked. The check below holds that:
-// the configuration this control runs on is one a repository can write, and the
-// same one with a reference added is not.
-func TestCloneWorkflowAcceptsAPrebuiltCatalogEntry(t *testing.T) {
-	in := catalogInputs(t, &config.Catalog{Entries: prebuiltCatalogEntries()})
-	w := in.Cfg.Workflows["bare"]
-	w.Checkout = config.CheckoutClone
-	in.Cfg.Workflows = map[string]config.Workflow{"bare": w}
-	if ps := config.Validate(in.Cfg); len(ps) > 0 {
-		t.Fatalf("the control's own configuration is refused before it reaches the catalog, so it proves nothing about a clone job: %v", ps)
-	}
-	refused := *in.Cfg
-	withRef := refused.Workflows["bare"]
-	withRef.Needs = []string{"jvm"}
-	refused.Workflows = map[string]config.Workflow{"bare": withRef}
-	if ps := config.Validate(&refused); len(ps) == 0 {
-		t.Fatal("checkout: clone alongside needs: is accepted, so the check above cannot tell a clone shape from one a repository cannot write")
-	}
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatalf("Repo = %v, want no error: the catalog does not speak for a clone workflow", err)
-	}
-	if got, want := rs.Workflows["bare"].Image, in.LC.BaseImage(config.BaseKind); got != want {
-		t.Errorf("the clone workflow's image = %q, want the installation's base image %q", got, want)
-	}
-	if got := rs.Workflows["bare"].CatalogEntry; got != "" {
-		t.Errorf("the clone workflow runs catalog entry %q, want none: the catalog does not speak for a clone workflow", got)
 	}
 }
 
