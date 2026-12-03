@@ -322,3 +322,37 @@ func TestResultCarriesNotices(t *testing.T) {
 		}
 	}
 }
+
+// TestHoldShowsNeedsYouWithTheReason: a stage that holds a repository reports
+// it with the contract's own needs-you state and the reason (Hold), so the
+// output contract is unchanged and a reader of the document sees a repository
+// the owner still owes beside the ones that are done — and the run's summary
+// prints it, one line per held repository (D3644).
+func TestHoldShowsNeedsYouWithTheReason(t *testing.T) {
+	const reason = "the job listing answered 403"
+	var log []string
+	ledger := &Ledger{}
+	ledger.Hold("acme/app", reason)
+	var b bytes.Buffer
+	opts := yesOpts()
+	opts.Out = &b
+	s := &holding{fake: &fake{name: Repository, log: &log}, Ledger: ledger}
+	res, err := Run(context.Background(), []Stage{s}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res.Stages[0]
+	if len(got.Repos) != 1 {
+		t.Fatalf("the stage reported %+v, want the one held repository's line", got.Repos)
+	}
+	want := RepoLine{Repo: "acme/app", State: RepoNeedsYou, Detail: reason}
+	if got.Repos[0] != want {
+		t.Errorf("the held repository's line is %+v, want %+v: the existing needs-you state with the reason, and no new state", got.Repos[0], want)
+	}
+	if len(got.Held) != 1 || got.Held[0] != "acme/app" {
+		t.Errorf("the stage's held set is %v, want [acme/app]", got.Held)
+	}
+	if !strings.Contains(b.String(), "held for you (repository): acme/app: "+reason) {
+		t.Errorf("the summary does not print the held repository with its reason:\n%s", b.String())
+	}
+}

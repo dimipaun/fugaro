@@ -241,7 +241,7 @@ func lintPlugin(root string) []string {
 		out = append(out, lintBangShell(f)...)
 		out = append(out, cmds.lint(f)...)
 	}
-	out = append(out, lintSkillsOnly(root)...)
+	out = append(out, lintPluginLayout(root)...)
 	return out
 }
 
@@ -575,12 +575,13 @@ var (
 // It refuses a coding agent's session itself, at the terminal it needs, and
 // this list is the other half of that: a skill never tells an agent to run it.
 //
-// creds set and creds ls (C1.25, Q6) are the owner's for a sharper reason than
-// any of the above: the credentials service's whole credential set is ONE
-// Secret Manager secret, and the only way to write one entry is to read the
-// document that holds them all. A skill that told an agent to run either would
-// be telling it to read every model credential the service issues.
-var ownerCommands = []string{"fugaro budget set", "fugaro budget kill", "fugaro budget resume", "fugaro secrets set", "fugaro secrets allow", "fugaro secrets deny", "fugaro project policy publish", "fugaro managed flag", "fugaro creds set", "fugaro creds ls"}
+// creds set (C1.25, Q6) is the owner's for a sharper reason than any of the
+// above: the credentials service's whole credential set is ONE Secret Manager
+// secret, and the only way to write one entry is to read the document that
+// holds them all. A skill that told an agent to run it would be telling it to
+// read every model credential the service issues. creds ls prints names only
+// and an agent may run it (the owner's ruling of 2026-12-02).
+var ownerCommands = []string{"fugaro budget set", "fugaro budget kill", "fugaro budget resume", "fugaro secrets set", "fugaro secrets allow", "fugaro secrets deny", "fugaro project policy publish", "fugaro managed flag", "fugaro creds set"}
 
 // userRunsAllowed is every command a user-runs block may hold.
 // `fugaro upgrade` left this list with the command (U4 of
@@ -1043,16 +1044,18 @@ func paidCommandUnder(path string) string {
 // makes the plugin do anything.
 var manifestKeys = []string{"name", "version", "description", "author", "repository", "license", "homepage", "keywords"}
 
-// lintSkillsOnly: a plugin is code that runs with the user's rights, so it
-// carries skills and nothing else (design §4.6 test 7, §9). Everything is by
-// allowlist: the plugin directory holds skills/ and .claude-plugin/ (and Go
-// tests and fixtures, which are not part of what is loaded); a skill holds
-// SKILL.md and reference/*.md; the manifest directory holds the manifest; the
-// manifest has only metadata keys.
-func lintSkillsOnly(root string) []string {
+// lintPluginLayout: a plugin is code that runs with the user's rights, so
+// everything it ships is by allowlist: skills/ (SKILL.md and reference/*.md),
+// .claude-plugin/ (the manifest) and, since the session-start reminder, the
+// one hooks/hooks.json — a plain command that prints the working skill's
+// reporting rules, reads nothing and runs no Fugaro command (hooks_test.go
+// holds its text to the skill). Go tests and fixtures are not part of what is
+// loaded. This is design §4.6 test 7 widened by exactly the one hook the
+// reminder needs: nothing else under hooks/, and no other hook anywhere.
+func lintPluginLayout(root string) []string {
 	var out []string
 	bad := func(rel, why string) {
-		out = append(out, fmt.Sprintf("plugin/%s: %s (the plugin carries skills only)", rel, why))
+		out = append(out, fmt.Sprintf("plugin/%s: %s (the plugin carries skills and its one reminder hook)", rel, why))
 	}
 	top, err := os.ReadDir(root)
 	if err != nil {
@@ -1061,9 +1064,9 @@ func lintSkillsOnly(root string) []string {
 	for _, e := range top {
 		n := e.Name()
 		switch {
-		case n == "skills" || n == ".claude-plugin" || n == "testdata" || strings.HasSuffix(n, "_test.go"):
+		case n == "skills" || n == ".claude-plugin" || n == "hooks" || n == "testdata" || strings.HasSuffix(n, "_test.go"):
 		default:
-			bad(n, "not a skill or the manifest")
+			bad(n, "not a skill, the manifest or the hooks file")
 		}
 	}
 	err = filepath.WalkDir(filepath.Join(root, "skills"), func(path string, d fs.DirEntry, err error) error {
@@ -1096,6 +1099,13 @@ func lintSkillsOnly(root string) []string {
 		for _, e := range entries {
 			if !slices.Contains([]string{"plugin.json", "marketplace.json"}, e.Name()) {
 				bad(".claude-plugin/"+e.Name(), "not the manifest")
+			}
+		}
+	}
+	if entries, err := os.ReadDir(filepath.Join(root, "hooks")); err == nil {
+		for _, e := range entries {
+			if e.Name() != "hooks.json" {
+				bad("hooks/"+e.Name(), "the plugin's one reminder hook is hooks.json")
 			}
 		}
 	}
@@ -1491,15 +1501,13 @@ func TestLintRejectsBudgetOutsideUserRuns(t *testing.T) {
 	expectViolation(t, demoTree(t, "Run `fugaro --project p managed flag my-proj-123`.\n"), "an owner's command")
 }
 
-// TestLintRejectsCredsOutsideUserRuns: C1.25's two commands are the owner's on
-// the same terms as the budget ones and for a sharper reason — the credentials
+// TestLintRejectsCredsOutsideUserRuns: C1.25's writer is the owner's on the
+// same terms as the budget ones and for a sharper reason — the credentials
 // service's credentials are one bundle secret, so writing one entry means
 // reading them all — and the value goes in on stdin, never as an argument.
 func TestLintRejectsCredsOutsideUserRuns(t *testing.T) {
 	for _, c := range []string{
 		"fugaro creds set claude-oauth-token",
-		"fugaro creds ls",
-		"fugaro --project p creds ls",
 		"fugaro creds set claude-oauth-token < token-file",
 	} {
 		expectViolation(t, demoTree(t, "Run `"+c+"`.\n"), "an owner's command")
@@ -1600,24 +1608,24 @@ func TestLintChecksReferenceFiles(t *testing.T) {
 	expectViolation(t, root, "skills/demo/reference/bad.md:3")
 }
 
-// TestPluginHasSkillsOnly: nothing in the plugin but skills (SKILL.md and
-// reference/*.md) and a metadata-only manifest, by allowlist (design §4.6
-// test 7).
-func TestPluginHasSkillsOnly(t *testing.T) {
+// TestPluginLayout: nothing in the plugin but skills (SKILL.md and
+// reference/*.md), hooks/hooks.json (the one session-start reminder hook) and
+// a metadata-only manifest, by allowlist (design §4.6 test 7).
+func TestPluginLayout(t *testing.T) {
 	for _, name := range []string{
-		"hooks/hooks.json", "commands/x.md", "agents/x.md", "bin/x", ".mcp.json", "settings.json", "scripts/run.sh",
+		"hooks/other.json", "hooks/run.sh", "commands/x.md", "agents/x.md", "bin/x", ".mcp.json", "settings.json", "scripts/run.sh",
 		"skills/demo/scripts/run.sh", "skills/demo/hooks.json", "skills/demo/reference/x.sh", "skills/demo/reference/deep/x.md", "skills/demo/notes.md",
 		".claude-plugin/hooks.json",
 	} {
 		root := fixture(t, map[string]string{"skills/demo/SKILL.md": goodSkill("x\n"), name: "{}"})
-		expectViolation(t, root, "the plugin carries skills only")
+		expectViolation(t, root, "the plugin carries skills and its one reminder hook")
 	}
 	for _, key := range []string{"hooks", "mcpServers", "commands", "agents", "skills", "lspServers", "settings", "env", "outputStyles"} {
 		root := fixture(t, map[string]string{
 			"skills/demo/SKILL.md":       goodSkill("x\n"),
 			".claude-plugin/plugin.json": fmt.Sprintf(`{"name":"fugaro","version":"1.2.3",%q:{}}`, key),
 		})
-		expectViolation(t, root, "the plugin carries skills only")
+		expectViolation(t, root, "the plugin carries skills and its one reminder hook")
 	}
 	root := fixture(t, map[string]string{
 		"skills/demo/SKILL.md":       goodSkill("x\n"),
@@ -1629,7 +1637,7 @@ func TestPluginHasSkillsOnly(t *testing.T) {
 	if err := os.Symlink("/etc/hosts", filepath.Join(link, "skills", "demo", "reference")); err == nil {
 		expectViolation(t, link, "a symbolic link")
 	}
-	for _, v := range lintSkillsOnly(".") {
+	for _, v := range lintPluginLayout(".") {
 		t.Error(v)
 	}
 }
