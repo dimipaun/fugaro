@@ -35,6 +35,7 @@ test('the door exports the client, the paths, the codes and the three fakes', ()
     'REGISTRATION_KIND',
     'REGISTRATION_TEXT',
     'SPEAK_CODES',
+    'SPEND_STATEMENT',
     'STORE_CODES',
     'createMailboxClient',
     'evaluateConnection',

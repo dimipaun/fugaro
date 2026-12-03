@@ -155,6 +155,42 @@ func TestDocsMobileFrontAgentNamesTheNeverListsRuleFour(t *testing.T) {
 	}
 }
 
+// TestDocsMobileFrontAgentDisclosureIsStated (mobile plan Task P5.4.8): SECURITY.md
+// owes a reader a section of its own for the front agent — what it is, that it
+// is a second model session rather than a run, and what it reads — and the
+// spend sentence D116 turns on: the conversation is the operator's own model
+// account and outside every cap Fugaro has, which is the sentence the phone's
+// screen carries. The section sits beside P5.2.10's and is not an edit of it.
+// Its red state is this pin: deleting the spend sentence from the section fails
+// here, which is the task's own Red step.
+func TestDocsMobileFrontAgentDisclosureIsStated(t *testing.T) {
+	const path = "SECURITY.md"
+	doc := readDoc(t, path)
+	if !strings.Contains(doc, "\n### The front agent's model session\n") {
+		t.Fatalf("%s has no `### The front agent's model session` section: the front agent is a second model session with a spend of its own, and the section is where the trust model states it", path)
+	}
+	section := flattenDoc(docSection(t, path, doc, "### The front agent's model session"))
+	for _, want := range []string{
+		// What it is: a second model session the phone talks to, and not a run.
+		"A phone's conversation with a front agent is a second model session, and it is not a run",
+		"It is hosted by the consumer the installation already runs",
+		"It holds no mailbox key",
+		// It holds no model credential of its own, and the spend is the fact D116
+		// turns on: the operator's own model account, outside every cap Fugaro has.
+		"the front agent holds no model credential of its own",
+		"what the conversation spends is the operator's own model account, and it is outside every cap Fugaro has",
+		"the front agent's own cap lives in the installation's config and is enforced by the host",
+		// What it reads, and the retention.
+		"What the session reads is the brief and the transcript, and nothing else",
+		"the host's session is deleted when the conversation ends",
+		"72 hours",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("%s's front agent section lacks %q: the section is where the second model session and its spend are stated, and the phone's screen quotes it", path, want)
+		}
+	}
+}
+
 // TestDocsMobileFrontAgentHandoffSharesTheLauncher: P5.4.6 hands the brief to
 // the launcher P5.1d wrote, so `internal/orchestrator/resident_launch.go` has a
 // second writer and belongs in the shared-files table — a shared file no table
