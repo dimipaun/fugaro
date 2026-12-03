@@ -425,10 +425,8 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 	}
 	// The external ticket is the other such pair, with a THIRD state, and it is
 	// not a bug in the launch that writes it: the daemon's launch copies the
-	// item's id into the task, and externalSkew — the one thing that ever clears
-	// it — DROPS it rather than refusing the attempt when the job image predates
-	// the release that reads the field (a task an older runner refuses is a
-	// paid-for attempt that never started, that gate's own reason). So a stored
+	// item's id into the task, and a launch that could not carry it drops it
+	// rather than refusing the attempt. So a stored
 	// task carrying no ticket where the item names one is a task a launch really
 	// wrote, and refusing it would strand an approved attempt on every tick. An
 	// empty task field is read as the item's own; a task naming a DIFFERENT

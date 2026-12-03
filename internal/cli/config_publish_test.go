@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -639,24 +637,6 @@ func TestFanOutNeverGuessesAProviderFromTheLayerDefault(t *testing.T) {
 // provider the same way, never guessing from the layer's default; a
 // build record that only the guessed (wrong) slug would find must stay
 // unseen.
-func TestWarnOldImagesNeverGuessesAProviderFromTheLayerDefault(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	data, err := json.Marshal(imagecheck.Record{Version: 1, Repo: "acme/other", Workflow: "svc", BaseRef: release050, FugaroVersion: "0.5.0"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	guessedSlug := mustSlug("bitbucket", "acme/other")
-	fake.Put("fugaro-runs-proj-1234", imagecheck.RecordKey(guessedSlug, "svc"), data)
-	env := envOnRepos(b, map[string]localcfg.Repo{"acme/other": {Workflows: []string{"svc"}}})
-	var w bytes.Buffer
-	warnOldImages(ctx, &w, env)
-	if w.String() != "" {
-		t.Fatalf("warned using a provider guessed from the layer's default: %s", w.String())
-	}
-}
-
 // Review Focus 4: during a fan-out the main object IS already published,
 // so a copy's 403 must not say "nothing was published".
 func TestFanOutForbiddenMessageDoesNotClaimNothingWasPublished(t *testing.T) {

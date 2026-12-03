@@ -6,12 +6,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -380,78 +378,6 @@ func TestRecipesSkewAdmitsACurrentServiceBesideAnOlderBasePin(t *testing.T) {
 // one command that brings both the installation and this repository's images
 // to it (fugaro update).
 
-// TestRecipesSkewRefusesResolvedL3OutsideACheckout: the levels a launch
-// resolves are not the task field, and a launch from outside the repository's
-// checkout — `fugaro run --repo acme/app` from anywhere else — reads no
-// configuration file at all (launchFileConfig), which is a different thing
-// from a repository that configures nothing. --mode critical is the
-// launcher's own request and is in the task either way, so the level 3 it
-// resolves is known here too; a 0.15.0 image runs the launch without the
-// adversarial step the mode asks for, in silence.
-//
-// Mutation (return early from launchReviewLevelsAsk when the file's
-// configuration is nil, as an unreadable file's stand-in): the 0.15.0 launch
-// below succeeds.
-func TestRecipesSkewRefusesResolvedL3OutsideACheckout(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	testutil.IsolateGit(t)
-	t.Chdir(t.TempDir())
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.15.0")
-	args := []string{"run", "--repo", "acme/app", "--mode", "critical", "--run-id", "20261007-100000-abcd", "Fix it."}
-	_, _, err := execute(t, args...)
-	if err == nil || !strings.Contains(err.Error(), "review level 3 (its adversarial step)") || ExitCode(err) != ExitUserError {
-		t.Fatalf("0.15.0: err = %v, want the level 3 refusal", err)
-	}
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.16.0")
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--mode", "critical", "--run-id", "20261007-100000-abce", "Fix it."); err != nil {
-		t.Fatalf("0.16.0: %v", err)
-	}
-}
-
-// TestRecipesSkewRefusesLevelsCarriedByTheTaskLayerOutsideACheckout: a
-// launch from outside the repository's checkout reads no fugaro.yaml
-// (TestRecipesSkewRefusesResolvedL3OutsideACheckout), but it is not without
-// configuration: the task carries the project layer itself (spec.ProjectLayer,
-// embedProjectLayer), and the layer's defaults are what any file of that
-// repository would have been resolved over. A layer that turns critical on
-// by default resolves level 3 with no flag at all, and a layer that writes
-// defaults.agent.levels writes a level block; a 0.15.0 image runs either
-// launch in silence, so both are the gate's to refuse.
-//
-// Mutation (resolve the empty configuration as before the fix, dropping the
-// layer, in launchReviewLevelsAsk's nil-config branch): the 0.15.0 launches
-// below succeed.
-func TestRecipesSkewRefusesLevelsCarriedByTheTaskLayerOutsideACheckout(t *testing.T) {
-	for _, tc := range []struct{ name, layer, ask string }{
-		// The layer's own mode: no --mode, no task field, level 3 from
-		// defaults.rigor.
-		{"the layer's rigor default", layerWithDefaults("  rigor: { default: critical }\n"),
-			"review level 3 (its adversarial step)"},
-		// The layer's own levels block (L1.3): the resolution turns no level
-		// on, and the block alone is what the 0.15.0 runner cannot read.
-		{"the layer's agent.levels", layerWithRoles("levels: { l3: { model: deepseek/deepseek-v4-pro } }"),
-			"fugaro.yaml's agent.levels (l3.model)"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newCloudFixture(t)
-			publishedLayer(t, f, tc.layer)
-			isolateCache(t)
-			testutil.IsolateGit(t)
-			t.Chdir(t.TempDir())
-			writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.15.0")
-			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261007-100000-abcd", "Fix it.")
-			if err == nil || !strings.Contains(err.Error(), tc.ask) || ExitCode(err) != ExitUserError {
-				t.Fatalf("0.15.0: err = %v, want the refusal naming %q", err, tc.ask)
-			}
-			writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.16.0")
-			if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261007-100000-abce", "Fix it."); err != nil {
-				t.Fatalf("0.16.0: %v", err)
-			}
-		})
-	}
-}
-
 // TestRecipesSkewRefusesAResolutionThatRefused: config.ResolveLevels returns
 // zero levels beside its refusal, and zero reads as "no level is on" — the
 // fail-open direction. Since L3.2 the launch refuses on that refusal itself,
@@ -483,40 +409,6 @@ func TestRecipesSkewRefusesAResolutionThatRefused(t *testing.T) {
 	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Fatalf("the refused launches started %d executions, want none", n)
-	}
-}
-
-// TestRecipesSkewJudgesAProjectOrCatalogRecipe: the L1 insertion ask is not
-// blind to a recipe the launcher did not read out of a checkout, because a
-// project or catalog recipe never needs one: the launcher embeds its text in
-// the task when it resolves the name (taskRecipeEmbedding), so the task's own
-// bytes are the recipe the run gets and its steps are judged from them, the
-// same as a repository recipe's.
-//
-// Mutation (drop the embedded text from the gate's read, so a project or
-// catalog recipe reaches config.ResolveLevels as nil): the 0.15.0 launch below
-// succeeds, silently dropping the first-line step the run would insert.
-func TestRecipesSkewJudgesAProjectOrCatalogRecipe(t *testing.T) {
-	for _, tc := range []struct{ name, recipe, text string }{
-		{"a project recipe", "mine", "version: 1\nname: mine\nsteps:\n  - review: {}\n"},
-		{"a catalog recipe", "solo", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newCloudFixture(t)
-			if tc.text != "" {
-				projectRecipesFixture(t, f, map[string]string{tc.recipe: tc.text})
-			}
-			checkoutWorkflows(t, "  first_line_review: \"on\"\n", "  web: { commands: { build: sh build.sh, test: sh test.sh } }\n")
-			writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.15.0")
-			_, _, err := execute(t, "run", "--repo", "acme/app", "--recipe", tc.recipe, "--mode", "pro", "--run-id", "20261007-100000-abcd", "Fix it.")
-			if err == nil || !strings.Contains(err.Error(), "review level 1 (a first-line step the run inserts) needs a job image") || ExitCode(err) != ExitUserError {
-				t.Fatalf("0.15.0: err = %v, want the level 1 refusal", err)
-			}
-			writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.16.0")
-			if _, _, err := execute(t, "run", "--repo", "acme/app", "--recipe", tc.recipe, "--mode", "pro", "--run-id", "20261007-100000-abce", "Fix it."); err != nil {
-				t.Fatalf("0.16.0: %v", err)
-			}
-		})
 	}
 }
 
@@ -567,88 +459,6 @@ func TestRecipesSkewJudgesARecipeItCannotRead(t *testing.T) {
 	}
 	if ask := reviewLevelsAsk(levels, nil, cfg, nil, false); ask != "" {
 		t.Errorf("a recipe that was read asked %q, want nothing", ask)
-	}
-}
-
-// TestRecipesSkewRefusesReviewLevelsWithoutABuildRecord: the gate's judge is
-// the build record, which is what says which binary the image runs: a launch
-// that asks for levels and has no record to read is refused rather than waved
-// through — a record that is missing, unreadable or silent about its base is
-// not evidence of an image that acts on levels, and a 0.15.0 runner accepts the
-// keys and acts on none of them.
-//
-// Mutation (make checkReviewLevelsImage return nil for a record it cannot
-// read): both refusals below disappear and the launches stand.
-func TestRecipesSkewRefusesReviewLevelsWithoutABuildRecord(t *testing.T) {
-	f := newCloudFixture(t)
-	checkoutWorkflows(t, "", "  web: { commands: { build: sh build.sh, test: sh test.sh } }\n")
-	// No record at all is the case this test opens with, and the fixture's own
-	// build record is one (AB4, F7: a launch that mints needs the seal's image
-	// gate to find a record it can read).
-	if err := removeBuildRecord(f); err != nil {
-		t.Fatal(err)
-	}
-	levels := filepath.Join(t.TempDir(), "levels.yaml")
-	if err := os.WriteFile(levels, []byte("l2:\n  none: true\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	launch := func(id string) error {
-		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "--review-levels", levels, "Fix it.")
-		return err
-	}
-	if err := launch("20261007-100000-abcd"); err == nil ||
-		!strings.Contains(err.Error(), "the task's review_levels (l2.none) needs a job image") ||
-		!strings.Contains(err.Error(), "has no build record") || ExitCode(err) != ExitUserError {
-		t.Fatalf("no record: err = %v, want the levels gate's refusal", err)
-	}
-	data, err := json.Marshal(imagecheck.Record{Version: 1, Repo: "acme/app", Workflow: "web", FugaroVersion: "0.5.0"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeBucketFile(t, f, imagecheck.RecordKey(appSlug, "web"), string(data))
-	if err := launch("20261007-100000-abce"); err == nil ||
-		!strings.Contains(err.Error(), "the task's review_levels (l2.none) needs a job image") ||
-		!strings.Contains(err.Error(), "does not say which base image it was built from") {
-		t.Fatalf("a record with no base_ref: err = %v, want the levels gate's refusal", err)
-	}
-	// And a dated record is what the launch is judged on: at the release the
-	// gate names, the same launch stands.
-	writeBuildRecord(t, f, appSlug, "web", release0160)
-	if err := launch("20261007-100000-abcf"); err != nil {
-		t.Fatalf("0.16.0: %v", err)
-	}
-}
-
-// TestRecipesSkewRefusesTheOwnerFloorOnOldImage: the owner's floor (D722, G1)
-// is the one thing about levels a repository's own configuration cannot
-// express — it lives in the policy node, which only the owner writes — and a
-// run it raises has to be refused on an image whose runner reads no levels at
-// all: a 0.15.0 run drops the floor in silence, which is the state D722 exists
-// to prevent. Driving the whole launch pins the gate's own policy read, the
-// mode the floor is looked up under, and the ask it produces together.
-//
-// Mutation (drop the floor read from launchReviewLevelsAsk, so floor stays
-// nil): the 0.15.0 launch below succeeds.
-func TestRecipesSkewRefusesTheOwnerFloorOnOldImage(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	// The node is the current version's, so policyImageGate judges the image
-	// first: a job image older than the release that introduced the node's
-	// version is refused there, before the floor's own gate is reached. That
-	// is what the 0.15.0 image meets below, and it is the refusal that matters
-	// to the owner (the run never starts on an image that cannot read the node,
-	// floor or no floor).
-	publishPolicy(t, f, `{"version":`+strconv.Itoa(projectpolicy.Version)+`,"allow_repos":["github/acme/*"],"review_floor":{"pro":["l3"]}}`)
-	isolateCache(t)
-	testutil.IsolateGit(t)
-	t.Chdir(t.TempDir())
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.15.0")
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--mode", "pro", "--run-id", "20261007-100000-abcd", "Fix it.")
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("0.15.0: err = %v, want a user-error refusal of the old image", err)
-	}
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+projectpolicy.VersionSince[projectpolicy.Version])
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--mode", "pro", "--run-id", "20261007-100000-abce", "Fix it."); err != nil {
-		t.Fatalf("0.16.0: %v", err)
 	}
 }
 

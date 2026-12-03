@@ -4,14 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
-	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -27,55 +25,15 @@ import (
 // (docs/gcp-live-checklist.md) passed on 2026-10-17: the release named by
 // cloneSince is tagged, its runner reads FUGARO_CHECKOUT and makes the
 // blobless clone, and the check proved a checkout: clone workflow end to end
-// on the installation's own release base image. It is what makes the two
-// disabled-state behaviors below inert:
-//   - checkCloneImageSince's cloneSince-specific branches (the
-//     "notShipped" wording) no longer fire: a checkout: clone launch is
-//     judged by cloneSince alone, exactly like every other *Since gate —
-//     an image older than 0.7.5 is refused with the ordinary "upgrade your
-//     base image" line, and a ref with no release tag (a dev build, a
-//     hand-pushed image, an --image-source mirror) is only warned about;
-//   - refuseClonesNotShipped returns nil, so fugaro update --repo and fugaro
-//     image refresh deploy and move a checkout: clone workflow's job the
-//     way they do any other.
+// on the installation's own release base image. It is what makes
+// refuseClonesNotShipped return nil, so fugaro update and fugaro image
+// refresh deploy and move a checkout: clone workflow's job the way they do
+// any other.
 //
-// Both stay in the tree, behind this constant, for the same reason every
-// other shipped flag here keeps its gate: the flip is one boolean, and a
-// test that pins the shipped behavior fails the moment it is flipped back
-// (TestCheckCloneImageSinceAtCloneSince, TestPlanRepoAcceptsCloneWorkflow,
-// TestRefreshMovesCloneJob, TestDocsCheckoutSaysWhetherCloneIsShipped).
 // Nothing here should ever flip it back: 0.9.0 ships checkout: clone, and a
 // later release that had to un-ship it would be a different decision, made
 // in its own PR with the check's failure as its evidence.
 const cloneShipped = true
-
-// providerServedSubject and providerServedKnows are this gate's two names in
-// the family's sentence (checkImageSince): what is refused (a launch whose run
-// holds no provider key of its own) and what its job image's runner has to know
-// (the credentials service as the source of one). The refusal carries no alt:
-// the fact's route is the whole of what a provider call travels on, so there is
-// no other way for an older image to be given a key.
-
-// identitySubject and identityKnows are this gate's two names in the family's
-// sentence (checkImageSince): what is refused (a launch whose run claims its
-// identity from the service) and what its job image's runner has to know (the
-// claim the ticket stands for). The refusal carries no alt: the ticket is the
-// whole of what a run's identity travels on, so there is no other way for an
-// older image to be given one.
-
-// vaultNameSubject and vaultNameKnows are this gate's two names in the
-// family's sentence (checkImageSince): what is refused (a launch whose run
-// fetches its workflow secrets by name) and what its job image's runner has to
-// know (the by-name fetch, version 2 of the route). The refusal carries no alt:
-// the name is the whole of what the fetch travels on, so there is no other way
-// for an older image to be given one.
-
-// tableServedSubject and tableServedKnows are this gate's two names in the
-// family's sentence (checkImageSince): what is refused (a launch whose run
-// holds no model credential because the table serves it) and what its job
-// image's runner has to know (the table as the source of its model calls). The
-// refusal carries no alt: the chain is the whole of what a model call travels
-// on, so there is no other way for an older image to be given one.
 
 // policySince is the first fugaro release whose launcher and runner read the
 // project's policy (the release phase 1 of the project-centric model ships
@@ -228,52 +186,6 @@ const managedDeployerShipped = true
 // pair until 0.10.0, and 0.10.0 took it the same way: both gates are open now,
 // and neither has a refusal left to name.
 const batchProvisionShipped = true
-
-// commitReportsSubject and commitReportsKnows are this gate's two names in the
-// family's sentence (checkImageSince): what is refused (the launch carrying
-// --commit-reports) and what its job image's runner has to know (the stored
-// reports a task hands in, which is R9's step reading the member). The refusal
-// carries no alt: the member is the whole of what the flag does, so there is
-// no other way to hand reports in that an older image could take.
-
-// escalationRecipes are the catalog recipe names whose runner half ships in
-// escalationSince's release: `escalate` (one coder pass, one review, the
-// verdict recorded) and `rebase`, which that release adds. A recipe of the
-// same name from the repository or the project is that layer's own file and is
-// judged by the constructs it carries, like any other: this list is the
-// catalog's names, not the names. `merge-judge`, the third of the ladder's
-// recipes (E6), is deliberately not here: its runner half ships a release
-// later, and mergeJudgeRecipeNamed holds it to that one.
-var escalationRecipes = []string{"escalate", "rebase"}
-
-// escalationRecipeNamed reports whether the task's recipe is one of the
-// catalog's escalation recipes: a name the launcher resolved from the catalog
-// itself, never a repository's or the project's own file that happens to
-// share it (resolveRecipe reads those first, and they win). It is the floor
-// under the construct gates: a recipe whose text carries no hand_over and no
-// rebase step this launcher can see — or either of the two whose text a later
-// release edits to use fewer constructs — is still held to the release whose
-// runner runs the ladder's recipes, so an image that cannot take the launch is
-// refused at the terminal rather than at bootstrap.
-func escalationRecipeNamed(spec *task.Spec) bool {
-	return spec.Recipe != nil && spec.Recipe.Source == string(recipe.SourceCatalog) && slices.Contains(escalationRecipes, spec.Recipe.Name)
-}
-
-// mergeJudgeRecipe is the catalog recipe the judge run is launched by, and
-// mergeJudgeRecipeNamed reports whether the task's recipe is that catalog
-// entry: a name the launcher resolved from the catalog itself, never a
-// repository's or the project's own file that happens to share it.
-//
-// It is the name arm mergeJudgeSince needs beside the construct one: a catalog
-// launch carries the recipe's text, which recipe.UsesMergeJudge reads, but a
-// task naming the catalog entry and carrying no text (a hand-written task.json,
-// or a later release's launcher) has no construct to read, and the name is then
-// the only thing that says which run this is.
-const mergeJudgeRecipe = "merge-judge"
-
-func mergeJudgeRecipeNamed(spec *task.Spec) bool {
-	return spec.Recipe != nil && spec.Recipe.Source == string(recipe.SourceCatalog) && spec.Recipe.Name == mergeJudgeRecipe
-}
 
 // providerEntrySince is the first fugaro release whose credentials service
 // reads the bundle's provider entry (config.ProviderKeySecret, AK6b of
@@ -445,17 +357,6 @@ func compressionRequested(ctx context.Context, env *cloudEnv, spec *task.Spec) (
 	return cfg.Agent.Compression != "", true
 }
 
-// securitySwitchSubject and securitySwitchKnows are that pair for the request's
-// other home, the project layer's always_level_3: the layer's own key, which no
-// repository writes and only the layer's operator can remove.
-
-// diagnoseSubject and diagnoseKnows are this gate's two names in the family's
-// sentence: what is refused (the cloud diagnosis the tier was about to launch)
-// and what its job image has to know (the step the recipe it runs holds). The
-// refusal carries no alt: the tier has no other way out to offer — the step is
-// what a diagnosis is, and the evidence-only path a refused tier leaves is the
-// decline's own sentence (troubleshootDeclineCloud), not this gate's.
-
 // releaseOf is ref's release version, through baseRefReleaseRE (a release
 // base image of one of config.Bases, <host and path>/fugaro-<kind>:<X.Y.Z>,
 // with an optional digest), and whether it matched at all: a dev build, a
@@ -467,19 +368,6 @@ func releaseOf(ref string) (string, bool) {
 		return "", false
 	}
 	return m[2], true
-}
-
-// sharedImageOf is the lock's image that repository's job points at, and
-// whether the lock holds one: the entry naming both, since a repository may
-// be on one shared image per workflow.
-func sharedImageOf(lock *imagecheck.Lock, repo, job string) (imagecheck.LockedImage, bool) {
-	for _, key := range slices.Sorted(maps.Keys(lock.Images)) {
-		img := lock.Images[key]
-		if img.Jobs[repo] == job && slices.Contains(img.Repositories, repo) {
-			return img, true
-		}
-	}
-	return imagecheck.LockedImage{}, false
 }
 
 // reviewLevelsAsk is what a launch asks of its job image's runner about
@@ -984,133 +872,6 @@ func launchRecipeForLevels(ctx context.Context, spec *task.Spec) (*recipe.Recipe
 	return nil, true
 }
 
-// noneModelSources reports, for the launch's noneModelSince gate, whether the
-// configuration the run will read names a level's model none: the repository's
-// fugaro.yaml (fromRepo) or the project layer it resolves over (fromLayer).
-// The configuration is launchLevelsConfig's, so a launch from outside the
-// repository's checkout — no file read at all — is asked of the layer the task
-// carries, which is the same layer that stands in for the levels ask above it.
-// Both are read off the text rather than off the resolved agent.levels, which
-// the fold leaves without the literal (Config.RepoLevelsNoneModelSet,
-// ProjectLayer.SetsLevelsNoneModel).
-//
-// The task's own review_levels is not one of the sources: the launcher writes
-// it, and it writes the level folded into `none: true` (LevelSetting.validate),
-// so no runner ever reads the spelling there.
-func noneModelSources(cfg *config.Config) (fromRepo, fromLayer bool) {
-	if cfg == nil {
-		return false, false
-	}
-	return cfg.RepoLevelsNoneModelSet, cfg.Layer.SetsLevelsNoneModel()
-}
-
-// stopFractionSources reports, for the launch's stopFractionSince gate, whether
-// the configuration the run will read writes the key: the repository's
-// fugaro.yaml (fromRepo) or the project layer it resolves over (fromLayer,
-// which the task's own layer stands in for when the launcher can read no file:
-// launchLevelsConfig).
-//
-// The layer's half is SetsStopFraction and not SetsDefault, which answers false
-// for a key written as null: an older runner's KnownFields decoder refuses the
-// key whatever it holds, so a layer writing it null is a layer every repository
-// of the project dies at bootstrap on, and a gate reading the resolved value
-// would deploy it.
-func stopFractionSources(cfg *config.Config) (fromRepo, fromLayer bool) {
-	if cfg == nil {
-		return false, false
-	}
-	return cfg.RepoStopFractionSet, cfg.Layer.SetsStopFraction()
-}
-
-// workflowABNames is the workflows of the configuration the run will read that
-// write an ab: block, sorted, and the whole of what the three gates below judge.
-//
-// Every one of them is named and not only the workflow the task selects:
-// fugaro.yaml is decoded whole, so a sibling workflow's ab: block is exactly as
-// fatal to an older runner as the selected one's — the file that fails to decode
-// is the whole file, and the job dies before it reads which workflow it runs.
-//
-// It reads the key being written and not the block it holds: the text's own
-// answer (Config.RepoWorkflowABSet, setsWorkflowAB) is what a runner older than
-// workflowABSince refuses, and an explicit null (`ab:`, which decodes to no
-// block at all) is one line to that decoder — the reason setsSecurity is a
-// presence read for security:. The decoded block is the second half of the
-// union, and not a second question: a configuration this process built in
-// memory rather than parsed (launchLayerConfig's empty one, a caller's own) has
-// no text to read, and the block it carries is the only answer there is.
-func workflowABNames(cfg *config.Config) []string {
-	if cfg == nil {
-		return nil
-	}
-	wrote := map[string]bool{}
-	for _, name := range cfg.RepoWorkflowABSet {
-		wrote[name] = true
-	}
-	for name, wf := range cfg.Workflows {
-		if wf.AB != nil {
-			wrote[name] = true
-		}
-	}
-	if len(wrote) == 0 {
-		return nil
-	}
-	names := make([]string, 0, len(wrote))
-	for name := range wrote {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
-}
-
-// triageSources reports, for the launch's triageSince gate, whether the
-// configuration the run will read writes the key: the repository's own
-// fugaro.yaml and nothing else (Config.RepoTriageSet). There is no layer to
-// ask, unlike stopFractionSources' second half — config.Scopes gives
-// agent.triage InRepo alone, so a project layer writing it never reaches a
-// resolution at all.
-func triageSources(cfg *config.Config) bool {
-	return cfg != nil && cfg.RepoTriageSet
-}
-
-// reviewAgainstTaskSources reports, for the launch's reviewSpecSince gate,
-// whether the configuration the run will read writes the key: the repository's
-// own fugaro.yaml and nothing else (Config.RepoReviewAgainstTaskSet). There is
-// no layer to ask, for triageSources' reason — config.Scopes gives
-// agent.review_against_task InRepo alone, so a project layer writing it never
-// reaches a resolution at all. The owner's published policy node is the other
-// home of the answer (policy.Layer.ReviewAgainstTask) and is not judged here:
-// it is not a key any file of this repository's decodes, so an older runner
-// does not refuse it at bootstrap.
-func reviewAgainstTaskSources(cfg *config.Config) bool {
-	return cfg != nil && cfg.RepoReviewAgainstTaskSet
-}
-
-// workspaceBeatSources reports, for the launch's workspaceBeatSince gate,
-// whether the configuration the run will read writes the key: the
-// repository's fugaro.yaml (fromRepo) or the project layer it resolves over
-// (fromLayer, which the task's own layer stands in for when the launcher can
-// read no file: launchLevelsConfig).
-//
-// The layer's half is SetsWorkspaceBeat and not SetsDefault, which answers
-// false for a key written as null: an older runner's KnownFields decoder
-// refuses the key whatever it holds, so a layer writing it null is a layer
-// every repository of the project dies at bootstrap on, and a gate reading the
-// resolved value would deploy it.
-func workspaceBeatSources(cfg *config.Config) (fromRepo, fromLayer bool) {
-	if cfg == nil {
-		return false, false
-	}
-	return cfg.RepoWorkspaceBeatSet, cfg.Layer.SetsWorkspaceBeat()
-}
-
-// followUpAsk reports whether spec carries the fields followUpSince gates: a
-// task filed for a run's deferrals. Either field is enough — the older runner
-// refuses the spec on the first key it does not know — and the two are written
-// together, so the check reads as the one intention it is.
-func followUpAsk(spec *task.Spec) bool {
-	return spec.FollowUpOf != nil || spec.Debt
-}
-
 // checkReviewAdmission is the review launch's other half, and the half no job
 // image can show: a review container mounts no credential of its own, so its
 // account comes from the installation's credentials service, and the service
@@ -1214,28 +975,6 @@ func installationServiceImageOf(lc *localcfg.Config) (image string, ok bool) {
 	return image, ok
 }
 
-// rigorLaunchSources reports, for the launch's rigorSince gate, whether the
-// configuration the run will read writes the key: the repository's fugaro.yaml
-// (fromRepo) or the project layer it resolves over (fromLayer).
-//
-// The file is read as cascadeLaunchRefusal reads it — at the ref, out of this
-// checkout's object database, so a launch is judged on the file the run checks
-// out rather than on the launcher's working tree, which the run never reads —
-// with the checkout's own document standing in when the ref cannot be read (no
-// checkout here, or a ref that does not resolve), the fallback the auth read
-// has always had. The layer is the one that file resolves over: ResolveConfig
-// applies a layer only to a file that names its project and GCP project, so a
-// file that cannot be read is a run that reads no defaults.rigor either, and
-// such a launch is not gated — its bootstrap, which reads the file this
-// launcher could not, is what refuses the key then.
-func rigorLaunchSources(ctx context.Context, env *cloudEnv, spec *task.Spec) (fromRepo, fromLayer bool) {
-	cfg := launchFileConfig(ctx, env, spec)
-	if cfg == nil {
-		return false, false
-	}
-	return cfg.RepoRigorSet, cfg.Layer.SetsRigor()
-}
-
 // launchFileConfig is the configuration a launch reads the file the run will
 // check out for — the config-key image gates (rigorLaunchSources,
 // governanceLaunchSources), compressionRequested, and launchLevelsConfig,
@@ -1249,185 +988,6 @@ func launchFileConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *conf
 	}
 	return cfg
 }
-
-// rigorSpellingLaunchSources reports, for the launch's rigorSpellingSince gate,
-// whether the configuration the run will read writes either spelling: the
-// repository's own file (fromRepoLevel, fromRepoScalar) or the project layer it
-// resolves over (fromLayer). The file is read as rigorLaunchSources reads it —
-// at the ref, out of this checkout's object database, with the checkout's own
-// document standing in when the ref cannot be read — and the layer is the one
-// that file resolves over, so a file that cannot be read here is a launch whose
-// bootstrap, which reads the file this launcher could not, refuses the spelling
-// then.
-func rigorSpellingLaunchSources(ctx context.Context, env *cloudEnv, spec *task.Spec) (fromRepoLevel, fromRepoScalar, fromLayer bool) {
-	cfg := launchFileConfig(ctx, env, spec)
-	if cfg == nil {
-		return false, false, false
-	}
-	return cfg.RepoRigorLevelSet, cfg.RepoRigorScalarSet, cfg.Layer.SetsRigorLevel()
-}
-
-// rigorMembersLayerSet reports whether the project layer the configuration
-// resolves over writes either key, at any value: SetsRigorMembers' question,
-// and its reason — `members:` with nothing under it and `repos: {}` are lines
-// an older runner's decoder refuses just as a populated one is, and the parsed
-// rule cannot tell the two apart. The configuration is launchFileConfig's, so
-// the launch gates fire where the sibling gates' do: from a checkout of the
-// repository, where the layer the run will read can be read here at all
-// (checkoutConfig, or the ref's file resolved over the layer the task carries,
-// cascadeRefConfig). Outside one it is nil and nothing is gated, which is the
-// shape rigorSpellingSince and jobsSince have: there only fugaro update --repo
-// checks.
-func rigorMembersLayerSet(cfg *config.Config) bool {
-	return cfg != nil && cfg.Layer.SetsRigorMembers()
-}
-
-// planningLaunchSources reports, for the launch's planningSince gate, whether
-// the configuration the run will read writes the key: the repository's
-// fugaro.yaml (fromRepo) or the project layer it resolves over (fromLayer),
-// read the way rigorLaunchSources reads them.
-func planningLaunchSources(ctx context.Context, env *cloudEnv, spec *task.Spec) (fromRepo, fromLayer bool) {
-	cfg := launchFileConfig(ctx, env, spec)
-	if cfg == nil {
-		return false, false
-	}
-	return cfg.RepoPlanningSet, cfg.Layer.SetsPlanning()
-}
-
-// jobsLayerSet reports whether the project layer the configuration resolves
-// over writes jobs:, at any value: SetsJobs' question, and its reason — an
-// empty block (`jobs:`) is a line an older runner's decoder refuses just as a
-// populated one is, and Jobs' zero value cannot tell the two apart. The
-// configuration is launchFileConfig's, so the launch gates fire where the
-// sibling gates' do: from a checkout of the repository, where the layer the run
-// will read can be read here at all (checkoutConfig, or the ref's file resolved
-// over the layer the task carries, cascadeRefConfig). Outside one it is nil and
-// nothing is gated, which is the shape governanceSince and rigorSince have:
-// there only fugaro update --repo checks.
-func jobsLayerSet(cfg *config.Config) bool {
-	return cfg != nil && cfg.Layer.SetsJobs()
-}
-
-// modelGradesLaunchSources reports, for the launch's modelGradesSince gate,
-// whether the configuration the run will read writes the key: the project layer
-// it resolves over (fromLayer, SetsModelGrades), read the way
-// planningLaunchSources reads it. It is the key being written and not the value
-// it holds: an older runner's decoder refuses defaults.model_grades whatever it
-// says — an empty mapping and two full grades are one line to it — so judging
-// the grades would launch the first to die at bootstrap on a run already paid
-// for.
-func modelGradesLaunchSources(ctx context.Context, env *cloudEnv, spec *task.Spec) (fromLayer bool) {
-	cfg := launchFileConfig(ctx, env, spec)
-	if cfg == nil {
-		return false
-	}
-	return cfg.Layer.SetsModelGrades()
-}
-
-// taskGradeAsk reports, for the gates' messages, which of the two fields the
-// task carries: the subject ("" for a task that carries neither, which no gate
-// ever refuses) and what the job image's runner has to know. The two travel
-// apart — a grade rides any task, while an importance rides the follow-up block
-// alone — so a refusal names the field the person wrote rather than both.
-func taskGradeAsk(spec *task.Spec) (subject, knows string) {
-	grade := spec.ModelGrade != ""
-	importance := spec.FollowUpOf != nil && spec.FollowUpOf.Importance != ""
-	switch {
-	case grade && importance:
-		return "a task carrying a model grade and a follow-up importance", "a task's model_grade and follow_up_of.importance"
-	case importance:
-		return "a task carrying a follow-up importance", "a task's follow_up_of.importance"
-	case grade:
-		return "a task carrying a model grade", "a task's model_grade"
-	}
-	return "", ""
-}
-
-// visionLaunchSources reports, for the launch's visionSince gate, whether the
-// configuration the run will read writes the key: the repository's fugaro.yaml
-// (fromRepo, RepoVisionSet) or the project layer it resolves over (fromLayer,
-// SetsVision), the two homes config.Scopes gives the key, read the way
-// stopFractionSources reads agent.review_stop_fraction's. Both are the key
-// being written and not the model it names: an older runner's decoder refuses
-// the key whatever it says — a null leaf, a blank string and a model ID are one
-// line to it.
-//
-// The layer's half is SetsVision and not SetsDefault, which answers false for a
-// key written as null: an older runner's KnownFields decoder refuses the key
-// whatever it holds, so a layer writing `models: { vision: }` is a layer every
-// repository of the project dies at bootstrap on, and a gate reading the
-// resolved value would launch those runs.
-func visionLaunchSources(cfg *config.Config) (fromRepo, fromLayer bool) {
-	if cfg == nil {
-		return false, false
-	}
-	return cfg.RepoVisionSet, cfg.Layer.SetsVision()
-}
-
-// mergeJudgeCraftLaunchSources reports, for the launch's mergeJudgeSince gate
-// on the judge's craft, whether the configuration the run will read writes
-// agent.crafts.merge-judge: the repository's fugaro.yaml
-// (RepoMergeJudgeCraftSet) or the project layer it resolves over
-// (SetsMergeJudgeCraft), the two homes config.Scopes gives agent.crafts, read
-// the way visionLaunchSources reads the vision slot's.
-//
-// It is the merge judge's craft key and not the crafts block: the other four
-// crafts are 0.24.0's, so a runner older than mergeJudgeSince decodes them, and
-// it is this one field that its KnownFields decoder refuses ("field merge-judge
-// not found in type config.Crafts"). Both files are read for the reason
-// visionLaunchSources reads both: an older runner refuses the key in either,
-// and the layer's is the one that reaches every repository of the project.
-func mergeJudgeCraftLaunchSources(cfg *config.Config) (fromRepo, fromLayer bool) {
-	if cfg == nil {
-		return false, false
-	}
-	return cfg.RepoMergeJudgeCraftSet, cfg.Layer.SetsMergeJudgeCraft()
-}
-
-// securityLaunchSources reports, for the launch's securitySince gate, whether
-// the configuration the run will read writes the key: the repository's
-// fugaro.yaml (fromRepo, RepoSecuritySet) or the project layer it resolves over
-// (fromLayer, the layer's top-level security: block), read the way
-// rigorLaunchSources reads them.
-//
-// The key is the question and not the rows it holds: a runner older than
-// securitySince decodes the file with KnownFields and refuses the key whatever
-// it holds, so an empty block (`security: {}`) and a full list are the same line
-// to it, and judging the rows would launch the first to die at bootstrap on a
-// run already paid for.
-//
-// The configuration is launchFileConfig's, so the launch gates fire where the
-// sibling gates' do: from a checkout of the repository, where the file the run
-// will read can be read here at all (checkoutConfig, or the ref's file resolved
-// over the layer the task carries, cascadeRefConfig). Outside one it is nil and
-// nothing is gated, which is the shape rigorSince's gates have: there only
-// fugaro update --repo checks, and the run's own bootstrap is what meets the
-// key then.
-func securityLaunchSources(ctx context.Context, env *cloudEnv, spec *task.Spec) (fromRepo, fromLayer bool) {
-	cfg := launchFileConfig(ctx, env, spec)
-	if cfg == nil {
-		return false, false
-	}
-	return cfg.RepoSecuritySet, cfg.Layer.SetsSecurity()
-}
-
-// governanceLaunchSources reports, for the launch's governanceSince gate,
-// whether the configuration the run will read writes the key: the
-// repository's fugaro.yaml (fromRepo) or the project layer it resolves over
-// (fromLayer), read the way rigorLaunchSources reads them.
-func governanceLaunchSources(ctx context.Context, env *cloudEnv, spec *task.Spec) (fromRepo, fromLayer bool) {
-	cfg := launchFileConfig(ctx, env, spec)
-	if cfg == nil {
-		return false, false
-	}
-	return cfg.RepoGovernanceSet, cfg.Layer.SetsGovernance()
-}
-
-// liftRefusalKnows and emptyRigorKnows are this gate's two names in the
-// family's sentence (checkImageSince): what the job image's runner has to know
-// for each of the two triggers. Both refusals are the reader's and carry no
-// alt: the fix is the image, which fugaro update rebuilds, and the file's own
-// sentence is the release-A note the launch has already printed.
 
 // emptyRigorBlock reports whether the default branch's file writes a rigor: key
 // that leaves the repository nothing of its own: the empty block (`rigor: {}`),
@@ -1465,40 +1025,6 @@ func emptyRigorBlock(cfg *config.Config) bool {
 // refuse, not this one's.
 func deadGradeModelPath(path string) bool {
 	return strings.HasPrefix(path, "model_grades.") && strings.HasSuffix(path, ".model")
-}
-
-// defaultBranchRecipes is what the checkout's default branch holds under
-// .fugaro/recipes/, as repository paths, and whether that could be read at all:
-// known is false for a checkout with no default branch and for a git read that
-// failed, which is not the same answer as a folder that is not there.
-//
-// It is the default branch's read and not the task's ref's (R16): the
-// release-A launcher resolves a repository's recipe as the project's copy
-// (PR1, PR2, D3303) whatever the ref it launches, and the migration that
-// publishes those copies is the default branch's own (`fugaro update`), so a
-// repository whose default branch still holds a folder is a repository whose
-// next run resolves another recipe — or none.
-//
-// A symbolic link at the directory itself is listed as .fugaro/recipes, which is
-// a folder this repository holds as much as a tree is.
-func defaultBranchRecipes(ctx context.Context, root string) (paths []string, known bool) {
-	if root == "" {
-		return nil, false
-	}
-	ref := defaultBranchRef(ctx, root)
-	if ref == "" {
-		return nil, false
-	}
-	out, err := gitCmd(ctx, root, "ls-tree", "-r", "-z", "--name-only", ref, "--", recipe.RepoDir).Output()
-	if err != nil {
-		return nil, false
-	}
-	for _, p := range strings.Split(string(out), "\x00") {
-		if p == recipe.RepoDir || strings.HasPrefix(p, recipe.RepoDir+"/") {
-			paths = append(paths, p)
-		}
-	}
-	return paths, true
 }
 
 // launchFileSubject is what a launch's own model messages call the file the
@@ -1641,9 +1167,6 @@ func securityRequestRaiseOnly(cfg *config.Config, task *config.ReviewLevels) (*c
 	return &cfgOut, &block
 }
 
-// securitySwitchSubject and securitySwitchKnows are that pair for the request's
-// other home, the project layer's always_level_3: the layer's own key, which no
-// repository writes and only the layer's operator can remove.
 const (
 	securitySwitchSubject = "the project layer's security.always_level_3"
 	securitySwitchKnows   = "the project layer's security.always_level_3 switch"

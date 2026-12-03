@@ -756,7 +756,7 @@ func policyConfigPath(lc *localcfg.Config) string {
 // the node through policyNodeForPublish, which is why the check is here.
 //
 // shipped is passed rather than read so a test can ask both halves of the
-// gate, the way the skew gates' callers do.
+// gate.
 func policyContextRefusal(p *projectpolicy.Policy, shipped bool) error {
 	if shipped || p == nil || p.ImageCatalog == nil {
 		return nil

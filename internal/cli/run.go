@@ -129,12 +129,10 @@ type launchResult struct {
 	// block wherever the read could answer one at all, even with nothing but an
 	// empty chain in it.
 	*ChainLimits
-	// ReviewSpecReason is why this launch's review spec was dropped: the job
-	// image predates reviewSpecSince and cannot read review_spec, from_findings
-	// or own_text, so the launcher leaves them out and the review judges the
-	// code alone (D2933, reviewSpecSkew). It is the same reason the one warning
-	// line on stderr carries, so a caller reading only the document is told
-	// what the person read; empty for every launch whose spec was not dropped.
+	// ReviewSpecReason is why this launch's review spec was dropped: empty on
+	// every launch now that a job image no longer gates review_spec,
+	// from_findings or own_text, so the review always judges what the task
+	// carries. The field stays for the readers of the --json document.
 	ReviewSpecReason string `json:"review_spec_reason,omitempty"`
 	// Error is the refusal this launch is answered with, nil for a launch
 	// that was not refused: a --retry of a run that already started starts
@@ -354,12 +352,10 @@ type runOptions struct {
 	// display fact and reaches no other reader: the task is the record, and
 	// it carries the resolved account alone (F4).
 	account launchAccount
-	// reviewSpecReason is why this launch's review spec was dropped, set by
-	// the gate that drops it (reviewSpecSkew) where the launch begins
-	// (finishLaunch) and read there into the reply (launchResult.
-	// ReviewSpecReason), so the one reason reaches both the warning line on
-	// stderr and the launch's --json document. Empty is every launch whose
-	// spec was not dropped, and the field is cleared before the gates run, so
+	// reviewSpecReason is why this launch's review spec was dropped, read
+	// where the launch begins (finishLaunch) into the reply (launchResult.
+	// ReviewSpecReason). Nothing sets it now that a job image no longer gates
+	// the review spec, and the field is cleared before the gates run, so
 	// one attempt's drop never lands in the next attempt's document.
 	reviewSpecReason string
 	// allowDuplicate is --allow-duplicate: the launcher's own word that a
@@ -2091,9 +2087,7 @@ func launchClockSource(o *runOptions, spec *task.Spec) string {
 // kind, clone and shared are zero where no workflow was read at all — a
 // repository no shared job serves, a project that published no profile, a ref
 // whose tree carries no document, and a checkout whose document could not be
-// read. mode is the same answer for baseBranchSkew and nil there for the same
-// reason: it asks both judges rather than take the one a derived workflow
-// would use (its comment has why).
+// read. mode is nil where no workflow was read at all.
 func launchWorkflowShape(ctx context.Context, env *cloudEnv, spec *task.Spec) (co *config.Config, kind string, clone, shared bool, mode *bool, err error) {
 	co = checkoutConfig(ctx, spec.Repo)
 	if co == nil {
@@ -2225,11 +2219,8 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	}
 	// The project's policy, read with the operator's own credentials
 	// before anything of this launch is written (plan task 1.5 step 4):
-	// the repository must be admitted, the policy must not be newer than
-	// this binary, and the job image the launch would run — judged on
-	// whichever of the three checkout modes it is, the image lock included
-	// — has to be one whose runner can read the node at all
-	// (policyImageGate). Before
+	// the repository must be admitted, and the policy must not be newer
+	// than this binary. Before
 	// createTask and before the launch claim, so a refused launch leaves
 	// no task, no token and no execution behind.
 	// Outside the --no-budget-check branch, which is deliberate: neither

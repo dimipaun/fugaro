@@ -18,7 +18,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
@@ -231,7 +230,6 @@ func newConfigPublishCmd() *cobra.Command {
 			// itself: the layer's step is already ended above, because the
 			// object IS published whatever the copies do.
 			failed := fanOutLayer(ctx, rep, nil, env, l, gen)
-			warnOldImages(ctx, cmd.ErrOrStderr(), env)
 			if failed > 0 {
 				return remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run fugaro config publish again", failed))
 			}
@@ -714,41 +712,4 @@ func layerSays(rep *report.Reporter, w io.Writer, name, detail string, bad bool)
 		return
 	}
 	fmt.Fprintf(w, "  %s: %s\n", name, detail)
-}
-
-// warnOldImages names every listed workflow whose build record says its job
-// image predates layeredSince (decision L14): publish-time, this is
-// advisory only, a heads-up before the daily rebuild catches up; the
-// launch-time refusal lives in fugaro run's own image gate
-// (checkImageSince, layered-config plan Task 11). Best effort: a record
-// it cannot read says nothing, and so does a repository whose provider
-// cannot be resolved (env.repoSlug: the local config, else the checkout
-// whose origin is that repository; never guessed from the layer's
-// defaults.git.provider, which Repo.Provider's own doc does not license).
-func warnOldImages(ctx context.Context, w io.Writer, env *cloudEnv) {
-	b, err := env.recordBucket(ctx)
-	if err != nil {
-		return
-	}
-	for _, repo := range slices.Sorted(maps.Keys(env.lc.Repos)) {
-		r := env.lc.Repos[repo]
-		slug, err := env.repoSlug(repo, checkoutOf(ctx, repo))
-		if err != nil {
-			continue
-		}
-		for _, wf := range r.Workflows {
-			data, _, err := b.Read(ctx, imagecheck.RecordKey(slug, wf))
-			if err != nil {
-				continue
-			}
-			rec, err := imagecheck.ParseRecord(data)
-			if err != nil {
-				continue
-			}
-			if m := baseRefReleaseRE.FindStringSubmatch(rec.BaseRef); m != nil && imagePredates(m[2], layeredSince) {
-				fmt.Fprintf(w, "warning: %s workflow %s runs a job image built from %s (release %s), older than %s: its launches are refused until you run fugaro image refresh in its checkout\n",
-					repo, wf, pluginwire.Printable(rec.BaseRef), m[2], layeredSince)
-			}
-		}
-	}
 }
