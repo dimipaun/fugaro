@@ -34,7 +34,6 @@ agent:
   # account refuses a non-Anthropic reviewer at bootstrap, so the reviewer below is the Opus model
   # that account serves. The evidence that the mix works end to end is the mixed run's smoke test,
   # Check 290 of docs/gcp-live-checklist.md (owner-run).
-  auth: api-key
   max_budget_usd: 500  # Claude Code's own estimate: accurate for a Claude model, about 25 times too high for a non-Anthropic one, so a stage whose own model a provider serves carries no figure at all (internal/runner's stageFlagUSD). This bounds only the Claude stages — here the reviewer's. The gateway's per-run cap (budget set --repo) is the real hard stop
   # The senior review's brief is this repository's own (.fugaro/review.md). It is read
   # from the run's base and never from the pull request's own branch (docs/design/v1.md),

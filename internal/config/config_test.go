@@ -981,9 +981,8 @@ func TestAgentRecipe(t *testing.T) {
 // the account a repository's file used to name is retired, so Resolve drops
 // it and the config a run carries names no account from the file — while the
 // default branch refuses a file that still writes it, and a nameless file is
-// silent. What release 1 held here (the field's shape rules) went with the
-// key: the drop removes it before the file is validated, so no value of it is
-// judged.
+// silent. The file as written is still judged, so a name of the wrong shape is
+// still refused at agent.oauth_token.
 func TestAgentOAuthTokenIsRetired(t *testing.T) {
 	base := "version: 1\nproject: example\ngit: { provider: github, base_branch: main }\nagent:\n  auth: oauth\n%s" +
 		"workflows:\n  app: { commands: { build: go build ./..., test: go test ./... } }\n"

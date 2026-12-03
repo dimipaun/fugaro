@@ -31,8 +31,8 @@ workflows:
 // the vocabulary the migration reads — but a repository's file may no longer
 // choose its auth (R3), so a file that writes `agent.auth: cascade` resolves
 // with the auth dropped to the default and is refused on the default branch.
-// Nothing below the drop reads the value, a misspelling included: the key is
-// gone before the file is validated, so no value of it is judged.
+// The file as written is still judged, so a misspelt value is still refused at
+// agent.auth; a valid one is dropped and decides nothing.
 func TestValidateDropsTheRetiredCascadeAuth(t *testing.T) {
 	if !KnownAgentAuth(AuthCascade) {
 		t.Fatalf("KnownAgentAuth(%q) = false: AgentAuths is the vocabulary the migration reads", AuthCascade)

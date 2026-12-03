@@ -465,7 +465,6 @@ defaults:
     provider: github
     pr: { labels: [fugaro] }
   agent:
-    auth: oauth
     review_rounds: 2
     recipe: standard
 profiles:

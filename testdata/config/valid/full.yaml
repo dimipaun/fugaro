@@ -5,7 +5,6 @@ git:
   base_branch: main
   pr: { labels: [fugaro], reviewers: [octocat], early_draft: true, checkpoints: false }
 agent:
-  auth: api-key
   review_rounds: 3
   first_line_review: on
   first_line_rounds: 2
