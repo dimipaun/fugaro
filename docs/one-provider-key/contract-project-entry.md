@@ -77,6 +77,11 @@ The resolver never reads a provider's entry through the account axis and never s
 - A reader that must see the project entry (the provider route, `doctor`, the workspace share, the
   credentials listing) reads through `ResolveProviderKey`; after the collapse `ProviderKeysServed`
   stays on for every repository the project entry serves (PK6).
+- The bound reaches the offering and not only the route: `ownNamedEntries`' project arm serves the
+  entry to every repository whose published policy names the provider, so before any writer writes
+  the family (PK2) PK5's `allow_data_to` gate must bind that path as well as the provider route
+  (D3670, F14) — PK5's file list gains `internal/credsvc/cascade.go`. Until it does, the bound D3670
+  names is a rule of the route alone.
 
 ## What `update` may rely on
 

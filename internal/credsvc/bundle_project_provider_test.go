@@ -1,12 +1,17 @@
 package credsvc
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/gateway"
+	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 )
 
 // This file is PK1's half of the one-provider-key change: the project's provider
@@ -277,6 +282,99 @@ func TestTheProjectEntryServesARepositoryWithNoEntry(t *testing.T) {
 	}
 	if e.Value() != value {
 		t.Errorf("entryFor answered a value the project entry does not hold")
+	}
+}
+
+// TestTheProjectEntryIsForwardedToItsOwnProvider is the hop the offering's red
+// step stops short of: a project entry the offering selects for a repository
+// with none of its own must be forwarded as a PROVIDER call — to the entry's own
+// base URL, under the auth shape the entry names, with the entry's own value on
+// it — and never to Anthropic's endpoint.
+//
+// The offering (ownNamedEntry → entryFor) hands the forwarder an entry of
+// KindProviderProject, so providerServed must admit that kind in both
+// destination and send: without it the provider's key is sent to
+// api.anthropic.com as x-api-key and the call fails at the provider it named
+// (D3670, D1418). The auth shape is read off the request the provider really
+// saw; the fake is where the provider's endpoint is in a hermetic test, since
+// the entry's base URL IS its address (Convention 9).
+func TestTheProjectEntryIsForwardedToItsOwnProvider(t *testing.T) {
+	for _, tc := range []struct{ auth, header, absent string }{
+		{providerAuthBearer, "Authorization", "x-api-key"},
+		{providerAuthXAPIKey, "x-api-key", "Authorization"},
+	} {
+		t.Run(tc.auth, func(t *testing.T) {
+			up, upSrv := anthropicfake.New(t, anthropicfake.MessageOK(testModel, testUsage))
+			base, err := url.Parse(upSrv.URL)
+			if err != nil {
+				t.Fatalf("the fake's URL is not a URL: %v", err)
+			}
+			slug := slugFor(t, "github", "acme/one")
+			key := projectEntryKeyFor(t, "openrouter")
+			value := fakeCred(t, "project-openrouter")
+			b, err := ParseBundle(projectEntryDoc(t, key, value, upSrv.URL+"/api", tc.auth))
+			if err != nil {
+				t.Fatalf("ParseBundle of one project entry: %v", err)
+			}
+
+			// The offering's own path: the repository holds no entry, is offered
+			// the project's at tier C, and the offered candidate resolves to it.
+			c, ok := ownNamedEntry(b, slug, "openrouter", creds.TierC)
+			if !ok {
+				t.Fatal("the offering holds no project entry for a repository with none of its own (D3670)")
+			}
+			e, ok := entryFor(b, c)
+			if !ok {
+				t.Fatal("entryFor answered no entry for the project candidate; a selected call attaches nothing")
+			}
+			if e.Kind != KindProviderProject {
+				t.Fatalf("the offered entry is %q, want the project family %q", e.Kind, KindProviderProject)
+			}
+
+			// Where it goes: the entry's own base URL, not Anthropic's.
+			cl := providerCall(t, MessagesPath)
+			dest, err := (&Server{}).destination(cl, e)
+			if err != nil {
+				t.Fatalf("destination: %v", err)
+			}
+			if want := upSrv.URL + "/api" + MessagesPath; dest != want {
+				t.Errorf("the project entry's call goes to %q, want the entry's own base %q", dest, want)
+			}
+			if anthropic := gateway.AnthropicBase(gateway.Upstream{}); strings.HasPrefix(dest, anthropic) {
+				t.Errorf("the project entry's call goes to Anthropic's own endpoint (%q); its key is the provider's", anthropic)
+			}
+
+			// And how it is sent: the entry's own value under the auth shape it
+			// names, on the request the provider really saw.
+			s := newSvcWith(t, func(_ *svc, cfg *Config) {
+				cfg.Client = &http.Client{Transport: hostRewriter{base: base, rt: http.DefaultTransport}}
+			})
+			ans, err := s.server.send(context.Background(), cl, e)
+			if err != nil {
+				t.Fatalf("the project entry's call was not sent: %v", err)
+			}
+			defer ans.resp.Body.Close()
+			if ans.resp.StatusCode != http.StatusOK {
+				t.Fatalf("the provider answered %d, want the fake's 200", ans.resp.StatusCode)
+			}
+			if n := up.Count(); n != 1 {
+				t.Fatalf("the provider saw %d requests, want 1", n)
+			}
+			req := up.Seen()[0]
+			want := value
+			if tc.auth == providerAuthBearer {
+				want = "Bearer " + value
+			}
+			if got := req.Header.Get(tc.header); got != want {
+				t.Errorf("the call carried %s = %q, want the project entry's value under the shape it names", tc.header, got)
+			}
+			if got := req.Header.Get(tc.absent); got != "" {
+				t.Errorf("the call also carried %s = %q: one key, one header", tc.absent, got)
+			}
+			if got := req.URL.Path; got != "/api"+MessagesPath {
+				t.Errorf("the provider was called at %q, want the entry's own prefix and the served path", got)
+			}
+		})
 	}
 }
 
