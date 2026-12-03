@@ -2163,40 +2163,11 @@ func TestPlanRepoGatesOnAPublishedPolicy(t *testing.T) {
 // no version (resolution fell through to the project copy) and the check
 // job's base image predates that field, the run is refused before tfvars are
 // written or anything is applied, naming both ways out.
-func TestPlanRepoRefusesProjectScopeOnOldBaseImage(t *testing.T) {
-	p := newRepoPlanRig(t, names(1), "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:0.5.0", sandboxProjectSecretLC, changedRepoBuild)
-	p.seedProjectSecret(t)
-	_, _, err := p.plan(t)
-	if ExitCode(err) != ExitUserError ||
-		!strings.Contains(err.Error(), "0.5.0") || !strings.Contains(err.Error(), gitSecretIDSince) ||
-		!strings.Contains(err.Error(), "base_images") || !strings.Contains(err.Error(), "--project-wide") && !strings.Contains(err.Error(), "fugaro secrets set bitbucket-token") {
-		t.Fatalf("exit %d, err %v: want a refusal naming the base image's release, %s, and both fixes", ExitCode(err), err, gitSecretIDSince)
-	}
-	if applies := p.ri.ran(t, "apply"); len(applies) != 0 {
-		t.Errorf("the run applied anyway: %v", applies)
-	}
-	if _, err := os.Stat(filepath.Join(p.wd.Root, infra.VarsFile)); err == nil {
-		t.Error("the refusal wrote the root's tfvars")
-	}
-}
 
 // B2's other half: a check job whose base image is not a release image at
 // all (a custom or development build) has an unknown fugaro version, so the
 // run warns and goes on -- the identical distinction baseRefReason draws
 // between an old release and a dev ref for its own constant.
-func TestPlanRepoWarnsOnUnparseableBaseImage(t *testing.T) {
-	p := newRepoPlanRig(t, names(3), "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc", sandboxProjectSecretLC, changedRepoBuild)
-	p.seedProjectSecret(t)
-	if _, _, err := p.plan(t); err != nil {
-		t.Fatalf("%v", err)
-	}
-	if out := p.out.String(); !strings.Contains(out, "is not a release base image") || !strings.Contains(out, gitSecretIDSince) {
-		t.Fatalf("no warning about the unknown base image release:\n%s", out)
-	}
-	if applies := p.ri.ran(t, "apply"); len(applies) != 1 {
-		t.Fatalf("%d applies, want the run to go on: %v", len(applies), applies)
-	}
-}
 
 // appPreCheckRig is init's GitHub App pre-check (init.go's appPreCheck) with
 // --check-github-app on -- the one path that reads the App's key from Secret

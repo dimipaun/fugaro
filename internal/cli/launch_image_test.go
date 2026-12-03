@@ -13,10 +13,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
-// releaseL8 is the base image of release A: the launch gate that judges a
-// recipe copy, the recipes folder, ab.repos and a lifted key (l8Since) lets it
-// through.
-const releaseL8 = "ghcr.io/dimipaun/fugaro-base:" + l8Since
+// releaseL8 is the base image of a released installation: a fixture image that
+// passes the launcher's remaining gates.
+var releaseL8 = releasePolicy
 
 // nodeRelease is the release that introduced the policy node's current version
 // (projectpolicy.VersionSince): the floor of every fixture whose launch must

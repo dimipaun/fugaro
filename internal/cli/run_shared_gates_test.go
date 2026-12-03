@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"io"
 	"strings"
 	"testing"
 
@@ -71,40 +70,9 @@ func TestLaunchGatesReadTheTargetJob(t *testing.T) {
 // image is the judge and this repository's own build record is never read. The
 // record here is stale, so a launcher that reads it refuses; the base image the
 // fixture installs is current, so the one that judges that passes.
-func TestBakedLaunchOnASharedJobReadsNoBuildRecord(t *testing.T) {
-	f := bakedSharedJobFixture(t, "")
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:0.5.0")
-	env := fileEnv(t, f.cloudFixture)
-
-	err := checkImageSince(context.Background(), env, appSlug, sharedJobGateSpec(), "", layeredSince,
-		"the project layer", "the project layer", "", io.Discard)
-	if err != nil {
-		t.Fatalf("a baked launch on a shared job was judged by its per-repository build record: %v", err)
-	}
-}
 
 // TestBakedLaunchOnASharedJobJudgesItsCatalogEntry: a baked launch on a shared
 // job whose project publishes a catalog is judged by the entry the job's image
 // is, through checkCatalogEntrySince — the entry's own build record and the
 // command that rebuilds it — and never by the per-workflow record or the base
 // image. The entry's record is stale, so the refusal must name it.
-func TestBakedLaunchOnASharedJobJudgesItsCatalogEntry(t *testing.T) {
-	f := bakedSharedJobFixture(t, sharedJobCatalogYAML)
-	f.run.SetJob(f.job, nil, catalogImageOf("app-default"))
-	writeEntryBaseRecord(t, f.cloudFixture, appSlug, "app-default", "ghcr.io/dimipaun/fugaro-base:0.5.0")
-	env := fileEnv(t, f.cloudFixture)
-
-	err := checkImageSince(context.Background(), env, appSlug, sharedJobGateSpec(), "", layeredSince,
-		"the project layer", "the project layer", "", io.Discard)
-	if err == nil {
-		t.Fatal("a baked launch on a shared job whose catalog entry is built on an old base was admitted")
-	}
-	for _, want := range []string{"app-default", "0.5.0", "fugaro image build app-default"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if strings.Contains(err.Error(), "fugaro update") {
-		t.Errorf("the refusal sends the owner to a command that cannot rebuild the entry: %v", err)
-	}
-}

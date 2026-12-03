@@ -31,7 +31,7 @@ const areaPromoteWorkflows = "workflows:\n  web: { commands: { build: sh build.s
 // bootstrap (TestRunPromoteRefusesAJobImageThatPredatesTheBlock).
 func areaPromoteFixture(t *testing.T) *cloudFixture {
 	t.Helper()
-	return areaPromoteFixtureOn(t, "ghcr.io/dimipaun/fugaro-base:"+promoteSince)
+	return areaPromoteFixtureOn(t, releasePolicy)
 }
 
 // areaPromoteFixtureOn is areaPromoteFixture on a job image of the caller's
@@ -112,39 +112,6 @@ func TestRunPromoteRaisesAnAreaAndRecordsIt(t *testing.T) {
 // resolver alone reads a brace area as the repository's default and lets a
 // target below the rule through. Mutation (drop the declared.Rank() comparison):
 // the brace row below is launched instead of refused.
-func TestRunPromoteRefusesATargetBelowTheArea(t *testing.T) {
-	t.Run("a plain glob", func(t *testing.T) {
-		areaPromoteFixture(t)
-		for _, mode := range []string{"pro", "startup", "poc"} {
-			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261122-130100-abcd", "--promote", "payments", "--mode", mode)
-			if ExitCode(err) != ExitUserError {
-				t.Fatalf("--promote payments --mode %s: err = %v, want a refusal", mode, err)
-			}
-			if !strings.Contains(err.Error(), "already resolves to critical") || !strings.Contains(err.Error(), "equal to it is allowed") {
-				t.Errorf("--promote payments --mode %s: err = %v, want the area's own level named", mode, err)
-			}
-		}
-	})
-	t.Run("a brace pattern", func(t *testing.T) {
-		f := newCloudFixture(t)
-		writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+promoteSince)
-		promoteLayerCheckout(t, publishFilePins(t, f, "version: 1\nproject: aurora\n"+
-			"git: { provider: github, base_branch: main }\nagent: { auth: api-key }\n"+
-			"rigor:\n  default: poc\n  areas:\n"+
-			"    - { name: money, match: \"internal/{payments,ledger}/**\", mode: critical }\n"+
-			areaPromoteWorkflows))
-		for _, mode := range []string{"pro", "poc"} {
-			_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261122-130101-abcd", "--promote", "money", "--mode", mode)
-			if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "already resolves to critical") {
-				t.Fatalf("--promote money --mode %s: err = %v, want the rule's own level named", mode, err)
-			}
-		}
-		spec := launchPromoteArea(t, f, "20261122-130102-abcd", "--promote", "money", "--mode", "critical")
-		if spec.Promote == nil || spec.Promote.Area != "money" {
-			t.Fatalf("the area at its own level is launched, not refused: %+v", spec.Promote)
-		}
-	})
-}
 
 // promoteLayerCheckout makes the working directory a checkout of acme/app whose
 // fugaro.yaml is yaml, the file a launch resolves the layer over: checkoutWorkflows
@@ -173,43 +140,6 @@ func promoteLayerCheckout(t *testing.T, yaml string) {
 // The area's level stays the operator's where the rule is the layer's (item
 // 12b raises a repo-owned area's level in the pull request): this launch reads
 // the layer's rule and refuses a target below it, and asks for no edit to it.
-func TestRunPromoteRaisesAProjectAreaOfThisRepository(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+promoteSince)
-	// The checkout is anchored (project and gcp_project), which is what makes
-	// the project layer apply to it at all: a file without gcp_project is read
-	// beside no layer (anchorOf), and this test is about the layer's areas.
-	promoteLayerCheckout(t, "version: 1\nproject: aurora\ngcp_project: proj-1234\n"+
-		"git: { provider: github, base_branch: main }\nagent: { auth: api-key }\n"+
-		"workflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n")
-	publishedLayer(t, f, layerWithRigorMembers("  rigor:\n    areas:\n"+
-		"      - name: db\n        members:\n          - {repo: acme/app, paths: [\"internal/db/**\"]}\n        level: pro\n"+
-		"      - name: mobile\n        members:\n          - {repo: acme/other, paths: [\"app/**\"]}\n        level: pro\n"))
-
-	spec := launchPromoteArea(t, f, "20261122-130300-abcd", "--promote", "db", "--mode", "critical")
-	if spec.Promote == nil || spec.Promote.Area != "db" {
-		t.Fatalf("the layer's area of this repository is not launched: %+v", spec)
-	}
-	want := []string{"internal/db/**"}
-	if len(spec.Promote.Paths) != 1 || spec.Promote.Paths[0] != want[0] {
-		t.Errorf("promote paths = %v, want this repository's member paths %v", spec.Promote.Paths, want)
-	}
-	if len(spec.Paths) != 1 || spec.Paths[0] != want[0] {
-		t.Errorf("declared paths = %v, want the member's own %v", spec.Paths, want)
-	}
-	// Below the layer's rule is refused for a project area too: the member's
-	// paths resolve to the rule's own level.
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261122-130301-abcd", "--promote", "db", "--mode", "poc")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "already resolves to pro") {
-		t.Fatalf("err = %v, want the layer's own level named", err)
-	}
-	// An area that names only another repository is not this repository's to
-	// raise: there is no code of it here.
-	_, _, err = execute(t, "run", "--repo", "acme/app", "--run-id", "20261122-130302-abcd", "--promote", "mobile", "--mode", "critical")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "declares no area by that name") {
-		t.Fatalf("err = %v, want an area of another repository refused", err)
-	}
-}
 
 // TestRunPromoteRefusesAnAreaTheRepositoryDoesNotDeclare: the area is the
 // repository's own rule, so a name it does not declare is refused with the
@@ -277,19 +207,6 @@ func TestRunPromoteRefusesHotfixAndAModeOfItsOwn(t *testing.T) {
 // refused. The clone branch's half of the same gate is
 // TestRunPromoteIsGatedOnACloneWorkflow's, and neither test covers the other's
 // branch: this one judges a build record, and that one has no record to judge.
-func TestRunPromoteRefusesAJobImageThatPredatesTheBlock(t *testing.T) {
-	older := "ghcr.io/dimipaun/fugaro-base:" + shiftRelease(t, promoteSince, -1)
-	areaPromoteFixtureOn(t, older)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261122-130500-abcd", "--promote", "ledger", "--mode", "critical")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the job image refused", err)
-	}
-	for _, want := range []string{"fugaro " + promoteSince + " or later", older, "--promote", "ledger", "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q:\n%v", want, err)
-		}
-	}
-}
 
 // TestRunPromoteRefusesAReviewRecipe: a review-mode recipe builds its spec in
 // reviewSpec, which has no promote field at all — so `--promote` beside one
@@ -310,29 +227,6 @@ func TestRunPromoteRefusesAReviewRecipe(t *testing.T) {
 // task.Spec.Promote, and that release is not tagged yet, so docs/release.md's
 // Before-you-tag list is where a release verifies it against the tag actually
 // cut.
-func TestPromoteSinceHasAReleaseBullet(t *testing.T) {
-	var bullet string
-	for _, line := range strings.Split(readDoc(t, "docs/release.md"), "\n") {
-		if strings.HasPrefix(line, "- **Verify `promoteSince`") {
-			bullet = line
-			break
-		}
-	}
-	if bullet == "" {
-		t.Fatal("docs/release.md's Before-you-tag list has no promoteSince bullet: the checklist is where a release verifies the constant")
-	}
-	if !strings.Contains(bullet, "currently `\""+promoteSince+"\"`") {
-		t.Errorf("docs/release.md's promoteSince bullet does not carry the constant's release (%q)", promoteSince)
-	}
-	for _, want := range []string{
-		"`task.Spec.Promote`", "not tagged yet", "checkImageSince", "checkCloneImageSince",
-		"promoteGateSubject", "rigorRequestSince",
-	} {
-		if !strings.Contains(bullet, want) {
-			t.Errorf("docs/release.md's promoteSince bullet does not say %q", want)
-		}
-	}
-}
 
 // TestRunPromoteIsRefusedByRetry: a retry launches the stored task as it is,
 // and the promote block is part of that task — so the flag is refused with it

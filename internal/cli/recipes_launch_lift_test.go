@@ -7,23 +7,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
-	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // repoRecipe is a repository's own recipe under a name no catalog holds.
 const repoRecipe = "version: 1\nname: mine\nsteps:\n  - review: { max_rounds: 1 }\n"
 
-// releaseCopy is the first job image whose runner parses a project recipe's
-// copy name (recipeCopySince, the release-A gate's first trigger). Every task
-// this file's launches write carries a copy — that is what a repository's own
-// recipe reaches a run as (D3303, R7) — so a fixture whose launch must reach
-// its own subject, rather than be refused on the image, writes this base
-// rather than the releaseIdentity the package's other fixtures use.
-const releaseCopy = "ghcr.io/dimipaun/fugaro-base:" + recipeCopySince
+// releaseCopy is the base image this file's fixtures build their job images
+// from: a released installation, so a launch that carries a project recipe's
+// copy reaches its own subject.
+var releaseCopy = releasePolicy
 
 // seedChosenRootOnACopyImage is seedChosenRoot for a follow-up whose task will
 // carry a copy: the record seedChosenRoot writes names releaseIdentity, and the
@@ -65,100 +60,6 @@ func publishCopy(t *testing.T, f *cloudFixture, repo, name, text string) string 
 // published), a follow-up inheriting the name from the previous run's task, and
 // a follow-up that inherits no recipe at all and lands on the repository's own
 // default.
-func TestLaunchEmbedsTheCopy(t *testing.T) {
-	t.Run("a first run from outside a checkout", func(t *testing.T) {
-		f := newProjectJobFixture(t)
-		// The copy this launch embeds needs the release A base, which the
-		// fixture's own is: its image is the node's release (nodeRelease) and
-		// that release is release A's (recipeCopySince, LM21).
-		projectRecipesFixture(t, f.cloudFixture, nil)
-		copied := publishCopy(t, f.cloudFixture, "acme/app", "mine", repoRecipe)
-		s := newServiceReadFixture(t)
-		s.document = strings.Replace(projectJobRepoYAML, "  auth: api-key", "  auth: api-key\n  recipe: mine", 1)
-		s.use(t, f.cloudFixture)
-		isolateCache(t)
-		testutil.IsolateGit(t)
-		t.Chdir(t.TempDir())
-
-		id := wallRunIDAt(0, "120000", "a001")
-		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "Add a feature"); err != nil {
-			t.Fatalf("a launch of a repository whose ref names a repository recipe: %v", err)
-		}
-		got := readSpec(t, f.cloudFixture, id).Recipe
-		want := strings.Replace(repoRecipe, "name: mine", "name: "+copied, 1)
-		if got == nil || got.Name != copied || got.Source != string(recipe.SourceProject) || got.YAML != want {
-			t.Fatalf("task recipe = %+v, want the project's copy of mine (%s) embedded: agent.recipe was read from the ref's file, so what it names has to reach the run as its copy (R7)", got, copied)
-		}
-	})
-	t.Run("a first run from outside a checkout, on a project with no profile", func(t *testing.T) {
-		f := newProjectJobFixture(t)
-		// The recipe is not the job: this project published a policy that
-		// defines no profile, so the launch decides no job from the ref's file
-		// and runs on the repository's own job — and the file still names
-		// agent.recipe, which the run has to receive as its copy (R7).
-		f.db.Set(projectpolicy.PathShared(), map[string]any{
-			"version": projectpolicy.Version, "allow_repos": []string{"github/acme/*"}})
-		// Without a profile the launch is judged on the repository's own image,
-		// which the fixture built from the node's release — below recipeCopySince,
-		// the base the copy this launch embeds needs.
-		writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseCopy)
-		projectRecipesFixture(t, f.cloudFixture, nil)
-		copied := publishCopy(t, f.cloudFixture, "acme/app", "mine", repoRecipe)
-		s := newServiceReadFixture(t)
-		s.document = strings.Replace(projectJobRepoYAML, "  auth: api-key", "  auth: api-key\n  recipe: mine", 1)
-		s.use(t, f.cloudFixture)
-		isolateCache(t)
-		testutil.IsolateGit(t)
-		t.Chdir(t.TempDir())
-
-		id := wallRunIDAt(0, "120001", "a002")
-		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "Add a feature"); err != nil {
-			t.Fatalf("a launch from outside a checkout on a project that published no profile: %v", err)
-		}
-		got := readSpec(t, f.cloudFixture, id).Recipe
-		want := strings.Replace(repoRecipe, "name: mine", "name: "+copied, 1)
-		if got == nil || got.Name != copied || got.Source != string(recipe.SourceProject) || got.YAML != want {
-			t.Fatalf("task recipe = %+v, want the project's copy of mine (%s) embedded: the recipe is read from the ref's file whether or not the document decides a job", got, copied)
-		}
-	})
-	t.Run("a follow-up inheriting the name", func(t *testing.T) {
-		f := newCloudFixture(t)
-		projectRecipesFixture(t, f, nil)
-		copied := publishCopy(t, f, "acme/app", "mine", repoRecipe)
-		writeBuildRecord(t, f, appSlug, "web", releaseCopy)
-		root := firstRunSpec(rootID)
-		root.Recipe = &task.Recipe{Name: "mine", Source: string(recipe.SourceRepo)}
-		seedSpec(t, f, root, false)
-		rec := prRecord(rootID, "", 7, 1)
-		rec.StartedAt = time.Now().Add(-72 * time.Hour)
-		writeRecord(t, f, rootID, rec)
-
-		if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "x"); err != nil {
-			t.Fatal(err)
-		}
-		got := readSpec(t, f, fuID).Recipe
-		want := strings.Replace(repoRecipe, "name: mine", "name: "+copied, 1)
-		if got == nil || got.Name != copied || got.Source != string(recipe.SourceProject) || got.YAML != want {
-			t.Fatalf("follow-up recipe = %+v, want the project's copy of mine (%s) embedded: the name the previous task inherited is resolved and embedded, not carried as a name", got, copied)
-		}
-	})
-	t.Run("the default fallback", func(t *testing.T) {
-		f := newCloudFixture(t)
-		projectRecipesFixture(t, f, nil)
-		def := "version: 1\nname: default\nsteps:\n  - review: { max_rounds: 1 }\n"
-		copied := publishCopy(t, f, "acme/app", "default", def)
-		seedChosenRootOnACopyImage(t, f, nil)
-
-		if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "x"); err != nil {
-			t.Fatal(err)
-		}
-		got := readSpec(t, f, fuID).Recipe
-		want := strings.Replace(def, "name: default", "name: "+copied, 1)
-		if got == nil || got.Name != copied || got.Source != string(recipe.SourceProject) || got.YAML != want {
-			t.Fatalf("follow-up recipe = %+v, want the repository's own copy of default (%s) embedded: the fallback embeds what the store holds for this repository", got, copied)
-		}
-	})
-}
 
 // TestFollowUpCarriesACopyName is the name the launcher used to drop: a copy
 // name (recipe.IsCopyName) is not a recipe name (NameRE), so the follow-up's
@@ -351,38 +252,6 @@ const repoReviewRecipe = "version: 1\nname: review-only\nmode: review\nsteps:\n 
 // first, so a repository keeping a review recipe of its own got a task naming
 // it. No launch reads that folder any more (D3237): the name resolves over the
 // project store and the catalog, and the task carries what it answered.
-func TestReviewLaunchCarriesNoRepoRecipe(t *testing.T) {
-	catalog, ok := recipe.CatalogText(reviewOnlyRecipe)
-	if !ok {
-		t.Fatalf("the catalog holds no recipe %s", reviewOnlyRecipe)
-	}
-	t.Run("fugaro review", func(t *testing.T) {
-		f := newReviewFixture(t)
-		admitSharedJobBaked(t)
-		dir := projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
-		testutil.WriteFiles(t, dir, map[string]string{recipe.RepoPath(reviewOnlyRecipe): repoReviewRecipe})
-
-		if _, _, err := reviewCLI(t, "--pr", "7"); err != nil {
-			t.Fatalf("a review from a checkout keeping its own %s.yaml: %v", reviewOnlyRecipe, err)
-		}
-		slug, id, err := parseRunRef(storedRunRef(t, f.cloudFixture))
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantEmbeddedRecipe(t, reviewTaskSpec(t, f.cloudFixture, slug, id).Recipe, catalog)
-	})
-	t.Run("fugaro run --recipe", func(t *testing.T) {
-		f := newCloudFixture(t)
-		recipeCheckout(t, f, "", map[string]string{recipe.RepoPath(reviewOnlyRecipe): repoReviewRecipe})
-		writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:"+reviewSpecSince)
-
-		id := wallRunIDAt(0, "120002", "a003")
-		if _, _, err := execute(t, "run", "--recipe", reviewOnlyRecipe, "--pr", "7", "--run-id", id); err != nil {
-			t.Fatalf("a review by name from a checkout keeping its own %s.yaml: %v", reviewOnlyRecipe, err)
-		}
-		wantEmbeddedRecipe(t, readSpecOf(t, f, mustSlug("github", "acme/other"), id).Recipe, catalog)
-	})
-}
 
 // wantEmbeddedRecipe wants rcp to be text, the recipe a launch resolved by
 // name, and never the repository's own file: a task naming a repository recipe

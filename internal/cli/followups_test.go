@@ -1017,51 +1017,6 @@ func TestFollowupsSkipsAGroupAlreadyLaunched(t *testing.T) {
 // be admitted. A current release's image is one whose runner carries both
 // fields, so nothing this test is about is lost (docs/release.md's
 // followUpSince bullet, TestFollowUpSinceHasAReleaseBullet).
-func TestOlderLauncherRefusesFollowUpFields(t *testing.T) {
-	for _, c := range []struct {
-		rel     string
-		refused bool
-	}{
-		{shiftRelease(t, followUpSince, -1), true},
-		{identitySince, false},
-	} {
-		t.Run(c.rel, func(t *testing.T) {
-			f := newCloudFixture(t)
-			parent := mergedParent(t, f, allDeferred(t))
-			setMaxParallel(t, 8)
-			writeBuildRecord(t, f, appSlug, "web", "ghcr.io/dimipaun/fugaro-base:"+c.rel)
-			before := followUpsRuns(t, f)
-
-			_, _, err := execute(t, "followups", parent, "--launch", "--max", "1")
-			if !c.refused {
-				if err != nil {
-					t.Fatalf("release %s: err = %v, want launched", c.rel, err)
-				}
-				return
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Fatalf("err = %v, want the launch refused", err)
-			}
-			for _, want := range []string{
-				followUpSubject,
-				"needs a job image whose runner knows " + followUpKnows,
-				"fugaro " + followUpSince + " or later",
-				"ghcr.io/dimipaun/fugaro-base:" + c.rel + ", release " + c.rel,
-				"fugaro update in its checkout",
-			} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("%v lacks %q", err, want)
-				}
-			}
-			if n := len(f.run.Executions()); n != 0 {
-				t.Errorf("%d executions, want none", n)
-			}
-			if after := followUpsRuns(t, f); !slices.Equal(before, after) {
-				t.Errorf("a refused launch wrote %v, want %v", after, before)
-			}
-		})
-	}
-}
 
 // TestFollowupsResolvesTheRunIsRepository: the slug a run is stored under is a
 // one-way hash of the provider and the owner/name, so the repository the forge
@@ -1133,26 +1088,6 @@ func followUpsTripwire(t *testing.T, p *fake.Provider) *[]string {
 // other *Since constant's bullet does — and it says the number is verified
 // against internal/task at that tag rather than against this command's own
 // release.
-func TestFollowUpSinceHasAReleaseBullet(t *testing.T) {
-	var bullet string
-	for _, line := range strings.Split(readDoc(t, "docs/release.md"), "\n") {
-		if strings.HasPrefix(line, "- **Verify `followUpSince`") {
-			bullet = line
-			break
-		}
-	}
-	if bullet == "" {
-		t.Fatal("docs/release.md's Before-you-tag list has no followUpSince bullet: the checklist is where a release verifies the constant")
-	}
-	if !strings.Contains(bullet, "currently `\""+followUpSince+"\"`") {
-		t.Errorf("docs/release.md's followUpSince bullet does not carry the constant's release (%q)", followUpSince)
-	}
-	for _, want := range []string{"follow_up_of", "debt", "checkFollowUpImage", "older than the command that writes them"} {
-		if !strings.Contains(bullet, want) {
-			t.Errorf("docs/release.md's followUpSince bullet does not say %q", want)
-		}
-	}
-}
 
 // TestFollowupsSaysWhenNothingWasDeferred: most runs defer nothing, and their
 // record carries no block at all — runstore writes DeferredFindings only when

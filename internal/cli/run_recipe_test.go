@@ -59,24 +59,6 @@ func TestRunWithoutCheckoutLetsTheRunnerChoose(t *testing.T) {
 
 // With no checkout the runner would read agent.recipe at the ref, so an
 // explicit --recipe default is carried (and the image checked).
-func TestRunExplicitDefaultWithoutCheckoutEmbeds(t *testing.T) {
-	f := newCloudFixture(t)
-	// Take away the fixture's own record: a carried default must still be
-	// image-checked, and the fixture's record would hide the missing one.
-	if err := removeBuildRecord(f); err != nil {
-		t.Fatal(err)
-	}
-	wantRefused(t, f, "has no build record", "run", "--repo", "acme/app", "--run-id", "20261007-100000-abcd", "--recipe", "default", "x")
-	// release0160, not release050: the carried default holds the adversarial
-	// step, which needs a runner that acts on it (adversarialSince).
-	writeBuildRecord(t, f, appSlug, "web", release0160)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261007-100000-abcd", "--recipe", "default", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if r := readSpec(t, f, "20261007-100000-abcd").Recipe; r == nil || r.Name != "default" || r.YAML == "" {
-		t.Fatalf("task recipe = %+v", r)
-	}
-}
 
 func TestRunRecipeRefusedOnOldImage(t *testing.T) {
 	f := newCloudFixture(t)

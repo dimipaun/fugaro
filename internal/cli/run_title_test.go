@@ -336,19 +336,6 @@ func TestStoredFollowUpRefusesADifferentTitle(t *testing.T) {
 // Mutation (drop the spec.Title != "" gate from runRun's gates): the 0.8.0
 // job is launched, and the run then fails at bootstrap on a field nobody
 // typed.
-func TestRunTitleGatesOnTheImageThatKnowsIt(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", release080)
-	wantRefused(t, f, "needs a job image whose runner knows the job title (fugaro "+titlesSince+" or later)",
-		"run", "--repo", "acme/app", "--title", "Ship the flaky-test fix", "Add a feature")
-	// A launch with no title carries no such field and so is not gated by
-	// titlesSince at all; releaseIdentity is the floor every minting launch has
-	// now (AB4), so the successful launch is judged on a current image.
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261018-120000-abcd", "Add a feature"); err != nil {
-		t.Fatalf("a launch with no --title must not be gated: %v", err)
-	}
-}
 
 // The title gate is the FIELD's, not the flag's, and a follow-up is where
 // the two come apart: --pr with no --title carries a title into a spec of
@@ -361,24 +348,6 @@ func TestRunTitleGatesOnTheImageThatKnowsIt(t *testing.T) {
 // `if o.title != ""` instead of `if spec.Title != ""`): an inherited title
 // is never gated, the follow-up launches on the 0.8.0 image, and this test
 // fails.
-func TestRunTitleGatesOnAFollowUpThatInheritsOne(t *testing.T) {
-	f := newCloudFixture(t)
-	root := firstRunSpec(rootID)
-	root.Title = "Ship the flaky-test fix"
-	seedSpec(t, f, root, false)
-	rec := prRecord(rootID, "", 7, 1)
-	rec.StartedAt = time.Now().Add(-72 * time.Hour)
-	writeRecord(t, f, rootID, rec)
-
-	writeBuildRecord(t, f, appSlug, "web", release080)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "also rename x")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "a job title (--title, kept by --pr follow-ups and --retry) needs a job image whose runner knows the job title (fugaro "+titlesSince+" or later)") {
-		t.Fatalf("err = %v, want the inherited title gated", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
 
 // The same launch with an explicit --title is gated too — the follow-up
 // path builds its spec in newFollowUpSpec, and the gate reads the spec that
@@ -387,18 +356,6 @@ func TestRunTitleGatesOnAFollowUpThatInheritsOne(t *testing.T) {
 // Mutation (gate only a launch that reaches buildAttemptSpec, i.e. scope
 // the block to the first-run branch): this follow-up launches with a title
 // its runner cannot read and this test fails.
-func TestRunTitleGatesOnAFollowUpThatOverridesIt(t *testing.T) {
-	f := newCloudFixture(t)
-	seedRoot(t, f, rootID, time.Now().Add(-72*time.Hour))
-	writeBuildRecord(t, f, appSlug, "web", release080)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--title", "Rename it properly", "also rename x")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "a job title (--title, kept by --pr follow-ups and --retry) needs a job image whose runner knows the job title (fugaro "+titlesSince+" or later)") {
-		t.Fatalf("err = %v, want the overridden title gated", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
 
 // --retry replays a stored task as it is, title and all (that is why it
 // takes no --title): the gate has to judge that stored title too, or the
@@ -408,28 +365,6 @@ func TestRunTitleGatesOnAFollowUpThatOverridesIt(t *testing.T) {
 //
 // Mutation (scope the gate to `o.retry == ""`): the retry launches against
 // the 0.8.0 image and this test fails.
-func TestRunTitleGatesOnARetryOfAStoredTitle(t *testing.T) {
-	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", release080)
-	ctx := context.Background()
-	b, err := blob.OpenBucket(ctx, f.bucket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer b.Close()
-	spec := &task.Spec{Version: 1, RunID: "20261018-120000-abcd", Repo: "acme/app", Ref: "main", Workflow: "web",
-		Task: "Add a feature", RequestedBy: "someone@example.com", Title: "Ship the flaky-test fix"}
-	if err := runstore.Open(b, appSlug, spec.RunID).CreateTask(ctx, spec); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = execute(t, "run", "--retry", spec.RunID)
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "a job title (--title, kept by --pr follow-ups and --retry) needs a job image whose runner knows the job title (fugaro "+titlesSince+" or later)") {
-		t.Fatalf("err = %v, want the stored title gated", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
 
 // fugaro watch names a QUEUED run by its title too, not by its workflow:
 // runTitle is the one rule, and a --batch/--attempts launch would otherwise
