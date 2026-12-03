@@ -199,28 +199,36 @@ type imagesStage struct {
 func newImagesStage(e *initEngine) *imagesStage { return &imagesStage{e: e} }
 
 // RunsBefore is UP3's one conditional edge (D3475): the image builds read the
-// installation's own outputs, and on a machine that already records them —
-// the address of the budget database, the whole of what "this installation
-// exists and it is ours" means here (F6, budgetDatabaseKnown) — there is
-// nothing in the installation stage, or in the Firebase root behind it, for
-// the builds to wait for, so `fugaro update` submits them while the root is
-// still being looked at. A run that does not record them — the first install,
-// a machine whose config was never written — waits for both, as every other
-// stage does.
+// installation's own outputs, and on a run whose installation root the
+// fingerprint the last converged run stored already covers, the plan that would
+// write those outputs has nothing to find — so `fugaro update` submits the
+// builds while the root is still being looked at rather than after it
+// (installationRootCovered, D3464).
 //
-// The history leg is why the Firebase stage is in the same answer: on such a
-// machine the run mirrors no history image at all (items, F29), so the root it
-// would otherwise wait for is one nothing in this stage reads.
+// The record of a budget database is the cheap half of that question and one
+// door earlier: a machine that records none has never converged the root, so
+// there is nothing for a fingerprint to cover and the cloud reads of the probe
+// are not worth making. The fingerprint is the real answer, though: an upgrade
+// moves the release, which is one of its inputs, so a run whose record the
+// stored fingerprint does not cover — one whose plan may add the registry
+// repository, the deployer's grants or the outputs the builds read — waits for
+// the root as every other stage does. A run that records nothing, the first
+// install, waits for both.
+//
+// The history leg is why the Firebase stage is in the same answer: on a run
+// whose root the fingerprint covers the history image is a copy through the
+// registry the installation root's own repository serves, so the root it would
+// otherwise wait for is one nothing in this stage reads.
 //
 // It is a reading of what this run already has and never a plan: the stages it
 // runs before are the ones that would make the plan.
-func (s *imagesStage) RunsBefore(_ context.Context, needed string) bool {
+func (s *imagesStage) RunsBefore(ctx context.Context, needed string) bool {
 	switch needed {
 	case initflow.Installation, initflow.Firebase:
 	default:
 		return false
 	}
-	return s.e.lc != nil && s.e.budgetDatabaseKnown()
+	return s.e.lc != nil && s.e.budgetDatabaseKnown() && s.e.installationRootCovered(ctx)
 }
 
 func (s *imagesStage) Name() string                 { return initflow.Images }

@@ -244,6 +244,14 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
   stage under the root lock the door already holds (no stage takes a lock); the images stage submits its builds before the installation root plans when that root's fingerprint matches (its outputs come from the cache), and after it otherwise; a
   step's line prints when it ends; a TTY shows the running steps with elapsed time; `--json` and `--events`
   keep one result per stage; stages that need each other keep their order.
+- Deferred (UP3b): the loop's concurrency is real and pinned by `internal/initflow/graph_test.go`, but the
+  CLI's only applying door (`Options.SharedState`, `init_stages.go`) still settles a wave one stage at a time,
+  because `initEngine` is one machine's state — its clients, workdir, run and run's own options — and is not
+  re-entrant, so two stages of it in the cloud at once would fight over it. `fugaro update` therefore gets the
+  graph's canonical order and its step-per-stage account today, and its stages become concurrent when the
+  engine is a value per stage rather than one per run. The images edge is honoured under the serial loop by
+  `sortWave`, which runs the waiving stage first — so the builds still precede the root's plan — and no other
+  acceptance clause depends on the concurrency.
 - Files: `internal/initflow/stage.go`, `internal/initflow/loop.go`, `internal/initflow/graph_test.go` (new),
   `internal/cli/init_stages.go`, `internal/cli/update_parallel_test.go` (new).
 - Tests: `TestIndependentStagesOverlap`, `TestNeededStageWaits`, `TestImagesSubmitFirst`,
