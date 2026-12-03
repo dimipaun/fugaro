@@ -264,6 +264,11 @@ func runParentEnv(t *testing.T) []string {
 		"HOME=" + home,
 		"TERM=xterm-256color",
 		"LANG=C.UTF-8",
+		// The account name the client's macOS Keychain read is keyed on: set here
+		// so a case can pin that the child inherits it (the owner's report of
+		// 2026-12-03).
+		"USER=fugaro-test",
+		"LOGNAME=fugaro-test",
 		"GH_TOKEN=" + value,
 		"AWS_SECRET_ACCESS_KEY=" + value,
 		"ANTHROPIC_API_KEY=" + value,
@@ -508,13 +513,16 @@ func TestRunChildEnvironmentHoldsNothingButTheHandle(t *testing.T) {
 		// report of 2026-11-13), and the variable names a directory rather than
 		// a value.
 		"CLAUDE_CONFIG_DIR=/home/someone/elsewhere",
+		// The account name the client's macOS Keychain read is keyed on, which
+		// the child must inherit (the owner's report of 2026-12-03).
+		"USER=someone", "LOGNAME=someone",
 		"ANTHROPIC_API_KEY=" + value, // the same credential, from the environment
 		"GH_TOKEN=" + value,
 		"AWS_SECRET_ACCESS_KEY=" + value,
 		"GOOGLE_APPLICATION_CREDENTIALS=/home/someone/key.json",
 		"NODE_OPTIONS=--require /home/someone/hook.js",
 	}, runHandle(t, value))
-	for _, want := range []string{"PATH=/usr/bin", "HOME=/home/someone", "TERM=xterm", "TMPDIR=/tmp", "CLAUDE_CONFIG_DIR=/home/someone/elsewhere", credsOAuthVar + "=" + value} {
+	for _, want := range []string{"PATH=/usr/bin", "HOME=/home/someone", "TERM=xterm", "TMPDIR=/tmp", "CLAUDE_CONFIG_DIR=/home/someone/elsewhere", "USER=someone", "LOGNAME=someone", credsOAuthVar + "=" + value} {
 		if !slices.Contains(env, want) {
 			t.Errorf("the child's environment lacks %q: %v", want, env)
 		}
@@ -522,7 +530,7 @@ func TestRunChildEnvironmentHoldsNothingButTheHandle(t *testing.T) {
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
 		switch name {
-		case "PATH", "HOME", "TERM", "TMPDIR", "CLAUDE_CONFIG_DIR", credsOAuthVar:
+		case "PATH", "HOME", "TERM", "TMPDIR", "CLAUDE_CONFIG_DIR", "USER", "LOGNAME", credsOAuthVar:
 		default:
 			t.Errorf("the child's environment carries %s, which is neither a variable a diagnosis needs nor the handle's own credential", name)
 		}
@@ -1225,7 +1233,9 @@ func TestRunRulePathsAreSpelledTheWayTheClientReadsThem(t *testing.T) {
 // it does — it would pass whatever Run handed the child. The fake child
 // records the names of the variables it was given, and the parent here holds
 // four shapes a log-reading child must not inherit: a second model credential,
-// a cloud key, a GitHub token and NODE_OPTIONS.
+// a cloud key, a GitHub token and NODE_OPTIONS. It also holds the account name
+// the client's macOS Keychain read is keyed on, which the child must inherit
+// (the owner's report of 2026-12-03).
 //
 // Mutation (run and restored): hand the child the parent's own environment
 // (Env: append(parent, req.Handle.Env()...)) -> red here, naming each variable
@@ -1255,7 +1265,11 @@ func TestRunStartsTheChildWithTheAllowListedEnvironment(t *testing.T) {
 	}
 	// The control: the allow-listed variables really did arrive, so the check
 	// above is not passing on an environment that reached the child empty.
-	for _, want := range []string{"PATH", "HOME", "TERM", credsOAuthVar} {
+	// USER and LOGNAME are among them: a macOS child reads the login from the
+	// Keychain under that account name, and without it a logged-in machine
+	// looks logged out — while GH_TOKEN and the rest in runParentEnv still do
+	// not arrive, which the allowed-name loop above has already shown.
+	for _, want := range []string{"PATH", "HOME", "TERM", "USER", "LOGNAME", credsOAuthVar} {
 		if !slices.Contains(names, want) {
 			t.Errorf("the child's environment lacks %s, so the check above proves nothing: %v", want, names)
 		}
