@@ -453,15 +453,15 @@ func TestWatchRetriedOldRunNotQueued(t *testing.T) {
 
 // One run that can't be read is left out with a note; the others still show.
 func TestWatchUnreadableRunSkippedWithNote(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
 	f := newBudgetFixture(t, "")
 	seedWatch(f, "mine")
 	bad := runID(time.Minute, "b031")
 	f.writeTask(t, appSlug, bad, "")
 	f.writeLaunch(t, appSlug, bad, time.Now().Add(-time.Minute))
 	// task.json can't be read (and not because it is absent).
-	if os.Geteuid() == 0 {
-		t.Skip("the file is readable despite mode 0 (running as root)")
-	}
 	if err := os.Chmod(filepath.Join(f.runsDir(), "runs", appSlug, bad, "task.json"), 0); err != nil {
 		t.Fatal(err)
 	}
