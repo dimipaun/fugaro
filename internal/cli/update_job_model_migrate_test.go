@@ -408,6 +408,29 @@ func TestUpdateMapsEveryWorkflow(t *testing.T) {
 	}
 }
 
+// TestUpdateWritesNoEmptyCatalog: a project that has no catalog, whose only
+// workflows are plain, gains a mapping and no catalog entry — so the migration
+// must leave the catalog nil rather than write an empty one, which is the D1140
+// spelling that takes a published catalog away from every machine but this one.
+func TestUpdateWritesNoEmptyCatalog(t *testing.T) {
+	r := newInitRig(t)
+	e := repoJobImagesEngine(t, r)
+	if e.lc.ImageCatalog != nil {
+		t.Fatalf("the rig gives the project a catalog (%v), so this says nothing about the empty write", e.lc.ImageCatalog)
+	}
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil))
+	recordJobModelBuilds(t)
+
+	e.migrateJobModelImages(t.Context())
+
+	if got := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; got != config.DefaultCatalogEntry {
+		t.Errorf("workflow_images[bitbucket/acme/plain/web] = %q, want the default entry %q\n%s", got, config.DefaultCatalogEntry, e.r.w.(*syncBuf).String())
+	}
+	if e.lc.ImageCatalog != nil {
+		t.Errorf("the migration wrote a catalog %v, want nil: a mapping alone creates no entry, and an empty write takes a published catalog away", e.lc.ImageCatalog)
+	}
+}
+
 // TestUnpinnedWorkflowMapsToTheResolversEntry: a workflow that names no entry
 // but asks for a tag maps to the entry the tag-cover rule chooses for it
 // (catalog.JobImage, D3680), and not to the default.

@@ -143,9 +143,12 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	// and the workflow-to-entry mapping the profile-job launcher reads. Both are
 	// written before the policy stage publishes the node, and the local config
 	// is written by the run's own writeConfig like every other key.
-	if e.lc.ImageCatalog == nil {
-		e.lc.ImageCatalog = &config.Catalog{}
-	}
+	//
+	// The catalog is created only when an entry is appended to it: a mapping
+	// alone creates none, because an empty written catalog is the D1140
+	// spelling that takes a published one away (a project with no catalog maps
+	// every plain workflow without gaining an entry), and writeDefaultCatalogEntry's
+	// nil guard no longer holds for a catalog this step made non-nil.
 	if e.lc.WorkflowImages == nil {
 		e.lc.WorkflowImages = map[string]string{}
 	}
@@ -153,6 +156,9 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	for _, en := range entries {
 		if !en.New {
 			continue
+		}
+		if e.lc.ImageCatalog == nil {
+			e.lc.ImageCatalog = &config.Catalog{}
 		}
 		e.lc.ImageCatalog.Entries = append(e.lc.ImageCatalog.Entries, config.Entry{Name: en.Name, Source: en.Source})
 		added++
