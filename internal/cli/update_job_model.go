@@ -252,7 +252,10 @@ func jobModelAppKeyServed() jobModelSwitchPiece {
 // answer for a node that is not there rather than a read to hide.
 func (e *initEngine) modelRoutingMigrated(ctx context.Context) jobModelSwitchPiece {
 	const name = "model-credentials-routing release 2"
-	p, _, err := repoPolicyRead(ctx, e.lc)
+	// Through the run's memo, not repoPolicyRead directly: the migration just
+	// before this gate reads the same node through it, and a second read here
+	// would reach the database twice for one update.
+	p, _, err := e.r.policyMemo().read(ctx, e.lc)
 	if err != nil {
 		return jobModelSwitchPiece{name: name, readErr: err}
 	}
@@ -287,6 +290,7 @@ func (e *initEngine) jobModelUnbuiltEntry(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer b.Close()
 	slugs := e.jobModelRecordSlugs()
 	for _, entry := range jobModelMappedEntries(e.lc.WorkflowImages) {
 		built := false
