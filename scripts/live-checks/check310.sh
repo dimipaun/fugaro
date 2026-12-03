@@ -1122,7 +1122,7 @@ def lines_cmd(path):
         "clears": raw.count(b"\r\x1b[K"),
     }
     steps = waits = plan_rows = context = 0
-    closing = header = full_output = diagnose = odd = last = ""
+    closing = header = full_output = diagnose = odd = last = errline = ""
     failed_block = False
     for line in real_lines(text):
         last = line
@@ -1139,6 +1139,7 @@ def lines_cmd(path):
             # rows: both are drawn two spaces in, and a run prints one or the
             # other and never both.
             failed_block = True
+            errline = errline or line[:300]
         elif re.match(r"^ {2}Log:  ", line):
             full_output = line[2 + len("Log:  "):]
         elif re.match(r"^ {2}Help: fugaro troubleshoot ", line):
@@ -1182,8 +1183,9 @@ def lines_cmd(path):
         "diagnose": diagnose,
         "odd": odd,
         "last": last,
+        "errline": errline,
     })
-    for key in ("closing", "header", "full_output", "diagnose", "odd", "last"):
+    for key in ("closing", "header", "full_output", "diagnose", "odd", "last", "errline"):
         fields[key] = fields[key].replace("\n", " ")
     print_lines(fields)
 
@@ -1696,7 +1698,7 @@ step_tty() {
     detail="the run exited $TTY_STATUS$(status_note "$TTY_STATUS"), which is none of the three outcomes (0 done or only planned, 1 a step left for you, 2 a failed stage), and its closing line read '$closing'"
   elif [ "$kind" != "$want" ]; then
     verdict=FAIL
-    detail="the closing line says '$kind' and the run exited $TTY_STATUS: the account and the exit status disagree (G3 — 0 done, 1 left for you, 2 failed)"
+    detail="the closing line says '$kind' and the run exited $TTY_STATUS: the account and the exit status disagree (G3 — 0 done, 1 left for you, 2 failed); the CLI said: $(field errline)"
   elif [ -z "$count" ]; then
     verdict=FAIL
     detail="the closing line carries no step count: '$closing'"
@@ -1827,7 +1829,7 @@ judge_stream() {
   2) want=failed ;;
   esac
   if [ -z "$want" ] || [ "$kind" != "$want" ]; then
-    fact "$key" FAIL "fugaro update $what exited $status$(status_note "$status") and its closing line says '$kind' ('$closing'): the account and the exit status disagree (G3)"
+    fact "$key" FAIL "fugaro update $what exited $status$(status_note "$status") and its closing line says '$kind' ('$closing'): the account and the exit status disagree (G3); the CLI said: $(field errline)"
     return 0
   fi
   if [ -n "$count" ] && [ "$count" -lt "$steps" ]; then
@@ -1999,7 +2001,7 @@ SHIM_EOF
     detail="the update printed no step line at all, so the failure never reached a stage (its exit status was $TTY_STATUS$(status_note "$TTY_STATUS")). Its last line was: $(field last)"
   elif [ "$TTY_STATUS" != 2 ]; then
     verdict=FAIL
-    detail="the update exited $TTY_STATUS$(status_note "$TTY_STATUS") with a stage's failure in it: a failed stage is exit 2 (G3), and the closing line read '$closing'"
+    detail="the update exited $TTY_STATUS$(status_note "$TTY_STATUS") with a stage's failure in it: a failed stage is exit 2 (G3), and the closing line read '$closing'; the CLI said: $(field errline)"
   elif [ "$kind" != failed ]; then
     verdict=FAIL
     detail="the update closed with '$closing' while a stage had failed: the closing line has to say Failed (G3)"
