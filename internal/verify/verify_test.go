@@ -472,6 +472,35 @@ func TestVerifyBuildMakesNoSelectionOfItsOwn(t *testing.T) {
 	}
 }
 
+// TestVerifyLintMakesNoSelectionOfItsOwn: a lint chooses nothing, so the pair
+// an outer verify left in the environment reaches neither its command nor its
+// record.
+func TestVerifyLintMakesNoSelectionOfItsOwn(t *testing.T) {
+	f := setup(t)
+	out := filepath.Join(t.TempDir(), "selection")
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Lint = scriptFile(t, "lint.sh", "printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > "+shellQuote(out)+"\n")
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Run(context.Background(), Options{
+		StateDir: f.stateDir, Kind: KindLint, Stdout: io.Discard, Stderr: io.Discard,
+		Env: append(os.Environ(), inheritedSelection...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, scope := readSelection(t, out); base != "" || scope != "" {
+		t.Fatalf("the lint command saw base=%q scope=%q, want neither", base, scope)
+	}
+	if rec.Scope != "" {
+		t.Fatalf("lint record scope = %q, want none", rec.Scope)
+	}
+}
+
 // TestVerifySelectionSurvivesAnInheritedOne: a verify an outer verify started
 // must hand its command its own base and scope, never the ones the outer one
 // left in the environment.

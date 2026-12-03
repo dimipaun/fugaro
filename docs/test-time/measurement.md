@@ -78,6 +78,18 @@ The caps buy headroom with wall, and `timeouts.verify: 45m` is the wall the step
 inside: the tree invocation beside the update half, then the rest half with its own `24m`
 bound.
 
+### 2026-12-02: option (f) and the bounds the container needs are taken
+
+The job runs this step at 4 vCPU and 8 GiB, and there the rest half needs about 1465 s — past
+the `24m` bound above, so it was killed with `TestWriterConformanceTheOwnerWritesTheKey` still
+going, which is what ended runs of this repository as drafts however little they changed.
+`fugaro.yaml` now takes option (f) below and the bounds that fit it: `resources.memory: 16Gi`
+(the most 4 vCPU may carry), the rest half's `-timeout 30m`, and `timeouts.verify: 60m` above
+the two bounds and the script's own overhead. The `build` command gains the test command's
+`GOGC=50`, `GOMAXPROCS=2` and one package at a time, for the reason below: a run of it in the
+container was killed in the middle of `internal/cli`, which fails the whole step and names no
+test. The peak row above is still owed, now against the 16 GiB limit.
+
 ## The two packages that are the step
 
 | package | tests | test seconds | share of the step's test time |
