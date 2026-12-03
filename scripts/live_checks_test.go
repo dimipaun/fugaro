@@ -690,7 +690,12 @@ import (
 // credentials service's own switch, then the read the tier makes in its own
 // project -- which is what lets a case arrange an installation by writing that
 // file, and its `troubleshoot` answers the tier the judgement allows while
-// appending an execution line the way a launched job would; the fake `gcloud`
+// appending an execution line the way a launched job would. It holds one
+// judgement more than the file can show, because the real launch does: the
+// review-only job's account gate is read from the PUBLISHED policy and not from
+// the file the check doctors, so a case arms it by itself and the tier answers it
+// RAW -- a launch refusal, not D2401's decline, which is the reading the check
+// must never take for a pass (the owner's run of 2026-12-02). The fake `gcloud`
 // serves the project's executions, `projects describe` and a mini object store
 // the bucket's reads come out of; the fake `git` gives a checkout's toplevel and
 // its origin. So a case says what each of D2408's three parts read -- the

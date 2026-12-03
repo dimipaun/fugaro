@@ -36,8 +36,9 @@
 #     repository the launch and the diagnosis are scoped to;
 #   * **the project config file the CLI read**, at
 #     `$XDG_CONFIG_HOME/fugaro/projects/<name>.yaml` (else under `~/.config`):
-#     its `base_images.<kind>` ref, its `runs_bucket` and its budget block, read
-#     from the file's own text with python3 and no second YAML parser. This is
+#     its `base_images.<kind>` ref, its `runs_bucket`, its budget block and its
+#     `default_claude_account` (the precondition below), read from the file's own
+#     text with python3 and no second YAML parser. This is
 #     the ONE file the check writes, every write replaces one literal value in
 #     it, and one copy of it is kept beside it (`<config>.check680-backup`) from
 #     before the first write. NOTHING below proves the CLI reads this file by
@@ -79,6 +80,26 @@
 # installation is written: no task, no run, no policy, no budget, and the launch
 # in part (a) is refused by the gate before anything of it exists — which is why
 # part (a) proves the gate is the judge BEFORE it launches (below).
+#
+# A PRECONDITION ON WHICH ACCOUNT THE INSTALLATION REVIEWS AS. A cloud diagnosis
+# launches with no account of its own — its task carries none, which the launch
+# path spells as the unsuffixed `default` — and the review-only job it runs on
+# serves ONE account: the project's own default as the PUBLISHED policy names it
+# (implicitReviewServedAccount). Where that is another account, the account gate
+# refuses the diagnosis, and the refusal is the launch's rather than the
+# pre-flight's: the tier prints that gate's sentence raw, with none of D2401's
+# around it, so part (a) stops reading a gate this check never arranged — which is
+# what the owner's run of 2026-12-02 met. Neither side of that comparison is in
+# the ONE file this check writes: the diagnosis names no account it could doctor,
+# and the check publishes no policy. So the precondition is the owner's, and the
+# check refuses BEFORE its first write when the config's own
+# `default_claude_account` resolves (through one hop of `claude_account_aliases`,
+# as the publish resolves it) to anything but `default`:
+# `fugaro settings unset default_claude_account` — or `settings set
+# default_claude_account default` — settles it in one command, writes this file
+# and publishes the policy for it. A config silent about the key whose PUBLISHED
+# node names one cannot be told from this file, and part (a) then stops at the
+# decline row, which names that gate as the thing to settle.
 #
 # A NOTE ON THE LAUNCH IN PART (a). `fugaro run` has no dry-run: a launch that
 # is not refused starts a real run on the sandbox. So the check refuses to launch
@@ -167,7 +188,8 @@
 #             row could NOT be measured, for a reason that is this check's
 #             arrangement or the installation: no failed command is logged, the
 #             workflow's image is judged from the build record rather than the
-#             local config, the config file could not be found or held to the
+#             local config, the installation reviews as another default Claude
+#             account (above), the config file could not be found or held to the
 #             CLI's reading, the executions could not be listed, the record names
 #             no execution or one the list it is read against contradicts. A key
 #             the run never reached reads `INFO — not reached`: it is neither a
@@ -1045,6 +1067,30 @@ step_setup() {
     unmeasured config "$CONFIG records no base_images.base${cfg_error:+ ($cfg_error)}: that ref is the image a checkout: clone workflow runs and the one part (a) rolls back, and a config without one has nothing to arrange"
     stop "the installation records no base image, so part (a) could not be arranged"
   fi
+  # The account gate, read before ANY write (see the precondition in this file's
+  # header). A cloud diagnosis launches with no account of its own — the task
+  # carries none, so the launch path spells it as the unsuffixed `default` — and
+  # the review-only job serves the project's own default as the published policy
+  # names it. Where that is another account, the launch is refused by a gate this
+  # check cannot arrange (the check publishes no policy), and the refusal reaches
+  # the tier raw, as a launch failure rather than D2401's decline, so part (a)
+  # could only report a gate it never arranged. The config's own key is resolved
+  # through one hop of claude_account_aliases, exactly as the publish resolves it
+  # into the node (configAccountValues); a key it is silent about is the
+  # unsuffixed default and passes.
+  local cfg_default cfg_account
+  cfg_default=$(field "$SCRATCH/config.txt" default_claude_account)
+  cfg_account=$cfg_default
+  if [ -n "$cfg_default" ]; then
+    cfg_account=$(field "$SCRATCH/config.txt" "claude_account_aliases.$cfg_default")
+    cfg_account=${cfg_account:-$cfg_default}
+  fi
+  if [ -n "$cfg_account" ] && [ "$cfg_account" != default ]; then
+    local cfg_how=""
+    [ "$cfg_account" != "$cfg_default" ] && cfg_how=", which resolves through claude_account_aliases to '$cfg_account'"
+    unmeasured config "$CONFIG names a default Claude account ($cfg_default)$cfg_how and not the unsuffixed 'default': a cloud diagnosis launches with no account of its own, so the review-only job's account gate reads it as 'default', refuses the launch on this installation, and answers the tier with its own sentence rather than D2401's — part (a) would stop on a gate this check did not arrange and cannot (2026-12-02). Settle it in one command, which writes THIS file and publishes the policy for it: \`fugaro settings unset default_claude_account\` (or \`fugaro settings set default_claude_account default\`) — or run this check on an installation whose project default is the unsuffixed one. Nothing was written and no cloud call was made: no copy of the file was taken and no execution was read"
+    stop "the installation's project default Claude account is $cfg_account, so the cloud diagnosis's launch would be refused by the account gate before part (a) could read the image gate"
+  fi
   if [ -n "$cfg_gcp" ]; then HAS_GCP_LINE=yes; fi
   if grep -qE '^[[:space:]]*rtdb_url[[:space:]]*:' "$CONFIG"; then HAS_RTDB_LINE=yes; fi
   if grep -qE '^[[:space:]]*firebase_project[[:space:]]*:' "$CONFIG"; then HAS_FP_LINE=yes; fi
@@ -1223,8 +1269,8 @@ step_decline() {
     esac
     ;;
   *)
-    unmeasured a-decline "the reason is not D2401's decline ('the cloud diagnosis is not available: <the gate's sentence>. The evidence follows.'): it reads '$(one_line "$reason")'. That sentence is the pre-flight's own (troubleshootDeclineCloud), so a reason without it means the tier declined somewhere else — the plan's own decline (D2409), the source tree, or the credential — and this check arranged none of those"
-    stop "the decline is not D2401's sentence, so the tier declined before the launch path's gates"
+    unmeasured a-decline "the reason is not D2401's decline ('the cloud diagnosis is not available: <the gate's sentence>. The evidence follows.'): it reads '$(one_line "$reason")'. The tier wraps the PRE-FLIGHT's refusal in that sentence and nothing else, so a reason without it means either the tier was declined before the pre-flight — the plan's own decline (D2409), the source tree, the credential, none of which this check arranged — or the pre-flight passed and a step BEHIND it refused the launch: the upload, the read-back, or the launch path's own gates. The account gate is the one this check meets by accident — a diagnosis launches with no account of its own, so the review-only job's gate reads it as the unsuffixed 'default' and refuses the launch where the published policy names another default. Read the sentence above for the gate it names, settle what that gate asks, and run the check again"
+    stop "the decline is not D2401's sentence, so the tier got past the launch path's gates and something behind them refused the launch"
     ;;
   esac
   case "$reason" in
@@ -1637,6 +1683,7 @@ plan() {
   say "  [fugaro, read-only, offline, no credential] config list --json — the installations of this machine, and the one that remembers this checkout (name, GCP project, region)"
   say "  [git, read-only] rev-parse --show-toplevel and remote get-url origin — the checkout and the repository (owner/name) everything is scoped to"
   say "  [local, read-only] \$XDG_CONFIG_HOME/fugaro/projects/<name>.yaml, read by python3 for base_images.base, gcp_project, runs_bucket, the budget block and every other value that names the project: the ONE file this check writes"
+  say "  [local, read-only] the config's own default_claude_account (through one hop of claude_account_aliases): a cloud diagnosis launches with no account of its own, so the review-only job's account gate reads it as the unsuffixed 'default' and refuses the launch where the project reviews as another account — the check STOPS here, before its first write, and \`fugaro settings unset default_claude_account\` is the one command that settles it"
   say "  [local, read-only] the newest failed log under <state>/fugaro/logs (the CLI's own rule: a closing line 'Failed in …' or 'Left for you in …') — the failure the three parts diagnose"
   say "  [gcloud, read-only] run jobs executions list --project <p> --region <r> --sort-by '~metadata.creationTimestamp' --limit <n> — the moment the window every part below is read against opened: nothing was created since it, so (a) and (b) read 'no execution created since' and (c) reads exactly one"
   say "  [local, WOULD WRITE, PUT BACK] base_images.base rolled back to $BAD_RELEASE in the config file (a copy beside it first; the exit trap puts it back whatever happens)"

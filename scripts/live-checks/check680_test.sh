@@ -125,7 +125,11 @@ write_fakes() { # dir
 # The fake fugaro for check680.sh's test. It reads the installation's own project
 # config — the file the check doctors — and answers the way the real binary's
 # pre-flight does: the job image's own gate first, then the credentials service,
-# then the read the tier makes in its own project. Every call is recorded.
+# then the read the tier makes in its own project. Past that pre-flight it also
+# holds the launch path's own account gate, which a case arms by itself because
+# no read of the config file can tell it (the published node is where the account
+# is, not the file): the tier answers it RAW, as a launch failure rather than
+# D2401's decline. Every call is recorded.
 import json
 import os
 import re
@@ -244,11 +248,33 @@ CREDS = ("a review runs on the review-only job, which mounts no credential of it
          "installation token and its account's model calls both come from the installation's credentials "
          "service, and this installation has none (credentials_service is not published in this project's config)")
 
+# The launch path's account gate, which is NOT a pre-flight gate (the check's
+# precondition reads the config for it, and this is what is left when the config
+# is silent about the key and the PUBLISHED policy is not: the node names another
+# default account, which no read of this file can tell). A case arms it with the
+# `account-gate` flag. A cloud diagnosis's task carries no account, so the gate
+# reads the launch as the unsuffixed default against what the job serves.
+ACCOUNT = ('this review names the Claude account "%s", and it runs on the installation\'s implicit review-only '
+           'job of the provider github, which serves one account: the project\'s default one (%s). A launch '
+           'takes its account from the repository\'s own agent.oauth_token, else from the project\'s '
+           'default_claude_account: where this project reviews on %s, name it as the default_claude_account and '
+           'publish the policy (fugaro project policy publish)')
+
+
+def account_gate():
+    if not flag("account-gate"):
+        return None
+    return ACCOUNT % ("default", os.environ.get("FAKE680_SERVED", "bmb"), "default")
+
 
 def judge(cfg):
-    """The pre-flight's own order, over the config as it stands."""
+    """The pre-flight's own order, over the config as it stands — or, where the
+    case arms record-judge, over the runs bucket's build record, which says the
+    image is current: the roll-back this check makes in the local config is then
+    not what the launch meets, the image gate passes, and what refuses a launch
+    is one of the gates behind the pre-flight (2026-12-02)."""
     base = cfg.get("base_images.base", "")
-    rel = release(base)
+    rel = REQUIRED if flag("record-judge") else release(base)
     if rel is None or rel < REQUIRED:
         return image_sentence(cfg)
     if not cfg.get("credentials_service.url"):
@@ -287,7 +313,7 @@ def executions(added, job, run_id=None):
             json.dump(doc, fh, indent=1)
 
 
-def evidence(run_id, reason):
+def evidence(run_id, reason, wrapped=True):
     if flag("b-execution") and reason.startswith("the budget's database could not be read"):
         # (b)'s own leak: the tier pointed at a project that is not there launched
         # a job anyway, so one execution of the project's list appears between the
@@ -296,7 +322,10 @@ def evidence(run_id, reason):
     print(json.dumps({
         "version": 1, "run_id": run_id, "command": "run", "model": "example-model",
         "tier": "evidence", "offline": True,
-        "reason": "the cloud diagnosis is not available: %s. The evidence follows." % reason,
+        # wrapped is the pre-flight's own decline (D2401); a reason the launch
+        # itself was refused with reaches the tier RAW, with no sentence around
+        # it, which is the difference the check must never read as a pass.
+        "reason": ("the cloud diagnosis is not available: %s. The evidence follows." % reason) if wrapped else reason,
     }))
     sys.exit(1)
 
@@ -325,6 +354,12 @@ def main(argv):
         reason = judge(cfg)
         if reason:
             evidence(run_id, reason)
+        account = account_gate()
+        if account:
+            # The pre-flight passed and the launch's own gate refused it, so the
+            # tier answers the evidence path with the gate's sentence and none of
+            # D2401's around it (the owner's run of 2026-12-02).
+            evidence(run_id, account, wrapped=False)
         if flag("answer-local"):
             print(json.dumps({"version": 1, "run_id": run_id, "tier": "local", "offline": False,
                               "outcome": "explained", "answer": "The failing command was refused by the launch gate."}))
@@ -1026,6 +1061,72 @@ test_a_config_that_is_not_there_is_not_measured() {
   expect_absent "$(fugaro_calls "$dir")" "troubleshoot" "no project config: no diagnosis was asked for"
 }
 
+test_another_default_account_is_refused_before_the_first_write() {
+  local dir=$work/account
+  prepare "$dir"
+  # An installation whose project default is another Claude account. A cloud
+  # diagnosis launches with no account of its own, so the review-only job's
+  # account gate reads it as the unsuffixed 'default' and refuses the launch —
+  # after the pre-flight passed, with a sentence that is not D2401's, which is
+  # the reading the owner's run of 2026-12-02 met and this check can neither
+  # arrange nor quote. It refuses before its first write instead.
+  printf 'default_claude_account: bmb\n' >>"$(config_of "$dir")"
+  local before
+  before=$(hash_file "$(config_of "$dir")")
+  run_check "$dir"
+  expect_status "$status" 2 "an installation reviewing as another default account"
+  expect_row config "names a default Claude account (bmb)" "another default account: the row names the key's own value"
+  expect_row config "fugaro settings unset default_claude_account" "another default account: the row names the one command that settles it"
+  expect_row config "publishes the policy for it" "another default account: the row says the command is the whole fix"
+  expect_row aborted "account gate" "another default account: the refusal names the gate"
+  expect_contains "$out" "FACT a-decline: INFO — not reached" \
+    "another default account: nothing was measured, so no row of the parts reads as a pass"
+  [ ! -e "$(sidecar_of "$dir")" ] || fail "another default account: the config was copied, so something was about to be written"
+  [ "$(hash_file "$(config_of "$dir")")" = "$before" ] || fail "another default account: the config was written"
+  expect_absent "$(fugaro_calls "$dir")" "troubleshoot" "another default account: the tier was not read"
+  expect_absent "$(gcloud_calls "$dir")" "gcloud" "another default account: no cloud call was made"
+  assert_scratch_removed "another default account"
+}
+
+test_an_alias_for_the_unsuffixed_account_is_not_refused() {
+  local dir=$work/alias
+  prepare "$dir"
+  # The check resolves the key the way the publish does, through one hop of
+  # claude_account_aliases: an installation that names an alias standing for the
+  # unsuffixed account reviews as that account, so the account gate serves it and
+  # the parts run.
+  printf 'claude_account_aliases:\n    reviewer: default\ndefault_claude_account: reviewer\n' >>"$(config_of "$dir")"
+  run_check "$dir" -- --absent-project "$absent"
+  expect_status "$status" 0 "an alias for the unsuffixed account"
+  expect_row a-decline "the checkout: clone job image of" "an alias for the unsuffixed account: (a) was measured, not refused"
+  expect_contains "$out" "CHECK 680 RESULT END (exit 0)" "an alias for the unsuffixed account: the whole check ran"
+}
+
+test_the_account_gates_decline_is_never_a_pass() {
+  local dir=$work/accountdecline
+  prepare "$dir"
+  # The published policy names another default account while the config is silent
+  # about the key: the precondition above cannot see it, so the launch is refused
+  # by the account gate after the pre-flight passed — and the pre-flight passes
+  # because this workflow's image is judged from the build record rather than the
+  # local config the check rolled back, which is the other half of the owner's
+  # 2026-12-02 run. The tier answers that refusal raw, with no D2401 sentence
+  # around it. It is NOT (a)'s decline, and the check must hold it as a row that
+  # could not be measured rather than as one that read the image gate.
+  : >"$dir/record-judge"
+  : >"$dir/account-gate"
+  run_check "$dir"
+  expect_status "$status" 2 "the account gate's raw decline"
+  expect_row a-decline "is not D2401's decline" "the account gate's decline: the row holds the reason to the sentence it is"
+  expect_row a-decline "launch path's own gates" "the account gate's decline: the row names what refused it, behind the pre-flight"
+  expect_row a-decline "account gate" "the account gate's decline: the row names the gate itself"
+  expect_row a-launch "not reached" "the account gate's decline: no launch was made over a gate this check could not read"
+  expect_absent "$(fugaro_calls "$dir")" "fugaro run " "the account gate's decline: the check launched nothing"
+  # Nothing of the parts reads as a pass, and the file came back untouched.
+  [ ! -e "$(sidecar_of "$dir")" ] || fail "the account gate's decline: the sidecar was left behind"
+  assert_scratch_removed "the account gate's decline"
+}
+
 test_belong_is_refused_before_the_first_call() {
   local dir=$work/belong
   prepare "$dir"
@@ -1519,6 +1620,9 @@ t test_no_checkout_is_not_measured
 t test_several_installations_and_no_match_is_not_measured
 t test_two_installations_that_both_match_are_not_measured
 t test_a_config_that_is_not_there_is_not_measured
+t test_another_default_account_is_refused_before_the_first_write
+t test_an_alias_for_the_unsuffixed_account_is_not_refused
+t test_the_account_gates_decline_is_never_a_pass
 t test_belong_is_refused_before_the_first_call
 t test_an_installation_that_names_belong_is_refused
 t test_fugaro_prod_is_refused
