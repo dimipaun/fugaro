@@ -4723,7 +4723,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 				return plan, nil
 			}
 			// 6. Confirm, 7. apply the plan shown.
-			if err := r.confirmPlanned("applies "+counts.String()+r.installLabel, "nothing was applied", plan, r.notCovered(plan, im.Keys())); err != nil {
+			if err := r.confirmPlanned(counts.String()+" applied"+r.installLabel, "nothing was applied", plan, r.notCovered(plan, im.Keys())); err != nil {
 				return plan, err
 			}
 		}
@@ -5470,7 +5470,12 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 		// keeps the confirmation it has always had: the person at their own
 		// terminal, and the pipe or --json run nobody is at, which the gate
 		// never answers for.
-		what := "writes the local config " + path + " as shown"
+		//
+		// The step names the write and not a pending action (the run asks
+		// nothing, docs/no-prompt-policy): the sentence sits under the diff a
+		// person reads, it is the note of the step the gate stands in for, and
+		// in the refusing session the undone clause below names what was left.
+		what := "the local config " + path + " written as shown"
 		if c := r.conditions(); r.gateStandsIn() && c.Agent != "" {
 			r.willDo(what)
 			fmt.Fprintf(r.stageDetail(), "  %s\n", initflow.AgentProceeded(c.Agent))
@@ -7567,7 +7572,10 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 				stop = true
 				return plan, nil
 			}
-			what := "applies " + counts.String() + " to " + spec.Name
+			// The step's own words state the apply it takes and not a pending
+			// action: nothing is typed at it (docs/no-prompt-policy), and the
+			// refusing session's undone clause is what says it did not happen.
+			what := counts.String() + " applied to " + spec.Name
 			if !first {
 				what += ", deploying the images just built"
 			}

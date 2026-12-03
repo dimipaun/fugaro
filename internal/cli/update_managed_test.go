@@ -1531,7 +1531,7 @@ func jobUpdate(addr string) planChange {
 // 2026-11-01) — because there is no one to put a question to: a run that asked
 // here would be asking a person who is not there, which is the prompt the
 // managed case exists to remove. What check 292 read instead was "CONFIRM
-// (project …): applies 0 imports, 0 creates, 7 updates …" and then "the
+// (project …): 0 imports, 0 creates, 7 updates applied …" and then "the
 // confirmation of this step needs a real terminal": the session rule answered
 // for the marks at the terminal only, a pipe carries no marker and is no
 // terminal, and the step kept a confirmation it asked of nobody.
