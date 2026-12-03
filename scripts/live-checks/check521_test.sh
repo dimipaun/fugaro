@@ -367,11 +367,21 @@ write_record() { # write_record DIR RUN_ID STATUS CLASS REASON STAGE_MODEL
 JSON
 }
 
-# A repository checkout: the check refuses a path that is not one, and every
-# command is run from the checkout it belongs to.
+# A repository checkout: the check refuses a path that is not one, every command
+# is run from the checkout it belongs to, and the launch guard reads the
+# checkout's git state — the run reads `fugaro.yaml` at the ref it checks out,
+# not the working tree — so a checkout is a git repository whose default branch
+# (`origin/HEAD` -> `origin/main`) carries the committed `fugaro.yaml`. A case
+# that measures the divergence edits the working tree after this.
 write_checkout() { # dir
   mkdir -p "$1"
   printf 'project: chk521\n' >"$1/fugaro.yaml"
+  git -C "$1" init -q
+  git -C "$1" symbolic-ref HEAD refs/heads/main
+  git -C "$1" -c user.email=check521@example.invalid -c user.name=check521 add fugaro.yaml
+  git -C "$1" -c user.email=check521@example.invalid -c user.name=check521 commit -q -m init
+  git -C "$1" update-ref refs/remotes/origin/main HEAD
+  git -C "$1" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 }
 
 prepare() { # dir
@@ -800,6 +810,43 @@ test_an_unreadable_project_layer_is_not_measured() {
   assert_no_cancel "$dir" "an unreadable project layer"
 }
 
+test_an_unpushed_fugaro_yaml_is_not_measured() {
+  # config show and validate read the working tree, while the run reads
+  # `fugaro.yaml` at the ref it checks out (the checkout's default branch): an
+  # edit that is not committed and pushed passes the reads and the run still
+  # resolves the default branch's file — with no provider pin it spends, with
+  # one it repeats the refusal. The row refuses to launch on the divergence.
+  local dir=$work/unpushed
+  prepare "$dir"
+  printf 'budget:\n  mode: observe\n' >>"$dir/sandbox/fugaro.yaml"
+  run_check "$dir"
+  expect_status "$status" 2 "an unpushed fugaro.yaml"
+  expect_contains "$out" "FACT gateway: FAIL" "an unpushed fugaro.yaml: the row"
+  expect_contains "$out" "differs from origin/main's" "an unpushed fugaro.yaml: what it found"
+  expect_contains "$out" "not this working tree" "an unpushed fugaro.yaml: why the reads do not settle the run"
+  expect_contains "$out" "committed and pushed" "an unpushed fugaro.yaml: what settles it"
+  expect_contains "$err" "could NOT measure gateway" "an unpushed fugaro.yaml: the exit names the row"
+  assert_no_run "$dir" "an unpushed fugaro.yaml"
+  assert_no_cancel "$dir" "an unpushed fugaro.yaml"
+}
+
+test_a_sandbox_that_is_not_a_git_checkout_is_not_measured() {
+  # The same guard reads the checkout's git state: the run reads `fugaro.yaml`
+  # at the ref it checks out, and a directory that is not a git checkout cannot
+  # say which file that is, so the row refuses to launch rather than trust a
+  # working tree the run may never read.
+  local dir=$work/nogit
+  prepare "$dir"
+  rm -rf "$dir/sandbox/.git"
+  run_check "$dir"
+  expect_status "$status" 2 "a sandbox that is not a git checkout"
+  expect_contains "$out" "FACT gateway: FAIL" "a sandbox that is not a git checkout: the row"
+  expect_contains "$out" "not a git checkout with an origin default branch" "a sandbox that is not a git checkout: what it found"
+  expect_contains "$err" "could NOT measure gateway" "a sandbox that is not a git checkout: the exit names the row"
+  assert_no_run "$dir" "a sandbox that is not a git checkout"
+  assert_no_cancel "$dir" "a sandbox that is not a git checkout"
+}
+
 test_a_set_vision_slot_stops_the_check_as_one_it_cannot_measure() {
   # The slot set is Check 520's state: the run would run the picture on that
   # model rather than being refused, which is a different check's reading — and
@@ -1203,6 +1250,8 @@ t test_a_validate_that_prints_an_unreadable_document_is_not_measured
 t test_an_oauth_sandbox_the_vision_gap_never_reaches_is_not_measured
 t test_a_config_document_this_check_cannot_read_is_not_measured
 t test_an_unreadable_project_layer_is_not_measured
+t test_an_unpushed_fugaro_yaml_is_not_measured
+t test_a_sandbox_that_is_not_a_git_checkout_is_not_measured
 t test_a_set_vision_slot_stops_the_check_as_one_it_cannot_measure
 t test_an_unrecognised_doctor_sentence_is_a_finding
 t test_a_launch_that_fails_is_a_finding

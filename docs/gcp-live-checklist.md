@@ -16298,8 +16298,12 @@ stage's work already paid for.
   refused for the vision gap: it reaches a stage and **spends**, which is the one thing this check promises
   never to do. The row **refuses to launch** (**exit 2**) unless `agent.auth` is `api-key`, `vertex` or
   `cascade`, or the document says the project layer could not be read (`layer_unknown`, so the resolved
-  credential is not one the check may trust). A repository the installation's credentials service serves is
-  switched on by its job's environment instead, which no checkout read can see.
+  credential is not one the check may trust). The reads are the working tree's, while `fugaro run` reads
+  `fugaro.yaml` **at the ref it checks out** (the sandbox's default branch), so the row **refuses to launch**
+  too (**exit 2**) when the checkout's `fugaro.yaml` differs from the default branch's: the fix is
+  `agent.auth: api-key` in `fugaro.yaml` on that branch and **committed and pushed** — an edit left in the
+  working tree passes the reads and the run still resolves `oauth`. A repository the installation's
+  credentials service serves is switched on by its job's environment instead, which no checkout read can see.
 - **The run's own model path, from `validate`.** `fugaro validate --json` in the sandbox checkout runs the
   very predicate the run's bootstrap runs before it judges an image (`config.CheckProviderGateway`): a pin a
   provider serves is refused in every mode but `enforce`, and a run whose model calls do not go through the
@@ -16355,7 +16359,8 @@ Progress goes to stderr and one `CHECK 521 RESULT` block goes to stdout at the e
 here and nothing else. **Exit `0`** is every criterion that was measured holding; **`1`** is a measured
 criterion that did not hold, or a guard that stopped the run — among them a build older than the release,
 a coder that reads images itself, and a run that succeeded; **`2`** is the check not being able to measure
-(a tool missing, the checkout not being one, a record that could not be read, the run's own credential being
+(a tool missing, the checkout not being one, a record that could not be read, the checkout's `fugaro.yaml`
+differing from the default branch's (the file the run reads), the run's own credential being
 none the budget gateway carries so the vision refusal is never reached, the run's own model path refused by
 its gateway, a refusal for another cause, the project's `agent.models.vision` already set — a state only the
 operator can clear — or a run that never ended, or whose row the listing never carried, and had to be

@@ -34,7 +34,11 @@
 #     reaches a stage and spends, which is the one thing this check promises
 #     never to do. `fugaro config show --json` resolves `agent.auth` over the
 #     project layer (the published policy carries none), and the row refuses to
-#     launch (exit 2) unless it is `api-key`, `vertex` or `cascade`. Where it is,
+#     launch (exit 2) unless it is `api-key`, `vertex` or `cascade`. The reads
+#     are the working tree's, and the run reads the file at the ref it checks
+#     out, so the row refuses too (exit 2) when the checkout's `fugaro.yaml`
+#     differs from the default branch's: an edit that is not committed and
+#     pushed passes the reads and the run still resolves `oauth`. Where it is,
 #     the bootstrap judges the MODELS before it judges an image —
 #     `CheckProviderGateway` refuses a provider-served pin in every mode but
 #     `enforce`, and a run whose calls do not go through the budget gateway
@@ -95,7 +99,9 @@
 #             1: a criterion did not hold, or a guard stopped the run — among
 #             them a build older than the release the work ships in. 2: the
 #             check could not measure — a tool is missing, the checkout is not
-#             one, a `--json` document could not be read, the run's own
+#             one, a `--json` document could not be read, the checkout's
+#             `fugaro.yaml` differs from the default branch's (so the run
+#             resolves a file this check never read), the run's own
 #             credential is none the budget gateway carries (so the vision
 #             refusal is never reached), the run's own model path is refused by
 #             its gateway, a refusal for a cause other than the vision one, the
@@ -593,7 +599,12 @@ step_premise() {
 }
 
 # step_gateway: the run's own model path, which is what says whether the vision
-# refusal is even reachable. Two facts, read in the order the run meets them.
+# refusal is even reachable. Before the reads, one check of where they are made:
+# `config show` and `validate` read the working tree, while the run reads
+# `fugaro.yaml` at the ref it checks out (the sandbox's default branch), so a
+# checkout whose `fugaro.yaml` differs from the default branch's is a checkout
+# whose reads say nothing about the run — it refuses to launch on it.
+# Then two facts, read in the order the run meets them.
 # First the credential: the bootstrap judges an image only where the gateway
 # carries the run's calls (checkImages runs after `if !gatewayOn()`), so a run
 # whose `agent.auth` is none the gateway carries — oauth — is never refused for
@@ -612,6 +623,32 @@ step_premise() {
 step_gateway() {
   if [ -z "$PROJECT" ]; then
     unmeasured gateway "there is no checkout to read the run's own model path from: the row above says why"
+    return 0
+  fi
+  # Where the reads below are made: config show and validate read this working
+  # tree, while the run reads fugaro.yaml at the ref it checks out (the
+  # default branch). An edit that is not committed and pushed passes the reads
+  # and the run still resolves the default branch's file — it spends with no
+  # provider pin, or repeats the refusal with one, so the row refuses to launch.
+  local base dstatus=0
+  base=$(git -C "$SANDBOX" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || base=
+  if [ -z "$base" ] && git -C "$SANDBOX" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null 2>&1; then
+    base=origin/main
+  fi
+  if [ -z "$base" ] && git -C "$SANDBOX" rev-parse --verify --quiet refs/remotes/origin/master >/dev/null 2>&1; then
+    base=origin/master
+  fi
+  if [ -z "$base" ]; then
+    unmeasured gateway "${SANDBOX} is not a git checkout with an origin default branch, and the run below reads fugaro.yaml at the ref it checks out, not this working tree: this check cannot tell the file the run resolves from the one it would read. Point --sandbox at a clone of the repository whose origin/HEAD names its base branch, and run the check again"
+    return 0
+  fi
+  git -C "$SANDBOX" diff --quiet "$base" -- fugaro.yaml || dstatus=$?
+  if [ "$dstatus" -gt 1 ]; then
+    unmeasured gateway "git could not compare ${SANDBOX}'s fugaro.yaml with ${base}'s (exit ${dstatus}): this check cannot tell whether the run below resolves the file it read, and it may not launch on a configuration that might not be the run's own. Run 'git -C ${SANDBOX} diff ${base} -- fugaro.yaml' and run the check again"
+    return 0
+  fi
+  if [ "$dstatus" -eq 1 ]; then
+    unmeasured gateway "${SANDBOX}'s fugaro.yaml differs from ${base}'s, and the run below reads the file at the ref it checks out (the default branch), not this working tree — while this row's reads (config show, validate) are the working tree's, so an edit that is not committed and pushed passes the guard and the run still resolves the default branch's file: with no provider pin it spends, with one it repeats the refusal. Commit and push fugaro.yaml on ${base} (or reset this checkout to it), and run the check again"
     return 0
   fi
   # The credential first: the run judges an image only where its calls go
@@ -638,7 +675,7 @@ step_gateway() {
   case "$auth" in
   api-key | vertex | cascade) ;;
   *)
-    unmeasured gateway "the run resolves agent.auth '${auth:-none}', which is not a credential the budget gateway carries: internal/runner judges an image only where the gateway carries the run's calls (checkImages, after gatewayOn), so a run with no gateway is never refused for the vision gap — it reaches a stage and spends, which is the one thing this check promises never to do. Set agent.auth to api-key, vertex or cascade in ${SANDBOX}'s fugaro.yaml (a repository the installation's credentials service serves is switched on by its job's environment instead, which a checkout read cannot see). Settle this and run the check again"
+    unmeasured gateway "the run resolves agent.auth '${auth:-none}', which is not a credential the budget gateway carries: internal/runner judges an image only where the gateway carries the run's calls (checkImages, after gatewayOn), so a run with no gateway is never refused for the vision gap — it reaches a stage and spends, which is the one thing this check promises never to do. Set 'agent.auth: api-key' (or vertex, or cascade) in fugaro.yaml on the sandbox's default branch, committed and pushed — fugaro run reads the file at the ref it checks out, not this working tree (a repository the installation's credentials service serves is switched on by its job's environment instead, which a checkout read cannot see). Settle this and run the check again"
     return 0
     ;;
   esac
@@ -984,7 +1021,7 @@ plan() {
   say "CHECK 521 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [offline] fugaro version and fugaro models use --help — the release ${RELEASE} gate: the build must carry agent.models.vision"
   say "  [network, read] fugaro doctor --json in ${SANDBOX} — the project this checkout belongs to, and the vision-coder sentence that is the premise (a text-only coder and no slot)"
-  say "  [network, read] fugaro config show --json in ${SANDBOX} — the run's own credential: the bootstrap judges an image only where the gateway carries its calls, so a run whose agent.auth is none the gateway carries (oauth) is never refused for the vision gap and spends, and the check refuses to launch on it"
+  say "  [network, read] git and fugaro config show --json in ${SANDBOX} — the checkout's fugaro.yaml against the default branch's (the run reads the ref's file, not this working tree, so an unpushed edit refuses the launch), and the credential it resolves: the bootstrap judges an image only where the gateway carries its calls, so a run whose agent.auth is none the gateway carries (oauth) is never refused for the vision gap and spends, and the check refuses to launch on it"
   say "  [network, read] fugaro validate --json in ${SANDBOX} — the run's own model path: a provider-served pin the run's gateway would refuse ends config_invalid on the models before any image, so the check refuses to launch on it and names the setting (budget.mode) and the command"
   say "  [network, FREE] fugaro run --repo ${SANDBOX}${RECIPE:+ --recipe ${RECIPE}} --json \"${TASK}\" — ONE sandbox run, refused at bootstrap before its first stage, followed with fugaro runs ls --json until it is terminal"
   say "  [network] fugaro cancel <run> --now — only if the run has not ended within ${RUN_TIMEOUT}s, and again from the exit trap: nothing this check launches outlives it"
