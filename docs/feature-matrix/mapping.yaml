@@ -350,6 +350,12 @@ excluded:
     reason: "Internal: how a run measures and scopes its own verify, with nothing a user configures."
   - spec: console-fixes-late-nov
     reason: "Fixes to the console's existing windows and dialogs, not a capability of their own."
+  - spec: always-shared
+    reason: "Plumbing under the shared jobs already mapped: every repository launches on a shared job and the per-repository root retires, with no user-facing surface of its own."
+  - spec: one-provider-key
+    reason: "Not mapped yet: a plan still being worked through; a project holds a provider key once, which the model access feature takes when it ships."
+  - spec: release-safety-audit
+    reason: "Internal: how a release is gated and verified, with nothing a user configures."
   - spec: job-model
     reason: "Plumbing under the shared jobs already mapped: which job a run targets and what it may reach, with no user-facing surface of its own."
   - spec: stalled-pr-follow-up
