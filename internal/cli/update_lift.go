@@ -400,9 +400,10 @@ func liftOpener(ctx context.Context, e *initEngine, lc *localcfg.Config) gitprov
 	}
 }
 
-// say prints every line, once, and it is the first thing this stage does with
-// anything it has read: what every repository still writes is on screen before
-// any other stage of the run does anything.
+// say prints every line, once. An applying run prints in the execution pass,
+// once the repository stage has held what it could not finish, so a held
+// repository is left out of the lines; a plan-only run has no execution pass
+// and prints them in its preview.
 func (s *liftStage) say(p *liftPlan) {
 	if s.said {
 		return
